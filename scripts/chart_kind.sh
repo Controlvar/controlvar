@@ -123,7 +123,7 @@ EOF
     kind create cluster --name "$CLUSTER" --config "$WORK/kind.yaml" --wait 180s
     kubectl get nodes -o wide
 
-    curl -fsSL -o "$WORK/ingress-nginx.yaml" "$INGRESS_NGINX_MANIFEST_URL"
+    curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors -o "$WORK/ingress-nginx.yaml" "$INGRESS_NGINX_MANIFEST_URL"
     local got
     got=$(sha256_of "$WORK/ingress-nginx.yaml")
     [ "$got" = "$INGRESS_NGINX_MANIFEST_SHA256" ] ||

@@ -113,7 +113,7 @@ jobs:
 
       - name: Install hadolint
         run: |
-          curl -fsSL -o /usr/local/bin/hadolint \
+          curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors -o /usr/local/bin/hadolint \
             "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/hadolint-Linux-x86_64"
           chmod +x /usr/local/bin/hadolint
 
@@ -125,7 +125,7 @@ jobs:
 
       - name: Install actionlint
         run: |
-          curl -fsSL -o /tmp/actionlint.tar.gz \
+          curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors -o /tmp/actionlint.tar.gz \
             "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
           tar -xzf /tmp/actionlint.tar.gz -C /usr/local/bin actionlint
           chmod +x /usr/local/bin/actionlint

@@ -160,7 +160,11 @@ jobs:
         run: |
           set -euo pipefail
           python -m pip install -r tests/acceptance/requirements.txt
-          python -m playwright install --with-deps chromium
+          for attempt in 1 2 3; do
+            python -m playwright install --with-deps chromium && break
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep 10
+          done
 
       - name: Check out the source of the published site
         id: source
@@ -278,7 +282,11 @@ jobs:
         run: |
           set -euo pipefail
           python -m pip install -r tests/acceptance/requirements.txt
-          python -m playwright install --with-deps chromium
+          for attempt in 1 2 3; do
+            python -m playwright install --with-deps chromium && break
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep 10
+          done
 
       - name: Walk the demo journeys
         env:
