@@ -121,8 +121,9 @@ The table is `experiment-counters-<env>`, keyed by `pk` and `sk`, with an
 `experiment-id-index` global secondary index
 (`modules/infrastructure/cdk/stacks/dynamodb_counters_stack.py`).
 
-The bandit scheduler reads these counters first when it updates a bandit's weights, and falls
-back to PostgreSQL when they are unavailable (`backend/app/core/bandit_scheduler.py`).
+The bandit scheduler reads PostgreSQL first when it updates a bandit's weights,
+and uses these counters only when PostgreSQL has no assignments for the experiment
+or cannot be read (`backend/app/core/bandit_scheduler.py`).
 
 ---
 

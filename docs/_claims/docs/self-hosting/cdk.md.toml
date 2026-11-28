@@ -800,7 +800,7 @@ by = [
 ]
 
 [[unit]]
-text = "Without the counters stack there is no counter table: the bandit scheduler falls back to PostgreSQL for its statistics, which is the core behaviour."
+text = "Without the counters stack there is no counter table: the bandit scheduler takes its statistics from PostgreSQL, which is the core behaviour."
 by = [
     "test:backend/tests/unit/services/test_bandit_scheduler.py::TestBanditSchedulerStatsFallback::test_falls_back_to_postgres_when_counter_module_is_absent",
     "test:backend/tests/unit/services/test_bandit_scheduler.py::TestBanditSchedulerStatsFallback::test_falls_back_to_postgres_when_dynamodb_raises",

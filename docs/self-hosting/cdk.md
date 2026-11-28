@@ -505,7 +505,7 @@ than half-configured:
   only alongside the analytics stack, and they watch the stream that stack
   actually creates. A core deployment has neither.
 - Without the `counters` stack there is no counter table: the bandit scheduler
-  falls back to PostgreSQL for its statistics, which is the core behaviour.
+  takes its statistics from PostgreSQL, which is the core behaviour.
 
 ---
 
