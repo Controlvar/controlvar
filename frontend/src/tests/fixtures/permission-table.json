@@ -60,6 +60,18 @@
       ]
     }
   },
+  "unarchive_experiment_route": {
+    "role": [
+      "ADMIN",
+      "DEVELOPER"
+    ],
+    "superuser": [
+      "ADMIN",
+      "DEVELOPER",
+      "ANALYST",
+      "VIEWER"
+    ]
+  },
   "audit_log_read_roles": [
     "ADMIN",
     "ANALYST"

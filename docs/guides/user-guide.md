@@ -248,6 +248,12 @@ From then on every user gets the control variant, with the reason `completed`. S
 experience first: put it in your code, or behind a feature flag at 100%, deploy it, then complete
 the experiment, and remove the experiment call afterwards.
 
+**Archive**: a completed experiment's page offers **Archive**, then asks you to confirm.
+An archived experiment keeps its results. Its page offers **Unarchive**, to the people who may
+change experiments, when it has a start date and an end date; it comes back Completed, and can be
+archived again. Unarchive refuses an experiment with no start date, and one whose end date is
+missing or still ahead: clone it to run it again. The Experiments list's **Archived** filter shows archived experiments.
+
 Events the SDKs send while an experiment is paused, completed or archived (through
 `/tracking/track` and `/tracking/batch`) are stored, but they count in no variant's results.
 
