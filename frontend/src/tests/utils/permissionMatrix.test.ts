@@ -51,6 +51,17 @@ const TABLE: PermissionTable = JSON.parse(
   fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'permission-table.json'), 'utf8'),
 );
 
+/**
+ * The table keys each describe below tests, one owner per key. Describe
+ * bodies run when Jest collects the file, before any test, so the last test
+ * sees every claim: a describe lost in a merge takes its claim with it, and
+ * the count no longer matches the table's keys.
+ */
+const TESTED_KEYS: string[] = [];
+function testsKeys(...keys: Array<keyof PermissionTable>): void {
+  TESTED_KEYS.push(...keys);
+}
+
 interface MatrixUser {
   label: string;
   role: Role | null;
@@ -216,6 +227,8 @@ const CASES = HELPERS.flatMap((row) =>
 );
 
 describe('unarchiving an experiment (#2278)', () => {
+  testsKeys('unarchive_experiment_route');
+
   // The table holds what POST /experiments/{id}/unarchive answered for each
   // role, with and without the superuser flag; canChangeExperiment, which
   // shows Unarchive, must give the same answer with no effective map.
@@ -235,6 +248,8 @@ describe('unarchiving an experiment (#2278)', () => {
 });
 
 describe('the table the matrix reads', () => {
+  testsKeys('roles', 'grantable');
+
   it('holds the eleven grantable pairs and the four built-in roles', () => {
     expect(TABLE.grantable).toHaveLength(11);
     expect(TABLE.roles).toEqual(['ADMIN', 'DEVELOPER', 'ANALYST', 'VIEWER']);
@@ -268,6 +283,8 @@ describe('the table the matrix reads', () => {
 });
 
 describe("a paused experiment's resume time (#2283)", () => {
+  testsKeys('change_experiment_route');
+
   // PUT /experiments/{id}/schedule calls get_experiment_change_access; the
   // table holds what it answered for each role, with and without the
   // superuser flag, and canChangeExperiment (which the Schedule resume button
@@ -290,6 +307,8 @@ describe("a paused experiment's resume time (#2283)", () => {
 });
 
 describe('checking one user id against the global holdout (#2276)', () => {
+  testsKeys('holdout_check_route');
+
   // GET /holdout/check/{user_id} calls _require_developer; the table holds what
   // it answered for each role, with and without the superuser flag, and
   // canReadEligibility (which shows the check) must give the same answer with
@@ -310,6 +329,8 @@ describe('checking one user id against the global holdout (#2276)', () => {
 });
 
 describe("an experiment's notes and learnings (#2274)", () => {
+  testsKeys('experiment_metadata_route');
+
   // POST /experiments/{id}/metadata calls get_experiment_change_access; the
   // table holds what it answered for each role, with and without the
   // superuser flag, and canChangeExperiment (which shows the notes fields)
@@ -330,6 +351,8 @@ describe("an experiment's notes and learnings (#2274)", () => {
 });
 
 describe("everyone's notification settings and the scheduler's test webhook (#2277)", () => {
+  testsKeys('notification_settings_route', 'scheduler_webhook_test_route');
+
   // The preferences and delivery-log routes check role == ADMIN and nothing
   // else; the webhook test route checks the superuser flag and nothing else.
   // The table holds what each answered for each role, with and without the
@@ -359,6 +382,8 @@ describe("everyone's notification settings and the scheduler's test webhook (#22
 });
 
 describe("another account's details in the Edit user dialog (#2279)", () => {
+  testsKeys('admin_user_edit_route');
+
   // PUT and PATCH /admin/users/{id} depend on get_current_superuser; the table
   // holds what that answered for each role, with and without the flag, and
   // canEditUsers (which offers the account details) must give the same answer.
@@ -377,6 +402,14 @@ describe("another account's details in the Edit user dialog (#2279)", () => {
 });
 
 describe('every helper x user x effective map (#891, check #41)', () => {
+  testsKeys(
+    'role_permissions',
+    'audit_log_read_roles',
+    'administer_eligibility_roles',
+    'override_bandit_weights_roles',
+    'analyse_interactions_roles',
+  );
+
   it('evaluates exactly 15 helpers x 6 users x 13 maps = 1170 cases', () => {
     expect(HELPERS).toHaveLength(15);
     expect(USERS).toHaveLength(6);
@@ -409,5 +442,15 @@ describe('every helper x user x effective map (#891, check #41)', () => {
     expect(experimentPermissions.canCreateExperiment(viewer, odd)).toBe(false);
     const inherited = Object.create({ experiment: ['create'] }) as EffectivePermissions;
     expect(experimentPermissions.canCreateExperiment(viewer, inherited)).toBe(false);
+  });
+});
+
+describe('every key of the table is tested above', () => {
+  it('each key of permission-table.json is claimed by exactly one describe', () => {
+    // A new key needs a describe that tests it, and a describe dropped in a
+    // merge drops its keys, so the two lists differ.
+    const keys = Object.keys(TABLE).filter((key) => key !== '_generated_by');
+    expect(TESTED_KEYS).toHaveLength(keys.length);
+    expect([...TESTED_KEYS].sort()).toEqual(keys.sort());
   });
 });
