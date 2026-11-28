@@ -56,7 +56,7 @@ the dashboard checks:
 | SSO / SAML / OIDC | `sso` | OIDC identity providers with just-in-time provisioning and role mapping. SAML 2.0 sign-in is not available yet; use OIDC |
 | HIPAA | `hipaa` | PHI encryption, PHI access records stamped with a six-year retention (nothing deletes them), BAA records |
 | Compliance reporting | `compliance` | SOC 2 / ISO 27001 reports, signed audit exports |
-| Warehouse analytics | `warehouse` | Warehouse analysis (beta): run an experiment's analysis on tables in your own warehouse, under `/api/v1/warehouse/analysis`. Snowflake and BigQuery are available ([Warehouse analytics](../api/warehouse-analytics.md)) |
+| Warehouse analytics | `warehouse` | Warehouse analysis (beta): run an experiment's analysis on tables in your own warehouse, under `/api/v1/warehouse/analysis`. Snowflake, BigQuery and Amazon Redshift are available ([Warehouse analytics](../api/warehouse-analytics.md)) |
 | Third-party integrations | `integrations` | Jira, Salesforce and GitHub |
 | Counters | `counters` | Routes to increment and read assignment and conversion counters in DynamoDB; assignment and tracking do not write them |
 | ETL | `etl` | Glue crawlers, Athena partitions and scheduled jobs |
@@ -72,7 +72,7 @@ A core deployment does not carry the modules' code at all, so:
 - The modules' API routes are not mounted, so their URLs **404** like any other
   unknown path. That is what "not installed" looks like almost everywhere:
   `/api/v1/workspaces/`, `/api/v1/rbac/roles`, `/api/v1/hipaa/*`,
-  `/api/v1/sso/*`, `/api/v1/integrations/*` and the rest simply are not there.
+  `/api/v1/auth/sso/*`, `/api/v1/integrations/*` and the rest simply are not there.
 - Three URLs are the exception, because a *core* router declares them while a
   module implements them — `/api/v1/compliance/reports/{standard}`,
   `/api/v1/compliance/export` and

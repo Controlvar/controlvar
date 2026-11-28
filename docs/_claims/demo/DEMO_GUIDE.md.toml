@@ -995,7 +995,7 @@ text = "\"Can it connect to our data warehouse?\""
 by = ["exempt:label"]
 
 [[unit]]
-text = "Yes, as a beta in the full profile: Snowflake and BigQuery are available, Amazon Athena is not yet."
+text = "Yes, as a beta in the full profile: Snowflake, BigQuery and Amazon Redshift are available, Amazon Athena is not yet."
 by = ["test:modules/backend/tests/unit/warehouse/test_connectors.py::test_enabled_connectors_exact"]
 
 [[unit]]

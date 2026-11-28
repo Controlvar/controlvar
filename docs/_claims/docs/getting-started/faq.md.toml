@@ -480,11 +480,11 @@ text = "Can I use my own data warehouse?"
 by = ["exempt:label"]
 
 [[unit]]
-text = "Yes, if it is Snowflake or BigQuery."
+text = "Yes, if it is Snowflake, BigQuery or Amazon Redshift."
 by = ["test:modules/backend/tests/unit/warehouse/test_connectors.py::test_enabled_connectors_exact"]
 
 [[unit]]
-text = "Warehouse analysis (beta, full profile) runs an experiment's analysis on your own tables, and each warehouse becomes available once its connector has been checked against a real account: Snowflake and BigQuery are available, and Amazon Athena is not yet."
+text = "Warehouse analysis (beta, full profile) runs an experiment's analysis on your own tables, and each warehouse becomes available once its connector has been checked against a real account: Snowflake, BigQuery and Amazon Redshift are available, and Amazon Athena is not yet."
 by = [
     "test:modules/backend/tests/unit/warehouse/test_connectors.py::test_enabled_connectors_exact",
     "test:modules/backend/tests/unit/warehouse/test_connectors.py::test_verified_connectors_are_enabled_as_shipped",

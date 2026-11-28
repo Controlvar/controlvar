@@ -710,7 +710,7 @@ by = [
 ]
 
 [[unit]]
-text = "warehouse | Warehouse analysis (beta): run an experiment's analysis on tables in your own warehouse, under /api/v1/warehouse/analysis (connections, sources, runs). Snowflake and BigQuery are available; GET /api/v1/warehouse/analysis/connectors lists which connectors are. See docs/api/warehouse-analytics.md"
+text = "warehouse | Warehouse analysis (beta): run an experiment's analysis on tables in your own warehouse, under /api/v1/warehouse/analysis (connections, sources, runs). Snowflake, BigQuery and Amazon Redshift are available; GET /api/v1/warehouse/analysis/connectors lists which connectors are. See docs/api/warehouse-analytics.md"
 by = [
     "test:modules/backend/tests/unit/warehouse/test_connectors.py::test_enabled_connectors_exact",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
