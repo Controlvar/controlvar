@@ -4,20 +4,35 @@ import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import {
   DEACTIVATE_WARNING,
+  DETAILS_SAVED,
+  DetailErrors,
+  EMAIL_MISSING,
+  EMAIL_REFUSED,
+  EMAIL_TAKEN,
   EditUserModal,
   FORBIDDEN_MESSAGE,
+  NAME_REFUSED,
   NOT_FOUND_MESSAGE,
+  PASSWORD_MISMATCH,
+  PASSWORD_REFUSED,
+  SAVING_NOTE,
   SELF_EDIT_NOTE,
+  SUPERUSER_FROM_COGNITO,
+  SUPERUSER_REMOVE_NOTE,
   TWO_FACTOR_NOT_LOCAL_MESSAGE,
   TWO_FACTOR_RESET_SELF_NOTE,
+  USERNAME_REFUSED,
+  USERNAME_TAKEN,
+  detailErrors,
   editErrorMessage,
   resetErrorMessage,
+  superuserQuestion,
   twoFactorResetDone,
   twoFactorResetWarning,
 } from '@/components/admin/users/EditUserModal';
 import { ModulesProvider } from '@/contexts/ModulesContext';
 import { ApiError } from '@/services/api';
-import { AdminUser, ApiKey } from '@/types/admin';
+import { AdminUser, AdminUserUpdate, ApiKey } from '@/types/admin';
 import { parseApiTimestamp } from '@/utils/apiTimestamp';
 // The dialog makes `#__next` inert and portals beside it, so every render is
 // mounted the way Next mounts the page (#369).
@@ -159,21 +174,28 @@ describe('EditUserModal', () => {
     });
   });
 
-  it('while saving the button reads "Saving…", is disabled and aria-busy; Cancel stays enabled', async () => {
+  it('while saving the button reads "Saving…", is disabled and aria-busy; Cancel and Escape wait for the answer', async () => {
     const pending = deferred();
     render(<EditUserModal {...defaultProps} onSave={() => pending.promise} />);
+    expect(screen.getByTestId('edit-saving-note')).toBeEmptyDOMElement();
     fireEvent.change(screen.getByTestId('edit-role-select'), { target: { value: 'ANALYST' } });
     fireEvent.click(screen.getByTestId('edit-save-button'));
     const save = screen.getByTestId('edit-save-button');
     expect(save).toHaveTextContent('Saving…');
     expect(save).toBeDisabled();
     expect(save).toHaveAttribute('aria-busy', 'true');
-    expect(screen.getByTestId('edit-cancel-button')).toBeEnabled();
+    expect(screen.getByTestId('edit-cancel-button')).toBeDisabled();
+    expect(screen.getByTestId('edit-saving-note')).toHaveTextContent(SAVING_NOTE);
+    fireEvent.click(screen.getByTestId('edit-cancel-button'));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(defaultProps.onClose).not.toHaveBeenCalled();
     await act(async () => {
       pending.resolve();
       await pending.promise;
     });
     expect(screen.getByTestId('edit-save-button')).toHaveAttribute('aria-busy', 'false');
+    expect(screen.getByTestId('edit-cancel-button')).toBeEnabled();
+    expect(screen.getByTestId('edit-saving-note')).toBeEmptyDOMElement();
   });
 
   it('a failed save shows the error inside the dialog and keeps the choices', async () => {
@@ -972,6 +994,421 @@ describe('EditUserModal: the API keys that stop working when Active is cleared (
       await clearActiveAndSettle();
       expect(screen.getByTestId('deactivate-keys-retry')).toBeInTheDocument();
       expect(await dialogViolations()).toStrictEqual([]);
+    });
+  });
+});
+
+describe('detailErrors: where a refused PUT is shown (#2279)', () => {
+  const unprocessable = (...fields: unknown[][]) =>
+    new ApiError({
+      status: 422,
+      detail: fields.map((loc) => ({ type: 'value_error', loc, msg: 'server words' })),
+    });
+
+  it.each<[string, unknown, DetailErrors | null]>([
+    ['409 email', new ApiError({ status: 409, detail: 'Email already registered' }), { email: EMAIL_TAKEN }],
+    ['409 username', new ApiError({ status: 409, detail: 'Username already registered' }), { username: USERNAME_TAKEN }],
+    ['422 email', unprocessable(['body', 'email']), { email: EMAIL_REFUSED }],
+    ['422 password', unprocessable(['body', 'password']), { password: PASSWORD_REFUSED }],
+    ['422 name', unprocessable(['body', 'full_name']), { full_name: NAME_REFUSED }],
+    [
+      '422 username and email',
+      unprocessable(['body', 'username'], ['body', 'email']),
+      { username: USERNAME_REFUSED, email: EMAIL_REFUSED },
+    ],
+    // Anything the form has no field for is the dialog's own error line.
+    ['422 another field', unprocessable(['body', 'is_superuser']), null],
+    ['422 a field and another', unprocessable(['body', 'email'], ['body', 'role']), null],
+    ['422 a nested location', unprocessable(['body', 'email', 0]), null],
+    ['422 an inherited name', unprocessable(['body', 'toString']), null],
+    ['422 with no items', new ApiError({ status: 422, detail: [] }), null],
+    ['409 another sentence', new ApiError({ status: 409, detail: 'Something else' }), null],
+    ['403', new ApiError({ status: 403, detail: 'Not enough permissions' }), null],
+    ['not an ApiError', new Error('boom'), null],
+  ])('%s', (_name, err, expected) => {
+    expect(detailErrors(err)).toStrictEqual(expected);
+  });
+});
+
+describe('EditUserModal: the account details (#2279)', () => {
+  const props = {
+    isOpen: true,
+    user: { ...mockUser, full_name: 'Jane Doe' },
+    currentUserId: 'admin-1',
+    authProvider: 'local',
+    onClose: jest.fn(),
+    onSave: jest.fn(() => Promise.resolve()),
+    onUpdate: jest.fn((_id: string, body: AdminUserUpdate) =>
+      Promise.resolve({ ...mockUser, full_name: 'Jane Doe', ...body } as AdminUser),
+    ),
+  };
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('without onUpdate the dialog edits only the role and active status', () => {
+    render(<EditUserModal {...props} onUpdate={undefined} />);
+    expect(screen.queryByTestId('user-edit-form')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('edit-superuser-toggle')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('edit-password-input')).not.toBeInTheDocument();
+    expect(screen.getByTestId('edit-role-select')).toBeInTheDocument();
+  });
+
+  it('with onUpdate it shows the stored name, username and email, and the superuser flag', () => {
+    render(<EditUserModal {...props} user={{ ...props.user, is_superuser: true }} />);
+    expect((screen.getByTestId('edit-full-name-input') as HTMLInputElement).value).toBe('Jane Doe');
+    expect((screen.getByTestId('edit-username-input') as HTMLInputElement).value).toBe('jdoe');
+    expect((screen.getByTestId('edit-email-input') as HTMLInputElement).value).toBe('jdoe@example.com');
+    expect((screen.getByTestId('edit-superuser-toggle') as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByTestId('edit-save-button')).toBeDisabled();
+  });
+
+  it('an account with no email must be given one before its details are saved', async () => {
+    render(<EditUserModal {...props} user={{ ...props.user, email: null }} />);
+    fireEvent.change(screen.getByTestId('edit-full-name-input'), { target: { value: 'Jane Q Doe' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('edit-save-button'));
+    });
+    expect(props.onUpdate).not.toHaveBeenCalled();
+    expect(props.onSave).not.toHaveBeenCalled();
+    expect(screen.getByTestId('edit-email-input-error')).toHaveTextContent(EMAIL_MISSING);
+  });
+
+  it('the details go to onUpdate first, with the username and email, then the role alone to onSave', async () => {
+    const order: string[] = [];
+    const onUpdate = jest.fn((_id: string, body: AdminUserUpdate) => {
+      order.push('update');
+      return Promise.resolve({ ...props.user, ...body } as AdminUser);
+    });
+    const onSave = jest.fn(() => {
+      order.push('save');
+      return Promise.resolve();
+    });
+    render(<EditUserModal {...props} onUpdate={onUpdate} onSave={onSave} />);
+    fireEvent.change(screen.getByTestId('edit-role-select'), { target: { value: 'VIEWER' } });
+    fireEvent.change(screen.getByTestId('edit-full-name-input'), { target: { value: 'Jane Q Doe' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('edit-save-button'));
+    });
+    expect(order).toEqual(['update', 'save']);
+    expect(onUpdate).toHaveBeenCalledWith('user-1', {
+      full_name: 'Jane Q Doe',
+      username: 'jdoe',
+      email: 'jdoe@example.com',
+    });
+    expect(onSave).toHaveBeenCalledWith('user-1', { role: 'VIEWER' });
+  });
+
+  it('only the details changed: onSave is called with nothing to send', async () => {
+    render(<EditUserModal {...props} />);
+    fireEvent.change(screen.getByTestId('edit-email-input'), { target: { value: 'jane@example.com' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('edit-save-button'));
+    });
+    expect(props.onUpdate).toHaveBeenCalledWith('user-1', { username: 'jdoe', email: 'jane@example.com' });
+    expect(props.onSave).toHaveBeenCalledWith('user-1', {});
+  });
+
+  it('turning the superuser flag on asks first, and Make superuser sends it', async () => {
+    render(<EditUserModal {...props} />);
+    fireEvent.click(screen.getByTestId('edit-superuser-toggle'));
+    expect(screen.getByTestId('edit-superuser-confirm')).toHaveTextContent(superuserQuestion('jdoe@example.com'));
+    expect(screen.getByTestId('edit-save-button')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('edit-superuser-make'));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('edit-save-button'));
+    });
+    expect(props.onUpdate).toHaveBeenCalledWith('user-1', {
+      username: 'jdoe',
+      email: 'jdoe@example.com',
+      is_superuser: true,
+    });
+  });
+
+  it("turning another superuser's flag off asks nothing, says what it does, and sends is_superuser: false", async () => {
+    render(<EditUserModal {...props} user={{ ...props.user, is_superuser: true }} />);
+    fireEvent.click(screen.getByTestId('edit-superuser-toggle'));
+    expect(screen.queryByTestId('edit-superuser-confirm')).not.toBeInTheDocument();
+    expect(screen.getByTestId('edit-superuser-remove-note')).toHaveTextContent(SUPERUSER_REMOVE_NOTE);
+    expect(screen.getByTestId('edit-superuser-toggle').getAttribute('aria-describedby')).toBe(
+      'edit-superuser-help edit-superuser-remove-note',
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('edit-save-button'));
+    });
+    expect(props.onUpdate).toHaveBeenCalledWith('user-1', {
+      username: 'jdoe',
+      email: 'jdoe@example.com',
+      is_superuser: false,
+    });
+  });
+
+  it('an email another account holds (409) is shown at its field, and no PATCH is sent', async () => {
+    const onUpdate = jest.fn(() => Promise.reject(new ApiError({ status: 409, detail: 'Email already registered' })));
+    render(<EditUserModal {...props} onUpdate={onUpdate} />);
+    fireEvent.change(screen.getByTestId('edit-role-select'), { target: { value: 'VIEWER' } });
+    fireEvent.change(screen.getByTestId('edit-email-input'), { target: { value: 'taken@example.com' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('edit-save-button'));
+    });
+    expect(screen.getByTestId('edit-email-input-error')).toHaveTextContent(EMAIL_TAKEN);
+    expect(document.activeElement).toBe(screen.getByTestId('edit-email-input'));
+    expect(props.onSave).not.toHaveBeenCalled();
+  });
+
+  it('a new password is sent only once its confirmation matches', async () => {
+    render(<EditUserModal {...props} />);
+    fireEvent.change(screen.getByTestId('edit-password-input'), { target: { value: 'NewPassw0rd' } });
+    fireEvent.change(screen.getByTestId('edit-password-confirm-input'), { target: { value: 'NewPassw0r' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('edit-save-button'));
+    });
+    expect(props.onUpdate).not.toHaveBeenCalled();
+    expect(screen.getByTestId('edit-password-confirm-input-error')).toHaveTextContent(PASSWORD_MISMATCH);
+    fireEvent.change(screen.getByTestId('edit-password-confirm-input'), { target: { value: 'NewPassw0rd' } });
+    expect(screen.queryByTestId('edit-password-confirm-input-error')).not.toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('edit-save-button'));
+    });
+    expect(props.onUpdate).toHaveBeenCalledWith('user-1', {
+      username: 'jdoe',
+      email: 'jdoe@example.com',
+      password: 'NewPassw0rd',
+    });
+    // Gone from the form once it is saved.
+    expect((screen.getByTestId('edit-password-input') as HTMLInputElement).value).toBe('');
+  });
+
+  it('an email the API refuses is shown at its field, and no PATCH is sent', async () => {
+    const onUpdate = jest.fn(() =>
+      Promise.reject(
+        new ApiError({
+          status: 422,
+          detail: [{ type: 'value_error', loc: ['body', 'email'], msg: 'value is not a valid email address' }],
+        }),
+      ),
+    );
+    render(<EditUserModal {...props} user={{ ...props.user, email: 'jdoe@corp.local' }} onUpdate={onUpdate} />);
+    fireEvent.change(screen.getByTestId('edit-role-select'), { target: { value: 'VIEWER' } });
+    fireEvent.change(screen.getByTestId('edit-full-name-input'), { target: { value: 'Jane Q Doe' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('edit-save-button'));
+    });
+    expect(screen.getByTestId('edit-email-input-error')).toHaveTextContent(EMAIL_REFUSED);
+    expect(screen.getByTestId('edit-email-input')).toHaveAttribute('aria-invalid', 'true');
+    expect(props.onSave).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('edit-error-message')).not.toBeInTheDocument();
+  });
+
+  it('details saved and the role refused: says the details were saved, and closing reloads the list', async () => {
+    const onSave = jest.fn(() =>
+      Promise.reject(new ApiError({ status: 400, detail: "You can't change your own role. Ask another administrator to do it." })),
+    );
+    render(<EditUserModal {...props} onSave={onSave} />);
+    fireEvent.change(screen.getByTestId('edit-role-select'), { target: { value: 'VIEWER' } });
+    fireEvent.change(screen.getByTestId('edit-full-name-input'), { target: { value: 'Jane Q Doe' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('edit-save-button'));
+    });
+    expect(screen.getByTestId('edit-error-message').textContent).toBe(
+      `${DETAILS_SAVED} For the role and Active: You can't change your own role. Ask another administrator to do it.`,
+    );
+    fireEvent.click(screen.getByTestId('edit-cancel-button'));
+    expect(props.onClose).toHaveBeenCalledWith({ reload: true });
+  });
+
+  it('a role change alone sends no PUT', async () => {
+    render(<EditUserModal {...props} />);
+    fireEvent.change(screen.getByTestId('edit-role-select'), { target: { value: 'VIEWER' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('edit-save-button'));
+    });
+    expect(props.onUpdate).not.toHaveBeenCalled();
+    expect(props.onSave).toHaveBeenCalledWith('user-1', { role: 'VIEWER' });
+  });
+
+  it('a failed PUT sends no PATCH and keeps what was typed', async () => {
+    const onUpdate = jest.fn(() => Promise.reject(new ApiError({ status: 500, detail: 'boom' })));
+    render(<EditUserModal {...props} onUpdate={onUpdate} />);
+    fireEvent.change(screen.getByTestId('edit-role-select'), { target: { value: 'VIEWER' } });
+    fireEvent.change(screen.getByTestId('edit-username-input'), { target: { value: 'janed' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('edit-save-button'));
+    });
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    expect(props.onSave).not.toHaveBeenCalled();
+    expect(screen.getByTestId('edit-error-message')).toHaveTextContent('boom');
+    expect((screen.getByTestId('edit-username-input') as HTMLInputElement).value).toBe('janed');
+  });
+
+  it('a password typed and then cancelled is gone when the dialog opens again', () => {
+    const { rerender } = render(<EditUserModal {...props} />);
+    fireEvent.change(screen.getByTestId('edit-password-input'), { target: { value: 'NewPassw0rd' } });
+    fireEvent.click(screen.getByTestId('edit-cancel-button'));
+    rerender(<EditUserModal {...props} isOpen={false} />);
+    rerender(<EditUserModal {...props} />);
+    expect((screen.getByTestId('edit-password-input') as HTMLInputElement).value).toBe('');
+  });
+
+  it('Cancel clears a typed password at once, before the page closes the dialog', () => {
+    // onClose is a mock: the dialog stays open, so what Cancel itself clears shows.
+    render(<EditUserModal {...props} />);
+    fireEvent.change(screen.getByTestId('edit-password-input'), { target: { value: 'NewPassw0rd' } });
+    fireEvent.change(screen.getByTestId('edit-password-confirm-input'), { target: { value: 'NewPassw0rd' } });
+    fireEvent.click(screen.getByTestId('edit-cancel-button'));
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+    expect((screen.getByTestId('edit-password-input') as HTMLInputElement).value).toBe('');
+    expect((screen.getByTestId('edit-password-confirm-input') as HTMLInputElement).value).toBe('');
+  });
+
+  it('a password typed for one opening is gone at the next, however the dialog was closed', () => {
+    const { rerender } = render(<EditUserModal {...props} />);
+    fireEvent.change(screen.getByTestId('edit-password-input'), { target: { value: 'NewPassw0rd' } });
+    fireEvent.change(screen.getByTestId('edit-password-confirm-input'), { target: { value: 'NewPassw0rd' } });
+    // Closed by the page, not through Cancel.
+    rerender(<EditUserModal {...props} isOpen={false} />);
+    rerender(<EditUserModal {...props} />);
+    expect((screen.getByTestId('edit-password-input') as HTMLInputElement).value).toBe('');
+    expect((screen.getByTestId('edit-password-confirm-input') as HTMLInputElement).value).toBe('');
+  });
+
+  it('Save waits while the superuser question is open, even with another change made', async () => {
+    render(<EditUserModal {...props} />);
+    fireEvent.change(screen.getByTestId('edit-full-name-input'), { target: { value: 'Jane Q Doe' } });
+    expect(screen.getByTestId('edit-save-button')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('edit-superuser-toggle'));
+    expect(screen.getByTestId('edit-save-button')).toBeDisabled();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('edit-save-button'));
+    });
+    expect(props.onUpdate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('edit-superuser-keep'));
+    expect(screen.getByTestId('edit-save-button')).toBeEnabled();
+  });
+
+  // Escape and Cancel wait for a save, so these close the dialog the way only
+  // the page can: by changing its props while a request is out.
+  const other: AdminUser = { ...mockUser, id: 'user-2', username: 'msmith', email: 'msmith@example.com' };
+
+  it.each<[string, boolean]>([
+    ['saved', true],
+    ['refused', false],
+  ])('%s: a PUT answer that settles after the page closed and reopened the dialog is not shown in the new opening', async (_name, ok) => {
+    let put: Promise<AdminUser> | null = null;
+    let settlePut: (saved: boolean) => void = () => {};
+    const onUpdate = jest.fn(() => {
+      put = new Promise<AdminUser>((resolve, reject) => {
+        settlePut = (saved) =>
+          saved
+            ? resolve({ ...props.user, username: 'jdoe2' })
+            : reject(new ApiError({ status: 409, detail: 'Username already registered' }));
+      });
+      return put;
+    });
+    const { rerender } = render(<EditUserModal {...props} onUpdate={onUpdate} />);
+    fireEvent.change(screen.getByTestId('edit-username-input'), { target: { value: 'jdoe2' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('edit-save-button'));
+    });
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    rerender(<EditUserModal {...props} onUpdate={onUpdate} isOpen={false} />);
+    rerender(<EditUserModal {...props} onUpdate={onUpdate} user={other} />);
+    await act(async () => {
+      settlePut(ok);
+      await (put as Promise<AdminUser> | null)?.catch(() => undefined);
+    });
+    expect((screen.getByTestId('edit-username-input') as HTMLInputElement).value).toBe('msmith');
+    expect(screen.queryByTestId('edit-username-input-error')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('edit-error-message')).not.toBeInTheDocument();
+    expect(props.onSave).not.toHaveBeenCalled();
+  });
+
+  it('a refused PATCH that settles after the page reopened the dialog neither shows its error nor ends the new save', async () => {
+    const saves: Array<ReturnType<typeof deferred>> = [];
+    const onSave = jest.fn(() => {
+      const pending = deferred();
+      saves.push(pending);
+      return pending.promise;
+    });
+    const { rerender } = render(<EditUserModal {...props} onSave={onSave} />);
+    fireEvent.change(screen.getByTestId('edit-role-select'), { target: { value: 'ANALYST' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('edit-save-button'));
+    });
+    rerender(<EditUserModal {...props} onSave={onSave} isOpen={false} />);
+    rerender(<EditUserModal {...props} onSave={onSave} user={other} />);
+    fireEvent.change(screen.getByTestId('edit-role-select'), { target: { value: 'VIEWER' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('edit-save-button'));
+    });
+    expect(onSave).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      saves[0].reject(new ApiError({ status: 409, detail: 'Roles come from Cognito.' }));
+      await saves[0].promise.catch(() => undefined);
+    });
+    // The new opening's own save is still in flight, and the old error is not in it.
+    expect(screen.queryByTestId('edit-error-message')).not.toBeInTheDocument();
+    expect(screen.getByTestId('edit-save-button')).toHaveTextContent('Saving…');
+    expect(screen.getByTestId('edit-cancel-button')).toBeDisabled();
+    await act(async () => {
+      saves[1].resolve();
+      await saves[1].promise;
+    });
+    expect(screen.getByTestId('edit-save-button')).toHaveTextContent('Save changes');
+  });
+
+  it('under Cognito: the flag is read-only and there is no password; on your own row neither is offered', () => {
+    const { unmount } = render(<EditUserModal {...props} authProvider="cognito" />);
+    expect(screen.getByTestId('edit-superuser-readonly')).toHaveTextContent(SUPERUSER_FROM_COGNITO);
+    expect(screen.queryByTestId('edit-superuser-toggle')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('edit-password-input')).not.toBeInTheDocument();
+    unmount();
+    render(<EditUserModal {...props} currentUserId="user-1" />);
+    expect(screen.queryByTestId('edit-superuser-toggle')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('edit-password-input')).not.toBeInTheDocument();
+    expect(screen.getByTestId('user-edit-form')).toBeInTheDocument();
+  });
+
+  it('with no sign-in provider known, neither the flag nor a password is offered', () => {
+    render(<EditUserModal {...props} authProvider={null} />);
+    expect(screen.getByTestId('user-edit-form')).toBeInTheDocument();
+    expect(screen.queryByTestId('edit-superuser-toggle')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('edit-superuser-readonly')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('edit-password-input')).not.toBeInTheDocument();
+  });
+
+  describe('axe finds nothing (colour contrast is not computable in jsdom)', () => {
+    const axeOptions: axe.RunOptions = { rules: { 'color-contrast': { enabled: false } } };
+
+    async function violations() {
+      const dialog = screen.getByRole('dialog');
+      const result = await axe.run(dialog, axeOptions);
+      const found = result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(', ')}`);
+      if (found.length === 0) expect(result.passes.map((p) => p.id)).toContain('label');
+      return found;
+    }
+
+    it('with every field and errors at three of them', async () => {
+      render(<EditUserModal {...props} />);
+      fireEvent.change(screen.getByTestId('edit-username-input'), { target: { value: 'j' } });
+      fireEvent.change(screen.getByTestId('edit-email-input'), { target: { value: '' } });
+      fireEvent.change(screen.getByTestId('edit-password-input'), { target: { value: 'NewPassw0rd' } });
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('edit-save-button'));
+      });
+      expect(screen.getByTestId('edit-password-confirm-input-error')).toBeInTheDocument();
+      expect(await violations()).toStrictEqual([]);
+    });
+
+    it('while it asks about the superuser flag', async () => {
+      render(<EditUserModal {...props} />);
+      fireEvent.click(screen.getByTestId('edit-superuser-toggle'));
+      expect(screen.getByTestId('edit-superuser-confirm')).toBeInTheDocument();
+      expect(await violations()).toStrictEqual([]);
+    });
+
+    it('under Cognito', async () => {
+      render(<EditUserModal {...props} authProvider="cognito" />);
+      expect(await violations()).toStrictEqual([]);
     });
   });
 });

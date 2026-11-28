@@ -2731,6 +2731,13 @@ text = "Request Body: as Update User; password is treated the same way"
 by = ["test:backend/tests/integration/api/test_own_password_change.py::test_own_password_via_put_is_refused"]
 
 [[unit]]
+text = "In the dashboard: the Edit user dialog calls it for a name, username, email, superuser flag or new password, with the username and email every time."
+by = [
+    "test:frontend/src/tests/admin/services/admin.test.ts::sends PUT with the body as given, and returns the account",
+    "test:frontend/src/tests/admin/EditUserModal.test.tsx::the details go to onUpdate first, with the username and email, then the role alone to onSave",
+]
+
+[[unit]]
 text = "Response: 200 OK, the user"
 by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot"]
 
@@ -2773,7 +2780,7 @@ by = [
 ]
 
 [[unit]]
-text = "This is what the dashboard's Edit user dialog calls."
+text = "The dashboard's Edit user dialog calls it for a changed role or active status."
 by = [
     "test:frontend/src/tests/admin/services/admin.test.ts::sends PATCH (upper case) with only the fields given",
     "test:frontend/src/tests/admin/EditUserModal.test.tsx::changing only the role sends exactly {role}",

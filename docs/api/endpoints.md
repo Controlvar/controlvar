@@ -1450,6 +1450,8 @@ an id like any other, so send each visitor's own id.
 - **Description**: Update any user, including `is_superuser` (superuser only)
 - **Headers**: Authorization: Bearer {token}
 - **Request Body**: as Update User; `password` is treated the same way
+- **In the dashboard**: the Edit user dialog calls it for a name, username,
+  email, superuser flag or new password, with the username and email every time.
 - **Your own access**: a superuser cannot remove their own superuser access or
   deactivate their own account here; another superuser does it. The request is
   refused when it would change your own `is_superuser` or `is_active` from
@@ -1484,7 +1486,8 @@ an id like any other, so send each visitor's own id.
 - **Endpoint**: `PATCH /api/v1/admin/users/{user_id}`
 - **Stability**: beta (`x-stability: beta`); the shape may still change.
 - **Description**: Change another account's role, its active status, or both
-  (superuser only). This is what the dashboard's Edit user dialog calls.
+  (superuser only). The dashboard's Edit user dialog calls it for a changed role or
+  active status.
 - **Headers**: Authorization: Bearer {token}
 - **Request Body**: only the keys to change, at least one of them:
   ```json

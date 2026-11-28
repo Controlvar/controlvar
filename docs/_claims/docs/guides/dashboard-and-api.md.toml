@@ -228,7 +228,7 @@ text = "Turn sequential testing (beta) on or off for an existing draft, and set 
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
-text = "Set another user's password; change their name, email, username and superuser flag | API only | Authentication user guide"
+text = "Set another user's password; change their name, email, username and superuser flag | Dashboard | Authentication user guide"
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]

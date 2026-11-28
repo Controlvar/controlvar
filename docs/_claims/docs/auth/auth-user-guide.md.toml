@@ -275,16 +275,19 @@ text = "With AUTH_PROVIDER=local (the default) there is no self-service reset."
 by = ["test:backend/tests/unit/api/test_cognito_only_routes.py::test_local_provider_answers_fixed_404"]
 
 [[unit]]
-text = "An administrator with a superuser account sets a new password for you through the API, without knowing the old one: PUT /api/v1/admin/users/{user_id} with a JSON body of {\"password\": \"<new password>\"} and the administrator's bearer token."
+text = "An administrator with a superuser account sets a new password for you, without knowing the old one, in the dashboard's Edit dialog on Admin → Users (see Managing users in the dashboard)."
+by = [
+    "test:frontend/src/tests/admin/EditUserModal.test.tsx::a new password is sent only once its confirmation matches",
+    "test:backend/tests/integration/api/test_own_password_change.py::test_superuser_resets_another_account",
+]
+
+[[unit]]
+text = "Through the API it is PUT /api/v1/admin/users/{user_id} with a JSON body of your account's username and email and \"password\": \"<new password>\", and the administrator's bearer token."
 by = ["test:backend/tests/integration/api/test_own_password_change.py::test_superuser_resets_another_account"]
 
 [[unit]]
 text = "PUT /api/v1/users/{user_id} accepts the same password field."
 by = ["test:backend/tests/integration/api/test_own_password_change.py::test_superuser_resets_another_account"]
-
-[[unit]]
-text = "The dashboard's Edit dialog on Admin → Users changes the role and whether the account is active, not the password."
-by = ["test:frontend/src/tests/admin/EditUserModal.test.tsx"]
 
 [[unit]]
 text = "Nobody can reset their own password this way, administrators included; sign in with the new password and then change it yourself (see Changing Your Password)."
@@ -470,8 +473,15 @@ text = "Opening it needs a superuser account, whatever its role; the table's Sup
 by = ["test:frontend/src/tests/admin/UserTable.test.tsx"]
 
 [[unit]]
-text = "The Admin role alone does not open the admin area, and the dashboard cannot make an existing account a superuser."
+text = "The Admin role alone does not open the admin area."
 by = ["test:frontend/src/tests/admin/withAdminGuard.test.tsx::refuses a non-superuser by default, whatever their role"]
+
+[[unit]]
+text = "With AUTH_PROVIDER=cognito superuser access comes from Cognito groups, and the Edit dialog shows it without changing it."
+by = [
+    "test:frontend/src/tests/admin/EditUserModal.test.tsx::under Cognito: the flag is read-only and there is no password; on your own row neither is offered",
+    "test:backend/tests/integration/api/test_cognito_sign_in_linking.py::test_a_pool_user_in_the_admin_group_gets_an_administrator_account",
+]
 
 [[unit]]
 text = "Invite User creates an account with a temporary password, shown once."
@@ -492,12 +502,30 @@ by = [
 ]
 
 [[unit]]
-text = "Edit changes an account's role, whether it is active, or both."
+text = "Edit changes an account's role and whether it is active, and its name, username and email."
 by = ["test:frontend/src/tests/admin/EditUserModal.test.tsx"]
 
 [[unit]]
-text = "Save is available once something has changed, and only what changed is sent (PATCH /api/v1/admin/users/{user_id}, see the API reference)."
-by = ["test:frontend/src/tests/admin/EditUserModal.test.tsx"]
+text = "With AUTH_PROVIDER=local it also makes another account a superuser, asking first, or removes that, and sets another account's password, typed twice; it offers neither on your own account."
+by = [
+    "test:frontend/src/tests/admin/EditUserModal.test.tsx::turning the superuser flag on asks first, and Make superuser sends it",
+    "test:frontend/src/tests/admin/EditUserModal.test.tsx::turning another superuser's flag off asks nothing, says what it does, and sends is_superuser: false",
+    "test:frontend/src/tests/admin/EditUserModal.test.tsx::a new password is sent only once its confirmation matches",
+    "test:frontend/src/tests/admin/EditUserModal.test.tsx::under Cognito: the flag is read-only and there is no password; on your own row neither is offered",
+]
+
+[[unit]]
+text = "Save is available once something has changed."
+by = ["test:frontend/src/tests/admin/EditUserModal.test.tsx::Save is disabled until something changes, and again when it is changed back"]
+
+[[unit]]
+text = "The name, username, email, superuser flag and password go first, to PUT /api/v1/admin/users/{user_id}, with the username and email every time; then only a changed role or active status goes to PATCH /api/v1/admin/users/{user_id} (see the API reference)."
+by = [
+    "test:frontend/src/tests/admin/EditUserModal.test.tsx::the details go to onUpdate first, with the username and email, then the role alone to onSave",
+    "test:frontend/src/tests/admin/EditUserModal.test.tsx::changing only the role sends exactly {role}",
+    "test:frontend/src/tests/admin/services/admin.test.ts::sends PUT with the body as given, and returns the account",
+    "test:frontend/src/tests/admin/services/admin.test.ts::sends PATCH (upper case) with only the fields given",
+]
 
 [[unit]]
 text = "After a save the list reloads on the page and search you were on."
@@ -618,6 +646,17 @@ by = ["test:frontend/src/tests/admin/EditUserModal.test.tsx"]
 [[unit]]
 text = "\"This user no longer exists\" means someone deleted the account; closing the dialog refreshes the list."
 by = ["test:frontend/src/tests/admin/EditUserModal.test.tsx::after a 404, closing asks the page to reload the list"]
+
+[[unit]]
+text = "An email address the API refuses, or one another account already uses, is shown at the Email field, and nothing is saved."
+by = [
+    "test:frontend/src/tests/admin/EditUserModal.test.tsx::an email the API refuses is shown at its field, and no PATCH is sent",
+    "test:frontend/src/tests/admin/EditUserModal.test.tsx::an email another account holds (409) is shown at its field, and no PATCH is sent",
+]
+
+[[unit]]
+text = "When the name, username, email, superuser flag or password is saved and the role or active status is not, the dialog says so."
+by = ["test:frontend/src/tests/admin/EditUserModal.test.tsx::details saved and the role refused: says the details were saved, and closing reloads the list"]
 
 [[unit]]
 text = "Common Error Scenarios and Solutions"

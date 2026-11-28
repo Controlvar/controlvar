@@ -8,15 +8,31 @@ import fs from 'fs';
 import path from 'path';
 import React from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import UsersPage from '@/pages/admin/users';
+import UsersPage, { UserManagementPage } from '@/pages/admin/users';
 // The edit dialog makes `#__next` inert and portals beside it, so the page is
 // mounted the way Next mounts it (#369).
 import { APP_ROOT_ID, renderInAppRoot as render } from '@/tests/helpers/renderInAppRoot';
 import { watchLiveRegions } from '@/tests/helpers/watchLiveRegions';
 import { AuthProvider } from '@/contexts/AuthContext';
-import { FORBIDDEN_MESSAGE, NOT_FOUND_MESSAGE } from '@/components/admin/users/EditUserModal';
+import { AuthConfigProvider, __resetAuthConfigCache } from '@/contexts/AuthConfigContext';
+import {
+  DETAILS_SAVED,
+  EMAIL_REFUSED,
+  EMAIL_TAKEN,
+  FORBIDDEN_MESSAGE,
+  NOT_FOUND_MESSAGE,
+  OWN_PASSWORD_NOTE,
+  PASSWORDS_IN_COGNITO,
+  PASSWORD_MISMATCH,
+  PASSWORD_REFUSED,
+  SAVING_NOTE,
+  SUPERUSER_FROM_COGNITO,
+  USERNAME_TAKEN,
+  superuserQuestion,
+} from '@/components/admin/users/EditUserModal';
 import { TOKEN_STORAGE_KEY, serverErrorMessage, unreachableMessage } from '@/services/api';
 import type { AdminUser, UserRole } from '@/types/admin';
+import { shapeErrors } from '../helpers/openapiShape';
 
 jest.mock('next/router', () => ({
   useRouter: () => ({
@@ -143,6 +159,8 @@ const ME = {
 
 let users: AdminUser[];
 let patchResponse: FakeResponse | 'network';
+/** What `PUT /api/v1/admin/users/{id}` answers (#2279); a 200 saves the body. */
+let putResponse: FakeResponse | 'network';
 let captured: Captured[];
 let listUrls: string[];
 /** The ids `DELETE /api/v1/admin/users/{id}/2fa` was sent for. */
@@ -214,12 +232,16 @@ function route(url: string, init: RequestInit = {}): Promise<Response> {
   if (match && method !== 'GET' && method !== 'DELETE') {
     const body = JSON.parse(String(init.body ?? '{}'));
     captured.push({ method, url, body });
-    if (patchResponse === 'network') return Promise.reject(new TypeError('Failed to fetch'));
-    if (patchResponse.status === 200) {
-      users = users.map((u) => (u.id === match[1] ? { ...u, ...body } : u));
+    const answer = method === 'PUT' ? putResponse : patchResponse;
+    if (answer === 'network') return Promise.reject(new TypeError('Failed to fetch'));
+    if (answer.status === 200) {
+      // A password is hashed by the API and never part of the account it returns.
+      const { password: _password, ...fields } = body;
+      void _password;
+      users = users.map((u) => (u.id === match[1] ? { ...u, ...fields } : u));
       return Promise.resolve(respond({ status: 200, body: users.find((u) => u.id === match[1]) }));
     }
-    return Promise.resolve(respond(patchResponse));
+    return Promise.resolve(respond(answer));
   }
   return Promise.resolve(respond({ status: 404, body: { detail: `no route ${method} ${pathname}` } }));
 }
@@ -255,6 +277,7 @@ beforeEach(() => {
   localStorage.setItem(TOKEN_STORAGE_KEY, 'tok');
   users = makeUsers();
   patchResponse = { status: 200 };
+  putResponse = { status: 200 };
   captured = [];
   listUrls = [];
   resets = [];
@@ -359,7 +382,11 @@ describe('/admin/users editing a user', () => {
     await waitFor(() => expect(screen.getByTestId('user-save-status')).toHaveTextContent('Saved changes to bob.'));
     watch.stop();
     expect(document.getElementById(APP_ROOT_ID)).not.toHaveAttribute('inert');
-    expect(watch.changes).toEqual([{ text: 'Saved changes to bob.', underInert: false }]);
+    // The dialog's own saving line first (the dialog is never inert), then the page's.
+    expect(watch.changes).toEqual([
+      { text: SAVING_NOTE, underInert: false },
+      { text: 'Saved changes to bob.', underInert: false },
+    ]);
   });
 
   it.each<[string, FakeResponse | 'network', () => string]>([
@@ -540,5 +567,459 @@ describe('/admin/users clearing Active lists the keys that stop working (#657)',
     for (const field of ['user_id', 'name', 'scopes', 'last_used_at', 'expires_at', 'is_active']) {
       expect(Object.keys(item.properties)).toContain(field);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #2279: the name, username and email; the superuser flag; a new password
+// ---------------------------------------------------------------------------
+
+/** Every request the page sent to `/api/v1/admin/users` or below it. */
+function adminUserRequests(): string[] {
+  return mockFetch.mock.calls
+    .map(([url, init]) => `${((init as RequestInit | undefined)?.method ?? 'GET').toString()} ${new URL(url as string, 'http://localhost').pathname}`)
+    .filter((line) => line.split(' ')[1].startsWith('/api/v1/admin/users'));
+}
+
+async function openBob() {
+  fireEvent.click(screen.getByTestId('edit-user-u-2'));
+  return screen.findByTestId('edit-user-modal');
+}
+
+function type(modal: HTMLElement, testId: string, value: string) {
+  fireEvent.change(within(modal).getByTestId(testId), { target: { value } });
+}
+
+describe('/admin/users who edits the account details (#2279)', () => {
+  // PUT and PATCH /admin/users/{id} depend on get_current_superuser: the flag,
+  // no role (permission-table.json, admin_user_edit_route). The page is the
+  // superuser's, so the four people the API refuses never reach the form.
+  it.each<[string, UserRole, boolean]>([
+    ['an ADMIN who is not a superuser', 'ADMIN', false],
+    ['a DEVELOPER', 'DEVELOPER', false],
+    ['an ANALYST', 'ANALYST', false],
+    ['a VIEWER', 'VIEWER', false],
+  ])('%s is refused: no form, and no request to /api/v1/admin/users', async (_who, role, isSuperuser) => {
+    mockFetch.mockImplementation((url: string, init?: RequestInit) =>
+      new URL(url, 'http://localhost').pathname === '/api/v1/auth/me'
+        ? Promise.resolve(respond({ status: 200, body: { ...ME, role, is_superuser: isSuperuser } }))
+        : route(url, init),
+    );
+    render(
+      <AuthProvider>
+        <UsersPage />
+      </AuthProvider>,
+    );
+    expect(await screen.findByText(/a superuser account/i)).toBeInTheDocument();
+    expect(screen.queryByTestId('user-management-page')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('user-edit-form')).not.toBeInTheDocument();
+    expect(adminUserRequests()).toEqual([]);
+  });
+
+  it('a VIEWER superuser is accepted: the form is there', async () => {
+    mockFetch.mockImplementation((url: string, init?: RequestInit) =>
+      new URL(url, 'http://localhost').pathname === '/api/v1/auth/me'
+        ? Promise.resolve(respond({ status: 200, body: { ...ME, role: 'VIEWER', is_superuser: true } }))
+        : route(url, init),
+    );
+    await renderPage();
+    const modal = await openBob();
+    expect(within(modal).getByTestId('user-edit-form')).toBeInTheDocument();
+    expect(within(modal).getByTestId('edit-superuser-toggle')).toBeInTheDocument();
+    expect(within(modal).getByTestId('edit-password-input')).toBeInTheDocument();
+  });
+
+  it('the page itself asks canEditUsers: without the guard, an ADMIN who is not a superuser gets no form', async () => {
+    // The guard keeps them out first; this holds the page's own check to the helper.
+    mockFetch.mockImplementation((url: string, init?: RequestInit) =>
+      new URL(url, 'http://localhost').pathname === '/api/v1/auth/me'
+        ? Promise.resolve(respond({ status: 200, body: { ...ME, role: 'ADMIN', is_superuser: false } }))
+        : route(url, init),
+    );
+    render(
+      <AuthProvider>
+        <UserManagementPage />
+      </AuthProvider>,
+    );
+    await screen.findByTestId('edit-user-u-2');
+    const modal = await openBob();
+    expect(within(modal).getByTestId('edit-role-select')).toBeInTheDocument();
+    expect(within(modal).queryByTestId('user-edit-form')).not.toBeInTheDocument();
+    expect(within(modal).queryByTestId('edit-password-input')).not.toBeInTheDocument();
+  });
+});
+
+describe('/admin/users the account details (#2279)', () => {
+  it('the dialog edits the name: one PUT with the username and email, which the snapshot accepts', async () => {
+    await renderPage();
+    const modal = await openBob();
+    const form = within(modal).getByTestId('user-edit-form');
+    expect((within(form).getByTestId('edit-username-input') as HTMLInputElement).value).toBe('bob');
+    expect((within(form).getByTestId('edit-email-input') as HTMLInputElement).value).toBe('bob@example.com');
+    type(modal, 'edit-full-name-input', '  Bob Stone ');
+    await save();
+
+    expect(captured.map((c) => c.method)).toEqual(['PUT']);
+    expect(captured[0].url).toMatch(/\/api\/v1\/admin\/users\/u-2$/);
+    // The route requires the username and email; never the role or is_active.
+    expect(captured[0].body).toStrictEqual({ full_name: 'Bob Stone', username: 'bob', email: 'bob@example.com' });
+    expect(shapeErrors('UserUpdate', captured[0].body)).toEqual([]);
+    await waitFor(() => expect(screen.queryByTestId('edit-user-modal')).not.toBeInTheDocument());
+    expect(screen.getByTestId('user-save-status')).toHaveTextContent('Saved changes to bob.');
+  });
+
+  it('a new username and email are sent, and the save is announced under the new username', async () => {
+    await renderPage();
+    const modal = await openBob();
+    type(modal, 'edit-username-input', 'robert');
+    type(modal, 'edit-email-input', 'robert@example.com');
+    await save();
+    expect(captured).toHaveLength(1);
+    expect(captured[0].body).toStrictEqual({ username: 'robert', email: 'robert@example.com' });
+    await waitFor(() => expect(screen.getByTestId('user-save-status')).toHaveTextContent('Saved changes to robert.'));
+  });
+
+  it('a role and an email together: PUT for the email first, then PATCH for the role alone', async () => {
+    await renderPage();
+    const modal = await openBobAndChooseAnalyst();
+    type(modal, 'edit-email-input', 'robert@example.com');
+    await save();
+    expect(captured.map((c) => [c.method, c.body])).toStrictEqual([
+      ['PUT', { username: 'bob', email: 'robert@example.com' }],
+      ['PATCH', { role: 'ANALYST' }],
+    ]);
+  });
+
+  it('clearing the name sends null, which the snapshot accepts', async () => {
+    users = users.map((u) => (u.id === 'u-2' ? { ...u, full_name: 'Bob Stone' } : u));
+    await renderPage();
+    const modal = await openBob();
+    type(modal, 'edit-full-name-input', '');
+    await save();
+    expect(captured[0].body).toStrictEqual({ full_name: null, username: 'bob', email: 'bob@example.com' });
+    expect(shapeErrors('UserUpdate', captured[0].body)).toEqual([]);
+  });
+
+  it('an empty username or email is refused at its field before anything is sent', async () => {
+    await renderPage();
+    const modal = await openBob();
+    type(modal, 'edit-username-input', 'bo');
+    type(modal, 'edit-email-input', '   ');
+    await save();
+    expect(captured).toEqual([]);
+    const username = within(modal).getByTestId('edit-username-input');
+    expect(username).toHaveAttribute('aria-invalid', 'true');
+    expect(within(modal).getByTestId('edit-username-input-error')).toHaveTextContent('Enter a username of 3 to 50 characters.');
+    expect(within(modal).getByTestId('edit-email-input-error')).toHaveTextContent('Enter an email address.');
+    expect(document.activeElement).toBe(username);
+  });
+
+  it('a stored email the API refuses is shown at the email field, and nothing else is saved', async () => {
+    // A Cognito-created account can hold an address EmailStr refuses; the PUT
+    // resends it, and the API answers 422 naming the field.
+    users = users.map((u) => (u.id === 'u-2' ? { ...u, email: 'bob@corp.local' } : u));
+    putResponse = {
+      status: 422,
+      body: {
+        detail: [
+          {
+            type: 'value_error',
+            loc: ['body', 'email'],
+            msg: 'value is not a valid email address: The part after the @-sign is a special-use or reserved name that cannot be used with email.',
+          },
+        ],
+      },
+    };
+    await renderPage();
+    const modal = await openBobAndChooseAnalyst();
+    type(modal, 'edit-full-name-input', 'Bob Stone');
+    await save();
+
+    expect(captured.map((c) => c.method)).toEqual(['PUT']);
+    expect(captured[0].body.email).toBe('bob@corp.local');
+    const email = within(modal).getByTestId('edit-email-input');
+    expect(email).toHaveAttribute('aria-invalid', 'true');
+    expect(email.getAttribute('aria-describedby')).toBe('edit-email-error');
+    expect(within(modal).getByTestId('edit-email-input-error')).toHaveTextContent(EMAIL_REFUSED);
+    expect(document.activeElement).toBe(email);
+    expect(modal).not.toHaveTextContent('special-use');
+    expect(within(modal).queryByTestId('edit-error-message')).not.toBeInTheDocument();
+
+    // Corrected, the same Save sends both.
+    putResponse = { status: 200 };
+    type(modal, 'edit-email-input', 'bob@corp.example.com');
+    expect(within(modal).queryByTestId('edit-email-input-error')).not.toBeInTheDocument();
+    await save();
+    expect(captured.map((c) => c.method)).toEqual(['PUT', 'PUT', 'PATCH']);
+  });
+
+  it.each<[string, string, string, string]>([
+    ['email', 'Email already registered', 'edit-email-input-error', EMAIL_TAKEN],
+    ['username', 'Username already registered', 'edit-username-input-error', USERNAME_TAKEN],
+  ])('409 for the %s is shown at its field', async (_field, detail, errorId, sentence) => {
+    putResponse = { status: 409, body: { detail } };
+    await renderPage();
+    const modal = await openBob();
+    type(modal, 'edit-email-input', 'alice@example.com');
+    type(modal, 'edit-username-input', 'alice');
+    await save();
+    expect(within(modal).getByTestId(errorId)).toHaveTextContent(sentence);
+    expect(within(modal).queryByTestId('edit-error-message')).not.toBeInTheDocument();
+  });
+
+  it('PUT saved and PATCH refused: says the details were saved, and Save then sends only the PATCH', async () => {
+    patchResponse = {
+      status: 409,
+      body: {
+        detail:
+          "Roles on this deployment come from Cognito groups and are updated on every request. Change this user's group in Cognito instead.",
+      },
+    };
+    await renderPage();
+    const modal = await openBobAndChooseAnalyst();
+    type(modal, 'edit-full-name-input', 'Bob Stone');
+    await save();
+    const error = within(modal).getByTestId('edit-error-message');
+    expect(error.textContent).toBe(
+      `${DETAILS_SAVED} For the role and Active: Roles on this deployment come from Cognito groups and are updated on every request. Change this user's group in Cognito instead.`,
+    );
+    expect((within(modal).getByTestId('edit-full-name-input') as HTMLInputElement).value).toBe('Bob Stone');
+
+    await save();
+    expect(captured.map((c) => c.method)).toEqual(['PUT', 'PATCH', 'PATCH']);
+    const listsBefore = listUrls.length;
+    fireEvent.click(within(modal).getByTestId('edit-cancel-button'));
+    await waitFor(() => expect(listUrls.length).toBe(listsBefore + 1));
+    await waitFor(() => expect(screen.queryByTestId('loading-skeleton')).not.toBeInTheDocument());
+  });
+
+  /**
+   * Opens bob, asks for a new username and the Analyst role, and holds the PUT;
+   * Save, then Escape and Cancel are tried while it is out. Returns the dialog
+   * and the function that lets the PUT answer `late`.
+   */
+  async function saveBobAndTryToClose(late: FakeResponse) {
+    await renderPage();
+    const modal = await openBobAndChooseAnalyst();
+    type(modal, 'edit-username-input', 'bobby');
+    let settle: () => void = () => {};
+    mockFetch.mockImplementation((url: string, init: RequestInit = {}) => {
+      const { pathname } = new URL(url, 'http://localhost');
+      if ((init.method ?? 'GET') === 'PUT' && pathname === '/api/v1/admin/users/u-2') {
+        return new Promise<Response>((resolve) => {
+          settle = () => resolve(late.status === 200 ? route(url, init) : respond(late));
+        });
+      }
+      return route(url, init);
+    });
+    await save();
+    expect(within(modal).getByTestId('edit-saving-note')).toHaveTextContent(SAVING_NOTE);
+    expect(within(modal).getByTestId('edit-cancel-button')).toBeDisabled();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(within(modal).getByTestId('edit-cancel-button'));
+    expect(screen.getByTestId('edit-user-modal')).toBe(modal);
+    return { modal, settle };
+  }
+
+  it('saved: Escape and Cancel wait while the PUT is out, so the role is saved too and the list shows both', async () => {
+    const { settle } = await saveBobAndTryToClose({ status: 200 });
+    await act(async () => {
+      settle();
+    });
+    await waitFor(() => expect(screen.queryByTestId('edit-user-modal')).not.toBeInTheDocument());
+    expect(adminUserRequests().filter((line) => !line.startsWith('GET'))).toEqual([
+      'PUT /api/v1/admin/users/u-2',
+      'PATCH /api/v1/admin/users/u-2',
+    ]);
+    expect(users[1]).toMatchObject({ username: 'bobby', role: 'ANALYST' });
+    await waitFor(() => expect(screen.getByTestId('user-save-status')).toHaveTextContent('Saved changes to bobby.'));
+    const row = (await screen.findByTestId('edit-user-u-2')).closest('tr') as HTMLElement;
+    expect(row).toHaveTextContent('bobby');
+    expect(row).toHaveTextContent('Analyst');
+  });
+
+  it('refused: Escape and Cancel wait while the PUT is out; then the dialog says why, sends nothing more, and closes', async () => {
+    const { modal, settle } = await saveBobAndTryToClose({
+      status: 409,
+      body: { detail: 'Username already registered' },
+    });
+    await act(async () => {
+      settle();
+    });
+    expect(within(modal).getByTestId('edit-username-input-error')).toHaveTextContent(USERNAME_TAKEN);
+    expect(within(modal).getByTestId('edit-saving-note')).toBeEmptyDOMElement();
+    expect(adminUserRequests().filter((line) => !line.startsWith('GET'))).toEqual([
+      'PUT /api/v1/admin/users/u-2',
+    ]);
+    expect(within(modal).getByTestId('edit-cancel-button')).toBeEnabled();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('edit-user-modal')).not.toBeInTheDocument());
+  });
+});
+
+describe('/admin/users a new password, local sign-in (#2279)', () => {
+  it('a confirmation that does not match is refused at its field, and nothing is sent', async () => {
+    await renderPage();
+    const modal = await openBob();
+    type(modal, 'edit-password-input', 'NewPassw0rd');
+    type(modal, 'edit-password-confirm-input', 'NewPassw0rx');
+    await save();
+    expect(captured).toEqual([]);
+    const confirm = within(modal).getByTestId('edit-password-confirm-input');
+    expect(confirm).toHaveAttribute('aria-invalid', 'true');
+    expect(within(modal).getByTestId('edit-password-confirm-input-error')).toHaveTextContent(PASSWORD_MISMATCH);
+    expect(document.activeElement).toBe(confirm);
+  });
+
+  it('a matching password is sent with the username and email, never shown, and the fields are new-password', async () => {
+    await renderPage();
+    const modal = await openBob();
+    const input = within(modal).getByTestId('edit-password-input');
+    expect(input).toHaveAttribute('type', 'password');
+    expect(input).toHaveAttribute('autocomplete', 'new-password');
+    expect(within(modal).getByTestId('edit-password-confirm-input')).toHaveAttribute('autocomplete', 'new-password');
+    // Not the browser's saved sign-in either.
+    expect(within(modal).getByTestId('edit-username-input')).toHaveAttribute('autocomplete', 'off');
+    type(modal, 'edit-password-input', 'NewPassw0rd');
+    type(modal, 'edit-password-confirm-input', 'NewPassw0rd');
+    await save();
+    expect(captured).toHaveLength(1);
+    expect(captured[0]).toMatchObject({ method: 'PUT' });
+    expect(captured[0].body).toStrictEqual({ username: 'bob', email: 'bob@example.com', password: 'NewPassw0rd' });
+    expect(shapeErrors('UserUpdate', captured[0].body)).toEqual([]);
+    expect(document.body.textContent).not.toContain('NewPassw0rd');
+  });
+
+  it("a password the API refuses (422) is shown at its field in the dialog's own words", async () => {
+    putResponse = {
+      status: 422,
+      body: { detail: [{ type: 'value_error', loc: ['body', 'password'], msg: 'Value error, Password must contain at least one digit' }] },
+    };
+    await renderPage();
+    const modal = await openBob();
+    type(modal, 'edit-password-input', 'NoDigitsHere');
+    type(modal, 'edit-password-confirm-input', 'NoDigitsHere');
+    await save();
+    expect(within(modal).getByTestId('edit-password-input-error')).toHaveTextContent(PASSWORD_REFUSED);
+    expect(modal).not.toHaveTextContent('Value error');
+  });
+
+  it('your own row offers no password and no superuser flag, and says where your password changes', async () => {
+    await renderPage();
+    fireEvent.click(screen.getByTestId('edit-user-me-1'));
+    const modal = await screen.findByTestId('edit-user-modal');
+    expect(within(modal).getByTestId('user-edit-form')).toBeInTheDocument();
+    expect(within(modal).queryByTestId('edit-password-input')).not.toBeInTheDocument();
+    expect(within(modal).queryByTestId('edit-superuser-toggle')).not.toBeInTheDocument();
+    expect(within(modal).getByTestId('edit-password-note')).toHaveTextContent(OWN_PASSWORD_NOTE);
+    type(modal, 'edit-full-name-input', 'Carol Diaz');
+    await save();
+    expect(captured[0].body).toStrictEqual({ full_name: 'Carol Diaz', username: 'carol', email: 'carol@example.com' });
+  });
+});
+
+describe('/admin/users the superuser flag, local sign-in (#2279)', () => {
+  it('turning it on asks first; Keep as is changes nothing', async () => {
+    await renderPage();
+    const modal = await openBob();
+    const toggle = within(modal).getByTestId('edit-superuser-toggle') as HTMLInputElement;
+    fireEvent.click(toggle);
+    const ask = within(modal).getByTestId('edit-superuser-confirm');
+    expect(ask).toHaveTextContent(superuserQuestion('bob@example.com'));
+    expect(toggle.checked).toBe(false);
+    expect(within(modal).getByTestId('edit-save-button')).toBeDisabled();
+    expect(document.activeElement).toBe(within(modal).getByTestId('edit-superuser-keep'));
+
+    fireEvent.click(within(modal).getByTestId('edit-superuser-keep'));
+    expect(within(modal).queryByTestId('edit-superuser-confirm')).not.toBeInTheDocument();
+    expect(toggle.checked).toBe(false);
+    expect(document.activeElement).toBe(toggle);
+    expect(within(modal).getByTestId('edit-save-button')).toBeDisabled();
+    expect(captured).toEqual([]);
+  });
+
+  it('Make superuser, then Save, sends is_superuser: true with the username and email', async () => {
+    await renderPage();
+    const modal = await openBob();
+    fireEvent.click(within(modal).getByTestId('edit-superuser-toggle'));
+    fireEvent.click(within(modal).getByTestId('edit-superuser-make'));
+    expect((within(modal).getByTestId('edit-superuser-toggle') as HTMLInputElement).checked).toBe(true);
+    await save();
+    expect(captured).toHaveLength(1);
+    expect(captured[0].body).toStrictEqual({ username: 'bob', email: 'bob@example.com', is_superuser: true });
+    expect(shapeErrors('UserUpdate', captured[0].body)).toEqual([]);
+  });
+
+  it('turning it off on another superuser says what that does, and sends is_superuser: false', async () => {
+    users = users.map((u) => (u.id === 'u-2' ? { ...u, is_superuser: true } : u));
+    await renderPage();
+    const modal = await openBob();
+    fireEvent.click(within(modal).getByTestId('edit-superuser-toggle'));
+    expect(within(modal).queryByTestId('edit-superuser-confirm')).not.toBeInTheDocument();
+    expect(within(modal).getByTestId('edit-superuser-remove-note')).toBeInTheDocument();
+    await save();
+    expect(captured[0].body).toStrictEqual({ username: 'bob', email: 'bob@example.com', is_superuser: false });
+  });
+});
+
+describe('/admin/users under Cognito (#2279)', () => {
+  const COGNITO_CONFIG = {
+    provider: 'cognito',
+    hosted_ui_domain: 'pool-a.auth.eu-west-1.amazoncognito.com',
+    client_id: 'clientpoola',
+  };
+
+  beforeEach(() => {
+    __resetAuthConfigCache();
+    mockFetch.mockImplementation((url: string, init?: RequestInit) => {
+      const { pathname } = new URL(url, 'http://localhost');
+      if (pathname === '/api/v1/auth/config') return Promise.resolve(respond({ status: 200, body: COGNITO_CONFIG }));
+      // Under Cognito the dashboard reads the account from /users/me.
+      if (pathname === '/api/v1/users/me') {
+        const { auth_provider: _provider, ...account } = ME;
+        void _provider;
+        return Promise.resolve(respond({ status: 200, body: account }));
+      }
+      return route(url, init);
+    });
+  });
+
+  afterEach(() => {
+    __resetAuthConfigCache();
+  });
+
+  async function renderCognitoPage() {
+    render(
+      <AuthConfigProvider>
+        <AuthProvider>
+          <UsersPage />
+        </AuthProvider>
+      </AuthConfigProvider>,
+    );
+    await screen.findByTestId('user-management-page');
+    await screen.findByTestId('edit-user-u-2');
+  }
+
+  it('the superuser flag is read-only, and no PUT carries it or a password', async () => {
+    await renderCognitoPage();
+    const modal = await openBob();
+    expect(within(modal).queryByTestId('edit-superuser-toggle')).not.toBeInTheDocument();
+    expect(within(modal).getByTestId('edit-superuser-readonly')).toHaveTextContent(`No. ${SUPERUSER_FROM_COGNITO}`);
+    expect(within(modal).queryByTestId('edit-password-input')).not.toBeInTheDocument();
+    expect(within(modal).getByTestId('edit-password-note')).toHaveTextContent(PASSWORDS_IN_COGNITO);
+
+    type(modal, 'edit-full-name-input', 'Bob Stone');
+    await save();
+    expect(captured.map((c) => c.method)).toEqual(['PUT']);
+    expect(captured[0].body).toStrictEqual({ full_name: 'Bob Stone', username: 'bob', email: 'bob@example.com' });
+    expect(captured.some((c) => 'is_superuser' in c.body || 'password' in c.body)).toBe(false);
+  });
+
+  it("a superuser's row says Yes, read-only", async () => {
+    users = users.map((u) => (u.id === 'u-2' ? { ...u, is_superuser: true } : u));
+    await renderCognitoPage();
+    const modal = await openBob();
+    expect(within(modal).getByTestId('edit-superuser-readonly')).toHaveTextContent(`Yes. ${SUPERUSER_FROM_COGNITO}`);
+    expect(within(modal).queryByTestId('edit-superuser-toggle')).not.toBeInTheDocument();
   });
 });

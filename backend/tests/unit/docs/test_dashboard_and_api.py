@@ -839,6 +839,20 @@ STALE: Tuple[Tuple[str, str], ...] = (
         r"creating a split url experiment is an api call",
         "#1961: the new-experiment form creates one in the full profile",
     ),
+    # #2279: the Edit user dialog changes the name, username and email, and with
+    # local sign-in another account's superuser flag and password.
+    (
+        r"cannot make an existing account a superuser",
+        "#2279: with local sign-in the Edit user dialog makes another account a superuser",
+    ),
+    (
+        r"(role|active)[^.]{0,40}, not the password",
+        "#2279: with local sign-in the Edit user dialog sets another account's password",
+    ),
+    (
+        r"sets a new password for you through the api",
+        "#2279: the Edit user dialog sets it; the API is the other way",
+    ),
 )
 
 _DROP = frozenset("*`")
@@ -960,6 +974,14 @@ def test_no_page_repeats_a_removed_dashboard_claim():
         # #1961: user-guide.md, experiment-wizard.md and split-url.md.
         "algorithm**. Create a split URL experiment through the API (`POST /api/v1/experiments/`).",
         "Creating a split URL experiment is an API call, shown on this page.",
+        # #2279: auth-user-guide.md's users section and its reset paragraph.
+        "alone does not open the admin area, and the dashboard cannot make an existing account a\n"
+        "superuser.",
+        "`PUT /api/v1/users/{user_id}` accepts the same `password` field. The dashboard's **Edit**\n"
+        "dialog on **Admin → Users** changes the role and whether the account is active, not the\n"
+        "password.",
+        "administrator with a superuser account sets a new password for you through the API, without\n"
+        "knowing the old one: `PUT /api/v1/admin/users/{user_id}` with a JSON body of",
     ],
 )
 def test_the_sweep_catches_the_removed_wording(removed):

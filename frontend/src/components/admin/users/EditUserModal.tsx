@@ -1,6 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
-import { AdminUser, AdminUserPatch, ApiKey, UserRole, USER_ROLE_LABELS } from '@/types/admin';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AdminUser,
+  AdminUserPatch,
+  AdminUserUpdate,
+  ApiKey,
+  UserRole,
+  USER_ROLE_LABELS,
+} from '@/types/admin';
 import { isApiError } from '@/services/api';
+import { PASSWORD_RULES } from '@/services/password';
 import { demoRefusalMessage } from '@/utils/demoMode';
 import { RequiresModule } from '@/contexts/ModulesContext';
 import { MODULES } from '@/services/modules';
@@ -9,7 +17,7 @@ import { keyState } from '@/components/admin/api-keys/ApiKeyTable';
 import { parseApiTimestamp } from '@/utils/apiTimestamp';
 
 export interface EditUserCloseOptions {
-  /** The list is out of date (the user was not found); reload it. */
+  /** The list is out of date (the user was not found, or part of an edit was saved); reload it. */
   reload?: boolean;
 }
 
@@ -18,12 +26,31 @@ interface EditUserModalProps {
   user: AdminUser | null;
   /** The signed-in user's id. Their own row cannot change its role or be deactivated. */
   currentUserId?: string | null;
+  /**
+   * How this deployment signs in: the signed-in user's `auth_provider`
+   * (`'local'` or `'cognito'`). The superuser flag and a new password are
+   * offered only with `'local'`; with `'cognito'` the flag is shown
+   * read-only, because Cognito groups set it again on the user's next request.
+   */
+  authProvider?: string | null;
   onClose: (options?: EditUserCloseOptions) => void;
   /**
-   * Save `changes` (only the fields that differ from `user`). Resolve on
-   * success; reject with the request's error and the modal shows it.
+   * Save `changes` (only the role and active status that differ from `user`).
+   * Resolve on success; reject with the request's error and the modal shows
+   * it. `changes` is empty when only the account details changed: those were
+   * saved through `onUpdate` first, nothing more is to be sent, and the edit
+   * is done.
    */
   onSave: (userId: string, changes: AdminUserPatch) => Promise<void>;
+  /**
+   * Save the account details (#2279): `PUT /api/v1/admin/users/{id}` with
+   * `body`, which carries the username and email every time and otherwise
+   * only what changed. Resolve with the saved account; reject with the
+   * request's error, which the modal shows at its field where it can. Called
+   * before `onSave`. Without it the dialog edits only the role and active
+   * status.
+   */
+  onUpdate?: (userId: string, body: AdminUserUpdate) => Promise<AdminUser>;
   /**
    * Turn off the user's two-step sign-in (#1812). Resolve on success; reject
    * with the request's error and the modal shows it. Without it the dialog
@@ -71,6 +98,33 @@ export const TWO_FACTOR_RESET_SELF_NOTE = 'Ask another administrator to reset yo
 export const TWO_FACTOR_NOT_LOCAL_MESSAGE =
   'This server does not manage sign-in, so two-step sign-in cannot be reset here.';
 
+// The account details and the superuser flag (#2279). Every refusal of the
+// PUT is one of these fixed sentences, shown at its field; the server's own
+// text is never shown for them.
+export const SUPERUSER_HELP = 'Opens the admin area, whatever the role.';
+export const SUPERUSER_FROM_COGNITO = 'Superuser access comes from Cognito groups.';
+export const SUPERUSER_REMOVE_NOTE = 'They lose access to the admin area when you save.';
+export const PASSWORDS_IN_COGNITO = 'Passwords are kept in Cognito.';
+export const OWN_PASSWORD_NOTE = 'Change your own password on the Change password page, under More.';
+export const PASSWORD_HELP = `${PASSWORD_RULES} Saving it signs them out of every session.`;
+export const PASSWORD_MISMATCH = 'The new password and its confirmation do not match.';
+export const PASSWORD_REFUSED = `The new password does not meet the rules. ${PASSWORD_RULES}`;
+export const USERNAME_REFUSED = 'Enter a username of 3 to 50 characters.';
+export const USERNAME_TAKEN = 'Another account already has this username.';
+export const EMAIL_MISSING = 'Enter an email address.';
+export const EMAIL_REFUSED = 'This email address is not accepted. Enter a valid one to save these changes.';
+export const EMAIL_TAKEN = 'Another account already uses this email address.';
+export const NAME_REFUSED = 'This name is not accepted. Use at most 100 characters.';
+/** Starts the error line when the account details were saved and the role or Active change was not. */
+export const DETAILS_SAVED = 'The account details were saved.';
+/** Shown while a save is in flight, when Escape and Cancel do nothing. */
+export const SAVING_NOTE = 'Saving. A save cannot be cancelled once it is sent.';
+
+/** What turning the superuser flag on asks before it takes effect. */
+export function superuserQuestion(name: string): string {
+  return `Make ${name} a superuser? A superuser opens every admin page, changes any account and can erase data.`;
+}
+
 /**
  * What a reset does, said before it is confirmed. Deliberately says that the
  * session stays: a reset is not a way to sign someone out. The dialog does
@@ -114,6 +168,45 @@ export function editErrorMessage(err: unknown): string {
   return (err as Error)?.message || "Couldn't save the changes.";
 }
 
+/** The fields of the account details form that a refusal can belong to. */
+export type DetailField = 'full_name' | 'username' | 'email' | 'password';
+/** A sentence per field, plus `confirm` for the password's confirmation. */
+export type DetailErrors = Partial<Record<DetailField | 'confirm', string>>;
+
+const REFUSED_AT: Record<DetailField, string> = {
+  full_name: NAME_REFUSED,
+  username: USERNAME_REFUSED,
+  email: EMAIL_REFUSED,
+  password: PASSWORD_REFUSED,
+};
+
+// The 409 details of the PUT route (EMAIL_TAKEN_DETAIL and
+// USERNAME_TAKEN_DETAIL in backend/app/api/v1/endpoints/users.py).
+const DETAIL_EMAIL_TAKEN = 'Email already registered';
+const DETAIL_USERNAME_TAKEN = 'Username already registered';
+
+/**
+ * Where a refused `PUT` belongs: one sentence per field, or `null` when it
+ * belongs to the dialog's own error line. Reads the two 409 details and the
+ * fields a 422 names (`loc: ["body", <field>]`); a 422 that names anything
+ * else is the dialog's.
+ */
+export function detailErrors(err: unknown): DetailErrors | null {
+  if (!isApiError(err)) return null;
+  if (err.status === 409 && err.detail === DETAIL_EMAIL_TAKEN) return { email: EMAIL_TAKEN };
+  if (err.status === 409 && err.detail === DETAIL_USERNAME_TAKEN) return { username: USERNAME_TAKEN };
+  if (err.status !== 422 || !Array.isArray(err.detail) || err.detail.length === 0) return null;
+  const found: DetailErrors = {};
+  for (const item of err.detail) {
+    const loc = item && typeof item === 'object' ? (item as { loc?: unknown }).loc : undefined;
+    if (!Array.isArray(loc) || loc.length !== 2 || loc[0] !== 'body') return null;
+    const field = loc[1];
+    if (typeof field !== 'string' || !Object.prototype.hasOwnProperty.call(REFUSED_AT, field)) return null;
+    found[field as DetailField] = REFUSED_AT[field as DetailField];
+  }
+  return found;
+}
+
 /** The line above the list of keys that stop working, and the sentence read out when it settles. */
 function keysSummary(state: KeysState): string {
   switch (state.kind) {
@@ -138,17 +231,95 @@ function keyLastUsed(key: ApiKey): string {
   return `last used ${Number.isNaN(when.getTime()) ? key.last_used_at : when.toLocaleString()}`;
 }
 
+const INPUT_CLASS =
+  'w-full px-3 py-2 border rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500';
+
+interface TextFieldProps {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  testId: string;
+  type?: 'text' | 'email' | 'password';
+  /** Never the browser's saved sign-in: `off`, or `new-password` for a password. */
+  autoComplete: 'off' | 'new-password';
+  maxLength?: number;
+  help?: string;
+  error?: string;
+  inputRef?: React.Ref<HTMLInputElement>;
+}
+
+/** A labelled input with its help and its error, both linked by `aria-describedby`. */
+function TextField({
+  id,
+  label,
+  value,
+  onChange,
+  testId,
+  type = 'text',
+  autoComplete,
+  maxLength,
+  help,
+  error,
+  inputRef,
+}: TextFieldProps) {
+  const helpId = `${id}-help`;
+  const errorId = `${id}-error`;
+  const describedBy = [help ? helpId : null, error ? errorId : null].filter(Boolean).join(' ');
+  return (
+    <div className="mb-3">
+      <label htmlFor={id} className="block text-sm font-medium text-slate-700 mb-1">
+        {label}
+      </label>
+      <input
+        id={id}
+        ref={inputRef}
+        data-testid={testId}
+        type={type}
+        value={value}
+        autoComplete={autoComplete}
+        spellCheck={false}
+        maxLength={maxLength}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy || undefined}
+        onChange={(e) => onChange(e.target.value)}
+        className={`${INPUT_CLASS} ${error ? 'border-red-600' : 'border-slate-300'}`}
+      />
+      {help && (
+        <p id={helpId} className="mt-1 text-xs text-slate-600">
+          {help}
+        </p>
+      )}
+      {error && (
+        <p id={errorId} data-testid={`${testId}-error`} className="mt-1 text-sm text-red-700">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /**
  * Focus, the Tab trap, Escape, giving focus back and making the page inert are
  * the shared Dialog's (#369). Focus opens on Role, or on Cancel on the
  * signed-in user's own row, where Role and Active are disabled.
+ *
+ * With `onUpdate` the dialog also edits the account details (#2279): name,
+ * username and email for every account; the superuser flag and a new password
+ * for another account under local sign-in. Save sends those with `PUT` first,
+ * then the role and active status with `PATCH` (`onSave`), each only when
+ * something in it changed. The superuser flag is never sent under Cognito.
+ * While a save is in flight, Escape and Cancel do nothing: closing then would
+ * leave the PATCH unsent after the PUT had saved.
  */
 export function EditUserModal({
   isOpen,
   user,
   currentUserId,
+  authProvider,
   onClose,
   onSave,
+  onUpdate,
   onResetTwoFactor,
   listUserKeys,
 }: EditUserModalProps) {
@@ -159,10 +330,28 @@ export function EditUserModal({
   const [notFound, setNotFound] = useState(false);
   // Two-step sign-in reset (#1812): offered, asked to confirm, or done.
   const [reset, setReset] = useState<'offered' | 'confirming' | 'resetting' | 'done'>('offered');
+  // The account details (#2279). `saved` is the account as the last PUT of this
+  // opening returned it, so a retry after a failed PATCH sends only the PATCH.
+  const [saved, setSaved] = useState<AdminUser | null>(null);
+  const [fullName, setFullName] = useState('');
+  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
+  const [superuser, setSuperuser] = useState(false);
+  const [askSuperuser, setAskSuperuser] = useState(false);
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<DetailErrors>({});
   const roleRef = useRef<HTMLSelectElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
   const resetDoneRef = useRef<HTMLParagraphElement>(null);
+  const superuserRef = useRef<HTMLInputElement>(null);
+  const superuserKeepRef = useRef<HTMLButtonElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const usernameRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const confirmRef = useRef<HTMLInputElement>(null);
   // The user's active API keys (#657). Kept while the dialog stays open: a
   // success is not asked for twice, a failure is asked for again.
   const [keys, setKeys] = useState<KeysState>({ kind: 'idle' });
@@ -183,6 +372,15 @@ export function EditUserModal({
       setError(null);
       setNotFound(false);
       setReset('offered');
+      setSaved(null);
+      setFullName(user.full_name ?? '');
+      setUsername(user.username);
+      setEmail(user.email ?? '');
+      setSuperuser(user.is_superuser === true);
+      setAskSuperuser(false);
+      setPassword('');
+      setConfirmPassword('');
+      setFieldErrors({});
       openingRef.current += 1;
       focusSummaryRef.current = false;
       setKeys({ kind: 'idle' });
@@ -194,6 +392,10 @@ export function EditUserModal({
     if (reset === 'done') resetDoneRef.current?.focus();
   }, [reset]);
 
+  useEffect(() => {
+    if (askSuperuser) superuserKeepRef.current?.focus();
+  }, [askSuperuser]);
+
   // After "Try again" succeeds, focus moves to the line that now says what was found.
   useEffect(() => {
     if (keys.kind === 'ok' && focusSummaryRef.current) {
@@ -204,18 +406,75 @@ export function EditUserModal({
 
   if (!isOpen || !user) return null;
 
-  const changes: AdminUserPatch = {};
-  if (role !== null && role !== user.role) changes.role = role;
-  if (isActive !== user.is_active) changes.is_active = isActive;
-  const hasChanges = Object.keys(changes).length > 0;
-  const showDeactivateWarning = user.is_active && !isActive;
-  const displayName = user.email ?? user.username;
-  // Only for an account that has it on, and only where the page can reset it.
-  const showTwoFactor = !!onResetTwoFactor && (user.totp_enabled === true || reset === 'done');
+  // The account as last saved in this opening, or as the list had it.
+  const current = saved && saved.id === user.id ? saved : user;
 
-  // After a reset the list's copy of the user still says two-step sign-in is
-  // on: reload it on the way out.
-  const close = () => onClose(notFound || reset === 'done' ? { reload: true } : undefined);
+  const changes: AdminUserPatch = {};
+  if (role !== null && role !== current.role) changes.role = role;
+  if (isActive !== current.is_active) changes.is_active = isActive;
+
+  const editsDetails = !!onUpdate;
+  const local = authProvider === 'local';
+  const cognito = authProvider === 'cognito';
+  // Your own superuser flag and password are not changed here: the API
+  // refuses both for your own account.
+  const offersSuperuser = editsDetails && local && !isSelf;
+  const offersPassword = editsDetails && local && !isSelf;
+
+  const name = fullName.trim();
+  const login = username.trim();
+  const address = email.trim();
+  const details: Partial<AdminUserUpdate> = {};
+  if (editsDetails) {
+    if (name !== (current.full_name ?? '')) details.full_name = name === '' ? null : name;
+    if (login !== current.username) details.username = login;
+    if (address !== (current.email ?? '')) details.email = address;
+    if (offersSuperuser && superuser !== (current.is_superuser === true)) details.is_superuser = superuser;
+    if (offersPassword && password !== '') details.password = password;
+  }
+  const sendsDetails = Object.keys(details).length > 0;
+  const passwordTyped = offersPassword && (password !== '' || confirmPassword !== '');
+  const hasChanges = Object.keys(changes).length > 0 || sendsDetails || passwordTyped;
+  const showDeactivateWarning = current.is_active && !isActive;
+  const removesSuperuser = offersSuperuser && current.is_superuser === true && !superuser;
+  const displayName = current.email ?? current.username;
+  // Only for an account that has it on, and only where the page can reset it.
+  const showTwoFactor = !!onResetTwoFactor && (current.totp_enabled === true || reset === 'done');
+
+  // After a reset, or once the account details are saved, the list's copy of
+  // the user is out of date: reload it on the way out.
+  const close = () => {
+    setPassword('');
+    setConfirmPassword('');
+    onClose(notFound || reset === 'done' || saved !== null ? { reload: true } : undefined);
+  };
+
+  const clearFieldError = (field: keyof DetailErrors) =>
+    setFieldErrors((errors) => (errors[field] ? { ...errors, [field]: undefined } : errors));
+
+  /** Focus the first field with an error, in the order the form shows them. */
+  const focusFirstError = (errors: DetailErrors) => {
+    const order: Array<[keyof DetailErrors, React.RefObject<HTMLInputElement | null>]> = [
+      ['full_name', nameRef],
+      ['username', usernameRef],
+      ['email', emailRef],
+      ['password', passwordRef],
+      ['confirm', confirmRef],
+    ];
+    const first = order.find(([field]) => errors[field]);
+    first?.[1].current?.focus();
+  };
+
+  /** What is refused before anything is sent. */
+  const checkDetails = (): DetailErrors => {
+    const found: DetailErrors = {};
+    if (sendsDetails) {
+      if (login.length < 3 || login.length > 50) found.username = USERNAME_REFUSED;
+      if (address === '') found.email = EMAIL_MISSING;
+    }
+    if (passwordTyped && password !== confirmPassword) found.confirm = PASSWORD_MISMATCH;
+    return found;
+  };
 
   const handleReset = async () => {
     if (!onResetTwoFactor || reset === 'resetting') return;
@@ -262,39 +521,106 @@ export function EditUserModal({
     setIsActive(next);
     // Clearing Active on an active account: find out which keys that stops. A
     // success is kept for this opening; a failure, or nothing yet, is asked for.
-    if (!next && user.is_active && listUserKeys && !isSelf) {
+    if (!next && current.is_active && listUserKeys && !isSelf) {
       if (keys.kind === 'idle' || (keys.kind === 'error' && !keys.busy)) void requestKeys(false);
     }
   };
 
+  // Turning the flag on asks first; turning it off, or back on to what is
+  // stored, does not.
+  const handleSuperuserChange = () => {
+    if (superuser) {
+      setSuperuser(false);
+      setAskSuperuser(false);
+    } else if (current.is_superuser === true) {
+      setSuperuser(true);
+    } else {
+      setAskSuperuser(true);
+    }
+  };
+
+  const answerSuperuser = (make: boolean) => {
+    if (make) setSuperuser(true);
+    setAskSuperuser(false);
+    superuserRef.current?.focus();
+  };
+
   const handleSave = async () => {
-    if (!hasChanges || saving) return;
+    if (!hasChanges || saving || askSuperuser) return;
+    const refused = checkDetails();
+    if (Object.keys(refused).length > 0) {
+      setError(null);
+      setFieldErrors(refused);
+      focusFirstError(refused);
+      return;
+    }
+    // An answer that settles after the dialog was closed and opened again
+    // belongs to the old opening and is not shown in the new one.
+    const opening = openingRef.current;
     setSaving(true);
     setError(null);
+    setFieldErrors({});
+    let detailsSaved = false;
+    if (sendsDetails && onUpdate) {
+      try {
+        const answer = await onUpdate(user.id, { ...details, username: login, email: address });
+        if (opening !== openingRef.current) return;
+        setSaved(answer);
+        setFullName(answer.full_name ?? '');
+        setUsername(answer.username);
+        setEmail(answer.email ?? '');
+        setSuperuser(answer.is_superuser === true);
+        setPassword('');
+        setConfirmPassword('');
+        detailsSaved = true;
+      } catch (err) {
+        if (opening !== openingRef.current) return;
+        const atFields = detailErrors(err);
+        if (atFields) {
+          setFieldErrors(atFields);
+          focusFirstError(atFields);
+        } else {
+          setError(editErrorMessage(err));
+        }
+        if (isApiError(err) && err.status === 404) setNotFound(true);
+        setSaving(false);
+        return;
+      }
+    }
     try {
       await onSave(user.id, changes);
     } catch (err) {
-      setError(editErrorMessage(err));
+      if (opening !== openingRef.current) return;
+      const message = editErrorMessage(err);
+      setError(detailsSaved ? `${DETAILS_SAVED} For the role and Active: ${message}` : message);
       if (isApiError(err) && err.status === 404) setNotFound(true);
     } finally {
-      setSaving(false);
+      if (opening === openingRef.current) setSaving(false);
     }
   };
 
   const roleDescribedBy = isSelf ? 'edit-role-help edit-self-note' : 'edit-role-help';
+  const passwordNote = offersPassword
+    ? null
+    : editsDetails && cognito
+      ? PASSWORDS_IN_COGNITO
+      : editsDetails && local && isSelf
+        ? OWN_PASSWORD_NOTE
+        : null;
 
   return (
     <Dialog
       open
       onClose={close}
+      busy={saving}
       title="Edit user"
       testId="edit-user-modal"
       initialFocusRef={isSelf ? cancelRef : roleRef}
     >
       <p className="text-sm text-slate-600 mb-4">
-        <span className="font-medium text-slate-800">{user.username}</span>
+        <span className="font-medium text-slate-800">{current.username}</span>
         {' · '}
-        {user.email ?? <span className="italic">No email</span>}
+        {current.email ?? <span className="italic">No email</span>}
       </p>
 
       {/* Role */}
@@ -435,6 +761,179 @@ export function EditUserModal({
         )}
       </div>
 
+      {/* Superuser (#2279): a control under local sign-in, read-only under Cognito. */}
+      {offersSuperuser && (
+        <div className="mb-4">
+          <div className="flex items-center gap-3">
+            <input
+              id="edit-superuser"
+              ref={superuserRef}
+              data-testid="edit-superuser-toggle"
+              type="checkbox"
+              checked={superuser}
+              aria-describedby={
+                removesSuperuser ? 'edit-superuser-help edit-superuser-remove-note' : 'edit-superuser-help'
+              }
+              onChange={handleSuperuserChange}
+              className="h-4 w-4 text-blue-600 border-slate-300 rounded focus:ring-blue-500"
+            />
+            <label htmlFor="edit-superuser" className="text-sm font-medium text-slate-700">
+              Superuser
+            </label>
+          </div>
+          <p id="edit-superuser-help" className="mt-1 text-xs text-slate-600">
+            {SUPERUSER_HELP}
+          </p>
+          {askSuperuser && (
+            <div
+              className="mt-2 p-3 bg-amber-50 border border-amber-200 rounded-md"
+              data-testid="edit-superuser-confirm"
+            >
+              <p id="edit-superuser-question" className="text-sm text-amber-900">
+                {superuserQuestion(displayName)}
+              </p>
+              <div className="mt-3 flex justify-end gap-3">
+                <button
+                  type="button"
+                  ref={superuserKeepRef}
+                  data-testid="edit-superuser-keep"
+                  onClick={() => answerSuperuser(false)}
+                  aria-describedby="edit-superuser-question"
+                  className="px-3 py-1.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50"
+                >
+                  Keep as is
+                </button>
+                <button
+                  type="button"
+                  data-testid="edit-superuser-make"
+                  onClick={() => answerSuperuser(true)}
+                  aria-describedby="edit-superuser-question"
+                  className="px-3 py-1.5 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700"
+                >
+                  Make superuser
+                </button>
+              </div>
+            </div>
+          )}
+          {removesSuperuser && (
+            <p
+              id="edit-superuser-remove-note"
+              data-testid="edit-superuser-remove-note"
+              className="mt-2 text-sm text-amber-800"
+            >
+              {SUPERUSER_REMOVE_NOTE}
+            </p>
+          )}
+        </div>
+      )}
+      {editsDetails && cognito && (
+        <div className="mb-4" data-testid="edit-superuser-readonly">
+          <p className="text-sm font-medium text-slate-700">Superuser</p>
+          <p className="mt-1 text-sm text-slate-600">
+            {current.is_superuser === true ? 'Yes.' : 'No.'} {SUPERUSER_FROM_COGNITO}
+          </p>
+        </div>
+      )}
+
+      {/* The account details (#2279). */}
+      {editsDetails && (
+        <fieldset className="mb-4 border-t border-slate-200 pt-4" data-testid="user-edit-form">
+          <legend className="sr-only">Account details</legend>
+          <p aria-hidden="true" className="text-sm font-medium text-slate-700 mb-2">
+            Account details
+          </p>
+          <TextField
+            id="edit-full-name"
+            label="Name"
+            testId="edit-full-name-input"
+            value={fullName}
+            onChange={(value) => {
+              setFullName(value);
+              clearFieldError('full_name');
+            }}
+            autoComplete="off"
+            maxLength={100}
+            error={fieldErrors.full_name}
+            inputRef={nameRef}
+          />
+          <TextField
+            id="edit-username"
+            label="Username"
+            testId="edit-username-input"
+            value={username}
+            onChange={(value) => {
+              setUsername(value);
+              clearFieldError('username');
+            }}
+            autoComplete="off"
+            maxLength={50}
+            error={fieldErrors.username}
+            inputRef={usernameRef}
+          />
+          <TextField
+            id="edit-email"
+            label="Email"
+            type="email"
+            testId="edit-email-input"
+            value={email}
+            onChange={(value) => {
+              setEmail(value);
+              clearFieldError('email');
+            }}
+            autoComplete="off"
+            maxLength={100}
+            error={fieldErrors.email}
+            inputRef={emailRef}
+          />
+        </fieldset>
+      )}
+
+      {/* A new password (#2279): another account, local sign-in only. */}
+      {offersPassword && (
+        <fieldset className="mb-4 border-t border-slate-200 pt-4" data-testid="edit-password">
+          <legend className="sr-only">Set a new password</legend>
+          <p aria-hidden="true" className="text-sm font-medium text-slate-700 mb-2">
+            Set a new password
+          </p>
+          <TextField
+            id="edit-password"
+            label="New password"
+            type="password"
+            testId="edit-password-input"
+            value={password}
+            onChange={(value) => {
+              setPassword(value);
+              clearFieldError('password');
+              clearFieldError('confirm');
+            }}
+            autoComplete="new-password"
+            help={PASSWORD_HELP}
+            error={fieldErrors.password}
+            inputRef={passwordRef}
+          />
+          <TextField
+            id="edit-password-confirm"
+            label="Confirm new password"
+            type="password"
+            testId="edit-password-confirm-input"
+            value={confirmPassword}
+            onChange={(value) => {
+              setConfirmPassword(value);
+              clearFieldError('confirm');
+            }}
+            autoComplete="new-password"
+            error={fieldErrors.confirm}
+            inputRef={confirmRef}
+          />
+        </fieldset>
+      )}
+      {passwordNote && (
+        <div className="mb-4 border-t border-slate-200 pt-4" data-testid="edit-password-note">
+          <p className="text-sm font-medium text-slate-700">Password</p>
+          <p className="mt-1 text-sm text-slate-600">{passwordNote}</p>
+        </div>
+      )}
+
       {/* Two-step sign-in (#1812): shown only while the account has it on. */}
       {showTwoFactor && (
         <div className="mb-4 border-t border-slate-200 pt-4" data-testid="edit-two-factor">
@@ -515,6 +1014,11 @@ export function EditUserModal({
         </div>
       )}
 
+      {/* Mounted empty with the dialog, so the line is read out when a save starts. */}
+      <p role="status" data-testid="edit-saving-note" className="text-sm text-slate-600">
+        {saving ? SAVING_NOTE : ''}
+      </p>
+
       {/* Actions */}
       <div className="flex justify-end gap-3 mt-6">
         <button
@@ -522,7 +1026,8 @@ export function EditUserModal({
           ref={cancelRef}
           data-testid="edit-cancel-button"
           onClick={close}
-          className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50"
+          disabled={saving}
+          className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           Cancel
         </button>
@@ -530,7 +1035,7 @@ export function EditUserModal({
           type="button"
           data-testid="edit-save-button"
           onClick={handleSave}
-          disabled={!hasChanges || saving}
+          disabled={!hasChanges || saving || askSuperuser}
           aria-busy={saving}
           aria-describedby={
             showDeactivateWarning

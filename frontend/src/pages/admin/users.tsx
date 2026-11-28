@@ -4,7 +4,8 @@ import { UserTable } from '@/components/admin/users/UserTable';
 import { InviteUserModal } from '@/components/admin/users/InviteUserModal';
 import { EditUserCloseOptions, EditUserModal } from '@/components/admin/users/EditUserModal';
 import { EffectivePermissionsModal } from '@/components/admin/users/EffectivePermissionsModal';
-import { AdminUser, AdminUserPatch } from '@/types/admin';
+import { canEditUsers } from '@/components/admin/users/access';
+import { AdminUser, AdminUserPatch, AdminUserUpdate } from '@/types/admin';
 import { AdminService } from '@/services/admin';
 import { withAdminGuard } from '@/components/admin/withAdminGuard';
 import { RequiresModule, useModule } from '@/contexts/ModulesContext';
@@ -28,7 +29,13 @@ export function UserManagementPage() {
   const permissionsTrigger = useRef<HTMLButtonElement | null>(null);
   // The dialog reads a route of the rbac module: no button, no request without it.
   const hasRbac = useModule(MODULES.RBAC);
-  const currentUserId = useOptionalAuth()?.user?.id ?? null;
+  const me = useOptionalAuth()?.user ?? null;
+  const currentUserId = me?.id ?? null;
+  // The account details go to PUT /admin/users/{id}; the helper says who it
+  // admits (the page itself is a superuser's, so this is the second check).
+  const editsDetails = canEditUsers(me);
+  // The username a save of the account details returned, for the announcement.
+  const savedUsername = useRef<string | null>(null);
 
   const handleInviteSuccess = () => {
     setReloadToken((n) => n + 1);
@@ -36,13 +43,22 @@ export function UserManagementPage() {
 
   const handleEdit = (user: AdminUser) => {
     setStatus('');
+    savedUsername.current = null;
     setEditUser(user);
   };
 
   // Rejects with the request's error, which the dialog shows; it stays open.
+  const handleUpdateUser = async (userId: string, body: AdminUserUpdate) => {
+    const updated = await AdminService.updateUserDetails(userId, body);
+    savedUsername.current = updated.username;
+    return updated;
+  };
+
+  // Rejects with the request's error, which the dialog shows; it stays open.
+  // `changes` is empty when only the account details changed: they are saved.
   const handleSaveUser = async (userId: string, changes: AdminUserPatch) => {
-    await AdminService.updateUser(userId, changes);
-    const name = editUser?.username ?? 'the user';
+    if (Object.keys(changes).length > 0) await AdminService.updateUser(userId, changes);
+    const name = savedUsername.current ?? editUser?.username ?? 'the user';
     setEditUser(null);
     setFocusUserId(userId);
     setReloadToken((n) => n + 1);
@@ -128,8 +144,10 @@ export function UserManagementPage() {
           isOpen={editUser !== null}
           user={editUser}
           currentUserId={currentUserId}
+          authProvider={me?.auth_provider ?? null}
           onClose={handleCloseEdit}
           onSave={handleSaveUser}
+          onUpdate={editsDetails ? handleUpdateUser : undefined}
           onResetTwoFactor={handleResetTwoFactor}
           listUserKeys={handleListUserKeys}
         />

@@ -105,6 +105,24 @@ describe('AdminService', () => {
     });
   });
 
+  describe('updateUserDetails (#2279)', () => {
+    it('sends PUT with the body as given, and returns the account', async () => {
+      const account = { id: '1', username: 'bob', email: 'bob@test.com', role: 'VIEWER', is_active: true, created_at: '' };
+      mockOk(account);
+      const answer = await AdminService.updateUserDetails('1', {
+        username: 'bob',
+        email: 'bob@test.com',
+        full_name: 'Bob Stone',
+      });
+      expect(answer).toEqual(account);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe(`${BASE}/api/v1/admin/users/1`);
+      expect(init.method).toBe('PUT');
+      expect(init.body).toBe('{"username":"bob","email":"bob@test.com","full_name":"Bob Stone"}');
+    });
+  });
+
   describe('deleteUser', () => {
     it('calls DELETE on correct endpoint', async () => {
       mockFetch.mockResolvedValueOnce({ ok: true, status: 204 } as Response);
