@@ -246,7 +246,7 @@ See `demo/streampulse/README.md`.
 ## FAQ / Objections
 
 **"Can it connect to our data warehouse?"**
-> Yes, as a beta in the full profile: Snowflake and BigQuery are available, Amazon Athena is not yet. See `docs/api/warehouse-analytics.md`.
+> Yes, as a beta in the full profile: Snowflake, BigQuery and Amazon Redshift are available, Amazon Athena is not yet. See `docs/api/warehouse-analytics.md`.
 
 **"Is it SOC 2 compliant?"**
 > The platform is not certified and we do not claim it. What it gives you are controls that support your own program: an audit log of changes to flags, experiments, API keys, users and roles, made by people or by the platform itself, in the core profile, where no API edits or deletes an entry, and with the `compliance` module HMAC-SHA256 signed audit events with exportable report packs. Your auditor decides what they satisfy.

@@ -250,3 +250,45 @@ def test_the_redshift_setup_json_parses_and_keeps_what_the_run_proved():
         for a in ([s["Action"]] if isinstance(s["Action"], str) else s["Action"])
     }
     assert not any("ListStatements" in a for a in actions), actions
+
+
+# -- the pages that answer "which warehouses?" in one sentence (#r4) -------------------
+
+_ROOT = Path(__file__).resolve().parents[4]
+
+#: The page and the start of the line on it that says which warehouses are
+#: available. Each line must name every enabled connector, and no other one
+#: except as "not yet".
+AVAILABILITY_LINES = [
+    ("docs/getting-started/faq.md", "Yes, if it is "),
+    ("docs/getting-started/modules.md", "| Warehouse analytics |"),
+    ("README.md", "| `warehouse` |"),
+    ("demo/DEMO_GUIDE.md", "> Yes, as a beta in the full profile"),
+]
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize(("page", "start"), AVAILABILITY_LINES)
+def test_each_page_names_every_enabled_warehouse_and_no_other(page, start):
+    """A page said "Snowflake and BigQuery" after Redshift was enabled."""
+    lines = [
+        line
+        for line in (_ROOT / page).read_text(encoding="utf-8").splitlines()
+        if line.startswith(start)
+    ]
+    assert len(lines) == 1, f"{page}: expected one line starting {start!r}"
+    line = lines[0].replace("Amazon Athena is not yet", "")
+    sentences = [
+        sentence
+        for sentence in re.split(r"(?<=\.)\s+", line)
+        if any(NAMES[kind] in sentence for kind in KNOWN_CONNECTORS)
+    ]
+    assert sentences, f"{page}: no sentence names a warehouse"
+    for sentence in sentences:
+        for warehouse_type in KNOWN_CONNECTORS:
+            named = NAMES[warehouse_type] in sentence
+            assert named == (warehouse_type in ENABLED_CONNECTORS), (
+                f"{page}: {NAMES[warehouse_type]} is "
+                f"{'enabled' if warehouse_type in ENABLED_CONNECTORS else 'not enabled'}"
+                f" (in: {sentence[:60]!r})"
+            )

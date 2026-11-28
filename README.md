@@ -237,7 +237,7 @@ the core through the registration hooks in `backend/app/core/`:
 | `sso` | OIDC identity providers with just-in-time provisioning and role mapping. SAML 2.0 sign-in is not available yet; use OIDC |
 | `hipaa` | PHI encryption, PHI access records stamped with a six-year retention (nothing deletes them), BAA records |
 | `compliance` | SOC 2 / ISO 27001 reports, signed audit exports |
-| `warehouse` | Warehouse analysis (beta): run an experiment's analysis on tables in your own warehouse, under `/api/v1/warehouse/analysis` (connections, sources, runs). Snowflake and BigQuery are available; `GET /api/v1/warehouse/analysis/connectors` lists which connectors are. See [docs/api/warehouse-analytics.md](docs/api/warehouse-analytics.md) |
+| `warehouse` | Warehouse analysis (beta): run an experiment's analysis on tables in your own warehouse, under `/api/v1/warehouse/analysis` (connections, sources, runs). Snowflake, BigQuery and Amazon Redshift are available; `GET /api/v1/warehouse/analysis/connectors` lists which connectors are. See [docs/api/warehouse-analytics.md](docs/api/warehouse-analytics.md) |
 | `integrations` | Jira, Salesforce and GitHub |
 | `counters` | Routes to increment and read assignment and conversion counters in DynamoDB; assignment and tracking do not write them |
 | `etl` | Glue crawlers, Athena partitions and scheduled jobs |

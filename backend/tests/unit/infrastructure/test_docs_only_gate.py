@@ -277,8 +277,16 @@ NOT_DOCS_TESTS = {
     # Reads the Contract smoke section of six sdk/*/README.md files and the smoke each
     # one names, none of them under docs/ (a change to either is never docs-only).
     "tests/sdk-contract/test_readme_smoke_env.py": "reads sdk/*/README.md only",
-    # Reads only docs/api/warehouse-analytics.md (same reason as above).
-    "modules/backend/tests/unit/test_warehouse_docs_availability.py": "docs/api only",
+    # Reads docs/api/warehouse-analytics.md and the warehouse sentence of
+    # docs/getting-started/faq.md, docs/getting-started/modules.md, README.md and
+    # demo/DEMO_GUIDE.md; the last two are never docs-only (same reason as above).
+    "modules/backend/tests/unit/test_warehouse_docs_availability.py": (
+        "docs/api, two docs pages, README.md and demo/DEMO_GUIDE.md"
+    ),
+    # Reads docs/getting-started/modules.md and docs/api/openapi-v1.full.json.
+    "modules/backend/tests/unit/test_modules_page_route_prefixes.py": (
+        "docs/getting-started and docs/api only"
+    ),
     # Reads only docs/api/auth.md's table of password sign-ins, for the rows
     # under modules/ (same reason as above).
     "modules/backend/tests/unit/test_password_sign_ins_modules.py": "docs/api only",
