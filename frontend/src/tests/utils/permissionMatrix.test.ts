@@ -32,6 +32,7 @@ import * as segmentPermissions from '@/utils/segmentPermissions';
 interface PermissionTable {
   roles: Role[];
   role_permissions: Record<string, Record<string, Role[]>>;
+  unarchive_experiment_route: { role: Role[]; superuser: Role[] };
   audit_log_read_roles: Role[];
   administer_eligibility_roles: Role[];
   override_bandit_weights_roles: Role[];
@@ -211,6 +212,25 @@ const CASES = HELPERS.flatMap((row) =>
     })),
   ),
 );
+
+describe('unarchiving an experiment (#2278)', () => {
+  // The table holds what POST /experiments/{id}/unarchive answered for each
+  // role, with and without the superuser flag; canChangeExperiment, which
+  // shows Unarchive, must give the same answer with no effective map.
+  it.each(TABLE.roles)('canChangeExperiment answers as the route does for %s, with and without the flag', (role) => {
+    expect(experimentPermissions.canChangeExperiment({ role, is_superuser: false }, undefined)).toBe(
+      TABLE.unarchive_experiment_route.role.includes(role),
+    );
+    expect(experimentPermissions.canChangeExperiment({ role, is_superuser: true }, undefined)).toBe(
+      TABLE.unarchive_experiment_route.superuser.includes(role),
+    );
+  });
+
+  it('reads both lists from the table: a table that lost them would pass an empty loop', () => {
+    expect(TABLE.unarchive_experiment_route.role).toEqual(['ADMIN', 'DEVELOPER']);
+    expect(TABLE.unarchive_experiment_route.superuser).toEqual(TABLE.roles);
+  });
+});
 
 describe('the table the matrix reads', () => {
   it('holds the eleven grantable pairs and the four built-in roles', () => {

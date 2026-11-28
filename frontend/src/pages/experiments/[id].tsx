@@ -32,6 +32,7 @@ import {
   experimentTypeLabel,
 } from '@/types/experiments';
 import { canChangeExperiment } from '@/utils/experimentPermissions';
+import { UNARCHIVE_REFUSED, offersUnarchive, unarchiveErrorMessage } from '@/utils/experimentUnarchive';
 import { useEffectivePermissions } from '@/contexts/EffectivePermissionsContext';
 import { useDemoMode } from '@/contexts/AuthConfigContext';
 import { DemoNote } from '@/components/DemoNote';
@@ -41,15 +42,19 @@ import { parseApiTimestamp } from '@/utils/apiTimestamp';
 import { windowPageLine } from '@/utils/conversionWindow';
 
 /** Lifecycle transitions exposed per status (mirrors the backend guards). */
-export type LifecycleAction = 'start' | 'pause' | 'complete' | 'archive';
+export type LifecycleAction = 'start' | 'pause' | 'complete' | 'archive' | 'unarchive';
 
 export const ACTIONS_BY_STATUS: Record<ExperimentStatus, LifecycleAction[]> = {
   draft: ['start'],
   active: ['pause', 'complete'],
   paused: ['start', 'complete'],
   completed: ['archive'],
-  archived: [],
+  archived: ['unarchive'],
 };
+
+
+const ACTION_BUTTON =
+  'px-4 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
 
 const ACTION_META: Record<
   LifecycleAction,
@@ -75,7 +80,14 @@ const ACTION_META: Record<
     label: 'Archive',
     pending: 'Archiving…',
     className: 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50',
-    confirm: 'Archive this experiment? Its status becomes Archived.',
+    confirm: 'Archive this experiment? Its status becomes Archived. Unarchive brings it back as Completed.',
+  },
+  unarchive: {
+    label: 'Unarchive',
+    pending: 'Unarchiving…',
+    className: 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50',
+    confirm:
+      'Unarchive this experiment? It comes back Completed: every user gets the control variant, and its results read as before.',
   },
 };
 
@@ -308,7 +320,7 @@ export default function ExperimentDetailPage() {
   const [pendingAction, setPendingAction] = useState<LifecycleAction | null>(null);
   const [confirming, setConfirming] = useState<LifecycleAction | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  // Where focus goes once a confirmed Complete or Archive answers (#1797):
+  // Where focus goes once a confirmed Complete, Archive or Unarchive answers (#1797):
   // the heading on success (the status and the buttons change), the button
   // that asked on a refusal. Applied in an effect, after that commit.
   const [focusAfterAction, setFocusAfterAction] = useState<
@@ -366,7 +378,8 @@ export default function ExperimentDetailPage() {
       onSaved(updated);
       if (confirmed) setFocusAfterAction({ target: 'heading' });
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : `Failed to ${action} experiment`);
+      if (action === 'unarchive') setActionError(unarchiveErrorMessage(err));
+      else setActionError(err instanceof Error ? err.message : `Failed to ${action} experiment`);
       if (confirmed) setFocusAfterAction({ target: 'opener', action });
     } finally {
       setPendingAction(null);
@@ -441,7 +454,10 @@ export default function ExperimentDetailPage() {
   }
 
   const status = experiment.status;
-  const statusActions = ACTIONS_BY_STATUS[status] ?? [];
+  // Unarchive is listed for an archived experiment only when it can come back.
+  const statusActions = (ACTIONS_BY_STATUS[status] ?? []).filter(
+    (action) => action !== 'unarchive' || offersUnarchive(experiment),
+  );
   const mayChange = canChangeExperiment(user, effective);
   // Not refused yet: the effective map may still add EXPERIMENT UPDATE (#891).
   // Until it answers the page shows neither the buttons nor the note.
@@ -457,6 +473,9 @@ export default function ExperimentDetailPage() {
   const ownName = user?.email || user?.username;
   const resultsAvailable = status !== 'draft';
   const showRoleNote = !mayChange && !mayChangePending && statusActions.length > 0;
+  // An archived experiment that cannot come back says why, to whoever could
+  // otherwise unarchive it.
+  const showUnarchiveRefused = status === 'archived' && mayChange && !offersUnarchive(experiment);
   const primaryMetric = experiment.metrics.find((m) => m.is_primary) ?? experiment.metrics[0];
   const algorithm = algorithmLabel(experiment.optimization_type);
   // Read at render, after the experiment has loaded in the browser (#1443).
@@ -621,26 +640,43 @@ export default function ExperimentDetailPage() {
 
             {/* Actions */}
             <div className="flex flex-wrap items-center gap-2 shrink-0" data-testid="experiment-actions">
-              {actions.map((action) => {
-                const meta = ACTION_META[action];
-                const busy = pendingAction === action;
-                return (
-                  <button
-                    key={action}
-                    ref={(el) => {
-                      if (el) actionButtons.current.set(action, el);
-                      else actionButtons.current.delete(action);
-                    }}
-                    type="button"
-                    onClick={() => onActionClick(action)}
-                    disabled={pendingAction !== null}
-                    className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${meta.className}`}
-                    data-testid={`action-${action}`}
-                  >
-                    {busy ? meta.pending : meta.label}
-                  </button>
-                );
-              })}
+              {actions
+                .filter((action) => action !== 'unarchive')
+                .map((action) => {
+                  const meta = ACTION_META[action];
+                  const busy = pendingAction === action;
+                  return (
+                    <button
+                      key={action}
+                      ref={(el) => {
+                        if (el) actionButtons.current.set(action, el);
+                        else actionButtons.current.delete(action);
+                      }}
+                      type="button"
+                      onClick={() => onActionClick(action)}
+                      disabled={pendingAction !== null}
+                      className={`${ACTION_BUTTON} ${meta.className}`}
+                      data-testid={`action-${action}`}
+                    >
+                      {busy ? meta.pending : meta.label}
+                    </button>
+                  );
+                })}
+              {actions.includes('unarchive') && (
+                <button
+                  ref={(el) => {
+                    if (el) actionButtons.current.set('unarchive', el);
+                    else actionButtons.current.delete('unarchive');
+                  }}
+                  type="button"
+                  onClick={() => onActionClick('unarchive')}
+                  disabled={pendingAction !== null}
+                  className={`${ACTION_BUTTON} ${ACTION_META.unarchive.className}`}
+                  data-testid="experiment-unarchive"
+                >
+                  {pendingAction === 'unarchive' ? ACTION_META.unarchive.pending : ACTION_META.unarchive.label}
+                </button>
+              )}
               {resultsAvailable ? (
                 <Link
                   href={`/results/${experiment.id}`}
@@ -664,13 +700,23 @@ export default function ExperimentDetailPage() {
           {demo && <DemoNote action={DEMO_EXPERIMENTS_ACTION} className="mt-4 text-sm text-slate-700" />}
           {showRoleNote && !demo && (
             <p className="mt-4 text-sm text-slate-700" data-testid="experiment-role-note">
-              {isOwner
-                ? 'You own this experiment, but starting, pausing, completing and archiving it needs permission to change experiments, which the ADMIN and DEVELOPER roles have; '
-                : 'Starting, pausing, completing and archiving an experiment needs permission to change experiments, which the ADMIN and DEVELOPER roles have; '}
+              {status === 'archived'
+                ? isOwner
+                  ? 'You own this experiment, but unarchiving it needs permission to change experiments, which the ADMIN and DEVELOPER roles have; '
+                  : 'Unarchiving an experiment needs permission to change experiments, which the ADMIN and DEVELOPER roles have; '
+                : isOwner
+                  ? 'You own this experiment, but starting, pausing, completing and archiving it needs permission to change experiments, which the ADMIN and DEVELOPER roles have; '
+                  : 'Starting, pausing, completing and archiving an experiment needs permission to change experiments, which the ADMIN and DEVELOPER roles have; '}
               you are {user?.role || 'signed in without a role'}.{' '}
               {resultsAvailable
                 ? 'You can read its results.'
                 : 'You can read its results once it has started.'}
+            </p>
+          )}
+
+          {showUnarchiveRefused && !demo && (
+            <p className="mt-4 text-sm text-slate-700" data-testid="experiment-unarchive-refused">
+              {UNARCHIVE_REFUSED}
             </p>
           )}
 

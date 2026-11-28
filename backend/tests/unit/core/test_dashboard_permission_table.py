@@ -6,6 +6,9 @@ run by both profiles' Jest) holds every permission helper to:
 
 * ``role_permissions``: which built-in roles hold each experiment and
   feature-flag action (``ROLE_PERMISSIONS``);
+* ``unarchive_experiment_route``: who ``POST /api/v1/experiments/{id}/unarchive``
+  admits, read by calling the route for each role, once without and once with
+  the superuser flag (#2278);
 * ``audit_log_read_roles``: which read other users' audit entries
   (``AUDIT_LOG_READ_ALL_ROLES``);
 * ``administer_eligibility_roles``: which may archive exclusion groups and run
@@ -58,6 +61,7 @@ from fastapi import HTTPException
 from backend.app.api import deps
 from backend.app.api.v1.endpoints import (
     bandit,
+    experiments,
     global_holdout,
     interactions,
     mutual_exclusion_groups,
@@ -70,6 +74,7 @@ from backend.app.core.permissions import (
     Action,
     ResourceType,
 )
+from backend.app.models.experiment import ExperimentStatus
 from backend.app.models.user import UserRole
 from backend.app.schemas.bandit import BanditUpdateRequest
 
@@ -215,6 +220,47 @@ def _scheduler_webhook_test_route(is_superuser: bool) -> List[str]:
     return admitted
 
 
+class _OneDraft:
+    """A session whose one experiment is a draft. The unarchive route looks
+    it up, decides who may act, then refuses a draft with 400 before any write."""
+
+    def query(self, *_):
+        return self
+
+    def filter(self, *_):
+        return self
+
+    def first(self):
+        return SimpleNamespace(
+            id=None, status=ExperimentStatus.DRAFT, start_date=None, end_date=None
+        )
+
+
+def _admitted_by_unarchive(is_superuser: bool) -> List[str]:
+    """The roles the unarchive route admits: 403 for a refused caller, 400
+    (not archived) for one it admits."""
+    admitted = []
+    for name in ROLE_ORDER:
+        user = SimpleNamespace(role=UserRole[name], is_superuser=is_superuser, id=None)
+        try:
+            asyncio.run(
+                experiments.unarchive_experiment(
+                    experiment_id=uuid.uuid4(),
+                    db=_OneDraft(),
+                    current_user=user,
+                    cache_control={},
+                )
+            )
+        except HTTPException as answer:
+            assert answer.status_code in (400, 403), answer.status_code
+            if answer.status_code == 400:
+                assert answer.detail == "Experiment is not archived"
+                admitted.append(name)
+        else:
+            raise AssertionError("the route unarchived a draft")
+    return admitted
+
+
 def _admitted_by_override() -> List[str]:
     # The route refuses with 403 before it touches the database, so the roles
     # that reach the stand-in session are the ones it admits.
@@ -254,6 +300,10 @@ def build_table() -> Dict[str, Any]:
         "_generated_by": WRITE_COMMAND,
         "roles": list(ROLE_ORDER),
         "role_permissions": role_permissions,
+        "unarchive_experiment_route": {
+            "role": _admitted_by_unarchive(False),
+            "superuser": _admitted_by_unarchive(True),
+        },
         "audit_log_read_roles": [
             n for n in ROLE_ORDER if UserRole[n] in AUDIT_LOG_READ_ALL_ROLES
         ],
@@ -303,6 +353,10 @@ def test_the_table_is_not_empty():
     assert table["roles"] == ["ADMIN", "DEVELOPER", "ANALYST", "VIEWER"]
     assert table["role_permissions"]["experiment"]["create"] == ["ADMIN", "DEVELOPER"]
     assert table["role_permissions"]["feature_flag"]["update"] == ["ADMIN", "DEVELOPER"]
+    assert table["unarchive_experiment_route"] == {
+        "role": ["ADMIN", "DEVELOPER"],
+        "superuser": ["ADMIN", "DEVELOPER", "ANALYST", "VIEWER"],
+    }
     assert table["audit_log_read_roles"] == ["ADMIN", "ANALYST"]
     assert table["administer_eligibility_roles"] == ["ADMIN"]
     assert table["override_bandit_weights_roles"] == ["ADMIN"]

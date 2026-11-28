@@ -334,12 +334,14 @@ test.describe("Journey: experiment lifecycle", () => {
     await expect(adminPage.getByTestId("experiments-table")).toBeVisible({ timeout: 15_000 });
   });
 
-  test("completed → archived, after which no lifecycle action remains", async ({ adminPage }) => {
+  test("completed → archived, after which Unarchive is the only lifecycle action", async ({ adminPage }) => {
     const experiments = new ExperimentsPage(adminPage);
     await experiments.gotoExperiment(experimentId);
     await experiments.archiveExperiment();
     await expect(experiments.actionError).toHaveCount(0);
-    await expect(experiments.actions.locator("button")).toHaveCount(0);
+    // It started and it ended, so it can be unarchived (#2278); nothing else is offered.
+    await expect(experiments.actions.locator("button")).toHaveCount(1);
+    await expect(experiments.actions.getByTestId("experiment-unarchive")).toBeVisible();
     // Results stay reachable for an archived experiment.
     await expect(experiments.resultsLink).toBeVisible();
     // Clone is still offered, outside experiment-actions (#442).

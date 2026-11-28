@@ -1,7 +1,10 @@
 import React from 'react';
-import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
 import ExperimentDetailPage, { ACTIONS_BY_STATUS, keepOwnerName } from '@/pages/experiments/[id]';
+import { UNARCHIVE_REFUSED, offersUnarchive, unarchiveErrorMessage } from '@/utils/experimentUnarchive';
+import { ApiError } from '@/services/api';
 import { ModulesProvider } from '@/contexts/ModulesContext';
 import { apiFetch } from '@/services/api';
 import { docsUrl } from '@/services/docs';
@@ -69,6 +72,7 @@ function install(current: Experiment) {
       { method: 'POST', path: '/api/v1/experiments/exp-1/pause', handler: transition('paused') },
       { method: 'POST', path: '/api/v1/experiments/exp-1/complete', handler: transition('completed') },
       { method: 'POST', path: '/api/v1/experiments/exp-1/archive', handler: transition('archived') },
+      { method: 'POST', path: '/api/v1/experiments/exp-1/unarchive', handler: transition('completed') },
     ]) as unknown as typeof apiFetch,
   );
 }
@@ -123,7 +127,7 @@ describe('ACTIONS_BY_STATUS', () => {
     expect(ACTIONS_BY_STATUS.active).toEqual(['pause', 'complete']);
     expect(ACTIONS_BY_STATUS.paused).toEqual(['start', 'complete']);
     expect(ACTIONS_BY_STATUS.completed).toEqual(['archive']);
-    expect(ACTIONS_BY_STATUS.archived).toEqual([]);
+    expect(ACTIONS_BY_STATUS.archived).toEqual(['unarchive']);
   });
 });
 
@@ -452,16 +456,18 @@ describe('ExperimentDetailPage — lifecycle actions', () => {
     expect(screen.getByTestId('experiment-actions').querySelectorAll('button')).toHaveLength(0);
   });
 
-  it("Archive's confirmation says only what happens, and promises neither a hidden experiment nor an Unarchive", async () => {
+  it("Archive's confirmation says only what happens, and that Unarchive brings it back as Completed", async () => {
     install(experiment({ status: 'completed' }));
     render(<ExperimentDetailPage />);
     await screen.findByTestId('experiment-detail');
 
     fireEvent.click(screen.getByTestId('action-archive'));
     const confirmation = screen.getByTestId('confirm-action');
-    expect(confirmation).toHaveTextContent('Archive this experiment? Its status becomes Archived.');
-    // The experiment list shows archived experiments under All, and no route brings one back.
-    expect(confirmation).not.toHaveTextContent(/hidden|default list|unarchive/i);
+    expect(confirmation).toHaveTextContent(
+      'Archive this experiment? Its status becomes Archived. Unarchive brings it back as Completed.',
+    );
+    // The experiment list shows archived experiments under All: nothing is hidden.
+    expect(confirmation).not.toHaveTextContent(/hidden|default list/i);
   });
 
   it('surfaces the backend error and keeps the old status when a transition fails', async () => {
@@ -889,4 +895,253 @@ describe('ExperimentDetailPage — where the SDK hint sends the reader for an AP
       expect(box).toHaveTextContent('"experiment_key": "checkout-button-colour"');
     },
   );
+});
+
+// #2278: an archived experiment with a start and an end date comes back
+// Completed (POST /unarchive, beta), for the people archive admits: a
+// superuser, or EXPERIMENT UPDATE (the ADMIN and DEVELOPER roles).
+describe('ExperimentDetailPage — Unarchive (#2278)', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const ago = (days: number) => new Date(Date.now() - days * DAY).toISOString();
+  const ended = (overrides: Partial<Experiment> = {}) =>
+    experiment({ status: 'archived', start_date: ago(20), end_date: ago(2), owner_id: 'someone-else', ...overrides });
+
+  const as = (role: string, extra: Record<string, unknown> = {}) => ({
+    id: 'user-1',
+    email: `${role.toLowerCase()}@demo.com`,
+    username: role.toLowerCase(),
+    role,
+    is_superuser: false,
+    ...extra,
+  });
+
+  function signIn(user: Record<string, unknown>) {
+    mockUseAuth.mockReturnValue({ user, status: 'authenticated' });
+  }
+
+  async function renderPage(current: Experiment) {
+    install(current);
+    render(<ExperimentDetailPage />);
+    await screen.findByTestId('experiment-detail');
+  }
+
+  const unarchiveSent = () => calledWith('POST', '/api/v1/experiments/exp-1/unarchive');
+
+  it('offers Unarchive; confirmed, it calls POST /unarchive and the experiment comes back Completed', async () => {
+    await renderPage(ended());
+
+    fireEvent.click(screen.getByTestId('experiment-unarchive'));
+    expect(screen.getByTestId('confirm-action')).toHaveTextContent(
+      'Unarchive this experiment? It comes back Completed: every user gets the control variant, and its results read as before.',
+    );
+    expect(unarchiveSent()).toBe(false);
+    fireEvent.click(screen.getByTestId('confirm-yes'));
+
+    await waitFor(() => expect(screen.getByTestId('experiment-status')).toHaveTextContent('Completed'));
+    expect(unarchiveSent()).toBe(true);
+    expect(screen.queryByTestId('experiment-unarchive')).toBeNull();
+    expect(screen.getByTestId('action-archive')).toBeInTheDocument();
+  });
+
+  it('Cancel sends nothing and keeps it archived', async () => {
+    await renderPage(ended());
+    fireEvent.click(screen.getByTestId('experiment-unarchive'));
+    fireEvent.click(screen.getByTestId('confirm-cancel'));
+    expect(screen.queryByTestId('confirm-action')).toBeNull();
+    expect(unarchiveSent()).toBe(false);
+    expect(screen.getByTestId('experiment-status')).toHaveTextContent('Archived');
+  });
+
+  // Five people: the route admits a superuser whatever the role, and the
+  // ADMIN and DEVELOPER roles; it refuses ANALYST and VIEWER.
+  it.each([
+    ['a VIEWER who is a superuser', as('VIEWER', { is_superuser: true })],
+    ['an ADMIN who is not a superuser', as('ADMIN')],
+    ['a DEVELOPER', as('DEVELOPER')],
+  ])('%s is offered Unarchive', async (_label, user) => {
+    signIn(user);
+    await renderPage(ended());
+    expect(screen.getByTestId('experiment-unarchive')).toHaveTextContent('Unarchive');
+    expect(screen.queryByTestId('experiment-role-note')).toBeNull();
+  });
+
+  it.each(['ANALYST', 'VIEWER'])(
+    'the %s role is not offered Unarchive, sends nothing to the route, and reads why',
+    async (role) => {
+      signIn(as(role));
+      await renderPage(ended());
+      expect(screen.queryByTestId('experiment-unarchive')).toBeNull();
+      expect(screen.getByTestId('experiment-actions').querySelectorAll('button')).toHaveLength(0);
+      expect(unarchiveSent()).toBe(false);
+      expect(screen.getByTestId('experiment-role-note')).toHaveTextContent(
+        'Unarchiving an experiment needs permission to change experiments, which the ADMIN and ' +
+          `DEVELOPER roles have; you are ${role}. You can read its results.`,
+      );
+      expect(screen.queryByTestId('experiment-unarchive-refused')).toBeNull();
+    },
+  );
+
+  it('an ANALYST who owns it gets the owner sentence', async () => {
+    signIn(as('ANALYST'));
+    await renderPage(ended({ owner_id: 'user-1' }));
+    expect(screen.queryByTestId('experiment-unarchive')).toBeNull();
+    expect(screen.getByTestId('experiment-role-note')).toHaveTextContent(
+      'You own this experiment, but unarchiving it needs permission to change experiments, which the ' +
+        'ADMIN and DEVELOPER roles have; you are ANALYST.',
+    );
+  });
+
+  it.each([
+    ['no start date', { start_date: null }],
+    ['no end date', { end_date: null }],
+  ])('an archived experiment with %s is not offered Unarchive, and says why', async (_label, dates) => {
+    signIn(as('ADMIN'));
+    await renderPage(ended(dates));
+    expect(screen.queryByTestId('experiment-unarchive')).toBeNull();
+    expect(screen.getByTestId('experiment-unarchive-refused')).toHaveTextContent(UNARCHIVE_REFUSED);
+    expect(screen.queryByTestId('experiment-role-note')).toBeNull();
+    expect(unarchiveSent()).toBe(false);
+  });
+
+  it('a VIEWER is not told why an experiment that cannot come back is not offered', async () => {
+    signIn(as('VIEWER'));
+    await renderPage(ended({ start_date: null }));
+    expect(screen.queryByTestId('experiment-unarchive-refused')).toBeNull();
+    expect(screen.queryByTestId('experiment-role-note')).toBeNull();
+  });
+
+  it('offersUnarchive needs archived, a start date and an end date', () => {
+    expect(offersUnarchive(ended())).toBe(true);
+    expect(offersUnarchive(ended({ status: 'completed' }))).toBe(false);
+    expect(offersUnarchive(ended({ start_date: null }))).toBe(false);
+    expect(offersUnarchive(ended({ end_date: null }))).toBe(false);
+  });
+
+  it('has no axe violations: the control, its confirmation, a refusal, and the note', async () => {
+    const noViolations = async () => {
+      const result = await axe.run(screen.getByTestId('experiment-detail'), {
+        rules: { 'color-contrast': { enabled: false } },
+      });
+      expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(', ')}`)).toEqual([]);
+    };
+    signIn(as('DEVELOPER'));
+    mockedApiFetch.mockImplementation(
+      routedApi([
+        { path: '/api/v1/experiments/exp-1', handler: () => ended() },
+        {
+          method: 'POST',
+          path: '/api/v1/experiments/exp-1/unarchive',
+          handler: () => {
+            throw apiError(400, 'refused');
+          },
+        },
+      ]) as unknown as typeof apiFetch,
+    );
+    const { unmount } = render(<ExperimentDetailPage />);
+    await screen.findByTestId('experiment-detail');
+    await noViolations();
+    fireEvent.click(screen.getByTestId('experiment-unarchive'));
+    await noViolations();
+    fireEvent.click(screen.getByTestId('confirm-yes'));
+    await screen.findByTestId('action-error');
+    await noViolations();
+    unmount();
+
+    await renderPage(ended({ start_date: null }));
+    expect(screen.getByTestId('experiment-unarchive-refused')).toBeInTheDocument();
+    await noViolations();
+  });
+
+  it.each([
+    [400, 'server text for a refused unarchive', UNARCHIVE_REFUSED],
+    [400, 'Experiment is not archived', 'This experiment is no longer archived. Reload the page to see its status.'],
+    [
+      403,
+      'server text for a refused role',
+      'Unarchiving an experiment needs permission to change experiments, which the ADMIN and DEVELOPER roles have.',
+    ],
+    [404, 'server text for a missing row', 'This experiment no longer exists.'],
+    [500, 'server text for a failure', 'Could not unarchive the experiment. Try again.'],
+  ])('a %s answers in the page\'s own words (%s)', async (status, detail, sentence) => {
+    signIn(as('DEVELOPER'));
+    mockedApiFetch.mockImplementation(
+      routedApi([
+        { path: '/api/v1/experiments/exp-1', handler: () => ended() },
+        {
+          method: 'POST',
+          path: '/api/v1/experiments/exp-1/unarchive',
+          handler: () => {
+            throw apiError(status, detail);
+          },
+        },
+      ]) as unknown as typeof apiFetch,
+    );
+    render(<ExperimentDetailPage />);
+    await screen.findByTestId('experiment-detail');
+    fireEvent.click(screen.getByTestId('experiment-unarchive'));
+    fireEvent.click(screen.getByTestId('confirm-yes'));
+
+    const error = await screen.findByTestId('action-error');
+    expect(error).toHaveTextContent(sentence);
+    expect(error).not.toHaveTextContent(detail);
+    expect(screen.getByTestId('experiment-status')).toHaveTextContent('Archived');
+    await waitFor(() => expect(screen.getByTestId('experiment-unarchive')).toHaveFocus());
+  });
+
+  it('a time-out shows the dashboard\'s own time-out sentence', () => {
+    const timeout = new ApiError({ status: 0, message: 'The request timed out.', timedOut: true, outcomeUnknown: true });
+    expect(unarchiveErrorMessage(timeout)).toBe('The request timed out.');
+  });
+
+  it('while the request is out the control says so and is disabled, so it cannot be sent twice', async () => {
+    signIn(as('DEVELOPER'));
+    let release: (value: Experiment) => void = () => undefined;
+    const answer = new Promise<Experiment>((resolve) => {
+      release = resolve;
+    });
+    mockedApiFetch.mockImplementation(
+      routedApi([
+        { path: '/api/v1/experiments/exp-1', handler: () => ended() },
+        { method: 'POST', path: '/api/v1/experiments/exp-1/unarchive', handler: () => answer },
+      ]) as unknown as typeof apiFetch,
+    );
+    render(<ExperimentDetailPage />);
+    await screen.findByTestId('experiment-detail');
+    fireEvent.click(screen.getByTestId('experiment-unarchive'));
+    fireEvent.click(screen.getByTestId('confirm-yes'));
+    await waitFor(() => expect(screen.getByTestId('experiment-unarchive')).toHaveTextContent('Unarchiving…'));
+    expect(screen.getByTestId('experiment-unarchive')).toBeDisabled();
+    await act(async () => {
+      release(ended({ status: 'completed' }));
+    });
+    await waitFor(() => expect(screen.getByTestId('experiment-status')).toHaveTextContent('Completed'));
+  });
+
+  it('a refusal is gone once the next try goes through', async () => {
+    signIn(as('DEVELOPER'));
+    let calls = 0;
+    mockedApiFetch.mockImplementation(
+      routedApi([
+        { path: '/api/v1/experiments/exp-1', handler: () => ended() },
+        {
+          method: 'POST',
+          path: '/api/v1/experiments/exp-1/unarchive',
+          handler: () => {
+            calls += 1;
+            if (calls === 1) throw apiError(400, 'refused');
+            return ended({ status: 'completed' });
+          },
+        },
+      ]) as unknown as typeof apiFetch,
+    );
+    render(<ExperimentDetailPage />);
+    await screen.findByTestId('experiment-detail');
+    fireEvent.click(screen.getByTestId('experiment-unarchive'));
+    fireEvent.click(screen.getByTestId('confirm-yes'));
+    await screen.findByTestId('action-error');
+    fireEvent.click(screen.getByTestId('experiment-unarchive'));
+    fireEvent.click(screen.getByTestId('confirm-yes'));
+    await waitFor(() => expect(screen.getByTestId('experiment-status')).toHaveTextContent('Completed'));
+    expect(screen.queryByTestId('action-error')).toBeNull();
+  });
 });

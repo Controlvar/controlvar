@@ -189,7 +189,8 @@ export const ExperimentsService = {
 
   // Lifecycle transitions — each returns the updated experiment.
   // start: draft|paused → active; pause: active → paused;
-  // complete: active|paused → completed; archive: any non-archived → archived.
+  // complete: active|paused → completed; archive: any non-archived → archived;
+  // unarchive (beta): archived, with a start date and a past end date → completed.
   async start(id: string): Promise<Experiment> {
     return apiFetch<Experiment>(`${BASE}/${id}/start`, { method: 'POST' });
   },
@@ -204,6 +205,10 @@ export const ExperimentsService = {
 
   async archive(id: string): Promise<Experiment> {
     return apiFetch<Experiment>(`${BASE}/${id}/archive`, { method: 'POST' });
+  },
+
+  async unarchive(id: string): Promise<Experiment> {
+    return apiFetch<Experiment>(`${BASE}/${id}/unarchive`, { method: 'POST' });
   },
 
   /**
