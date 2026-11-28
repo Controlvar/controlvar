@@ -18226,10 +18226,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -18239,10 +18236,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "Not enough permissions to view audit statistics"
                 }
               }
             },
@@ -18262,14 +18256,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Failed to retrieve entity audit history"
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -18346,10 +18340,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -18359,10 +18350,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "Not enough permissions to view audit statistics"
                 }
               }
             },
@@ -18382,14 +18370,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Failed to retrieve entity audit history"
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -18578,10 +18566,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -18591,10 +18576,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "Not enough permissions to view audit statistics"
                 }
               }
             },
@@ -18607,14 +18589,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Failed to retrieve entity audit history"
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -18689,10 +18671,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -18702,10 +18681,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "Not enough permissions to view audit statistics"
                 }
               }
             },
@@ -18725,14 +18701,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Failed to retrieve entity audit history"
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -18901,10 +18877,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -18914,10 +18887,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "Not enough permissions to view audit statistics"
                 }
               }
             },
@@ -18937,14 +18907,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Failed to retrieve entity audit history"
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -20425,10 +20395,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -20438,10 +20405,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "You don't have permission to view experiments"
                 }
               }
             },
@@ -20461,14 +20425,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not list the experiments (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -20526,10 +20490,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -20539,10 +20500,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "You don't have permission to view experiments"
                 }
               }
             },
@@ -20562,14 +20520,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not list the experiments (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -20739,10 +20697,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -20752,10 +20707,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "You don't have permission to view experiments"
                 }
               }
             },
@@ -20775,14 +20727,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not list the experiments (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -20820,10 +20772,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -20833,10 +20782,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "You don't have permission to view experiments"
                 }
               }
             },
@@ -20846,14 +20792,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not list the experiments (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -20915,10 +20861,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Experiment not in DRAFT status",
-                    "status_code": 400
-                  }
+                  "detail": "Cannot delete experiments that are not in DRAFT status"
                 }
               }
             },
@@ -20928,10 +20871,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -20941,10 +20881,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "You don't have permission to delete experiments"
                 }
               }
             },
@@ -20954,10 +20891,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Experiment not found",
-                    "status_code": 404
-                  }
+                  "detail": "Experiment not found"
                 }
               }
             },
@@ -20977,14 +20911,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not list the experiments (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -21040,10 +20974,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -21053,10 +20984,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "You don't have permission to view experiments"
                 }
               }
             },
@@ -21076,14 +21004,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not list the experiments (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -21156,10 +21084,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -21169,10 +21094,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "You don't have permission to view experiments"
                 }
               }
             },
@@ -21192,14 +21114,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not list the experiments (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -21257,10 +21179,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -21270,10 +21189,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "You don't have permission to view experiments"
                 }
               }
             },
@@ -21293,14 +21209,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not list the experiments (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -21358,10 +21274,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -21371,10 +21284,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "You don't have permission to view experiments"
                 }
               }
             },
@@ -21394,14 +21304,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not list the experiments (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -21459,10 +21369,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -21472,10 +21379,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "You don't have permission to view experiments"
                 }
               }
             },
@@ -21495,14 +21399,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not list the experiments (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -21584,10 +21488,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -21597,10 +21498,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "You don't have permission to view experiments"
                 }
               }
             },
@@ -21620,14 +21518,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not list the experiments (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -21700,10 +21598,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -21713,10 +21608,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "You don't have permission to view experiments"
                 }
               }
             },
@@ -21736,14 +21628,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not list the experiments (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -21801,10 +21693,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -21814,10 +21703,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "You don't have permission to view experiments"
                 }
               }
             },
@@ -21837,14 +21723,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not list the experiments (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -21892,10 +21778,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -21905,10 +21788,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "You don't have permission to view experiments"
                 }
               }
             },
@@ -21928,14 +21808,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not list the experiments (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -22007,10 +21887,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -22020,10 +21897,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "You don't have permission to view experiments"
                 }
               }
             },
@@ -22043,14 +21917,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not list the experiments (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -22140,10 +22014,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -22153,10 +22024,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "You don't have permission to view experiments"
                 }
               }
             },
@@ -22176,14 +22044,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not list the experiments (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -22244,10 +22112,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -22257,10 +22122,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "You don't have permission to view experiments"
                 }
               }
             },
@@ -22280,14 +22142,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not list the experiments (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           },
           "501": {
             "description": "The split_url module is not installed in this deployment"
@@ -22366,10 +22228,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -22379,10 +22238,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "You don't have permission to view experiments"
                 }
               }
             },
@@ -22402,14 +22258,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not list the experiments (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -22467,10 +22323,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -22480,10 +22333,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "You don't have permission to view experiments"
                 }
               }
             },
@@ -22503,14 +22353,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not list the experiments (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -23231,10 +23081,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -23244,10 +23091,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "Not enough permissions to access this feature flag"
                 }
               }
             },
@@ -23267,14 +23111,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not update the feature flag (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -23332,10 +23176,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -23345,10 +23186,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "Not enough permissions to access this feature flag"
                 }
               }
             },
@@ -23371,14 +23209,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not update the feature flag (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -23504,10 +23342,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "API key missing"
                 }
               }
             },
@@ -23517,10 +23352,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "Not enough permissions to access this feature flag"
                 }
               }
             },
@@ -23540,14 +23372,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not update the feature flag (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -23605,10 +23437,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "API key missing"
                 }
               }
             },
@@ -23618,10 +23447,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "Not enough permissions to access this feature flag"
                 }
               }
             },
@@ -23641,14 +23467,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not update the feature flag (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -23718,10 +23544,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -23731,10 +23554,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "Not enough permissions to access this feature flag"
                 }
               }
             },
@@ -23754,14 +23574,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not update the feature flag (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -23812,36 +23632,20 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
             "description": "Authentication failed"
           },
           "403": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
-                }
-              }
-            },
             "description": "Not enough permissions to delete this feature flag"
           },
           "404": {
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Feature flag not found",
-                    "status_code": 404
-                  }
+                  "detail": "Feature flag not found"
                 }
               }
             },
@@ -23861,14 +23665,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not update the feature flag (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -23924,10 +23728,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -23937,10 +23738,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "Not enough permissions to access this feature flag"
                 }
               }
             },
@@ -23960,14 +23758,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not update the feature flag (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -24037,10 +23835,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -24050,10 +23845,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "Not enough permissions to access this feature flag"
                 }
               }
             },
@@ -24076,14 +23868,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not update the feature flag (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -24144,10 +23936,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -24157,10 +23946,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "Not enough permissions to access this feature flag"
                 }
               }
             },
@@ -24180,14 +23966,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not update the feature flag (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -24245,10 +24031,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -24258,10 +24041,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "Not enough permissions to access this feature flag"
                 }
               }
             },
@@ -24281,14 +24061,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not update the feature flag (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -24357,10 +24137,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -24370,10 +24147,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "Not enough permissions to access this feature flag"
                 }
               }
             },
@@ -24393,14 +24167,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not update the feature flag (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -24472,10 +24246,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -24485,10 +24256,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "Not enough permissions to access this feature flag"
                 }
               }
             },
@@ -24508,14 +24276,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not update the feature flag (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -24981,10 +24749,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -24994,10 +24759,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "Not enough permissions to access this feature flag"
                 }
               }
             },
@@ -25017,14 +24779,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not update the feature flag (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
@@ -25072,10 +24834,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Could not validate credentials",
-                    "status_code": 401
-                  }
+                  "detail": "Not authenticated"
                 }
               }
             },
@@ -25085,10 +24844,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Not enough permissions",
-                    "status_code": 403
-                  }
+                  "detail": "Not enough permissions to access this feature flag"
                 }
               }
             },
@@ -25108,14 +24864,14 @@
             "content": {
               "application/json": {
                 "example": {
-                  "error": {
-                    "message": "Internal server error",
-                    "status_code": 500
-                  }
+                  "detail": "Could not update the feature flag (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
                 }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
               }
             },
-            "description": "Internal server error"
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
           }
         },
         "security": [
