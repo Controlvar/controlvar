@@ -62,12 +62,12 @@ jobs:
           set -euo pipefail
           bin="$RUNNER_TEMP/bin"
           mkdir -p "$bin"
-          curl -fsSL -o "$RUNNER_TEMP/helm.tgz" \
+          curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors -o "$RUNNER_TEMP/helm.tgz" \
             "https://get.helm.sh/helm-v${HELM_VERSION}-linux-amd64.tar.gz"
           echo "${HELM_SHA256}  $RUNNER_TEMP/helm.tgz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/helm.tgz" -C "$RUNNER_TEMP" linux-amd64/helm
           install -m 0755 "$RUNNER_TEMP/linux-amd64/helm" "$bin/helm"
-          curl -fsSL -o "$RUNNER_TEMP/kubeconform.tgz" \
+          curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors -o "$RUNNER_TEMP/kubeconform.tgz" \
             "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
           echo "${KUBECONFORM_SHA256}  $RUNNER_TEMP/kubeconform.tgz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/kubeconform.tgz" -C "$bin" kubeconform

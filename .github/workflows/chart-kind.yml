@@ -138,16 +138,16 @@ jobs:
           set -euo pipefail
           bin="$RUNNER_TEMP/bin"
           mkdir -p "$bin"
-          curl -fsSL -o "$RUNNER_TEMP/helm.tgz" \
+          curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors -o "$RUNNER_TEMP/helm.tgz" \
             "https://get.helm.sh/helm-v${HELM_VERSION}-linux-amd64.tar.gz"
           echo "${HELM_SHA256}  $RUNNER_TEMP/helm.tgz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/helm.tgz" -C "$RUNNER_TEMP" linux-amd64/helm
           install -m 0755 "$RUNNER_TEMP/linux-amd64/helm" "$bin/helm"
-          curl -fsSL -o "$bin/kind" \
+          curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors -o "$bin/kind" \
             "https://github.com/kubernetes-sigs/kind/releases/download/v${KIND_VERSION}/kind-linux-amd64"
           echo "${KIND_SHA256}  $bin/kind" | sha256sum -c -
           chmod 0755 "$bin/kind"
-          curl -fsSL -o "$bin/kubectl" \
+          curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors -o "$bin/kubectl" \
             "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
           echo "${KUBECTL_SHA256}  $bin/kubectl" | sha256sum -c -
           chmod 0755 "$bin/kubectl"

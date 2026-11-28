@@ -166,7 +166,11 @@ SOURCE_LINES = [
 INSTALL_LINES = [
     "set -euo pipefail",
     "python -m pip install -r tests/acceptance/requirements.txt",
-    "python -m playwright install --with-deps chromium",
+    "for attempt in 1 2 3; do",
+    "python -m playwright install --with-deps chromium && break",
+    '[ "$attempt" -lt 3 ] || exit 1',
+    "sleep 10",
+    "done",
 ]
 POST = "Post to the docs-journey-failure issues"
 POST_IF = "github.event_name == 'schedule' && github.ref == 'refs/heads/main'"

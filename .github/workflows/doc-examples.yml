@@ -67,8 +67,12 @@ jobs:
       - name: Install zsh
         run: |
           start=$SECONDS
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq zsh
+          for attempt in 1 2 3; do
+            { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; } && break
+            [ "$attempt" -lt 3 ] || exit 1
+            echo "apt-get install zsh failed (try $attempt of 3); retrying in 10 s"
+            sleep 10
+          done
           echo "zsh installed in $((SECONDS - start)) s"
 
       # Recorded because ubuntu-latest moves (to 26.04 in November 2026).
