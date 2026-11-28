@@ -7,6 +7,8 @@ export interface AdminUser {
   username: string;
   /** `null` for an account created without an email address (`UserResponse.email`). */
   email: string | null;
+  /** The first and last name joined by a space, or `null` when neither is set (`UserResponse.full_name`). */
+  full_name?: string | null;
   /** `null` for a legacy account created before roles were required (`UserResponse.role`). */
   role: UserRole | null;
   is_active: boolean;
@@ -31,6 +33,22 @@ export interface AdminUser {
 export interface AdminUserPatch {
   role?: UserRole;
   is_active?: boolean;
+}
+
+/**
+ * Body of `PUT /api/v1/admin/users/{id}` (`UserUpdate`) as the Edit user
+ * dialog sends it (#2279): the account's username and email every time (the
+ * route requires both), plus only what changed. Never `role` or `is_active`:
+ * those go through `PATCH` (`AdminUserPatch`). `password` sets another
+ * account's password; your own is refused.
+ */
+export interface AdminUserUpdate {
+  username: string;
+  email: string;
+  /** `null` clears the name. */
+  full_name?: string | null;
+  is_superuser?: boolean;
+  password?: string;
 }
 
 /** `UserCreate` — body of `POST /api/v1/users/` (superuser only). */

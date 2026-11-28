@@ -140,6 +140,15 @@
       "VIEWER"
     ]
   },
+  "admin_user_edit_route": {
+    "role": [],
+    "superuser": [
+      "ADMIN",
+      "DEVELOPER",
+      "ANALYST",
+      "VIEWER"
+    ]
+  },
   "grantable": [
     [
       "audit_log",

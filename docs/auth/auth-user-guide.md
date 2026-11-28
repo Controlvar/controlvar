@@ -82,14 +82,14 @@ page's **Forgot password?** only says "Ask an administrator to reset it." What h
 next depends on the provider.
 
 **With `AUTH_PROVIDER=local` (the default)** there is no self-service reset. An
-administrator with a superuser account sets a new password for you through the API, without
-knowing the old one: `PUT /api/v1/admin/users/{user_id}` with a JSON body of
-`{"password": "<new password>"}` and the administrator's bearer token.
-`PUT /api/v1/users/{user_id}` accepts the same `password` field. The dashboard's **Edit**
-dialog on **Admin → Users** changes the role and whether the account is active, not the
-password. Nobody can reset their own password this way, administrators included; sign in
-with the new password and then change it yourself (see
-[Changing Your Password](#changing-your-password)).
+administrator with a superuser account sets a new password for you, without knowing the old
+one, in the dashboard's **Edit** dialog on **Admin → Users** (see
+[Managing users in the dashboard](#managing-users-in-the-dashboard)). Through the API it is
+`PUT /api/v1/admin/users/{user_id}` with a JSON body of your account's `username` and
+`email` and `"password": "<new password>"`, and the administrator's bearer token.
+`PUT /api/v1/users/{user_id}` accepts the same `password` field. Nobody can reset their own
+password this way, administrators included; sign in with the new password and then change
+it yourself (see [Changing Your Password](#changing-your-password)).
 
 **With `AUTH_PROVIDER=cognito`** the password lives in the Cognito user pool, and either of
 these works:
@@ -194,14 +194,19 @@ async function refreshTokens() {
 The dashboard's **Admin → Users** page (`/admin/users`) lists every account and
 lets you invite, edit and delete them. Opening it needs a **superuser** account,
 whatever its role; the table's **Superuser** column shows who has one. The Admin role
-alone does not open the admin area, and the dashboard cannot make an existing account a
-superuser.
+alone does not open the admin area. With `AUTH_PROVIDER=cognito` superuser access comes from
+Cognito groups, and the Edit dialog shows it without changing it.
 
 - **Invite User** creates an account with a temporary password, shown once. An
   account invited with the Admin role is also made a superuser.
-- **Edit** changes an account's role, whether it is active, or both. Save is
-  available once something has changed, and only what changed is sent
-  (`PATCH /api/v1/admin/users/{user_id}`, see the
+- **Edit** changes an account's role and whether it is active, and its name,
+  username and email. With `AUTH_PROVIDER=local` it also makes another account a
+  superuser, asking first, or removes that, and sets another account's password,
+  typed twice; it offers neither on your own account. Save is available once
+  something has changed. The name, username, email, superuser flag and password go
+  first, to `PUT /api/v1/admin/users/{user_id}`, with the username and email every
+  time; then only a changed role or active status goes to
+  `PATCH /api/v1/admin/users/{user_id}` (see the
   [API reference](../api/endpoints.md)). After a save the list reloads on the
   page and search you were on.
 - **Permissions** (full profile) shows what the user can do: their role plus their custom
@@ -241,7 +246,10 @@ Rules the page and the API both apply:
 When a save fails, the dialog stays open with your choices and says why. "You
 don't have permission to change users" means your account is no longer a
 superuser; sign in again to check. "This user no longer exists" means someone
-deleted the account; closing the dialog refreshes the list.
+deleted the account; closing the dialog refreshes the list. An email address the
+API refuses, or one another account already uses, is shown at the Email field,
+and nothing is saved. When the name, username, email, superuser flag or password
+is saved and the role or active status is not, the dialog says so.
 
 ## Resetting two-step sign-in
 

@@ -428,7 +428,7 @@ SITES: Dict[Key, Tuple[int, str, str]] = {
         NOTHING,
         "names the role in the guard's 403 view",
     ),
-    (_EDIT_USER, "if (role !== null && role !== user.role) changes.role = role;"): (
+    (_EDIT_USER, "if (role !== null && role !== current.role) changes.role = role;"): (
         4,
         NOTHING,
         "the edit form's diff: whether the PATCH carries the role picked",

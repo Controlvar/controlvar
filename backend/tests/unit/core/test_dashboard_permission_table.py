@@ -35,6 +35,10 @@ run by both profiles' Jest) holds every permission helper to:
   ADMIN who is not a superuser is accepted; #2277);
 * ``scheduler_webhook_test_route``: who ``POST /scheduler/notify/test`` admits
   (``deps.get_current_superuser``: the flag and nothing else; #2277);
+* ``admin_user_edit_route``: who ``PUT`` and ``PATCH /admin/users/{user_id}``
+  admit (the ``current_user`` dependency each route declares, read from the
+  route and called for each role, once without and once with the superuser
+  flag; the Edit user dialog sends both; #2279);
 * ``grantable``: the eleven pairs a custom role or direct grant can hold
   (``GRANTABLE``).
 
@@ -60,6 +64,7 @@ from fastapi import HTTPException
 
 from backend.app.api import deps
 from backend.app.api.v1.endpoints import (
+    admin,
     bandit,
     experiments,
     global_holdout,
@@ -261,6 +266,59 @@ def _admitted_by_unarchive(is_superuser: bool) -> List[str]:
     return admitted
 
 
+def _current_user_check(router, path: str, method: str):
+    """The dependency the route declares for ``current_user``, read from the route.
+
+    Read from the route rather than named here, so the route moving to another
+    dependency moves the table with it.
+    """
+    routes = [
+        route
+        for route in router.routes
+        if getattr(route, "path", None) == path
+        and method in getattr(route, "methods", set())
+    ]
+    assert len(routes) == 1, (path, method, routes)
+    checks = [
+        dependency.call
+        for dependency in routes[0].dependant.dependencies
+        if dependency.name == "current_user"
+    ]
+    assert len(checks) == 1, (path, method, checks)
+    return checks[0]
+
+
+def _admitted_by_dependency(check, is_superuser: bool) -> List[str]:
+    """The roles a ``current_user`` dependency admits, called as FastAPI calls it."""
+    admitted = []
+    for name in ROLE_ORDER:
+        user = SimpleNamespace(
+            role=UserRole[name], is_superuser=is_superuser, is_active=True
+        )
+        try:
+            answer = check(current_user=user)
+            if asyncio.iscoroutine(answer):
+                asyncio.run(answer)
+        except HTTPException as refused:
+            assert refused.status_code == 403
+        else:
+            admitted.append(name)
+    return admitted
+
+
+def _admin_user_edit_route(is_superuser: bool) -> List[str]:
+    """Who ``PUT`` and ``PATCH /admin/users/{user_id}`` admit; the dialog sends both."""
+    put = _admitted_by_dependency(
+        _current_user_check(admin.router, "/users/{user_id}", "PUT"), is_superuser
+    )
+    patch = _admitted_by_dependency(
+        _current_user_check(admin.router, "/users/{user_id}", "PATCH"), is_superuser
+    )
+    # The dashboard decides both from one helper; they must admit the same people.
+    assert put == patch, (put, patch)
+    return put
+
+
 def _admitted_by_override() -> List[str]:
     # The route refuses with 403 before it touches the database, so the roles
     # that reach the stand-in session are the ones it admits.
@@ -330,6 +388,10 @@ def build_table() -> Dict[str, Any]:
             "role": _scheduler_webhook_test_route(False),
             "superuser": _scheduler_webhook_test_route(True),
         },
+        "admin_user_edit_route": {
+            "role": _admin_user_edit_route(False),
+            "superuser": _admin_user_edit_route(True),
+        },
         "grantable": [list(pair) for pair in sorted(GRANTABLE)],
     }
 
@@ -379,6 +441,11 @@ def test_the_table_is_not_empty():
         "superuser": ["ADMIN"],
     }
     assert table["scheduler_webhook_test_route"] == {
+        "role": [],
+        "superuser": ["ADMIN", "DEVELOPER", "ANALYST", "VIEWER"],
+    }
+    # The superuser flag and no role: an ADMIN who is not a superuser is refused.
+    assert table["admin_user_edit_route"] == {
         "role": [],
         "superuser": ["ADMIN", "DEVELOPER", "ANALYST", "VIEWER"],
     }

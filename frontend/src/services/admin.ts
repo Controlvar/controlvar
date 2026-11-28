@@ -1,6 +1,7 @@
 import {
   AdminUser,
   AdminUserPatch,
+  AdminUserUpdate,
   AdminStats,
   ApiKey,
   AuditLogListResponse,
@@ -100,6 +101,15 @@ export const AdminService = {
    */
   async updateUser(id: string, data: AdminUserPatch): Promise<AdminUser> {
     return apiFetch<AdminUser>(`/api/v1/admin/users/${id}`, { method: 'PATCH', json: data });
+  },
+
+  /**
+   * `PUT /api/v1/admin/users/{id}`: change another account's name, username,
+   * email, superuser flag or password (#2279). The body always carries the
+   * username and email; the role and active status are not sent here.
+   */
+  async updateUserDetails(id: string, data: AdminUserUpdate): Promise<AdminUser> {
+    return apiFetch<AdminUser>(`/api/v1/admin/users/${id}`, { method: 'PUT', json: data });
   },
 
   async deleteUser(id: string): Promise<void> {

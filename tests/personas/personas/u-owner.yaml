@@ -58,7 +58,7 @@ day:
           offers no New Experiment
         source:
           path: docs/auth/auth-user-guide.md
-          anchor: "**Edit** changes an account's role, whether it is active, or both."
+          anchor: "**Edit** changes an account's role and whether it is active"
       - id: u-owner.2.change-audited
         kind: audit_entry
         expect: >-

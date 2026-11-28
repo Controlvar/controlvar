@@ -24,6 +24,7 @@ import path from 'path';
 import { canCreateRulesetKey } from '@/components/admin/api-keys/CreateApiKeyModal';
 import { readsAllAuditLogs } from '@/components/admin/audit/access';
 import { canTestSchedulerWebhook, readsAllNotificationSettings } from '@/components/admin/notifications/access';
+import { canEditUsers } from '@/components/admin/users/access';
 import type { Role, UserMe } from '@/services/api';
 import type { EffectivePermissions } from '@/utils/effectivePermissions';
 import * as experimentPermissions from '@/utils/experimentPermissions';
@@ -42,6 +43,7 @@ interface PermissionTable {
   experiment_metadata_route: { role: Role[]; superuser: Role[] };
   notification_settings_route: { role: Role[]; superuser: Role[] };
   scheduler_webhook_test_route: { role: Role[]; superuser: Role[] };
+  admin_user_edit_route: { role: Role[]; superuser: Role[] };
   grantable: Array<[string, string]>;
 }
 
@@ -353,6 +355,24 @@ describe("everyone's notification settings and the scheduler's test webhook (#22
     // Measured: the VIEWER superuser is refused, and the ADMIN who is not a superuser is accepted.
     expect(TABLE.notification_settings_route).toEqual({ role: ['ADMIN'], superuser: ['ADMIN'] });
     expect(TABLE.scheduler_webhook_test_route).toEqual({ role: [], superuser: TABLE.roles });
+  });
+});
+
+describe("another account's details in the Edit user dialog (#2279)", () => {
+  // PUT and PATCH /admin/users/{id} depend on get_current_superuser; the table
+  // holds what that answered for each role, with and without the flag, and
+  // canEditUsers (which offers the account details) must give the same answer.
+  it.each(TABLE.roles)('canEditUsers answers as the routes do for %s, with and without the flag', (role) => {
+    expect(canEditUsers({ role, is_superuser: false } as UserMe)).toBe(TABLE.admin_user_edit_route.role.includes(role));
+    expect(canEditUsers({ role, is_superuser: true } as UserMe)).toBe(
+      TABLE.admin_user_edit_route.superuser.includes(role),
+    );
+  });
+
+  it('reads both lists from the table: a table that lost them would pass an empty loop', () => {
+    // The flag and no role: an ADMIN who is not a superuser is refused.
+    expect(TABLE.admin_user_edit_route).toEqual({ role: [], superuser: TABLE.roles });
+    expect(canEditUsers(null)).toBe(false);
   });
 });
 

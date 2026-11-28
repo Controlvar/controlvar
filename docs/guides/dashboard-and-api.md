@@ -58,7 +58,7 @@ The table lists each capability and where you do it today:
 | Bayesian priors, loss threshold and credible level | Dashboard | [Bayesian analysis](../api/bayesian.md) |
 | Turn on sequential testing (beta) when creating an experiment | Dashboard | [Sequential testing](../api/sequential-testing.md#turning-it-on) |
 | Turn sequential testing (beta) on or off for an existing draft, and set its alpha | API only | [Sequential testing](../api/sequential-testing.md#turning-it-on) |
-| Set another user's password; change their name, email, username and superuser flag | API only | [Authentication user guide](../auth/auth-user-guide.md) |
+| Set another user's password; change their name, email, username and superuser flag | Dashboard | [Authentication user guide](../auth/auth-user-guide.md#managing-users-in-the-dashboard) |
 | Turn CUPED on, and choose its covariate and lookback | API only | [CUPED](../api/cuped.md) |
 | Read the change history of one flag, experiment or person | Dashboard | [Audit logging](../api/audit-logging.md) |
 | Write notes and learnings on an experiment | Dashboard | [Running experiments](user-guide.md) |

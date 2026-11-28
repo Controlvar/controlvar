@@ -9,6 +9,7 @@
  * `required`, `items`, `minItems`, `enum`, `anyOf` and `additionalProperties`,
  * and a number's `minimum`, `maximum`, `exclusiveMinimum` and
  * `exclusiveMaximum` (#442: the create request's `bayesian_config`).
+ * `writeOnly` (a password, #2279) is an annotation and checks nothing.
  * A keyword it does not know throws, so a schema that grows cannot be skipped
  * silently.
  */
@@ -21,7 +22,7 @@ const SNAPSHOT = path.resolve(__dirname, '..', '..', '..', '..', 'docs', 'api', 
 const KNOWN = new Set([
   '$ref', 'type', 'properties', 'required', 'items', 'minItems', 'maxItems', 'enum', 'anyOf',
   'additionalProperties', 'title', 'description', 'default', 'format', 'maxLength', 'minLength', 'pattern',
-  'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'example',
+  'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'example', 'writeOnly',
 ]);
 
 /** A number outside the schema's bounds, in words; null when it is within them. */
