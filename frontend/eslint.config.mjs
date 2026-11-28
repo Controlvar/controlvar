@@ -105,6 +105,37 @@ export default tseslint.config(
   },
 
   {
+    // The visual editor's panel (#1545) renders on its own, with none of the
+    // dashboard's providers (src/utils/routes.ts, `isolated`). Its files
+    // import nothing from the dashboard's API client or contexts, use no
+    // in-app navigation, and load no code later (no `import()`, no
+    // next/dynamic). What they import in turn is checked by
+    // src/tests/visual-editor/panel-imports.test.tsx.
+    files: ["**/src/pages/visual-editor/**/*.{ts,tsx}", "**/src/visual-editor/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            { name: "@/services/api", message: "The panel uses its own client in src/visual-editor/." },
+            { name: "next/dynamic", message: "The panel loads no code later." },
+            { name: "next/link", message: "The panel has no in-app navigation: links open a new tab." },
+            { name: "next/router", message: "The panel has no in-app navigation: links open a new tab." },
+          ],
+          patterns: [
+            { group: ["**/services/api"], message: "The panel uses its own client in src/visual-editor/." },
+            { group: ["@/contexts/*", "**/contexts/*"], message: "The panel renders outside the dashboard's providers." },
+          ],
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        { selector: "ImportExpression", message: "The panel loads no code later." },
+      ],
+    },
+  },
+
+  {
     // Tests and mocks: jest globals, and fixtures that assign-then-assert.
     // Matches both trees: frontend/src/tests and modules/frontend/src/tests.
     files: [

@@ -70,7 +70,7 @@
       "storage": "sessionStorage",
       "written": true,
       "holds": "\"1\" once a visual editor link was opened in this tab.",
-      "kept": "this tab"
+      "kept": "until the next page load in this tab"
     }
   ]
 }

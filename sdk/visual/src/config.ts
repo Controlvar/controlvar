@@ -24,6 +24,8 @@ export interface Config {
   collect: Collect;
   /** One console warning per problem found in the tag's optional attributes. */
   warnings: string[];
+  /** The visual editor's picker: EDITOR_SCRIPT_NAME beside this script's own http(s) address; null for any other script. */
+  editorScript: string | null;
 }
 
 export const DEFAULT_TIMEOUT_MS = 1000;
@@ -160,6 +162,21 @@ function exactOrigin(value: string | null): string | null {
   return null;
 }
 
+/** The picker's file name, beside the classic script in dist/. */
+export const EDITOR_SCRIPT_NAME = "controlvar-visual-editor.js";
+
+/** EDITOR_SCRIPT_NAME beside the script element's own address, when that address is http(s); never from the page's address. */
+function editorScriptOf(script: Element | null): string | null {
+  const src = script !== null && "src" in script ? String((script as HTMLScriptElement).src) : "";
+  if (src === "") return null;
+  try {
+    const url = new URL(EDITOR_SCRIPT_NAME, src);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 export function readConfig(script: Element | null): Config {
   const attr = (name: string) => (script ? script.getAttribute(name) : null);
   const warnings: string[] = [];
@@ -185,6 +202,7 @@ export function readConfig(script: Element | null): Config {
     attributes: attributesFrom(attr("data-attributes"), warnings),
     collect: collectFrom(attr("data-collect"), warnings),
     warnings,
+    editorScript: editorScriptOf(script),
   };
 }
 

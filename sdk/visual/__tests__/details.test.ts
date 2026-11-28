@@ -164,7 +164,12 @@ describe("the browser's high-entropy values", () => {
   test('the sources and the built package never ask for them', () => {
     const src = sourceFiles(join(ROOT, 'src'));
     const dist = sourceFiles(join(ROOT, 'dist'));
-    expect(dist.map((file) => file.slice(file.lastIndexOf('/') + 1)).sort()).toEqual(['controlvar-visual.js', 'index.mjs']);
+    expect(dist.map((file) => file.slice(file.lastIndexOf('/') + 1)).sort()).toEqual([
+      'controlvar-visual-editor.js',
+      'controlvar-visual.js',
+      'editor.mjs',
+      'index.mjs',
+    ]);
     expect(`getHighEntropyValues ${count(src)} != 0`).toBe('getHighEntropyValues 0 != 0');
     expect(`getHighEntropyValues ${count(dist)} != 0`).toBe('getHighEntropyValues 0 != 0');
   });

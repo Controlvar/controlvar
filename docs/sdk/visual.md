@@ -106,7 +106,7 @@ In a preview tab and on an editor link it sends no detail and stores no visit.
 | `controlvar_pages` | localStorage | The page rules of the running visual experiments on this site (match and path), so a page none of them covers makes no call. | 60 seconds |
 | `controlvar_backoff` | sessionStorage | The time until which the script sends nothing, set after a refused or failed call. | 5 minutes, in this tab |
 | `controlvar_preview` | sessionStorage | A preview link's token, so the preview lasts for the tab. | this tab |
-| `controlvar_editor_open` | sessionStorage | "1" once a visual editor link was opened in this tab. | this tab |
+| `controlvar_editor_open` | sessionStorage | "1" once a visual editor link was opened in this tab. | until the next page load in this tab |
 
 Every key starts with `controlvar_`, and `revokeConsent()` deletes all of them, with the keys later versions of the script will use.
 

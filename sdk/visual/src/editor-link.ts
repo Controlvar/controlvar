@@ -3,6 +3,8 @@ import type { Captures } from "./captures";
 import type { Config } from "./config";
 import { KEYS } from "./keys";
 import type { Send } from "./send";
+import { EDITOR_GLOBAL } from "./editor-global";
+import type { Picker } from "./picker";
 
 /**
  * The visual editor's link: the page is opened with
@@ -86,6 +88,127 @@ function showHandshakeMessage(doc: Document): void {
   doc.documentElement.appendChild(box);
 }
 
+/** Shown on the page when a tab that had the visual editor open loads a page without its link. */
+export const RELOAD_CLOSED_MESSAGE =
+  "Reloading or leaving the page closed the visual editor. Your saved changes are kept. " +
+  "Open the editor again from the experiment's page in Controlvar.";
+
+function showReloadMessage(doc: Document): void {
+  const box = doc.createElement("div");
+  box.setAttribute("role", "alert");
+  box.textContent = RELOAD_CLOSED_MESSAGE;
+  const style = box.style;
+  style.setProperty("position", "fixed", "important");
+  style.setProperty("left", "16px", "important");
+  style.setProperty("bottom", "16px", "important");
+  style.setProperty("max-width", "420px", "important");
+  style.setProperty("padding", "12px 16px", "important");
+  style.setProperty("background", "#fff", "important");
+  style.setProperty("color", "#111", "important");
+  style.setProperty("border", "1px solid #555", "important");
+  style.setProperty("font", "14px/1.4 system-ui, sans-serif", "important");
+  style.setProperty("z-index", "2147483647", "important");
+  style.setProperty("visibility", "visible", "important");
+  doc.documentElement.appendChild(box);
+}
+
+/**
+ * For a page view without the editor's link: when this tab had the visual
+ * editor open (a reload, or a link followed in the same tab), the editor
+ * stays closed. Removes the tab's editor key and shows the message once, so
+ * the next page in the tab shows nothing. True when it did.
+ */
+export function closeEditorAfterReload(win: Window & typeof globalThis): boolean {
+  try {
+    const storage = win.sessionStorage;
+    if (storage.getItem(KEYS.editorOpen) === null) return false;
+    storage.removeItem(KEYS.editorOpen);
+  } catch {
+    // Storage can be off: then the key was never written either.
+    return false;
+  }
+  showReloadMessage(win.document);
+  return true;
+}
+
+/** The page's side of the visual editor once its panel is open. */
+export interface EditorPage {
+  /** One message from the panel, already checked to come from it. */
+  receive(data: unknown): void;
+}
+
+/** How many of the panel's messages wait for the picker's file, at most. */
+export const EDITOR_WAITING = 16;
+
+/**
+ * The panel's `ready` loads the picker from `scriptUrl` (beside this script,
+ * config.ts), once; its `mode`, `highlight` and `outline` go to the picker,
+ * and wait for it while its file loads; its `close` takes the frame and the
+ * picker off the page and removes the tab's editor key, so the next page in
+ * the tab shows no closed message. Anything else is ignored. The picker
+ * answers through `post`.
+ */
+export function editorPage(
+  win: Window & typeof globalThis,
+  scriptUrl: string | null,
+  frame: HTMLIFrameElement,
+  post: (message: unknown) => undefined,
+): EditorPage {
+  const doc = win.document;
+  let picker: Picker | null = null;
+  let loading = false;
+  let closed = false;
+  const waiting: unknown[] = [];
+  const owns = (element: Element): boolean => element === frame;
+
+  const load = (): void => {
+    if (loading || scriptUrl === null) return;
+    loading = true;
+    const script = doc.createElement("script");
+    script.onload = (): void => {
+      const host = win as unknown as Record<string, unknown>;
+      const create = host[EDITOR_GLOBAL];
+      delete host[EDITOR_GLOBAL];
+      if (closed || typeof create !== "function") return;
+      try {
+        picker = (create as (w: Window & typeof globalThis, p: typeof post, o: typeof owns) => Picker)(win, post, owns);
+        for (const data of waiting.splice(0)) picker.receive(data);
+      } catch {
+        // The page keeps working without the picker.
+      }
+    };
+    script.setAttribute("src", scriptUrl);
+    doc.documentElement.appendChild(script);
+  };
+
+  const close = (): void => {
+    closed = true;
+    waiting.length = 0;
+    if (picker !== null) picker.destroy();
+    picker = null;
+    if (frame.parentNode !== null) frame.parentNode.removeChild(frame);
+    try {
+      win.sessionStorage.removeItem(KEYS.editorOpen);
+    } catch {
+      // Storage can be off: then the key was never written either.
+    }
+  };
+
+  return {
+    receive(data) {
+      if (closed || typeof data !== "object" || data === null) return;
+      const message = data as { cv?: unknown; type?: unknown };
+      if (message.cv !== 1) return;
+      if (message.type === "ready") load();
+      else if (message.type === "close") close();
+      else if (message.type === "mode" || message.type === "highlight" || message.type === "outline") {
+        if (picker !== null) picker.receive(data);
+        else if (loading && waiting.length < EDITOR_WAITING) waiting.push(data);
+      }
+    },
+  };
+}
+
 export function runEditorLink(env: EditorLinkEnv): EditorLink {
   const { window: win, captures, config, send } = env;
   const doc = win.document;
@@ -159,6 +282,24 @@ export function runEditorLink(env: EditorLinkEnv): EditorLink {
     helloSeen = true;
     return handOver();
   });
+
+  // The panel's later messages: only a message the browser delivered, from the panel, on the editor's origin.
+  captures.addEventListener(
+    "message",
+    ((page: EditorPage) =>
+      (event: MessageEvent): undefined => {
+        if (event.isTrusted !== true) return undefined;
+        if (captures.messageSource(event) !== panel) return undefined;
+        if (captures.messageOrigin(event) !== editorOrigin) return undefined;
+        page.receive(captures.messageData(event));
+        return undefined;
+      })(
+      editorPage(win, config.editorScript, frame, (message: unknown): undefined => {
+        if (panel !== null) panel.postMessage(message, editorOrigin);
+        return undefined;
+      }),
+    ),
+  );
 
   try {
     win.sessionStorage.setItem(KEYS.editorOpen, "1");

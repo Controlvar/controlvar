@@ -1860,6 +1860,14 @@ jobs:
           curl -sf localhost:3000/health/ready >/dev/null
           test "$(curl -sL -o /dev/null -w '%{http_code}' localhost:3000/api/v1/experiments/)" = "401"
 
+      # The visual editor's panel page (#1545) as this image serves it: one
+      # policy of its own, whose one hash is the served page's inline script,
+      # the server-level headers it sets again, no X-Frame-Options; /login and
+      # a dynamic route keep the server-level policy. tests/web/panel_headers.sh
+      # says what a pass means.
+      - name: Visual editor panel headers through nginx
+        run: bash tests/web/panel_headers.sh http://localhost:3000
+
       # The step above proves the SDKs import; this proves they WORK in the
       # image: a POST /complete per provider goes through the real SDK -- client
       # construction from ANTHROPIC_* / OPENAI_*, request, response parsing --

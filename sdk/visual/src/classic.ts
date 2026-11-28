@@ -20,6 +20,7 @@ import { capture } from "./captures";
 import { configured, DEFAULT_COOKIE_NAME, MISSING_CONFIG, readConfig } from "./config";
 import { deleteStored } from "./consent";
 import { runEditorLink } from "./editor-link";
+import { closeEditorAfterReload } from "./editor-link";
 import { storedPreview, storePreview, takePreviewLink } from "./preview";
 import { createRuntime, type Runtime } from "./runtime";
 import { createSend } from "./send";
@@ -74,6 +75,8 @@ function firstRun(): Controls {
   );
 
   const link = runEditorLink({ window: win, captures, config, send });
+  // Without the link, a tab that had the editor open shows it closed, once; the page then runs as usual.
+  if (!link.opened) closeEditorAfterReload(win);
   // A preview link's token: kept for the tab once the script may store; until then, for this page.
   let previewLink = link.opened ? null : takePreviewLink(win, captures);
   const keepPreview = (): void => {

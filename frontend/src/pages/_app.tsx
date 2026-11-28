@@ -15,6 +15,16 @@ import { routeKind } from "@/utils/routes";
 
 export default function App({ Component, pageProps, router }: AppProps) {
   const kind = routeKind(router.pathname);
+  // The visual editor's panel renders on its own: none of the providers
+  // below (they sign in, read the session and call the dashboard API), no
+  // shell, no RequireAuth (src/utils/routes.ts).
+  if (kind === "isolated") {
+    return (
+      <ErrorBoundary>
+        <Component {...pageProps} />
+      </ErrorBoundary>
+    );
+  }
   // The page's path, without its query or hash: a navigation to another page
   // asks for the signed-in user's effective permissions again (#891), a
   // filter written into the query string does not.

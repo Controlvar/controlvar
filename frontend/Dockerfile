@@ -111,6 +111,7 @@ ENV NEXT_PUBLIC_DOCS_URL=${NEXT_PUBLIC_DOCS_URL}
 RUN npm run build \
     && test -f .next/routes-manifest.json \
     && node scripts/nginx-routes.mjs --out /app/nginx/routes.conf \
+    && node scripts/panel-csp.mjs --out /app/nginx/default.conf.template \
     && test -d out \
     # The bundle must match the profile: a core image carries no chunk that
     # names a module route, a full image carries them.
@@ -173,7 +174,7 @@ RUN printf 'OS packages refreshed: %s\n' "${OS_PACKAGES_REFRESHED}" \
 RUN rm -f /etc/nginx/conf.d/default.conf \
     && mkdir -p /etc/nginx/templates \
     && chown -R nginx:nginx /etc/nginx/conf.d /etc/nginx/templates
-COPY --chown=nginx:nginx frontend/nginx.conf /etc/nginx/templates/default.conf.template
+COPY --from=builder --chown=nginx:nginx /app/nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY --chown=nginx:nginx frontend/docker-entrypoint.sh /usr/local/bin/controlvar-entrypoint.sh
 COPY --from=builder --chown=nginx:nginx /app/nginx/routes.conf /etc/nginx/controlvar-routes.conf
 COPY --from=builder --chown=nginx:nginx /app/frontend/out /usr/share/nginx/html
