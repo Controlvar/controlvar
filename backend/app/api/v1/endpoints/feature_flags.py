@@ -31,6 +31,7 @@ from starlette.concurrency import run_in_threadpool
 
 from backend.app.api import deps
 from backend.app.api.enum_filters import enum_filter
+from backend.app.api.error_examples import detail_response, server_error_response
 from backend.app.api.key_environment import presented_environment
 from backend.app.api.off_loop_route import OffLoopRoute
 from backend.app.api.query_params import MAX_OFFSET, describe_as_int64
@@ -238,45 +239,18 @@ router = APIRouter(
     route_class=OffLoopRoute,
     tags=["Feature Flags"],
     responses={
-        status.HTTP_401_UNAUTHORIZED: {
-            "description": "Authentication failed",
-            "content": {
-                "application/json": {
-                    "example": {
-                        "error": {
-                            "status_code": 401,
-                            "message": "Could not validate credentials",
-                        }
-                    }
-                }
-            },
-        },
-        status.HTTP_403_FORBIDDEN: {
-            "description": "Permission denied",
-            "content": {
-                "application/json": {
-                    "example": {
-                        "error": {
-                            "status_code": 403,
-                            "message": "Not enough permissions",
-                        }
-                    }
-                }
-            },
-        },
-        status.HTTP_500_INTERNAL_SERVER_ERROR: {
-            "description": "Internal server error",
-            "content": {
-                "application/json": {
-                    "example": {
-                        "error": {
-                            "status_code": 500,
-                            "message": "Internal server error",
-                        }
-                    }
-                }
-            },
-        },
+        status.HTTP_401_UNAUTHORIZED: detail_response(
+            "Authentication failed",
+            "Not authenticated",
+        ),
+        status.HTTP_403_FORBIDDEN: detail_response(
+            "Permission denied",
+            "Not enough permissions to access this feature flag",
+        ),
+        status.HTTP_500_INTERNAL_SERVER_ERROR: server_error_response(
+            "Internal server error",
+            "Could not update the feature flag (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a).",
+        ),
     },
 )
 
@@ -779,32 +753,15 @@ async def update_feature_flag(
         status.HTTP_204_NO_CONTENT: {
             "description": "Feature flag successfully deleted",
         },
+        # No example: the 403 names the roles that may delete, and that list
+        # depends on the account (custom roles and grants).
         status.HTTP_403_FORBIDDEN: {
-            "description": "Not enough permissions to delete this feature flag",
-            "content": {
-                "application/json": {
-                    "example": {
-                        "error": {
-                            "status_code": 403,
-                            "message": "Not enough permissions",
-                        }
-                    }
-                }
-            },
+            "description": "Not enough permissions to delete this feature flag"
         },
-        status.HTTP_404_NOT_FOUND: {
-            "description": "Feature flag not found",
-            "content": {
-                "application/json": {
-                    "example": {
-                        "error": {
-                            "status_code": 404,
-                            "message": "Feature flag not found",
-                        }
-                    }
-                }
-            },
-        },
+        status.HTTP_404_NOT_FOUND: detail_response(
+            "Feature flag not found",
+            "Feature flag not found",
+        ),
     },
 )
 async def delete_feature_flag(
@@ -1310,11 +1267,21 @@ def _evaluate_flag_by_key(
     return evaluation_answer(flag_key, db_flag, evaluation, user_id)
 
 
+# The two evaluate routes take an API key, not a sign-in token: their 401 is
+# the missing-key answer, not the router's.
+EVALUATE_RESPONSES = {
+    status.HTTP_401_UNAUTHORIZED: detail_response(
+        "Authentication failed", "API key missing"
+    ),
+}
+
+
 @router.get(
     "/evaluate/{flag_key}",
     response_model=Dict[str, Any],
     summary="Evaluate feature flag for a user",
     response_description="Returns the feature flag evaluation result",
+    responses=EVALUATE_RESPONSES,
 )
 async def evaluate_feature_flag(
     http_request: Request,
@@ -1418,6 +1385,7 @@ def evaluate_get_one(
     response_model=Dict[str, Any],
     summary="Evaluate feature flag for a user (with context body)",
     response_description="Returns the feature flag evaluation result",
+    responses=EVALUATE_RESPONSES,
 )
 async def evaluate_feature_flag_post(
     http_request: Request,

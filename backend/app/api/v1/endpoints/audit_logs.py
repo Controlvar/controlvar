@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.api import deps
 from backend.app.api.datetime_bounds import refuse_unstorable_offset
+from backend.app.api.error_examples import detail_response, server_error_response
 from backend.app.api.off_loop_route import OffLoopRoute
 from backend.app.api.query_params import (
     MAX_PAGE,
@@ -64,45 +65,18 @@ router = APIRouter(
     route_class=OffLoopRoute,
     tags=["Audit Logs"],
     responses={
-        status.HTTP_401_UNAUTHORIZED: {
-            "description": "Authentication failed",
-            "content": {
-                "application/json": {
-                    "example": {
-                        "error": {
-                            "status_code": 401,
-                            "message": "Could not validate credentials",
-                        }
-                    }
-                }
-            },
-        },
-        status.HTTP_403_FORBIDDEN: {
-            "description": "Permission denied",
-            "content": {
-                "application/json": {
-                    "example": {
-                        "error": {
-                            "status_code": 403,
-                            "message": "Not enough permissions",
-                        }
-                    }
-                }
-            },
-        },
-        status.HTTP_500_INTERNAL_SERVER_ERROR: {
-            "description": "Internal server error",
-            "content": {
-                "application/json": {
-                    "example": {
-                        "error": {
-                            "status_code": 500,
-                            "message": "Internal server error",
-                        }
-                    }
-                }
-            },
-        },
+        status.HTTP_401_UNAUTHORIZED: detail_response(
+            "Authentication failed",
+            "Not authenticated",
+        ),
+        status.HTTP_403_FORBIDDEN: detail_response(
+            "Permission denied",
+            "Not enough permissions to view audit statistics",
+        ),
+        status.HTTP_500_INTERNAL_SERVER_ERROR: server_error_response(
+            "Internal server error",
+            "Failed to retrieve entity audit history",
+        ),
     },
 )
 

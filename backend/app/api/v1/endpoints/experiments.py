@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from backend.app.api import deps, experiment_cache
+from backend.app.api.error_examples import detail_response, server_error_response
 from backend.app.api.off_loop_route import OffLoopRoute
 from backend.app.api.query_params import MAX_OFFSET, describe_as_int64
 from backend.app.api.read_scope import get_current_reader
@@ -225,45 +226,18 @@ router = APIRouter(
     route_class=OffLoopRoute,
     tags=["Experiments"],
     responses={
-        status.HTTP_401_UNAUTHORIZED: {
-            "description": "Authentication failed",
-            "content": {
-                "application/json": {
-                    "example": {
-                        "error": {
-                            "status_code": 401,
-                            "message": "Could not validate credentials",
-                        }
-                    }
-                }
-            },
-        },
-        status.HTTP_403_FORBIDDEN: {
-            "description": "Permission denied",
-            "content": {
-                "application/json": {
-                    "example": {
-                        "error": {
-                            "status_code": 403,
-                            "message": "Not enough permissions",
-                        }
-                    }
-                }
-            },
-        },
-        status.HTTP_500_INTERNAL_SERVER_ERROR: {
-            "description": "Internal server error",
-            "content": {
-                "application/json": {
-                    "example": {
-                        "error": {
-                            "status_code": 500,
-                            "message": "Internal server error",
-                        }
-                    }
-                }
-            },
-        },
+        status.HTTP_401_UNAUTHORIZED: detail_response(
+            "Authentication failed",
+            "Not authenticated",
+        ),
+        status.HTTP_403_FORBIDDEN: detail_response(
+            "Permission denied",
+            "You don't have permission to view experiments",
+        ),
+        status.HTTP_500_INTERNAL_SERVER_ERROR: server_error_response(
+            "Internal server error",
+            "Could not list the experiments (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a).",
+        ),
     },
 )
 
@@ -1523,42 +1497,18 @@ async def _apply_experiment_update(
         status.HTTP_204_NO_CONTENT: {
             "description": "Experiment successfully deleted",
         },
-        status.HTTP_403_FORBIDDEN: {
-            "description": "Not enough permissions to delete this experiment",
-            "content": {
-                "application/json": {
-                    "example": {
-                        "error": {
-                            "status_code": 403,
-                            "message": "Not enough permissions",
-                        }
-                    }
-                }
-            },
-        },
-        status.HTTP_404_NOT_FOUND: {
-            "description": "Experiment not found",
-            "content": {
-                "application/json": {
-                    "example": {
-                        "error": {"status_code": 404, "message": "Experiment not found"}
-                    }
-                }
-            },
-        },
-        status.HTTP_400_BAD_REQUEST: {
-            "description": "Invalid experiment status",
-            "content": {
-                "application/json": {
-                    "example": {
-                        "error": {
-                            "status_code": 400,
-                            "message": "Experiment not in DRAFT status",
-                        }
-                    }
-                }
-            },
-        },
+        status.HTTP_403_FORBIDDEN: detail_response(
+            "Not enough permissions to delete this experiment",
+            "You don't have permission to delete experiments",
+        ),
+        status.HTTP_404_NOT_FOUND: detail_response(
+            "Experiment not found",
+            "Experiment not found",
+        ),
+        status.HTTP_400_BAD_REQUEST: detail_response(
+            "Invalid experiment status",
+            "Cannot delete experiments that are not in DRAFT status",
+        ),
     },
 )
 async def delete_experiment(
