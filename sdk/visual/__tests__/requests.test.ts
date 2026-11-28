@@ -70,6 +70,7 @@ describe('the send function', () => {
     attributes: null,
     collect: { device: true, browser: true, language: true, visitor: true, referrer: true, utm: true, landing: false },
     warnings: [],
+    editorScript: null,
   };
   const storage = (backoff: string | null) => ({ getItem: () => backoff }) as unknown as Storage;
 

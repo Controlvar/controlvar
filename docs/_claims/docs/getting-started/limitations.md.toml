@@ -627,6 +627,20 @@ by = [
 ]
 
 [[unit]]
+text = "The visual editor on any page | The visual editor opens only on pages served over https, or over http from localhost or 127.0.0.1. It cannot open in a sandboxed frame, in a page opened from a file, in a data: page, or inside another page's frame."
+by = [
+    "test:backend/tests/unit/security/test_dashboard_csp.py::test_the_panel_location_sends_its_own_policy",
+    "test:frontend/tests/e2e/runtime/editor/panel-nested.runtime.spec.ts::inside another page's frame, the panel does not open and makes no exchange",
+]
+
+[[unit]]
+text = "An editor that stays open when the page reloads | Reloading or leaving the page closes the visual editor; saved changes are kept."
+by = [
+    "test:sdk/visual/__tests__/editor-closed.test.ts::removes the key, says once that the editor closed, and frames nothing",
+    "test:frontend/tests/e2e/runtime/editor/panel-closed.runtime.spec.ts::the editor tab reloaded: the page says the editor closed, and the panel opened in it again starts nothing",
+]
+
+[[unit]]
 text = "An iPad counted as a tablet | An iPad that reports a Mac, as iPadOS Safari does by default, is counted as a tablet by its touch support. This was checked by emulating one in Chromium, not on real iPads."
 by = ["test:frontend/tests/e2e/runtime/tablet.runtime.spec.ts::five touch points make it a tablet; none make the same user agent a desktop"]
 

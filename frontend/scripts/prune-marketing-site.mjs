@@ -36,6 +36,8 @@ const PLATFORM_ONLY = [
   'workspaces',
   'warehouse',
   'login',
+  // The visual editor panel, which needs the API like the rest.
+  'visual-editor',
 ];
 
 // Kept deliberately: all of them work with no backend. `books` and

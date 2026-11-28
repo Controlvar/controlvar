@@ -1,0 +1,81 @@
+{
+  "description": "Every message between the visual editor's panel and the visual script on the page (sdk/visual): JSON objects {cv: 1, type, ...} of at most max_bytes as UTF-8 JSON, each carrying only its listed keys besides cv and type. Unknown types are ignored. `sent` says whether this version sends the type: the panel for panel_to_page, the script for page_to_panel.",
+  "version": 1,
+  "max_bytes": 262144,
+  "panel_to_page": [
+    {
+      "type": "hello",
+      "keys": [],
+      "sent": true,
+      "means": "The panel has loaded. Posted to any origin, so it carries nothing."
+    },
+    {
+      "type": "ready",
+      "keys": [],
+      "sent": true,
+      "means": "The panel's session started."
+    },
+    {
+      "type": "mode",
+      "keys": ["mode"],
+      "sent": true,
+      "means": "pick or interact."
+    },
+    {
+      "type": "preview",
+      "keys": ["changes"],
+      "sent": false,
+      "means": "The page changes to show."
+    },
+    {
+      "type": "highlight",
+      "keys": ["selector"],
+      "sent": true,
+      "means": "Outline the element the selector matches, or none for null."
+    },
+    {
+      "type": "outline",
+      "keys": [],
+      "sent": true,
+      "means": "Ask for the page outline."
+    },
+    {
+      "type": "close",
+      "keys": [],
+      "sent": true,
+      "means": "The editor closed."
+    }
+  ],
+  "page_to_panel": [
+    {
+      "type": "claim",
+      "keys": ["claim"],
+      "sent": true,
+      "means": "The editor link's 43-character claim, once, to the panel's origin."
+    },
+    {
+      "type": "picked",
+      "keys": ["selector", "matches", "tag", "text", "text_only", "attributes", "styles", "in_picture"],
+      "sent": true,
+      "means": "The element picked on the page."
+    },
+    {
+      "type": "navigated",
+      "keys": [],
+      "sent": true,
+      "means": "The page moved to another address."
+    },
+    {
+      "type": "applied",
+      "keys": ["report"],
+      "sent": false,
+      "means": "What a preview applied."
+    },
+    {
+      "type": "outline_result",
+      "keys": ["items"],
+      "sent": true,
+      "means": "The page outline."
+    }
+  ]
+}

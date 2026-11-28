@@ -445,7 +445,7 @@ text = "controlvar_preview | sessionStorage | A preview link's token, so the pre
 by = ["mechanism:visual-stored-keys"]
 
 [[unit]]
-text = "controlvar_editor_open | sessionStorage | \"1\" once a visual editor link was opened in this tab. | this tab"
+text = "controlvar_editor_open | sessionStorage | \"1\" once a visual editor link was opened in this tab. | until the next page load in this tab"
 by = ["mechanism:visual-stored-keys"]
 
 [[unit]]
