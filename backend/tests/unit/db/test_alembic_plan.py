@@ -45,11 +45,13 @@ CORE_VERSIONS = REPO_ROOT / "backend" / "app" / "db" / "migrations" / "versions"
 
 pytestmark = pytest.mark.unit
 
-#: The core chain's head: each environment's approval setting and the
-#: approval requests (#2013).
-CORE_HEAD = "t2013_flag_approvals"
+#: The core chain's head: the flags each flag requires (#2014).
+CORE_HEAD = "t2014_flag_prerequisites"
+#: Each environment's approval setting and the approval requests (#2013), the
+#: revision before it.
+FLAG_APPROVALS = "t2013_flag_approvals"
 #: A nullable conversion window on each metric (#1934), the revision before
-#: it.
+#: that.
 METRIC_WINDOW = "t1934_metric_window"
 #: A nullable split on each flag and each flag environment setting (#2012),
 #: the revision before that.
@@ -184,6 +186,7 @@ CORE_PLAN = [
     FLAG_ENVIRONMENTS,
     FLAG_SPLIT,
     METRIC_WINDOW,
+    FLAG_APPROVALS,
     CORE_HEAD,
 ]
 
@@ -192,7 +195,7 @@ CORE_PLAN = [
 #: whole reason the edge exists, and before the core marker and everything the
 #: core chain adds after it.
 FULL_PLAN = [
-    *CORE_PLAN[:-21],
+    *CORE_PLAN[:-22],
     *MODULES_BRANCH_PLAN,
     CORE_MARKER,
     SDK_COUNTERS,
@@ -214,6 +217,7 @@ FULL_PLAN = [
     FLAG_ENVIRONMENTS,
     FLAG_SPLIT,
     METRIC_WINDOW,
+    FLAG_APPROVALS,
     CORE_HEAD,
 ]
 
@@ -334,9 +338,9 @@ def test_unapplying_the_branch_is_one_revision_and_modules_at_base_is_all_of_the
     assert _downgrade_plan(script, UNAPPLY_WHOLE_MODULES_BRANCH) == list(
         reversed(MODULES_BRANCH_PLAN)
     )
-    # 51: the 45 core revisions (through t2013_flag_approvals, #2013) and the
-    # branch's 6.
-    assert len(_downgrade_plan(script, "modules@base")) == len(FULL_PLAN) == 51
+    # 52: the 46 core revisions (through t2014_flag_prerequisites, #2014) and
+    # the branch's 6.
+    assert len(_downgrade_plan(script, "modules@base")) == len(FULL_PLAN) == 52
 
 
 #: A command line, not a mention of one: the three documents all warn about
