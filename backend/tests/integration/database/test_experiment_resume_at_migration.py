@@ -43,7 +43,7 @@ pytestmark = [pytest.mark.integration]
 REVISION = "271f03a31742"
 PREVIOUS_CORE_HEAD = "8fd44fb483a2"
 #: The core head of this tree, which ``upgrade heads`` runs on to.
-CORE_HEAD = "t1934_metric_window"
+CORE_HEAD = "t2013_flag_approvals"
 #: Tables that a later core revision's downgrade drops: a downgrade from the
 #: head to this test's target unapplies those revisions too.  ``37dcb2969766``
 #: (#440) drops ``segment_members``; ``d29a479daafe`` (#445) drops
@@ -63,6 +63,8 @@ LATER_DOWNGRADE_TABLES = {
     "user_totp",
     "identity_aliases",
     "flag_environment_settings",
+    "flag_environment_policies",
+    "flag_approval_requests",
 }
 #: The modules branch's head in this tree, recorded on both sides of every
 #: step here: this file is about the core chain.
