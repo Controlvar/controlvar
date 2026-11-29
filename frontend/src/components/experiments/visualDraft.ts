@@ -103,6 +103,14 @@ export function pageHosts(pages: VisualPage[]): string[] {
   return hosts;
 }
 
+/**
+ * The split in words: "Control 50%, Variant B 50%". The Start confirm and the
+ * visual editor's Start step both say it so.
+ */
+export function splitWords(variants: { name: string; traffic_allocation: number }[]): string {
+  return variants.map((v) => `${v.name} ${v.traffic_allocation}%`).join(', ');
+}
+
 /** "a", "a and b", "a, b and c". */
 export function joinWords(words: string[]): string {
   if (words.length <= 1) return words.join('');

@@ -66,8 +66,8 @@ function requireEach(files: string[]): string[] {
 /** The rule builder's body, which the panel imports by its path (#1545). */
 const BUILDER_CORE = path.join(SRC, "components", "targeting", "TargetingRuleBuilderCore.tsx");
 
-/** The panel's design steps, by the name its steps list shows. */
-const DESIGN_STEPS = ["Who can join"];
+/** The panel's design steps and Start, by the name its steps list shows. */
+const DESIGN_STEPS = ["Who can join", "Split", "Metrics", "Start"];
 
 /**
  * Opens the panel in a registry of its own, with a session whose design the
@@ -97,10 +97,10 @@ async function renderStep(step: string): Promise<Record<string, boolean>> {
           { id: "v-b", name: "Variant B", is_control: false, traffic_allocation: 50, visual_changes: null },
         ],
         targeting_rules: null,
-        metrics: [],
+        metrics: [{ id: "m-1", name: "Purchases", event_name: "purchase", metric_type: "conversion", is_primary: true }],
         goals: [],
         mutual_exclusion_group: null,
-        holdout: null,
+        holdout: { percentage: 5 },
         capabilities: { balance_within: false, country: false },
       },
     });
@@ -204,8 +204,12 @@ describe("C6: the panel imports no dashboard client, context or in-app navigatio
     expect(requireEach([BUILDER_CORE])).toEqual([]);
   });
 
-  it.each(DESIGN_STEPS)("renders the %s step, its builder and a segment row, with those modules throwing", async (step) => {
-    expect(await renderStep(step)).toEqual({ step: true, condition: true, segment: true });
+  it("renders Who can join, its builder and a segment row, with those modules throwing", async () => {
+    expect(await renderStep("Who can join")).toEqual({ step: true, condition: true, segment: true });
+  });
+
+  it.each(DESIGN_STEPS.filter((step) => step !== "Who can join"))("renders the %s step with those modules throwing", async (step) => {
+    expect(await renderStep(step)).toEqual({ step: true });
   });
 
   it("fires on a file that imports the dashboard's API client (positive control)", () => {

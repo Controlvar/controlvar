@@ -41,8 +41,10 @@
  *   reads the session again (a GET) and starts the forms from what it says.
  */
 import type { TargetingRules } from "@/types/targeting";
-import type { VisualPage } from "@/types/experiments";
+import type { MetricType, VisualPage } from "@/types/experiments";
 import {
+  hostOfOrigin,
+  matchesPage,
   readPages,
   readReport,
   readVariants,
@@ -53,17 +55,37 @@ import {
   type PanelVariant,
   type PreviewReport,
 } from "./changes";
-import { audienceBody, audienceFrom, readDesign, type Design, type DesignStep, type Step } from "./design";
+import {
+  audienceBody,
+  audienceFrom,
+  clickGoalPage,
+  metricsBody,
+  metricsFrom,
+  readDesign,
+  splitBody,
+  splitFrom,
+  splitTotal,
+  withMetric,
+  withoutMetric,
+  withRow,
+  type Design,
+  type DesignStep,
+  type MetricsForm,
+  type SplitForm,
+  type Step,
+} from "./design";
 import { claimFrom, pageMessage, sendToPage, type MessageTarget, type PageMessage } from "./messages";
 import {
   panelClient,
   type ClientAnswer,
+  type EditorGroup,
   type EditorSegment,
   type EditorSession,
+  type ListAnswer,
   type PanelClient,
   type SaveAnswer,
 } from "./panelClient";
-import { EDITOR_CLOSED_TEXT, NO_ANSWER_TEXT, UNREACHABLE_TEXT } from "./texts";
+import { clickMetricName, EDITOR_CLOSED_TEXT, NO_ANSWER_TEXT, pageMetricName, UNREACHABLE_TEXT, describePick } from "./texts";
 
 /** An element picked on the page, as the page reports it (`picked`, or an outline item). */
 export interface PickedElement {
@@ -93,7 +115,11 @@ export type PanelState =
       fromOutline: boolean;
       /** The page outline's items, once the page has sent them. */
       outline: PickedElement[] | null;
-      /** The pick the user chose with "Use this click"; nothing is saved. */
+      /** The Metrics step's pick (`picked` is the Page changes step's). */
+      goalPick: PickedElement | null;
+      /** The goal pick came from the page outline, so focus moves to [Use this click]. */
+      goalFromOutline: boolean;
+      /** The pick the user chose with "Use this click", now a metric in the Metrics step; nothing is saved. */
       chosen: PickedElement | null;
       /** The experiment's variants as last saved (their ids change with each save). */
       variants: PanelVariant[];
@@ -129,6 +155,14 @@ export type PanelState =
       audience: TargetingRules;
       /** The segments Who can join may use, once read. */
       segments: Loaded<EditorSegment>;
+      /** The split as edited; in memory only. */
+      split: SplitForm;
+      /** The exclusion groups Split may use, once read. */
+      groups: Loaded<EditorGroup>;
+      /** The metrics and goals as edited; in memory only. */
+      metrics: MetricsForm;
+      /** Each variant's last preview report, by the variant's name. */
+      reports: Record<string, PreviewReport>;
       /** The design step being saved, if any. */
       designSaving: DesignStep | null;
       /** The design step whose last save got no answer the panel can read. */
@@ -175,7 +209,7 @@ export interface PanelController {
   highlight(selector: string | null): void;
   /** Takes an outline item as the pick. */
   choose(item: PickedElement): void;
-  /** Keeps the pick as the chosen click (in the panel only). */
+  /** In the Metrics step, makes the pick a click goal with its metric (in the panel only; nothing is saved). */
   useClick(): void;
   /** Closes the editor: the page takes the panel off. */
   closeEditor(): void;
@@ -202,6 +236,19 @@ export interface PanelController {
   setAudience(rules: TargetingRules): void;
   /** Reads the segments Who can join may use, unless they are read or on their way. */
   loadSegments(): void;
+  /** A variant's share as typed, by the variant's name. */
+  setShare(name: string, text: string): void;
+  /** The exclusion group, by id; null for none. */
+  setGroup(id: string | null): void;
+  /** Reads the exclusion groups Split may use, unless they are read or on their way. */
+  loadGroups(): void;
+  /** A metric's name or type, by its place in the list. */
+  editMetric(index: number, change: { name?: string; metric_type?: MetricType }): void;
+  removeMetric(index: number): void;
+  /** Adds a page-view goal with its metric. */
+  addPageGoal(page: VisualPage): void;
+  /** Adds a metric on an event the site already sends. */
+  addEventMetric(eventName: string): void;
   /** [Reload the editor]: reads the session again and starts the design steps from what it says. */
   reload(): void;
 }
@@ -270,6 +317,17 @@ interface Session {
 
 
 type Open = Extract<PanelState, { phase: "open" }>;
+
+/** Whether the design steps' forms may change now: not read-only, not saving, no save refused for a changed design. */
+function designEditable(open: Open): boolean {
+  return open.readOnly === null && open.designSaving === null && open.conflict === null;
+}
+
+/** A list read's answer as the panel keeps it. */
+function loaded<T>(answer: ListAnswer<T>): Loaded<T> {
+  if (answer.kind === "ok") return { state: "ready", items: answer.items, detail: null };
+  return { state: "error", items: [], detail: answer.kind === "refused" ? answer.detail : null };
+}
 
 /** The panel's variants and their lists, keyed by the ids of `variants`, carried over by name from `before`. */
 function carryOver(
@@ -387,6 +445,8 @@ function createController(env: PanelEnv, client: PanelClient): PanelController {
       picked: null,
       fromOutline: false,
       outline: null,
+      goalPick: null,
+      goalFromOutline: false,
       chosen: null,
       variants,
       pages: readPages(opened.experiment),
@@ -403,6 +463,10 @@ function createController(env: PanelEnv, client: PanelClient): PanelController {
       design,
       audience: audienceFrom(design.targeting),
       segments: NOT_READ,
+      split: splitFrom(variants, design),
+      groups: NOT_READ,
+      metrics: metricsFrom(design),
+      reports: {},
       designSaving: null,
       designFailed: null,
       designError: null,
@@ -454,16 +518,21 @@ function createController(env: PanelEnv, client: PanelClient): PanelController {
         preview(next);
         return;
       }
+      // A pick fills the step that is shown: the Metrics step's goal, or the page changes' element.
+      if (state.step === "metrics") return set({ ...state, picking: false, goalPick: picked, goalFromOutline: false, chosen: null });
       set({ ...state, picking: false, picked, fromOutline: false, chosen: null });
     } else if (message.type === "navigated") {
-      set({ ...state, picked: null, outline: null, chosen: null, report: null, repick: null });
+      set({ ...state, picked: null, goalPick: null, outline: null, chosen: null, report: null, repick: null });
       if (state.phase === "open") preview(state);
     } else if (message.type === "outline_result") {
       const items = Array.isArray(message.data.items) ? message.data.items.slice(0, MAX_OUTLINE) : [];
       set({ ...state, outline: items.map(pickedFrom).filter((item): item is PickedElement => item !== null) });
     } else if (message.type === "applied") {
       const report = readReport(message.data.report);
-      if (report !== null) set({ ...state, report: { ...report, origin } });
+      if (report === null) return;
+      const open: Open = state;
+      const name = open.variants.find((variant) => variant.id === open.selected)?.name;
+      set({ ...open, report: { ...report, origin }, reports: name === undefined ? open.reports : { ...open.reports, [name]: report } });
     }
   };
 
@@ -556,8 +625,19 @@ function createController(env: PanelEnv, client: PanelClient): PanelController {
   /** One design step's part of the design, as the PATCH takes it; null when there is nothing to send. */
   const designPart = (open: Open, step: DesignStep): Record<string, unknown> | null => {
     if (step === "audience") return { targeting_rules: audienceBody(open.audience, open.design.targeting) };
-    return null;
+    if (step === "split") {
+      if (splitTotal(open.split, open.variants) !== 100) return null;
+      return splitBody(open.split, open.variants, open.design);
+    }
+    return metricsBody(open.metrics);
   };
+
+  /** The design steps' forms, started again from what is stored. */
+  const freshForms = (open: Open): Pick<Open, "audience" | "split" | "metrics"> => ({
+    audience: audienceFrom(open.design.targeting),
+    split: splitFrom(open.variants, open.design),
+    metrics: metricsFrom(open.design),
+  });
 
   const designSaved = (step: DesignStep, answer: SaveAnswer): void => {
     if (state.phase !== "open") return;
@@ -565,7 +645,10 @@ function createController(env: PanelEnv, client: PanelClient): PanelController {
     if (answer.kind === "ok") {
       const next = adopt(open, answer.session.experiment);
       // The saved step's form starts again from what was stored; the others are kept as edited.
-      if (step === "audience") next.audience = audienceFrom(next.design.targeting);
+      const fresh = freshForms(next);
+      if (step === "audience") next.audience = fresh.audience;
+      if (step === "split") next.split = fresh.split;
+      if (step === "metrics") next.metrics = fresh.metrics;
       return set({ ...next, designFailed: null, designError: null });
     }
     if (answer.kind === "refused") {
@@ -607,6 +690,9 @@ function createController(env: PanelEnv, client: PanelClient): PanelController {
     pick() {
       if (state.phase !== "open") return;
       toPage("mode", { mode: "pick" });
+      if (state.step === "metrics") {
+        return set({ ...state, picking: true, goalPick: null, goalFromOutline: false, chosen: null, repick: null, visitor: false });
+      }
       set({ ...state, picking: true, picked: null, fromOutline: false, chosen: null, repick: null, visitor: false });
     },
     stopPicking() {
@@ -632,11 +718,20 @@ function createController(env: PanelEnv, client: PanelClient): PanelController {
         preview(next);
         return;
       }
+      if (state.step === "metrics") return set({ ...state, picking: false, goalPick: item, goalFromOutline: true, chosen: null });
       set({ ...state, picking: false, picked: item, fromOutline: true, chosen: null });
     },
     useClick() {
-      if (state.phase !== "open" || state.picked === null) return;
-      set({ ...state, chosen: state.picked });
+      if (state.phase !== "open" || state.goalPick === null || state.chosen === state.goalPick || !designEditable(state)) return;
+      const pick = state.goalPick;
+      // Counted on the experiment's page the last preview ran on, else its first page.
+      const host = state.report === null ? null : hostOfOrigin(state.report.origin);
+      const at = host === null || state.report === null ? null : { host, path: state.report.path, matches: (page: VisualPage) => matchesPage(host, (state as Open).report?.path ?? "", page) };
+      const page = clickGoalPage(state.pages, at);
+      if (page === null || pick.matches !== 1) return;
+      const metrics = withMetric(state.metrics, clickMetricName(describePick(pick)), { kind: "click", selector: pick.selector, page });
+      // The pick stays shown, with [Pick again]; it is used once.
+      set({ ...state, metrics, chosen: pick, designFailed: null, designError: null });
     },
     closeEditor() {
       if (state.phase !== "open") return;
@@ -740,11 +835,47 @@ function createController(env: PanelEnv, client: PanelClient): PanelController {
     },
     goTo(step) {
       if (state.phase !== "open" || state.step === step) return;
-      set({ ...state, step });
+      // A pick in progress belongs to the step it started in.
+      if (state.picking) toPage("mode", { mode: "interact" });
+      set({ ...state, step, picking: false, repick: null });
     },
     setAudience(rules) {
-      if (state.phase !== "open" || state.readOnly !== null || state.designSaving !== null) return;
+      if (state.phase !== "open" || !designEditable(state)) return;
       set({ ...state, audience: rules, designFailed: null, designError: null });
+    },
+    setShare(name, text) {
+      if (state.phase !== "open" || !designEditable(state)) return;
+      set({ ...state, split: { ...state.split, shares: { ...state.split.shares, [name]: text } }, designFailed: null, designError: null });
+    },
+    setGroup(id) {
+      if (state.phase !== "open" || !designEditable(state)) return;
+      set({ ...state, split: { ...state.split, group: id }, designFailed: null, designError: null });
+    },
+    loadGroups() {
+      if (state.phase !== "open" || state.groups.state === "loading" || state.groups.state === "ready") return;
+      set({ ...state, groups: { state: "loading", items: [], detail: null } });
+      void client.readGroups().then((answer) => {
+        if (state.phase !== "open") return;
+        set({ ...state, groups: loaded(answer) });
+      });
+    },
+    editMetric(index, change) {
+      if (state.phase !== "open" || !designEditable(state)) return;
+      set({ ...state, metrics: withRow(state.metrics, index, change), designFailed: null, designError: null });
+    },
+    removeMetric(index) {
+      if (state.phase !== "open" || !designEditable(state)) return;
+      set({ ...state, metrics: withoutMetric(state.metrics, index), chosen: null, designFailed: null, designError: null });
+    },
+    addPageGoal(page) {
+      if (state.phase !== "open" || !designEditable(state)) return;
+      const metrics = withMetric(state.metrics, pageMetricName(page.url), { kind: "page_view", page });
+      set({ ...state, metrics, designFailed: null, designError: null });
+    },
+    addEventMetric(eventName) {
+      const name = eventName.trim();
+      if (state.phase !== "open" || !designEditable(state) || name === "") return;
+      set({ ...state, metrics: withMetric(state.metrics, name, null, name), designFailed: null, designError: null });
     },
     loadSegments() {
       if (state.phase !== "open" || state.segments.state === "loading" || state.segments.state === "ready") return;
@@ -752,7 +883,7 @@ function createController(env: PanelEnv, client: PanelClient): PanelController {
       void client.readSegments().then((answer) => {
         if (state.phase !== "open") return;
         if (answer.kind === "ok") return set({ ...state, segments: { state: "ready", items: answer.items, detail: null } });
-        set({ ...state, segments: { state: "error", items: [], detail: answer.kind === "refused" ? answer.detail : null } });
+        set({ ...state, segments: loaded(answer) });
       });
     },
     reload() {
@@ -767,7 +898,7 @@ function createController(env: PanelEnv, client: PanelClient): PanelController {
           const next = adopt({ ...state, notice: null }, answer.session.experiment);
           set({
             ...next,
-            audience: audienceFrom(next.design.targeting),
+            ...freshForms(next),
             conflict: null,
             designError: null,
             designFailed: null,

@@ -48,6 +48,16 @@ function panelStrings(): [string, string][] {
     chosenText: () => panelTexts.chosenText("Button 'Add to cart'"),
     contrastText: () => panelTexts.contrastText(3.2),
     idListText: () => panelTexts.idListText('Beta customers'),
+    shareLabel: () => panelTexts.shareLabel('Variant B'),
+    splitTotalText: () => panelTexts.splitTotalText(90),
+    holdoutText: () => panelTexts.holdoutText(5),
+    clickMetricName: () => panelTexts.clickMetricName("Button 'Add to cart'"),
+    pageMetricName: () => panelTexts.pageMetricName('https://shop.example.com/thank-you'),
+    pageGoalText: () => panelTexts.pageGoalText('https://shop.example.com/thank-you'),
+    eventGoalText: () => panelTexts.eventGoalText('purchase'),
+    hiddenInText: () => panelTexts.hiddenInText('Variant B'),
+    notFoundInText: () => panelTexts.notFoundInText('Variant B'),
+    pageGoalNote: () => panelTexts.pageGoalNote('/thank-you', 'shop.example.com'),
     describePick: () =>
       [
         panelTexts.describePick(PICK),

@@ -158,9 +158,27 @@ it("calls no storage API through the design steps' edits, reads and saves", asyn
     fireEvent.change(screen.getByLabelText(/condition 1 value$/), { target: { value: "phone" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await settle();
+    // Split: the groups read, a share, a save.
+    goTo("Split");
+    await settle();
+    fireEvent.change(screen.getByLabelText("Control: share of visitors (%)"), { target: { value: "40" } });
+    fireEvent.change(screen.getByLabelText("Variant B: share of visitors (%)"), { target: { value: "60" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await settle();
+    // Metrics: an event the site sends, a save; then Start.
+    goTo("Metrics");
+    fireEvent.change(screen.getByLabelText("An event your site already sends"), { target: { value: "signup" } });
+    fireEvent.submit(screen.getByLabelText("An event your site already sends").closest("form") as HTMLFormElement);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await settle();
+    goTo("Start");
+    await settle();
     expect(t.calls.map((call) => `${call.method} ${call.path}`)).toEqual([
       "POST /api/v1/visual-editor/sessions",
       "GET /api/v1/visual-editor/sessions/current/segments",
+      "PATCH /api/v1/visual-editor/sessions/current/experiment",
+      "GET /api/v1/visual-editor/sessions/current/exclusion-groups",
+      "PATCH /api/v1/visual-editor/sessions/current/experiment",
       "PATCH /api/v1/visual-editor/sessions/current/experiment",
     ]);
     expect(used).toEqual([]);

@@ -173,3 +173,84 @@ export const AUDIENCE_OUTSIDE_TEXT =
 
 /** A phones-only test. */
 export const PHONES_ONLY_TEXT = "This test is for phones. Phone previews and the code for your phone are on the experiment's page.";
+
+// --- Split ---
+
+export function shareLabel(variant: string): string {
+  return `${variant}: share of visitors (%)`;
+}
+export function splitTotalText(total: number): string {
+  return `The split adds up to ${Number.isFinite(total) ? total : "?"}%. Make it 100%.`;
+}
+export function holdoutText(percentage: number): string {
+  return `${percentage}% of new visitors are kept out of every experiment, so you can measure them all together. An administrator sets it.`;
+}
+export const GROUP_LABEL = "Exclusion group";
+export const GROUP_NONE = "None";
+export const GROUPS_LOADING = "Loading exclusion groups…";
+
+// --- Metrics ---
+
+export const PICK_GOAL = "Pick a click on the page";
+export const PAGE_GOAL = "A page someone visits";
+export const EVENT_METRIC = "An event your site already sends";
+export const PAGE_LABEL = "Page";
+export const EVENT_NAME_LABEL = "Event name";
+export const ADD = "Add";
+export const METRIC_NAME_LABEL = "Name";
+export const PRIMARY_METRIC = "Primary metric";
+export const NO_METRICS_TEXT = "No metrics yet. Choose what counts as success.";
+export const ADD_METRIC_LABEL = "Add a metric";
+
+/** What a metric of each type counts, by what its goal records. */
+export const CLICK_TYPE_WORDS = {
+  conversion: "The share of visitors in the test who click it at least once",
+  count: "How many times each visitor clicks it",
+} as const;
+export const PAGE_TYPE_WORDS = {
+  conversion: "The share of visitors in the test who visit it at least once",
+  count: "How many times each visitor visits it",
+} as const;
+export const EVENT_TYPE_WORDS = {
+  conversion: "The share of visitors in the test who send it at least once",
+  count: "How many times each visitor sends it",
+} as const;
+
+/** A new click goal's metric, named after the pick: "Clicks on Button 'Add to cart'". */
+export function clickMetricName(label: string): string {
+  return `Clicks on ${label}`;
+}
+export function pageMetricName(url: string): string {
+  return `Visits to ${url}`;
+}
+export const CLICK_GOAL_TEXT = "Counts clicks on an element of the page.";
+export function pageGoalText(url: string): string {
+  return `Counts visits to ${url}.`;
+}
+export function eventGoalText(eventName: string): string {
+  return `Counts the event ${eventName} your site sends.`;
+}
+export function hiddenInText(variant: string): string {
+  return `${variant} hides this element, so its visitors cannot click it.`;
+}
+export function notFoundInText(variant: string): string {
+  return `Not found in ${variant}`;
+}
+export function pageGoalNote(path: string, host: string): string {
+  return `Visits to ${path} count only if Controlvar's script is on that page and the page is on ${host}.`;
+}
+
+// --- Start ---
+
+export const WHO_CAN_JOIN_LINE = "Who can join:";
+export const SPLIT_LINE = "Split:";
+export const METRICS_LINE = "Metrics:";
+export const SUCCESS_LINE = "Success:";
+export const GROUP_LINE = "Exclusion group:";
+export const ANALYSIS_TEXT = "How the results are judged is set on the experiment's page.";
+export const BLOCKERS_HEADING = "Before this can start";
+export const WARNINGS_HEADING = "Check before you start";
+export const NO_METRIC_START = "Choose what counts as success before starting.";
+export const NO_CHANGES_START = "No variant has page changes yet. Add them in Page changes.";
+export const PREVIEW_EACH = "Preview each variant";
+export const REVIEW_AND_START = "Review and start in Controlvar";

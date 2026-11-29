@@ -3,7 +3,7 @@ import type { Experiment } from '@/types/experiments';
 import { RulesSummary } from '@/components/experiments/RulesSummary';
 import { OUTSIDE_BUILDER_NOTE } from '@/components/experiments/TargetingSection';
 import { isEditableTargeting, isNoRules } from '@/utils/experimentTargeting';
-import { changeCount, joinWords, pageChangesText, pageHosts, readPages } from '@/components/experiments/visualDraft';
+import { changeCount, joinWords, pageChangesText, pageHosts, readPages, splitWords } from '@/components/experiments/visualDraft';
 
 /** The confirm's words (#1545). */
 export const START_CONFIRM_COPY = {
@@ -21,9 +21,9 @@ export function startQuestion(experiment: Experiment): string {
   return `Start '${experiment.name}'? From now, visitors who match see these changes${where}:`;
 }
 
-/** "Control 50%, Variant B 50%" */
+/** "Control 50%, Variant B 50%" (`splitWords`, which the visual editor's Start step uses too). */
 export function splitText(experiment: Experiment): string {
-  return experiment.variants.map((v) => `${v.name} ${v.traffic_allocation}%`).join(', ');
+  return splitWords(experiment.variants);
 }
 
 /** The metric the results lead with: the primary one, else the first; none, null. */

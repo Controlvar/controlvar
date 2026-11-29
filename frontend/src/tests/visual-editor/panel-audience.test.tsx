@@ -69,7 +69,13 @@ describe("the steps", () => {
     const t = designEnv(designSession());
     await openPanel(t);
     const nav = screen.getByRole("navigation", { name: "Steps" });
-    expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(["1. Page changes", "2. Who can join"]);
+    expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "1. Page changes",
+      "2. Who can join",
+      "3. Split",
+      "4. Metrics",
+      "5. Start",
+    ]);
     expect(within(nav).getByRole("button", { name: "1. Page changes" })).toHaveAttribute("aria-current", "step");
     goTo("Who can join");
     expect(within(nav).getByRole("button", { name: "2. Who can join" })).toHaveAttribute("aria-current", "step");
@@ -257,6 +263,9 @@ describe("Who can join: Save", () => {
     await openPanel(t);
     goTo("Who can join");
     choosePhones();
+    fireEvent.submit(saveButton().closest("form") as HTMLFormElement);
+    await settle();
+    count("writes after the form's submit", writes(t.calls).length, 0);
     fireEvent.click(saveButton());
     await settle();
     count("writes", writes(t.calls).length, 1);
