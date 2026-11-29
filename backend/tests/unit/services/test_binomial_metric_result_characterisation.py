@@ -247,8 +247,8 @@ CHARACTERISATIONS: Dict[str, Dict[str, str]] = {
         "edges-0.95-none": "ec0b2f6f4ce27a2ec9dbc540ef79d9c74ac423844d26e75a089a75a1ccb893ee",
         "edges-0.95-bonferroni": "ebbbc649115fe1c97337c4afcbe04c6c8f80591c8b6a2654d90ee8d7eacba10d",
     },
-    # 1.15.0: a completed or archived experiment with no assignments stored
-    # is INCONCLUSIVE; no fixture here is one, so 1.14.0's entries.
+    # 1.15.0: a completed or archived experiment is INCONCLUSIVE where it was
+    # CONTINUE_TESTING; no fixture here is one, so 1.14.0's entries.
     "1.15.0": {
         "three_variants-0.95-none": "ece157050f50545868f0578cfaa695d25584f87c1546aa86f7d02e0f41516b53",
         "three_variants-0.95-bonferroni": "d3a91b82c4a94008c415af63846df6245af4719997ea6dc4b0985f3a5dfa1b8b",

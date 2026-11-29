@@ -101,7 +101,7 @@ Download all experiments as a CSV (default) or JSON file.
 | `total_assignments`     | integer   | Total user assignments to this experiment |
 | `total_events`          | integer   | Total events tracked for this experiment |
 | `winner_variant`        | string    | Name of the winning variant, as `/results` reports it, or empty |
-| `recommendation`        | string    | `SHIP_VARIANT`, `KEEP_CONTROL`, `CONTINUE_TESTING` or `INCONCLUSIVE` (the sample-ratio check failed, or a completed or archived experiment has no assignments stored: `total_assignments` is 0), as `/results` reports it; empty when the experiment's results cannot be computed (it has no control variant) |
+| `recommendation`        | string    | `SHIP_VARIANT`, `KEEP_CONTROL`, `CONTINUE_TESTING` or `INCONCLUSIVE` (the sample-ratio check failed, or a completed or archived experiment has no assignments stored, no significant difference, or a significantly better variant but not every variant at the minimum sample size: `recommendation_reason` in `/results` says which), as `/results` reports it; empty when the experiment's results cannot be computed (it has no control variant) |
 
 #### Example curl
 
@@ -282,7 +282,7 @@ Returns a JSON summary of platform-wide activity. Always returns `application/js
 | `active_feature_flags`             | integer | Feature flags in ACTIVE status                           |
 | `total_assignments`                | integer | Total user-experiment assignments                        |
 | `total_events`                     | integer | Total tracking events                                    |
-| `experiments_with_winners`         | integer | Experiments created in the period that are significant on their primary metric now, whatever the recommendation and whatever the status: the same test that fills the `winner_variant` column of the experiment export. An experiment counts even when its recommendation is still CONTINUE_TESTING (below the minimum sample) or INCONCLUSIVE (a sample ratio mismatch), and a draft, paused or archived experiment counts if its analysis finds a winner. Computed on every call, so it costs as much as `GET /export/experiments` for the same period. Narrow start_date and end_date to make the call faster. |
+| `experiments_with_winners`         | integer | Experiments created in the period that are significant on their primary metric now, whatever the recommendation and whatever the status: the same test that fills the `winner_variant` column of the experiment export. An experiment counts even when its recommendation is still CONTINUE_TESTING (below the minimum sample) or INCONCLUSIVE (a sample ratio mismatch, or below the minimum sample once the experiment is completed or archived), and a draft, paused or archived experiment counts if its analysis finds a winner. Computed on every call, so it costs as much as `GET /export/experiments` for the same period. Narrow start_date and end_date to make the call faster. |
 | `average_experiment_duration_days` | float   | Average duration (days) of completed experiments, or null |
 
 An experiment whose results cannot be computed, for example because it has no control variant,

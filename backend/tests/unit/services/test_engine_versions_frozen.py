@@ -104,8 +104,8 @@ PIN_TABLES: Dict[Tuple[str, str], Dict[str, Any]] = {
     ): sufficient.PER_USER_MEAN_CASE_DIGESTS,
     (
         "services/test_ended_experiment_recommendation.py",
-        "ENDED_NO_ASSIGNMENTS_PINS",
-    ): ended.ENDED_NO_ASSIGNMENTS_PINS,
+        "ENDED_EXPERIMENT_PINS",
+    ): ended.ENDED_EXPERIMENT_PINS,
 }
 
 #: One digest per frozen version.  Append a line; never edit one.
@@ -145,10 +145,10 @@ FROZEN_DIGESTS: Dict[str, str] = {
     # 1.14.0 (#1934) changes only a metric with a conversion window, which no
     # pin table runs: its entries are 1.13.0's, so its digest is too.
     "1.14.0": "f70d95a6a5b050620e60eab6b30e9238f07be49b754679ae60cf73f6bb14b47d",
-    # 1.15.0: 1.14.0's entries, plus ENDED_NO_ASSIGNMENTS_PINS, a table whose
-    # first entry it is (a completed or archived experiment with no
-    # assignments stored is INCONCLUSIVE).
-    "1.15.0": "56e4b1d2ac31352854cf85113e6c9c3cb5c1d16f2d54acee38c391176a204abf",
+    # 1.15.0: 1.14.0's entries, plus ENDED_EXPERIMENT_PINS, a table whose
+    # first entry it is (a completed or archived experiment is INCONCLUSIVE
+    # where it was CONTINUE_TESTING).
+    "1.15.0": "2b248ca66dba5de415e94ad98940bec86df535db9cb6bc785a71a50b17ebe835",
 }
 
 

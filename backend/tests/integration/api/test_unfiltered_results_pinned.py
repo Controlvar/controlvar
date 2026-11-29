@@ -119,8 +119,8 @@ PINNED: Dict[str, Dict[str, str]] = {
             "d9d705ebd77321676e62a674b2885b6e0e2eb5a9c4bfe88d511a8b7ddf5eec3f"
         ),
     },
-    # 1.15.0: a completed or archived experiment with no assignments stored is
-    # INCONCLUSIVE. This one is active, so only engine_version moves (1.15.0);
+    # 1.15.0: a completed or archived experiment is INCONCLUSIVE where it was
+    # CONTINUE_TESTING. This one is active, so only engine_version moves (1.15.0);
     # the sequential snapshot carries none and keeps its digest.
     "1.15.0": {
         "computed": "f48e365fad85a7ef6784c90f641198a731c66f01b9e9c504b550b297c616648d",

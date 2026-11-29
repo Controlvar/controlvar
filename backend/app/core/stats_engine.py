@@ -93,10 +93,12 @@ import numpy as np
 #: ``metrics[].conversion_window_hours`` and
 #: ``metrics[].variants[].open_window_users``.  A metric without a window gives
 #: 1.13.0's numbers.
-#: 1.15.0: a completed or archived experiment with no assignments stored (none
-#: were made, or they have been deleted) has the recommendation
-#: ``INCONCLUSIVE`` where it had ``CONTINUE_TESTING``, with a reason that says
-#: so.  Every other answer is 1.14.0's.
+#: 1.15.0: a completed or archived experiment has the recommendation
+#: ``INCONCLUSIVE`` where it had ``CONTINUE_TESTING``: with no assignments
+#: stored (none were made, or they have been deleted), with no significant
+#: difference, or with a significantly better variant before every variant
+#: reached the minimum sample size, each with a reason that says so.  Every
+#: other answer is 1.14.0's.
 #:
 #: The rule: an engine-changing PR bumps ``ENGINE_VERSION`` to the next minor
 #: and appends it to ``RELEASED_ENGINE_VERSIONS`` ("frozen on main", in

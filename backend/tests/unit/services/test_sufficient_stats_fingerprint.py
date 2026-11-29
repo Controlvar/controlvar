@@ -148,8 +148,8 @@ SUFFICIENT_STATS_FINGERPRINTS: Dict[str, Dict[str, str]] = {
         "mean_metric_result": "dbd894429d89e81cb669f5063a4e275452432696c904a180ca3d6e64ae6cbd41",
         "per_user_mean_metric_result": "847120695dd4f39121b3d11e40874d2f7374453328e712cd1efdb31d9a942cdb",
     },
-    # 1.15.0: a completed or archived experiment with no assignments stored
-    # is INCONCLUSIVE; no fixture here is one, so 1.14.0's entries.
+    # 1.15.0: a completed or archived experiment is INCONCLUSIVE where it was
+    # CONTINUE_TESTING; no fixture here is one, so 1.14.0's entries.
     "1.15.0": {
         "binomial_metric_result": "b634c5af2edc11d68b03498763799e730ec25c850a049e9678b2ce62fda87b8f",
         "cuped_metric_result": "29e33befe849a6cc36fd462b5d4e1f2a361efcff2f695a38c612653c11363f67",
@@ -406,8 +406,8 @@ PER_USER_MEAN_CASE_DIGESTS: Dict[str, Dict[str, str]] = {
         "d_six_treatments": "4464504e26007e36dd6a227b4f48eadbba49a0fbb43f842d02c3af89933b0814",
         "e_net_zero": "5fb85a2186e3772af263af77ca3cb9e77e435531a45b5a96620352683ef3c3b3",
     },
-    # 1.15.0: a completed or archived experiment with no assignments stored
-    # is INCONCLUSIVE; no fixture here is one, so 1.14.0's entries.
+    # 1.15.0: a completed or archived experiment is INCONCLUSIVE where it was
+    # CONTINUE_TESTING; no fixture here is one, so 1.14.0's entries.
     "1.15.0": {
         "a_urn": "26952f980791896923f36740b73d05ed1dd5a9d1396a3915c399345efcbdd0be",
         "b_hrua": "611f1908605e1da8b33da86fe9543e544e9e9b12f639fce491329f0f7f9f91d7",
