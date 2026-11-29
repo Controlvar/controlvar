@@ -2,6 +2,8 @@ import {
   ExperimentationClient,
   RequestSettings,
   apiRequest,
+  readJson,
+  releaseRequest,
   assignBody,
   assignmentFromResponse,
   defaultAssignment,
@@ -131,8 +133,11 @@ export class ServerClient {
   private async flagBody(user: UserContext, key: string): Promise<FeatureFlagEvaluateResponse | null> {
     try {
       const response = await apiRequest(this.settings, evaluatePath(user, key));
-      if (!response.ok) return null;
-      const body: unknown = await response.json();
+      if (!response.ok) {
+        releaseRequest(response);
+        return null;
+      }
+      const body: unknown = await readJson(response);
       return isFlagResponse(body) ? body : null;
     } catch {
       return null;
@@ -151,8 +156,11 @@ export class ServerClient {
         method: 'POST',
         body: assignBody(user, key),
       });
-      if (!response.ok) return null;
-      body = await response.json();
+      if (!response.ok) {
+        releaseRequest(response);
+        return null;
+      }
+      body = await readJson(response);
     } catch {
       return null;
     }

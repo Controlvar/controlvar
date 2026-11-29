@@ -205,16 +205,23 @@ export function requestSettings(config: SdkConfig): RequestSettings {
   };
 }
 
-/** One request to the API, with the SDK's headers and timeout. */
+/** The timeout of each response whose body is still to be read: it runs until the body is in. */
+const deadlines = new WeakMap<Response, { controller: AbortController; timer: ReturnType<typeof setTimeout> }>();
+
+/**
+ * One request to the API, with the SDK's headers and timeout. The timeout covers the body too:
+ * read it with `readJson`, or call `releaseRequest` when the body is not read.
+ */
 export async function apiRequest(
   settings: RequestSettings,
   path: string,
   init: { method?: string; body?: unknown } = {}
 ): Promise<Response> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), settings.timeoutMs);
+  const timer = setTimeout(() => controller.abort(), settings.timeoutMs);
+  let response: Response;
   try {
-    return await fetch(`${settings.baseUrl}${path}`, {
+    response = await fetch(`${settings.baseUrl}${path}`, {
       method: init.method ?? 'GET',
       headers: {
         'X-API-Key': settings.apiKey,
@@ -223,8 +230,43 @@ export async function apiRequest(
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       signal: controller.signal,
     });
+  } catch (err) {
+    clearTimeout(timer);
+    throw err;
+  }
+  deadlines.set(response, { controller, timer });
+  return response;
+}
+
+/** Stop the timeout of a response whose body is not (or no longer) to be read. */
+export function releaseRequest(response: Response): void {
+  const deadline = deadlines.get(response);
+  if (!deadline) return;
+  clearTimeout(deadline.timer);
+  deadlines.delete(response);
+}
+
+/**
+ * The response body as JSON, under the request's timeout: past it the read rejects, whether or
+ * not the body reader honours the abort.
+ */
+export async function readJson(response: Response): Promise<unknown> {
+  const deadline = deadlines.get(response);
+  if (!deadline) return response.json();
+  const { signal } = deadline.controller;
+  let onAbort: (() => void) | undefined;
+  try {
+    return await Promise.race([
+      response.json(),
+      new Promise<never>((_, reject) => {
+        onAbort = () => reject(new Error('Request timed out'));
+        if (signal.aborted) onAbort();
+        else signal.addEventListener('abort', onAbort, { once: true });
+      }),
+    ]);
   } finally {
-    clearTimeout(timeout);
+    if (onAbort) signal.removeEventListener('abort', onAbort);
+    releaseRequest(response);
   }
 }
 
@@ -285,12 +327,18 @@ export class ExperimentationClient {
     return apiRequest(this.settings, path, init);
   }
 
+  /** A request whose answer is not read: the timeout stops as soon as the status is in. */
+  private async send(path: string, init: { method?: string; body?: unknown }): Promise<void> {
+    releaseRequest(await this.request(path, init));
+  }
+
   private async requestJson<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
     const response = await this.request(path, init);
     if (!response.ok) {
+      releaseRequest(response);
       throw new Error(`API error: ${response.status}`);
     }
-    return (await response.json()) as T;
+    return (await readJson(response)) as T;
   }
 
   /** Share a single pending promise between concurrent calls for the same key. */
@@ -365,11 +413,12 @@ export class ExperimentationClient {
         body: assignBody(user, experimentKey),
       });
       if (!response.ok) {
+        releaseRequest(response);
         // A 404: a key-less trackEvent must no longer reach this experiment.
         if (response.status === 404) this.attributed.forgetExperiment(user.userId, experimentKey);
         throw new Error(`API error: ${response.status}`);
       }
-      const data = (await response.json()) as ExperimentAssignResponse;
+      const data = (await readJson(response)) as ExperimentAssignResponse;
 
       const assignment = assignmentFromResponse(experimentKey, data);
       this.assignments.set(user.userId, experimentKey, assignment);
@@ -425,7 +474,7 @@ export class ExperimentationClient {
         const body: TrackBody = { ...base };
         if (options.experimentKey) body.experiment_key = options.experimentKey;
         if (options.featureFlagKey) body.feature_flag_key = options.featureFlagKey;
-        await this.request('/api/v1/tracking/track', { method: 'POST', body });
+        await this.send('/api/v1/tracking/track', { method: 'POST', body });
         return;
       }
 
@@ -436,12 +485,12 @@ export class ExperimentationClient {
       ];
       if (events.length === 0) {
         // Nothing to attribute it to: sent once with no key, stored as history.
-        await this.request('/api/v1/tracking/track', { method: 'POST', body: base });
+        await this.send('/api/v1/tracking/track', { method: 'POST', body: base });
         return;
       }
 
       for (let i = 0; i < events.length; i += BATCH_LIMIT) {
-        await this.request('/api/v1/tracking/batch', {
+        await this.send('/api/v1/tracking/batch', {
           method: 'POST',
           body: { events: events.slice(i, i + BATCH_LIMIT) },
         });
