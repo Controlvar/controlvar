@@ -111,8 +111,12 @@ updates:
   # scripts/check_requirements_lock.py fails the lint job when they differ.
   # As an entry of its own, a bump to one of them would arrive alone and stay
   # red. playwright, its own pin, is updated here too.
+  #
+  # `/relay` (the flag relay's requirements.txt) is here too: it pins uvicorn
+  # and httpx at backend/requirements.txt's versions, and the same lock check
+  # fails when they differ. starlette, its own pin, is updated here too.
   - package-ecosystem: "pip"
-    directories: ["/backend", "/infrastructure/cdk", "/tests/acceptance"]
+    directories: ["/backend", "/infrastructure/cdk", "/tests/acceptance", "/relay"]
     commit-message:
       prefix: "chore(deps)"
     schedule:
