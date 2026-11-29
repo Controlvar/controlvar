@@ -226,12 +226,14 @@ test("U-ADMIN: the admin's day", async ({ browser }) => {
       { adminLink: 0, pageAdminRequests: 0, status: 403 },
       { adminLink, pageAdminRequests: adminRequests.length, status: stats.status() },
     );
-    const words = refusal.locator("p");
+    // By role and by words, not by position: the sentence is the view's h1.
+    const sentence = refusal.getByRole("heading", { level: 1 });
+    const account = refusal.locator("p").filter({ hasText: "Signed in as" });
     const shown =
       (await refusal.count()) === 1
         ? {
-            refused: (await words.nth(1).innerText()).trim(),
-            says: (await words.nth(2).innerText()).replace(/\s+/g, " ").trim(),
+            refused: (await sentence.innerText()).trim(),
+            says: (await account.innerText()).replace(/\s+/g, " ").trim(),
             wayOut: await refusal.getByRole("link", { name: "Go to Home" }).getAttribute("href"),
           }
         : { refused: null, says: null, wayOut: null };
