@@ -59,6 +59,12 @@ export function readPages(experiment: Pick<Experiment, 'visual_config'>): Visual
   return pages;
 }
 
+/** The page the editor opens, from `visual_config`, or null. */
+export function readEditorUrl(experiment: Pick<Experiment, 'visual_config'>): string | null {
+  const config = experiment.visual_config;
+  return isRecord(config) && typeof config.editor_url === 'string' ? config.editor_url : null;
+}
+
 /**
  * A variant's page changes: [] when it has none, null when what is stored is
  * not a list of changes this page can read.

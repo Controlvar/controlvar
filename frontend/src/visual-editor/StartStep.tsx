@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
+import { OffSiteWarnings } from "@/components/experiments/OffSiteWarnings";
 import { pageChangesText, splitWords } from "@/components/experiments/visualDraft";
+import { offSiteWarnings, siteHosts } from "@/utils/offSite";
 import { SEGMENT_NOT_FOUND } from "@/utils/targetingWords";
 import { AudienceWords } from "./AudienceStep";
 import type { PanelController, PanelState } from "./controller";
@@ -61,6 +63,9 @@ export function StartStep({ state, controller }: { state: Open; controller: Pane
     ...idListNames(audience, state.segments.items).flatMap((name) => [idListText(name), ID_LIST_PERSON_TEXT]),
   ];
   const experimentPage = `/experiments/${encodeURIComponent(state.experiment.id)}`;
+  // Off-site links and images, from the changes as saved (the experiment page's own helper).
+  const changed = state.variants.filter((variant) => !variant.isControl).map((variant) => ({ name: variant.name, changes: variant.changes }));
+  const offSite = offSiteWarnings(changed, siteHosts(state.pages, design.editorUrl));
 
   return (
     <section aria-labelledby="visual-editor-start" className="mt-4">
@@ -112,16 +117,19 @@ export function StartStep({ state, controller }: { state: Open; controller: Pane
           </ul>
         </section>
       ) : null}
-      {warnings.length > 0 ? (
+      {warnings.length > 0 || offSite.length > 0 ? (
         <section aria-labelledby="visual-editor-warnings" className="mt-3">
           <h4 id="visual-editor-warnings" className="text-sm font-semibold">
             {WARNINGS_HEADING}
           </h4>
-          <ul className="list-disc pl-5 text-sm text-gray-900" data-testid="visual-editor-start-warnings">
-            {warnings.map((warning, index) => (
-              <li key={index}>{warning}</li>
-            ))}
-          </ul>
+          <OffSiteWarnings variants={changed} pages={state.pages} editorUrl={design.editorUrl} className="text-sm text-gray-900" />
+          {warnings.length > 0 ? (
+            <ul className="list-disc pl-5 text-sm text-gray-900" data-testid="visual-editor-start-warnings">
+              {warnings.map((warning, index) => (
+                <li key={index}>{warning}</li>
+              ))}
+            </ul>
+          ) : null}
         </section>
       ) : null}
       <p className="mt-3 flex flex-wrap gap-3 text-sm">

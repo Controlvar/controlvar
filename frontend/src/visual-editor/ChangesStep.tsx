@@ -11,6 +11,7 @@ import {
   onExperimentPage,
   outcomesFor,
   sameChanges,
+  spacingRefused,
   STYLE_FIELDS,
   styleChange,
   textChanges,
@@ -50,6 +51,7 @@ import {
   SAVED_TEXT,
   SAVING_TEXT,
   SEE_AS_VISITOR,
+  SPACING_REFUSED_TEXT,
   STYLE,
   STYLE_LABELS,
   TEXT_LABEL,
@@ -255,6 +257,7 @@ export function ChangesStep({ state, controller, picking }: { state: Open; contr
   const disabled = state.readOnly !== null || state.saving;
   const dirty = variant !== null && !onControl && !sameChanges(list, variant.changes);
   const described = list.every(imageDescribed);
+  const spacingOk = !list.some(spacingRefused);
   const outcomes = outcomesFor(state.report, list.length);
   const onPage = state.report === null ? null : onExperimentPage(state.report.origin, state.report.path, state.pages);
   const words = state.saving ? SAVING_TEXT : state.saveFailed ? SAVE_FAILED_TEXT : !dirty && !onControl ? SAVED_TEXT : "";
@@ -323,7 +326,7 @@ export function ChangesStep({ state, controller, picking }: { state: Open; contr
             <button
               type="submit"
               className={`mr-2 ${PRIMARY}`}
-              disabled={disabled || !dirty || !described}
+              disabled={disabled || !dirty || !described || !spacingOk}
               onClick={(event) => controller.save(event.nativeEvent)}
             >
               {SAVE}
@@ -339,6 +342,11 @@ export function ChangesStep({ state, controller, picking }: { state: Open; contr
             </button>
           </div>
           {!described ? <p className="mt-2 text-sm text-gray-900">{DESCRIBE_IMAGE_TEXT}</p> : null}
+          {!spacingOk ? (
+            <p className="mt-2 text-sm text-gray-900" data-testid="visual-editor-spacing-refused">
+              {SPACING_REFUSED_TEXT}
+            </p>
+          ) : null}
           <p ref={status} tabIndex={-1} aria-live="polite" className="mt-2 text-sm text-gray-700 focus:outline-none" data-testid="visual-editor-save-status">
             {words}
           </p>

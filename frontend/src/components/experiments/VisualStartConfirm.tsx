@@ -3,7 +3,17 @@ import type { Experiment } from '@/types/experiments';
 import { RulesSummary } from '@/components/experiments/RulesSummary';
 import { OUTSIDE_BUILDER_NOTE } from '@/components/experiments/TargetingSection';
 import { isEditableTargeting, isNoRules } from '@/utils/experimentTargeting';
-import { changeCount, joinWords, pageChangesText, pageHosts, readPages, splitWords } from '@/components/experiments/visualDraft';
+import {
+  changeCount,
+  joinWords,
+  pageChangesText,
+  pageHosts,
+  readChanges,
+  readEditorUrl,
+  readPages,
+  splitWords,
+} from '@/components/experiments/visualDraft';
+import { OffSiteWarnings } from '@/components/experiments/OffSiteWarnings';
 
 /** The confirm's words (#1545). */
 export const START_CONFIRM_COPY = {
@@ -61,6 +71,11 @@ export function VisualStartConfirm({ experiment, questionId }: VisualStartConfir
             </li>
           ))}
       </ul>
+      <OffSiteWarnings
+        variants={experiment.variants.filter((v) => !v.is_control).map((v) => ({ name: v.name, changes: readChanges(v) ?? [] }))}
+        pages={readPages(experiment) ?? []}
+        editorUrl={readEditorUrl(experiment)}
+      />
       <div data-testid="visual-start-who">
         {isNoRules(rules) ? (
           <p>

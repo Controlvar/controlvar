@@ -982,7 +982,7 @@ export default function ExperimentDetailPage() {
         )}
 
         {/* A visual experiment's pages and page changes (#1545); nothing for any other. */}
-        <VisualPagesSection experiment={experiment} status={sectionStatus} />
+        <VisualPagesSection experiment={experiment} status={sectionStatus} mayChange={mayChange} />
 
         <TargetingSection
           experiment={experiment}

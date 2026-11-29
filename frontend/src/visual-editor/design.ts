@@ -43,6 +43,8 @@ export interface Design {
   metrics: ExperimentMetric[];
   /** The goals as stored. */
   goals: Goal[];
+  /** The page the editor opens. */
+  editorUrl: string | null;
   /** What the server lets the editor offer: neither the split's balance nor country yet. */
   capabilities: { balance_within: boolean; country: boolean };
 }
@@ -72,6 +74,7 @@ export function readDesign(experiment: unknown): Design {
     holdout: holdout && typeof holdout.percentage === "number" ? holdout.percentage : null,
     metrics: Array.isArray(source.metrics) ? (source.metrics.filter(isPlainObject) as unknown as ExperimentMetric[]) : [],
     goals: Array.isArray(source.goals) ? source.goals.map(readGoal).filter((goal): goal is Goal => goal !== null) : [],
+    editorUrl: typeof source.editor_url === "string" ? source.editor_url : null,
     capabilities: {
       balance_within: capabilities.balance_within === true,
       country: capabilities.country === true,

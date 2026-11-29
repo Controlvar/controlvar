@@ -101,6 +101,12 @@ export const STYLE_LABELS = {
   alignment: "Alignment",
   spacing: "Spacing",
 } as const;
+/**
+ * A Spacing value below 0; the step does not save it. The API's own sentence
+ * (MARGIN_REFUSED), which backend/tests/unit/docs/test_visual_editor_spacing_words.py
+ * holds equal.
+ */
+export const SPACING_REFUSED_TEXT = "Spacing cannot be less than 0.";
 /** The background behind the element is not a plain colour the panel can read. */
 export const BACKGROUND_UNKNOWN_TEXT = "The background colour could not be read, so the contrast is not checked.";
 

@@ -6,9 +6,14 @@ import {
   describePage,
   isVisualExperiment,
   pageChangesReadOnly,
+  pageHosts,
   readChanges,
+  readEditorUrl,
   readPages,
 } from '@/components/experiments/visualDraft';
+import { OffSiteWarnings } from '@/components/experiments/OffSiteWarnings';
+import { VisualPreviewControls } from '@/components/experiments/VisualPreviewControls';
+import { WebsiteKeys } from '@/components/experiments/WebsiteKeys';
 
 /** `loading` and `error`: the page is reading the experiment again (after Reload). */
 export type VisualSectionStatus = 'ready' | 'loading' | 'error';
@@ -16,6 +21,11 @@ export type VisualSectionStatus = 'ready' | 'loading' | 'error';
 interface VisualPagesSectionProps {
   experiment: Experiment;
   status?: VisualSectionStatus;
+  /**
+   * Whether the user may change the experiment: the preview controls, which
+   * make a preview link, show only then.
+   */
+  mayChange?: boolean;
 }
 
 /**
@@ -26,9 +36,11 @@ interface VisualPagesSectionProps {
  * Read-only: there is no way to change a page from here. Every value renders
  * as text. While the experiment is active, paused or completed it says its
  * changes are fixed. A stored value this page cannot read shows the error
- * text rather than part of the list.
+ * text rather than part of the list. A variant's off-site links and images
+ * are warned about; a user who may change the experiment gets each variant's
+ * preview controls; and each site the pages are on offers a website key.
  */
-export function VisualPagesSection({ experiment, status = 'ready' }: VisualPagesSectionProps) {
+export function VisualPagesSection({ experiment, status = 'ready', mayChange = false }: VisualPagesSectionProps) {
   if (!isVisualExperiment(experiment)) return null;
   const pages = readPages(experiment);
   const rows = experiment.variants.map((variant) => ({ variant, changes: readChanges(variant) }));
@@ -84,17 +96,27 @@ export function VisualPagesSection({ experiment, status = 'ready' }: VisualPages
                     {VISUAL_SECTION_COPY.noChanges}
                   </p>
                 ) : (
-                  <ul className="mt-1 list-disc pl-5 text-slate-700 break-words" data-testid="visual-variant-changes">
-                    {changes.map((change, index) => (
-                      <li key={index} data-testid="visual-change">
-                        {describeChange(change)}
-                      </li>
-                    ))}
-                  </ul>
+                  <>
+                    <ul className="mt-1 list-disc pl-5 text-slate-700 break-words" data-testid="visual-variant-changes">
+                      {changes.map((change, index) => (
+                        <li key={index} data-testid="visual-change">
+                          {describeChange(change)}
+                        </li>
+                      ))}
+                    </ul>
+                    <OffSiteWarnings
+                      variants={[{ name: variant.name, changes }]}
+                      pages={pages}
+                      editorUrl={readEditorUrl(experiment)}
+                      className="mt-1 text-amber-900 break-words"
+                    />
+                  </>
                 )}
+                {mayChange && <VisualPreviewControls experimentId={experiment.id} variant={variant} />}
               </li>
             ))}
           </ul>
+          <WebsiteKeys hosts={pageHosts(pages)} />
         </>
       )}
     </section>

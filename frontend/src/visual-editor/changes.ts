@@ -119,6 +119,16 @@ export const STYLE_FIELDS = [
 
 export type StyleField = (typeof STYLE_FIELDS)[number][0];
 
+/** Whether a Spacing value has a negative number in it ("-4px", "0 -1px", "calc(-1 * 8px)"); a subtraction is not one. */
+export function negativeSpacing(value: string): boolean {
+  return /(^|[\s(,])-(\d|\.\d)/.test(value);
+}
+
+/** Whether a change sets Spacing below 0. */
+export function spacingRefused(change: Change): boolean {
+  return change.op === "set_style" && typeof change.styles.padding === "string" && negativeSpacing(change.styles.padding);
+}
+
 /** Style: the fields that have a value; null when none has. */
 export function styleChange(pick: PickedElement, values: Partial<Record<StyleField, string>>): Change | null {
   const styles: Record<string, string> = {};
