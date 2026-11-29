@@ -67,7 +67,7 @@ To set up a SAML configuration:
 
 ### Upgrading from `SAML_SP_ENTITY_ID` and `SAML_SP_ACS_URL`
 
-These two settings are gone. A deployment that still sets either one, in the environment or in its `.env` file, starts, logs one warning at start-up for each one it finds, and does not read it. Register each SAML configuration's own ACS URL and SP entity ID, above, with its IdP.
+These two settings are gone. A deployment that still sets either one, in the environment or in the API's `.env.dev`, `.env.test` or `.env.prod` file, starts, logs one warning at start-up for each one it finds, and does not read it. Register each SAML configuration's own ACS URL and SP entity ID, above, with its IdP.
 
 ---
 
@@ -458,7 +458,7 @@ The library refused the assertion; the codes after the colon are python3-saml's,
 
 ### A warning at start-up names `SAML_SP_ENTITY_ID` or `SAML_SP_ACS_URL`
 
-- The setting is still set, in the environment or the `.env` file, and is ignored: each SAML configuration's values come from `PUBLIC_BASE_URL`. Remove it.
+- The setting is still set, in the environment or the API's `.env.dev`, `.env.test` or `.env.prod` file, and is ignored: each SAML configuration's values come from `PUBLIC_BASE_URL`. Remove it.
 
 ### "Failed to parse SAML response"
 

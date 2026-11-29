@@ -806,6 +806,7 @@ class TestSAMLStubIsDevelopmentOnly:
         with pytest.raises(HTTPException) as exc_info:
             generate_saml_metadata(_make_saml_config())
         assert exc_info.value.status_code == 501
+        assert "python3-saml" in exc_info.value.detail
 
     def test_the_library_path_is_untouched_by_the_gate(self, hardened_environment):
         """With python3-saml installed, production is the normal path."""

@@ -924,6 +924,7 @@ class TestSAMLWithoutTheLibrary:
         environment(env)
         resp = admin_client.get(f"{BASE}/saml/{created['id']}/metadata")
         assert resp.status_code == 501, resp.text
+        assert "python3-saml" in resp.json()["detail"]
 
 
 # ---------------------------------------------------------------------------

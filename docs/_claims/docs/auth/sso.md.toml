@@ -307,11 +307,13 @@ by = [
 ]
 
 [[unit]]
-text = "A deployment that still sets either one, in the environment or in its .env file, starts, logs one warning at start-up for each one it finds, and does not read it."
+text = "A deployment that still sets either one, in the environment or in the API's .env.dev, .env.test or .env.prod file, starts, logs one warning at start-up for each one it finds, and does not read it."
 by = [
     "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_one_set_in_the_environment_is_warned_about_once",
     "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_both_set_in_the_env_file_are_warned_about_once_each",
     "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_the_settings_load_with_both_set",
+    "test:backend/tests/unit/core/test_config_environment.py::TestEnvFileTable::test_each_settings_class_reads_the_table_entry",
+    "test:backend/tests/unit/core/test_config_environment.py::TestEnvFileTable::test_staging_shares_the_production_file",
 ]
 
 [[unit]]
@@ -1804,11 +1806,13 @@ by = [
 ]
 
 [[unit]]
-text = "The setting is still set, in the environment or the .env file, and is ignored: each SAML configuration's values come from PUBLIC_BASE_URL."
+text = "The setting is still set, in the environment or the API's .env.dev, .env.test or .env.prod file, and is ignored: each SAML configuration's values come from PUBLIC_BASE_URL."
 by = [
     "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_one_set_in_the_environment_is_warned_about_once",
     "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_both_set_in_the_env_file_are_warned_about_once_each",
     "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_the_settings_load_with_both_set",
+    "test:backend/tests/unit/core/test_config_environment.py::TestEnvFileTable::test_each_settings_class_reads_the_table_entry",
+    "test:backend/tests/unit/core/test_config_environment.py::TestEnvFileTable::test_staging_shares_the_production_file",
 ]
 
 [[unit]]
