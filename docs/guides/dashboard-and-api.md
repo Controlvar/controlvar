@@ -3,8 +3,9 @@
 The table lists each capability and where you do it today:
 
 - **Dashboard**: a screen in the dashboard does it.
-- **API only**: it works through the API, with no screen yet. The guide in the last column shows
-  the requests.
+- **API only**: the dashboard has no screen for it. The guide in the last column shows the requests.
+
+The list under the table says why some of these stay API only.
 
 | Capability | Where you do it | Guide |
 |---|---|---|
@@ -81,3 +82,10 @@ The table lists each capability and where you do it today:
 | Configure single sign-on | API only | [SSO guide](../auth/sso.md) |
 | Edit a page with the visual editor | API only | [Visual experiments](../sdk/visual.md) |
 | Read audit statistics and the live stream of audit entries | API only | [Audit logging](../api/audit-logging.md) |
+
+## Why some stay API only
+
+- **Erase one app user's data**: it deletes everything Controlvar stores under one `user_id` that your app sent, and there is no undo.
+- **Delete a rollout schedule**: Cancel ends a schedule and it stays readable as cancelled, while a delete removes it so that it can no longer be read.
+- **Read audit statistics and the live stream of audit entries**: the audit log page lists the entries and downloads them, the statistics route returns their counts, and the stream route sends them as events.
+- **Edit a page with the visual editor** (#1545): the editor is not available yet, and nothing in the dashboard loads its script.

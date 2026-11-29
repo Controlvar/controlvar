@@ -140,7 +140,7 @@ CLAIMS: Dict[str, Tuple[Said, ...]] = {
     ),
     "Which capabilities have a dashboard screen, and which work through the API only for now": (
         lede("The table lists each capability and where you do it today"),
-        lede("API only: it works through the API, with no screen yet"),
+        lede("API only: the dashboard has no screen for it"),
     ),
     "Sequential testing with mSPRT (beta)": (
         lede("Sequential Testing"),

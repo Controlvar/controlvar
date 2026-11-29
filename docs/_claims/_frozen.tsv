@@ -51,7 +51,6 @@ exempt:baseline	docs/development/database/migrations.md	0de1cb7b952d
 exempt:baseline	docs/development/database/migrations.md	bd6f4b582de3
 exempt:baseline	docs/development/database/migrations.md	d846b40e248d
 exempt:baseline	docs/guides/dashboard-and-api.md	4337ad04a639
-exempt:baseline	docs/guides/dashboard-and-api.md	5de7ae99649b
 exempt:baseline	docs/guides/dashboard-and-api.md	65b49d976be4
 exempt:baseline	docs/guides/dashboard-and-api.md	6dc9baed69ca
 exempt:baseline	docs/guides/dashboard-and-api.md	c726fe665f07

@@ -16,12 +16,16 @@ text = "Dashboard: a screen in the dashboard does it."
 by = ["exempt:baseline"]
 
 [[unit]]
-text = "API only: it works through the API, with no screen yet."
-by = ["exempt:baseline"]
+text = "API only: the dashboard has no screen for it."
+by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
 text = "The guide in the last column shows the requests."
 by = ["exempt:baseline"]
+
+[[unit]]
+text = "The list under the table says why some of these stay API only."
+by = ["exempt:navigation"]
 
 [[unit]]
 text = "Capability | Where you do it | Guide"
@@ -318,3 +322,35 @@ by = ["mechanism:dashboard-and-api"]
 [[unit]]
 text = "Read audit statistics and the live stream of audit entries | API only | Audit logging"
 by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
+text = "Why some stay API only"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Erase one app user's data: it deletes everything Controlvar stores under one user_id that your app sent, and there is no undo."
+by = [
+  "test:backend/tests/integration/api/test_app_user_erase_api.py::test_nothing_of_the_user_remains_in_any_table",
+  "test:backend/tests/unit/services/test_app_user_erase_inventory.py::test_every_table_is_classified",
+]
+
+[[unit]]
+text = "Delete a rollout schedule: Cancel ends a schedule and it stays readable as cancelled, while a delete removes it so that it can no longer be read."
+by = [
+  "test:backend/tests/integration/api/test_rollout_schedules_api.py::TestRolloutScheduleLifecycle::test_a_cancelled_schedule_is_still_read_as_cancelled",
+  "test:backend/tests/integration/api/test_rollout_schedules_api.py::TestDeleteRolloutSchedule::test_deleted_schedule_not_found_on_get",
+]
+
+[[unit]]
+text = "Read audit statistics and the live stream of audit entries: the audit log page lists the entries and downloads them, the statistics route returns their counts, and the stream route sends them as events."
+by = [
+  "test:frontend/src/tests/admin/AuditLogPage.test.tsx::renders the page with its filters, downloads and table",
+  "test:frontend/src/tests/admin/AuditLogPage.test.tsx::saves the file when the rows received equal X-Total-Count",
+  "test:backend/tests/unit/api/test_audit_logs.py::TestAuditLogsAPI::test_get_audit_stats_success",
+  "test:backend/tests/unit/services/test_audit_service.py::TestAuditServiceQueries::test_get_audit_stats",
+  "test:backend/tests/integration/api/test_bulk_toggle_api.py::TestAuditLogStream::test_stream_response_contains_event_data",
+]
+
+[[unit]]
+text = "Edit a page with the visual editor (#1545): the editor is not available yet, and nothing in the dashboard loads its script."
+by = ["test:backend/tests/unit/sdk/test_dashboard_loads_no_visual_script.py::test_no_dashboard_source_loads_the_visual_script"]
