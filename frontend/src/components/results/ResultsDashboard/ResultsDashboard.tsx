@@ -151,8 +151,10 @@ async function readExperiment(experimentId: string): Promise<ExperimentReading> 
         ? experiment.sequential_testing_enabled
         : undefined;
     // The same metric the server picks for the sequential analysis: the
-    // primary one, else the first. The API always sends `lower_is_better`; a
-    // missing value is its default, false.
+    // primary one, else the first. The server lists `metrics` by name in
+    // code-point order, as GET /results orders them after the primary, so that
+    // is the metric the results lead with. The API always sends
+    // `lower_is_better`; a missing value is its default, false.
     //
     // The analysis counts the users who sent the metric's event, whatever the
     // metric_type, so its interval is a difference in the share of users. Only

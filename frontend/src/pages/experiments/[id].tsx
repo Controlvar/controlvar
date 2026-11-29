@@ -476,6 +476,9 @@ export default function ExperimentDetailPage() {
   // An archived experiment that cannot come back says why, to whoever could
   // otherwise unarchive it.
   const showUnarchiveRefused = status === 'archived' && mayChange && !offersUnarchive(experiment);
+  // The server lists `metrics` by name in code-point order, as GET /results
+  // orders them after the primary, so the primary, else the first, is the
+  // metric the results lead with and the server analyses.
   const primaryMetric = experiment.metrics.find((m) => m.is_primary) ?? experiment.metrics[0];
   const algorithm = algorithmLabel(experiment.optimization_type);
   // Read at render, after the experiment has loaded in the browser (#1443).

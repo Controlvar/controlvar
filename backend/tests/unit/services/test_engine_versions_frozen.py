@@ -140,6 +140,10 @@ FROZEN_DIGESTS: Dict[str, str] = {
     # 1.14.0 (#1934) changes only a metric with a conversion window, which no
     # pin table runs: its entries are 1.13.0's, so its digest is too.
     "1.14.0": "f70d95a6a5b050620e60eab6b30e9238f07be49b754679ae60cf73f6bb14b47d",
+    # 1.15.0 (#2383) changes only which metric an experiment with no primary
+    # metric, or several, is analysed on: its entries are 1.14.0's, so its
+    # digest is too.
+    "1.15.0": "f70d95a6a5b050620e60eab6b30e9238f07be49b754679ae60cf73f6bb14b47d",
 }
 
 
@@ -162,6 +166,7 @@ FROZEN_VERSIONS: Tuple[str, ...] = (
     "1.12.0",
     "1.13.0",
     "1.14.0",
+    "1.15.0",
 )
 
 

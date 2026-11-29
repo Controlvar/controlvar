@@ -1134,11 +1134,9 @@ def _get_sequential_data(
     if not control_variant or not treatment_variant:
         return (0, 0, 0, 0)
 
-    # Get primary metric
-    primary_metric = next(
-        (m for m in experiment.metric_definitions if m.is_primary),
-        experiment.metric_definitions[0] if experiment.metric_definitions else None,
-    )
+    # The metric GET /results lists first: the primary, else the first by name
+    # (#2383).
+    primary_metric = AnalysisService.lead_metric(experiment)
 
     def _count_assignments(variant_id):
         return (

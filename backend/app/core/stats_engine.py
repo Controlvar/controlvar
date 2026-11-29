@@ -93,6 +93,15 @@ import numpy as np
 #: ``metrics[].conversion_window_hours`` and
 #: ``metrics[].variants[].open_window_users``.  A metric without a window gives
 #: 1.13.0's numbers.
+#: 1.15.0 (#2383): for an experiment with no metric marked primary, or with
+#: several, the bandit, the sequential and Bayesian analyses and the live
+#: results stream read the metric ``/results`` lists first
+#: (``AnalysisService.lead_metric``: the primary, else the first by name in
+#: code-point order, and with several primaries the first of them by that
+#: order), where they read the first metric, or the first primary, the
+#: database returned.  The minimum sample size behind the recommendation is
+#: that metric's too: with no primary its own ``minimum_sample_size``, where
+#: it was 100.  An experiment with exactly one primary gives 1.14.0's numbers.
 #:
 #: The rule: an engine-changing PR bumps ``ENGINE_VERSION`` to the next minor
 #: and appends it to ``RELEASED_ENGINE_VERSIONS`` ("frozen on main", in
@@ -104,7 +113,7 @@ import numpy as np
 #: path stamping ``engine_version`` returns, caches or persists: results and
 #: its snapshots, Bayesian, CUPED, sequential, and the bandit's state, history
 #: and status.  A revert of an engine-changing PR bumps again.
-ENGINE_VERSION: str = "1.14.0"
+ENGINE_VERSION: str = "1.15.0"
 
 #: Mask that keeps the derived seed inside the signed 64-bit range.
 _SEED_MASK = (1 << 63) - 1
