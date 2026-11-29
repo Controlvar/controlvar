@@ -70,7 +70,8 @@ CORE_HEAD = "t2013_flag_approvals"
 #: ``4955571d232c`` (#1545) drops ``visual_tokens``; ``t1812_user_totp``
 #: (#1812) drops ``user_totp``; ``t449_identity_aliases`` (#449) drops
 #: ``identity_aliases``; ``t2011_flag_environments`` (#2011) drops
-#: ``flag_environment_settings``.
+#: ``flag_environment_settings``; ``t2013_flag_approvals`` (#2013) drops
+#: ``flag_environment_policies`` and ``flag_approval_requests``.
 LATER_DOWNGRADE_TABLES = {
     "holdout_population",
     "segment_members",

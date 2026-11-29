@@ -58,8 +58,9 @@ PREVIOUS_CORE_HEAD = "7b6b4b4fe246"
 CORE_HEAD = "t2013_flag_approvals"
 #: What a later core revision's downgrade drops: a downgrade from the head to
 #: this test's target unapplies ``4955571d232c``, ``t1812_user_totp``,
-#: ``t449_identity_aliases``, ``t2011_flag_environments`` and
-#: ``t2012_flag_split`` and ``t1934_metric_window`` too.
+#: ``t449_identity_aliases``, ``t2011_flag_environments``,
+#: ``t2012_flag_split``, ``t1934_metric_window`` and ``t2013_flag_approvals``
+#: too.
 LATER_DOWNGRADE_TABLES = {
     "visual_tokens",
     "user_totp",

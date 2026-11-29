@@ -55,8 +55,8 @@ PREVIOUS_CORE_HEAD = "c448_balance_within"
 CORE_HEAD = "t2013_flag_approvals"
 #: Tables a later core revision's downgrade drops: a downgrade from the head to
 #: this test's target unapplies ``t1812_user_totp``, ``t449_identity_aliases``,
-#: ``t2011_flag_environments``, ``t2012_flag_split`` and
-#: ``t1934_metric_window`` too.
+#: ``t2011_flag_environments``, ``t2012_flag_split``, ``t1934_metric_window``
+#: and ``t2013_flag_approvals`` too.
 LATER_DOWNGRADE_TABLES = {
     "user_totp",
     "identity_aliases",

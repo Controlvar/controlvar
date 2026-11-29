@@ -64,8 +64,9 @@ PREVIOUS_CORE_HEAD = "t1812_user_totp"
 CORE_HEAD = "t2013_flag_approvals"
 MODULES_HEAD = "modules_0006_saml_requests"
 #: Tables a later core revision's downgrade drops: a downgrade from the head to
-#: this test's target unapplies ``t2011_flag_environments`` and
-#: ``t2012_flag_split`` and ``t1934_metric_window`` too.
+#: this test's target unapplies ``t2011_flag_environments``,
+#: ``t2012_flag_split``, ``t1934_metric_window`` and ``t2013_flag_approvals``
+#: too.
 LATER_DOWNGRADE_TABLES = {
     "flag_environment_settings",
     "flag_environment_policies",
