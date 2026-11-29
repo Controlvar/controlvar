@@ -25,10 +25,15 @@ returned, and an assigned user who has none is 0 in the statistic.
 ``prepared_for_tests`` wraps values already in hand, for the tests of the
 statistic and the fixture generator in ``backend/scripts``.  It is not for a
 results path, which reads its values with ``prepare_mean_arms``.
+
+``mean_arm_sums`` and ``squared_deviations`` are the arm sums every mean
+statistic built on them reads (the sequential analysis and the Bayesian
+analysis): one definition, so one rule about rounding.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any, List, Mapping, Optional, Sequence, Set, Tuple
 
@@ -67,6 +72,44 @@ class PreparedMeanArms:
 
     arms: Tuple[PerUserTotals, ...]
     window_hours: Optional[int] = None
+
+
+#: One arm of a mean metric as the statistics read it: ``(n, sum of values,
+#: sum of squared values)`` over its ``n`` assigned users, 0 for a user with
+#: no value.
+MeanArmSums = Tuple[int, float, float]
+
+
+def mean_arm_sums(n: int, values: Sequence[float]) -> MeanArmSums:
+    """An arm's ``(n, sum, sum of squares)``: ``n`` assigned users, and the
+    value of each who has one (the others are 0 and add nothing)."""
+    return (int(n), math.fsum(values), math.fsum(v * v for v in values))
+
+
+#: An arm's sum of squared deviations, ``sum of squares - sum**2 / n``, at or
+#: below this share of its sum of squares is rounding, and counts as 0.  When
+#: every user has the same value the exact answer is 0, but a value with no
+#: exact binary form (0.1, 9.99) leaves a residue of either sign: unchecked, 5
+#: users at 0.1 against 5 at 0 measure a variance, the sequential analysis
+#: stops at the largest float and the Bayesian one calls a winner.  Measured
+#: with ``mean_arm_sums``'s fsum sums over 341,556 such arms (values 1e-6 to
+#: 1e9, 2 to 100,000 users), the residue was at most 4.4e-16 of the sum of
+#: squares (two machine epsilons); 1e-12 is over 2,000 times that.
+#: For an arm whose values vary, the share is about the square of their
+#: coefficient of variation, so only values within about one part in a
+#: million of each other read as the same.  It is applied to each arm, so a
+#: constant arm of large values cannot hide another arm's spread.
+WITHIN_ROUNDING = 1e-12
+
+
+def squared_deviations(n: int, total: float, squares: float) -> float:
+    """An arm's sum of squared deviations from its mean, from its ``n``, sum
+    and sum of squares; 0 when what is left is rounding
+    (``WITHIN_ROUNDING``)."""
+    deviations = squares - total * total / n
+    if deviations <= WITHIN_ROUNDING * squares:
+        return 0.0
+    return deviations
 
 
 def prepare_mean_arms(

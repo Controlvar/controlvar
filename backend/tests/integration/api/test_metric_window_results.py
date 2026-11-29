@@ -346,15 +346,24 @@ def _sequential_means(client, exp):
     return means, (cs["lower"] + cs["upper"]) / 2
 
 
+def _bayesian_means(block):
+    """A Bayesian block of a mean metric: each variant's posterior mean, its
+    mean per assigned user."""
+    assert block is not None and block["analysis"] == "mean", block
+    return {
+        v["variant_key"]: (v["posterior"]["mean"],) for v in block["variant_results"]
+    }
+
+
 def test_every_view_counts_the_window_for_a_revenue_primary(
     zoned, client, admin_user, worlds
 ):
     """The same rows with a revenue primary (``mw.REVENUE_IN_A_DAY``).
-    ``/results`` and ``/sequential`` read its values per user inside the window
-    (``mw.REVENUE_MEANS``).  Every other view here still reads the share of
-    users who sent the event, so it counts the same 7 of 12 and 4 of 11 as for
-    a conversion primary; a view that moves to the mean changes its own line
-    to ``mw.REVENUE_MEANS``."""
+    ``/results``, ``/sequential`` and the Bayesian analysis read its values
+    per user inside the window (``mw.REVENUE_MEANS``).  Every other view here
+    still reads the share of users who sent the event, so it counts the same
+    7 of 12 and 4 of 11 as for a conversion primary; a view that moves to the
+    mean changes its own line to ``mw.REVENUE_MEANS``."""
     world = _build(zoned, admin_user, worlds, metrics=[mw.REVENUE_IN_A_DAY])
     exp = world.experiment
     base = f"/api/v1/results/{exp.id}"
@@ -366,9 +375,9 @@ def test_every_view_counts_the_window_for_a_revenue_primary(
     results = _get(client, base, breakdown="country")
     assert _by_variant(_metric(results, "Revenue in a day"), "mean") == means
     assert _results_counts(results) == EXPECTED
-    assert _bayesian_counts(results["bayesian_results"]) == EXPECTED
+    assert _bayesian_means(results["bayesian_results"]) == means
     assert _breakdown_conversions(results) == EXPECTED
-    assert _bayesian_counts(_get(client, f"{base}/bayesian")) == EXPECTED
+    assert _bayesian_means(_get(client, f"{base}/bayesian")) == means
     sequential_means, difference = _sequential_means(client, exp)
     assert sequential_means == means
     assert difference == pytest.approx(

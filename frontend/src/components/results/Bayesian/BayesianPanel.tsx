@@ -1,6 +1,10 @@
 import React from 'react';
 import { BayesianDecision, BayesianResultsResponse } from '@/types/results';
-import { isFiniteNumber, NOT_ENOUGH_DATA } from '@/components/results/shared/resultFormat';
+import {
+  formatAmount,
+  isFiniteNumber,
+  NOT_ENOUGH_DATA,
+} from '@/components/results/shared/resultFormat';
 import { SRM_QUALIFIER } from '@/components/results/ResultsDashboard/SrmNotice';
 
 interface BayesianPanelProps {
@@ -16,10 +20,17 @@ interface BayesianPanelProps {
   /**
    * What the analysis compares, when that is not the primary metric's own
    * value: for a primary analysed as a mean (revenue, count, duration or
-   * custom), the share of users who sent its event.
+   * custom) by an older server that does not say `analysis`, the share of
+   * users who sent its event.
    * Shown under the heading.
    */
   note?: React.ReactNode;
+  /**
+   * What the primary metric's mean is ("revenue per user"), when the analysis
+   * compares means (`analysis: "mean"`): the posterior means, the intervals and
+   * the expected losses are then amounts of it.
+   */
+  meanLabel?: string;
 }
 
 /** Fixed copy for each decision the API can return; nothing else is shown. */
@@ -33,6 +44,10 @@ export const BAYESIAN_DECISION_LABELS: Record<BayesianDecision, string> = {
 export const BAYESIAN_UNAVAILABLE =
   'Bayesian analysis is on for this experiment, but it could not be computed for these results.';
 export const BAYESIAN_NO_DATA = 'The Bayesian analysis has no data yet.';
+/** Shown for `decision_reason: "control_mean_zero"`. */
+export const BAYESIAN_CONTROL_MEAN_ZERO =
+  "No stopping decision can be reached while the control's mean is 0: the loss threshold " +
+  'and the equivalence range are fractions of it.';
 
 function decisionLabel(decision: BayesianDecision | null | undefined): string {
   if (decision && Object.prototype.hasOwnProperty.call(BAYESIAN_DECISION_LABELS, decision)) {
@@ -54,7 +69,12 @@ function formatRate(v: number | null | undefined): string {
   return isFiniteNumber(v) ? `${(v * 100).toFixed(1)}%` : NOT_ENOUGH_DATA;
 }
 
-/** Expected loss, in the rate's own units. */
+/** A mean per user (posterior mean or interval bound) as an amount. */
+function formatMean(v: number | null | undefined): string {
+  return isFiniteNumber(v) ? formatAmount(v) : NOT_ENOUGH_DATA;
+}
+
+/** Expected loss, in the metric's own units: a rate, or an amount for a mean. */
 export function formatLoss(v: number | null | undefined): string {
   if (!isFiniteNumber(v)) return NOT_ENOUGH_DATA;
   if (v === 0) return '0';
@@ -62,9 +82,13 @@ export function formatLoss(v: number | null | undefined): string {
   return String(Number(v.toPrecision(2)));
 }
 
-function formatInterval(lower: number | undefined, upper: number | undefined): string {
+function formatInterval(
+  lower: number | undefined,
+  upper: number | undefined,
+  format: (v: number) => string,
+): string {
   if (!isFiniteNumber(lower) || !isFiniteNumber(upper)) return NOT_ENOUGH_DATA;
-  return `${formatRate(lower)} – ${formatRate(upper)}`;
+  return `${format(lower)} – ${format(upper)}`;
 }
 
 /**
@@ -75,12 +99,17 @@ function formatInterval(lower: number | undefined, upper: number | undefined): s
  * - no block (or not enabled) while the experiment has Bayesian on: a muted
  *   line saying it could not be computed.
  * - neither: nothing.
+ *
+ * A conversion's posterior means and intervals are rates, shown as
+ * percentages. A mean metric's (`analysis: "mean"`) are amounts per user, and
+ * a line under the heading names what is compared.
  */
 export function BayesianPanel({
   bayesian,
   bayesianEnabled,
   srmWarning,
   note,
+  meanLabel,
 }: BayesianPanelProps) {
   if (!bayesian?.is_enabled) {
     if (bayesianEnabled === true) {
@@ -94,6 +123,8 @@ export function BayesianPanel({
   }
 
   const rows = bayesian.variant_results ?? [];
+  const asMean = bayesian.analysis === 'mean';
+  const formatValue = asMean ? formatMean : formatRate;
   return (
     <section aria-labelledby="bayesian-heading" data-testid="bayesian-panel" className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -107,9 +138,20 @@ export function BayesianPanel({
           Decision: {decisionLabel(bayesian.decision)}
         </span>
       </div>
-      {note && (
+      {asMean && (
+        <p className="text-sm text-slate-600" data-testid="bayesian-analysis-line">
+          Compares {meanLabel ?? 'mean per user'} over every assigned user (0 for a user with
+          none). The posterior mean, the credible interval and the expected loss are amounts.
+        </p>
+      )}
+      {note && !asMean && (
         <p className="text-sm text-slate-600" data-testid="bayesian-share-note">
           {note}
+        </p>
+      )}
+      {bayesian.decision_reason === 'control_mean_zero' && (
+        <p className="text-sm text-slate-600" data-testid="bayesian-decision-reason">
+          {BAYESIAN_CONTROL_MEAN_ZERO}
         </p>
       )}
       {srmWarning && (
@@ -156,12 +198,13 @@ export function BayesianPanel({
                     {formatLoss(r.expected_loss)}
                   </td>
                   <td className="py-2 pr-4" data-testid="bayesian-mean">
-                    {formatRate(r.posterior?.mean)}
+                    {formatValue(r.posterior?.mean)}
                   </td>
                   <td className="py-2 pr-4" data-testid="bayesian-interval">
                     {formatInterval(
                       r.posterior?.credible_interval_lower,
-                      r.posterior?.credible_interval_upper
+                      r.posterior?.credible_interval_upper,
+                      formatValue
                     )}
                   </td>
                 </tr>

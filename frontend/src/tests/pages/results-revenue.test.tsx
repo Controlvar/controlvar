@@ -10,8 +10,10 @@
  *  - the dashboard hands the chart the metric's analysis: its axis and its
  *    tooltip read the amount per user ("5.66", "Revenue per user"), never a
  *    percentage ("566.0%", "Rate");
- *  - the Bayesian panel says it compares the share of users who sent the
- *    metric's event (named from the experiment), not revenue per user;
+ *  - the Bayesian panel of a server that does not say `analysis` says it
+ *    compares the share of users who sent the metric's event (named from the
+ *    experiment), not revenue per user; one that says `analysis: "mean"`
+ *    shows its posteriors as amounts of revenue per user (#2214);
  *  - the Sample Size tab says its plan is for that share, naming the event;
  *  - the table gives the difference per user and the revenue footnote;
  *  - a result from a server older than `analysis` is read from its test;
@@ -164,7 +166,49 @@ const BAYESIAN = {
   engine_version: '1.5.0',
 };
 
-function results(metric: Record<string, unknown>) {
+/** #2214: a server that compares a mean metric's values says so. */
+const MEAN_BAYESIAN = {
+  is_enabled: true,
+  metric_id: 'm-rev',
+  analysis: 'mean',
+  decision: 'STOP_WINNER',
+  decision_reason: null,
+  variant_results: [
+    {
+      variant_key: 'control',
+      posterior: {
+        family: 'student_t',
+        alpha: null,
+        beta: null,
+        mean: 5.66,
+        credible_interval_lower: 4.29,
+        credible_interval_upper: 7.03,
+      },
+      probability_to_be_best: 0.004,
+      expected_loss: 1.19,
+      bayes_factor: null,
+    },
+    {
+      variant_key: 'one_page',
+      posterior: {
+        family: 'student_t',
+        alpha: null,
+        beta: null,
+        mean: 6.85,
+        credible_interval_lower: 5.48,
+        credible_interval_upper: 8.22,
+      },
+      probability_to_be_best: 0.996,
+      expected_loss: 0.0007,
+      bayes_factor: null,
+    },
+  ],
+  seed: 7,
+  n_samples: 100000,
+  engine_version: '1.16.0',
+};
+
+function results(metric: Record<string, unknown>, bayesian: Record<string, unknown> = BAYESIAN) {
   return {
     experiment_id: 'exp-1',
     experiment_name: 'Checkout flow',
@@ -186,7 +230,7 @@ function results(metric: Record<string, unknown>) {
     },
     metrics: [metric],
     srm: null,
-    bayesian_results: BAYESIAN,
+    bayesian_results: bayesian,
   };
 }
 
@@ -237,7 +281,11 @@ const EXPERIMENT_METRICS = [
   },
 ];
 
-function install(metric: Record<string, unknown>, experimentReadable = true) {
+function install(
+  metric: Record<string, unknown>,
+  experimentReadable = true,
+  bayesian: Record<string, unknown> = BAYESIAN,
+) {
   mockedApiFetch.mockImplementation(
     routedApi([
       {
@@ -253,7 +301,7 @@ function install(metric: Record<string, unknown>, experimentReadable = true) {
           };
         },
       },
-      { path: '/api/v1/results/exp-1', handler: () => results(metric) },
+      { path: '/api/v1/results/exp-1', handler: () => results(metric, bayesian) },
       {
         path: '/api/v1/results/exp-1/daily',
         handler: () => ({ experiment_id: 'exp-1', metric_id: null, series: [] }),
@@ -364,6 +412,74 @@ describe('a revenue primary on the results page', () => {
     ).toBeInTheDocument();
     expect(chartReadings()).toEqual({ axis: '5.66', value: '5.66', label: 'Revenue per user' });
     expect(screen.getByTestId('bayesian-share-note')).toBeInTheDocument();
+  });
+});
+
+describe('the Bayesian panel of a server that compares the means (#2214)', () => {
+  function panel() {
+    return screen.getByRole('region', { name: 'Bayesian analysis (primary metric)' });
+  }
+
+  it('shows each posterior as amounts of revenue per user, with no percentage', async () => {
+    install(REVENUE, true, MEAN_BAYESIAN);
+    await renderLoaded();
+    expect(within(panel()).getByTestId('bayesian-analysis-line')).toHaveTextContent(
+      'Compares revenue per user over every assigned user (0 for a user with none). The posterior mean, the credible interval and the expected loss are amounts.',
+    );
+    const rows = within(panel()).getAllByTestId('bayesian-row');
+    expect(rows.map((r) => within(r).getByTestId('bayesian-mean').textContent)).toEqual([
+      '5.66',
+      '6.85',
+    ]);
+    expect(rows.map((r) => within(r).getByTestId('bayesian-interval').textContent)).toEqual([
+      '4.29 – 7.03',
+      '5.48 – 8.22',
+    ]);
+    expect(rows.map((r) => within(r).getByTestId('bayesian-expected-loss').textContent)).toEqual([
+      '1.2',
+      '0.0007',
+    ]);
+    expect(within(panel()).getByTestId('bayesian-decision')).toHaveTextContent(
+      'Decision: Stop: a winner is clear',
+    );
+  });
+
+  it('drops the share note, which an older server needed', async () => {
+    install(REVENUE, true, MEAN_BAYESIAN);
+    await renderLoaded();
+    expect(within(panel()).queryByTestId('bayesian-share-note')).not.toBeInTheDocument();
+    expect(within(panel()).queryByTestId('bayesian-decision-reason')).not.toBeInTheDocument();
+  });
+
+  it("says why it cannot stop while the control's mean is 0", async () => {
+    install(REVENUE, true, {
+      ...MEAN_BAYESIAN,
+      decision: 'CONTINUE',
+      decision_reason: 'control_mean_zero',
+    });
+    await renderLoaded();
+    expect(within(panel()).getByTestId('bayesian-decision-reason')).toHaveTextContent(
+      "No stopping decision can be reached while the control's mean is 0: the loss threshold and the equivalence range are fractions of it.",
+    );
+  });
+
+  it('calls a mean it cannot name the mean per user', async () => {
+    install(REVENUE, true, { ...MEAN_BAYESIAN, metric_id: 'not-listed' });
+    await renderLoaded();
+    expect(within(panel()).getByTestId('bayesian-analysis-line')).toHaveTextContent(
+      /^Compares mean per user over every assigned user/,
+    );
+  });
+
+  it('keeps a proportion as rates', async () => {
+    install(CONVERSION, true, { ...BAYESIAN, metric_id: 'm-conv', analysis: 'proportion' });
+    await renderLoaded();
+    expect(within(panel()).queryByTestId('bayesian-analysis-line')).not.toBeInTheDocument();
+    const rows = within(panel()).getAllByTestId('bayesian-row');
+    expect(rows.map((r) => within(r).getByTestId('bayesian-mean').textContent)).toEqual([
+      '5.9%',
+      '6.6%',
+    ]);
   });
 });
 

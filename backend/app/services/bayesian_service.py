@@ -11,6 +11,14 @@ Provides pure-function implementations of:
 
 All methods are stateless (no DB access) and thread-safe.
 
+A conversion metric is analysed with the Beta-Binomial model above
+(:meth:`BayesianService.analyze`).  A revenue, count, duration or custom
+metric is analysed by its mean per assigned user
+(:meth:`BayesianService.analyze_means`, on the values
+``mean_arms.prepare_mean_arms`` read): each arm's posterior is a Student-t,
+and the loss threshold and the ROPE are fractions of the control's mean (see
+:func:`_analyze_mean_sums`).
+
 Randomness
 ----------
 Every Monte Carlo draw comes from ``numpy.random.default_rng(seed)``.  Callers
@@ -32,13 +40,20 @@ draws once and threads the matrix through.
 """
 
 import logging
-from typing import Dict, List, Optional, Sequence, Tuple
+import math
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 from scipy import stats as scipy_stats
 
 from backend.app.core.stats_engine import ENGINE_VERSION, derive_seed, make_rng
 from backend.app.schemas.bayesian import BayesianConfig, BayesianDecision
+from backend.app.services.mean_arms import (
+    MeanArmSums,
+    PreparedMeanArms,
+    mean_arm_sums,
+    squared_deviations,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -60,19 +75,27 @@ _FALLBACK_SEED_NAMESPACE = "bayesian_service"
 
 
 def posterior_fingerprint(
-    posteriors: Optional[Sequence[Dict[str, float]]],
+    posteriors: Optional[Sequence[Dict[str, Any]]],
 ) -> str:
-    """Return a stable string identifying a set of Beta posteriors.
+    """Return a stable string identifying a set of posteriors.
 
     Used as the reproducibility bucket of the seedless fallback so that the
     stream depends on the data being analysed.  ``%.17g`` round-trips a
     float exactly, so two runs on the same posteriors produce the same
-    fingerprint and two different posterior sets (almost surely) do not.
+    fingerprint and two different posterior sets (almost surely) do not.  A
+    Beta posterior is ``alpha:beta``; a Student-t one (``family``
+    ``"student_t"``, a mean metric's) is ``student_t:mu:sigma:df``.
     """
     if not posteriors:
         return ""
     return ";".join(
-        f"{float(p['alpha']):.17g}:{float(p['beta']):.17g}" for p in posteriors
+        (
+            f"student_t:{float(p['mu']):.17g}:{float(p['sigma']):.17g}"
+            f":{float(p['df']):.17g}"
+            if p.get("family") == "student_t"
+            else f"{float(p['alpha']):.17g}:{float(p['beta']):.17g}"
+        )
+        for p in posteriors
     )
 
 
@@ -186,13 +209,14 @@ def compute_credible_interval(
     quantiles of the posterior (at 95%, the 2.5th and 97.5th percentiles),
     not the highest-density interval: the two differ on a skewed posterior.
 
-    Supports Beta (keys: alpha, beta), Normal (keys: mu, sigma), and
-    Gamma (keys: alpha, beta, family='gamma') posteriors.
+    Supports Beta (keys: alpha, beta), Normal (keys: mu, sigma), Student-t
+    (keys: mu, sigma, df, family='student_t': a mean metric's), and Gamma
+    (keys: alpha, beta, family='gamma') posteriors.
 
     Args:
         posterior: Dict describing the posterior distribution.
-            Must contain 'family' key ('beta', 'normal', or 'gamma')
-            OR alpha/beta keys (Beta is assumed by default).
+            Must contain 'family' key ('beta', 'normal', 'student_t' or
+            'gamma') OR alpha/beta keys (Beta is assumed by default).
         level: Credible level in (0, 1), e.g. 0.95 for 95% CI.
 
     Returns:
@@ -211,6 +235,15 @@ def compute_credible_interval(
         sigma = float(posterior["sigma"])
         dist = scipy_stats.norm(loc=mu, scale=sigma)
         lower, upper = dist.interval(level)
+        return float(lower), float(upper)
+
+    elif family == "student_t":
+        lower, upper = scipy_stats.t.interval(
+            level,
+            float(posterior["df"]),
+            loc=float(posterior["mu"]),
+            scale=float(posterior["sigma"]),
+        )
         return float(lower), float(upper)
 
     elif family == "gamma":
@@ -484,6 +517,191 @@ def should_stop(
 
 
 # ---------------------------------------------------------------------------
+# A mean metric (#2214)
+# ---------------------------------------------------------------------------
+
+#: ``decision_reason`` when the control's mean is 0: the loss threshold and
+#: the ROPE are fractions of it, so neither stopping rule can fire.
+CONTROL_MEAN_ZERO = "control_mean_zero"
+
+
+def _mean_posteriors(
+    arms: Sequence[MeanArmSums],
+) -> Optional[List[Dict[str, Any]]]:
+    """Each arm's posterior for its mean per user, or None when nothing can
+    be measured.
+
+    The model: each user's value is Normal with the arm's mean and a variance
+    the arms share, under the reference prior (flat on each mean and on
+    ``log sigma``).  With ``ybar_i = sum_i / n_i``, ``k`` arms, ``N =
+    sum(n_i)`` and ``s2p`` the within-arm variance pooled over every arm,
+    ``sum(SS_i) / (N - k)`` (each ``SS_i`` is ``mean_arms.squared_deviations``),
+    the posterior of the shared variance is ``nu * s2p / chi2_nu`` with ``nu =
+    N - k``, and arm ``i``'s mean given it is Normal(``ybar_i``,
+    ``sigma**2 / n_i``).  So each arm's marginal posterior is a Student-t with
+    ``nu`` degrees of freedom, centred on ``ybar_i``, with scale
+    ``sqrt(s2p / n_i)``: ``{"family": "student_t", "mu": ybar_i, "sigma":
+    sqrt(s2p / n_i), "df": nu}``.  With many users it is the Normal
+    N(``ybar_i``, ``s2p / n_i``); with few it is wider.  The draws
+    (``_draw_mean_samples``) share each draw of the variance across the arms.
+
+    The variance is pooled, not each arm's own (``s2_i / n_i``): with a
+    zero-inflated, right-skewed value an arm's own variance moves with its
+    mean (an arm that drew few buyers also looks precise), and at an uneven
+    split each arm's own variance calls false winners far more often than
+    two identical arms allow, nearly all of them the larger arm
+    (``test_bayesian_means_battery.py``).
+
+    None, with fewer than 2 arms, an arm with fewer than 2 users, or ``s2p``
+    0 (in every arm every user's value is the arm's mean; an arm's ``SS``
+    within rounding of 0, ``mean_arms.WITHIN_ROUNDING``, is 0).
+    """
+    if len(arms) < 2 or any(n < 2 for n, _, _ in arms):
+        return None
+    within = math.fsum(
+        squared_deviations(n, total, squares) for n, total, squares in arms
+    )
+    df = sum(n for n, _, _ in arms) - len(arms)
+    pooled = within / df
+    if pooled <= 0.0:
+        return None
+    return [
+        {
+            "family": "student_t",
+            "mu": total / n,
+            "sigma": math.sqrt(pooled / n),
+            "df": df,
+        }
+        for n, total, _ in arms
+    ]
+
+
+def _draw_mean_samples(
+    posteriors: List[Dict[str, Any]],
+    n_samples: int,
+    seed: Optional[int],
+) -> np.ndarray:
+    """Draw ``n_samples`` from the arms' joint posterior; shape
+    ``[n_variants, n_samples]``.
+
+    From one Generator: first each arm's Normal(``mu``, ``sigma``) draws, in
+    arm order, then one chi-squared vector with ``df`` degrees of freedom,
+    ``w = sqrt(df / chi2)``, shared by every arm, so each draw ``j`` is
+    ``mu_i + (normal_ij - mu_i) * w_j``: every arm's mean given one draw of
+    the shared variance.  Each arm's draws are then Student-t, as its
+    posterior says, and the arms move together the way the shared variance
+    makes them (independent t draws per arm would not).
+    """
+    rng = make_rng(resolve_seed(seed, n_samples, posteriors))
+    normals = np.array(
+        [rng.normal(float(p["mu"]), float(p["sigma"]), n_samples) for p in posteriors]
+    )
+    df = float(posteriors[0]["df"])
+    w = np.sqrt(df / rng.chisquare(df, n_samples))
+    mu = np.array([[float(p["mu"])] for p in posteriors])
+    return mu + (normals - mu) * w
+
+
+def _relative_to_control(config: BayesianConfig, control_mean: float) -> BayesianConfig:
+    """``config`` with its loss threshold and ROPE in the metric's unit: each
+    multiplied by the absolute value of the control's mean."""
+    scale = abs(control_mean)
+    return config.model_copy(
+        update={
+            "loss_threshold": config.loss_threshold * scale,
+            "rope": None if config.rope is None else [b * scale for b in config.rope],
+        }
+    )
+
+
+def _analyze_mean_sums(
+    arms: Sequence[MeanArmSums],
+    control: int,
+    config: BayesianConfig,
+    n_samples: int = DEFAULT_N_SAMPLES,
+    seed: Optional[int] = None,
+    lower_is_better: bool = False,
+) -> Dict[str, Any]:
+    """The Bayesian analysis of a mean metric, from each arm's ``(n, sum, sum
+    of squares)`` alone.
+
+    A pure function of its arguments, ``BayesianService.analyze``'s
+    counterpart for a mean:
+
+    * each arm's posterior is the Student-t :func:`_mean_posteriors` gives,
+      with the variance pooled over every arm; the stored prior (``alpha``,
+      ``beta``) is not read;
+    * one matrix of draws (``n_samples`` per arm, :func:`_draw_mean_samples`,
+      from ``seed`` or, without one, a seed derived from the posteriors) gives
+      the probability to be best and the expected loss, in the metric's unit;
+      with ``lower_is_better`` the draws are negated, as for a conversion;
+    * the credible interval is each arm's Student-t interval;
+    * the decision is ``should_stop``'s, with ``loss_threshold`` and ``rope``
+      multiplied by ``abs(ybar_c)``, the control's mean (``arms[control]``):
+      for a mean they are fractions of it, so the decision is the same in any
+      unit.  ``STOP_WINNER`` still needs a probability to be best of at least
+      :data:`PROB_BEST_THRESHOLD`.  When ``ybar_c`` is 0 neither stopping rule
+      can fire: the decision is ``CONTINUE`` and ``decision_reason`` is
+      :data:`CONTROL_MEAN_ZERO`.
+
+    Returns ``posteriors``, ``credible_intervals``,
+    ``probability_to_be_best``, ``expected_loss`` (one per arm, in the order
+    given), ``decision``, ``decision_reason`` (None unless the control's mean
+    is 0), ``seed``, ``n_samples`` and ``engine_version``.  When
+    :func:`_mean_posteriors` measures nothing the lists are empty and
+    ``decision``, ``seed`` and ``n_samples`` are None: nothing was sampled.
+    """
+    posteriors = _mean_posteriors(arms)
+    if posteriors is None:
+        return {
+            "posteriors": [],
+            "credible_intervals": [],
+            "probability_to_be_best": [],
+            "expected_loss": [],
+            "decision": None,
+            "decision_reason": None,
+            "seed": None,
+            "n_samples": None,
+            "engine_version": ENGINE_VERSION,
+        }
+    seed = resolve_seed(seed, n_samples, posteriors)
+    credible_intervals = [
+        compute_credible_interval(p, level=config.credible_level) for p in posteriors
+    ]
+    samples = _draw_mean_samples(posteriors, n_samples, seed)
+    if lower_is_better:
+        # Negated after the seeded draw: the same stream, best = lowest.
+        samples = -samples
+    ptbb = _ptbb_from_samples(samples)
+    losses = _expected_loss_from_samples(samples)
+    control_mean = float(posteriors[control]["mu"])
+    if control_mean == 0.0:
+        decision, reason = BayesianDecision.CONTINUE, CONTROL_MEAN_ZERO
+    else:
+        decision = should_stop(
+            posteriors,
+            _relative_to_control(config, control_mean),
+            n_samples=n_samples,
+            seed=seed,
+            samples=samples,
+            losses=losses,
+            ptbb=ptbb,
+        )
+        reason = None
+    return {
+        "posteriors": posteriors,
+        "credible_intervals": credible_intervals,
+        "probability_to_be_best": ptbb,
+        "expected_loss": losses,
+        "decision": decision,
+        "decision_reason": reason,
+        "seed": seed,
+        "n_samples": int(n_samples),
+        "engine_version": ENGINE_VERSION,
+    }
+
+
+# ---------------------------------------------------------------------------
 # BayesianService class (wraps pure functions with optional config)
 # ---------------------------------------------------------------------------
 
@@ -594,3 +812,46 @@ class BayesianService:
             "n_samples": int(n_samples),
             "engine_version": ENGINE_VERSION,
         }
+
+    def analyze_means(
+        self,
+        prepared: PreparedMeanArms,
+        n_samples: int = DEFAULT_N_SAMPLES,
+        seed: Optional[int] = None,
+        lower_is_better: bool = False,
+    ) -> Dict[str, Any]:
+        """Run the Bayesian analysis of a mean metric: each arm's mean per
+        assigned user.
+
+        ``prepared`` is the ``PreparedMeanArms`` that
+        ``mean_arms.prepare_mean_arms`` read: each arm's users are its ``n``
+        assigned users, each with the value read for them (0 for a user with
+        none), and the control is its first arm whose variant
+        ``is_control``.  The analysis is :func:`_analyze_mean_sums` on each
+        arm's ``(n, sum, sum of squares)``, with this service's config, and
+        returns its dict, in the order of ``prepared.arms``.
+
+        Raises:
+            TypeError: ``prepared`` is not a ``PreparedMeanArms``: per-user
+                values are read by ``prepare_mean_arms`` and nowhere else.
+            ValueError: no arm is the control.
+        """
+        if not isinstance(prepared, PreparedMeanArms):
+            raise TypeError(
+                "analyze_means takes the PreparedMeanArms that "
+                "mean_arms.prepare_mean_arms returns, not "
+                f"{type(prepared).__name__}"
+            )
+        control = next(
+            (i for i, arm in enumerate(prepared.arms) if arm[0].is_control), None
+        )
+        if control is None:
+            raise ValueError("No variant is the control")
+        return _analyze_mean_sums(
+            [mean_arm_sums(arm[1], arm[3]) for arm in prepared.arms],
+            control,
+            self.config,
+            n_samples=n_samples,
+            seed=seed,
+            lower_is_better=lower_is_better,
+        )

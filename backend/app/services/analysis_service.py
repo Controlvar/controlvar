@@ -1024,9 +1024,14 @@ class AnalysisService:
     ) -> BayesianResultsResponse:
         """Read the primary-metric counts and run the Bayesian analysis.
 
+        A conversion metric is analysed by its conversion rate
+        (``_compute_bayesian_results``); a revenue, count, duration or custom
+        metric by its mean per assigned user, on the values ``/results``
+        reads for it (``_compute_bayesian_mean_results``).
+
         Also records ``experiment.bayesian_decision`` (flushed, not
-        committed).  The decision is a recommendation: nothing stops the
-        experiment on it.
+        committed) when there is a decision.  The decision is a
+        recommendation: nothing stops the experiment on it.
 
         Args:
             experiment: Experiment ORM object with variants and metrics loaded.
@@ -1034,9 +1039,15 @@ class AnalysisService:
                 (defaults to now, UTC).
         """
         metrics_data = self._bayesian_observations(experiment)
-        bayesian_response = self._compute_bayesian_results(
-            experiment, metrics_data, as_of=as_of
-        )
+        metric = self._bayesian_primary_metric(experiment)
+        if metric is not None and metric_type_name(metric) in MEAN_METRIC_TYPES:
+            bayesian_response = self._compute_bayesian_mean_results(
+                experiment, metric, metrics_data, as_of=as_of
+            )
+        else:
+            bayesian_response = self._compute_bayesian_results(
+                experiment, metrics_data, as_of=as_of
+            )
 
         # Persist the decision back to the experiment record
         if bayesian_response.decision is not None:
@@ -1070,17 +1081,7 @@ class AnalysisService:
             BayesianResultsResponse with posterior distributions, PtBB,
             expected loss, a BayesianDecision, and seed provenance.
         """
-        # Load BayesianConfig from the JSONB column
-        raw_config = experiment.bayesian_config or {}
-        if isinstance(raw_config, str):
-            raw_config = json.loads(raw_config)
-
-        try:
-            config = BayesianConfig(**raw_config)
-        except Exception:
-            config = BayesianConfig()
-
-        service = BayesianService(config)
+        service = BayesianService(self._bayesian_config(experiment))
 
         # Build ordered list of variant observations matching experiment.variants order
         variant_observations = []
@@ -1096,13 +1097,12 @@ class AnalysisService:
         seed = derive_seed(experiment.id, as_of_bucket(as_of), n_samples)
 
         # Run full Bayesian analysis, in the primary metric's direction
+        metric = self._bayesian_primary_metric(experiment)
         analysis = service.analyze(
             variant_observations,
             n_samples=n_samples,
             seed=seed,
-            lower_is_better=metric_lower_is_better(
-                self._bayesian_primary_metric(experiment)
-            ),
+            lower_is_better=metric_lower_is_better(metric),
         )
 
         posteriors = analysis["posteriors"]
@@ -1121,6 +1121,7 @@ class AnalysisService:
             mean = alpha / (alpha + beta_val)
 
             posterior_result = BayesianPosteriorResult(
+                family="beta",
                 alpha=alpha,
                 beta=beta_val,
                 mean=mean,
@@ -1139,10 +1140,102 @@ class AnalysisService:
 
         return BayesianResultsResponse(
             is_enabled=True,
+            metric_id=metric.id if metric is not None else None,
+            analysis="proportion",
             decision=decision,
             variant_results=variant_results,
             seed=seed,
             n_samples=int(n_samples),
+            engine_version=ENGINE_VERSION,
+        )
+
+    @staticmethod
+    def _bayesian_config(experiment: Experiment) -> BayesianConfig:
+        """The experiment's stored ``bayesian_config``; the defaults when it
+        is missing or does not validate."""
+        raw_config = experiment.bayesian_config or {}
+        if isinstance(raw_config, str):
+            raw_config = json.loads(raw_config)
+        try:
+            return BayesianConfig(**raw_config)
+        except Exception:
+            return BayesianConfig()
+
+    def _compute_bayesian_mean_results(
+        self,
+        experiment: Experiment,
+        metric: Metric,
+        metrics_data: Dict[str, Dict[str, int]],
+        as_of: Optional[datetime] = None,
+        n_samples: int = BAYESIAN_N_SAMPLES,
+    ) -> BayesianResultsResponse:
+        """The Bayesian analysis of a revenue, count, duration or custom
+        metric: each variant's mean per assigned user.
+
+        Each variant's values are read by ``prepare_mean_arms`` through this
+        service, as ``/results`` reads them, for the users counted in
+        *metrics_data* (``_bayesian_observations``), and analysed by
+        ``BayesianService.analyze_means``: a Student-t posterior per variant,
+        with ``loss_threshold`` and ``rope`` fractions of the control's mean.
+        The seed is ``_compute_bayesian_results``' rule.  With no control
+        variant there is no mean to measure the thresholds by, and, as while a
+        variant has fewer than 2 users, ``variant_results`` is empty and
+        ``decision`` None.
+        """
+        response = {
+            "is_enabled": True,
+            "metric_id": metric.id,
+            "analysis": "mean",
+        }
+        if not any(v.is_control for v in experiment.variants):
+            return BayesianResultsResponse(**response)
+        rows = [
+            {
+                "variant_id": variant.id,
+                "variant_name": variant.name,
+                "is_control": variant.is_control,
+                "sample_size": metrics_data.get(str(variant.id), {}).get("total", 0),
+                "conversions": metrics_data.get(str(variant.id), {}).get(
+                    "conversions", 0
+                ),
+            }
+            for variant in experiment.variants
+        ]
+        analysis = BayesianService(self._bayesian_config(experiment)).analyze_means(
+            prepare_mean_arms(self, experiment, metric, rows),
+            n_samples=n_samples,
+            seed=derive_seed(experiment.id, as_of_bucket(as_of), n_samples),
+            lower_is_better=metric_lower_is_better(metric),
+        )
+        variant_results = [
+            BayesianVariantResult(
+                variant_key=variant.name,
+                posterior=BayesianPosteriorResult(
+                    family="student_t",
+                    alpha=None,
+                    beta=None,
+                    mean=float(posterior["mu"]),
+                    credible_interval_lower=float(ci[0]),
+                    credible_interval_upper=float(ci[1]),
+                ),
+                probability_to_be_best=float(p),
+                expected_loss=float(loss),
+            )
+            for variant, posterior, ci, p, loss in zip(
+                experiment.variants,
+                analysis["posteriors"],
+                analysis["credible_intervals"],
+                analysis["probability_to_be_best"],
+                analysis["expected_loss"],
+            )
+        ]
+        return BayesianResultsResponse(
+            **response,
+            decision=analysis["decision"],
+            decision_reason=analysis["decision_reason"],
+            variant_results=variant_results,
+            seed=analysis["seed"],
+            n_samples=analysis["n_samples"],
             engine_version=ENGINE_VERSION,
         )
 

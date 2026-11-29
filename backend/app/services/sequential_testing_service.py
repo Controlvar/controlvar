@@ -28,9 +28,14 @@ import math
 import sys
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
-from backend.app.services.mean_arms import PreparedMeanArms
+from backend.app.services.mean_arms import (
+    MeanArmSums,
+    PreparedMeanArms,
+    mean_arm_sums,
+    squared_deviations,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -578,10 +583,12 @@ class SequentialTestingService:
         treatment = next((arm for arm in arms if not arm[0].is_control), None)
         no_users: MeanArmSums = (0, 0.0, 0.0)
         control_sums = (
-            _arm_sums(control[1], control[3]) if control is not None else no_users
+            mean_arm_sums(control[1], control[3]) if control is not None else no_users
         )
         treatment_sums = (
-            _arm_sums(treatment[1], treatment[3]) if treatment is not None else no_users
+            mean_arm_sums(treatment[1], treatment[3])
+            if treatment is not None
+            else no_users
         )
         msprt_result, confidence_sequence = _mean_msprt(
             control_sums,
@@ -691,42 +698,6 @@ class SequentialTestingService:
 # A difference in means (#2214)
 # ---------------------------------------------------------------------------
 
-#: One arm of a mean metric as ``_mean_msprt`` reads it: ``(n, sum of values,
-#: sum of squared values)`` over its ``n`` assigned users, 0 for a user with
-#: no value.
-MeanArmSums = Tuple[int, float, float]
-
-
-def _arm_sums(n: int, values: Sequence[float]) -> MeanArmSums:
-    """An arm's ``(n, sum, sum of squares)``: ``n`` assigned users, and the
-    value of each who has one (the others are 0 and add nothing)."""
-    return (int(n), math.fsum(values), math.fsum(v * v for v in values))
-
-
-#: An arm's sum of squared deviations, ``sum of squares - sum**2 / n``, at or
-#: below this share of its sum of squares is rounding, and counts as 0.  When
-#: every user has the same value the exact answer is 0, but a value with no
-#: exact binary form (0.1, 9.99) leaves a residue of either sign: unchecked, 5
-#: users at 0.1 against 5 at 0 measure a variance and stop at the largest
-#: float.  Measured with ``_arm_sums``'s fsum sums over 341,556 such arms
-#: (values 1e-6 to 1e9, 2 to 100,000 users), the residue was at most 4.4e-16
-#: of the sum of squares (two machine epsilons); 1e-12 is over 2,000 times
-#: that.
-#: For an arm whose values vary, the share is about the square of their
-#: coefficient of variation, so only values within about one part in a
-#: million of each other read as the same.  It is applied to each arm, so a
-#: constant arm of large values cannot hide the other arm's spread.
-_WITHIN_ROUNDING = 1e-12
-
-
-def _deviations(n: int, total: float, squares: float) -> float:
-    """An arm's sum of squared deviations from its mean, 0 when what is left
-    is rounding (``_WITHIN_ROUNDING``)."""
-    deviations = squares - total * total / n
-    if deviations <= _WITHIN_ROUNDING * squares:
-        return 0.0
-    return deviations
-
 
 def _mean_msprt(
     control: MeanArmSums,
@@ -764,7 +735,7 @@ def _mean_msprt(
 
     When either arm has fewer than 2 users, or ``V`` is 0 (in both arms every
     user's value is the arm's mean; an arm's ``SS`` within rounding of 0,
-    ``_WITHIN_ROUNDING``, is 0), nothing is measured: ``Lambda`` is 1,
+    ``mean_arms.WITHIN_ROUNDING``, is 0), nothing is measured: ``Lambda`` is 1,
     ``can_stop`` false, and there is no confidence sequence (None).
     """
     boundary = 1.0 / alpha
@@ -779,7 +750,9 @@ def _mean_msprt(
     )
     if n_c < 2 or n_t < 2:
         return unmeasured, None
-    within = _deviations(n_c, sum_c, squares_c) + _deviations(n_t, sum_t, squares_t)
+    within = squared_deviations(n_c, sum_c, squares_c) + squared_deviations(
+        n_t, sum_t, squares_t
+    )
     pooled = within / (n_c + n_t - 2)
     variance = pooled * (1.0 / n_c + 1.0 / n_t)
     if variance <= 0.0:

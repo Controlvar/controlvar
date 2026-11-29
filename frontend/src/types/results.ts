@@ -223,10 +223,16 @@ export interface SrmResult {
 /** `BayesianDecision`: the Bayesian stopping recommendation. */
 export type BayesianDecision = 'CONTINUE' | 'STOP_WINNER' | 'STOP_EQUIVALENT' | 'STOP_FUTILE';
 
-/** `BayesianPosteriorResult`: a variant's posterior for the primary metric's rate. */
+/**
+ * `BayesianPosteriorResult`: a variant's posterior for the primary metric: a
+ * Beta over a conversion rate, or a Student-t over a mean per user (`family`
+ * `student_t`, with `alpha` and `beta` null).
+ */
 export interface BayesianPosteriorResult {
-  alpha: number;
-  beta: number;
+  /** Absent from an older server's answer, which sent a Beta for every metric. */
+  family?: 'beta' | 'student_t';
+  alpha: number | null;
+  beta: number | null;
   mean: number;
   credible_interval_lower: number;
   credible_interval_upper: number;
@@ -244,7 +250,23 @@ export interface BayesianVariantResult {
 /** `BayesianResultsResponse`. */
 export interface BayesianResultsResponse {
   is_enabled: boolean;
+  /** The metric the analysis read. Absent from an older server's answer. */
+  metric_id?: string | null;
+  /**
+   * How the variants are compared: `proportion` (a conversion metric's rate)
+   * or `mean` (a revenue, count, duration or custom metric's mean per assigned
+   * user; the posterior mean, the interval and the expected loss are then in
+   * the metric's unit). Absent from an older server's answer, which compared
+   * every metric as the share of users who sent its event.
+   */
+  analysis?: 'proportion' | 'mean';
   decision?: BayesianDecision | null;
+  /**
+   * Why the decision is `CONTINUE` whatever the data show:
+   * `control_mean_zero` (the thresholds are fractions of the control's mean,
+   * which is 0). Null or absent otherwise.
+   */
+  decision_reason?: 'control_mean_zero' | null;
   variant_results?: BayesianVariantResult[];
   /**
    * Larger than a JavaScript number holds exactly, so it is never shown:
