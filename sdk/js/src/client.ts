@@ -36,6 +36,12 @@ const DEFAULT_RETRY_AFTER_MS = 1_000;
 /** Maximum events per `POST /api/v1/tracking/batch` request. */
 const BATCH_LIMIT = 100;
 
+/** A request's abort controller and the timer that fires it. */
+interface Deadline {
+  controller: AbortController;
+  timer: ReturnType<typeof setTimeout>;
+}
+
 interface RequestInitLite {
   method?: 'GET' | 'POST';
   body?: unknown;
@@ -170,6 +176,8 @@ export class ExperimentationClient {
   private readonly attributed: AttributedKeys;
   /** Requests currently in flight, so concurrent callers share one fetch. */
   private readonly inflight = new Map<string, Promise<unknown>>();
+  /** The timeout of each response whose body is still to be read: it runs until the body is in. */
+  private readonly deadlines = new WeakMap<Response, Deadline>();
   /** The local-evaluation runtime; `null` in server mode. */
   private readonly local: LocalEvaluation | null = null;
 
@@ -210,6 +218,8 @@ export class ExperimentationClient {
         {
           request: (path, init) => this.request(path, init),
           httpError: (response, path, method) => this.httpError(response, path, method),
+          readJson: (response, path, method) => this.readJson(response, method, path),
+          release: response => this.release(response),
           report: (error, operation) => this.report(error, operation),
         },
         { refreshIntervalMs: Math.max(interval, MIN_REFRESH_INTERVAL_MS), maxStaleMs: maxStale }
@@ -612,7 +622,10 @@ export class ExperimentationClient {
       if (report.timestamp !== undefined) body.timestamp = toIso(report.timestamp);
 
       const response = await this.request(path, { method: 'POST', body });
-      if (response.status === 201) return true;
+      if (response.status === 201) {
+        this.release(response);
+        return true;
+      }
       this.report(await this.httpError(response, path, 'POST'), 'reportError');
       return false;
     } catch (err) {
@@ -756,6 +769,7 @@ export class ExperimentationClient {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     let response: Response;
+    let failed = true;
     try {
       // Call fetch unbound: binding it to the client breaks browsers ("Illegal invocation").
       const fetchImpl = this.customFetch ?? globalThis.fetch;
@@ -775,6 +789,7 @@ export class ExperimentationClient {
         body: init.body === undefined ? undefined : JSON.stringify(init.body),
         signal: controller.signal,
       });
+      failed = false;
     } catch (err) {
       if (err instanceof ExperimentationError) throw err;
       if (controller.signal.aborted) {
@@ -794,28 +809,77 @@ export class ExperimentationClient {
         cause: err,
       });
     } finally {
-      clearTimeout(timer);
+      // The timer outlives the headers: the body is read under it (`readBody`, `release`).
+      if (failed) clearTimeout(timer);
     }
 
+    this.deadlines.set(response, { controller, timer });
     if (response.status === 429 && !init.retried) {
+      this.release(response);
       await sleep(this.retryAfterMs(response));
       return this.request(path, { ...init, retried: true });
     }
     return response;
   }
 
+  /** Stop the timeout of a response whose body is not (or no longer) to be read. */
+  private release(response: Response): void {
+    const deadline = this.deadlines.get(response);
+    if (!deadline) return;
+    clearTimeout(deadline.timer);
+    this.deadlines.delete(response);
+  }
+
+  /**
+   * Read a response's body under the request's timeout. Past it the read ends with a `TIMEOUT`
+   * error, whether or not the body reader honours the abort.
+   */
+  private async readBody<T>(response: Response, method: string, path: string, read: () => Promise<T>): Promise<T> {
+    const deadline = this.deadlines.get(response);
+    if (!deadline) return read();
+    const { signal } = deadline.controller;
+    const timedOut = () =>
+      new ExperimentationError(`Request timed out after ${this.timeoutMs} ms (${method} ${withoutQuery(path)})`, {
+        code: 'TIMEOUT',
+      });
+    let onAbort: (() => void) | undefined;
+    try {
+      return await Promise.race([
+        read(),
+        new Promise<never>((_, reject) => {
+          onAbort = () => reject(timedOut());
+          if (signal.aborted) onAbort();
+          else signal.addEventListener('abort', onAbort, { once: true });
+        }),
+      ]);
+    } catch (err) {
+      if (signal.aborted && !(err instanceof ExperimentationError)) throw timedOut();
+      throw err;
+    } finally {
+      if (onAbort) signal.removeEventListener('abort', onAbort);
+      this.release(response);
+    }
+  }
+
+  /** The body of a response as JSON, under the request's timeout. Rejects `TIMEOUT` or the parse error. */
+  private readJson(response: Response, method: string, path: string): Promise<unknown> {
+    return this.readBody(response, method, path, () => response.json());
+  }
+
   /** Perform a request and throw on a non-2xx status; the body is ignored. */
   private async requestOk(path: string, init: RequestInitLite = {}): Promise<void> {
     const response = await this.request(path, init);
     if (!response.ok) throw await this.httpError(response, path, init.method ?? 'GET');
+    this.release(response);
   }
 
   private async requestJson<T>(path: string, init: RequestInitLite = {}): Promise<T> {
     const response = await this.request(path, init);
     if (!response.ok) throw await this.httpError(response, path, init.method ?? 'GET');
     try {
-      return (await response.json()) as T;
+      return (await this.readJson(response, init.method ?? 'GET', path)) as T;
     } catch (err) {
+      if (err instanceof ExperimentationError && err.code === 'TIMEOUT') throw err;
       throw new ExperimentationError(`Invalid JSON in response (${init.method ?? 'GET'} ${withoutQuery(path)})`, {
         code: 'INVALID_RESPONSE',
         status: response.status,
@@ -827,7 +891,7 @@ export class ExperimentationClient {
   private async httpError(response: Response, path: string, method: string): Promise<ExperimentationError> {
     let body: unknown;
     try {
-      body = await response.json();
+      body = await this.readJson(response, method, path);
     } catch {
       body = undefined;
     }
