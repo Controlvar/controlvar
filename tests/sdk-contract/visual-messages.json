@@ -24,7 +24,7 @@
     {
       "type": "preview",
       "keys": ["changes"],
-      "sent": false,
+      "sent": true,
       "means": "The page changes to show."
     },
     {
@@ -68,7 +68,7 @@
     {
       "type": "applied",
       "keys": ["report"],
-      "sent": false,
+      "sent": true,
       "means": "What a preview applied."
     },
     {

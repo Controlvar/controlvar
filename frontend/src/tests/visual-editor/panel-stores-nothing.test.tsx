@@ -8,7 +8,7 @@
 import fs from "fs";
 import path from "path";
 import React from "react";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PanelApp } from "@/visual-editor/PanelApp";
 import { claimMessage, makeEnv, message, sessionBody, SITE, type Answer } from "./panel-env";
 
@@ -75,6 +75,62 @@ it("keeps nothing in the browser's storage through the exchange, a read and a pi
     cookie: cookies(),
   };
   expect(stored).toEqual({ localStorage: [], sessionStorage: [], cookie: "" });
+});
+
+it("calls no storage API through an edit, an undo and a save", async () => {
+  const opened = sessionBody({
+    expires_at: "2099-01-01T00:00:00Z",
+    experiment: {
+      id: "0d9c2b8e-7f3a-4c5b-9a1e-2f6d8c4b3a10",
+      name: "Homepage headline",
+      pages: [],
+      variants: [
+        { id: "v-control", name: "Control", is_control: true, traffic_allocation: 50, visual_changes: null },
+        { id: "v-b", name: "Variant B", is_control: false, traffic_allocation: 50, visual_changes: null },
+      ],
+    },
+  });
+  const t = makeEnv((call) => (call.method === "POST" ? { status: 201, body: opened } : { status: 200, body: opened }));
+  t.env.trustedClick = (event) => event.type === "click";
+  const proto = Object.getPrototypeOf(window.localStorage) as Storage;
+  const used: string[] = [];
+  const spies = (["getItem", "setItem", "removeItem", "key", "clear"] as const).map((name) =>
+    jest.spyOn(proto, name).mockImplementation(function (this: Storage, ...args: unknown[]) {
+      used.push(`${this === window.localStorage ? "localStorage" : "sessionStorage"}.${name}`);
+      return null as never;
+    }),
+  );
+  const cookie = jest.spyOn(document, "cookie", "set").mockImplementation(() => {
+    used.push("document.cookie");
+  });
+  try {
+    render(<PanelApp env={t.env} />);
+    act(() => {
+      t.self.dispatchEvent(message(claimMessage(), SITE, t.parent));
+    });
+    await waitFor(() => expect(screen.getByRole("heading", { name: /^Editing: / })).toBeInTheDocument());
+    act(() => {
+      t.self.dispatchEvent(
+        message(
+          { cv: 1, type: "picked", selector: "h1", matches: 1, tag: "h1", text: "Sale", text_only: true, attributes: {}, styles: {}, in_picture: false },
+          SITE,
+          t.parent,
+        ),
+      );
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Redo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await act(async () => {
+      for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    });
+    expect(t.calls.filter((call) => call.method === "PUT")).toHaveLength(1);
+    expect(used).toEqual([]);
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+    cookie.mockRestore();
+  }
 });
 
 it("no panel file names a browser store", () => {
