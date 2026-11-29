@@ -279,6 +279,22 @@ DECIDER_CALLS = {
         "can_act_on_feature_flag",
         "flag.owner_id, Action.UPDATE",
     ),
+    # Approval requests (#2013): deciding needs UPDATE on the request's flag
+    # before can_approve_flag_change; who requested or decided one is shown
+    # as the audit log shows it, and whether the caller may approve.
+    (
+        E + "flag_approvals.py",
+        "_refuse_unless_approver",
+        "can_act_on_feature_flag",
+        "flag.owner_id, Action.UPDATE",
+    ),
+    (
+        "api/flag_approval_gate.py",
+        "_read",
+        "can_act_on_feature_flag",
+        "flag.owner_id, Action.UPDATE",
+    ),
+    ("api/flag_approval_gate.py", "read_requests", "can_read_all_audit_logs", ""),
     # experiment (create) also governs reading the global holdout and
     # managing exclusion groups (ruling 4 item 8: accepted, documented).
     (
@@ -443,6 +459,11 @@ ROLE_READS = {
         "A",
         "a decider: honours grants",
     ),
+    ("core/permissions.py", "can_approve_flag_change"): (
+        "B",
+        "approving a flag change (#2013) stays with the built-in role and the "
+        "environment's policy: no grantable pair names it",
+    ),
     ("core/permissions.py", "can_read_all_audit_logs"): (
         "A",
         "a decider: honours grants",
@@ -552,7 +573,7 @@ def test_every_role_read_is_classified():
 def test_the_computed_b_set():
     """The class-B decisions, as the PR reports them (PB91-7)."""
     b = sorted(f"{f}::{fn}" for (f, fn), (cls, _) in ROLE_READS.items() if cls == "B")
-    assert len(b) == 14, b
+    assert len(b) == 15, b
 
 
 def test_a_role_comparison_in_a_route_is_named():

@@ -3143,6 +3143,19 @@ by = [
 ]
 
 [[unit]]
+text = "Once the downgrade has committed, the release still serving answers 500 to every approval request route, to the environment list and to every flag change it checks for approval, until the API is rolled back: a flag's update, delete and status changes, a create that turns the flag on, a bulk toggle, a change or promotion in an environment, and a rollout schedule's activation, manual advance and changes to it or its stages."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_without_the_policy_table_a_flag_change_answers_500_and_changes_nothing",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_without_the_approval_tables_these_answer_500",
+]
+
+[[unit]]
+text = "Flag evaluation, flag reads, the ruleset, unarchiving a flag, a superuser's rollback and the other rollout schedule routes are still answered."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_without_the_policy_table_the_rest_is_still_answered",
+]
+
+[[unit]]
 text = "This revision's own down_revision is t1934_metric_window; from a release that carries no later revision, this undoes this revision alone:"
 by = [
     "test:backend/tests/unit/db/test_flag_approvals_revision.py::test_it_extends_t1934_metric_window_and_fits_the_version_table",

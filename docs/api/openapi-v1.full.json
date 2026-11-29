@@ -679,6 +679,26 @@
         "title": "AppUserEraseResponse",
         "type": "object"
       },
+      "ApprovalDecision": {
+        "additionalProperties": false,
+        "description": "An approval, with an optional comment.",
+        "properties": {
+          "comment": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          }
+        },
+        "title": "ApprovalDecision",
+        "type": "object"
+      },
       "AssignRoleRequest": {
         "properties": {
           "reason": {
@@ -9211,6 +9231,213 @@
         "title": "FeatureFlagUpdate",
         "type": "object"
       },
+      "FlagApprovalRequestList": {
+        "description": "A page of approval requests, newest first.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FlagApprovalRequestRead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "total": {
+            "description": "How many requests match the filters.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit"
+        ],
+        "title": "FlagApprovalRequestList",
+        "type": "object"
+      },
+      "FlagApprovalRequestRead": {
+        "description": "One approval request, as the caller may see it.",
+        "properties": {
+          "base": {
+            "additionalProperties": true,
+            "description": "The environment's four settings when the change was requested. It is applied only while the environment still has them.",
+            "title": "Base",
+            "type": "object"
+          },
+          "can_approve": {
+            "description": "Whether the caller may approve or reject it now.",
+            "title": "Can Approve",
+            "type": "boolean"
+          },
+          "can_cancel": {
+            "description": "Whether the caller may cancel it now.",
+            "title": "Can Cancel",
+            "type": "boolean"
+          },
+          "changes": {
+            "additionalProperties": true,
+            "description": "The settings the change sets: `is_active`, `rollout_percentage`, `targeting_rules` and `split`, those sent (all four for a promotion).",
+            "title": "Changes",
+            "type": "object"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who approved, rejected or cancelled it, or whose approval failed. Null while pending, and when the caller may not see it: shown to that user and to whoever may read every audit entry.",
+            "title": "Decided By"
+          },
+          "decided_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The decider's email, under the same rule.",
+            "title": "Decided By Email"
+          },
+          "decision_comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The approver's comment, the reason for a rejection, or the server's fixed sentence for a failure.",
+            "title": "Decision Comment"
+          },
+          "environment": {
+            "description": "The environment the change is for.",
+            "enum": [
+              "production",
+              "staging",
+              "development"
+            ],
+            "title": "Environment",
+            "type": "string"
+          },
+          "feature_flag_id": {
+            "format": "uuid",
+            "title": "Feature Flag Id",
+            "type": "string"
+          },
+          "flag_key": {
+            "title": "Flag Key",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who requested it. Null when the caller may not see it: shown to the requester, to whoever may read every audit entry, and to whoever may approve in this environment.",
+            "title": "Requested By"
+          },
+          "requested_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The requester's email, under the same rule.",
+            "title": "Requested By Email"
+          },
+          "source_environment": {
+            "anyOf": [
+              {
+                "enum": [
+                  "production",
+                  "staging",
+                  "development"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The environment a promotion copies from; null otherwise.",
+            "title": "Source Environment"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "applied",
+              "failed",
+              "rejected",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "feature_flag_id",
+          "flag_key",
+          "environment",
+          "source_environment",
+          "changes",
+          "base",
+          "status",
+          "requested_by",
+          "requested_by_email",
+          "requested_at",
+          "decided_by",
+          "decided_by_email",
+          "decided_at",
+          "decision_comment",
+          "can_approve",
+          "can_cancel"
+        ],
+        "title": "FlagApprovalRequestRead",
+        "type": "object"
+      },
       "FlagChangeHistoryResponse": {
         "description": "Complete change history for a single feature flag.",
         "properties": {
@@ -9251,6 +9478,15 @@
       "FlagEnvironmentRead": {
         "description": "One of the installation's three flag environments.",
         "properties": {
+          "approver_role": {
+            "description": "Who approves here besides superusers: `ADMIN`, or `DEVELOPER` (developers and admins). Kept while approval is off.",
+            "enum": [
+              "ADMIN",
+              "DEVELOPER"
+            ],
+            "title": "Approver Role",
+            "type": "string"
+          },
           "default": {
             "description": "True for production, the environment a flag's own settings belong to.",
             "title": "Default",
@@ -9270,12 +9506,19 @@
             "description": "The name a reader sees, such as `Staging`.",
             "title": "Name",
             "type": "string"
+          },
+          "requires_approval": {
+            "description": "Whether a change to what this environment serves waits for an approver (#2013). False until a superuser turns it on.",
+            "title": "Requires Approval",
+            "type": "boolean"
           }
         },
         "required": [
           "key",
           "name",
-          "default"
+          "default",
+          "requires_approval",
+          "approver_role"
         ],
         "title": "FlagEnvironmentRead",
         "type": "object"
@@ -10091,6 +10334,19 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HeldChange": {
+        "description": "The answer to a change that waits for an approver: nothing was applied.",
+        "properties": {
+          "approval_request": {
+            "$ref": "#/components/schemas/FlagApprovalRequestRead"
+          }
+        },
+        "required": [
+          "approval_request"
+        ],
+        "title": "HeldChange",
         "type": "object"
       },
       "Hide": {
@@ -14493,6 +14749,23 @@
           "refresh_token"
         ],
         "title": "RefreshTokenRequest",
+        "type": "object"
+      },
+      "RejectionDecision": {
+        "additionalProperties": false,
+        "description": "A rejection, with its reason.",
+        "properties": {
+          "comment": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Comment",
+            "type": "string"
+          }
+        },
+        "required": [
+          "comment"
+        ],
+        "title": "RejectionDecision",
         "type": "object"
       },
       "ResultsInterpretationResponse": {
@@ -22875,6 +23148,401 @@
         ]
       }
     },
+    "/api/v1/approval-requests": {
+      "get": {
+        "description": "List approval requests (beta), newest first.\n\n`status` defaults to `pending`. `total` counts every request that matches\nthe filters; the page holds the newest `limit` of them. Any signed-in user may list them; who requested and who\ndecided a request is shown to that user, to whoever may read every audit\nentry, and (the requester) to whoever may approve in that environment, and\nis null for everyone else. `can_approve` and `can_cancel` say what the\ncaller may do with each.",
+        "operationId": "list_approval_requests_api_v1_approval_requests_get",
+        "parameters": [
+          {
+            "description": "Only requests with this status.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "pending",
+              "description": "Only requests with this status.",
+              "enum": [
+                "pending",
+                "applied",
+                "failed",
+                "rejected",
+                "cancelled"
+              ],
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only requests for this environment.",
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "production",
+                    "staging",
+                    "development"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only requests for this environment.",
+              "title": "Environment"
+            }
+          },
+          {
+            "description": "Only requests for this feature flag.",
+            "in": "query",
+            "name": "feature_flag_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only requests for this feature flag.",
+              "title": "Feature Flag Id"
+            }
+          },
+          {
+            "description": "At most this many, 1 to 100.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "At most this many, 1 to 100.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagApprovalRequestList"
+                }
+              }
+            },
+            "description": "A page of approval requests, newest first"
+          },
+          "401": {
+            "description": "Authentication failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List approval requests (beta)",
+        "tags": [
+          "Feature Flags"
+        ],
+        "x-stability": "beta"
+      }
+    },
+    "/api/v1/approval-requests/{request_id}": {
+      "get": {
+        "description": "Get one approval request (beta), as the list shows it.",
+        "operationId": "get_approval_request_api_v1_approval_requests__request_id__get",
+        "parameters": [
+          {
+            "description": "The ID of the approval request",
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "description": "The ID of the approval request",
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagApprovalRequestRead"
+                }
+              }
+            },
+            "description": "The approval request"
+          },
+          "401": {
+            "description": "Authentication failed"
+          },
+          "404": {
+            "description": "No approval request has this id"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get an approval request (beta)",
+        "tags": [
+          "Feature Flags"
+        ],
+        "x-stability": "beta"
+      }
+    },
+    "/api/v1/approval-requests/{request_id}/approve": {
+      "post": {
+        "description": "Approve an approval request (beta): its change is applied now.\n\nOnly an approver for the request's environment may approve: a superuser,\nan ADMIN, or under a `DEVELOPER` policy a DEVELOPER, never the user who\nrequested it. The change is applied only while the environment still has\nthe settings the request was made against; if they changed (a rollback, a\nstage, another change), the request fails with 409 and nothing is applied.\nA change refused now (an archived flag: 400; rules, a split or a segment\nthat cannot be used: 422) fails the request too.\n\nThe change, its audit entries (naming the request, with the approver as\nthe actor) and the approval's entry are saved together: if an entry cannot\nbe written, nothing is changed, the request stays pending and the answer is\n500.\n\nRaises:\n    HTTPException 403: The caller may not approve this request\n    HTTPException 404: No approval request has this id\n    HTTPException 409: The request is not pending, or it failed as stale",
+        "operationId": "approve_approval_request_api_v1_approval_requests__request_id__approve_post",
+        "parameters": [
+          {
+            "description": "The ID of the approval request",
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "description": "The ID of the approval request",
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ApprovalDecision"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "An optional comment",
+                "title": "Decision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagApprovalRequestRead"
+                }
+              }
+            },
+            "description": "The request, now applied"
+          },
+          "400": {
+            "description": "The flag was archived since; the request failed"
+          },
+          "401": {
+            "description": "Authentication failed"
+          },
+          "403": {
+            "description": "The caller may not decide this request"
+          },
+          "404": {
+            "description": "No approval request has this id"
+          },
+          "409": {
+            "description": "The request is not pending, or (approve) the environment's settings changed since it was made and it failed"
+          },
+          "422": {
+            "description": "The change is refused now (its rules, split or segments); the request failed"
+          },
+          "500": {
+            "description": "Nothing was changed"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Approve an approval request (beta)",
+        "tags": [
+          "Feature Flags"
+        ],
+        "x-stability": "beta"
+      }
+    },
+    "/api/v1/approval-requests/{request_id}/cancel": {
+      "post": {
+        "description": "Cancel an approval request (beta): its requester or a superuser may.\n\nNothing is applied. The cancellation and its audit entry are saved\ntogether.\n\nRaises:\n    HTTPException 403: The caller is neither the requester nor a superuser\n    HTTPException 404: No approval request has this id\n    HTTPException 409: The request is not pending",
+        "operationId": "cancel_approval_request_api_v1_approval_requests__request_id__cancel_post",
+        "parameters": [
+          {
+            "description": "The ID of the approval request",
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "description": "The ID of the approval request",
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagApprovalRequestRead"
+                }
+              }
+            },
+            "description": "The request, now cancelled"
+          },
+          "401": {
+            "description": "Authentication failed"
+          },
+          "403": {
+            "description": "The caller may not decide this request"
+          },
+          "404": {
+            "description": "No approval request has this id"
+          },
+          "409": {
+            "description": "The request is not pending, or (approve) the environment's settings changed since it was made and it failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "Nothing was changed"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Cancel an approval request (beta)",
+        "tags": [
+          "Feature Flags"
+        ],
+        "x-stability": "beta"
+      }
+    },
+    "/api/v1/approval-requests/{request_id}/reject": {
+      "post": {
+        "description": "Reject an approval request (beta), with a reason of 1 to 2000 characters.\n\nOnly an approver for the request's environment may reject it, as for\napproving; nothing is applied. The rejection and its audit entry are saved\ntogether.\n\nRaises:\n    HTTPException 403: The caller may not reject this request\n    HTTPException 404: No approval request has this id\n    HTTPException 409: The request is not pending",
+        "operationId": "reject_approval_request_api_v1_approval_requests__request_id__reject_post",
+        "parameters": [
+          {
+            "description": "The ID of the approval request",
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "description": "The ID of the approval request",
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectionDecision",
+                "description": "Why it is rejected"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagApprovalRequestRead"
+                }
+              }
+            },
+            "description": "The request, now rejected"
+          },
+          "401": {
+            "description": "Authentication failed"
+          },
+          "403": {
+            "description": "The caller may not decide this request"
+          },
+          "404": {
+            "description": "No approval request has this id"
+          },
+          "409": {
+            "description": "The request is not pending, or (approve) the environment's settings changed since it was made and it failed"
+          },
+          "422": {
+            "description": "The reason is missing or too long"
+          },
+          "500": {
+            "description": "Nothing was changed"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Reject an approval request (beta)",
+        "tags": [
+          "Feature Flags"
+        ],
+        "x-stability": "beta"
+      }
+    },
     "/api/v1/assignments/": {
       "get": {
         "operationId": "get_assignments_api_v1_assignments__get",
@@ -25790,7 +26458,7 @@
     },
     "/api/v1/environments": {
       "get": {
-        "description": "List the flag environments (beta).\n\nThe set is fixed: production, staging and development. Production is the\ndefault, where a flag's own settings are.",
+        "description": "List the flag environments (beta).\n\nThe set is fixed: production, staging and development. Production is the\ndefault, where a flag's own settings are. Each says whether it requires\napproval for flag changes, and which role approves there.",
         "operationId": "list_environments_api_v1_environments_get",
         "responses": {
           "200": {
@@ -30438,7 +31106,7 @@
         "x-stability": "beta"
       },
       "put": {
-        "description": "Change a feature flag's settings in one environment (beta).\n\nOnly the fields sent change, and only in this environment: `is_active`,\n`rollout_percentage` (0 to 100), `targeting_rules` and `split`, which null\nclears. An empty body changes nothing. An unknown field answers 422, and\nso does an explicit null on `is_active` or `rollout_percentage`.\n\n`targeting_rules` the flag evaluator would not apply as written, or that\nname a segment that cannot be used, answer 422, as on a flag update; so do\na `split` and rules' own values the flag cannot serve, checked against its\nvalue type exactly as on a flag update. An archived flag sent\n`is_active: true` answers 400, in every environment.\n\nThe change to production is the same as `PUT /feature-flags/{id}`.\n\nThe change and its audit entry are saved together: if the entry cannot be\nwritten, nothing is changed and the request answers 500.\n\n**Permissions**: ADMIN and DEVELOPER may change any flag, and in the full\nprofile so may anyone whose custom role or direct grant gives\nfeature_flag (update); anyone else gets 403.\n\nRaises:\n    HTTPException 400: `is_active: true` on an archived flag\n    HTTPException 403: If the user doesn't have permission to update this feature flag\n    HTTPException 404: No feature flag has this id\n    HTTPException 422: The environment or the body is not valid\n    HTTPException 500: Nothing was changed",
+        "description": "Change a feature flag's settings in one environment (beta).\n\nOnly the fields sent change, and only in this environment: `is_active`,\n`rollout_percentage` (0 to 100), `targeting_rules` and `split`, which null\nclears. An empty body changes nothing. An unknown field answers 422, and\nso does an explicit null on `is_active` or `rollout_percentage`.\n\n`targeting_rules` the flag evaluator would not apply as written, or that\nname a segment that cannot be used, answer 422, as on a flag update; so do\na `split` and rules' own values the flag cannot serve, checked against its\nvalue type exactly as on a flag update. An archived flag sent\n`is_active: true` answers 400, in every environment.\n\nThe change to production is the same as `PUT /feature-flags/{id}`.\n\nIn an environment that requires approval for flag changes, a change that\nwould change what it serves is not applied: the answer is 202 with the\napproval request it files, and an approver applies it later. A change that\nwould change nothing there is saved as before. While one change waits for\napproval in the environment, another answers 409.\n\nThe change and its audit entry are saved together: if the entry cannot be\nwritten, nothing is changed and the request answers 500.\n\n**Permissions**: ADMIN and DEVELOPER may change any flag, and in the full\nprofile so may anyone whose custom role or direct grant gives\nfeature_flag (update); anyone else gets 403.\n\nRaises:\n    HTTPException 400: `is_active: true` on an archived flag\n    HTTPException 403: If the user doesn't have permission to update this feature flag\n    HTTPException 404: No feature flag has this id\n    HTTPException 409: A change is already waiting for approval here\n    HTTPException 422: The environment or the body is not valid\n    HTTPException 500: Nothing was changed",
         "operationId": "update_flag_environment_api_v1_feature_flags__flag_id__environments__environment__put",
         "parameters": [
           {
@@ -30492,6 +31160,16 @@
             },
             "description": "The flag's settings in the environment, as changed"
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeldChange"
+                }
+              }
+            },
+            "description": "The environment requires approval for flag changes: the change was filed as an approval request and nothing was changed"
+          },
           "400": {
             "description": "The flag is archived: unarchive it before turning it on"
           },
@@ -30503,6 +31181,9 @@
           },
           "404": {
             "description": "No feature flag has this id"
+          },
+          "409": {
+            "description": "The flag already has a change waiting for approval in this environment; nothing was changed"
           },
           "422": {
             "content": {
@@ -30532,7 +31213,7 @@
     },
     "/api/v1/feature-flags/{flag_id}/environments/{target}/promote": {
       "post": {
-        "description": "Promote a feature flag's settings into an environment (beta).\n\nCopies `is_active`, `rollout_percentage`, `targeting_rules` and `split`\nfrom the environment `from` names into the target, all four together, as\na change to the target would: the rules and the split are checked again,\nand the same permission is needed. A flag nobody configured in `from` is\noff there, so promoting from it turns the target off, and an archived flag\nis off in every environment. Nothing else is copied: not the flag's value\ntype, on value and off value, which belong to the flag, its rollout\nschedules or its safety configuration.\n\nThe change and its audit entries are saved together: if an entry cannot be\nwritten, nothing is changed and the request answers 500.\n\n**Permissions**: ADMIN and DEVELOPER may change any flag, and in the full\nprofile so may anyone whose custom role or direct grant gives\nfeature_flag (update); anyone else gets 403.\n\nRaises:\n    HTTPException 403: If the user doesn't have permission to update this feature flag\n    HTTPException 404: No feature flag has this id\n    HTTPException 422: `from` is the target, an environment is not valid,\n        or the rules or the split would be refused in the target\n    HTTPException 500: Nothing was changed",
+        "description": "Promote a feature flag's settings into an environment (beta).\n\nCopies `is_active`, `rollout_percentage`, `targeting_rules` and `split`\nfrom the environment `from` names into the target, all four together, as\na change to the target would: the rules and the split are checked again,\nand the same permission is needed. A flag nobody configured in `from` is\noff there, so promoting from it turns the target off, and an archived flag\nis off in every environment. Nothing else is copied: not the flag's value\ntype, on value and off value, which belong to the flag, its rollout\nschedules or its safety configuration.\n\nInto an environment that requires approval for flag changes, a promotion\nthat would change what it serves is not applied: the answer is 202 with\nthe approval request it files, and an approver applies it later. While one\nchange waits for approval there, another answers 409.\n\nThe change and its audit entries are saved together: if an entry cannot be\nwritten, nothing is changed and the request answers 500.\n\n**Permissions**: ADMIN and DEVELOPER may change any flag, and in the full\nprofile so may anyone whose custom role or direct grant gives\nfeature_flag (update); anyone else gets 403.\n\nRaises:\n    HTTPException 403: If the user doesn't have permission to update this feature flag\n    HTTPException 404: No feature flag has this id\n    HTTPException 409: A change is already waiting for approval in the target\n    HTTPException 422: `from` is the target, an environment is not valid,\n        or the rules or the split would be refused in the target\n    HTTPException 500: Nothing was changed",
         "operationId": "promote_flag_environment_api_v1_feature_flags__flag_id__environments__target__promote_post",
         "parameters": [
           {
@@ -30586,6 +31267,16 @@
             },
             "description": "The flag's settings in the target environment, as copied"
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeldChange"
+                }
+              }
+            },
+            "description": "The environment requires approval for flag changes: the change was filed as an approval request and nothing was changed"
+          },
           "401": {
             "description": "Authentication failed"
           },
@@ -30594,6 +31285,9 @@
           },
           "404": {
             "description": "No feature flag has this id"
+          },
+          "409": {
+            "description": "The flag already has a change waiting for approval in this environment; nothing was changed"
           },
           "422": {
             "content": {

@@ -3,8 +3,8 @@
 The per-flag rule (``can_act_on_feature_flag``) only protects the routes that
 call it.  Two of the routes that change flags once called nothing at all, so
 this pins the exact set of mutating routes under ``/feature-flags``,
-``/environments``, ``/rollout-schedules`` and ``/safety`` and says, for each,
-what guards it.  A new mutating route there fails ``test_the_inventory_is_exact``
+``/environments``, ``/rollout-schedules``, ``/safety`` and
+``/approval-requests`` (#2013) and says, for each, what guards it.  A new mutating route there fails ``test_the_inventory_is_exact``
 until it is classified here -- that is the point.
 
 Routes are read through ``effective_route_contexts``: FastAPI >= 0.141 keeps
@@ -21,6 +21,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.routing import APIRoute
 
 from backend.app.api import deps
+from backend.app.api.v1.endpoints import flag_approvals
 from backend.app.main import app
 
 pytestmark = [pytest.mark.smoke, pytest.mark.regression]
@@ -30,6 +31,8 @@ PREFIXES = (
     "/api/v1/environments",
     "/api/v1/rollout-schedules",
     "/api/v1/safety",
+    # Approval requests for flag changes (#2013): approving applies one.
+    "/api/v1/approval-requests",
 )
 MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -39,6 +42,8 @@ ROLLOUT_RULE = "calls _require_update_on_flag (UPDATE on the schedule's flag)"
 CREATE_GATE = "role-gated via Depends(can_create_feature_flag)"
 SUPERUSER = "exempt: superuser-only (Depends(get_current_superuser))"
 API_KEY = "exempt: an API-key evaluation that changes nothing"
+APPROVER = "calls can_approve_flag_change (after UPDATE on the request's flag)"
+REQUESTER_OR_SUPERUSER = "calls can_cancel_flag_change (the requester or a superuser)"
 
 INVENTORY = {
     ("POST", "/api/v1/feature-flags/"): CREATE_GATE,
@@ -74,6 +79,10 @@ INVENTORY = {
     ("POST", "/api/v1/safety/settings"): SUPERUSER,
     ("POST", "/api/v1/safety/feature-flags/{feature_flag_id}/config"): SUPERUSER,
     ("POST", "/api/v1/safety/feature-flags/{feature_flag_id}/rollback"): SUPERUSER,
+    # Approval requests (#2013).
+    ("POST", "/api/v1/approval-requests/{request_id}/approve"): APPROVER,
+    ("POST", "/api/v1/approval-requests/{request_id}/reject"): APPROVER,
+    ("POST", "/api/v1/approval-requests/{request_id}/cancel"): REQUESTER_OR_SUPERUSER,
 }
 
 
@@ -118,7 +127,7 @@ def test_the_inventory_is_exact():
         f"unclassified: {sorted(found - set(INVENTORY))}; "
         f"gone: {sorted(set(INVENTORY) - found)}"
     )
-    assert len(INVENTORY) == 27
+    assert len(INVENTORY) == 30
 
 
 @pytest.mark.parametrize(
@@ -129,6 +138,7 @@ def test_the_inventory_is_exact():
         "/api/v1/environments/{environment}/promote",
         "/api/v1/rollout-schedules/{schedule_id}",
         "/api/v1/safety/settings",
+        "/api/v1/approval-requests/{request_id}/approve",
     ],
 )
 def test_a_mutating_route_under_each_prefix_is_seen(path):
@@ -156,5 +166,12 @@ def test_each_route_is_guarded_as_classified(key):
         assert deps.get_current_superuser in calls
     elif guard == API_KEY:
         assert deps.get_api_key in calls
+    elif guard == APPROVER:
+        assert "can_approve_flag_change(" in inspect.getsource(
+            flag_approvals._refuse_unless_approver
+        )
+        assert "_refuse_unless_approver(db, found, current_user)" in source
+    elif guard == REQUESTER_OR_SUPERUSER:
+        assert "can_cancel_flag_change(current_user, found.requested_by)" in source
     else:  # pragma: no cover - a typo in INVENTORY
         pytest.fail(f"unknown guard {guard!r}")

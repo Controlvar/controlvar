@@ -99,6 +99,36 @@
         "summary": "Delete Api Key"
       }
     },
+    "/api/v1/approval-requests": {
+      "get": {
+        "operationId": "list_approval_requests_api_v1_approval_requests_get",
+        "summary": "List approval requests (beta)"
+      }
+    },
+    "/api/v1/approval-requests/{request_id}": {
+      "get": {
+        "operationId": "get_approval_request_api_v1_approval_requests__request_id__get",
+        "summary": "Get an approval request (beta)"
+      }
+    },
+    "/api/v1/approval-requests/{request_id}/approve": {
+      "post": {
+        "operationId": "approve_approval_request_api_v1_approval_requests__request_id__approve_post",
+        "summary": "Approve an approval request (beta)"
+      }
+    },
+    "/api/v1/approval-requests/{request_id}/cancel": {
+      "post": {
+        "operationId": "cancel_approval_request_api_v1_approval_requests__request_id__cancel_post",
+        "summary": "Cancel an approval request (beta)"
+      }
+    },
+    "/api/v1/approval-requests/{request_id}/reject": {
+      "post": {
+        "operationId": "reject_approval_request_api_v1_approval_requests__request_id__reject_post",
+        "summary": "Reject an approval request (beta)"
+      }
+    },
     "/api/v1/assignments/": {
       "get": {
         "operationId": "get_assignments_api_v1_assignments__get",
