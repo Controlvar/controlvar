@@ -717,6 +717,21 @@ class TestRolloutScheduleLifecycle:
         assert response.status_code == 200, response.text
         assert response.json()["status"] == "cancelled"
 
+    def test_a_cancelled_schedule_is_still_read_as_cancelled(
+        self, shared_client, flag_id
+    ):
+        """Cancel ends a schedule and keeps it; only a delete removes it."""
+        data = _create_schedule_via_api(shared_client, flag_id, "Cancel Keeps")
+        schedule_id = data["id"]
+        shared_client.post(f"/api/v1/rollout-schedules/{schedule_id}/activate")
+        shared_client.post(f"/api/v1/rollout-schedules/{schedule_id}/cancel")
+        read = shared_client.get(f"/api/v1/rollout-schedules/{schedule_id}")
+        assert read.status_code == 200, read.text
+        assert read.json()["status"] == "cancelled"
+        shared_client.delete(f"/api/v1/rollout-schedules/{schedule_id}")
+        gone = shared_client.get(f"/api/v1/rollout-schedules/{schedule_id}")
+        assert gone.status_code == 404, gone.text
+
     def test_full_lifecycle_draft_to_active_to_paused_to_cancelled(
         self, shared_client, flag_id
     ):

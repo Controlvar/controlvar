@@ -752,6 +752,12 @@ MECHANISMS: Dict[str, Mechanism] = {
                 "docs/guides/dashboard-and-api.md",
                 r"^[^|]{1,300} \| (?:Dashboard|API only|Where you do it) \| [^|]{1,300}$",
             ),
+        )
+        # The legend's definition of API only: the same test fails an API only
+        # row whose screen has shipped.
+        + _whole(
+            "docs/guides/dashboard-and-api.md",
+            "API only: the dashboard has no screen for it.",
         ),
     ),
     # The dashboard's docs hub: each description against the page it links to.
