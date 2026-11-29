@@ -122,4 +122,33 @@ test.describe("Journey: reflow at 320 px", () => {
       await page.close();
     }
   });
+
+  test("a targeting condition keeps its inputs readable at phone width and one row on a desktop", async ({
+    developerPage: page,
+  }) => {
+    const attribute = page.getByLabel("Group 1, condition 1 attribute");
+    const value = page.getByLabel("Group 1, condition 1 value");
+    const widthOf = async (locator: typeof attribute): Promise<number> => {
+      const box = await locator.boundingBox();
+      expect(box, "the control is laid out").not.toBeNull();
+      return box?.width ?? 0;
+    };
+
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.goto("/feature-flags/new");
+    await page.getByTestId("add-group").first().click();
+    await attribute.fill("country");
+    await value.fill("US");
+    expect.soft(await widthOf(attribute), "the attribute input at 390 px").toBeGreaterThanOrEqual(80);
+    expect.soft(await widthOf(value), "the value input at 390 px").toBeGreaterThanOrEqual(80);
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const tops = await page
+      .getByTestId("condition-row")
+      .first()
+      .locator("input, select, button")
+      .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+    expect(tops.length, "attribute, operator, value and remove").toBeGreaterThanOrEqual(4);
+    expect(Math.max(...tops) - Math.min(...tops), `one row at 1280 px: tops ${JSON.stringify(tops)}`).toBeLessThanOrEqual(4);
+  });
 });
