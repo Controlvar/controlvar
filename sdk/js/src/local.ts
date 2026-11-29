@@ -76,6 +76,10 @@ export interface LocalRequestInit {
 export interface LocalTransport {
   request(path: string, init: LocalRequestInit): Promise<Response>;
   httpError(response: Response, path: string, method: string): Promise<ExperimentationError>;
+  /** The body as JSON, under the request's timeout (rejects `TIMEOUT` or the parse error). */
+  readJson(response: Response, path: string, method: string): Promise<unknown>;
+  /** Stop the request's timeout when its body is not read. */
+  release(response: Response): void;
   report(error: ExperimentationError, operation: LocalOperation): void;
 }
 
@@ -306,6 +310,7 @@ export class LocalEvaluation {
     try {
       const status = response.status;
       if (status === 304) {
+        this.transport.release(response);
         if (this.ruleset) return this.succeeded();
         this.etag = null;
         return this.transient(
@@ -332,6 +337,7 @@ export class LocalEvaluation {
         );
       }
       if (status === 404) {
+        this.transport.release(response);
         return this.refused(
           '404',
           new ExperimentationError(
@@ -358,8 +364,9 @@ export class LocalEvaluation {
   private async load(response: Response): Promise<NextRefresh> {
     let body: unknown;
     try {
-      body = await response.json();
+      body = await this.transport.readJson(response, RULESET_PATH, 'GET');
     } catch (err) {
+      if (err instanceof ExperimentationError && err.code === 'TIMEOUT') return this.transient(err);
       return this.transient(
         new ExperimentationError(`Invalid JSON in the flag ruleset (GET ${RULESET_PATH})`, {
           code: 'INVALID_RESPONSE',
@@ -487,6 +494,8 @@ export class LocalEvaluation {
         const response = await this.transport.request(EVALUATIONS_PATH, { method: 'POST', body });
         if (!response.ok) {
           this.transport.report(await this.transport.httpError(response, EVALUATIONS_PATH, 'POST'), 'flush');
+        } else {
+          this.transport.release(response);
         }
       } catch (err) {
         this.transport.report(asExperimentationError(err), 'flush');
