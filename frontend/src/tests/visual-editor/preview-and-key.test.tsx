@@ -118,15 +118,20 @@ describe('the preview controls', () => {
   });
 
   it('a copy that fails shows the link as text, to select and copy', async () => {
+    const clipboard = navigator.clipboard;
     Object.assign(navigator, { clipboard: undefined });
-    render(<VisualPagesSection experiment={visualDraft()} mayChange />);
-    const row = variantRow('Variant B');
-    fireEvent.click(control(row, 'Copy preview link'));
-    await settle();
-    expect(within(row).getByTestId('visual-preview-status')).toHaveTextContent('Could not copy. Select the link and copy it.');
-    const shown = within(row).queryByText(LINK.url);
-    if (shown === null) throw new Error('the link to copy is not on screen');
-    expect(shown.closest('a')).toBeNull();
+    try {
+      render(<VisualPagesSection experiment={visualDraft()} mayChange />);
+      const row = variantRow('Variant B');
+      fireEvent.click(control(row, 'Copy preview link'));
+      await settle();
+      expect(within(row).getByTestId('visual-preview-status')).toHaveTextContent('Could not copy. Select the link and copy it.');
+      const shown = within(row).queryByText(LINK.url);
+      if (shown === null) throw new Error('the link to copy is not on screen');
+      expect(shown.closest('a')).toBeNull();
+    } finally {
+      Object.assign(navigator, { clipboard });
+    }
   });
 
   it('the phone-sized window opens in the click, at phone size, and is sent to the link', async () => {
