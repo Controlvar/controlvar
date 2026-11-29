@@ -29,7 +29,11 @@ What the SDKs check against it (in their own jobs):
 * a flag with a split, or with a targeting rule that has a value of its own
   (#2012), is a remote entry while it is active: an SDK asks the server for
   every one of its cases, and ``expected_value`` is the split's value or the
-  rule's. Its ``stored_flags`` line has the ``split``; no other flag's does.
+  rule's. Its ``stored_flags`` line has the ``split``; no other flag's does;
+* a flag that requires another flag (#2014) is a remote entry while it is
+  active, and none of its cases is ``must_local``. Its ``stored_flags`` line
+  has ``prerequisites``, each ``{"key", "is": "on"}`` or ``{"key", "value"}``;
+  no other flag's does. The server answers it from every flag in the file.
 
 ``must_local`` is the domain rule of the local evaluator, applied on the
 server side: the flag is ``evaluation: "local"`` (or inactive), ``user_id``
@@ -73,6 +77,7 @@ import json
 import logging
 import os
 import sys
+import uuid
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 from unittest import mock
@@ -87,6 +92,12 @@ if __name__ == "__main__":  # pragma: no cover - run as a script
     if str(REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(REPO_ROOT))
 
+from backend.app.core.flag_prerequisites import (
+    ON,
+    VALUE,
+    PrerequisiteGraph,
+    Requirement,
+)
 from backend.app.core.flag_values import (
     BOOLEAN,
     JSON,
@@ -224,11 +235,13 @@ class Corpus:
         status: str = "ACTIVE",
         values: Optional[Tuple[str, Any, Any]] = None,
         split: Optional[List[Dict[str, Any]]] = None,
+        prerequisites: Optional[List[Dict[str, Any]]] = None,
     ) -> str:
         """A stored flag. *values* is ``(value_type, on_value, off_value)`` for
         a string, number or json flag; a boolean flag stores none, as its row
         does, and its line in the file is the one it had before #1497. A flag
-        with no *split* names none, as its line did before #2012."""
+        with no *split* names none, as its line did before #2012, and one with
+        no *prerequisites* none, as before #2014."""
         assert key not in self.flags, key
         self.flags[key] = {
             "key": key,
@@ -245,6 +258,10 @@ class Corpus:
         if split is not None:
             assert values is not None, key
             self.flags[key]["split"] = split
+        if prerequisites is not None:
+            for entry in prerequisites:
+                assert entry["key"] in self.flags, (key, entry)
+            self.flags[key]["prerequisites"] = prerequisites
         return key
 
     def case(self, key: str, user_id: str, context: Optional[Dict[str, Any]]) -> None:
@@ -313,6 +330,7 @@ def build_corpus() -> Corpus:
     _segment_flags(corpus)
     _value_flags(corpus)
     _multi_way_flags(corpus)
+    _prerequisite_flags(corpus)
     return corpus
 
 
@@ -944,9 +962,125 @@ def _multi_way_flags(corpus: Corpus) -> None:
     corpus.case(key, USER, {"plan": "free"})
 
 
+def requires_on(key: str) -> Dict[str, Any]:
+    return {"key": key, "is": "on"}
+
+
+def requires_value(key: str, value: Any) -> Dict[str, Any]:
+    return {"key": key, "value": value}
+
+
+def _prerequisite_flags(corpus: Corpus) -> None:
+    """Flags that require another flag (#2014).
+
+    Active, each is a remote entry: no release evaluates a prerequisite, so an
+    SDK asks the server about every case, and none is ``must_local``. The
+    flags they require are flags above, whose lines, entries and cases do not
+    change, or flags of this group. A requirement is met when the flag it
+    names is on for the user (``is: "on"``), or on and serving the value
+    (``value``): its off value never meets one. Each user here is one of the
+    flag it requires' own cases, so each answer can be read off the file.
+    """
+    users = USERS[:20]
+    pro, free = {"plan": "pro"}, {"plan": "free"}
+
+    def flag(key: str, prerequisites, rules=None, rollout=100, **fields) -> str:
+        return corpus.flag(
+            key,
+            rules,
+            rollout_percentage=rollout,
+            prerequisites=prerequisites,
+            **fields,
+        )
+
+    # "on": on for exactly the users the flag it requires is on for.
+    key = flag("prereq-on", [requires_on("rollout-50")])
+    for user in users:
+        corpus.case(key, user, None)
+    # Active at 0%, or inactive: off for everyone.
+    key = flag("prereq-on-zero", [requires_on("rollout-0")])
+    for user in users[:5]:
+        corpus.case(key, user, None)
+    key = flag("prereq-on-inactive", [requires_on("value-string-inactive")])
+    corpus.case(key, USER, pro)
+    corpus.case(key, USER, None)
+    # Every requirement must be met.
+    key = flag("prereq-two", [requires_on("rollout-50"), requires_on("rollout-25")])
+    for user in users:
+        corpus.case(key, user, None)
+
+    # A value: on for exactly the users the flag it requires serves it to.
+    key = flag("prereq-value-split", [requires_value("split-string", "blue")])
+    for user in users:
+        corpus.case(key, user, None)
+    # Compared as JSON: 20.0 is 20.
+    key = flag("prereq-value-number", [requires_value("split-number", 20.0)])
+    for user in users[:12]:
+        corpus.case(key, user, None)
+    # The context reaches the flag it requires: its rule or its rollout.
+    key = flag("prereq-value-rule", [requires_value("value-string-local", "on-copy")])
+    corpus.case(key, USER, pro)
+    for user in users[:8]:
+        corpus.case(key, user, free)
+    # Its off value never meets a requirement: not while it is inactive,
+    # archived, or on and leaving the user out.
+    for required in ("inactive", "archived"):
+        key = flag(
+            f"prereq-off-value-{required}",
+            [requires_value(value_flag_key(STRING, required), "off-copy")],
+        )
+        corpus.case(key, USER, pro)
+        corpus.case(key, USER, None)
+    key = flag(
+        "prereq-off-value-rollout",
+        [requires_value(value_flag_key(STRING, "local"), "off-copy")],
+    )
+    corpus.case(key, USER, pro)
+    for user in users[:8]:
+        corpus.case(key, user, free)
+
+    # Prerequisites come before the rules: met, the rule decides.
+    key = flag(
+        "prereq-rules",
+        [requires_on(value_flag_key(STRING, "local"))],
+        rules=dashboard(cond("plan", "equals", "pro")),
+        rollout=0,
+    )
+    corpus.case(key, USER, pro)
+    for user in users[:8]:
+        corpus.case(key, user, free)
+    # Unmet, a string flag serves its off value.
+    key = flag(
+        "prereq-string",
+        [requires_on("rollout-50")],
+        values=(STRING, *VALUE_PAIRS[STRING]),
+    )
+    for user in users[:10]:
+        corpus.case(key, user, None)
+
+    # Three links, the most a chain may have, and a flag reached twice.
+    chain_c = flag("prereq-chain-c", [requires_on("rollout-50")])
+    chain_b = flag("prereq-chain-b", [requires_on(chain_c)])
+    chain_a = flag("prereq-chain-a", [requires_on(chain_b)])
+    for key in (chain_c, chain_b, chain_a):
+        for user in users[:10]:
+            corpus.case(key, user, None)
+    key = flag("prereq-diamond", [requires_on(chain_c), requires_on("prereq-on")])
+    for user in users[:10]:
+        corpus.case(key, user, None)
+
+
 # ---------------------------------------------------------------------------
 # Evaluation
 # ---------------------------------------------------------------------------
+
+#: The ids the generator gives its flags: a stored flag has one, and a
+#: prerequisite names a flag by it.
+FLAG_IDS = uuid.UUID("5e9a1c00-0000-4000-8000-000000002014")
+
+
+def flag_id(key: str) -> uuid.UUID:
+    return uuid.uuid5(FLAG_IDS, key)
 
 
 def _roundtrip(value: Any) -> Any:
@@ -961,6 +1095,7 @@ def stored_flag(spec: Dict[str, Any]) -> FeatureFlag:
     NULL, as the ``check_flag_values`` constraint requires. Never saved.
     """
     return FeatureFlag(
+        id=flag_id(spec["key"]),
         key=spec["key"],
         name=spec["key"],
         status=FeatureFlagStatus[spec["status"]],
@@ -973,8 +1108,33 @@ def stored_flag(spec: Dict[str, Any]) -> FeatureFlag:
     )
 
 
+def prerequisite_graph(
+    specs: Dict[str, Dict[str, Any]], flags: Dict[str, FeatureFlag]
+) -> PrerequisiteGraph:
+    """Every stored flag's prerequisites, and every flag as production serves
+    it: what the server reads before it evaluates a flag (#2014). Given to
+    the flag service explicitly: it has no database to read them from."""
+    requirements: Dict[Any, List[Requirement]] = {}
+    for key, spec in specs.items():
+        for entry in spec.get("prerequisites", ()):
+            required = flag_id(entry["key"])
+            if "is" in entry:
+                assert entry["is"] == ON, (key, entry)
+                requirement = Requirement(required, ON)
+            else:
+                requirement = Requirement(required, VALUE, _roundtrip(entry["value"]))
+            requirements.setdefault(flag_id(key), []).append(requirement)
+    return PrerequisiteGraph(
+        requirements={key: tuple(value) for key, value in requirements.items()},
+        served={flag.id: flag for flag in flags.values()},
+    )
+
+
 def server_evaluation(
-    flag: FeatureFlag, user_id: str, context: Optional[Dict[str, Any]]
+    flag: FeatureFlag,
+    user_id: str,
+    context: Optional[Dict[str, Any]],
+    prerequisites: Optional[PrerequisiteGraph] = None,
 ) -> Dict[str, Any]:
     """The flag service's evaluation, with metrics recording switched off."""
     with (
@@ -985,7 +1145,7 @@ def server_evaluation(
         ),
     ):
         return FeatureFlagService(db=None).evaluate_flag_detailed(
-            flag, user_id, context
+            flag, user_id, context, prerequisites=prerequisites
         )
 
 
@@ -1097,14 +1257,26 @@ def must_answer_locally(
     return True
 
 
+def with_prerequisites(corpus: Corpus) -> frozenset:
+    """The ids of the corpus flags that require another flag."""
+    return frozenset(
+        flag_id(key) for key, spec in corpus.flags.items() if "prerequisites" in spec
+    )
+
+
 def iter_cases(corpus: Corpus) -> Iterator[Dict[str, Any]]:
     counters: Dict[str, int] = {}
     flags = {key: stored_flag(spec) for key, spec in corpus.flags.items()}
-    entries = {key: build_flag_entry(flag) for key, flag in flags.items()}
+    graph = prerequisite_graph(corpus.flags, flags)
+    dependents = with_prerequisites(corpus)
+    entries = {
+        key: build_flag_entry(flag, flag.id in dependents)
+        for key, flag in flags.items()
+    }
     for key, user_id, context in corpus.cases:
         context = _roundtrip(context)
         counters[key] = counters.get(key, 0) + 1
-        evaluation = server_evaluation(flags[key], user_id, context)
+        evaluation = server_evaluation(flags[key], user_id, context, graph)
         case: Dict[str, Any] = {
             "id": f"{key}#{counters[key]}",
             "flag": key,
@@ -1136,7 +1308,10 @@ def build_vectors() -> Dict[str, Any]:
     register_core_models()
     corpus = build_corpus()
     with _quiet_logs():
-        ruleset = build_ruleset(stored_flag(spec) for spec in corpus.flags.values())
+        ruleset = build_ruleset(
+            (stored_flag(spec) for spec in corpus.flags.values()),
+            with_prerequisites(corpus),
+        )
         cases = list(iter_cases(corpus))
     return {
         "about": (

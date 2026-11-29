@@ -43,7 +43,7 @@ VECTORS = json.loads(VECTORS_PATH.read_text(encoding="utf-8"))
 
 #: Pinned. A change here is a change to what this SDK must answer locally: it moves only with a
 #: regenerated vectors file (and the backend pin in test_sdk_ruleset_vectors.py).
-EXPECTED_COUNTS = {"cases": 2406, "flags": 172, "must_local": 1337}
+EXPECTED_COUNTS = {"cases": 2566, "flags": 188, "must_local": 1337}
 
 RULESET = index_ruleset(VECTORS["ruleset"])
 

@@ -1404,7 +1404,10 @@ release it rolls back to would serve each such flag without its prerequisites,
 so while the table holds a row it refuses: it names up to ten of those flags
 and how many more there are, and changes nothing. Clear each one's
 prerequisites first, while the release that stored them is still serving, and
-run it again. An empty table is dropped. It waits at most 0.5 s for each lock
+run it again. An empty table is dropped. Once the downgrade has committed, the
+release still serving answers `500` to every flag evaluation (one flag or a
+user's flags), flag list and ruleset request, until the API is rolled back. It
+waits at most 0.5 s for each lock
 it needs, on `feature_flags` and then on `flag_prerequisites`, and holds them
 until it commits, so flag reads wait until then. A lock that cannot be taken
 within its bound, or a deadlock, stops it with nothing changed, and it is run

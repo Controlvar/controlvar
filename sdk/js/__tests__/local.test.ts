@@ -167,12 +167,13 @@ describe('the vectors through evaluateFlag', () => {
     expect(vectors.cases.length - cases.length).toBe(42);
 
     // The flags this ruleset sends to the server are exactly its active "remote" ones, computed from
-    // the file so the list cannot drift without this failing.
+    // the file so the list cannot drift without this failing. 70: the 16 flags that require another
+    // flag (#2014) are among them.
     const remoteKeys: string[] = vectors.ruleset.flags
       .filter((f: { active?: boolean; evaluation?: string }) => f.active && f.evaluation === 'remote')
       .map((f: { key: string }) => f.key)
       .sort();
-    expect(remoteKeys).toHaveLength(54);
+    expect(remoteKeys).toHaveLength(70);
     expect([...client.status().serverEvaluatedFlags].sort()).toEqual(remoteKeys);
 
     let expectedRemote = 0;

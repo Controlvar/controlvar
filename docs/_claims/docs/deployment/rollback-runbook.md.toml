@@ -2384,6 +2384,13 @@ by = [
 ]
 
 [[unit]]
+text = "Once the downgrade has committed, the release still serving answers 500 to every flag evaluation (one flag or a user's flags), flag list and ruleset request, until the API is rolled back."
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_this_release_still_serving_after_the_downgrade_answers_500_to_flag_reads",
+    "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_prerequisites_that_cannot_be_read_answer_500_and_record_nothing",
+]
+
+[[unit]]
 text = "The downgrade waits at most 0.5 s for each lock it needs, on feature_flags and then on flag_prerequisites, behind any session that has read or written either and not ended its transaction."
 by = [
     "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_downgrade_holds_both_tables",
@@ -2414,8 +2421,9 @@ by = [
 ]
 
 [[unit]]
-text = "A lock it cannot take within 0.5 s on feature_flags or flag_prerequisites stops it with nothing changed (run it again); a downgrade to t2013_flag_approvals undoes it alone (Rolling back past flag prerequisites)."
+text = "A lock it cannot take within 0.5 s on feature_flags or flag_prerequisites stops it with nothing changed (run it again); once it has committed, the release still serving answers 500 to every flag evaluation (one flag or a user's flags), flag list and ruleset request, until the API is rolled back; a downgrade to t2013_flag_approvals undoes it alone (Rolling back past flag prerequisites)."
 by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_this_release_still_serving_after_the_downgrade_answers_500_to_flag_reads",
     "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
     "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_a_session_reading_the_flags_ends_the_downgrade_with_its_refusal",
     "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_an_empty_table_is_dropped_and_nothing_else",

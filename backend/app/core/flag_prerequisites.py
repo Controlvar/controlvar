@@ -15,12 +15,20 @@ each flag to the flags its stored list requires; flags are any hashable id.
 limit and makes no cycle. :func:`requirement_met` answers whether one
 requirement is met by what the prerequisite answers for a user.
 
-Nothing calls these yet.
+Evaluation reads a :class:`PrerequisiteGraph`: each flag's requirements, and
+what the caller's environment serves for each flag they name. Before it
+follows a flag's requirements it asks :func:`evaluation_problem`, which finds
+a cycle, a chain longer than :data:`MAX_DEPTH` links or more than
+:data:`MAX_REACH` flags reached anywhere below the flag: none can be stored
+through the API, so only a direct database write leaves one, and the flag then
+answers ``error``. Nothing writes the table yet: :func:`check_graph` has no
+caller.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import functools
 from collections import deque
 from typing import Any, Dict, Hashable, Iterable, List, Mapping, Optional, Set, Tuple
 
@@ -189,3 +197,91 @@ def requirement_met(
     if requirement == VALUE:
         return enabled is True and values_equal(served, required_value)
     raise ValueError(f"unknown requirement {requirement!r}")
+
+
+# ---------------------------------------------------------------------------
+# What evaluation reads
+# ---------------------------------------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True)
+class Requirement:
+    """One entry of a flag's list: the flag it requires (``prerequisite``, an
+    id) and what it requires of it (:data:`ON`, or :data:`VALUE` with
+    ``required_value``)."""
+
+    prerequisite: Hashable
+    requirement: str
+    required_value: Any = None
+
+
+@dataclasses.dataclass(frozen=True)
+class PrerequisiteGraph:
+    """What evaluating flags against their prerequisites reads, read once.
+
+    ``requirements`` maps a flag's id to its list; a flag that is not in it
+    requires nothing. ``served`` maps the id of a flag that is required to
+    what the caller's environment serves for it (the flag row in production,
+    its view in another environment); a flag that is not in it is off there,
+    so no requirement on it is met.
+    """
+
+    requirements: Mapping[Hashable, Tuple[Requirement, ...]]
+    served: Mapping[Hashable, Any]
+
+    @functools.cached_property
+    def edges(self) -> Dict[Hashable, List[Hashable]]:
+        """Each flag's list as the ids it requires, worked out once."""
+        return {
+            flag: [entry.prerequisite for entry in entries]
+            for flag, entries in self.requirements.items()
+        }
+
+
+#: The graph of a deployment where no flag requires another.
+NO_PREREQUISITES = PrerequisiteGraph(requirements={}, served={})
+
+
+def _cycle_below(edges: Mapping, start: Hashable) -> Optional[Tuple[Hashable, ...]]:
+    """A cycle among the flags *start* reaches, *start* included, as the
+    flags around it, or None. Iterative: each flag is entered once."""
+    entered: Set[Hashable] = {start}
+    finished: Set[Hashable] = set()
+    path = [start]
+    stack = [iter(edges.get(start, ()))]
+    while stack:
+        for following in stack[-1]:
+            if following in finished:
+                continue
+            if following in entered:
+                return (*path[path.index(following) :], following)
+            entered.add(following)
+            path.append(following)
+            stack.append(iter(edges.get(following, ())))
+            break
+        else:
+            finished.add(path.pop())
+            stack.pop()
+    return None
+
+
+def evaluation_problem(graph: Graph, flag: Hashable) -> Optional[GraphProblem]:
+    """Why *flag*'s prerequisites cannot be followed in *graph*, or None.
+
+    It looks, in order, for a cycle anywhere among the flags *flag* reaches
+    (not only one through *flag*), a chain from *flag* longer than
+    :data:`MAX_DEPTH` links, and more than :data:`MAX_REACH` flags reached.
+    The API stores none of these, so only a direct database write leaves one;
+    the graph may be cut short where reading it found one, and what is left
+    still shows it.
+    """
+    cycle = _cycle_below(graph, flag)
+    if cycle is not None:
+        return GraphProblem(CYCLE, cycle)
+    chain = _longest(graph, flag, MAX_DEPTH + 1)
+    if len(chain) - 1 > MAX_DEPTH:
+        return GraphProblem(DEPTH, chain)
+    reached = len(_reach(graph, flag))
+    if reached > MAX_REACH:
+        return GraphProblem(REACH, (flag,), reached)
+    return None

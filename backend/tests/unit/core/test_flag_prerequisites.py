@@ -178,3 +178,50 @@ def test_the_off_value_never_meets_a_value_requirement():
 def test_an_unknown_requirement_is_an_error():
     with pytest.raises(ValueError):
         requirement_met("maybe", None, True, True)
+
+
+# ---------------------------------------------------------------------------
+# What evaluation follows
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "graph, kind",
+    [
+        # Through the flag, and only below it: both stop the evaluation.
+        ({"a": ["b"], "b": ["a"]}, CYCLE),
+        ({"a": ["b"], "b": ["c"], "c": ["b"]}, CYCLE),
+        ({"a": ["a"]}, CYCLE),
+        ({"a": ["b"], "b": ["c"], "c": ["d"], "d": ["e"]}, DEPTH),
+        ({"a": [f"f{n}" for n in range(21)]}, REACH),
+        ({"a": ["b"], "b": [f"f{n}" for n in range(20)]}, REACH),
+    ],
+)
+def test_evaluation_stops_at_what_no_route_can_store(graph, kind):
+    problem = fp.evaluation_problem(graph, "a")
+    assert problem is not None and problem.kind == kind
+
+
+@pytest.mark.parametrize(
+    "graph",
+    [
+        {},
+        {"a": ["b", "c"], "b": ["d"], "c": ["d"]},
+        {"a": ["b"], "b": ["c"], "c": ["d"]},
+        {"a": [f"f{n}" for n in range(20)]},
+        # A cycle elsewhere, which the flag does not reach.
+        {"a": ["b"], "x": ["y"], "y": ["x"]},
+    ],
+)
+def test_evaluation_follows_what_a_route_can_store(graph):
+    assert fp.evaluation_problem(graph, "a") is None
+
+
+def test_the_graph_lists_each_flags_ids():
+    graph = fp.PrerequisiteGraph(
+        requirements={
+            "a": (fp.Requirement("b", fp.ON), fp.Requirement("c", fp.VALUE, "x"))
+        },
+        served={},
+    )
+    assert graph.edges == {"a": ["b", "c"]}
+    assert graph.edges is graph.edges
+    assert fp.NO_PREREQUISITES.edges == {}
