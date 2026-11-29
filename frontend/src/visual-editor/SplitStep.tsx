@@ -3,7 +3,16 @@ import { GROUP_COPY } from "@/utils/exclusionGroupCopy";
 import type { PanelController, PanelState } from "./controller";
 import { splitBody, splitFormSummary, splitTotal } from "./design";
 import { DesignAlerts, FIELD, LABEL, SaveRow, StepHeading } from "./StepParts";
-import { GROUP_LABEL, GROUP_NONE, GROUPS_LOADING, holdoutText, shareLabel, splitTotalText, STEP_NAMES } from "./texts";
+import {
+  GROUP_LABEL,
+  GROUP_NONE,
+  GROUPS_FAILED,
+  GROUPS_LOADING,
+  holdoutText,
+  shareLabel,
+  splitTotalText,
+  STEP_NAMES,
+} from "./texts";
 
 type Open = Extract<PanelState, { phase: "open" }>;
 
@@ -72,7 +81,7 @@ export function SplitStep({ state, controller }: { state: Open; controller: Pane
         {state.groups.state === "loading" ? <p className="mt-1 text-sm text-gray-700">{GROUPS_LOADING}</p> : null}
         {state.groups.state === "error" ? (
           <p className="mt-1 text-sm text-gray-900" data-testid="visual-editor-groups-error">
-            {state.groups.detail ?? GROUP_COPY.loadFailed}
+            {state.groups.detail ?? GROUPS_FAILED}
           </p>
         ) : null}
         <p className="mt-1 text-sm text-gray-700">{GROUP_COPY.membership}</p>

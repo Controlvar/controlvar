@@ -60,7 +60,7 @@ function canarySession(): Record<string, unknown> {
       pages: [{ match: "prefix", url: `${SITE}/` }],
       targeting_rules: { groups: [{ conditions: [{ attribute: "segment", operator: "in", value: ["seg-canary-41"] }] }] },
       exclusion_group_id: "grp-canary-42",
-      metrics: [{ id: "metric-canary-44", event_name: "buy" }],
+      metrics: [{ id: "metric-canary-44", name: "Purchases", event_name: "buy", metric_type: "conversion", is_primary: true }],
       holdout_percentage: 7.3,
       qa_emails: ["qa-canary-45@example.test"],
     },

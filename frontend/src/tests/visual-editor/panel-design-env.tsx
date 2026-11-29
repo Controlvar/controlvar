@@ -7,7 +7,7 @@
  * browser specs click the real Save buttons.
  */
 import React from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, type RenderResult } from "@testing-library/react";
 import { PanelApp } from "@/visual-editor/PanelApp";
 import { claimMessage, makeEnv, message, sessionBody, SITE, type Answer, type Call, type TestEnv } from "./panel-env";
 
@@ -84,12 +84,13 @@ export async function settle(): Promise<void> {
   });
 }
 
-export async function openPanel(t: TestEnv): Promise<void> {
-  render(<PanelApp env={t.env} />);
+export async function openPanel(t: TestEnv): Promise<RenderResult> {
+  const rendered = render(<PanelApp env={t.env} />);
   act(() => {
     t.self.dispatchEvent(message(claimMessage(), SITE, t.parent));
   });
   await waitFor(() => expect(screen.getByRole("heading", { name: /^Editing: / })).toBeInTheDocument());
+  return rendered;
 }
 
 /** Goes to a step by its button in the steps list. */

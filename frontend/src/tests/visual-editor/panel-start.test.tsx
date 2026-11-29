@@ -62,7 +62,7 @@ describe("Start: the design as saved", () => {
     expect(summary).toHaveTextContent("Variant B: 2 page changes");
     expect(summary).toHaveTextContent("Metrics: Clicks on Button 'Add to cart'");
     expect(summary).toHaveTextContent("Success: Clicks on Button 'Add to cart'");
-    expect(summary).toHaveTextContent("How the results are judged is set on the experiment's page.");
+    expect(summary).toHaveTextContent("How the results are judged is shown on the experiment's page.");
     count("blockers", screen.queryAllByTestId("visual-editor-blockers").length, 0);
   });
 

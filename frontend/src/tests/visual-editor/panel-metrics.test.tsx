@@ -10,7 +10,7 @@ import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { eventNameFor } from "@/visual-editor/design";
-import { count, message, SITE, type TestEnv } from "./panel-env";
+import { count, message, postedOfType, SITE, type TestEnv } from "./panel-env";
 import { designEnv, designSession, ETAG_1, ETAG_2, goTo, openPanel, patches, settle, writes } from "./panel-design-env";
 
 const PAGES = [
@@ -110,6 +110,31 @@ describe("Metrics: a click on the page", () => {
     await user.click(screen.getByRole("button", { name: "Button 'Add to cart'" }));
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Use this click" }));
     expect(screen.getByText("Picked: Button 'Add to cart'.")).toBeInTheDocument();
+  });
+
+  it('a pick in progress stops when the step changes', async () => {
+    const t = designEnv(designSession({ pages: PAGES }));
+    await openPanel(t);
+    fireEvent.click(screen.getByRole('button', { name: 'Pick an element on the page' }));
+    goTo('Metrics');
+    const modes = postedOfType(t.parent, 'mode').map((post) => (post.message as { mode: string }).mode);
+    if (modes[modes.length - 1] !== 'interact') throw new Error(`the page is left in ${modes[modes.length - 1]} mode`);
+    expect(screen.getByRole('button', { name: 'Pick a click on the page' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Stop picking' })).toBeNull();
+  });
+
+  it('a click goal is counted on the page the last preview ran on', async () => {
+    const t = designEnv(designSession({ pages: PAGES }));
+    await openPanel(t);
+    deliver(t, { cv: 1, type: 'applied', report: { path: '/thank-you', results: [] } });
+    goTo('Metrics');
+    fireEvent.click(screen.getByRole('button', { name: 'Pick a click on the page' }));
+    deliver(t, { cv: 1, type: 'picked', ...BUTTON_PICK });
+    fireEvent.click(screen.getByRole('button', { name: 'Use this click' }));
+    fireEvent.click(saveButton());
+    await settle();
+    const [goal] = (patches(t.calls)[0].body as Sent).goals;
+    if (JSON.stringify(goal.page) !== JSON.stringify(PAGES[1])) throw new Error(`goal counted on ${JSON.stringify(goal.page)}, not the previewed page`);
   });
 
   it("a pick in the Metrics step leaves the page changes' pick alone", async () => {

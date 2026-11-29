@@ -194,6 +194,8 @@ export function holdoutText(percentage: number): string {
 export const GROUP_LABEL = "Exclusion group";
 export const GROUP_NONE = "None";
 export const GROUPS_LOADING = "Loading exclusion groups…";
+/** The groups read got no answer the panel can read; opening Split again reads them again. */
+export const GROUPS_FAILED = "Could not load the exclusion groups. Go to another step and back to Split to try again.";
 
 // --- Metrics ---
 
@@ -253,7 +255,7 @@ export const SPLIT_LINE = "Split:";
 export const METRICS_LINE = "Metrics:";
 export const SUCCESS_LINE = "Success:";
 export const GROUP_LINE = "Exclusion group:";
-export const ANALYSIS_TEXT = "How the results are judged is set on the experiment's page.";
+export const ANALYSIS_TEXT = "How the results are judged is shown on the experiment's page.";
 export const BLOCKERS_HEADING = "Before this can start";
 export const WARNINGS_HEADING = "Check before you start";
 export const NO_METRIC_START = "Choose what counts as success before starting.";

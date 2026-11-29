@@ -87,6 +87,27 @@ describe("Split: what it shows", () => {
     if (!saveButton().hasAttribute("disabled")) throw new Error("Save enabled at 90");
   });
 
+  it("a group read with no answer says so in the panel's words, and opening Split again reads the groups again", async () => {
+    let reads = 0;
+    const t = designEnv(designSession(), {
+      groups: () => {
+        reads += 1;
+        return reads === 1 ? { status: 503 } : { status: 200, body: GROUPS };
+      },
+    });
+    await openPanel(t);
+    goTo("Split");
+    await settle();
+    const said = screen.getByTestId("visual-editor-groups-error").textContent ?? "";
+    if (/reload the page/i.test(said)) throw new Error(`asks to reload the page: ${JSON.stringify(said)}`);
+    expect(said).toBe("Could not load the exclusion groups. Go to another step and back to Split to try again.");
+    goTo("Page changes");
+    goTo("Split");
+    await settle();
+    count("group reads", reads, 2);
+    expect(Array.from(groupSelect().options).map((o) => o.textContent)).toEqual(["None", "Homepage tests", "Checkout tests"]);
+  });
+
   it("the group's read refused shows the API's words", async () => {
     const t = designEnv(designSession(), { groups: () => ({ status: 403, body: { detail: "The group read's words." } }) });
     await openPanel(t);

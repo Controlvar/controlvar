@@ -257,6 +257,24 @@ describe("Who can join: Save", () => {
     count("second save:", statuses[1], 200);
   });
 
+  it("another step's save keeps Who can join as edited", async () => {
+    const t = designEnv(designSession());
+    await openPanel(t);
+    goTo("Who can join");
+    choosePhones();
+    goTo("Split");
+    await settle();
+    fireEvent.change(screen.getByLabelText("Control: share of visitors (%)"), { target: { value: "40" } });
+    fireEvent.change(screen.getByLabelText("Variant B: share of visitors (%)"), { target: { value: "60" } });
+    fireEvent.click(saveButton());
+    await settle();
+    count("writes", writes(t.calls).length, 1);
+    goTo("Who can join");
+    const kept = (screen.queryAllByLabelText(/condition \d+ value$/)[0] as HTMLSelectElement | undefined)?.value;
+    if (kept !== "phone") throw new Error(`Who can join after the split's save: ${JSON.stringify(kept)} != "phone"`);
+    expect(screen.getByTestId("visual-editor-audience-status").textContent).toBe("");
+  });
+
   it("one Save click is one write, even with a check that trusts the form's submit too", async () => {
     // A browser trusts both the click Enter makes on Save and the submit that follows it.
     const t = designEnv(designSession(), {}, () => true);
@@ -360,7 +378,7 @@ describe("Who can join: what is stored", () => {
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
 
-  it("shows the phones-only line for a phones-only test, and not for another", async () => {
+  it("shows the phones-only line for a phones-only test", async () => {
     const t = designEnv(designSession({ targeting_rules: PHONES }));
     await openPanel(t);
     count("phones notice", screen.queryAllByTestId("visual-editor-phones").length, 1);
@@ -377,6 +395,20 @@ describe("Who can join: what is stored", () => {
     const t = designEnv(designSession({ targeting_rules: desktop }));
     await openPanel(t);
     count("phones notice", screen.queryAllByTestId("visual-editor-phones").length, 0);
+  });
+
+  it("no phones-only line for phones and tablets; one for 'is one of phone' alone", async () => {
+    const oneOf = (value: string[]) => ({
+      logical_operator: "AND",
+      groups: [{ logical_operator: "AND", conditions: [{ attribute: "web_device", operator: "in", value }] }],
+    });
+    const both = designEnv(designSession({ targeting_rules: oneOf(["phone", "tablet"]) }));
+    const first = await openPanel(both);
+    count("phones notice (phone, tablet)", screen.queryAllByTestId("visual-editor-phones").length, 0);
+    first.unmount();
+    const phoneAlone = designEnv(designSession({ targeting_rules: oneOf(["phone"]) }));
+    await openPanel(phoneAlone);
+    count("phones notice (phone)", screen.queryAllByTestId("visual-editor-phones").length, 1);
   });
 });
 
