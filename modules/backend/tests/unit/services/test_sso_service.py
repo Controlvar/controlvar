@@ -126,6 +126,17 @@ def _make_valid_saml_xml(name_id: str = "user@acme.com") -> str:
     return base64.b64encode(xml.encode()).decode()
 
 
+#: The deployment's PUBLIC_BASE_URL in the SAML tests below.
+PUBLIC_BASE_URL = "https://sso.example.com"
+
+
+@pytest.fixture
+def public_base_url(monkeypatch) -> str:
+    """Set, so the SAML routes reach their work: without it they answer 501."""
+    monkeypatch.setattr(sso_service.core_settings, "PUBLIC_BASE_URL", PUBLIC_BASE_URL)
+    return PUBLIC_BASE_URL
+
+
 # ---------------------------------------------------------------------------
 # CRUD: create_sso_config
 # ---------------------------------------------------------------------------
@@ -142,6 +153,7 @@ class TestCreateSSOConfig:
             "provider_type": SSOProviderType.SAML,
             "entity_id": "https://idp.acme.com",
             "sso_url": "https://idp.acme.com/sso",
+            "x509_certificate": "CERT_PLACEHOLDER",
             "role_mapping": {"admins": "admin"},
             "is_enforced": False,
             "is_active": True,
@@ -570,9 +582,11 @@ class TestSamlSsoUrlIsHttpsWhenSaved:
         db.commit.assert_not_called()
 
     def test_https_in_any_case_and_an_empty_url_are_accepted(self, outside_test):
-        for sso_url in ("HTTPS://idp.acme.example/sso", ""):
+        # Inactive: an active SAML configuration without sso_url is refused,
+        # by the check that it has the identity provider's values.
+        for sso_url, active in (("HTTPS://idp.acme.example/sso", True), ("", False)):
             db = _make_db_session()
-            create_sso_config(db, _saml_data(sso_url))
+            create_sso_config(db, {**_saml_data(sso_url), "is_active": active})
             db.commit.assert_called_once()
 
     @pytest.mark.parametrize("change", [{"org_name": "Renamed"}, {"is_active": False}])
@@ -625,6 +639,7 @@ class TestDeleteSSOConfig:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("public_base_url")
 class TestGenerateSAMLMetadata:
     def test_returns_string(self):
         cfg = _make_saml_config()
@@ -655,10 +670,16 @@ class TestGenerateSAMLMetadata:
         ET.fromstring(xml)  # no exception expected
 
     def test_contains_sp_entity_id(self):
+        """The configuration's own entity ID: its metadata URL, where the
+        deployment-wide default under the former name used to be."""
         cfg = _make_saml_config()
         with patch.object(sso_service, "_SAML_AVAILABLE", False):
             xml = generate_saml_metadata(cfg)
-        assert "experimently" in xml
+        entity_id = f"https://sso.example.com/api/v1/auth/sso/saml/{cfg.id}/metadata"
+        assert f'entityID="{entity_id}"' in xml
+        # The former default is gone (scripts/legacy_name_keep.toml keeps this
+        # literal for it).
+        assert ("experimently" in xml) is False
 
     def test_contains_acs_binding(self):
         cfg = _make_saml_config()
@@ -672,6 +693,7 @@ class TestGenerateSAMLMetadata:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("public_base_url")
 class TestParseSAMLResponse:
     def test_valid_response_returns_user_info(self):
         cfg = _make_saml_config()
@@ -748,6 +770,7 @@ def hardened_environment(monkeypatch):
     return _set
 
 
+@pytest.mark.usefixtures("public_base_url")
 class TestSAMLStubIsDevelopmentOnly:
     """`_parse_saml_response_stub` reads the NameID out of the POSTed XML and
     returns it as the email: no signature, issuer, audience or expiry check.

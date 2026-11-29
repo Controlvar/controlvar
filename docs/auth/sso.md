@@ -48,11 +48,26 @@ Google and GitHub send no groups, so a `role_mapping` has no effect on their sig
 |---|---|---|
 | `okta`, `google`, `github` | the redirect URI (Okta: *Sign-in redirect URI*; Google: *Authorized redirect URI*; GitHub: *Authorization callback URL*) | `{PUBLIC_BASE_URL}/api/v1/auth/sso/oidc/{provider_type}/callback`, e.g. `https://app.example.com/api/v1/auth/sso/oidc/google/callback` |
 | `saml` | the ACS URL (Assertion Consumer Service; *Single sign-on URL* in Okta, *Reply URL* in Azure) | `{PUBLIC_BASE_URL}/api/v1/auth/sso/saml/{config_id}/acs`, where `config_id` is the `id` the configuration was created with |
-| `saml` | the SP entity ID (*Audience URI* in Okta, *Identifier* in Azure) | the value of `SAML_SP_ENTITY_ID` |
+| `saml` | the SP entity ID (*Audience URI* in Okta, *Identifier* in Azure) | `{PUBLIC_BASE_URL}/api/v1/auth/sso/saml/{config_id}/metadata` |
+| `saml` | the SP metadata URL, for an IdP that reads metadata | the same URL as the SP entity ID |
 
 When `PUBLIC_BASE_URL` is not set, the OIDC redirect URI is built from the request's own scheme and `Host` instead, which behind a proxy is usually not the URL the IdP has registered.
 
-The SP metadata document, `GET /api/v1/auth/sso/saml/{config_id}/metadata`, advertises `SAML_SP_ENTITY_ID` and `SAML_SP_ACS_URL`. `SAML_SP_ACS_URL` is one value for the whole deployment, not one per configuration, and incoming assertions are checked against it: set it to the ACS URL above.
+Each SAML configuration has its own entity ID and ACS URL, built from `PUBLIC_BASE_URL` and the configuration's `id`, never from the request, so two configurations never share them. They change when `PUBLIC_BASE_URL` changes, and a configuration deleted and created again has a new `id`: register the new values with the IdP.
+
+The SP metadata document, `GET /api/v1/auth/sso/saml/{config_id}/metadata`, advertises the configuration's entity ID and ACS URL, the HTTP-POST binding, `WantAssertionsSigned="true"`, `AuthnRequestsSigned="false"` and the `emailAddress` name ID format, and no single logout service. It carries a `validUntil` two days ahead, so an IdP that re-reads the metadata fetches it again. It answers only while the configuration is active.
+
+**SAML needs `PUBLIC_BASE_URL`.** Without it, the metadata and the ACS answer 501 in every environment, with a detail that starts `SAML single sign-on needs PUBLIC_BASE_URL`, and the API logs an error. That includes a staging or production deployment that sets `ALLOWED_HOSTS` and not `PUBLIC_BASE_URL`.
+
+To set up a SAML configuration:
+
+1. Create it with `is_active: false`; it needs none of the IdP's values yet. The response carries its `id`.
+2. Register its ACS URL and SP entity ID, above, with the IdP.
+3. Set the IdP's `entity_id`, `sso_url` and `x509_certificate`, and `is_active: true`, with `PUT /api/v1/auth/sso/configs/{config_id}`.
+
+### Upgrading from `SAML_SP_ENTITY_ID` and `SAML_SP_ACS_URL`
+
+These two settings are gone. A deployment that still sets either one, in the environment or in its `.env` file, starts, logs one warning at start-up for each one it finds, and does not read it. Register each SAML configuration's own ACS URL and SP entity ID, above, with its IdP.
 
 ---
 
@@ -211,7 +226,9 @@ curl -X POST https://app.example.com/api/v1/auth/sso/configs \
   }'
 ```
 
-The response carries the configuration's `id`: the ACS URL to register is `https://app.example.com/api/v1/auth/sso/saml/<id>/acs`.
+The response carries the configuration's `id`: the ACS URL to register is `https://app.example.com/api/v1/auth/sso/saml/<id>/acs`, and the SP entity ID `https://app.example.com/api/v1/auth/sso/saml/<id>/metadata`.
+
+A SAML configuration can be active only with the IdP's `entity_id`, `sso_url` and `x509_certificate`. Creating one, or an update that leaves one, active without any of them answers 400 in every environment, naming each one missing (`missing: sso_url, x509_certificate`), and nothing is saved. An empty value is missing. An inactive SAML configuration saves without them.
 
 A SAML configuration's `sso_url` must be `https` when it is saved: creating one, or an update that sets `sso_url` or `provider_type`, with another scheme is answered 400 `SAML single sign-on URL must use https; check this SSO configuration's sso_url`, in every environment except `test`. An update that sends neither, such as one that changes only `org_name` or `is_active`, is not checked, so a configuration stored earlier with an `http` URL can still be renamed or switched off.
 
@@ -342,8 +359,8 @@ SAML needs the `python3-saml` library, which the full profile's image installs f
 
 - a signature on the response or on the assertion, made with the configured `x509_certificate`;
 - the `Issuer` equals the configuration's `entity_id`;
-- the `Audience`, when present, includes `SAML_SP_ENTITY_ID`;
-- the `Destination` and the `Recipient`, when present, match `SAML_SP_ACS_URL`;
+- the `Audience`, when present, includes the configuration's SP entity ID;
+- the `Destination` and the `Recipient`, when present, match the configuration's ACS URL;
 - `NotBefore` and `NotOnOrAfter`, with 5 minutes of clock skew allowed.
 
 Only the HTTP-POST binding is accepted. Sign-in is IdP-initiated: the platform sends no authentication request, so there is none for a response to answer.
@@ -360,10 +377,8 @@ The configuration holds one certificate. When the IdP switches to a new signing 
 
 | Variable | What it does |
 |---|---|
-| `PUBLIC_BASE_URL` | The origin users reach the service at, e.g. `https://app.example.com`. The OIDC redirect URI is built from it; see [What to Register](#what-to-register-with-the-identity-provider). Staging and production refuse to start without it or `ALLOWED_HOSTS` |
+| `PUBLIC_BASE_URL` | The origin users reach the service at, e.g. `https://app.example.com`. The OIDC redirect URI and each SAML configuration's entity ID and ACS URL are built from it; see [What to Register](#what-to-register-with-the-identity-provider). Without it SAML answers 501. Staging and production refuse to start without it or `ALLOWED_HOSTS` |
 | `DASHBOARD_ORIGINS` | Where a dashboard sign-in may return to, when that is not `PUBLIC_BASE_URL`; see [`DASHBOARD_ORIGINS`](#where-the-dashboard-is-dashboard_origins) |
-| `SAML_SP_ENTITY_ID` | This service's SAML entity ID, which the IdP puts in the `Audience`. Default `https://experimently.example.com` |
-| `SAML_SP_ACS_URL` | The ACS URL the metadata advertises and assertions are checked against. Default `https://experimently.example.com/auth/sso/saml/acs`, which is not a route of this API: set it |
 | `SECRET_KEY` | Signs the sign-in cookie and the hand-off code (through derived keys), and sessions |
 | `ENVIRONMENT` | `development` adds the `localhost` dashboard origins and allows the SAML stand-in; `test` also allows the stand-in and `http` provider endpoints |
 
@@ -371,8 +386,6 @@ There are no environment variables for a provider's client ID or secret: they ar
 
 ```{.bash skip reason="fragment: deployment settings; the values are examples"}
 PUBLIC_BASE_URL=https://app.example.com
-SAML_SP_ENTITY_ID=https://app.example.com
-SAML_SP_ACS_URL=https://app.example.com/api/v1/auth/sso/saml/3f1c2b9e-0000-4000-8000-000000000000/acs
 ```
 
 ---
@@ -432,8 +445,20 @@ The library refused the assertion; the codes after the colon are python3-saml's,
 
 - `x509_certificate` is the IdP's current signing certificate, and the IdP signs the response or the assertion.
 - `entity_id` is exactly the `Issuer` the IdP sends.
-- `SAML_SP_ACS_URL` is the ACS URL the IdP posts to, and `SAML_SP_ENTITY_ID` the audience it sends.
+- The IdP posts to the configuration's own ACS URL and sends its SP entity ID as the audience, as the metadata names them. After a change of `PUBLIC_BASE_URL`, or for a configuration created again, register the new values.
 - The API's clock is right: more than 5 minutes of skew fails.
+
+### "SAML single sign-on needs PUBLIC_BASE_URL: …"
+
+- `PUBLIC_BASE_URL` is not set, so the metadata and the ACS answer 501, in every environment. Set it to the URL users reach the service at, restart the API, and register each SAML configuration's ACS URL and SP entity ID with its IdP.
+
+### "An active SAML configuration needs the identity provider's entity_id, sso_url and x509_certificate; missing: …"
+
+- The configuration was saved active without the values named after `missing:`. Save it with `is_active: false` until the IdP has given them; see [What to Register](#what-to-register-with-the-identity-provider).
+
+### A warning at start-up names `SAML_SP_ENTITY_ID` or `SAML_SP_ACS_URL`
+
+- The setting is still set, in the environment or the `.env` file, and is ignored: each SAML configuration's values come from `PUBLIC_BASE_URL`. Remove it.
 
 ### "Failed to parse SAML response"
 

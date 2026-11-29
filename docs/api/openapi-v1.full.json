@@ -24895,7 +24895,8 @@
         "tags": [
           "SSO",
           "sso"
-        ]
+        ],
+        "x-stability": "beta"
       }
     },
     "/api/v1/auth/sso/saml/{config_id}/metadata": {

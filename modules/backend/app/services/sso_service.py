@@ -32,6 +32,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode, urlparse
+from xml.sax.saxutils import quoteattr
 
 # defusedxml guards against entity-expansion / external-entity attacks when
 # parsing IdP-supplied SAML responses (Bandit B314, Semgrep use-defused-xml).
@@ -55,7 +56,6 @@ from backend.app.services.audit_service import (
     role_value,
 )
 from modules.backend.app.models.sso_config import SSOConfig
-from modules.backend.app.settings import settings
 
 # Optional: python3-saml
 try:
@@ -340,6 +340,49 @@ def refuse_non_https_sso_url(provider_type: Any, sso_url: Any) -> None:
         )
 
 
+#: The identity provider's values an active SAML configuration needs, in the
+#: order the 400 names them: its entity ID (the ``Issuer`` of its responses),
+#: its single sign-on URL and its signing certificate.
+SAML_IDP_FIELDS = ("entity_id", "sso_url", "x509_certificate")
+
+
+def saml_idp_values_missing_detail(missing: List[str]) -> str:
+    """The 400 for an active SAML configuration without *missing*, which it names."""
+    return (
+        "An active SAML configuration needs the identity provider's entity_id, "
+        f"sso_url and x509_certificate; missing: {', '.join(missing)}. Save it "
+        "with is_active false until you have them."
+    )
+
+
+def refuse_incomplete_active_saml(values: Dict[str, Any]) -> None:
+    """400 when *values* describe an active SAML configuration missing an IdP value.
+
+    *values* is the configuration as it would be saved: a create's fields, or
+    an update's over the stored ones. A value that is absent, null or only
+    white space is missing. An inactive configuration, and any other
+    provider, is not checked: an administrator saves a SAML configuration
+    inactive to learn its id, whose entity ID and ACS URL the IdP asks for
+    before it gives its own values. Every environment, development included.
+    """
+    provider = values.get("provider_type")
+    if getattr(provider, "value", provider) != "saml":
+        return
+    # The column's default, for a create that does not send it.
+    if not values.get("is_active", True):
+        return
+    missing = [
+        name
+        for name in SAML_IDP_FIELDS
+        if not (isinstance(values.get(name), str) and values[name].strip())
+    ]
+    if missing:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=saml_idp_values_missing_detail(missing),
+        )
+
+
 def _stored_domain_normalised() -> Any:
     """``SSOConfig.org_domain`` normalised in SQL, as :func:`normalise_domain` does.
 
@@ -375,6 +418,8 @@ def create_sso_config(db: Session, config_data: Dict[str, Any]) -> SSOConfig:
         (:func:`refuse_non_https_sso_url`).
         HTTPException 409 if another configuration's ``org_domain``
         normalises to the same domain.
+        HTTPException 400 if it is an active SAML configuration without one
+        of the identity provider's values (:func:`refuse_incomplete_active_saml`).
     """
     org_domain = normalise_domain(config_data.get("org_domain"))
     if not org_domain:
@@ -387,6 +432,7 @@ def create_sso_config(db: Session, config_data: Dict[str, Any]) -> SSOConfig:
     )
 
     _refuse_taken_domain(db, org_domain)
+    refuse_incomplete_active_saml(config_data)
 
     sso_config = SSOConfig(**{**config_data, "org_domain": org_domain})
     db.add(sso_config)
@@ -426,6 +472,10 @@ def update_sso_config(
         ``sso_url`` is not https (:func:`refuse_non_https_sso_url`).
         HTTPException 409 if a given ``org_domain`` normalises to another
         configuration's.
+        HTTPException 400 if the result is an active SAML configuration
+        without one of the identity provider's values
+        (:func:`refuse_incomplete_active_saml`), whichever fields the update
+        sends.
 
     An update that does not name ``org_domain`` leaves the stored value as it
     is, normalised or not.
@@ -456,6 +506,13 @@ def update_sso_config(
         _refuse_taken_domain(db, new_domain, exclude_id=config_id)
         data = {**data, "org_domain": new_domain}
 
+    refuse_incomplete_active_saml(
+        {
+            name: data.get(name, getattr(sso_config, name))
+            for name in ("provider_type", "is_active", *SAML_IDP_FIELDS)
+        }
+    )
+
     for key, value in data.items():
         setattr(sso_config, key, value)
 
@@ -482,39 +539,111 @@ def delete_sso_config(db: Session, config_id: uuid.UUID) -> bool:
 # SAML helpers
 # ---------------------------------------------------------------------------
 
+#: Where the SAML routes are served. A configuration's entity ID and ACS URL
+#: are its two routes under ``PUBLIC_BASE_URL``.
+SAML_ROUTE_PREFIX = "/api/v1/auth/sso/saml"
+
+#: The 501 for a SAML route on a deployment without ``PUBLIC_BASE_URL``, in
+#: every environment. Fixed text.
+SAML_PUBLIC_BASE_URL_DETAIL = (
+    "SAML single sign-on needs PUBLIC_BASE_URL: each SAML configuration's "
+    "entity ID and ACS URL are built from it. Set PUBLIC_BASE_URL to the URL "
+    "users reach this service at, and restart the API."
+)
+
+#: The name ID format the metadata asks for: the platform signs a user in by
+#: email address.
+SAML_NAMEID_FORMAT = "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"
+
+
+@dataclass(frozen=True)
+class SamlServiceProvider:
+    """One SAML configuration's service-provider values, as its IdP registers them."""
+
+    entity_id: str
+    acs_url: str
+
+
+def saml_service_provider(config_id: Any) -> SamlServiceProvider:
+    """The entity ID and ACS URL of the SAML configuration *config_id*.
+
+    ``{PUBLIC_BASE_URL}/api/v1/auth/sso/saml/{config_id}/metadata`` and
+    ``.../acs``: the configuration's own metadata and ACS routes, so two
+    configurations never share a value. Built from ``PUBLIC_BASE_URL`` and
+    the id, never from the request, so every request for a configuration
+    meets the values its IdP registered, whatever host or scheme it names.
+
+    Raises 501 with fixed text when ``PUBLIC_BASE_URL`` is unset or empty, in
+    every environment, and logs one ERROR line that names the setting only.
+    """
+    base = (core_settings.PUBLIC_BASE_URL or "").strip().rstrip("/")
+    if not base:
+        logger.error(
+            "Refusing a SAML request: PUBLIC_BASE_URL is not set, and each SAML "
+            "configuration's entity ID and ACS URL are built from it."
+        )
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail=SAML_PUBLIC_BASE_URL_DETAIL,
+        )
+    prefix = f"{base}{SAML_ROUTE_PREFIX}/{config_id}"
+    return SamlServiceProvider(entity_id=f"{prefix}/metadata", acs_url=f"{prefix}/acs")
+
+
+def saml_request_data(
+    sp: SamlServiceProvider, saml_response_b64: str
+) -> Dict[str, Any]:
+    """The request python3-saml validates a response as having arrived at.
+
+    The library builds the URL it compares ``Destination`` and ``Recipient``
+    with from these keys, so they are the ACS URL's own scheme, host (with
+    its port, if it names one) and path: an ``http`` URL, or one on another
+    port, is that URL. No ``server_port``: the library takes the port from
+    ``http_host`` and deprecates the separate key.
+    """
+    acs = urlparse(sp.acs_url)
+    return {
+        "https": "on" if acs.scheme == "https" else "off",
+        "http_host": acs.netloc,
+        "script_name": acs.path,
+        "get_data": {},
+        "post_data": {"SAMLResponse": saml_response_b64},
+    }
+
 
 def generate_saml_metadata(config: SSOConfig) -> str:
     """Generate Service-Provider (SP) metadata XML for the given SSOConfig.
 
+    It advertises the configuration's own entity ID and ACS URL
+    (:func:`saml_service_provider`), the HTTP-POST binding, signed assertions
+    wanted, unsigned authentication requests, the email address name ID
+    format, and no single logout.
+
     When the *python3-saml* library is available it delegates to
     ``OneLogin_Saml2_Settings``; in development and test it falls back to
-    minimal XML so the endpoint works without the optional dependency.
+    minimal XML so the endpoint works without the optional dependency. The
+    library's document carries a ``validUntil`` two days ahead.
 
     Raises:
+        HTTPException 501 when ``PUBLIC_BASE_URL`` is not set, in every
+        environment.
         HTTPException 501 when the library is missing outside development/test.
         Metadata is the document that tells an IdP where to POST assertions,
         and a deployment that cannot validate one has no business advertising
         an ACS endpoint -- ``/saml/{id}/acs`` answers 501 there too.
     """
+    sp = saml_service_provider(config.id)
     _require_saml_support()
-    sp_entity_id = getattr(
-        settings, "SAML_SP_ENTITY_ID", "https://experimently.example.com"
-    )
-    sp_acs_url = getattr(
-        settings,
-        "SAML_SP_ACS_URL",
-        f"https://experimently.example.com/api/v1/auth/sso/saml/{config.id}/acs",
-    )
 
     if _SAML_AVAILABLE and OneLogin_Saml2_Settings is not None:
         saml_settings: Dict[str, Any] = {
             "sp": {
-                "entityId": sp_entity_id,
+                "entityId": sp.entity_id,
                 "assertionConsumerService": {
-                    "url": sp_acs_url,
+                    "url": sp.acs_url,
                     "binding": "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST",
                 },
-                "NameIDFormat": "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
+                "NameIDFormat": SAML_NAMEID_FORMAT,
             },
             "idp": {
                 "entityId": config.entity_id or "",
@@ -523,6 +652,12 @@ def generate_saml_metadata(config: SSOConfig) -> str:
                     "binding": "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect",
                 },
                 "x509cert": config.x509_certificate or "",
+            },
+            # What the metadata advertises; the ACS's own checks are set in
+            # _parse_saml_response_with_library.
+            "security": {
+                "authnRequestsSigned": False,
+                "wantAssertionsSigned": True,
             },
             "strict": False,
             "debug": False,
@@ -534,24 +669,28 @@ def generate_saml_metadata(config: SSOConfig) -> str:
             logger.warning("python3-saml metadata generation failed: %s", exc)
 
     # Fallback: minimal SP metadata XML
-    return _build_minimal_sp_metadata(config, sp_entity_id, sp_acs_url)
+    return _build_minimal_sp_metadata(config, sp.entity_id, sp.acs_url)
 
 
 def _build_minimal_sp_metadata(
     config: SSOConfig, sp_entity_id: str, sp_acs_url: str
 ) -> str:
-    """Build a minimal SAML 2.0 SP metadata XML string without external libraries."""
+    """Build a minimal SAML 2.0 SP metadata XML string without external libraries.
+
+    The same attributes the library's document carries, but no ``validUntil``.
+    """
     return (
         '<?xml version="1.0"?>\n'
         '<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata"\n'
-        f'  entityID="{sp_entity_id}">\n'
+        f"  entityID={quoteattr(sp_entity_id)}>\n"
         "  <md:SPSSODescriptor\n"
         '    AuthnRequestsSigned="false"\n'
         '    WantAssertionsSigned="true"\n'
         '    protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">\n'
+        f"    <md:NameIDFormat>{SAML_NAMEID_FORMAT}</md:NameIDFormat>\n"
         "    <md:AssertionConsumerService\n"
         '      Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"\n'
-        f'      Location="{sp_acs_url}"\n'
+        f"      Location={quoteattr(sp_acs_url)}\n"
         '      index="1"/>\n'
         "  </md:SPSSODescriptor>\n"
         "</md:EntityDescriptor>"
@@ -570,6 +709,8 @@ def parse_saml_response(config: SSOConfig, saml_response_b64: str) -> Dict[str, 
     Raises:
         HTTPException 400 for invalid/expired assertions.
         HTTPException 401 for signature validation failures.
+        HTTPException 501 when ``PUBLIC_BASE_URL`` is not set, in every
+        environment (:func:`saml_service_provider`).
         HTTPException 501 when *python3-saml* is not installed and the
         environment does not permit the stub parser (see
         :func:`_require_saml_support`).
@@ -579,6 +720,10 @@ def parse_saml_response(config: SSOConfig, saml_response_b64: str) -> Dict[str, 
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="SAML response is required",
         )
+
+    # Before either parser, so the ACS answers 501 without PUBLIC_BASE_URL in
+    # every environment, as the metadata does.
+    saml_service_provider(config.id)
 
     if _SAML_AVAILABLE and OneLogin_Saml2_Auth is not None:
         return _parse_saml_response_with_library(config, saml_response_b64)
@@ -593,21 +738,21 @@ def parse_saml_response(config: SSOConfig, saml_response_b64: str) -> Dict[str, 
 def _parse_saml_response_with_library(
     config: SSOConfig, saml_response_b64: str
 ) -> Dict[str, Any]:
-    """Parse SAML response using the python3-saml library."""
-    sp_entity_id = getattr(
-        settings, "SAML_SP_ENTITY_ID", "https://experimently.example.com"
-    )
-    sp_acs_url = getattr(
-        settings,
-        "SAML_SP_ACS_URL",
-        f"https://experimently.example.com/api/v1/auth/sso/saml/{config.id}/acs",
-    )
+    """Parse SAML response using the python3-saml library.
+
+    The library checks the response against this configuration's entity ID
+    and ACS URL (:func:`saml_service_provider`): the ``Audience`` against the
+    entity ID, the ``Destination`` and ``Recipient`` against the URL it
+    builds from the request data below, which is the ACS URL's own scheme,
+    host, port and path.
+    """
+    sp = saml_service_provider(config.id)
 
     saml_settings_dict: Dict[str, Any] = {
         "sp": {
-            "entityId": sp_entity_id,
+            "entityId": sp.entity_id,
             "assertionConsumerService": {
-                "url": sp_acs_url,
+                "url": sp.acs_url,
                 "binding": "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST",
             },
         },
@@ -623,15 +768,7 @@ def _parse_saml_response_with_library(
         "debug": False,
     }
 
-    # Build a minimal request dict that OneLogin_Saml2_Auth expects
-    request_data = {
-        "https": "on",
-        "http_host": urlparse(sp_acs_url).netloc,
-        "server_port": "443",
-        "script_name": urlparse(sp_acs_url).path,
-        "get_data": {},
-        "post_data": {"SAMLResponse": saml_response_b64},
-    }
+    request_data = saml_request_data(sp, saml_response_b64)
 
     try:
         auth = OneLogin_Saml2_Auth(request_data, saml_settings_dict)
