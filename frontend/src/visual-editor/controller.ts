@@ -32,7 +32,15 @@
  * - The session's end: two minutes before `expires_at` the panel says so,
  *   once. When the API answers that the session has ended, unsaved changes
  *   stay on screen, read-only.
+ * - The design steps (Who can join, Split, Metrics): each step's form is kept
+ *   here, in memory, until it is saved. `save(event, step)` saves one step's
+ *   part of the design, with the design's version, as one PATCH, under the
+ *   same rule as page changes: only for a click on that step's Save button.
+ *   The answer's version (and, after a split, the variants' new ids) is taken
+ *   at once. A 409 shows the API's words with [Reload the editor], which
+ *   reads the session again (a GET) and starts the forms from what it says.
  */
+import type { TargetingRules } from "@/types/targeting";
 import type { VisualPage } from "@/types/experiments";
 import {
   readPages,
@@ -45,8 +53,16 @@ import {
   type PanelVariant,
   type PreviewReport,
 } from "./changes";
+import { audienceBody, audienceFrom, readDesign, type Design, type DesignStep, type Step } from "./design";
 import { claimFrom, pageMessage, sendToPage, type MessageTarget, type PageMessage } from "./messages";
-import { panelClient, type ClientAnswer, type EditorSession, type PanelClient, type SaveAnswer } from "./panelClient";
+import {
+  panelClient,
+  type ClientAnswer,
+  type EditorSegment,
+  type EditorSession,
+  type PanelClient,
+  type SaveAnswer,
+} from "./panelClient";
 import { EDITOR_CLOSED_TEXT, NO_ANSWER_TEXT, UNREACHABLE_TEXT } from "./texts";
 
 /** An element picked on the page, as the page reports it (`picked`, or an outline item). */
@@ -105,8 +121,33 @@ export type PanelState =
       visitor: boolean;
       /** The two-minute warning is showing. */
       ending: boolean;
+      /** The step shown. */
+      step: Step;
+      /** The draft's design as last saved or read. */
+      design: Design;
+      /** Who can join as edited, in the rule builder's form; in memory only. */
+      audience: TargetingRules;
+      /** The segments Who can join may use, once read. */
+      segments: Loaded<EditorSegment>;
+      /** The design step being saved, if any. */
+      designSaving: DesignStep | null;
+      /** The design step whose last save got no answer the panel can read. */
+      designFailed: DesignStep | null;
+      /** The API's words for a design step's last refused save, while the panel stays editable. */
+      designError: { step: DesignStep; text: string } | null;
+      /** The API's words for a save refused because the design changed elsewhere; design saves wait for Reload. */
+      conflict: string | null;
     }
   | { phase: "closed"; text: string };
+
+/** A list the panel reads from the session: not yet, on its way, read, or not read (with the API's words, if any). */
+export interface Loaded<T> {
+  state: "idle" | "loading" | "ready" | "error";
+  items: T[];
+  detail: string | null;
+}
+
+const NOT_READ: Loaded<never> = { state: "idle", items: [], detail: null };
 
 /** What the panel runs in: its own window and document, its parent and top, and fetch. */
 export interface PanelEnv {
@@ -150,8 +191,19 @@ export interface PanelController {
   pickAgain(index: number): void;
   /** [See it as a visitor]: the page stops picking and shows the variant without outlines. */
   seeAsVisitor(on: boolean): void;
-  /** Saves the chosen variant's list: only for a click on the Save button. */
-  save(event: Event): void;
+  /**
+   * Saves the chosen variant's list, or with `step` that design step's part:
+   * only for a click on that step's Save button.
+   */
+  save(event: Event, step?: "changes" | DesignStep): void;
+  /** Shows a step. */
+  goTo(step: Step): void;
+  /** Who can join as edited. */
+  setAudience(rules: TargetingRules): void;
+  /** Reads the segments Who can join may use, unless they are read or on their way. */
+  loadSegments(): void;
+  /** [Reload the editor]: reads the session again and starts the design steps from what it says. */
+  reload(): void;
 }
 
 /** The browser's: the panel page's window. */
@@ -326,6 +378,7 @@ function createController(env: PanelEnv, client: PanelClient): PanelController {
       experiment: opened.experiment,
     };
     const variants = readVariants(opened.experiment);
+    const design = readDesign(opened.experiment);
     const open: Open = {
       phase: "open",
       experiment: { id: opened.experiment.id, name: opened.experiment.name },
@@ -346,6 +399,14 @@ function createController(env: PanelEnv, client: PanelClient): PanelController {
       report: null,
       visitor: false,
       ending: false,
+      step: "changes",
+      design,
+      audience: audienceFrom(design.targeting),
+      segments: NOT_READ,
+      designSaving: null,
+      designFailed: null,
+      designError: null,
+      conflict: null,
     };
     set(open);
     if (parent !== null) sendToPage(parent, pageOrigin, "ready");
@@ -459,7 +520,16 @@ function createController(env: PanelEnv, client: PanelClient): PanelController {
         carried.drafts[savedVariant.id] = savedVariant.changes;
       }
       if (session !== null) session = { ...session, experiment: answer.session.experiment };
-      set({ ...open, variants, pages: readPages(answer.session.experiment), ...carried, saveFailed: false, error: null });
+      set({
+        ...open,
+        variants,
+        pages: readPages(answer.session.experiment),
+        ...carried,
+        saveFailed: false,
+        error: null,
+        // The design's new version; the design steps' forms are kept as edited.
+        design: readDesign(answer.session.experiment),
+      });
       return;
     }
     if (answer.kind === "refused") {
@@ -467,6 +537,43 @@ function createController(env: PanelEnv, client: PanelClient): PanelController {
       return set({ ...open, error: answer.detail, saveFailed: false });
     }
     set({ ...open, saveFailed: true, error: null });
+  };
+
+  /** The panel's state for a session experiment the API answered: its variants (carried over by name) and design. */
+  const adopt = (open: Open, experiment: EditorSession["experiment"]): Open => {
+    if (session !== null) session = { ...session, experiment };
+    const variants = readVariants(experiment);
+    return {
+      ...open,
+      experiment: { id: experiment.id, name: experiment.name },
+      variants,
+      pages: readPages(experiment),
+      ...carryOver(variants, open),
+      design: readDesign(experiment),
+    };
+  };
+
+  /** One design step's part of the design, as the PATCH takes it; null when there is nothing to send. */
+  const designPart = (open: Open, step: DesignStep): Record<string, unknown> | null => {
+    if (step === "audience") return { targeting_rules: audienceBody(open.audience, open.design.targeting) };
+    return null;
+  };
+
+  const designSaved = (step: DesignStep, answer: SaveAnswer): void => {
+    if (state.phase !== "open") return;
+    const open: Open = { ...state, designSaving: null };
+    if (answer.kind === "ok") {
+      const next = adopt(open, answer.session.experiment);
+      // The saved step's form starts again from what was stored; the others are kept as edited.
+      if (step === "audience") next.audience = audienceFrom(next.design.targeting);
+      return set({ ...next, designFailed: null, designError: null });
+    }
+    if (answer.kind === "refused") {
+      if (answer.status === 409) return set({ ...open, conflict: answer.detail, designFailed: null, designError: null });
+      if (READ_ONLY_STATUSES.has(answer.status)) return readOnly(open, answer.detail);
+      return set({ ...open, designError: { step, text: answer.detail }, designFailed: null });
+    }
+    set({ ...open, designFailed: step, designError: null });
   };
 
   if (framed && parent !== env.top) {
@@ -611,15 +718,64 @@ function createController(env: PanelEnv, client: PanelClient): PanelController {
         set({ ...state, visitor: false });
       }
     },
-    save(event) {
+    save(event, step = "changes") {
       if (!trusted(event)) return;
+      if (step !== "changes") {
+        if (state.phase !== "open" || session === null) return;
+        const open: Open = state;
+        if (open.readOnly !== null || open.saving || open.designSaving !== null || open.conflict !== null) return;
+        const part = designPart(open, step);
+        if (part === null || open.design.etag === null) return;
+        set({ ...open, designSaving: step, designFailed: null, designError: null });
+        void client.saveDesign({ design_etag: open.design.etag, ...part }).then((answer) => designSaved(step, answer));
+        return;
+      }
       const open = editable();
-      if (open === null || session === null) return;
+      if (open === null || session === null || open.designSaving !== null) return;
       const id = open.selected as string;
       const sent = shown(open);
       lastCoalesce = null;
       set({ ...open, saving: true, saveFailed: false, error: null });
       void client.saveChanges(id, sent).then((answer) => saved(sent, answer));
+    },
+    goTo(step) {
+      if (state.phase !== "open" || state.step === step) return;
+      set({ ...state, step });
+    },
+    setAudience(rules) {
+      if (state.phase !== "open" || state.readOnly !== null || state.designSaving !== null) return;
+      set({ ...state, audience: rules, designFailed: null, designError: null });
+    },
+    loadSegments() {
+      if (state.phase !== "open" || state.segments.state === "loading" || state.segments.state === "ready") return;
+      set({ ...state, segments: { state: "loading", items: [], detail: null } });
+      void client.readSegments().then((answer) => {
+        if (state.phase !== "open") return;
+        if (answer.kind === "ok") return set({ ...state, segments: { state: "ready", items: answer.items, detail: null } });
+        set({ ...state, segments: { state: "error", items: [], detail: answer.kind === "refused" ? answer.detail : null } });
+      });
+    },
+    reload() {
+      if (state.phase !== "open" || reading || state.saving || state.designSaving !== null) return;
+      reading = true;
+      void client
+        .readSession()
+        .then((answer) => {
+          if (state.phase !== "open" || session === null) return;
+          if (answer.kind !== "ok") return apply(answer);
+          session = { ...session, siteOrigins: answer.session.site_origins, expiresAt: answer.session.expires_at };
+          const next = adopt({ ...state, notice: null }, answer.session.experiment);
+          set({
+            ...next,
+            audience: audienceFrom(next.design.targeting),
+            conflict: null,
+            designError: null,
+            designFailed: null,
+          });
+        })
+        .finally(() => {
+          reading = false;
+        });
     },
   };
 }

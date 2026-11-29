@@ -18,6 +18,7 @@ import fs from 'fs';
 import path from 'path';
 import * as panelTexts from '@/visual-editor/texts';
 import { PANEL_HEADING, WAITING_TEXT } from '@/visual-editor/PanelApp';
+import { CHOOSE_ATTRIBUTE_COPY } from '@/components/targeting/ConditionRow';
 import {
   VISUAL_SECTION_COPY,
   describeChange,
@@ -46,6 +47,7 @@ function panelStrings(): [string, string][] {
     pickedText: () => panelTexts.pickedText("Button 'Add to cart'"),
     chosenText: () => panelTexts.chosenText("Button 'Add to cart'"),
     contrastText: () => panelTexts.contrastText(3.2),
+    idListText: () => panelTexts.idListText('Beta customers'),
     describePick: () =>
       [
         panelTexts.describePick(PICK),
@@ -70,6 +72,8 @@ function panelStrings(): [string, string][] {
     }
   }
   out.push(['PanelApp.tsx PANEL_HEADING', PANEL_HEADING], ['PanelApp.tsx WAITING_TEXT', WAITING_TEXT]);
+  // The rule builder's words in the panel's Who can join step.
+  for (const [key, item] of Object.entries(CHOOSE_ATTRIBUTE_COPY)) out.push([`ConditionRow.tsx ${key}`, item]);
   return out;
 }
 

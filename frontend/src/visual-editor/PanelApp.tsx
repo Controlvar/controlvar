@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { AudienceStep } from "./AudienceStep";
 import { ChangesStep } from "./ChangesStep";
 import { browserEnv, startPanel, type PanelController, type PanelEnv, type PanelState } from "./controller";
+import { phonesOnly, type Step } from "./design";
+import { StepNav } from "./StepParts";
 import {
   chosenText,
   CLOSE_EDITOR,
@@ -15,6 +18,7 @@ import {
   OUTLINE_BUTTON,
   OUTLINE_EMPTY,
   OUTLINE_LABEL,
+  PHONES_ONLY_TEXT,
   PICK_AGAIN,
   PICK_BUTTON,
   PICK_HEADING,
@@ -23,6 +27,18 @@ import {
   STOP_PICKING,
   USE_CLICK,
 } from "./texts";
+
+/** The panel's steps, in order. */
+export const PANEL_STEPS: readonly Step[] = ["changes", "audience"];
+
+/** A link to the experiment's page in Controlvar, in a new tab. */
+function ExperimentLink({ id }: { id: string }) {
+  return (
+    <a href={`/experiments/${encodeURIComponent(id)}`} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">
+      {EXPERIMENT_LINK_TEXT}
+    </a>
+  );
+}
 
 /** The panel's root element: rendered on the server and in the browser. */
 export const PANEL_TEST_ID = "visual-editor-panel";
@@ -164,16 +180,19 @@ function View({ state, controller }: { state: PanelState; controller: PanelContr
               {ENDING_TEXT}
             </p>
           ) : null}
-          <ChangesStep state={state} controller={controller} picking={<Picking state={state} controller={controller} />} />
+          {phonesOnly(state.design.targeting) ? (
+            <p className="mt-2 text-sm text-gray-900" data-testid="visual-editor-phones">
+              {PHONES_ONLY_TEXT} <ExperimentLink id={state.experiment.id} />
+            </p>
+          ) : null}
+          <StepNav state={state} controller={controller} steps={PANEL_STEPS} />
+          {state.step === "audience" ? (
+            <AudienceStep state={state} controller={controller} />
+          ) : (
+            <ChangesStep state={state} controller={controller} picking={<Picking state={state} controller={controller} />} />
+          )}
           <p className="mt-4 text-sm">
-            <a
-              href={`/experiments/${encodeURIComponent(state.experiment.id)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-blue-700 underline"
-            >
-              {EXPERIMENT_LINK_TEXT}
-            </a>
+            <ExperimentLink id={state.experiment.id} />
           </p>
           <button type="button" className={`mt-3 ${BUTTON}`} onClick={() => controller.closeEditor()}>
             {CLOSE_EDITOR}

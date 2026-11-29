@@ -130,3 +130,46 @@ export const NOT_HERE_TEXT = "This page is not one of the experiment's pages, so
 /** Two minutes before the session's end. */
 export const ENDING_TEXT =
   "Your editing session ends in 2 minutes. Saved changes are kept; to go on after that, open the editor again from the experiment's page.";
+
+// --- The steps ---
+
+/** Each step's name: "Who can join" and "Metrics" are the experiment page's own section names. */
+export const STEP_NAMES = {
+  changes: "Page changes",
+  audience: "Who can join",
+  split: "Split",
+  metrics: "Metrics",
+  start: "Start",
+} as const;
+export const STEPS_LABEL = "Steps";
+
+/** A design step's save refused because the design changed elsewhere: the API's words, then this button. */
+export const RELOAD_EDITOR = "Reload the editor";
+
+// --- Who can join ---
+
+/** What the rule builder says with no conditions. */
+export const EVERYONE_TEXT = "Everyone on these pages";
+/** Stored rules with no conditions, as the experiment page says it. */
+export const EVERYONE_ELIGIBLE = "Everyone is eligible.";
+export const COUNTRY_OFF_TEXT = "Country is not available: your Controlvar server does not receive it.";
+/** Under a campaign condition. */
+export const CAMPAIGN_MATCH_TEXT = "Tags match exactly, capital letters included.";
+/** A campaign condition with a tag no visit is recorded with; the step does not save it. */
+export const CAMPAIGN_REFUSED_TEXT =
+  "Campaign tags can use letters, digits and . _ ~ - (no spaces or @), up to 100 characters. Visits with any other tag are recorded with no campaign.";
+
+/** A customer ID list in Who can join. */
+export function idListText(name: string): string {
+  return `'${name}' is a list of customer IDs. It matches only visitors your site identifies when they sign in.`;
+}
+export const ID_LIST_PERSON_TEXT = "Use customer ids that do not identify a person, in this list too.";
+
+/** Shown while the editor is read-only. */
+export const AUDIENCE_READ_ONLY_TEXT = "Who can join can be changed while the experiment is paused, on its page in Controlvar.";
+/** Stored rules the step's builder cannot show as they are. */
+export const AUDIENCE_OUTSIDE_TEXT =
+  "These rules use conditions the editor does not offer. Change them on the experiment's page in Controlvar.";
+
+/** A phones-only test. */
+export const PHONES_ONLY_TEXT = "This test is for phones. Phone previews and the code for your phone are on the experiment's page.";

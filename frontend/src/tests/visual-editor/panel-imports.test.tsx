@@ -63,6 +63,95 @@ function requireEach(files: string[]): string[] {
   return failed;
 }
 
+/** The rule builder's body, which the panel imports by its path (#1545). */
+const BUILDER_CORE = path.join(SRC, "components", "targeting", "TargetingRuleBuilderCore.tsx");
+
+/** The panel's design steps, by the name its steps list shows. */
+const DESIGN_STEPS = ["Who can join"];
+
+/**
+ * Opens the panel in a registry of its own, with a session whose design the
+ * steps read, goes to `step`, and in Who can join adds a condition on a saved
+ * segment (the builder's core, a condition row and the segment picker). What
+ * rendered: the step's heading, a condition row, a segment picker.
+ */
+async function renderStep(step: string): Promise<Record<string, boolean>> {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const found: Record<string, boolean> = {};
+  await jest.isolateModulesAsync(async () => {
+    const React = require("react");
+    const { createRoot } = require("react-dom/client");
+    const { PanelApp } = require(path.join(PANEL_DIR, "PanelApp"));
+    const envs = require(path.join(__dirname, "panel-env"));
+    const opened = envs.sessionBody({
+      expires_at: "2099-01-01T00:00:00Z",
+      experiment: {
+        id: "0d9c2b8e-7f3a-4c5b-9a1e-2f6d8c4b3a10",
+        name: "Homepage headline",
+        pages: [],
+        design_etag: "e".repeat(64),
+        variants: [
+          { id: "v-control", name: "Control", is_control: true, traffic_allocation: 50, visual_changes: null },
+          { id: "v-b", name: "Variant B", is_control: false, traffic_allocation: 50, visual_changes: null },
+        ],
+        targeting_rules: null,
+        metrics: [],
+        goals: [],
+        mutual_exclusion_group: null,
+        holdout: null,
+        capabilities: { balance_within: false, country: false },
+      },
+    });
+    const segments = [{ id: "11111111-1111-4111-8111-111111111111", name: "Returning buyers", kind: "rules", rules_valid: true }];
+    const t = envs.makeEnv((call: { method: string; path: string }) => {
+      if (call.method === "POST") return { status: 201, body: opened };
+      if (call.path.endsWith("/segments")) return { status: 200, body: segments };
+      return { status: 200, body: opened };
+    });
+    const root = createRoot(container);
+    const flush = async () => {
+      for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    };
+    await React.act(async () => {
+      root.render(React.createElement(PanelApp, { env: t.env }));
+    });
+    await React.act(async () => {
+      t.self.dispatchEvent(envs.message(envs.claimMessage(), envs.SITE, t.parent));
+      await flush();
+    });
+    const button = Array.from(container.querySelectorAll("nav button")).find((b) =>
+      (b as HTMLElement).textContent?.endsWith(`. ${step}`),
+    ) as HTMLButtonElement | undefined;
+    await React.act(async () => {
+      button?.click();
+    });
+    found.step = Array.from(container.querySelectorAll("h3")).some((h) => h.textContent === step);
+    if (step === "Who can join") {
+      await React.act(async () => {
+        (container.querySelector('[data-testid="add-group"]') as HTMLButtonElement | null)?.click();
+      });
+      found.condition = container.querySelector('[data-testid="condition-row"]') !== null;
+      const detail = container.querySelector('[data-testid="condition-detail"]') as HTMLSelectElement | null;
+      await React.act(async () => {
+        if (detail) {
+          const setValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+          setValue?.call(detail, "segment");
+          detail.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        await flush();
+      });
+      found.segment = container.querySelector('[data-testid="segment-picker"]') !== null;
+    }
+    await React.act(async () => {
+      root.unmount();
+    });
+  });
+  container.remove();
+  return found;
+}
+
 beforeEach(() => {
   jest.resetModules();
   fence();
@@ -109,6 +198,14 @@ describe("C6: the panel imports no dashboard client, context or in-app navigatio
     });
     container.remove();
     expect(found).toEqual({ panel: true, ready: true });
+  });
+
+  it("requires the rule builder's core by its path with those modules throwing", () => {
+    expect(requireEach([BUILDER_CORE])).toEqual([]);
+  });
+
+  it.each(DESIGN_STEPS)("renders the %s step, its builder and a segment row, with those modules throwing", async (step) => {
+    expect(await renderStep(step)).toEqual({ step: true, condition: true, segment: true });
   });
 
   it("fires on a file that imports the dashboard's API client (positive control)", () => {

@@ -1,5 +1,4 @@
 import React, { createContext, useContext } from 'react';
-import Link from 'next/link';
 import type { SegmentList } from '@/hooks/useSegmentList';
 import type { Segment } from '@/services/segments';
 import { segmentRulesAreValid } from '@/utils/segmentRules';
@@ -7,15 +6,30 @@ import { segmentRulesAreValid } from '@/utils/segmentRules';
 /** Most distinct segments one ruleset may name (the API refuses an eleventh with 422). */
 export const MAX_SEGMENTS_PER_RULESET = 10;
 
+/**
+ * Where a rule builder gets its segments (#1545): the list, and which of them
+ * may be chosen. Without `usable`, an id list may always be chosen and a rules
+ * segment when its stored rules pass `segmentRulesAreValid`; the visual
+ * editor, which is sent no rules, says it from the server's `rules_valid`.
+ */
+export interface SegmentSource extends SegmentList {
+  usable?: (segment: Segment) => boolean;
+}
+
+/** Whether a segment may be chosen, from its stored rules: the dashboard's check. */
+export function segmentUsable(segment: Segment): boolean {
+  return segment.kind !== 'rules' || segmentRulesAreValid(segment.rules);
+}
+
 /** What the rule builder gives its segment rows: the segments, and the ids the ruleset names. */
 export interface SegmentPickerValue {
-  list: SegmentList;
+  list: SegmentSource;
   used: string[];
 }
 
 export const SegmentPickerContext = createContext<SegmentPickerValue | null>(null);
 
-const IDLE: SegmentList = { state: 'idle', segments: [], retry: () => undefined };
+const IDLE: SegmentSource = { state: 'idle', segments: [], retry: () => undefined };
 
 /** Shown under a stored segment that is not active (#440 fail closed). */
 export const UNAVAILABLE_SEGMENT_WARNING =
@@ -55,6 +69,7 @@ interface SegmentPickerProps {
 export function SegmentPicker({ label, value, onChange, readOnly = false }: SegmentPickerProps) {
   const ctx = useContext(SegmentPickerContext);
   const list = ctx?.list ?? IDLE;
+  const usable = list.usable ?? segmentUsable;
   const used = new Set(ctx?.used ?? []);
   const ready = list.state === 'ready';
   const byId = new Map(list.segments.map((s) => [s.id, s] as const));
@@ -82,7 +97,7 @@ export function SegmentPicker({ label, value, onChange, readOnly = false }: Segm
             <option value="">Choose a segment</option>
             {unavailable && <option value={value}>{unavailable}</option>}
             {active.map((segment) => {
-              const invalid = segment.kind === 'rules' && !segmentRulesAreValid(segment.rules);
+              const invalid = !usable(segment);
               const overLimit = atLimit && !used.has(segment.id) && segment.id !== value;
               const reason = invalid ? ' (rules not valid)' : overLimit ? ' (limit of 10 segments reached)' : '';
               return (
@@ -112,9 +127,9 @@ export function SegmentPicker({ label, value, onChange, readOnly = false }: Segm
       {ready && active.length === 0 && !unavailable && !readOnly && (
         <p className="text-xs text-slate-600" data-testid="segment-picker-empty">
           No active segments.{' '}
-          <Link href="/segments/new" target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">
+          <a href="/segments/new" target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">
             Create one on the Segments page (opens in a new tab)
-          </Link>
+          </a>
         </p>
       )}
 
