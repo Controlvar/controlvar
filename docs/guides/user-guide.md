@@ -358,7 +358,7 @@ results carry none, a line says it could not be computed. The method is describe
 | **SHIP VARIANT** | Treatment is significantly better | Deploy the treatment to all users |
 | **KEEP CONTROL** | Control is significantly better | Do not ship the treatment |
 | **CONTINUE TESTING** | Not enough data yet | Wait for more data before deciding |
-| **INCONCLUSIVE** | The sample-ratio check failed: users were not split the way the traffic allocation says, so the numbers cannot be trusted | Do not ship on these results. Find and fix the cause of the uneven split, then run the experiment again |
+| **INCONCLUSIVE** | These results cannot support a decision, and more data will not change that: the sample-ratio check failed, or the experiment is completed or archived with no assignments stored. The reason says which | Do not ship on these results. After a failed check, find and fix the cause of the uneven split, then run the experiment again. For an ended experiment, use the results you saved, or clone it to test again |
 
 #### Metric Comparison Table
 

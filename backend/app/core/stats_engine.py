@@ -93,6 +93,10 @@ import numpy as np
 #: ``metrics[].conversion_window_hours`` and
 #: ``metrics[].variants[].open_window_users``.  A metric without a window gives
 #: 1.13.0's numbers.
+#: 1.15.0: a completed or archived experiment with no assignments stored (none
+#: were made, or they have been deleted) has the recommendation
+#: ``INCONCLUSIVE`` where it had ``CONTINUE_TESTING``, with a reason that says
+#: so.  Every other answer is 1.14.0's.
 #:
 #: The rule: an engine-changing PR bumps ``ENGINE_VERSION`` to the next minor
 #: and appends it to ``RELEASED_ENGINE_VERSIONS`` ("frozen on main", in
@@ -104,7 +108,7 @@ import numpy as np
 #: path stamping ``engine_version`` returns, caches or persists: results and
 #: its snapshots, Bayesian, CUPED, sequential, and the bandit's state, history
 #: and status.  A revert of an engine-changing PR bumps again.
-ENGINE_VERSION: str = "1.14.0"
+ENGINE_VERSION: str = "1.15.0"
 
 #: Mask that keeps the derived seed inside the signed 64-bit range.
 _SEED_MASK = (1 << 63) - 1

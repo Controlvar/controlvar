@@ -49,6 +49,7 @@ from backend.app.core.stats_engine import ENGINE_VERSION
 from backend.tests.unit.services import (
     test_binomial_metric_result_characterisation as characterisation,
 )
+from backend.tests.unit.services import test_ended_experiment_recommendation as ended
 from backend.tests.unit.services import test_engine_fingerprint as engine_fingerprint
 from backend.tests.unit.services import (
     test_lower_is_better_fingerprint as lower_is_better,
@@ -101,6 +102,10 @@ PIN_TABLES: Dict[Tuple[str, str], Dict[str, Any]] = {
         "services/test_sufficient_stats_fingerprint.py",
         "PER_USER_MEAN_CASE_DIGESTS",
     ): sufficient.PER_USER_MEAN_CASE_DIGESTS,
+    (
+        "services/test_ended_experiment_recommendation.py",
+        "ENDED_NO_ASSIGNMENTS_PINS",
+    ): ended.ENDED_NO_ASSIGNMENTS_PINS,
 }
 
 #: One digest per frozen version.  Append a line; never edit one.
@@ -140,6 +145,10 @@ FROZEN_DIGESTS: Dict[str, str] = {
     # 1.14.0 (#1934) changes only a metric with a conversion window, which no
     # pin table runs: its entries are 1.13.0's, so its digest is too.
     "1.14.0": "f70d95a6a5b050620e60eab6b30e9238f07be49b754679ae60cf73f6bb14b47d",
+    # 1.15.0: 1.14.0's entries, plus ENDED_NO_ASSIGNMENTS_PINS, a table whose
+    # first entry it is (a completed or archived experiment with no
+    # assignments stored is INCONCLUSIVE).
+    "1.15.0": "56e4b1d2ac31352854cf85113e6c9c3cb5c1d16f2d54acee38c391176a204abf",
 }
 
 
@@ -162,6 +171,7 @@ FROZEN_VERSIONS: Tuple[str, ...] = (
     "1.12.0",
     "1.13.0",
     "1.14.0",
+    "1.15.0",
 )
 
 

@@ -119,6 +119,24 @@ PINNED: Dict[str, Dict[str, str]] = {
             "d9d705ebd77321676e62a674b2885b6e0e2eb5a9c4bfe88d511a8b7ddf5eec3f"
         ),
     },
+    # 1.15.0: a completed or archived experiment with no assignments stored is
+    # INCONCLUSIVE. This one is active, so only engine_version moves (1.15.0);
+    # the sequential snapshot carries none and keeps its digest.
+    "1.15.0": {
+        "computed": "f48e365fad85a7ef6784c90f641198a731c66f01b9e9c504b550b297c616648d",
+        "cache_hit": "f48e365fad85a7ef6784c90f641198a731c66f01b9e9c504b550b297c616648d",
+        "alias": "f48e365fad85a7ef6784c90f641198a731c66f01b9e9c504b550b297c616648d",
+        "breakdown_tier": "fc6eb77e31bd5719fe2e9a00015998abd9df2f7d43fa96135785231927388ebb",
+        "snapshot_frequentist": (
+            "f48e365fad85a7ef6784c90f641198a731c66f01b9e9c504b550b297c616648d"
+        ),
+        "snapshot_bayesian": (
+            "4343b4bbd672a998b2f2f87335ca00f3a07c308dba9660035e56b21b9d1d2ac9"
+        ),
+        "snapshot_sequential": (
+            "d9d705ebd77321676e62a674b2885b6e0e2eb5a9c4bfe88d511a8b7ddf5eec3f"
+        ),
+    },
 }
 
 #: The keys 1.14.0 added (#1934): on each metric, and on each of its variants.
@@ -484,7 +502,7 @@ def test_the_unfiltered_answers_are_byte_identical(
 
 def without_the_window_keys(document: Any) -> Tuple[Any, Tuple[int, int, int]]:
     """*document* with exactly the two keys 1.14.0 added removed, after
-    checking each is null, and each ``engine_version`` 1.14.0 set back to
+    checking each is null, and each ``engine_version`` 1.15.0 set back to
     1.13.0; and how many metrics, variants and versions that touched."""
     metric_key, variant_key = WINDOW_KEYS
     touched = {"metrics": 0, "variants": 0, "versions": 0}
@@ -508,7 +526,7 @@ def without_the_window_keys(document: Any) -> Tuple[Any, Tuple[int, int, int]]:
                         touched["variants"] += 1
                     out[key].append(walk(metric))
             elif key == "engine_version":
-                assert item == "1.14.0", item
+                assert item == "1.15.0", item
                 out[key] = "1.13.0"
                 touched["versions"] += 1
             else:
@@ -524,7 +542,7 @@ def test_the_window_keys_are_all_that_moved_from_1_13_0():
     exactly the two window keys and with its engine version set back, has
     1.13.0's digest, so the pins above are main's answers with nothing else
     moved."""
-    assert ENGINE_VERSION == "1.14.0"
+    assert ENGINE_VERSION == "1.15.0"
     golden = _golden()["documents"]
     counts = {}
     for name, document in golden.items():

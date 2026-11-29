@@ -1855,3 +1855,17 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "GET /api/v1/results/{experiment_id}, GET /api/v1/experiments/{experiment_id}/results, GET /api/v1/export/experiments, GET /api/v1/export/reports/experiments/{experiment_id} | engine 1.15.0 | For a completed or archived experiment with no assignments stored, summary.recommendation is INCONCLUSIVE where it was CONTINUE_TESTING, with the reason \"No assignments are stored for this completed experiment: none were made, or they have been deleted.\" (\"archived\" for an archived experiment); the export's column says the same. This narrows #880's \"When srm is null (a bandit, fewer than two variants, no assignments, or a check that could not run) the recommendation is unchanged\": with no assignments srm is still null, and the recommendation of a completed or archived experiment changes. A segment's results are unchanged. Every other result is unchanged; an operation that reports engine_version reports 1.15.0. The engine version becomes 1.15.0, so /results serves no answer cached before the upgrade. The OpenAPI document changes only in the four engine_version defaults, in both snapshots."
+by = [
+    "test:backend/tests/unit/services/test_ended_experiment_recommendation.py::test_an_ended_experiment_with_no_assignments_stored_is_inconclusive",
+    "test:backend/tests/unit/services/test_ended_experiment_recommendation.py::test_a_segment_with_no_member_assigned_keeps_its_answer",
+    "test:backend/tests/unit/services/test_ended_experiment_recommendation.py::test_the_answer_with_no_assignments_stored_is_pinned",
+    "test:backend/tests/integration/api/test_export_api.py::TestExportEqualsResults::test_a_completed_experiment_with_no_assignments_is_inconclusive_in_all_three",
+    "test:backend/tests/integration/api/test_unfiltered_results_pinned.py::test_the_unfiltered_answers_are_byte_identical",
+    "test:backend/tests/unit/services/test_engine_versions_frozen.py",
+    "test:backend/tests/unit/scripts/test_openapi_dump_and_stability.py::test_the_results_cache_key_names_the_engine_and_a_finished_answer_lasts_a_day",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

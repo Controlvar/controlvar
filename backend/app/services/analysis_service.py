@@ -269,6 +269,19 @@ class AnalysisService:
         summary.update(
             self._summarise_decision(experiment, metrics, sample_size_adequate)
         )
+        # A completed or archived experiment assigns no more users, so with no
+        # assignment stored (none were made, or they have been deleted) more
+        # data will not come, and CONTINUE_TESTING would be wrong advice. Here
+        # and not in _summarise_decision, which the segment results also call:
+        # a segment with no member assigned keeps its answer. With no
+        # assignment the sample-ratio check below is None and changes nothing.
+        status = str(getattr(experiment.status, "value", experiment.status)).lower()
+        if status in ("completed", "archived") and summary["total_users"] == 0:
+            summary["recommendation"] = "INCONCLUSIVE"
+            summary["recommendation_reason"] = (
+                f"No assignments are stored for this {status} experiment: none "
+                "were made, or they have been deleted."
+            )
         # A failed sample-ratio check overrides the recommendation (#880).
         # Here rather than in the endpoint, so that /results, the data export
         # and the report, which all read this dict, give the same answer.

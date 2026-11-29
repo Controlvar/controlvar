@@ -344,6 +344,51 @@ class TestExportEqualsResults:
         ]
         assert rows[0]["recommendation"] == "SHIP_VARIANT"
 
+    @pytest.mark.regression
+    def test_a_completed_experiment_with_no_assignments_is_inconclusive_in_all_three(
+        self, admin_client, db_session, make_ab_experiment
+    ):
+        """With no assignments stored, ``/results``, the experiment export and
+        the report answer INCONCLUSIVE for a completed experiment, where they
+        answered CONTINUE_TESTING. The export runs the statements it runs for
+        the same experiment while it was active: the rule reads the status and
+        the totals already counted, and runs no statement of its own."""
+        experiment = make_ab_experiment()
+        active, active_rows = _statements_for_export(db_session, [experiment])
+        assert active_rows[0]["total_assignments"] == 0
+        assert active_rows[0]["recommendation"] == "CONTINUE_TESTING"
+
+        experiment.status = ExperimentStatus.COMPLETED
+        experiment.end_date = datetime(2026, 9, 29, tzinfo=timezone.utc)
+        db_session.commit()
+
+        body = _results(admin_client, experiment)
+        assert body["srm"] is None
+        assert body["summary"]["total_users"] == 0
+        assert body["summary"]["recommendation"] == "INCONCLUSIVE"
+        assert body["summary"]["recommendation_reason"] == (
+            "No assignments are stored for this completed experiment: none were "
+            "made, or they have been deleted."
+        )
+
+        rows = [
+            r
+            for r in _export(admin_client, "experiments", experiment).json()
+            if r["experiment_id"] == str(experiment.id)
+        ]
+        assert len(rows) == 1
+        assert rows[0]["recommendation"] == "INCONCLUSIVE"
+        assert rows[0]["total_assignments"] == 0
+        assert rows[0]["winner_variant"] is None
+
+        report = admin_client.get(f"/api/v1/export/reports/experiments/{experiment.id}")
+        assert report.status_code == 200, report.text
+        assert report.json()["experiments"][0]["recommendation"] == "INCONCLUSIVE"
+
+        completed, completed_rows = _statements_for_export(db_session, [experiment])
+        assert completed_rows[0]["recommendation"] == "INCONCLUSIVE"
+        assert completed == active, (active, completed)
+
     def test_no_winner_is_empty_and_recommendation_still_equals_results(
         self, admin_client, db_session, make_ab_experiment
     ):

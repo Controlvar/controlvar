@@ -1101,10 +1101,11 @@ by = [
 ]
 
 [[unit]]
-text = "INCONCLUSIVE | The sample-ratio check failed: users were not split the way the traffic allocation says, so the numbers cannot be trusted | Do not ship on these results. Find and fix the cause of the uneven split, then run the experiment again"
+text = "INCONCLUSIVE | These results cannot support a decision, and more data will not change that: the sample-ratio check failed, or the experiment is completed or archived with no assignments stored. The reason says which | Do not ship on these results. After a failed check, find and fix the cause of the uneven split, then run the experiment again. For an ended experiment, use the results you saved, or clone it to test again"
 by = [
     "journey:experiment-results#ratio-results-api",
     "journey:experiment-results#ratio-results-page",
+    "test:backend/tests/unit/services/test_ended_experiment_recommendation.py::test_an_ended_experiment_with_no_assignments_stored_is_inconclusive",
 ]
 
 [[unit]]

@@ -241,8 +241,11 @@ text = "winner_variant | string | Name of the winning variant, as /results repor
 by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,status,experiment_type,start_date,end_date,duration_days,total_assignments,total_events,winner_variant,recommendation"]
 
 [[unit]]
-text = "recommendation | string | SHIP_VARIANT, KEEP_CONTROL, CONTINUE_TESTING or INCONCLUSIVE (the sample-ratio check failed), as /results reports it; empty when the experiment's results cannot be computed (it has no control variant)"
-by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,status,experiment_type,start_date,end_date,duration_days,total_assignments,total_events,winner_variant,recommendation"]
+text = "recommendation | string | SHIP_VARIANT, KEEP_CONTROL, CONTINUE_TESTING or INCONCLUSIVE (the sample-ratio check failed, or a completed or archived experiment has no assignments stored: total_assignments is 0), as /results reports it; empty when the experiment's results cannot be computed (it has no control variant)"
+by = [
+    "docex:docs/api/data-export.md#experiment_id,experiment_name,status,experiment_type,start_date,end_date,duration_days,total_assignments,total_events,winner_variant,recommendation",
+    "test:backend/tests/integration/api/test_export_api.py::TestExportEqualsResults::test_a_completed_experiment_with_no_assignments_is_inconclusive_in_all_three",
+]
 
 [[unit]]
 text = "Example curl"
