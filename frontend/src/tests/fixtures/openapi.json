@@ -1243,6 +1243,12 @@
         "summary": "Get Run History"
       }
     },
+    "/api/v1/sdk/relay/keys": {
+      "get": {
+        "operationId": "get_relay_keys_api_v1_sdk_relay_keys_get",
+        "summary": "API keys a flag relay accepts (beta)"
+      }
+    },
     "/api/v1/sdk/ruleset": {
       "get": {
         "operationId": "get_ruleset_api_v1_sdk_ruleset_get",

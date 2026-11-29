@@ -17011,6 +17011,63 @@
         "title": "SchedulerRunStatus",
         "type": "string"
       },
+      "SdkRelayKey": {
+        "description": "One API key the server accepts now.",
+        "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the key stops being accepted, in UTC (ISO 8601 ending in Z); null for a key with no expiry",
+            "title": "Expires At"
+          },
+          "hash": {
+            "description": "sha256 hex of the key, as the server stores it: sha256(X-API-Key).hexdigest(). Never the key itself.",
+            "title": "Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hash"
+        ],
+        "title": "SdkRelayKey",
+        "type": "object"
+      },
+      "SdkRelayKeys": {
+        "description": "The API keys of one flag environment, for a flag relay.",
+        "properties": {
+          "environment": {
+            "description": "The flag environment of the presented key (production, staging or development); every key listed belongs to it",
+            "title": "Environment",
+            "type": "string"
+          },
+          "keys": {
+            "description": "Sorted by hash",
+            "items": {
+              "$ref": "#/components/schemas/SdkRelayKey"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "version": {
+            "description": "sha256 of the content; the same value as the ETag",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "environment",
+          "version",
+          "keys"
+        ],
+        "title": "SdkRelayKeys",
+        "type": "object"
+      },
       "SdkRuleset": {
         "description": "The flag ruleset for server-side local evaluation.",
         "properties": {
@@ -36883,6 +36940,43 @@
         "tags": [
           "Scheduler Health"
         ]
+      }
+    },
+    "/api/v1/sdk/relay/keys": {
+      "get": {
+        "description": "The API keys the server accepts now in the presented key's flag\nenvironment, for a flag relay that answers flag checks on the server's\nbehalf.\n\n**Authentication**: an `X-API-Key` whose scopes include `sdk:ruleset`, as\nfor `GET /api/v1/sdk/ruleset`, with the same 401 and 403 answers.\n\nEach entry is `{\"hash\", \"expires_at\"}`: the sha256 hex of a key, which is\nwhat the server stores, and when it stops being accepted (UTC, or null).\nA key is listed while the server accepts it on the flag routes: it is\nactive, not expired, and its owner exists and is active. Keys of other\nenvironments are not listed. Nothing else about a key is: no name, owner,\nscope or id. The server compares the sha256 of the `X-API-Key` it is sent\nwith what it stores, so a listed hash sent as a key is refused with 401.\n\n**Caching**: the response carries `ETag`. Send it back in `If-None-Match`\nand an unchanged list answers 304 with no body. The list changes when a\nkey is created, revoked, deleted or expires, or its owner is deactivated.",
+        "operationId": "get_relay_keys_api_v1_sdk_relay_keys_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SdkRelayKeys"
+                }
+              }
+            },
+            "description": "The hash and expiry of every API key the server accepts now in the presented key's flag environment"
+          },
+          "304": {
+            "description": "If-None-Match names the current version; no body"
+          },
+          "401": {
+            "description": "Missing or invalid API key"
+          },
+          "403": {
+            "description": "The API key does not carry the sdk:ruleset scope"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "API keys a flag relay accepts (beta)",
+        "tags": [
+          "SDK"
+        ],
+        "x-stability": "beta"
       }
     },
     "/api/v1/sdk/ruleset": {
