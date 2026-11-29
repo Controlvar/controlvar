@@ -41,8 +41,7 @@ export function RoleManagementPage() {
         {/* Page Header */}
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-semibold text-slate-900">Role Management</h1>
-            <p data-testid="roles-subtitle" className="text-sm text-slate-600 mt-1">
+            <p data-testid="roles-subtitle" className="text-sm text-slate-600">
               {"Define roles that add permissions to a user's built-in role."}
             </p>
             {/* Custom roles and direct grants take effect (#891): the checks read them. */}
