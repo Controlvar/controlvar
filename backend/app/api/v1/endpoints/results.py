@@ -75,6 +75,7 @@ from backend.app.services.event_matching import (
     covariate_user_ids,
     metric_events,
 )
+from backend.app.services.mean_arms import PreparedMeanArms, prepare_mean_arms
 from backend.app.services.power_calculator_service import (
     SAMPLE_SIZE_NOT_FINITE_MESSAGE,
     TREATMENT_RATE_CEILING_MESSAGE,
@@ -89,9 +90,11 @@ from backend.app.services.segment_breakdown import (
 )
 from backend.app.services.sequential_testing_service import SequentialTestingService
 from backend.app.services.sufficient_stats_analysis import (
+    MEAN_METRIC_TYPES,
     SufficientStatsNotComputed,
     SufficientStatsRefused,
     cuped_metric_result,
+    metric_type_name,
 )
 
 logger = logging.getLogger(__name__)
@@ -1112,15 +1115,36 @@ def _get_experiment_for_sequential(
     )
 
 
+def _sequential_variants(experiment: Any) -> Tuple[Any, Any]:
+    """The control and the treatment the sequential analysis compares.
+
+    The treatment is the one created first: ``Experiment.variants`` is ordered
+    by ``created_at`` then ``id`` (#929), so an experiment with three or more
+    arms compares the control against the same arm on every call.  Either is
+    None when the experiment has no such variant.
+    """
+    control_variant = next((v for v in experiment.variants if v.is_control), None)
+    treatment_variant = next((v for v in experiment.variants if not v.is_control), None)
+    return control_variant, treatment_variant
+
+
+def _sequential_metric(experiment: Any) -> Any:
+    """The metric the sequential analysis reads: the primary one, else the
+    first, else None."""
+    return next(
+        (m for m in experiment.metric_definitions if m.is_primary),
+        experiment.metric_definitions[0] if experiment.metric_definitions else None,
+    )
+
+
 def _get_sequential_data(
     experiment: Experiment, db: Session
 ) -> Tuple[int, int, int, int]:
     """
     Extract control/treatment conversion data for sequential analysis.
 
-    The treatment is the one created first: ``Experiment.variants`` is ordered
-    by ``created_at`` then ``id`` (#929), so an experiment with three or more
-    arms compares the control against the same arm on every call.
+    The control and the treatment are ``_sequential_variants``'s, the metric
+    ``_sequential_metric``'s.
 
     Returns (control_successes, control_total, treatment_successes, treatment_total).
     """
@@ -1128,17 +1152,12 @@ def _get_sequential_data(
 
     from backend.app.models.assignment import Assignment
 
-    control_variant = next((v for v in experiment.variants if v.is_control), None)
-    treatment_variant = next((v for v in experiment.variants if not v.is_control), None)
+    control_variant, treatment_variant = _sequential_variants(experiment)
 
     if not control_variant or not treatment_variant:
         return (0, 0, 0, 0)
 
-    # Get primary metric
-    primary_metric = next(
-        (m for m in experiment.metric_definitions if m.is_primary),
-        experiment.metric_definitions[0] if experiment.metric_definitions else None,
-    )
+    primary_metric = _sequential_metric(experiment)
 
     def _count_assignments(variant_id):
         return (
@@ -1167,6 +1186,36 @@ def _get_sequential_data(
     treatment_successes = _count_conversions(treatment_variant.id)
 
     return (control_successes, control_total, treatment_successes, treatment_total)
+
+
+def _sequential_mean_arms(
+    experiment: Any,
+    db: Session,
+    metric: Any,
+    counts: Tuple[int, int, int, int],
+) -> Optional[PreparedMeanArms]:
+    """The control's and the treatment's values of a mean metric, read by
+    ``prepare_mean_arms`` as ``/results`` reads them, for the users
+    ``_get_sequential_data`` counted (*counts*).  None when the experiment
+    has no control or no treatment: there is nothing to compare."""
+    control_variant, treatment_variant = _sequential_variants(experiment)
+    if not control_variant or not treatment_variant:
+        return None
+    control_s, control_t, treatment_s, treatment_t = counts
+    rows = [
+        {
+            "variant_id": variant.id,
+            "variant_name": variant.name,
+            "is_control": is_control,
+            "sample_size": total,
+            "conversions": successes,
+        }
+        for variant, is_control, total, successes in (
+            (control_variant, True, control_t, control_s),
+            (treatment_variant, False, treatment_t, treatment_s),
+        )
+    ]
+    return prepare_mean_arms(AnalysisService(db), experiment, metric, rows)
 
 
 #: The significance levels the sequential analysis accepts: (0, MAX].
@@ -1212,6 +1261,11 @@ def _compute_sequential_response(
     sequential testing is enabled nor records a snapshot: the callers do.
     Shared by ``GET /{experiment_id}/sequential`` and the block embedded in
     ``GET /{experiment_id}`` (#922), so the two cannot disagree.
+
+    A conversion metric is compared as the share of users who converted
+    (``analysis`` ``"proportion"``); a revenue, count, duration or custom
+    metric as its mean per assigned user (``"mean"``), on the values
+    ``/results`` reads for it (``_sequential_mean_arms``).
     """
     # Extract config
     config: Dict[str, Any] = dict(experiment.sequential_testing_config or {})
@@ -1237,6 +1291,8 @@ def _compute_sequential_response(
     control_s, control_t, treatment_s, treatment_t = _get_sequential_data(
         experiment, db
     )
+    metric = _sequential_metric(experiment)
+    as_mean = metric is not None and metric_type_name(metric) in MEAN_METRIC_TYPES
 
     # Calculate duration
     actual_days = 0
@@ -1251,19 +1307,31 @@ def _compute_sequential_response(
 
     # Run sequential analysis
     service = SequentialTestingService()
-    analysis = service.run_sequential_analysis(
-        control_successes=control_s,
-        control_total=control_t,
-        treatment_successes=treatment_s,
-        treatment_total=treatment_t,
-        config={
-            "tau_squared": tau_squared,
-            "alpha": effective_alpha,
-            "actual_days": actual_days,
-            "expected_days": config.get("expected_duration_days", 30),
-            "required_sample_size": config.get("required_sample_size", 10000),
-        },
-    )
+    analysis_config = {
+        "tau_squared": tau_squared,
+        "alpha": effective_alpha,
+        "actual_days": actual_days,
+        "expected_days": config.get("expected_duration_days", 30),
+        "required_sample_size": config.get("required_sample_size", 10000),
+    }
+    if as_mean:
+        analysis = service.run_mean_sequential_analysis(
+            _sequential_mean_arms(
+                experiment,
+                db,
+                metric,
+                (control_s, control_t, treatment_s, treatment_t),
+            ),
+            analysis_config,
+        )
+    else:
+        analysis = service.run_sequential_analysis(
+            control_successes=control_s,
+            control_total=control_t,
+            treatment_successes=treatment_s,
+            treatment_total=treatment_t,
+            config=analysis_config,
+        )
 
     # Convert dataclass to response schema
     msprt_data = None
@@ -1314,6 +1382,8 @@ def _compute_sequential_response(
 
     return SequentialTestingResponse(
         method=analysis.method.value,
+        metric_id=metric.id if metric is not None else None,
+        analysis="mean" if as_mean else "proportion",
         msprt_result=msprt_data,
         confidence_sequence=cs_data,
         evidence_trajectory=trajectory_data,

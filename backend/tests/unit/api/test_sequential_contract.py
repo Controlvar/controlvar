@@ -80,6 +80,8 @@ def _experiment(
     experiment.sequential_testing_enabled = True
     experiment.sequential_testing_method = method
     experiment.sequential_testing_config = config
+    # No metric: the analysis reads the counts these tests give it.
+    experiment.metric_definitions = []
     experiment.start_date = datetime.now(timezone.utc) - timedelta(
         days=started_days_ago
     )

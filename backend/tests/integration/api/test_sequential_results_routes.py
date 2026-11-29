@@ -1,8 +1,9 @@
 """The sequential analysis through the API, against a real database.
 
 * any signed-in user reads ``GET /results/{id}/sequential``;
-* it counts the users who sent the primary metric's event, once each, whatever
-  the metric's ``metric_type``;
+* for a conversion it counts the users who sent the primary metric's event,
+  once each; a revenue, count, duration or custom metric it compares by each
+  assigned user's value (#2214), as an oracle written in the test computes it;
 * read after each of three slices of traffic on one experiment, it answers for
   the counts so far, as an oracle written in the test computes them;
 * the block embedded in ``GET /results/{id}`` is computed at the stored alpha,
@@ -19,7 +20,7 @@ from __future__ import annotations
 
 from decimal import Decimal, localcontext
 from fractions import Fraction
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import pytest
 
@@ -78,12 +79,18 @@ def _two_in_three(is_control: bool, i: int) -> bool:
 
 
 def _traffic(
-    client, owner, experiment, prefix: str, converts=_two_in_three
+    client,
+    owner,
+    experiment,
+    prefix: str,
+    converts=_two_in_three,
+    sent: Optional[Dict[bool, List[Tuple[int, float]]]] = None,
 ) -> Tuple[int, int, int, int]:
     """Assign 24 users; some convert, a few of them more than once.
 
     User ``i`` converts when ``converts(is_control, i)``: by default two in
-    three, whatever their arm.
+    three, whatever their arm.  With ``sent``, each converter's events are
+    added to ``sent[is_control]`` as (number of events, value of each).
 
     Returns the counts the analysis should use: (control converters, control
     users, treatment converters, treatment users).
@@ -102,14 +109,17 @@ def _traffic(
         counts[is_control][0] += 1
         # Every other converter sends the event three times, with values that
         # would move a sum or a mean.
-        for _ in range(3 if i % 2 else 1):
+        events, value = (3, 250.0) if i % 2 else (1, 0.0)
+        if sent is not None:
+            sent[is_control].append((events, value))
+        for _ in range(events):
             track(
                 client,
                 key,
                 user_id,
                 event,
                 experiment_key=experiment["key"],
-                value=250.0 if i % 2 else 0.0,
+                value=value,
             )
     # Events from a user who was never assigned do not count.
     track(client, key, f"{prefix}-stranger", event, experiment_key=experiment["key"])
@@ -140,14 +150,9 @@ def test_every_shipped_role_reads_the_sequential_analysis(
     assert anonymous.status_code == 401
 
 
-@pytest.mark.parametrize(
-    "metric_type", ["conversion", "revenue", "count", "duration", "custom"]
-)
-def test_it_counts_users_who_sent_the_event_whatever_the_metric_type(
-    client, db_session, metric_type
-):
-    owner, experiment = _running(client, db_session, metric_type=metric_type)
-    counts = _traffic(client, owner, experiment, f"seq-{metric_type}")
+def test_a_conversion_counts_the_users_who_sent_the_event(client, db_session):
+    owner, experiment = _running(client, db_session, metric_type="conversion")
+    counts = _traffic(client, owner, experiment, "seq-conversion")
     expected = SequentialTestingService().compute_always_valid_ci(
         *counts, alpha=0.05, tau_squared=0.001
     )
@@ -155,10 +160,74 @@ def test_it_counts_users_who_sent_the_event_whatever_the_metric_type(
         f"/api/v1/results/{experiment['id']}/sequential", headers=auth(owner)
     )
     assert resp.status_code == 200, resp.text
+    assert resp.json()["analysis"] == "proportion"
     interval = resp.json()["confidence_sequence"]
     assert interval["sample_size"] == counts[1] + counts[3] == 24
     assert interval["lower"] == pytest.approx(expected.lower, rel=1e-12)
     assert interval["upper"] == pytest.approx(expected.upper, rel=1e-12)
+
+
+def _mean_oracle(
+    values: Dict[bool, List[Fraction]], users: Dict[bool, int]
+) -> Tuple[float, float, float]:
+    """lambda and the bounds of the confidence sequence of a difference in
+    means at alpha 0.05 and tau_squared 0.001, computed here and not by the
+    product: ``Fraction`` for each arm's mean and the per-user variance pooled
+    over both arms (every assigned user, 0 for one with no value), 50-digit
+    ``Decimal`` for the rest.  V = s2p (1/nc + 1/nt), the mixing variance
+    0.001 s2p."""
+    n_c, n_t = users[True], users[False]
+    mean_c, mean_t = sum(values[True]) / n_c, sum(values[False]) / n_t
+    within = (
+        sum((v - mean_c) ** 2 for v in values[True])
+        + (n_c - len(values[True])) * mean_c**2
+    )
+    within += (
+        sum((v - mean_t) ** 2 for v in values[False])
+        + (n_t - len(values[False])) * mean_t**2
+    )
+    pooled = within / (n_c + n_t - 2)
+    V = pooled * (Fraction(1, n_c) + Fraction(1, n_t))
+    with localcontext() as ctx:
+        ctx.prec = 50
+        v, mix, delta = _decimal(V), _decimal(pooled) / 1000, _decimal(mean_t - mean_c)
+        lam = (
+            (v / (v + mix)).ln() / 2 + mix * delta * delta / v / (2 * (v + mix))
+        ).exp()
+        half = (
+            v * (v + mix) / mix * (2 * Decimal(20).ln() + ((v + mix) / v).ln())
+        ).sqrt()
+        return float(lam), float(delta - half), float(delta + half)
+
+
+@pytest.mark.parametrize("metric_type", ["revenue", "count", "duration", "custom"])
+def test_a_mean_metric_is_compared_by_each_users_value(client, db_session, metric_type):
+    """A converter sends either one event worth 0 or three worth 250: a count
+    metric's value is the number of events (1 or 3), every other mean type's
+    the total (0 or 750); a user with no event is 0."""
+    owner, experiment = _running(client, db_session, metric_type=metric_type)
+    sent: Dict[bool, List[Tuple[int, float]]] = {True: [], False: []}
+    counts = _traffic(client, owner, experiment, f"seq-{metric_type}", sent=sent)
+    values = {
+        arm: [
+            Fraction(events if metric_type == "count" else int(events * value))
+            for events, value in rows
+        ]
+        for arm, rows in sent.items()
+    }
+    lam, lower, upper = _mean_oracle(values, {True: counts[1], False: counts[3]})
+    resp = client.get(
+        f"/api/v1/results/{experiment['id']}/sequential", headers=auth(owner)
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["analysis"] == "mean"
+    assert body["metric_id"] == experiment["metrics"][0]["id"]
+    interval = body["confidence_sequence"]
+    assert interval["sample_size"] == counts[1] + counts[3] == 24
+    assert interval["lower"] == pytest.approx(lower, rel=1e-12)
+    assert interval["upper"] == pytest.approx(upper, rel=1e-12)
+    assert body["msprt_result"]["lambda_ratio"] == pytest.approx(lam, rel=1e-12)
 
 
 #: The stored settings of the slice test. Not the defaults (0.05, 0.001), so a

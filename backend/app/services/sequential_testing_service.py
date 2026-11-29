@@ -15,6 +15,12 @@ an empty list.  The O'Brien-Fleming and Pocock boundaries this service used to
 report did not hold their stated significance level (#232), and nothing counted
 the looks they were indexed by.  The stop/continue decision is mSPRT alone,
 which stays valid however often the results are read.
+
+A conversion metric is compared as a difference in proportions
+(``run_sequential_analysis``).  A revenue, count, duration or custom metric is
+compared as a difference in means per assigned user
+(``run_mean_sequential_analysis``), on the values ``mean_arms.prepare_mean_arms``
+read: see ``_mean_msprt`` for the variance and the mixing variance.
 """
 
 import logging
@@ -22,7 +28,9 @@ import math
 import sys
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from backend.app.services.mean_arms import PreparedMeanArms
 
 logger = logging.getLogger(__name__)
 
@@ -519,8 +527,90 @@ class SequentialTestingService:
             tau_squared=tau_squared,
         )
 
-        # 3. Long-running risk (advisory; never a stopping rule)
-        total_sample = control_total + treatment_total
+        return self._analysis(
+            msprt_result,
+            confidence_sequence,
+            total_sample=control_total + treatment_total,
+            actual_days=actual_days,
+            expected_days=expected_days,
+            required_sample_size=required_sample_size,
+        )
+
+    def run_mean_sequential_analysis(
+        self,
+        prepared: Optional[PreparedMeanArms],
+        config: Dict[str, Any],
+    ) -> SequentialAnalysis:
+        """
+        Run the sequential analysis of a mean metric: the difference in the
+        mean per assigned user, treatment minus control.
+
+        ``prepared`` is the ``PreparedMeanArms`` that
+        ``mean_arms.prepare_mean_arms`` read: the control is its arm whose
+        variant ``is_control``, the treatment its first other arm.  Each arm's
+        users are its ``n`` assigned users, each with the value read for them
+        (0 for a user with none); ``_mean_msprt`` computes the mSPRT and its
+        confidence sequence from each arm's ``(n, sum of values, sum of
+        squared values)``.  With no treatment arm, or ``prepared`` None (the
+        experiment has no control or no treatment variant), an arm with no
+        arm to read has no users, and nothing is measured.
+
+        ``config`` is ``run_sequential_analysis``'s.  For a mean,
+        ``tau_squared`` is a multiple of the pooled per-user variance (see
+        ``_mean_msprt``), with the same default, 0.001.
+
+        Raises:
+            TypeError: ``prepared`` is neither a ``PreparedMeanArms`` nor None:
+                per-user values are read by ``prepare_mean_arms`` and nowhere
+                else.
+            ValueError: ``prepared`` has no arm that is the control.
+        """
+        if prepared is not None and not isinstance(prepared, PreparedMeanArms):
+            raise TypeError(
+                "run_mean_sequential_analysis takes the PreparedMeanArms that "
+                "mean_arms.prepare_mean_arms returns, not "
+                f"{type(prepared).__name__}"
+            )
+        arms = prepared.arms if prepared is not None else ()
+        control = next((arm for arm in arms if arm[0].is_control), None)
+        if prepared is not None and control is None:
+            raise ValueError("No variant is the control")
+        treatment = next((arm for arm in arms if not arm[0].is_control), None)
+        no_users: MeanArmSums = (0, 0.0, 0.0)
+        control_sums = (
+            _arm_sums(control[1], control[3]) if control is not None else no_users
+        )
+        treatment_sums = (
+            _arm_sums(treatment[1], treatment[3]) if treatment is not None else no_users
+        )
+        msprt_result, confidence_sequence = _mean_msprt(
+            control_sums,
+            treatment_sums,
+            tau_squared=config.get("tau_squared", 0.001),
+            alpha=config.get("alpha", 0.05),
+        )
+        return self._analysis(
+            msprt_result,
+            confidence_sequence,
+            total_sample=control_sums[0] + treatment_sums[0],
+            actual_days=config.get("actual_days", 0),
+            expected_days=config.get("expected_days", 14),
+            required_sample_size=config.get("required_sample_size", 10000),
+        )
+
+    def _analysis(
+        self,
+        msprt_result: MSPRTResult,
+        confidence_sequence: Optional[ConfidenceSequence],
+        *,
+        total_sample: int,
+        actual_days: int,
+        expected_days: int,
+        required_sample_size: int,
+    ) -> SequentialAnalysis:
+        """The analysis around an mSPRT result and its confidence sequence:
+        the long-running risk, the one-point trajectory and the action."""
+        # Long-running risk (advisory; never a stopping rule)
         long_running_risk = self.estimate_long_running_risk(
             actual_days=actual_days,
             expected_days=expected_days,
@@ -528,7 +618,7 @@ class SequentialTestingService:
             required_sample_size=required_sample_size,
         )
 
-        # 4. Evidence trajectory (single point for current data)
+        # Evidence trajectory (single point for current data)
         evidence_trajectory = [
             EvidencePoint(
                 sample_size=total_sample,
@@ -538,7 +628,7 @@ class SequentialTestingService:
             )
         ]
 
-        # 5. Determine recommended action (mSPRT alone)
+        # Determine recommended action (mSPRT alone)
         recommended_action = self._determine_action(msprt_result=msprt_result)
 
         return SequentialAnalysis(
@@ -595,3 +685,125 @@ class SequentialTestingService:
         if msprt_result.can_stop:
             return "stop_for_effect"
         return "continue"
+
+
+# ---------------------------------------------------------------------------
+# A difference in means (#2214)
+# ---------------------------------------------------------------------------
+
+#: One arm of a mean metric as ``_mean_msprt`` reads it: ``(n, sum of values,
+#: sum of squared values)`` over its ``n`` assigned users, 0 for a user with
+#: no value.
+MeanArmSums = Tuple[int, float, float]
+
+
+def _arm_sums(n: int, values: Sequence[float]) -> MeanArmSums:
+    """An arm's ``(n, sum, sum of squares)``: ``n`` assigned users, and the
+    value of each who has one (the others are 0 and add nothing)."""
+    return (int(n), math.fsum(values), math.fsum(v * v for v in values))
+
+
+#: An arm's sum of squared deviations, ``sum of squares - sum**2 / n``, at or
+#: below this share of its sum of squares is rounding, and counts as 0.  When
+#: every user has the same value the exact answer is 0, but a value with no
+#: exact binary form (0.1, 9.99) leaves a residue of either sign: unchecked, 5
+#: users at 0.1 against 5 at 0 measure a variance and stop at the largest
+#: float.  Measured with ``_arm_sums``'s fsum sums over 341,556 such arms
+#: (values 1e-6 to 1e9, 2 to 100,000 users), the residue was at most 4.4e-16
+#: of the sum of squares (two machine epsilons); 1e-12 is over 2,000 times
+#: that.
+#: For an arm whose values vary, the share is about the square of their
+#: coefficient of variation, so only values within about one part in a
+#: million of each other read as the same.  It is applied to each arm, so a
+#: constant arm of large values cannot hide the other arm's spread.
+_WITHIN_ROUNDING = 1e-12
+
+
+def _deviations(n: int, total: float, squares: float) -> float:
+    """An arm's sum of squared deviations from its mean, 0 when what is left
+    is rounding (``_WITHIN_ROUNDING``)."""
+    deviations = squares - total * total / n
+    if deviations <= _WITHIN_ROUNDING * squares:
+        return 0.0
+    return deviations
+
+
+def _mean_msprt(
+    control: MeanArmSums,
+    treatment: MeanArmSums,
+    *,
+    tau_squared: float,
+    alpha: float,
+) -> Tuple[MSPRTResult, Optional[ConfidenceSequence]]:
+    """The mSPRT and its confidence sequence for a difference in means, from
+    each arm's ``(n, sum, sum of squares)`` alone.
+
+    A pure function of its arguments: it reads nothing and holds nothing.
+    With each arm's mean ``ybar = sum / n`` and the difference
+    ``delta = ybar_t - ybar_c``:
+
+    * ``s2p``, the within-arm variance pooled over both arms:
+      ``(SS_c + SS_t) / (n_c + n_t - 2)``, each ``SS = sum of squares -
+      sum**2 / n``;
+    * ``V = s2p * (1 / n_c + 1 / n_t)``, the variance of ``delta``;
+    * the mixing variance ``tau2 = tau_squared * s2p``: the stored
+      ``tau_squared`` is a multiple of the per-user variance, so the test
+      answers the same whatever unit the values are in;
+    * ``Lambda = sqrt(V / (V + tau2)) * exp(tau2 * Z**2 / (2 * (V + tau2)))``
+      with ``Z = delta / sqrt(V)``, capped as ``compute_msprt`` caps it, and
+      the confidence sequence ``delta +/- confidence_sequence_half_width(V,
+      tau2, alpha)``, which excludes 0 exactly when ``Lambda >= 1 / alpha``.
+      The interval is not clipped: a difference in means has no fixed range.
+
+    The variance is pooled, not each arm's own (``s2_c / n_c + s2_t / n_t``):
+    with a zero-inflated, right-skewed value an arm's own variance moves with
+    its mean (an arm that drew few buyers also looks precise), and at an
+    uneven split the per-arm variance stops A/A experiments far more often
+    than alpha allows, all in one direction
+    (``test_sequential_means_battery.py``).
+
+    When either arm has fewer than 2 users, or ``V`` is 0 (in both arms every
+    user's value is the arm's mean; an arm's ``SS`` within rounding of 0,
+    ``_WITHIN_ROUNDING``, is 0), nothing is measured: ``Lambda`` is 1,
+    ``can_stop`` false, and there is no confidence sequence (None).
+    """
+    boundary = 1.0 / alpha
+    n_c, sum_c, squares_c = control
+    n_t, sum_t, squares_t = treatment
+    unmeasured = MSPRTResult(
+        lambda_ratio=1.0,
+        always_valid_p_value=1.0,
+        can_stop=False,
+        evidence_strength=EvidenceStrength.INCONCLUSIVE,
+        boundary=boundary,
+    )
+    if n_c < 2 or n_t < 2:
+        return unmeasured, None
+    within = _deviations(n_c, sum_c, squares_c) + _deviations(n_t, sum_t, squares_t)
+    pooled = within / (n_c + n_t - 2)
+    variance = pooled * (1.0 / n_c + 1.0 / n_t)
+    if variance <= 0.0:
+        return unmeasured, None
+    mixing = tau_squared * pooled
+    delta = sum_t / n_t - sum_c / n_c
+    z = delta / math.sqrt(variance)
+    log_lambda = 0.5 * math.log(variance / (variance + mixing)) + mixing * z**2 / (
+        2.0 * (variance + mixing)
+    )
+    lambda_ratio = math.exp(min(log_lambda, _LOG_FLOAT_MAX))
+    msprt = MSPRTResult(
+        lambda_ratio=lambda_ratio,
+        always_valid_p_value=min(1.0, 1.0 / lambda_ratio),
+        can_stop=lambda_ratio >= boundary,
+        evidence_strength=SequentialTestingService._classify_evidence(
+            lambda_ratio, boundary
+        ),
+        boundary=boundary,
+    )
+    half_width = SequentialTestingService.confidence_sequence_half_width(
+        variance, mixing, alpha
+    )
+    lower, upper = delta - half_width, delta + half_width
+    return msprt, ConfidenceSequence(
+        lower=lower, upper=upper, width=upper - lower, sample_size=n_c + n_t
+    )
