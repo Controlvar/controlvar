@@ -81,11 +81,17 @@ describe('where an address leads', () => {
 });
 
 describe('the warnings in each place', () => {
+  /** The editor's page is on another host than the pages: a link there is on one of the experiment's sites. */
+  const EDITOR_PAGE = 'https://landing.example.com/start';
+  const PAGES = [{ match: 'prefix' as const, url: 'https://shop.example.com/' }];
   const CHANGES = [
     { op: 'set_attribute', selector: '#pay', name: 'href', value: 'https://pay.example.net/checkout' },
     { op: 'set_image', selector: '#hero', src: 'https://cdn.other.net/hero.png', alt: 'Hero' },
     { op: 'set_attribute', selector: '#home', name: 'href', value: '/' },
+    { op: 'set_attribute', selector: '#landing', name: 'href', value: 'https://landing.example.com/offer' },
   ];
+  const experiment = () =>
+    withBChanges({ version: 1, changes: CHANGES }, { visual_config: { version: 1, editor_url: EDITOR_PAGE, pages: PAGES, goals: [] } });
   const EXPECTED = [
     "Variant B links to pay.example.net, which is not one of this experiment's sites. Check that you meant to send visitors there.",
     "Variant B shows an image from cdn.other.net, which is not one of this experiment's sites.",
@@ -100,20 +106,20 @@ describe('the warnings in each place', () => {
   }
 
   it("the experiment page's change list", () => {
-    render(<VisualPagesSection experiment={withBChanges({ version: 1, changes: CHANGES })} />);
+    render(<VisualPagesSection experiment={experiment()} />);
     sameWarnings('the change list', screen.getByTestId('visual-pages'));
   });
 
   it('the Start confirm', () => {
-    render(<VisualStartConfirm experiment={withBChanges({ version: 1, changes: CHANGES })} questionId="q" />);
+    render(<VisualStartConfirm experiment={experiment()} questionId="q" />);
     sameWarnings('the Start confirm', screen.getByTestId('visual-start-confirm'));
   });
 
   it("the visual editor's Start step", async () => {
     const t = designEnv(
       designSession({
-        pages: [{ match: 'prefix', url: 'https://shop.example.com/' }],
-        editor_url: 'https://shop.example.com/',
+        pages: PAGES,
+        editor_url: EDITOR_PAGE,
         variants: [
           { id: 'v-control', name: 'Control', is_control: true, traffic_allocation: 50, visual_changes: null },
           { id: 'v-b', name: 'Variant B', is_control: false, traffic_allocation: 50, visual_changes: { version: 1, changes: CHANGES } },

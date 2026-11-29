@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { BrowserContext, Page } from "@playwright/test";
+import { TOKEN_STORAGE_KEY } from "../../env";
 import { contentType, EDITOR, SITE } from "../editor";
 import { expect, test } from "../runtime.fixture";
 import { abortOthers, FRONTEND } from "./panel";
@@ -104,10 +105,10 @@ function exported(pathname: string): { path: string; type: string } | null {
 async function routeDashboard(context: BrowserContext): Promise<Dashboard> {
   const api: Dashboard["api"] = [];
   await context.addInitScript(
-    ([editor, token]) => {
-      if (location.origin === editor) localStorage.setItem("experimently.token", token);
+    ([editor, key, token]) => {
+      if (location.origin === editor) localStorage.setItem(key, token);
     },
-    [EDITOR, `test-token-${"t".repeat(20)}`] as const,
+    [EDITOR, TOKEN_STORAGE_KEY, `test-token-${"t".repeat(20)}`] as const,
   );
   await context.route(`${EDITOR}/**`, async (route) => {
     const request = route.request();
@@ -141,7 +142,7 @@ async function routeDashboard(context: BrowserContext): Promise<Dashboard> {
   return { api };
 }
 
-/** The preview link's page on SITE: it records what it sees as the window that opened it, none or one. */
+/** The preview link's page on SITE, with what Panel check D reads. */
 async function routePreview(context: BrowserContext): Promise<void> {
   await context.route(`${SITE}/**`, async (route) => {
     await route.fulfill({
@@ -180,7 +181,7 @@ test("the phone-sized window opens on the variant's preview link at 390 by 844, 
   expect(seen.width, "the window's width").toBe(390);
   expect(seen.height, "the window's height").toBe(844);
   expect(seen.name, "the window's name").toBe("controlvar-phone");
-  expect(seen.openedBy, "the window that opened the preview's page").toBe("none");
+  expect(seen.openedBy, "Panel check D").toBe("none");
   const minted = dashboard.api.filter((call) => call.method === "POST" && call.path.endsWith("/visual/preview-links"));
   expect(minted.map((call) => call.body)).toEqual([{ variant_id: "v-2" }]);
 });

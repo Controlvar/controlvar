@@ -52,22 +52,22 @@ const BODY = `<h1>Spring sale</h1>
 <p><a id="help" href="/help">Help</a></p>`;
 
 const DESIGN_PATH = `${SESSIONS_PATH}/current/experiment`;
-const SEGMENT = { id: "seg-canary-41", name: "Canary segment", kind: "rules", rules_valid: true };
+/** A segment id must look like a UUID for a stored rule to open in the builder: this one ends in the canary's number. */
+const SEGMENT = { id: "5e9ca000-0000-4000-8000-000000000041", name: "Canary segment 41", kind: "rules", rules_valid: true };
 const GROUP = { id: "grp-canary-42", name: "Canary group" };
 const OTHER_GROUP = { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "Homepage tests" };
 const METRIC = { id: "metric-canary-44", name: "Purchases", event_name: "buy", metric_type: "conversion", is_primary: true };
 const QA = "qa-canary-45@example.test";
 /** Values the panel holds that no message to the page may carry. */
-const CANARIES = [SEGMENT.id, GROUP.id, METRIC.id, "7.3", QA, TOKEN];
+const CANARIES = [SEGMENT.id, SEGMENT.name, GROUP.id, GROUP.name, METRIC.id, "7.3", QA, TOKEN];
 const DESIGN_CHANGED =
   "This experiment's design changed in Controlvar after the editor loaded it, so this step was not saved. Reload the editor to see the change.";
 const NOT_A_DRAFT = "This experiment is no longer a draft, so the visual editor cannot change it.";
 
-/** The stored audience: visitors landing on /shop. (The canary segment comes from the segments read.) */
-const STORED_RULES = {
-  logical_operator: "AND",
-  groups: [{ logical_operator: "AND", conditions: [{ attribute: "web_landing_path", operator: "starts_with", value: "/shop" }] }],
-};
+/** The stored audience: visitors landing on /shop who are in the canary segment (named by the segments read). */
+const LANDING = { attribute: "web_landing_path", operator: "starts_with", value: "/shop" };
+const IN_SEGMENT = { attribute: "segment", operator: "in_segment", value: SEGMENT.id };
+const STORED_RULES = { logical_operator: "AND", groups: [{ logical_operator: "AND", conditions: [LANDING, IN_SEGMENT] }] };
 
 interface Design {
   round: number;
@@ -270,7 +270,7 @@ test("each step saves only its own part with the version it last read, and the a
   expect(audience.design_etag).toBe(etagOf(1));
   expect(audience.targeting_rules).toEqual({
     ...STORED_RULES,
-    groups: [{ ...STORED_RULES.groups[0], conditions: [{ ...STORED_RULES.groups[0].conditions[0], value: "/sale" }] }],
+    groups: [{ ...STORED_RULES.groups[0], conditions: [{ ...LANDING, value: "/sale" }, IN_SEGMENT] }],
   });
   expect(Object.keys(split).sort()).toEqual(["design_etag", "mutual_exclusion_group_id", "variants"]);
   expect(split.design_etag).toBe(etagOf(2));
@@ -384,7 +384,7 @@ test("through all five steps, every message both ways is a type the contract mar
   visualPackage,
 }) => {
   await recordMessages(context);
-  const { frame, patches, ticket } = await openDesign(page, context, visualPackage);
+  const { frame, patches, ticket, editor } = await openDesign(page, context, visualPackage);
 
   // 1. Page changes: a pick on the page, the outline, a change.
   await pickOnPage(page, frame, "Pick an element on the page");
@@ -421,6 +421,10 @@ test("through all five steps, every message both ways is a type the contract mar
   await frame.getByRole("button", { name: "Close the editor" }).click();
   await expect.poll(async () => (await messagesIn(page)).some((message) => message.type === "close")).toBe(true);
 
+  // The panel loaded the values the canaries stand for: the segment and the groups were read.
+  const reads = (path: string) => editor.api.filter((call) => call.method === "GET" && call.path === `${SESSIONS_PATH}/current/${path}`).length;
+  expect(reads("segments"), "segments reads").toBeGreaterThan(0);
+  expect(reads("exclusion-groups"), "exclusion group reads").toBeGreaterThan(0);
   const stepsSaved = patches.map((call) => Object.keys(call.body as object).filter((key) => key !== "design_etag").sort().join("+"));
   expect(stepsSaved, `steps saved ${JSON.stringify(stepsSaved)}`).toEqual(["targeting_rules", "variants", "goals+metrics"]);
 

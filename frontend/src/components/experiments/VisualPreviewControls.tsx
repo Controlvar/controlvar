@@ -172,6 +172,11 @@ export function VisualPreviewControls({ experimentId, variant }: VisualPreviewCo
           {error}
         </p>
       )}
+      {link !== null && copy === 'failed' && code === null && (
+        <code className="mt-1 block select-all break-all text-xs text-slate-800" data-testid="visual-preview-link-to-copy">
+          {link.url}
+        </code>
+      )}
       {link !== null && (
         <p className="mt-1 text-slate-700" data-testid="visual-preview-notice">
           {previewNotice(link.expires_at)}

@@ -13,7 +13,9 @@
 import fs from 'fs';
 import path from 'path';
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import ExperimentDetailPage from '@/pages/experiments/[id]';
+import { apiFetch } from '@/services/api';
 import { RulesSummary } from '@/components/experiments/RulesSummary';
 import { TargetingSection } from '@/components/experiments/TargetingSection';
 import { splitText, successMetricName, VisualStartConfirm } from '@/components/experiments/VisualStartConfirm';
@@ -24,6 +26,7 @@ import { isEditableTargeting, targetingPayload } from '@/utils/experimentTargeti
 import { jsonToRules } from '@/utils/targeting';
 import { AUDIENCE_OPERATORS } from '@/visual-editor/design';
 import { STEP_NAMES } from '@/visual-editor/texts';
+import { makeRouter, routedApi } from '../pages/helpers/apiMock';
 import { visualDraft } from '../pages/helpers/visualExperiment';
 import { TOKEN, type Call } from './panel-env';
 import { designEnv, designExperiment, ETAG_1, goTo, openPanel, settle } from './panel-design-env';
@@ -31,6 +34,25 @@ import { designEnv, designExperiment, ETAG_1, goTo, openPanel, settle } from './
 jest.mock('@/hooks/useSegmentList', () => ({
   useSegmentList: () => ({ state: 'idle', segments: [], retry: () => undefined }),
 }));
+
+// The experiment page, rendered for the words it shows: its reads come from here.
+jest.mock('@/services/api', () => ({
+  ...jest.requireActual('@/services/api'),
+  apiFetch: jest.fn(),
+}));
+const mockRouter = makeRouter({ pathname: '/experiments/[id]', query: { id: 'exp-1' } });
+jest.mock('next/router', () => ({ useRouter: () => mockRouter }));
+jest.mock('next/head', () => {
+  const Head = ({ children }: { children: React.ReactNode }) => <>{children}</>;
+  Head.displayName = 'MockHead';
+  return Head;
+});
+const mockUseAuth = jest.fn(() => ({
+  user: { id: 'user-1', email: 'admin@demo.com', username: 'admin', role: 'ADMIN', is_superuser: false },
+  status: 'authenticated',
+}));
+jest.mock('@/contexts/AuthContext', () => ({ useAuth: () => mockUseAuth() }));
+const mockedApiFetch = apiFetch as jest.MockedFunction<typeof apiFetch>;
 
 const GROUP = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'Homepage tests' };
 const SRC = path.join(__dirname, '..', '..');
@@ -73,6 +95,7 @@ function asExperiment(stored: Record<string, unknown>): Experiment {
     variants: (stored.variants as Record<string, unknown>[]).map((v) => ({ ...v, description: null, configuration: null })) as unknown as Experiment['variants'],
     metrics: stored.metrics as Experiment['metrics'],
     design_etag: stored.design_etag as string,
+    mutual_exclusion_group_id: (stored.mutual_exclusion_group as { id: string } | null)?.id ?? null,
   });
 }
 
@@ -120,12 +143,25 @@ describe('the settings saved in the editor, said the same way on the experiment 
 
     const experiment = asExperiment(api.stored());
     const page = render(<VisualStartConfirm experiment={experiment} questionId="q" />);
+    // The experiment page itself, for the group and the metrics as it shows them.
+    mockedApiFetch.mockImplementation(
+      routedApi([
+        { path: '/api/v1/experiments/exp-1', handler: () => experiment },
+        { path: '/api/v1/holdout', handler: () => null },
+        { path: `/api/v1/mutual-exclusion-groups/${GROUP.id}`, handler: () => ({ ...GROUP, description: null, status: 'active', experiments: [] }) },
+      ]) as unknown as typeof apiFetch,
+    );
+    const detail = within(render(<ExperimentDetailPage />).container);
+    const groupRow = await detail.findByTestId('experiment-exclusion-group');
     const dashboard = {
       who: (page.container.querySelector('[data-testid="targeting-summary"]') as HTMLElement).textContent,
       split: `Split: ${splitText(experiment)}`,
-      group: `Exclusion group: ${GROUP.name}`,
+      group: `Exclusion group: ${groupRow.textContent}`,
       success: `Success: ${successMetricName(experiment)}`,
-      metrics: `Metrics: ${experiment.metrics.map((m) => m.name).join(', ')}`,
+      metrics: `Metrics: ${detail
+        .getAllByTestId('metric-row')
+        .map((row) => row.querySelector('span')?.textContent)
+        .join(', ')}`,
     };
     for (const key of Object.keys(panel) as (keyof typeof panel)[]) {
       if (panel[key] !== dashboard[key]) throw new Error(`${key}: panel ${JSON.stringify(panel[key])} != page ${JSON.stringify(dashboard[key])}`);

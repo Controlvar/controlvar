@@ -32,6 +32,16 @@ const mockedApiFetch = apiFetch as jest.MockedFunction<typeof apiFetch>;
 const LINK = { url: 'https://shop.example.com/#controlvar-preview=' + 'p'.repeat(43), expires_at: '2026-12-01T10:00:00Z' };
 const KEY = { id: 'k-1', name: 'Website: shop.example.com', key: 'ek_' + 'k'.repeat(40), prefix: 'ek_kkkk', created_at: '2026-11-29T00:00:00Z', environment: 'production' };
 
+/**
+ * What the key can do, copied by hand from the design it was built to, word for word. Each sentence is a
+ * claim the pull request pins to a test; the constant the page shows must not drift from these words.
+ */
+const DESIGNED_KEY_WORDS =
+  'This key goes in your page, so anyone who opens the page can read it. It can do anything a browser SDK key can do. ' +
+  'It has no scopes, so the routes that need sdk:ruleset or mcp:read refuse it. It answers for whichever visitor id it is ' +
+  'sent: which variant that id gets, whether it is in a segment, and which experiments it is assigned to. The key is yours: ' +
+  'if your Controlvar account is turned off it stops working, and visitors see your pages as they are.';
+
 type Call = { path: string; init: { method?: string; json?: unknown } };
 let calls: Call[];
 let refuse: ApiError | null;
@@ -98,10 +108,25 @@ describe('the preview controls', () => {
     count('posts', posts().length, 1);
     expect(posts()[0].init.json).toEqual({ variant_id: 'v-2' });
     expect(writeText).toHaveBeenCalledWith(LINK.url);
-    expect(within(row).getByTestId('visual-preview-notice').textContent).toMatch(
-      /^Anyone with this link can see this variant on your page until .+\. Opening it is not counted\.$/,
+    // The date is the link's own expiry, as this browser writes a date and time.
+    const until = new Date(LINK.expires_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    expect(until).toMatch(/2026/);
+    expect(within(row).getByTestId('visual-preview-notice').textContent).toBe(
+      `Anyone with this link can see this variant on your page until ${until}. Opening it is not counted.`,
     );
     open.mockRestore();
+  });
+
+  it('a copy that fails shows the link as text, to select and copy', async () => {
+    Object.assign(navigator, { clipboard: undefined });
+    render(<VisualPagesSection experiment={visualDraft()} mayChange />);
+    const row = variantRow('Variant B');
+    fireEvent.click(control(row, 'Copy preview link'));
+    await settle();
+    expect(within(row).getByTestId('visual-preview-status')).toHaveTextContent('Could not copy. Select the link and copy it.');
+    const shown = within(row).queryByText(LINK.url);
+    if (shown === null) throw new Error('the link to copy is not on screen');
+    expect(shown.closest('a')).toBeNull();
   });
 
   it('the phone-sized window opens in the click, at phone size, and is sent to the link', async () => {
@@ -214,6 +239,7 @@ describe('the website key', () => {
       'Create a key for your website: help.example.com',
     ]);
     expect(keys).toHaveTextContent(WEBSITE_KEY_COPY.about);
+    expect(WEBSITE_KEY_COPY.about).toBe(DESIGNED_KEY_WORDS);
     fireEvent.click(within(keys).getAllByRole('button')[0]);
     await settle();
     const created = calls.filter((call) => call.path === '/api/v1/api-keys');
