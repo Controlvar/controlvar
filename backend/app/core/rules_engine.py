@@ -7,7 +7,7 @@ This module provides functions for evaluating targeting rules against user conte
 import hashlib
 import logging
 import math
-from datetime import datetime
+from datetime import datetime, timezone
 from datetime import time as datetime_time
 from typing import Any, Callable, Dict, Optional
 
@@ -487,6 +487,15 @@ GEO_UNITS = frozenset(
 # answers 422, which is loud, not silent.
 
 
+def _as_utc(moment: datetime) -> datetime:
+    """``moment`` as an aware datetime: a zoneless one is read as UTC.
+
+    ``before`` and ``after`` compare moments, and Python refuses to compare a
+    zoneless datetime with a zoned one.
+    """
+    return moment.replace(tzinfo=timezone.utc) if moment.utcoffset() is None else moment
+
+
 def _date_or_none(value: Any) -> Optional[datetime]:
     """``value`` read as a date the way ``before``, ``after`` and ``between``'s
     date path read a rule's value, or ``None`` where that fails.
@@ -822,13 +831,13 @@ def apply_operator(
         try:
             # Convert to datetime if not already
             if isinstance(actual_value, str):
-                actual_date = datetime.fromisoformat(
-                    actual_value.replace("Z", "+00:00")
+                actual_date = _as_utc(
+                    datetime.fromisoformat(actual_value.replace("Z", "+00:00"))
                 )
             elif isinstance(actual_value, (int, float)):
-                actual_date = datetime.fromtimestamp(actual_value)
+                actual_date = datetime.fromtimestamp(actual_value, tz=timezone.utc)
             elif isinstance(actual_value, datetime):
-                actual_date = actual_value
+                actual_date = _as_utc(actual_value)
             else:
                 logger.debug(
                     "%s: a %s is not a date",
@@ -838,13 +847,13 @@ def apply_operator(
                 return False
 
             if isinstance(expected_value, str):
-                expected_date = datetime.fromisoformat(
-                    expected_value.replace("Z", "+00:00")
+                expected_date = _as_utc(
+                    datetime.fromisoformat(expected_value.replace("Z", "+00:00"))
                 )
             elif isinstance(expected_value, (int, float)):
-                expected_date = datetime.fromtimestamp(expected_value)
+                expected_date = datetime.fromtimestamp(expected_value, tz=timezone.utc)
             elif isinstance(expected_value, datetime):
-                expected_date = expected_value
+                expected_date = _as_utc(expected_value)
             else:
                 _note_rule_problem(operator, "the value is not a date")
                 return False
