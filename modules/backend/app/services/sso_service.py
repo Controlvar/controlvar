@@ -24,6 +24,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import html
 import logging
 import re
 import secrets
@@ -32,7 +33,6 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode, urlparse
-from xml.sax.saxutils import quoteattr
 
 # defusedxml guards against entity-expansion / external-entity attacks when
 # parsing IdP-supplied SAML responses (Bandit B314, Semgrep use-defused-xml).
@@ -678,11 +678,13 @@ def _build_minimal_sp_metadata(
     """Build a minimal SAML 2.0 SP metadata XML string without external libraries.
 
     The same attributes the library's document carries, but no ``validUntil``.
+    Each value is escaped for a double-quoted attribute (``&``, ``<``, ``>``
+    and both quote characters).
     """
     return (
         '<?xml version="1.0"?>\n'
         '<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata"\n'
-        f"  entityID={quoteattr(sp_entity_id)}>\n"
+        f'  entityID="{html.escape(sp_entity_id, quote=True)}">\n'
         "  <md:SPSSODescriptor\n"
         '    AuthnRequestsSigned="false"\n'
         '    WantAssertionsSigned="true"\n'
@@ -690,7 +692,7 @@ def _build_minimal_sp_metadata(
         f"    <md:NameIDFormat>{SAML_NAMEID_FORMAT}</md:NameIDFormat>\n"
         "    <md:AssertionConsumerService\n"
         '      Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"\n'
-        f"      Location={quoteattr(sp_acs_url)}\n"
+        f'      Location="{html.escape(sp_acs_url, quote=True)}"\n'
         '      index="1"/>\n'
         "  </md:SPSSODescriptor>\n"
         "</md:EntityDescriptor>"
