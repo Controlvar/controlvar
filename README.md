@@ -196,9 +196,9 @@ Code, and the settings for Claude Desktop and Cursor. Its source is [`sdk/mcp`](
 
 ## Documentation
 
-- [Documentation home](docs/README.md)
-- [Architecture overview](docs/getting-started/architecture.md)
-- [Targeting rules](docs/feature-flags/create.md): operators, attribute aliases and examples
+- [Documentation home](https://docs.controlvar.com/)
+- [Architecture overview](https://docs.controlvar.com/getting-started/architecture/)
+- [Targeting rules](https://docs.controlvar.com/feature-flags/create/): operators, attribute aliases and examples
 - [The Controlvar books](https://github.com/amarkanday/controlvar-books): engineering, programming and the craft of
   shipping software, taught through this codebase, for newcomers to a language or framework, engineers who already
   code, and contributors (CC BY 4.0)
