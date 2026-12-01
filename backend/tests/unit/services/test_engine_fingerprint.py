@@ -109,6 +109,9 @@ ENGINE_FINGERPRINTS: Dict[str, str] = {
     # 1.14.0 (#1934): a metric's conversion window; no fixture here has one,
     # so 1.13.0's entries.
     "1.14.0": "99d7a3cc572e1181cf24400c893b7fbe6889425247dc2f1a759171ca5db39f84",
+    # 1.15.0: a completed or archived experiment is INCONCLUSIVE where it was
+    # CONTINUE_TESTING; no fixture here is one, so 1.14.0's entries.
+    "1.15.0": "99d7a3cc572e1181cf24400c893b7fbe6889425247dc2f1a759171ca5db39f84",
 }
 
 # Two ids where the control sorts AFTER the treatment, so an engine that

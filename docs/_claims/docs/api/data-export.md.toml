@@ -241,8 +241,14 @@ text = "winner_variant | string | Name of the winning variant, as /results repor
 by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,status,experiment_type,start_date,end_date,duration_days,total_assignments,total_events,winner_variant,recommendation"]
 
 [[unit]]
-text = "recommendation | string | SHIP_VARIANT, KEEP_CONTROL, CONTINUE_TESTING or INCONCLUSIVE (the sample-ratio check failed), as /results reports it; empty when the experiment's results cannot be computed (it has no control variant)"
-by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,status,experiment_type,start_date,end_date,duration_days,total_assignments,total_events,winner_variant,recommendation"]
+text = "recommendation | string | SHIP_VARIANT, KEEP_CONTROL, CONTINUE_TESTING or INCONCLUSIVE (the sample-ratio check failed, or a completed or archived experiment has no assignments stored, no significant difference, or a significantly better variant but not every variant at the minimum sample size: recommendation_reason in /results says which), as /results reports it; empty when the experiment's results cannot be computed (it has no control variant)"
+by = [
+    "docex:docs/api/data-export.md#experiment_id,experiment_name,status,experiment_type,start_date,end_date,duration_days,total_assignments,total_events,winner_variant,recommendation",
+    "test:backend/tests/integration/api/test_export_api.py::TestExportEqualsResults::test_a_completed_experiment_with_no_assignments_is_inconclusive_in_all_three",
+    "test:backend/tests/integration/api/test_export_api.py::TestExportEqualsResults::test_a_completed_flat_experiment_is_inconclusive_in_all_three",
+    "test:backend/tests/unit/services/test_ended_experiment_recommendation.py::test_an_ended_experiment_with_no_significant_difference_is_inconclusive",
+    "test:backend/tests/unit/services/test_ended_experiment_recommendation.py::test_an_ended_experiment_with_a_winner_below_the_minimum_is_inconclusive",
+]
 
 [[unit]]
 text = "Example curl"
@@ -501,13 +507,14 @@ text = "total_events | integer | Total tracking events"
 by = ["test:backend/tests/unit/services/test_export_columns_and_rules.py::test_the_overview_fields"]
 
 [[unit]]
-text = "experiments_with_winners | integer | Experiments created in the period that are significant on their primary metric now, whatever the recommendation and whatever the status: the same test that fills the winner_variant column of the experiment export. An experiment counts even when its recommendation is still CONTINUE_TESTING (below the minimum sample) or INCONCLUSIVE (a sample ratio mismatch), and a draft, paused or archived experiment counts if its analysis finds a winner. Computed on every call, so it costs as much as GET /export/experiments for the same period. Narrow start_date and end_date to make the call faster."
+text = "experiments_with_winners | integer | Experiments created in the period that are significant on their primary metric now, whatever the recommendation and whatever the status: the same test that fills the winner_variant column of the experiment export. An experiment counts even when its recommendation is still CONTINUE_TESTING (below the minimum sample) or INCONCLUSIVE (a sample ratio mismatch, or below the minimum sample once the experiment is completed or archived), and a draft, paused or archived experiment counts if its analysis finds a winner. Computed on every call, so it costs as much as GET /export/experiments for the same period. Narrow start_date and end_date to make the call faster."
 by = [
     "test:backend/tests/unit/services/test_export_columns_and_rules.py::test_the_overview_fields",
     "test:backend/tests/unit/services/test_export_overview_winners.py::test_the_count_is_the_export_winner_column_for_the_same_period",
     "test:backend/tests/unit/services/test_export_overview_winners.py::test_each_analysis_is_the_call_the_export_makes",
     "test:backend/tests/unit/services/test_export_overview_winners.py::test_one_analysis_per_experiment_and_none_for_an_empty_period",
     "test:backend/tests/integration/api/test_export_overview_winners.py::test_the_overview_counts_a_completed_experiment_with_a_winner",
+    "test:backend/tests/unit/services/test_ended_experiment_recommendation.py::test_an_ended_experiment_with_a_winner_below_the_minimum_is_inconclusive",
 ]
 
 [[unit]]

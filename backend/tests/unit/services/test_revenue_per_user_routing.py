@@ -97,6 +97,9 @@ REVENUE_RESULTS_FINGERPRINTS: Dict[str, str] = {
     # 1.14.0 (#1934): a metric's conversion window; no fixture here has one,
     # so 1.13.0's entries.
     "1.14.0": "3e62a8db9f08b6de51a3da68ef189cdcc3f8660659be503770a3fc7081cb6673",
+    # 1.15.0: a completed or archived experiment is INCONCLUSIVE where it was
+    # CONTINUE_TESTING; no fixture here is one, so 1.14.0's entries.
+    "1.15.0": "3e62a8db9f08b6de51a3da68ef189cdcc3f8660659be503770a3fc7081cb6673",
 }
 
 
