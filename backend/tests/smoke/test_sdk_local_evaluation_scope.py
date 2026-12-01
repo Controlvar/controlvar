@@ -4,10 +4,11 @@ Local evaluation starts from the ruleset, ``GET /api/v1/sdk/ruleset``: an SDK
 whose source never requests it can only send each evaluation to the server.
 This reads every SDK's source files (not its tests, examples or build output)
 and requires that the ruleset route appears in exactly ``sdk/js`` and
-``sdk/python``. It reads the flag relay's source (``relay/``) the same way:
-the relay is not an SDK, but a request for the ruleset there is local
-evaluation too, so it has to be listed here when it is added. Reads files
-only.
+``sdk/python``, and in the flag relay's source (``relay/``), read the same
+way. The relay is not an SDK: it names the route because it forwards it, so a
+local-evaluation SDK pointed at the relay fetches the server's ruleset through
+it. ``is_source`` is the file rule; test_relay_path_inventory.py reads the
+SDKs with it too. Reads files only.
 """
 
 from __future__ import annotations
@@ -72,18 +73,26 @@ def source_files() -> List[Tuple[Path, Path]]:
     ]
 
 
+def is_source(path: Path, rel: Path) -> bool:
+    """Whether *path* is a source file of the SDK (or the relay) that *rel*,
+    its path relative to its root, starts with: not a test, an example, a
+    dependency or build output."""
+    if (
+        not path.is_file()
+        or path.suffix not in SOURCE
+        or NOT_SOURCE & set(rel.parts[1:-1])
+    ):
+        return False
+    return not (
+        path.name.endswith(("_test.go", ".test.ts", ".test.tsx", ".spec.ts"))
+        or path.name.startswith("test_")
+    )
+
+
 def sources_naming_the_ruleset() -> Dict[str, List[str]]:
     found: Dict[str, List[str]] = {}
     for path, rel in source_files():
-        if (
-            not path.is_file()
-            or path.suffix not in SOURCE
-            or NOT_SOURCE & set(rel.parts[1:-1])
-        ):
-            continue
-        if path.name.endswith(
-            ("_test.go", ".test.ts", ".test.tsx", ".spec.ts")
-        ) or path.name.startswith("test_"):
+        if not is_source(path, rel):
             continue
         if ROUTE in path.read_text(encoding="utf-8", errors="replace"):
             found.setdefault(rel.parts[0], []).append(rel.as_posix())
@@ -92,7 +101,7 @@ def sources_naming_the_ruleset() -> Dict[str, List[str]]:
 
 def test_only_the_javascript_and_python_sdks_request_the_ruleset():
     found = sources_naming_the_ruleset()
-    assert sorted(found) == ["js", "python"], found
+    assert sorted(found) == ["js", "python", "relay"], found
 
 
 def test_the_scan_reads_every_sdk():
