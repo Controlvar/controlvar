@@ -97,7 +97,8 @@ flags whose stored rules a save would now refuse, including such patterns.
 ### SEMANTIC_VERSION (`semantic_version`)
 
 The attribute and the value are versions such as `1.2.3` or `1.2.3-beta.1`; a leading `v` on
-the attribute is ignored. An attribute that is not a whole version, such as `"17.4"`, does not match. In the
+the attribute is ignored. An attribute that is not a whole version, such as `"17.4"`, does not match. An
+attribute longer than 255 characters, not counting a leading `v`, does not match either. In the
 dashboard shape a short value is filled in: `17` is `17.0.0` and `17.4` is `17.4.0`. A
 pre-release comes before its release (`1.2.3-beta.1` is lower than `1.2.3`), and `eq` ignores
 build metadata (`1.0.0+build.1` equals `1.0.0+build.2`). A native condition with no
