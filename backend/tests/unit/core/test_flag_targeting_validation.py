@@ -20,6 +20,9 @@ Pinned here, without a database:
   "no rules" by ``normalise_targeting_rules`` (V7);
 * dashboard rules hold at most 1,000 groups and conditions in all, counted
   before any condition is converted (#828); experiments are not capped;
+* flag and experiment rules hold at most 10 ``regex`` conditions, the
+  segment number and message, counted before any pattern is checked, in
+  every rule, nested group and ``default_rule``;
 * the SDK ruleset vectors split exactly 164 accepted / 6 refused / 2 legacy
   rows the API now refuses (V12); since #1204 the refused include
   ``op-json-path`` and ``op-percentage-bucket``, operators flag evaluation does
@@ -45,7 +48,8 @@ from unittest.mock import MagicMock
 import pytest
 from pydantic import ValidationError
 
-from backend.app.core import targeting_adapter
+from backend.app.core import pattern_match, targeting_adapter
+from backend.app.core.pattern_match import iter_rule_patterns
 from backend.app.core.rules_engine import SEGMENT_MEMBERSHIP_KEY
 from backend.app.core.targeting_adapter import (
     MAX_LIST_ITEMS,
@@ -56,11 +60,13 @@ from backend.app.core.targeting_adapter import (
     segment_ids_in,
     validate_experiment_targeting,
     validate_flag_targeting,
+    validate_segment_rules,
 )
 from backend.app.core.validation_errors import render_validation_errors
 from backend.app.models.feature_flag import FeatureFlagStatus
 from backend.app.schemas.experiment import ExperimentUpdate
 from backend.app.schemas.feature_flag import FeatureFlagCreate, FeatureFlagUpdate
+from backend.app.schemas.flag_environment import FlagEnvironmentUpdate
 from backend.app.services import feature_flag_service as ffs
 from backend.scripts import generate_ruleset_vectors as ruleset_vectors
 from backend.tests.unit.core.test_experiment_targeting_validation import (
@@ -68,9 +74,13 @@ from backend.tests.unit.core.test_experiment_targeting_validation import (
 )
 from backend.tests.unit.core.test_experiment_targeting_validation import (
     NATIVE_US,
+    REGEX_AT_LIMIT,
+    REGEX_LIMIT,
+    REGEX_OVER_LIMIT,
     US,
     cond,
     dash,
+    regex_conditions,
 )
 from backend.tests.unit.core.test_experiment_targeting_validation import (
     REFUSED as EXPERIMENT_REFUSED,
@@ -186,6 +196,7 @@ _FLAG_MESSAGE = {
     "rollout_percentage text": "rollout_percentage: must be an integer from 0 to 100",
     "rollout_percentage 101": "rollout_percentage: must be an integer from 0 to 100",
     "rollout_percentage true": "rollout_percentage: must be an integer from 0 to 100",
+    **dict.fromkeys(REGEX_OVER_LIMIT, f"targeting rules: {REGEX_LIMIT}"),
 }
 
 DEFAULT_RULE = {
@@ -540,6 +551,130 @@ def test_the_experiment_validator_still_ignores_native_extras():
     assert str(caught.value) == (
         "rules[0].rule" + ".groups[0]" * 11 + ": rules are nested too deeply"
     )
+
+
+# --- at most 10 regex conditions, flags and experiments alike --------------
+
+VALIDATORS = {
+    "flag": validate_flag_targeting,
+    "experiment": validate_experiment_targeting,
+}
+
+
+@pytest.fixture
+def compiled(monkeypatch):
+    """Every pattern the validators compile, in order."""
+    seen = []
+    real = pattern_match.compile_error
+
+    def spy(pattern):
+        seen.append(pattern)
+        return real(pattern)
+
+    monkeypatch.setattr(pattern_match, "compile_error", spy)
+    return seen
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("kind", list(VALIDATORS))
+@pytest.mark.parametrize("name", REGEX_OVER_LIMIT)
+def test_past_the_regex_limit_no_pattern_is_compiled(compiled, kind, name):
+    with pytest.raises(TargetingRulesError) as caught:
+        VALIDATORS[kind](copy.deepcopy(REFUSED[name][0]))
+    assert caught.value.code == REGEX_LIMIT
+    assert compiled == []
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("kind", list(VALIDATORS))
+@pytest.mark.parametrize("name", REGEX_AT_LIMIT)
+def test_at_the_regex_limit_every_pattern_is_compiled(compiled, kind, name):
+    """Guards the test above: the spy sees what the validators compile."""
+    value = ACCEPTED[name]
+    VALIDATORS[kind](copy.deepcopy(value))
+    patterns = [pattern for _path, pattern in iter_rule_patterns(value)]
+    assert len(patterns) == 10
+    assert sorted(compiled) == sorted(patterns)
+
+
+def test_past_the_segment_regex_limit_no_pattern_is_compiled(compiled):
+    with pytest.raises(TargetingRulesError):
+        validate_segment_rules(dash(regex_conditions(11)))
+    assert compiled == []
+
+
+@pytest.mark.regression
+def test_the_regex_limit_is_the_segment_one():
+    """One number and one message for flags, experiments and segments."""
+    assert targeting_adapter.MAX_REGEX_CONDITIONS == 10
+    assert targeting_adapter.MAX_SEGMENT_REGEX_CONDITIONS == 10
+    messages = []
+    for validate in (
+        validate_flag_targeting,
+        validate_experiment_targeting,
+        validate_segment_rules,
+    ):
+        with pytest.raises(TargetingRulesError) as caught:
+            validate(dash(regex_conditions(11)))
+        messages.append(str(caught.value))
+    assert messages == [
+        f"targeting rules: {REGEX_LIMIT}",
+        REGEX_LIMIT,
+        f"rules: {REGEX_LIMIT}",
+    ]
+
+
+def _refused_at(validate, value, limit, monkeypatch) -> bool:
+    """Whether *validate* refuses *value* for its ``regex`` conditions when
+    the limit is *limit*."""
+    monkeypatch.setattr(targeting_adapter, "MAX_REGEX_CONDITIONS", limit)
+    try:
+        validate(copy.deepcopy(value))
+    except TargetingRulesError as err:
+        return err.code == REGEX_LIMIT
+    return False
+
+
+#: Every accepted row of both tables and the rows over the limit, with the
+#: validators that read them.
+_COUNTED = [
+    *[("flag", name, value) for name, value in ACCEPTED.items()],
+    *[("experiment", name, value) for name, value in EXPERIMENT_ACCEPTED.items()],
+    *[
+        (kind, name, REFUSED[name][0])
+        for kind in VALIDATORS
+        for name in REGEX_OVER_LIMIT
+    ],
+]
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize(
+    "kind, name, value", _COUNTED, ids=[f"{k}: {n}" for k, n, _v in _COUNTED]
+)
+def test_the_regex_count_is_the_number_of_patterns(monkeypatch, kind, name, value):
+    """Counted on what is evaluated, in both shapes and at every depth: the
+    count is what ``iter_rule_patterns`` finds in the value as sent."""
+    found = len(list(iter_rule_patterns(value)))
+    validate = VALIDATORS[kind]
+    if found:
+        assert _refused_at(validate, value, found - 1, monkeypatch), name
+    assert not _refused_at(validate, value, found, monkeypatch), name
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("name", [*REGEX_AT_LIMIT, *REGEX_OVER_LIMIT])
+def test_an_environment_change_takes_at_most_10_regex_conditions(name):
+    if name in REGEX_AT_LIMIT:
+        value = ACCEPTED[name]
+        assert FlagEnvironmentUpdate(targeting_rules=value).targeting_rules == value
+        return
+    value, message = REFUSED[name]
+    with pytest.raises(ValidationError) as caught:
+        FlagEnvironmentUpdate(targeting_rules=copy.deepcopy(value))
+    assert [(e["loc"], e["msg"]) for e in caught.value.errors()] == [
+        (("targeting_rules",), f"Value error, {message}")
+    ]
 
 
 # --- the table (V5) and the request models (V3) ----------------------------

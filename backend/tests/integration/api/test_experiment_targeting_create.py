@@ -30,6 +30,12 @@ from backend.app.core.config import settings
 from backend.app.main import app
 from backend.app.models.experiment import Experiment
 from backend.app.models.user import User, UserRole
+from backend.tests.unit.core.test_experiment_targeting_validation import (
+    REGEX_LIMIT,
+    dash,
+    native_regex,
+    regex_conditions,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.requires_db, pytest.mark.regression]
 
@@ -67,6 +73,8 @@ INVALID = {
     "group with no conditions": {"groups": [{"conditions": []}]},
     "groups and rules": {"groups": [{"conditions": [GB]}], "rules": []},
     "list of rules": [{"type": "context", "attribute": "country", "value": "US"}],
+    "11 regex conditions": dash(regex_conditions(11)),
+    "11 native match_regex conditions": native_regex(11),
 }
 
 #: What ``frontend/src/components/experiments/new/formState.ts`` sends: the
@@ -234,8 +242,22 @@ def test_invalid_rules_are_refused_on_create_and_nothing_is_written(
 
 @pytest.mark.parametrize(
     "rules",
-    [BUILDER_PAYLOAD, {}, None, {"groups": []}],
-    ids=["builder payload", "empty dict", "null", "empty groups"],
+    [
+        BUILDER_PAYLOAD,
+        {},
+        None,
+        {"groups": []},
+        dash(regex_conditions(10)),
+        native_regex(10),
+    ],
+    ids=[
+        "builder payload",
+        "empty dict",
+        "null",
+        "empty groups",
+        "10 regex conditions",
+        "10 native match_regex conditions",
+    ],
 )
 def test_valid_rules_are_created_as_sent(client, developer, factory, rules):
     title = f"{PREFIX} {uuid.uuid4().hex[:8]}"
@@ -282,6 +304,52 @@ def test_the_create_422_does_not_repeat_the_submitted_value(client, developer, r
     assert response.status_code == 422, response.text
     assert "7731" not in response.text, response.text
     assert "targeting_rules" in response.text
+
+
+@pytest.mark.parametrize("shape", ["dashboard", "native"])
+def test_more_than_10_regex_conditions_are_refused_on_create(
+    client, developer, factory, shape
+):
+    rules = dash(regex_conditions(11)) if shape == "dashboard" else native_regex(11)
+    title = f"{PREFIX} {uuid.uuid4().hex[:8]}"
+    response = client.post(
+        f"{EXPERIMENTS}/", json=_body(title, rules), headers=_auth(developer)
+    )
+
+    assert response.status_code == 422, response.text
+    assert [(e["loc"], e["msg"]) for e in response.json()["detail"]] == [
+        (["body", "targeting_rules"], f"Value error, {REGEX_LIMIT}")
+    ]
+    assert _stored(factory, name=title) == []
+
+
+def test_clone_copies_stored_rules_over_the_regex_limit(client, developer, factory):
+    """Clone copies stored rules as they are, more than 10 ``regex``
+    conditions included."""
+    over = dash(regex_conditions(11))
+    title = f"{PREFIX} {uuid.uuid4().hex[:8]}"
+    created = client.post(
+        f"{EXPERIMENTS}/", json=_body(title, None), headers=_auth(developer)
+    )
+    assert created.status_code == 201, created.text
+    source_id = created.json()["id"]
+
+    # Written through the ORM, as rules stored before the limit were.
+    session = _session(factory)
+    try:
+        session.get(Experiment, uuid.UUID(source_id)).targeting_rules = over
+        session.commit()
+    finally:
+        session.close()
+
+    response = client.post(f"{EXPERIMENTS}/{source_id}/clone", headers=_auth(developer))
+
+    assert response.status_code == 201, response.text
+    clone_id = response.json()["id"]
+    assert clone_id != source_id
+    assert response.json()["targeting_rules"] == over
+    [row] = _stored(factory, id=uuid.UUID(clone_id))
+    assert row.targeting_rules == over
 
 
 def test_clone_copies_stored_rules_that_create_would_refuse(client, developer, factory):
