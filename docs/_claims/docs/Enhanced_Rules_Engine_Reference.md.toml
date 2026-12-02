@@ -413,6 +413,14 @@ text = "An attribute that is not a whole version, such as \"17.4\", does not mat
 by = ["test:backend/tests/unit/core/test_rules_engine_semver.py::TestSemanticVersionInvalidFormat::test_invalid_format_two_parts"]
 
 [[unit]]
+text = "An attribute longer than 255 characters, not counting a leading v, does not match either."
+by = [
+    "test:backend/tests/unit/core/test_targeting_adapter.py::TestOperatorMapping::test_semver_gte_matches_a_version_of_255_characters",
+    "test:backend/tests/unit/core/test_targeting_adapter.py::TestOperatorMapping::test_semver_gte_does_not_count_a_leading_v",
+    "test:backend/tests/unit/core/test_targeting_adapter.py::TestOperatorMapping::test_semver_gte_does_not_match_a_version_of_256_characters",
+]
+
+[[unit]]
 text = "In the dashboard shape a short value is filled in: 17 is 17.0.0 and 17.4 is 17.4.0."
 by = ["test:backend/tests/unit/core/test_targeting_adapter.py::TestOperatorMapping::test_semver_short_versions_are_padded"]
 
