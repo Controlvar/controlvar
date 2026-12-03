@@ -1,6 +1,7 @@
 /**
  * The visual editor panel's only API client (#1545). It calls the visual
- * editor's routes on the panel's own origin and nothing else, and keeps the
+ * editor's routes on the panel's own origin and nothing else (the exchange,
+ * the session read and one variant's save), and keeps the
  * editor session's token in memory, in this module, for the life of the page:
  * it is never stored, never handed to the rest of the panel, and a new page
  * load starts without it.
@@ -37,11 +38,24 @@ export type ClientAnswer =
   | { kind: "closed"; status: number; detail: string }
   | { kind: "failed"; status: number | null };
 
+/**
+ * What a save came to: the session as the API answers it (with the variants'
+ * new ids); refused, with the API's own words (a 4xx); or failed (a 5xx, a
+ * network failure, or an answer the panel cannot read), which saved nothing
+ * the panel knows of.
+ */
+export type SaveAnswer =
+  | { kind: "ok"; session: EditorSession }
+  | { kind: "refused"; status: number; detail: string }
+  | { kind: "failed"; status: number | null };
+
 export interface PanelClient {
   /** POST /sessions with the page's claim and the origin that handed it over. */
   exchange(claim: string, pageOrigin: string): Promise<ClientAnswer>;
   /** GET /sessions/current with the token from the exchange. */
   readSession(): Promise<ClientAnswer>;
+  /** PUT /sessions/current/variants/{id}/changes with one variant's whole list of page changes. */
+  saveChanges(variantId: string, changes: unknown[]): Promise<SaveAnswer>;
 }
 
 type Fetch = (input: string, init: RequestInit) => Promise<Response>;
@@ -72,6 +86,20 @@ async function refusal(response: Response): Promise<ClientAnswer> {
   const detail = typeof body === "object" && body !== null ? (body as { detail?: unknown }).detail : undefined;
   if (typeof detail !== "string" || detail.length === 0) return { kind: "failed", status: response.status };
   return { kind: "closed", status: response.status, detail };
+}
+
+/**
+ * A refusal's words as the API wrote them: its `detail` when it is text, or
+ * each `msg` of a validation list, joined. Null when there are none.
+ */
+function detailText(body: unknown): string | null {
+  const detail = typeof body === "object" && body !== null ? (body as { detail?: unknown }).detail : undefined;
+  if (typeof detail === "string") return detail.length > 0 ? detail : null;
+  if (!Array.isArray(detail)) return null;
+  const messages = detail
+    .map((item) => (typeof item === "object" && item !== null ? (item as { msg?: unknown }).msg : undefined))
+    .filter((msg): msg is string => typeof msg === "string" && msg.length > 0);
+  return messages.length > 0 ? messages.join(" ") : null;
 }
 
 /**
@@ -118,6 +146,26 @@ export function panelClient(owner: object, fetchImpl: Fetch): PanelClient {
       const answer = await refusal(response);
       if (answer.kind === "closed") tokens.delete(owner);
       return answer;
+    },
+
+    async saveChanges(variantId, changes) {
+      const token = tokens.get(owner);
+      if (token === undefined) return { kind: "failed", status: null };
+      const response = await call(`${CURRENT}/variants/${encodeURIComponent(variantId)}/changes`, {
+        method: "PUT",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ version: 1, changes }),
+      });
+      if (response === null) return { kind: "failed", status: null };
+      if (response.status === 200) {
+        const current = session(await readJson(response));
+        return current === null ? { kind: "failed", status: 200 } : { kind: "ok", session: current };
+      }
+      if (response.status < 400 || response.status >= 500) return { kind: "failed", status: response.status };
+      const detail = detailText(await readJson(response));
+      if (detail === null) return { kind: "failed", status: response.status };
+      if (response.status === 401) tokens.delete(owner);
+      return { kind: "refused", status: response.status, detail };
     },
   };
 }

@@ -2279,3 +2279,144 @@ by = [
     "test:backend/tests/unit/api/test_experiment_cache_scope.py::test_an_entry_is_kept_for_an_hour",
     "test:backend/tests/unit/api/test_experiment_cache_scope.py::test_the_cache_is_off_by_default",
 ]
+
+[[unit]]
+text = "From a release that carries t2013_flag_approvals (its own down_revision is t1934_metric_window), it also includes t2013_flag_approvals's, which drops flag_environment_policies and flag_approval_requests, every environment's approval setting and every approval request (Rolling back past flag approvals)."
+by = [
+    "test:backend/tests/unit/db/test_flag_approvals_revision.py::test_it_extends_t1934_metric_window_and_fits_the_version_table",
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_downgrade_drops_both_tables_and_nothing_else",
+]
+
+[[unit]]
+text = "From a release that carries t2013_flag_approvals, its downgrade runs before this one, in the same run (Rolling back past flag approvals)."
+by = ["test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch"]
+
+[[unit]]
+text = "Rolling back past flag approvals"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Downgrading below t2013_flag_approvals drops the tables flag_environment_policies and flag_approval_requests: every environment becomes unprotected and pending approval requests are lost; their audit entries stay."
+by = ["test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_downgrade_drops_both_tables_and_nothing_else"]
+
+[[unit]]
+text = "It does not refuse, and nothing restores them: an upgrade afterwards creates both tables empty, and no environment requires approval."
+by = ["test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_downgrade_drops_both_tables_and_nothing_else"]
+
+[[unit]]
+text = "The downgrade waits at most 0.5 s for each lock it needs: on flag_approval_requests, feature_flags and users to drop the first table, then on flag_environment_policies to drop the second."
+by = [
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_downgrade_holds_both_tables_and_both_tables_they_reference",
+    "test:backend/tests/unit/db/test_flag_approvals_revision.py::test_the_bound_lives_in_one_constant",
+    "test:backend/tests/unit/db/test_flag_approvals_revision.py::test_the_downgrade_drops_the_requests_table_then_the_policies_table",
+]
+
+[[unit]]
+text = "It holds them until it commits, so flag reads and every read of users wait until then."
+by = [
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_downgrade_holds_both_tables_and_both_tables_they_reference",
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_a_session_reading_the_flags_ends_the_downgrade_with_its_refusal",
+]
+
+[[unit]]
+text = "If a lock cannot be taken in time, or a deadlock is detected, it stops with nothing changed, and is simply run again."
+count = 2
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_a_session_reading_the_flags_ends_the_downgrade_with_its_refusal",
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_a_session_reading_the_flags_ends_the_downgrade_with_its_refusal",
+    "test:backend/tests/unit/db/test_flag_approvals_revision.py::test_a_lock_timeout_or_a_deadlock_in_any_block_refuses_with_that_blocks_text",
+]
+
+[[unit]]
+text = "From a release that carries t2013_flag_approvals, whose down_revision is t1934_metric_window, every core target in this list undoes t2013_flag_approvals before all of these, t1934_metric_window included, which drops the tables flag_environment_policies and flag_approval_requests: every environment becomes unprotected and pending approval requests are lost; their audit entries stay (nothing restores them: an upgrade afterwards creates both tables empty), and it does not refuse (a lock it cannot take within 0.5 s on flag_approval_requests, feature_flags, users or flag_environment_policies stops it with nothing changed: run it again); a downgrade to t1934_metric_window undoes it alone (Rolling back past flag approvals)."
+by = [
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_downgrade_drops_both_tables_and_nothing_else",
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_a_session_reading_the_flags_ends_the_downgrade_with_its_refusal",
+]
+
+[[unit]]
+text = "From a release that carries t2014_flag_prerequisites (its own down_revision is t2013_flag_approvals), it also includes t2014_flag_prerequisites's, which drops flag_prerequisites, every flag's prerequisites, and refuses while any flag requires another flag (Rolling back past flag prerequisites)."
+by = [
+    "test:backend/tests/unit/db/test_flag_prerequisites_revision.py::test_it_extends_t2013_flag_approvals_and_fits_the_version_table",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_downgrade_refuses_while_any_flag_requires_another_and_changes_nothing",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_an_empty_table_is_dropped_and_nothing_else",
+]
+
+[[unit]]
+text = "From a release that carries t2014_flag_prerequisites, its downgrade runs before this one, in the same run."
+by = ["test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch"]
+
+[[unit]]
+text = "When it refuses, nothing of either revision is changed (Rolling back past flag prerequisites)."
+by = ["test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_downgrade_refuses_while_any_flag_requires_another_and_changes_nothing"]
+
+[[unit]]
+text = "Rolling back past flag prerequisites"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Downgrading below t2014_flag_prerequisites drops the table flag_prerequisites, and the release it rolls back to would serve every flag that requires another without its prerequisites."
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_an_empty_table_is_dropped_and_nothing_else",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_previous_release_serves_and_writes_on_this_schema",
+]
+
+[[unit]]
+text = "So it refuses while any flag requires another flag: it names up to ten of those flags and how many more there are, and changes nothing."
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_downgrade_refuses_while_any_flag_requires_another_and_changes_nothing",
+    "test:backend/tests/unit/db/test_flag_prerequisites_revision.py::test_the_downgrade_refuses_while_any_flag_requires_another",
+]
+
+[[unit]]
+text = "Clear each one's prerequisites first, while the release that stored them is still serving (the database is downgraded before the API is rolled back), and run it again."
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_downgrade_refuses_while_any_flag_requires_another_and_changes_nothing",
+    "test:backend/tests/unit/db/test_flag_prerequisites_revision.py::test_the_in_use_refusal_says_what_to_do_and_nothing_false",
+]
+
+[[unit]]
+text = "An empty table is dropped."
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_an_empty_table_is_dropped_and_nothing_else",
+    "test:backend/tests/unit/db/test_flag_prerequisites_revision.py::test_an_empty_table_is_dropped_in_one_block_after_both_locks",
+]
+
+[[unit]]
+text = "The downgrade waits at most 0.5 s for each lock it needs, on feature_flags and then on flag_prerequisites, behind any session that has read or written either and not ended its transaction."
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_downgrade_holds_both_tables",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_a_session_reading_the_flags_ends_the_downgrade_with_its_refusal",
+    "test:backend/tests/unit/db/test_flag_prerequisites_revision.py::test_the_bound_lives_in_one_constant",
+    "test:backend/tests/unit/db/test_flag_prerequisites_revision.py::test_an_empty_table_is_dropped_in_one_block_after_both_locks",
+]
+
+[[unit]]
+text = "It holds them until it commits, so flag reads wait until then."
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_downgrade_holds_both_tables",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_a_session_reading_the_flags_ends_the_downgrade_with_its_refusal",
+]
+
+[[unit]]
+text = "From a release that carries t2014_flag_prerequisites, whose down_revision is t2013_flag_approvals, every core target in this list undoes t2014_flag_prerequisites before all of these, t2013_flag_approvals included, which drops the table flag_prerequisites, every flag's prerequisites, so it refuses while any flag requires another flag: it names up to ten of those flags and changes nothing."
+by = [
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_downgrade_refuses_while_any_flag_requires_another_and_changes_nothing",
+]
+
+[[unit]]
+text = "Clear their prerequisites first while the release that stored them is still serving."
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_downgrade_refuses_while_any_flag_requires_another_and_changes_nothing",
+    "test:backend/tests/unit/db/test_flag_prerequisites_revision.py::test_the_in_use_refusal_says_what_to_do_and_nothing_false",
+]
+
+[[unit]]
+text = "A lock it cannot take within 0.5 s on feature_flags or flag_prerequisites stops it with nothing changed (run it again); a downgrade to t2013_flag_approvals undoes it alone (Rolling back past flag prerequisites)."
+by = [
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_a_session_reading_the_flags_ends_the_downgrade_with_its_refusal",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_an_empty_table_is_dropped_and_nothing_else",
+]

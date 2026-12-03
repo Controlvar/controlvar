@@ -191,8 +191,14 @@ export const ExperimentsService = {
   // start: draft|paused → active; pause: active → paused;
   // complete: active|paused → completed; archive: any non-archived → archived;
   // unarchive (beta): archived, with a start date and a past end date → completed.
-  async start(id: string): Promise<Experiment> {
-    return apiFetch<Experiment>(`${BASE}/${id}/start`, { method: 'POST' });
+  //
+  // start's `designEtag` (#1545): a visual draft starts only as the version
+  // the page showed, so the page sends that version's `design_etag` and the
+  // API answers 409 if the stored design has changed since. With no etag the
+  // request has no body, as for every other experiment.
+  async start(id: string, designEtag?: string): Promise<Experiment> {
+    if (designEtag === undefined) return apiFetch<Experiment>(`${BASE}/${id}/start`, { method: 'POST' });
+    return apiFetch<Experiment>(`${BASE}/${id}/start`, { method: 'POST', json: { design_etag: designEtag } });
   },
 
   async pause(id: string): Promise<Experiment> {

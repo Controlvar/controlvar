@@ -185,7 +185,10 @@ source venv/bin/activate && pytest -m "unit" -v
 
 ### Authentication & Permissions
 - Feature flag and report dependencies are async (use `await`)
-- Experiment dependencies are synchronous
+- Experiment route dependencies (`require_experiment_read`, `require_experiment_list`,
+  `require_experiment_create`, `require_experiment_update`) are async too; the checks
+  a handler calls once the experiment is loaded (`get_experiment_read_access`,
+  `get_experiment_change_access`) are synchronous
 - Use role-based access control (ADMIN, DEVELOPER, ANALYST, VIEWER)
 - Permission checking: `check_permission(user, resource_type, action)`
 - Mock authentication in tests with proper user objects including `hashed_password`
@@ -395,6 +398,11 @@ The `core/permissions.py` module implements a comprehensive RBAC system with fou
   schedule and stage change (against the schedule's flag).
   `backend/tests/smoke/test_flag_change_routes_guarded.py` pins the exact set of
   mutating routes; a new one fails until it is classified there.
+- `PUT /feature-flags/{flag_id}` and `PUT /feature-flags/{flag_id}/environments/{environment}`
+  also take the async route dependency `deps.require_feature_flag_update`
+  (`check_permission`, so a custom role or grant admits), which refuses a role that may
+  not change flags before the path and the body are checked; their
+  `can_act_on_feature_flag` call stays, because `FEATURE_FLAG_SCOPE` needs the flag's owner.
 - Create is gated by the routed, async `deps.can_create_feature_flag`. The other flag
   helpers in `deps.py` (`get_feature_flag_access`, `can_update_feature_flag`,
   `can_delete_feature_flag`) are **not used by any route**; do not build on them.
@@ -406,7 +414,9 @@ The `core/permissions.py` module implements a comprehensive RBAC system with fou
 
 ### Async/Sync Pattern Guidelines
 - **Feature flag and report-related dependencies are asynchronous** (use `await`)
-- **Experiment-related dependencies are synchronous**
+- **Experiment route dependencies are asynchronous too**; `get_experiment_read_access`
+  and `get_experiment_change_access`, called in the handler once the experiment is
+  loaded, are synchronous
 - When testing async functions:
   - Use `@pytest.mark.asyncio` decorator on test functions
   - Use `async def` for test function declarations

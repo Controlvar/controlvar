@@ -862,21 +862,27 @@ text = "A deactivated account's tokens are refused only while it stays deactivat
 by = ["test:backend/tests/unit/api/test_sign_in_and_account_rules.py::test_a_deactivated_accounts_token_works_again_once_it_is_reactivated"]
 
 [[unit]]
-text = "The audit log records sign-ins with a password, through Cognito (POST /auth/token) or through SSO, and an administrator's changes to your account's role, superuser flag or active status."
+text = "The audit log records sign-ins with a password, through Cognito (POST /auth/token) or through SSO, an administrator's changes to your account's role, superuser flag or active status, and changes to your account's name, email address, username or password through PUT /api/v1/users/{user_id} or PUT /api/v1/admin/users/{user_id}."
 by = [
     "test:backend/tests/integration/api/test_audit_route_events.py::test_local_sign_in",
     "test:backend/tests/integration/api/test_audit_route_events.py::test_cognito_sign_in_with_an_account_is_recorded",
     "test:backend/tests/integration/api/test_audit_route_events.py::test_patch_role_and_active",
     "test:modules/backend/tests/integration/api/test_audit_module_events.py",
+    "test:backend/tests/integration/api/test_audit_route_events.py::test_a_changed_name_email_username_or_password_writes_one_user_update",
+    "test:backend/tests/integration/api/test_audit_route_events.py::test_a_non_superusers_change_to_their_own_name_is_recorded",
 ]
 
 [[unit]]
-text = "A password change that returns a new token is recorded as a sign-in; other password changes and profile changes are not (#502); keep the account deactivated while you check."
+text = "A change of your own password with POST /api/v1/users/me/password that returns a new token is recorded as a sign-in; one that returns 204 is not recorded."
 by = [
     "test:backend/tests/smoke/test_audit_inventory.py::test_the_inventory_is_exact",
     "test:backend/tests/integration/api/test_password_change_ends_sessions.py::test_the_answer_with_a_token_is_recorded_as_one_sign_in",
     "test:backend/tests/integration/api/test_password_change_ends_sessions.py::test_the_answer_without_a_token_records_no_sign_in",
 ]
+
+[[unit]]
+text = "Keep the account deactivated while you check."
+by = ["exempt:advice"]
 
 [[unit]]
 text = "Resetting two-step sign-in"
