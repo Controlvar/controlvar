@@ -6,5 +6,5 @@
 # scripts/check_requirements_lock.py fails the lint job when they differ.
 # starlette has no pin there (FastAPI brings it in), so it has its own here.
 starlette==1.10.0
-uvicorn==0.54.0
-httpx==0.28.1
+uvicorn==0.55.0
+httpx==0.29.0
