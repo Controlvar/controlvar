@@ -26,7 +26,9 @@ name: API fuzzing
 # --generation-deterministic, so at one commit that seed is meant to send the
 # same requests every night, and the lists are meant not to flap from one
 # night to the next: a change in them should be a change in the API or in the
-# fuzzer's pins (every run measured so far was on one UTC day). The
+# fuzzer's pins (every run measured so far was on one UTC day). The explicit
+# --seed does apply under --generation-deterministic, although Schemathesis's
+# "Seed:" banner says "not used in the deterministic mode" (4.33.1). The
 # scheduled run always uses it, and so does a dispatch unless it names
 # another; another seed changes the fuzzing phase's requests, so its list
 # differences are not, by themselves, API changes.

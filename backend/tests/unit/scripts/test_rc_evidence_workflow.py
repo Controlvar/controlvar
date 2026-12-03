@@ -22,7 +22,8 @@ Pinned, because the verifier's PASS is only as good as these:
   jest ones, each in its npm project (their reports written as JUnit); the
   browser-suites job its Playwright one, on the stack pr-qa-gate.yml's Browser
   E2E builds (its services, job env and setup steps, by name, with the same
-  run and env, in its order), without caches, with one ``--suite`` step after
+  run and env, in its order, every step of it that installs packages among
+  them), without caches, with one ``--suite`` step after
   the fixtures in place of that job's run and count steps; the Playwright
   projects table is frontend/playwright.config.ts's; every
   session names trees that exist, and ignores only trees under its roots,
@@ -539,6 +540,8 @@ def test_the_jest_matrix_runs_each_jest_suite_in_its_project(doc):
 #: Browser E2E's steps the browser leg runs as they are, in this order.
 BROWSER_STEPS = (
     "Install backend dependencies",
+    "Install module dependencies",
+    "The SSO libraries import",
     "Install dashboard dependencies",
     "Install chromium only",
     "Bootstrap the database",
@@ -556,6 +559,11 @@ BROWSER_LEG = (
 )
 #: What setup-python and setup-node take to restore a cache.
 CACHE_KEYS = {"cache", "cache-dependency-path"}
+#: What a step runs to install packages. Every Browser E2E step that runs one
+#: is in ``BROWSER_STEPS``: the comparison below reads only the steps named
+#: there, so an install added to Browser E2E alone would otherwise pass it and
+#: the leg would run without that package.
+INSTALLS = ("pip install", "npm ci", "playwright install")
 
 
 def browser_leg_drift(leg: Dict[str, Any], pr: Dict[str, Any]) -> List[str]:
@@ -563,6 +571,10 @@ def browser_leg_drift(leg: Dict[str, Any], pr: Dict[str, Any]) -> List[str]:
     Browser E2E but the two it is meant to: no caches, and one ``--suite``
     step after the fixtures in place of that job's run and count steps."""
     problems = []
+    for step in pr["steps"]:
+        installs = any(i in str(step.get("run", "")) for i in INSTALLS)
+        if installs and step.get("name") not in BROWSER_STEPS:
+            problems.append(f"{step.get('name')!r} installs packages; the leg skips it")
     names = [s.get("name") or s.get("uses") for s in leg["steps"]]
     if [n for n in names if not str(n).startswith("actions/checkout")] != list(
         BROWSER_LEG
@@ -711,6 +723,25 @@ def _runs_on(leg, pr):
     leg["runs-on"] = "ubuntu-24.04"
 
 
+def _install_in_the_pr_job_only(leg, pr):
+    names = [s.get("name") for s in pr["steps"]]
+    pr["steps"].insert(
+        names.index("Install backend dependencies") + 1,
+        {"name": "Install more dependencies", "run": "pip install -r more.txt"},
+    )
+
+
+def _no_module_install_in_the_leg(leg, pr):
+    leg["steps"] = [
+        s for s in leg["steps"] if s.get("name") != "Install module dependencies"
+    ]
+
+
+def _library_check_differs(leg, pr):
+    step = next(s for s in leg["steps"] if s.get("name") == "The SSO libraries import")
+    step["run"] = step["run"].replace("_SAML_AVAILABLE is True", "_SAML_AVAILABLE")
+
+
 @pytest.mark.parametrize(
     "plant",
     [
@@ -725,6 +756,9 @@ def _runs_on(leg, pr):
         _postgres_15,
         _journeys_env,
         _runs_on,
+        _install_in_the_pr_job_only,
+        _no_module_install_in_the_leg,
+        _library_check_differs,
     ],
 )
 def test_each_drift_from_browser_e2e_is_found(doc, plant):

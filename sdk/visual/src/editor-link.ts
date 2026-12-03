@@ -142,16 +142,17 @@ export const EDITOR_WAITING = 16;
 
 /**
  * The panel's `ready` loads the picker from `scriptUrl` (beside this script,
- * config.ts), once; its `mode`, `highlight` and `outline` go to the picker,
- * and wait for it while its file loads; its `close` takes the frame and the
- * picker off the page and removes the tab's editor key, so the next page in
- * the tab shows no closed message. Anything else is ignored. The picker
- * answers through `post`.
+ * config.ts), once; its `mode`, `highlight`, `outline` and `preview` go to the
+ * picker, and wait for it while its file loads; its `close` takes the frame
+ * and the picker off the page and removes the tab's editor key, so the next
+ * page in the tab shows no closed message. Anything else is ignored. The
+ * picker answers through `post`, and previews with `captures`.
  */
 export function editorPage(
   win: Window & typeof globalThis,
   scriptUrl: string | null,
   frame: HTMLIFrameElement,
+  captures: Captures,
   post: (message: unknown) => undefined,
 ): EditorPage {
   const doc = win.document;
@@ -171,7 +172,12 @@ export function editorPage(
       delete host[EDITOR_GLOBAL];
       if (closed || typeof create !== "function") return;
       try {
-        picker = (create as (w: Window & typeof globalThis, p: typeof post, o: typeof owns) => Picker)(win, post, owns);
+        picker = (create as (w: Window & typeof globalThis, p: typeof post, o: typeof owns, c: Captures) => Picker)(
+          win,
+          post,
+          owns,
+          captures,
+        );
         for (const data of waiting.splice(0)) picker.receive(data);
       } catch {
         // The page keeps working without the picker.
@@ -201,7 +207,12 @@ export function editorPage(
       if (message.cv !== 1) return;
       if (message.type === "ready") load();
       else if (message.type === "close") close();
-      else if (message.type === "mode" || message.type === "highlight" || message.type === "outline") {
+      else if (
+        message.type === "mode" ||
+        message.type === "highlight" ||
+        message.type === "outline" ||
+        message.type === "preview"
+      ) {
         if (picker !== null) picker.receive(data);
         else if (loading && waiting.length < EDITOR_WAITING) waiting.push(data);
       }
@@ -294,7 +305,7 @@ export function runEditorLink(env: EditorLinkEnv): EditorLink {
         page.receive(captures.messageData(event));
         return undefined;
       })(
-      editorPage(win, config.editorScript, frame, (message: unknown): undefined => {
+      editorPage(win, config.editorScript, frame, captures, (message: unknown): undefined => {
         if (panel !== null) panel.postMessage(message, editorOrigin);
         return undefined;
       }),

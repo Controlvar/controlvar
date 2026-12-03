@@ -226,6 +226,41 @@ def test_a_grant_admits_its_pair_and_only_its_pair(
         )
 
 
+ENVIRONMENT_UPDATE = ("feature_flag", "update")
+
+
+@pytest.mark.parametrize(
+    "role, state",
+    [
+        pytest.param(role, state, id=f"{role.value}-{state}")
+        for role in ACTORS
+        for state in STATES
+    ],
+)
+def test_a_grant_of_flag_update_admits_the_environment_update(
+    client, db_session, owner, role, state
+):
+    """``PUT /feature-flags/{flag_id}/environments/{environment}`` checks
+    feature_flag (update) as the flag update does, before the body: a grant
+    of it admits, and nothing else does."""
+    actor = make_user(db_session, role, tag=TAG)
+    plant(db_session, actor.id, ENVIRONMENT_UPDATE, state, TAG)
+    response = client.put(
+        f"{V1}/feature-flags/{_flag(db_session, owner).id}/environments/staging",
+        headers=auth(actor),
+        json={"rollout_percentage": 30},
+    )
+    label = f"environment update ({role.value}, {state})"
+    if _base_holds(role, ENVIRONMENT_UPDATE) or state in ACTIVE_STATES:
+        assert response.status_code == 200, (
+            f"{label}: expected 200, got {response.status_code}: {response.text[:300]}"
+        )
+    else:
+        assert response.status_code == 403, (
+            f"{label}: expected 403, got {response.status_code}: {response.text[:300]}"
+        )
+
+
 def test_the_positive_control_admin_is_admitted_everywhere(client, db_session, owner):
     """A non-superuser ADMIN, with nothing planted, gets no 403 on any route,
     so a 403 above is the check refusing, not a broken request."""
