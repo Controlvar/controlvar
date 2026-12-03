@@ -27,10 +27,10 @@ audit entry.
   ``PUT .../stages/{id}``: a stage's three.
 
 The check runs as the body is read: authentication still answers 401 first,
-and a flag create by a role that may not create flags still answers 403 first
-(a dependency); the 403 and 404 the routes answer themselves now come after
-it, as every other body 422 there does. A valid surrogate pair (an emoji) is
-saved as before.
+and on a flag create or update a role that may not create or change flags
+answers 403 first (a dependency); the 403 and 404 the routes answer
+themselves now come after it, as every other body 422 there does. A valid
+surrogate pair (an emoji) is saved as before.
 
 The bodies are sent as raw JSON text: a JSON client cannot encode ``\\ud800``,
 and sending the escapes is what a client on the wire does.
@@ -914,6 +914,26 @@ def test_on_a_flag_create_the_403_still_comes_first(client, fresh, viewer):
     assert _totals(fresh) == before
 
 
+def test_on_a_flag_update_the_403_comes_before_the_422(
+    client, fresh, db_session, superuser, developer, viewer
+):
+    """The update's role check is a dependency too."""
+    method, path, body = _routes(client, db_session, superuser, developer)[
+        "flag-update"
+    ]
+    before = _totals(fresh)
+
+    refused = _send(client, method, path, body, NUL, viewer)
+
+    assert refused.status_code == 403, refused.text
+    assert refused.json() == {
+        "detail": "Not enough permissions to update this feature flag"
+    }
+    # A storable body is the same 403.
+    assert _send(client, method, path, body, "", viewer).json() == refused.json()
+    assert _totals(fresh) == before
+
+
 #: The operations whose route refuses the role itself, and which role.
 REFUSED_ROLE = {
     "holdout-create": "developer",
@@ -922,7 +942,6 @@ REFUSED_ROLE = {
     "group-update": "viewer",
     "user-create": "admin",
     "user-update": "developer",
-    "flag-update": "viewer",
     "schedule-create": "viewer",
     "schedule-update": "viewer",
     "stage-add": "viewer",

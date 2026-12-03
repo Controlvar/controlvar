@@ -24,7 +24,9 @@ from backend.app.api.v1.endpoints.users import (
     changed_email,
     changed_username,
     commit_user_write,
+    identity_value,
     record_access_changes,
+    record_identity_changes,
     refuse_if_email_held,
     refuse_if_own_access_removed,
     refuse_if_username_held,
@@ -53,6 +55,7 @@ from backend.app.services.app_user_erasure import (
     erase_app_user,
 )
 from backend.app.services.audit_service import (
+    AuditActor,
     AuditService,
     audit_identity,
     audit_snapshot,
@@ -199,7 +202,12 @@ async def update_user(
     if removes_an_active_superuser(user, update_data):
         require_still_active_superuser(db, current_user)
 
+    # Read before anything is set. The caller too: changing your own email
+    # address is recorded under the address you sent the request with.
     role_before, active_before = role_value(user), user.is_active
+    identity_before = identity_value(user)
+    password_reset = "hashed_password" in update_data
+    actor = AuditActor.of(current_user)
 
     # Update user attributes
     for field in update_data:
@@ -208,7 +216,8 @@ async def update_user(
 
     # The audit entries go in the same transaction as the change: both are
     # written or neither is. No await between the lock above and the commit.
-    record_access_changes(db, current_user, user, role_before, active_before)
+    record_access_changes(db, actor, user, role_before, active_before)
+    record_identity_changes(db, actor, user, identity_before, password_reset)
     commit_user_write(db, new_email, exclude_id=user.id, username=new_username)
     db.refresh(user)
 

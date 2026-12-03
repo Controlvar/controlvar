@@ -315,6 +315,27 @@ class TestOperatorMapping:
         assert matches(raw, {"os_version": "16.7.0"}) is False
         assert matches(raw, {}) is False
 
+    # semver's Version.MAX_LENGTH is 255 from 3.2.0 (50 in 3.1.3, none in
+    # 3.1.0). These fail if an upgrade moves it either way. The engine strips
+    # a leading `v` before parsing, so it does not count towards the limit.
+    def test_semver_gte_matches_a_version_of_255_characters(self):
+        raw = dashboard([("AND", [cond("app_version", "semver_gte", "2.0.0")])])
+        version = "2.1.0+" + "a" * 249
+        assert len(version) == 255
+        assert matches(raw, {"app_version": version}) is True
+
+    def test_semver_gte_does_not_match_a_version_of_256_characters(self):
+        raw = dashboard([("AND", [cond("app_version", "semver_gte", "2.0.0")])])
+        version = "2.1.0+" + "a" * 250
+        assert len(version) == 256
+        assert matches(raw, {"app_version": version}) is False
+
+    def test_semver_gte_does_not_count_a_leading_v(self):
+        raw = dashboard([("AND", [cond("app_version", "semver_gte", "2.0.0")])])
+        version = "v2.1.0+" + "a" * 249
+        assert len(version) == 256
+        assert matches(raw, {"app_version": version}) is True
+
     def test_is_null_and_is_not_null(self):
         converted = convert_dashboard_condition(cond("email", "is_null", "ignored"))
         assert converted.value is None
