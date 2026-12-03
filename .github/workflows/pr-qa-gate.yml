@@ -1081,15 +1081,6 @@ jobs:
       - name: Install backend dependencies
         run: pip install -r backend/requirements.txt
 
-      # What the full image adds, python3-saml (with the xmlsec under it) and
-      # authlib among it, so the APIs below and the SSO journeys run with those
-      # libraries. This file pins python3-saml and authlib but not what they
-      # pull in (xmlsec, lxml), so those versions can differ from the full
-      # image's, which installs modules/requirements.lock. The next step fails
-      # if either does not import.
-      - name: Install module dependencies
-        run: pip install -r modules/requirements.txt
-
       - name: The SSO libraries import
         run: |
           python -c '
