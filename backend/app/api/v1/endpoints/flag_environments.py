@@ -525,6 +525,7 @@ def update_flag_environment(
     ),
     db: Session = Depends(deps.get_db),
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
 ) -> FlagEnvironmentSettings:
     """
     Change a feature flag's settings in one environment (beta).

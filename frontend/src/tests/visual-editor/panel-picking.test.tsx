@@ -80,6 +80,7 @@ describe("picking on the page", () => {
     expect(document.activeElement).toBe(before);
     expect(postedAfterHello(t)).toEqual([
       ["ready", {}, SITE],
+      ["preview", { changes: [] }, SITE],
       ["mode", { mode: "pick" }, SITE],
     ]);
   });
@@ -96,6 +97,7 @@ describe("picking on the page", () => {
     await user.click(screen.getByRole("button", { name: "Stop picking" }));
     expect(postedAfterHello(t).map(([type, payload]) => [type, payload])).toEqual([
       ["ready", {}],
+      ["preview", { changes: [] }],
       ["mode", { mode: "pick" }],
       ["mode", { mode: "pick" }],
       ["mode", { mode: "interact" }],

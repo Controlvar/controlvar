@@ -213,21 +213,33 @@ def test_boto3_stops_at_the_first_attempt(session):
         ("backend/tests/unit/test_no_outbound_network.py", False),
         ("backend/tests/unit/showcase_other/test_x.py", False),
         ("modules/backend/tests/test_x.py", False),
+        ("modules/backend/tests/unit/sso/test_saml_library_validation.py", True),
+        ("modules/backend/tests/unit/sso/test_x.py", True),
+        ("modules/backend/tests/integration/sso/test_saml_acs_answers.py", True),
+        ("modules/backend/tests/unit/api/test_sso_sign_in_sites.py", False),
+        ("modules/backend/tests/unit/services/test_sso_error_messages.py", False),
+        ("modules/backend/tests/unit/test_fake_oidc_provider.py", False),
+        ("modules/backend/tests/integration/api/test_sso_oidc_flow.py", False),
+        ("modules/backend/tests/unit/sso_other/test_x.py", False),
     ],
 )
-def test_only_the_lambda_showcase_and_demo_directories_are_guarded(relative, expected):
+def test_only_the_lambda_showcase_demo_and_sso_directories_are_guarded(
+    relative, expected
+):
     assert guard.is_guarded(REPO_ROOT / relative) is expected
 
 
 def test_each_guarded_directory_exists():
     """A directory renamed away would leave the guard covering nothing, silently.
 
-    ``modules/lambda`` is absent from a core build, so it is not asked for.
+    One under ``modules/`` is asked for only where ``modules/`` is there: a
+    core build deletes it whole.
     """
+    modules = REPO_ROOT / "modules"
     missing = [
         str(d.relative_to(REPO_ROOT))
         for d in guard.GUARDED_DIRS
-        if d.parts[-2] != "modules" and not d.is_dir()
+        if not d.is_dir() and (modules.is_dir() or not d.is_relative_to(modules))
     ]
     assert missing == []
 

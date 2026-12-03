@@ -131,6 +131,20 @@ DECIDER_CALLS = {
         "check_permission",
         "ResourceType.FEATURE_FLAG, Action.LIST",
     ),
+    # The role dependencies of the flag update and the experiment create; the
+    # experiment update's asks get_experiment_change_access.
+    (
+        "api/deps.py",
+        "require_experiment_create",
+        "check_permission",
+        "ResourceType.EXPERIMENT, Action.CREATE",
+    ),
+    (
+        "api/deps.py",
+        "require_feature_flag_update",
+        "check_permission",
+        "ResourceType.FEATURE_FLAG, Action.UPDATE",
+    ),
     # The server-key rule (option B) and batch assignment's own check.
     (
         "api/sdk_scope.py",

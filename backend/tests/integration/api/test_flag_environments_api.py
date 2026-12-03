@@ -1046,6 +1046,136 @@ def test_a_promotion_from_rules_with_a_version_and_a_newline_is_refused(
     assert _entries(fresh, flag.id) == []
 
 
+REGEX_LIMIT = "Value error, targeting rules: at most 10 regex conditions are allowed"
+
+
+def _regex_rules(count):
+    """Dashboard rules holding *count* ``regex`` conditions, each pattern its own."""
+    return {
+        "logical_operator": "OR",
+        "groups": [
+            {
+                "logical_operator": "OR",
+                "conditions": [
+                    {"attribute": "email", "operator": "regex", "value": f"^e{n}@"}
+                    for n in range(count)
+                ],
+            }
+        ],
+    }
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("environment", FLAG_ENVIRONMENTS)
+def test_a_put_with_more_than_10_regex_conditions_is_refused(
+    client, fresh, db_session, developer, environment
+):
+    """Each environment's rules hold at most 10 on their own."""
+    flag = _flag(db_session, developer, status=ACTIVE, rollout=40)
+    for name in NON_PRODUCTION:
+        if name != environment:
+            _setting(db_session, flag, name, True, 20, _regex_rules(10))
+    before = _state(fresh, flag.id)
+    response = _put(
+        client,
+        developer,
+        flag.id,
+        environment,
+        {"targeting_rules": _regex_rules(11)},
+    )
+    assert response.status_code == 422, response.text
+    (error,) = response.json()["detail"]
+    assert (error["loc"], error["msg"]) == (["body", "targeting_rules"], REGEX_LIMIT)
+    assert _state(fresh, flag.id) == before
+    assert _entries(fresh, flag.id) == []
+
+    at_limit = _put(
+        client, developer, flag.id, environment, {"targeting_rules": _regex_rules(10)}
+    )
+    assert at_limit.status_code == 200, at_limit.text
+    assert at_limit.json()["targeting_rules"] == _regex_rules(10)
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("source, target", PAIRS, ids=lambda v: v)
+def test_a_promotion_from_more_than_10_regex_conditions_is_refused(
+    client, fresh, db_session, developer, source, target
+):
+    """Rules stored before the limit are checked again when promoted, as a
+    change is: nothing is written until the source is fixed."""
+    stored = _regex_rules(11)
+    flag = _flag(
+        db_session,
+        developer,
+        status=ACTIVE,
+        rollout=10,
+        rules=stored if source == "production" else None,
+    )
+    for name in NON_PRODUCTION:
+        _setting(db_session, flag, name, True, 20, stored if name == source else None)
+    before = _state(fresh, flag.id)
+    response = _promote(client, developer, flag.id, source, target)
+    assert response.status_code == 422, response.text
+    (error,) = response.json()["detail"]
+    assert (error["loc"], error["msg"]) == (["body", "targeting_rules"], REGEX_LIMIT)
+    assert _state(fresh, flag.id) == before
+    assert _entries(fresh, flag.id) == []
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("environment", ["staging", "production"])
+def test_stored_rules_over_the_regex_limit_are_read_kept_and_replaced(
+    client, fresh, db_session, developer, environment
+):
+    """Stored with more than 10 (before the limit): read as stored, kept by a
+    change that leaves them out, refused when sent back, and replaced by a
+    promotion from rules within the limit."""
+    stored = _regex_rules(11)
+    flag = _flag(
+        db_session,
+        developer,
+        status=ACTIVE,
+        rollout=40,
+        rules=stored if environment == "production" else None,
+    )
+    if environment != "production":
+        _setting(db_session, flag, environment, True, 40, stored)
+    _setting(db_session, flag, "development", True, 30, _regex_rules(10))
+
+    shown = _get(client, developer, f"{FLAGS}/{flag.id}/environments/{environment}")
+    assert shown.status_code == 200, shown.text
+    assert shown.json()["targeting_rules"] == stored
+
+    kept = _put(client, developer, flag.id, environment, {"rollout_percentage": 50})
+    assert kept.status_code == 200, kept.text
+    assert (kept.json()["rollout_percentage"], kept.json()["targeting_rules"]) == (
+        50,
+        stored,
+    )
+
+    body = shown.json()
+    sent_back = _put(
+        client,
+        developer,
+        flag.id,
+        environment,
+        {
+            name: body[name]
+            for name in ("is_active", "rollout_percentage", "targeting_rules", "split")
+        },
+    )
+    assert sent_back.status_code == 422, sent_back.text
+    (error,) = sent_back.json()["detail"]
+    assert (error["loc"], error["msg"]) == (["body", "targeting_rules"], REGEX_LIMIT)
+
+    replaced = _promote(client, developer, flag.id, "development", environment)
+    assert replaced.status_code == 200, replaced.text
+    assert replaced.json()["targeting_rules"] == _regex_rules(10)
+    assert _bodies(client, developer, flag.id)[environment]["targeting_rules"] == (
+        _regex_rules(10)
+    )
+
+
 @pytest.mark.parametrize("target", ["production", "development"])
 def test_promoting_from_an_environment_nobody_configured_turns_the_target_off(
     client, fresh, db_session, developer, target

@@ -421,6 +421,13 @@ def validate_experiment_targeting(value: Any) -> Optional[TargetingRules]:
     (ERROR issues only).
 
     ``None``, ``{}`` and ``{"groups": []}`` mean "no rules" and are accepted.
+    More than :data:`MAX_REGEX_CONDITIONS` ``regex`` conditions in all are
+    refused: ``at most 10 regex conditions are allowed``. So are more than
+    :data:`MAX_NATIVE_NODES` nodes, as on a flag: dashboard rules with more
+    groups and conditions in all (``at most 1000 groups and conditions are
+    allowed``), and native rules with more rules, groups and conditions
+    together, ``default_rule`` included (``at most 1000 rules, groups and
+    conditions are allowed``).
 
     Returns:
         What assignment will evaluate: the ``TargetingRules``, or ``None``
@@ -458,14 +465,11 @@ def validate_flag_targeting(value: Any) -> Optional[TargetingRules]:
       (``rules[0].rule``), nested groups at any depth
       (``rules[0].rule.groups[1]``), conditions, and ``default_rule`` and
       ``default_rule.rule`` -- where the model would otherwise ignore it;
-    * native groups nested more than 10 levels below ``rules[i].rule``
-      (``<path>.groups: nested too deeply``), and native values with more
-      than 1000 rules, groups and conditions together, are refused before
-      the walk goes further;
-    * dashboard rules with more than 1000 groups and conditions in all
-      (each group is one, and each of its conditions one) are refused
-      before any group is checked or converted: ``targeting rules: at most
-      1000 groups and conditions are allowed``;
+    * native groups nested more than 10 levels below ``rules[i].rule`` are
+      refused before the walk goes further (``<path>.groups: nested too
+      deeply``);
+    * more than :data:`MAX_REGEX_CONDITIONS` ``regex`` conditions in all
+      read ``targeting rules: at most 10 regex conditions are allowed``;
     * ``rollout_percentage``, on dashboard rules and on a native rule, must be
       an integer from 0 to 100. A float with no fractional part (``100.0``)
       is accepted, as the native model accepts it; ``33.5``, ``true`` and
@@ -502,12 +506,18 @@ def validate_flag_targeting(value: Any) -> Optional[TargetingRules]:
 #: What :func:`validate_segment_rules` calls the rules when a problem has no path.
 SEGMENT_RULES_SUBJECT = "rules"
 
+#: Most ``regex`` conditions one value of targeting rules may hold, a flag's,
+#: an experiment's or a segment's.
+MAX_REGEX_CONDITIONS = 10
+#: The refusal of a value with more, the same text for all three.
+_REGEX_LIMIT = f"at most {MAX_REGEX_CONDITIONS} regex conditions are allowed"
+
 #: Limits on one segment's rules. They are the audience preview's limits
 #: (``backend.app.core.segment_preview_limits`` (a), (a'), (b) and (c)), so
 #: every saved segment also passes the preview's static checks.
 MAX_SEGMENT_GROUPS = 20
 MAX_SEGMENT_CONDITIONS = 50
-MAX_SEGMENT_REGEX_CONDITIONS = 10
+MAX_SEGMENT_REGEX_CONDITIONS = MAX_REGEX_CONDITIONS
 MAX_SEGMENT_LIST_ELEMENTS = 1000
 
 _SEGMENT_TOP_KEYS = frozenset({"logical_operator", "groups"})
@@ -580,10 +590,7 @@ def _validate_segment_rules(value: Any) -> TargetingRules:
             "", f"at most {MAX_SEGMENT_CONDITIONS} conditions are allowed"
         )
     if counts["regex_conditions"] > MAX_SEGMENT_REGEX_CONDITIONS:
-        raise TargetingRulesError(
-            "",
-            f"at most {MAX_SEGMENT_REGEX_CONDITIONS} regex conditions are allowed",
-        )
+        raise TargetingRulesError("", _REGEX_LIMIT)
     if counts["list_elements"] > MAX_SEGMENT_LIST_ELEMENTS:
         raise TargetingRulesError("", _SEGMENT_LIST_LIMIT)
 
@@ -621,7 +628,10 @@ def _converted_list_elements(rules: TargetingRules) -> int:
 
 
 def _validate_targeting(value: Any, *, kind: str) -> Optional[TargetingRules]:
-    """The checks both validators share; ``kind`` is ``"experiment"`` or ``"flag"``."""
+    """The checks both validators share; ``kind`` is ``"experiment"`` or ``"flag"``.
+
+    Both refuse more than :data:`MAX_REGEX_CONDITIONS` ``regex`` conditions
+    in one value (:func:`_check_regex_count`)."""
     if value is None:
         return None
     if isinstance(value, list):
@@ -657,10 +667,35 @@ def _validate_targeting(value: Any, *, kind: str) -> Optional[TargetingRules]:
         return None
     _check_list_sizes(rules, groups_base)
     _check_segment_conditions(rules, groups_base)
+    # Counted before the rule validator, so a value over the limit has no
+    # pattern compiled.
+    _check_regex_count(rules)
     _check_rule_validator(rules, groups_base)
     # Last, so a value refused before #1204 keeps its message.
     _check_supported_vocabulary(rules, groups_base, kind, value)
     return rules
+
+
+def _check_regex_count(rules: TargetingRules) -> None:
+    """Refuse rules with more than :data:`MAX_REGEX_CONDITIONS` ``regex``
+    conditions in all: in every rule, in ``default_rule``, and in every group
+    nested in them at any depth.
+
+    Groups are walked with an explicit stack, not by recursion, and the walk
+    stops at the first condition over the limit.
+    """
+    count = 0
+    stack = [rule.rule for rule in rules.rules]
+    if rules.default_rule is not None:
+        stack.append(rules.default_rule.rule)
+    while stack:
+        group = stack.pop()
+        for condition in group.conditions:
+            if condition.operator == OperatorType.MATCH_REGEX:
+                count += 1
+                if count > MAX_REGEX_CONDITIONS:
+                    raise TargetingRulesError("", _REGEX_LIMIT)
+        stack.extend(group.groups or [])
 
 
 #: The answer for a dashboard condition the converter cannot read, and for a
@@ -807,8 +842,7 @@ def _validated_dashboard(raw: Dict[str, Any], kind: str) -> TargetingRules:
         raise TargetingRulesError("groups", "must be a list")
     if RULE_VALUE_KEY in raw and not groups:
         raise TargetingRulesError(RULE_VALUE_KEY, RULE_VALUE_WITHOUT_A_CONDITION)
-    if kind == _FLAG:
-        _check_dashboard_flag_size(groups)
+    _check_dashboard_size(groups)
     for gi, group in enumerate(groups):
         gpath = f"groups[{gi}]"
         if not isinstance(group, dict):
@@ -864,9 +898,10 @@ def _validated_dashboard(raw: Dict[str, Any], kind: str) -> TargetingRules:
     raise TargetingRulesError("", "rules could not be converted")
 
 
-def _check_dashboard_flag_size(groups: List[Any]) -> None:
-    """Refuse dashboard flag rules with more than :data:`MAX_NATIVE_NODES`
-    groups and conditions in all, before any group is checked or converted.
+def _check_dashboard_size(groups: List[Any]) -> None:
+    """Refuse dashboard rules, a flag's or an experiment's, with more than
+    :data:`MAX_NATIVE_NODES` groups and conditions in all, before any group
+    is checked or converted.
 
     Counted in the builder's units: each item of ``groups`` is one, and each
     item of a group's ``conditions`` list is one. A group that is not an
@@ -880,9 +915,7 @@ def _check_dashboard_flag_size(groups: List[Any]) -> None:
             if isinstance(conditions, list):
                 count += len(conditions)
     if count > MAX_NATIVE_NODES:
-        raise TargetingRulesError(
-            "", f"at most {MAX_NATIVE_NODES} groups and conditions are allowed"
-        )
+        raise TargetingRulesError("", _DASHBOARD_NODES_LIMIT)
 
 
 def _validated_native(raw: Dict[str, Any], kind: str) -> TargetingRules:
@@ -896,6 +929,8 @@ def _validated_native(raw: Dict[str, Any], kind: str) -> TargetingRules:
         raise TargetingRulesError("rules", "required")
     if kind == _FLAG:
         _check_native_flag_rules(raw)
+    else:
+        _check_native_size(raw)
     try:
         return TargetingRules.model_validate(raw)
     except ValidationError as exc:
@@ -951,9 +986,58 @@ def _check_flag_percentage(value: Any, path: str) -> None:
 #: level 0. The same limit as ``RuleValidator.max_rule_depth``.
 MAX_NATIVE_GROUP_DEPTH = 10
 #: Most rules, groups and conditions one native value may carry, counted
-#: together; also the most groups and conditions dashboard flag rules may
-#: carry (:func:`_check_dashboard_flag_size`).
+#: together, a flag's or an experiment's; also the most groups and conditions
+#: dashboard rules may carry (:func:`_check_dashboard_size`).
 MAX_NATIVE_NODES = 1000
+#: The refusals of a value with more, one text for flags and experiments.
+_DASHBOARD_NODES_LIMIT = f"at most {MAX_NATIVE_NODES} groups and conditions are allowed"
+_NATIVE_NODES_LIMIT = (
+    f"at most {MAX_NATIVE_NODES} rules, groups and conditions are allowed"
+)
+
+
+def _check_native_size(raw: Dict[str, Any]) -> None:
+    """Refuse native experiment rules with more than :data:`MAX_NATIVE_NODES`
+    rules, groups and conditions together, in the units of
+    :func:`_check_native_flag_rules`: each item of ``rules`` and
+    ``default_rule`` (when present) is one; each of them that is an object
+    adds one for its ``rule`` group; and in that group, and in every group
+    nested in it at any depth, each item of ``conditions`` and each item of
+    ``groups`` is one.
+
+    It judges nothing else: keys, ids, percentages and depth are left to
+    the checks after it. Groups are walked with an explicit stack, not by
+    recursion, and the walk stops as soon as the count passes the limit.
+    """
+    rules = raw.get("rules")
+    rules = rules if isinstance(rules, list) else []
+    count = len(rules) + ("default_rule" in raw)
+    if count > MAX_NATIVE_NODES:
+        raise TargetingRulesError("", _NATIVE_NODES_LIMIT)
+    each = rules + [raw["default_rule"]] if "default_rule" in raw else rules
+    stack: List[Any] = []
+    for rule in each:
+        if not isinstance(rule, dict):
+            continue
+        count += 1
+        if count > MAX_NATIVE_NODES:
+            raise TargetingRulesError("", _NATIVE_NODES_LIMIT)
+        stack.append(rule.get("rule"))
+        while stack:
+            group = stack.pop()
+            if not isinstance(group, dict):
+                continue
+            conditions = group.get("conditions")
+            if isinstance(conditions, list):
+                count += len(conditions)
+                if count > MAX_NATIVE_NODES:
+                    raise TargetingRulesError("", _NATIVE_NODES_LIMIT)
+            nested = group.get("groups")
+            if isinstance(nested, list):
+                count += len(nested)
+                if count > MAX_NATIVE_NODES:
+                    raise TargetingRulesError("", _NATIVE_NODES_LIMIT)
+                stack.extend(nested)
 
 
 def _check_native_flag_rules(raw: Dict[str, Any]) -> None:
@@ -977,10 +1061,7 @@ def _check_native_flag_rules(raw: Dict[str, Any]) -> None:
         nonlocal count
         count += more
         if count > MAX_NATIVE_NODES:
-            raise TargetingRulesError(
-                "",
-                f"at most {MAX_NATIVE_NODES} rules, groups and conditions are allowed",
-            )
+            raise TargetingRulesError("", _NATIVE_NODES_LIMIT)
 
     rules = raw.get("rules")
     rules = rules if isinstance(rules, list) else []

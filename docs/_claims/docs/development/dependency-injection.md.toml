@@ -99,3 +99,20 @@ by = [
     "test:backend/tests/unit/api/test_permission_deps.py::TestReportPermissionDeps::test_get_report_access_owner",
     "test:backend/tests/unit/api/test_permission_deps.py::TestReportPermissionDeps::test_can_update_report_with_permission",
 ]
+
+[[unit]]
+text = "Creating and updating an experiment also take an async route dependency, deps.require_experiment_create and deps.require_experiment_update, so a role without the permission gets that 403 before the path and the body are checked."
+by = [
+    "test:backend/tests/smoke/test_flag_change_routes_guarded.py::test_each_experiment_change_is_role_gated_then_checked_in_the_handler",
+    "test:backend/tests/smoke/test_flag_change_routes_guarded.py::test_each_role_dependency_is_async_and_takes_the_active_user",
+    "test:backend/tests/integration/api/test_flag_experiment_change_answer_order.py::test_a_role_that_may_not_make_the_change_gets_403_before_404_and_422",
+]
+
+[[unit]]
+text = "The flag update and the environment update also take the async route dependency deps.require_feature_flag_update, so a role that may not change flags gets 403 before the path and the body are checked; the route still calls can_act_on_feature_flag once the flag is loaded."
+by = [
+    "test:backend/tests/smoke/test_flag_change_routes_guarded.py::test_each_route_is_guarded_as_classified",
+    "test:backend/tests/smoke/test_flag_change_routes_guarded.py::test_each_role_dependency_is_async_and_takes_the_active_user",
+    "test:backend/tests/integration/api/test_flag_experiment_change_answer_order.py::test_a_role_that_may_not_make_the_change_gets_403_before_404_and_422",
+    "test:backend/tests/integration/api/test_flag_experiment_change_answer_order.py::test_the_flag_routes_still_apply_the_flag_scope_once_the_flag_is_loaded",
+]

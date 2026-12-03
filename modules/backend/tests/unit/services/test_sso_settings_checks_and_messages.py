@@ -33,7 +33,7 @@ from modules.backend.app.api.v1.endpoints import sso as sso_endpoint
 from modules.backend.app.models.sso_config import SSOConfig, SSOProviderType
 from modules.backend.app.services import sso_service
 from modules.backend.app.settings import ModulesSettings
-from modules.backend.tests.unit.services import test_saml_library_validation as saml
+from modules.backend.tests.unit.sso import test_saml_library_validation as saml
 
 REPO = pathlib.Path(__file__).resolve().parents[5]
 TREES = [REPO / "backend" / "app", REPO / "modules" / "backend" / "app"]
