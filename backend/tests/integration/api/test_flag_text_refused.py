@@ -12,10 +12,10 @@ saved and no audit entry.
 The check runs before the rules are read, so rules holding the character that
 another check refused (an attribute, an operator, a semantic version) now get
 this message. It runs as the body is read: authentication still answers 401
-first, and a create by a role that may not create a flag still answers 403
-first (both are dependencies); on both PUTs the 422 comes before the 403 and
-the 404 the route answers itself. A valid surrogate pair (an emoji) is stored
-as before, and a GET body still PUTs back.
+first, and a role that may not create or change a flag answers 403 first
+(both are dependencies); on both PUTs the 422 comes before the 404 the route
+answers itself. A valid surrogate pair (an emoji) is stored as before, and a
+GET body still PUTs back.
 
 The bodies are sent as raw JSON text: a JSON client cannot encode ``\\ud800``,
 and sending the escapes is what a client on the wire does.
@@ -647,6 +647,7 @@ def test_a_get_body_still_puts_back(client, developer, shape):
 NUL_TAGS = {"tags": ["a" + MARK + X]}
 NUL_RULES = {"targeting_rules": RULE_PLACES["dashboard-value"]}
 NUL = CHARACTERS["nul"]
+UPDATE_REFUSED = "Not enough permissions to update this feature flag"
 
 
 def test_authentication_still_answers_401_first(client, db_session, developer):
@@ -673,15 +674,21 @@ def test_a_create_by_a_role_that_may_not_create_still_answers_403_first(
     assert _totals(fresh) == before
 
 
-def test_on_an_update_the_422_comes_before_the_403(
+def test_on_an_update_the_403_comes_before_the_422(
     client, fresh, db_session, developer, viewer
 ):
+    """The update's role check is a dependency, which runs before the body is
+    checked."""
     flag = _flag(db_session, developer)
     before = _stored(fresh, flag.id)
 
-    _assert_refused(_update(client, viewer, flag.id, NUL_TAGS, NUL), "tags")
-    # A storable body is still the 403 it was.
-    assert _update(client, viewer, flag.id, NUL_TAGS, "").status_code == 403
+    refused = _update(client, viewer, flag.id, NUL_TAGS, NUL)
+    assert refused.status_code == 403, refused.text
+    assert refused.json() == {"detail": UPDATE_REFUSED}
+    # A storable body is the same 403.
+    assert _update(client, viewer, flag.id, NUL_TAGS, "").json() == {
+        "detail": UPDATE_REFUSED
+    }
     assert _stored(fresh, flag.id) == before
 
 
@@ -692,19 +699,18 @@ def test_on_an_update_the_422_comes_before_the_404(client, developer):
     assert _update(client, developer, unknown, NUL_TAGS, "").status_code == 404
 
 
-def test_on_an_environment_update_the_422_comes_before_the_403(
+def test_on_an_environment_update_the_403_comes_before_the_422(
     client, fresh, db_session, developer, viewer
 ):
     flag = _flag(db_session, developer)
     before = _stored(fresh, flag.id)
 
-    _assert_refused(
-        _update_environment(client, viewer, flag.id, "staging", NUL_RULES, NUL),
-        "targeting_rules",
-    )
-    assert (
-        _update_environment(client, viewer, flag.id, "staging", NUL_RULES, "")
-    ).status_code == 403
+    refused = _update_environment(client, viewer, flag.id, "staging", NUL_RULES, NUL)
+    assert refused.status_code == 403, refused.text
+    assert refused.json() == {"detail": UPDATE_REFUSED}
+    assert _update_environment(
+        client, viewer, flag.id, "staging", NUL_RULES, ""
+    ).json() == {"detail": UPDATE_REFUSED}
     assert _stored(fresh, flag.id) == before
 
 

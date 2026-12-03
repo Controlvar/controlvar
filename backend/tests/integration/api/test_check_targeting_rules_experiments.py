@@ -148,6 +148,21 @@ DECOYS = {
         _group("and", _condition("array_length", "eq", "attribute_type"))
     ),
     "null": None,
+    # 1,001 groups and conditions, and 1,001 native rules, groups and
+    # conditions: in the default report only.
+    "dashboard-over-the-node-limit": {
+        "logical_operator": "AND",
+        "groups": [
+            {
+                "logical_operator": "AND",
+                "conditions": [
+                    {"attribute": "country", "operator": "equals", "value": "US"}
+                ]
+                * 1000,
+            }
+        ],
+    },
+    "native-over-the-node-limit": _native(_group("and", *[US] * 999)),
 }
 
 
@@ -259,6 +274,18 @@ def test_the_default_report_lists_experiments_the_api_now_refuses(rows, capsys):
                 "ACTIVE",
                 "groups[0].conditions[0].operator",
                 "unknown operator",
+            ),
+            line(
+                decoys["dashboard-over-the-node-limit"],
+                "ACTIVE",
+                "targeting_rules",
+                "at most 1000 groups and conditions are allowed",
+            ),
+            line(
+                decoys["native-over-the-node-limit"],
+                "ACTIVE",
+                "targeting_rules",
+                "at most 1000 rules, groups and conditions are allowed",
             ),
         ],
         key=lambda text: text.split("\t")[1],
