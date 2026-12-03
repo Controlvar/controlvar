@@ -1017,8 +1017,19 @@ by = [
 count = 2
 
 [[unit]]
+text = "A change to username, email, full_name or password is recorded as one user_update: the username before and after, the other fields by name only."
+by = [
+    "test:backend/tests/integration/api/test_audit_route_events.py::test_a_changed_name_email_username_or_password_writes_one_user_update",
+    "test:backend/tests/integration/api/test_audit_route_events.py::test_a_put_changing_all_four_writes_one_entry_naming_them",
+]
+count = 2
+
+[[unit]]
 text = "If the entry cannot be written, nothing is saved."
-by = ["test:backend/tests/integration/api/test_audit_route_events.py::test_put_under_a_failed_audit_write_keeps_neither"]
+by = [
+    "test:backend/tests/integration/api/test_audit_route_events.py::test_put_under_a_failed_audit_write_keeps_neither",
+    "test:backend/tests/integration/api/test_audit_route_events.py::test_a_name_or_password_change_under_a_failed_audit_write_keeps_neither",
+]
 count = 3
 
 [[unit]]
@@ -3241,12 +3252,24 @@ text = "See Segments."
 by = ["exempt:navigation"]
 
 [[unit]]
-text = "POST /api/v1/experiments/ and PUT /api/v1/experiments/{experiment_id} answer 422 for experiment rules that would not be applied as written: a list of rules, a flat object such as {\"country\": [\"US\"]}, an unknown key, groups together with rules, logical_operator without groups, a group with no conditions, an unknown operator or logical operator, a value the operator cannot use, and a list operator with more than 1,000 values."
-by = ["test:backend/tests/unit/core/test_experiment_targeting_validation.py::test_refused"]
+text = "POST /api/v1/experiments/ and PUT /api/v1/experiments/{experiment_id} answer 422 for experiment rules that would not be applied as written: a list of rules, a flat object such as {\"country\": [\"US\"]}, an unknown key, groups together with rules, logical_operator without groups, a group with no conditions, an unknown operator or logical operator, a value the operator cannot use, a list operator with more than 1,000 values, and more than 1,000 groups and conditions in all (rules, groups and conditions for native rules)."
+by = [
+    "test:backend/tests/unit/core/test_experiment_targeting_validation.py::test_refused",
+    "test:backend/tests/unit/core/test_experiment_targeting_validation.py::test_accepted",
+    "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_the_experiment_count_is_the_flag_count",
+]
 
 [[unit]]
 text = "The message names the place, for example groups[0].conditions[1].operator: unknown operator, and never repeats the submitted value."
 by = ["test:backend/tests/unit/core/test_experiment_targeting_validation.py::test_the_message_never_repeats_the_submitted_value"]
+
+[[unit]]
+text = "Rules over the size limit read at most 1000 groups and conditions are allowed, or at most 1000 rules, groups and conditions are allowed for native rules."
+by = [
+    "test:backend/tests/unit/core/test_experiment_targeting_validation.py::test_refused",
+    "test:backend/tests/integration/api/test_experiment_targeting_create.py::test_more_than_1000_groups_and_conditions_are_refused_on_create",
+    "test:backend/tests/integration/api/test_experiment_targeting_update.py::test_more_than_1000_groups_and_conditions_are_refused_on_update",
+]
 
 [[unit]]
 text = "Cloning an experiment copies its stored rules as they are, without this check, so an experiment created before the check keeps rules it would now refuse."

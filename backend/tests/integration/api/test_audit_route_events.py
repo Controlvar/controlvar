@@ -15,7 +15,8 @@ in a session of the test's own:
   The feature flag routes are the exception (#1042): their entries are written
   with the change, so bulk toggle keeps nothing and answers 500
   (``test_flag_change_audit_strict.py`` covers each of them);
-* a superuser's change to a user's role, superuser flag or active status is
+* a superuser's change to a user's role, superuser flag or active status, and
+  a change to a user's name, email address, username or password (#2427), is
   written together with its entry or not at all; user changes record the
   superuser flag;
 * a Cognito sign-in through ``POST /auth/token`` or the Hosted UI's code
@@ -1249,15 +1250,338 @@ def test_active_status_through_put_is_recorded(client, fresh, superuser, target,
     assert _values(row) == ({"is_active": True}, {"is_active": False})
 
 
-def test_put_that_changes_neither_writes_nothing(client, fresh, superuser, target):
+@pytest.mark.parametrize("route", ["/admin/users/{id}", "/users/{id}"])
+def test_put_that_changes_neither_writes_nothing(
+    client, fresh, superuser, target, route
+):
+    """Resending the stored values writes no entry: the username, the email
+    address (its domain in another case), the name, the superuser flag and
+    the active status as stored, and no password."""
     w = Written(fresh)
     response = client.put(
-        f"{V1}/admin/users/{target.id}",
-        json=_put_body(target, full_name="Another Name"),
+        f"{V1}{route.format(id=target.id)}",
+        json=_put_body(
+            target,
+            email=target.email.replace("example.com", "EXAMPLE.COM"),
+            full_name=target.full_name,
+            is_superuser=False,
+            is_active=True,
+            password=None,
+        ),
         headers=_auth(superuser),
     )
     assert response.status_code == 200, response.text
     assert w.rows() == []
+
+
+# --- #2427: a change to a user's name, email address, username or password ----
+
+USER_PUTS = ["/admin/users/{id}", "/users/{id}"]
+NEW_PASSWORD = "Ae221-Reset-Passw0rd"
+
+
+def _new_username():
+    return f"{P}_renamed_{uuid.uuid4().hex[:8]}"
+
+
+def _new_email():
+    return f"{P}_moved_{uuid.uuid4().hex[:8]}@example.com"
+
+
+def _stored(fresh, user_id):
+    """The user's name columns and password hash, read from the database."""
+    session = fresh()
+    try:
+        return (
+            session.query(User.first_name, User.last_name, User.hashed_password)
+            .filter(User.id == user_id)
+            .one()
+        )
+    finally:
+        session.close()
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("route", USER_PUTS)
+@pytest.mark.parametrize("field", ["username", "email", "full_name", "password"])
+def test_a_changed_name_email_username_or_password_writes_one_user_update(
+    client, fresh, superuser, target, route, field
+):
+    """#2427: a change to any of the four through either PUT wrote no entry.
+    The username is recorded before and after; the others by name only."""
+    old_username = target.username
+    change = {
+        "username": {"username": _new_username()},
+        "email": {"email": _new_email()},
+        "full_name": {"full_name": "Another Name"},
+        "password": {"password": NEW_PASSWORD},
+    }[field]
+    w = Written(fresh)
+    response = client.put(
+        f"{V1}{route.format(id=target.id)}",
+        json=_put_body(target, **change),
+        headers=_auth(superuser),
+    )
+    assert response.status_code == 200, response.text
+    row = _one(w, "user_update", "user", target.id, superuser)
+    if field == "username":
+        expected = ({"username": old_username}, {"username": change["username"]})
+    else:
+        expected = (None, {"changed_fields": [field]})
+    assert _values(row) == expected
+    assert row.reason == (
+        "password reset" if field == "password" else "profile changed"
+    )
+    assert row.entity_name == change.get("username", old_username)
+
+
+@pytest.mark.parametrize("route", USER_PUTS)
+def test_an_email_with_its_local_part_in_another_case_writes_one_user_update(
+    client, fresh, superuser, target, route
+):
+    """The local part's case is kept, so it is a change of address: compared
+    as stored, never lower-cased."""
+    local, domain = target.email.split("@")
+    w = Written(fresh)
+    response = client.put(
+        f"{V1}{route.format(id=target.id)}",
+        json=_put_body(target, email=f"{local.upper()}@{domain}"),
+        headers=_auth(superuser),
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["email"] == f"{local.upper()}@{domain}"
+    row = _one(w, "user_update", "user", target.id, superuser)
+    assert _values(row) == (None, {"changed_fields": ["email"]})
+    assert row.reason == "profile changed"
+
+
+@pytest.mark.parametrize("route", USER_PUTS)
+def test_a_put_changing_all_four_writes_one_entry_naming_them(
+    client, fresh, superuser, target, route
+):
+    old_username, new_username = target.username, _new_username()
+    w = Written(fresh)
+    response = client.put(
+        f"{V1}{route.format(id=target.id)}",
+        json={
+            "username": new_username,
+            "email": _new_email(),
+            "full_name": "Another Name",
+            "password": NEW_PASSWORD,
+        },
+        headers=_auth(superuser),
+    )
+    assert response.status_code == 200, response.text
+    row = _one(w, "user_update", "user", target.id, superuser)
+    assert _values(row) == (
+        {"username": old_username},
+        {
+            "username": new_username,
+            "changed_fields": ["email", "full_name", "password"],
+        },
+    )
+    assert row.reason == "password reset"
+    assert row.entity_name == new_username
+
+
+@pytest.mark.parametrize("route", USER_PUTS)
+def test_a_user_update_entry_holds_no_password_hash_email_or_name(
+    client, fresh, superuser, target, route
+):
+    """Searched for the values themselves, read from the database, not for
+    the word "password", which ``changed_fields`` holds."""
+    hash_before = _stored(fresh, target.id).hashed_password
+    old_email, old_name = target.email, target.full_name
+    new_email, new_name = _new_email(), "Ae221 Unrecorded Name"
+    w = Written(fresh)
+    response = client.put(
+        f"{V1}{route.format(id=target.id)}",
+        json=_put_body(
+            target, email=new_email, full_name=new_name, password=NEW_PASSWORD
+        ),
+        headers=_auth(superuser),
+    )
+    assert response.status_code == 200, response.text
+    hash_after = _stored(fresh, target.id).hashed_password
+    assert hash_after != hash_before
+    row = _one(w, "user_update", "user", target.id, superuser)
+    values = (
+        NEW_PASSWORD,
+        PASSWORD,
+        hash_before,
+        hash_after,
+        old_email,
+        new_email,
+        old_name,
+        new_name,
+    )
+    for column in (row.old_value, row.new_value, row.reason, row.entity_name):
+        for value in values:
+            assert value not in (column or ""), column
+    assert _values(row) == (
+        None,
+        {"changed_fields": ["email", "full_name", "password"]},
+    )
+
+
+@pytest.mark.parametrize("route", USER_PUTS)
+def test_resending_a_displayed_name_that_splits_differently_writes_nothing(
+    client, fresh, db_session, superuser, target, route
+):
+    """A first name "Mary Ann" and last name "Smith" are shown as
+    "Mary Ann Smith". Sending that back stores "Mary" and "Ann Smith": the
+    same name, so no entry."""
+    target.first_name, target.last_name = "Mary Ann", "Smith"
+    db_session.commit()
+    w = Written(fresh)
+    response = client.put(
+        f"{V1}{route.format(id=target.id)}",
+        json=_put_body(target, full_name="Mary Ann Smith"),
+        headers=_auth(superuser),
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["full_name"] == "Mary Ann Smith"
+    assert w.rows() == []
+
+
+@pytest.mark.parametrize("route", USER_PUTS)
+@pytest.mark.parametrize(
+    "stored, sent, entries",
+    [
+        ("Audit Events User", None, 1),
+        (None, "", 0),
+        ("Back Again", "Back Again ", 1),
+    ],
+    ids=["null-clears-a-name", "empty-on-no-name", "trailing-space"],
+)
+def test_a_name_change_is_compared_as_the_api_shows_the_name(
+    client, fresh, db_session, superuser, target, route, stored, sent, entries
+):
+    """``null`` clears a name: an entry. ``""`` on an account with no name
+    changes nothing: none. A trailing space is kept: an entry."""
+    target.full_name = stored
+    db_session.commit()
+    w = Written(fresh)
+    response = client.put(
+        f"{V1}{route.format(id=target.id)}",
+        json=_put_body(target, full_name=sent),
+        headers=_auth(superuser),
+    )
+    assert response.status_code == 200, response.text
+    found = [(r.action_type, _values(r)) for r in w.rows()]
+    assert (
+        found == [("user_update", (None, {"changed_fields": ["full_name"]}))] * entries
+    )
+
+
+@pytest.mark.parametrize("route", USER_PUTS)
+def test_a_superuser_flag_and_name_change_writes_both_entries(
+    client, fresh, superuser, target, route
+):
+    w = Written(fresh)
+    response = client.put(
+        f"{V1}{route.format(id=target.id)}",
+        json=_put_body(target, is_superuser=True, full_name="Another Name"),
+        headers=_auth(superuser),
+    )
+    assert response.status_code == 200, response.text
+    assert sorted(r.action_type for r in w.rows()) == ["role_assign", "user_update"]
+
+
+@pytest.mark.parametrize("route", USER_PUTS)
+def test_a_refused_put_writes_no_user_update(
+    client, fresh, superuser, target, developer, route
+):
+    """Another account's username: 409, and the name sent with it is not
+    saved or recorded."""
+    w = Written(fresh)
+    response = client.put(
+        f"{V1}{route.format(id=target.id)}",
+        json=_put_body(target, username=developer.username, full_name="Another Name"),
+        headers=_auth(superuser),
+    )
+    assert response.status_code == 409, response.text
+    assert w.rows() == []
+
+
+@pytest.mark.parametrize("route", USER_PUTS)
+def test_a_change_to_your_own_name_is_recorded(client, fresh, superuser, route):
+    w = Written(fresh)
+    response = client.put(
+        f"{V1}{route.format(id=superuser.id)}",
+        json=_put_body(superuser, full_name="Another Name"),
+        headers=_auth(superuser),
+    )
+    assert response.status_code == 200, response.text
+    row = _one(w, "user_update", "user", superuser.id, superuser)
+    assert _values(row) == (None, {"changed_fields": ["full_name"]})
+
+
+def test_a_non_superusers_change_to_their_own_name_is_recorded(
+    client, fresh, developer
+):
+    w = Written(fresh)
+    response = client.put(
+        f"{V1}/users/{developer.id}",
+        json=_put_body(developer, full_name="Another Name"),
+        headers=_auth(developer),
+    )
+    assert response.status_code == 200, response.text
+    row = _one(w, "user_update", "user", developer.id, developer)
+    assert _values(row) == (None, {"changed_fields": ["full_name"]})
+    assert row.reason == "profile changed"
+
+
+@pytest.mark.parametrize(
+    "who, route", [("superuser", r) for r in USER_PUTS] + [("developer", USER_PUTS[1])]
+)
+def test_your_own_password_here_is_refused_and_writes_nothing(
+    client, fresh, request, who, route
+):
+    user = request.getfixturevalue(who)
+    w = Written(fresh)
+    response = client.put(
+        f"{V1}{route.format(id=user.id)}",
+        json=_put_body(user, full_name="Another Name", password=NEW_PASSWORD),
+        headers=_auth(user),
+    )
+    assert response.status_code == 403, response.text
+    assert w.rows() == []
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("route", USER_PUTS)
+def test_your_own_email_change_is_recorded_under_your_old_address(
+    client, fresh, superuser, route
+):
+    """The entry's ``user_email`` is the caller's address when the request
+    arrived, so a search by that address finds it."""
+    old_email, new_email = superuser.email, _new_email()
+    w = Written(fresh)
+    response = client.put(
+        f"{V1}{route.format(id=superuser.id)}",
+        json=_put_body(superuser, email=new_email),
+        headers=_auth(superuser),
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["email"] == new_email
+    rows = w.rows()
+    assert [(r.action_type, r.user_id, r.user_email) for r in rows] == [
+        ("user_update", superuser.id, old_email)
+    ]
+    assert _values(rows[0]) == (None, {"changed_fields": ["email"]})
+
+
+def test_both_puts_and_not_the_patch_are_inventoried_as_writing_user_update():
+    """The smoke inventory checks only the union of the actions, so this is
+    where each route's own set is pinned."""
+    for path in (f"{V1}/admin/users/{{user_id}}", f"{V1}/users/{{user_id}}"):
+        entry = AUDIT_INVENTORY[("PUT", path)]
+        assert isinstance(entry, Audited), entry
+        assert ActionType.USER_UPDATE in entry.actions, (path, entry)
+    patch = AUDIT_INVENTORY[("PATCH", f"{V1}/admin/users/{{user_id}}")]
+    assert isinstance(patch, Audited), patch
+    assert ActionType.USER_UPDATE not in patch.actions, patch
 
 
 def test_patch_role_and_active(client, fresh, superuser, target):
@@ -1856,6 +2180,40 @@ def test_put_under_a_failed_audit_write_keeps_neither(
     response = client.put(path, json=_put_body(target, is_superuser=True), headers=h)
     assert response.status_code == 200, response.text
     _one(w, "role_assign", "user", target.id, superuser)
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("route", USER_PUTS)
+@pytest.mark.parametrize("change", ["full_name", "password"])
+def test_a_name_or_password_change_under_a_failed_audit_write_keeps_neither(
+    client, fresh, superuser, target, route, change, audit_insert_refused
+):
+    """The name and the password hash stay as they were, and no entry is
+    written; once the failure clears, the same request saves both."""
+    h = _auth(superuser)
+    path = f"{V1}{route.format(id=target.id)}"
+    body = _put_body(
+        target,
+        **({"full_name": "Another Name"} if change == "full_name" else {}),
+        **({"password": NEW_PASSWORD} if change == "password" else {}),
+    )
+    before = _stored(fresh, target.id)
+    response = client.put(path, json=body, headers=h)
+    assert response.status_code == 500, response.text
+    assert _stored(fresh, target.id) == before
+    session = fresh()
+    try:
+        rows = session.query(AuditLog).filter(AuditLog.entity_id == target.id).all()
+    finally:
+        session.close()
+    assert rows == []
+
+    audit_insert_refused()
+    w = Written(fresh)
+    response = client.put(path, json=body, headers=h)
+    assert response.status_code == 200, response.text
+    _one(w, "user_update", "user", target.id, superuser)
+    assert _stored(fresh, target.id) != before
 
 
 @pytest.mark.regression

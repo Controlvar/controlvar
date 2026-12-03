@@ -58,6 +58,9 @@ COGNITO_ACCOUNT = NotAudited(
 ROLLOUT = Audited(A.FEATURE_FLAG_UPDATE)
 EXP_UPDATE = Audited(A.EXPERIMENT_UPDATE)
 ACCESS = Audited(A.ROLE_ASSIGN, A.USER_ACTIVATE, A.USER_DEACTIVATE)
+# The two user PUTs also change a name, email address, username or password
+# (#2427); the PATCH cannot.
+USER_PUT = Audited(A.ROLE_ASSIGN, A.USER_ACTIVATE, A.USER_DEACTIVATE, A.USER_UPDATE)
 TOGGLE = Audited(A.TOGGLE_ENABLE, A.TOGGLE_DISABLE)
 
 V1 = "/api/v1"
@@ -69,7 +72,7 @@ INVENTORY = {
     ),
     ("DELETE", f"{V1}/admin/users/{{user_id}}"): Audited(A.USER_DELETE),
     ("PATCH", f"{V1}/admin/users/{{user_id}}"): ACCESS,
-    ("PUT", f"{V1}/admin/users/{{user_id}}"): ACCESS,
+    ("PUT", f"{V1}/admin/users/{{user_id}}"): USER_PUT,
     # A superuser turning off someone else's two-step sign-in (#1812).
     ("DELETE", f"{V1}/admin/users/{{user_id}}/2fa"): Audited(A.USER_2FA_RESET),
     # Erasing one app user's data (#2042): a start entry and a final entry.
@@ -249,7 +252,7 @@ INVENTORY = {
     ("POST", f"{V1}/users/me/2fa/recovery-codes"): Audited(
         A.USER_2FA_RECOVERY_REGENERATE
     ),
-    ("PUT", f"{V1}/users/{{user_id}}"): ACCESS,
+    ("PUT", f"{V1}/users/{{user_id}}"): USER_PUT,
     ("DELETE", f"{V1}/users/{{user_id}}"): Audited(A.USER_DELETE),
     # --- LLM experiments -----------------------------------------------------
     ("POST", f"{V1}/llm-experiments/"): LLM,
