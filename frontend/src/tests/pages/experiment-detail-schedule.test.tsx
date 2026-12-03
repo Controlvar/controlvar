@@ -388,7 +388,8 @@ describe('what is shown: stored UTC read as UTC, in the browser zone', () => {
     expect(START_HELP).toContain('Until then it stays a draft, and Start still starts it at once.');
     expect(START_HELP).toContain('Start before the scheduled start moves the start to now.');
     expect(START_HELP).toContain(
-      'If it is not ready to start (two variants, a control and a metric), it stays a draft until it is.',
+      'If it is not ready to start (two variants, a control, a metric and, for a visual test, page ' +
+        'changes in a variant), it stays a draft until it is.',
     );
     expect(END_HELP).toBe(
       'A running experiment completes by itself at this time. A paused one is not completed by its ' +

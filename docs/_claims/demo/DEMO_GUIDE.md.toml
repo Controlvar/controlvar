@@ -840,7 +840,7 @@ text = "These entries are not signed; do not describe them as signed or tamper-p
 by = ["test:backend/tests/unit/core/test_built_in_roles_decide.py::test_an_audit_entry_carries_no_signature"]
 
 [[unit]]
-text = "Show the log: it records creating, changing and deleting flags and experiments, turning flags on and off, starting, pausing and completing experiments, rollout schedule changes, API keys, holdouts, mutual exclusion groups, segments, creating and deleting users, changes to a user's role, superuser flag or active status, signing in with a password, and safety rollbacks."
+text = "Show the log: it records creating, changing and deleting flags and experiments, turning flags on and off, starting, pausing and completing experiments, rollout schedule changes, API keys, holdouts, mutual exclusion groups, segments, creating and deleting users, changes to a user's name, email address, username, password, role, superuser flag or active status, signing in with a password, and safety rollbacks."
 by = ["test:backend/tests/smoke/test_audit_inventory.py::test_written_action_types_are_what_the_inventory_writes"]
 
 [[unit]]
