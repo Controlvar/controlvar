@@ -1627,6 +1627,7 @@ jobs:
           # opens no connection, so no database or Redis is needed here.
           docker run --rm "${prod[@]}" -e AUDIT_HMAC_KEY="$KEY" \
             --entrypoint python experimently-api:full -c '
+          import sys; sys.modules["xmlsec"] = None
           import backend.app.main  # noqa: F401 -- the import IS the test
           from backend.app.core import hooks
           from backend.app.modules_loader import modules_failure
