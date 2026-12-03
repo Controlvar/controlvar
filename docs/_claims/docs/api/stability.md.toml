@@ -443,12 +443,12 @@ by = [
 ]
 
 [[unit]]
-text = "POST /api/v1/feature-flags/, PUT /api/v1/feature-flags/{flag_id} | #828 | Dashboard-shaped targeting_rules (logical_operator and groups) with more than 1,000 groups and conditions in all answer 422, where they used to be accepted. Each group and each condition counts as one, and the number is the one native rules already had for rules, groups and conditions. The refusal is at [\"body\", \"targeting_rules\"], its msg is Value error, targeting rules: at most 1000 groups and conditions are allowed, and nothing is written. A PUT that does not send targeting_rules is unaffected, but one that sends back stored rules over the limit answers 422 until they are reduced. Stored rules over the limit are still read and evaluated as before, and python -m backend.scripts.check_targeting_rules lists them. Experiment targeting rules are unchanged. The OpenAPI document does not change. See Creating Feature Flags."
+text = "POST /api/v1/feature-flags/, PUT /api/v1/feature-flags/{flag_id} | #828 | Dashboard-shaped targeting_rules (logical_operator and groups) with more than 1,000 groups and conditions in all answer 422, where they used to be accepted. Each group and each condition counts as one, and the number is the one native rules already had for rules, groups and conditions. The refusal is at [\"body\", \"targeting_rules\"], its msg is Value error, targeting rules: at most 1000 groups and conditions are allowed, and nothing is written. A PUT that does not send targeting_rules is unaffected, but one that sends back stored rules over the limit answers 422 until they are reduced. Stored rules over the limit are still read and evaluated as before, and python -m backend.scripts.check_targeting_rules lists them. Experiment targeting rules got the same limit in 0.50.0. The OpenAPI document does not change. See Creating Feature Flags."
 by = [
     "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_refused",
     "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_a_wide_dashboard_value_is_refused_at_the_condition_cap",
     "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_the_dashboard_cap_is_the_native_one",
-    "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_experiment_dashboard_rules_are_not_capped",
+    "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_experiment_rules_hold_the_flag_node_cap",
     "test:backend/tests/integration/api/test_flag_targeting_validated.py::test_post_refuses_rules_the_evaluator_would_not_apply",
     "test:backend/tests/integration/api/test_flag_targeting_validated.py::test_put_refuses_rules_the_evaluator_would_not_apply",
     "test:backend/tests/integration/api/test_flag_targeting_validated.py::test_d41_stored_rules_the_api_refuses_cannot_be_sent_back",
@@ -1881,6 +1881,31 @@ by = [
     "test:backend/tests/integration/api/test_experiment_targeting_update.py::test_more_than_10_regex_conditions_are_refused_on_update",
     "test:backend/tests/integration/api/test_experiment_targeting_update.py::test_invalid_rules_are_refused_and_nothing_is_written",
     "test:backend/tests/integration/api/test_visual_editor_session_design.py::test_an_audience_with_more_than_10_regex_conditions_is_refused",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
+
+[[unit]]
+text = "POST /api/v1/experiments/, PUT /api/v1/experiments/{experiment_id} | 0.50.0 | Experiment targeting_rules with more than 1,000 groups and conditions in all answer 422, where they used to be accepted, and so does the visual editor's save of an experiment's design; feature-flag rules already had this limit. In the dashboard shape each group and each condition counts as one; in the native shape each rule, default_rule, group and condition counts as one. The refusal is at [\"body\", \"targeting_rules\"], its msg is Value error, at most 1000 groups and conditions are allowed (dashboard) or Value error, at most 1000 rules, groups and conditions are allowed (native), and nothing is written. A PUT that does not send targeting_rules is unaffected, but one that sends back stored rules over the limit answers 422 until they are reduced. Stored rules over the limit are still read and evaluated as before, POST /api/v1/experiments/{experiment_id}/clone copies them as they are, and python -m backend.scripts.check_targeting_rules lists the experiments whose rules hold more. Feature-flag and segment rules are unchanged. The OpenAPI document does not change. See API Endpoints."
+by = [
+    "test:backend/tests/unit/core/test_experiment_targeting_validation.py::test_refused",
+    "test:backend/tests/unit/core/test_experiment_targeting_validation.py::test_accepted",
+    "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_experiment_rules_hold_the_flag_node_cap",
+    "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_the_experiment_count_is_the_flag_count",
+    "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_the_experiment_count_agrees_with_the_flag_walk_on_every_native_row",
+    "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_one_count_and_one_wording_for_flag_and_experiment_rules",
+    "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_refused",
+    "test:backend/tests/integration/api/test_experiment_targeting_create.py::test_more_than_1000_groups_and_conditions_are_refused_on_create",
+    "test:backend/tests/integration/api/test_experiment_targeting_create.py::test_invalid_rules_are_refused_on_create_and_nothing_is_written",
+    "test:backend/tests/integration/api/test_experiment_targeting_create.py::test_valid_rules_are_created_as_sent",
+    "test:backend/tests/integration/api/test_experiment_targeting_create.py::test_clone_copies_stored_rules_over_the_node_limit",
+    "test:backend/tests/integration/api/test_experiment_targeting_update.py::test_more_than_1000_groups_and_conditions_are_refused_on_update",
+    "test:backend/tests/integration/api/test_experiment_targeting_update.py::test_invalid_rules_are_refused_and_nothing_is_written",
+    "test:backend/tests/integration/api/test_experiment_targeting_update.py::test_stored_rules_over_the_node_limit_are_kept_until_sent_back",
+    "test:backend/tests/integration/api/test_experiment_targeting_update.py::test_valid_rules_are_stored_as_sent",
+    "test:backend/tests/integration/api/test_visual_editor_session_design.py::test_an_audience_with_more_than_1000_groups_and_conditions_is_refused",
+    "test:backend/tests/integration/api/test_check_targeting_rules_experiments.py::test_the_default_report_lists_experiments_the_api_now_refuses",
+    "test:backend/tests/integration/api/test_flag_targeting_validated.py::test_post_refuses_rules_the_evaluator_would_not_apply",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]

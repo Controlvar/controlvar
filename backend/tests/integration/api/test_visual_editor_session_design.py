@@ -91,8 +91,12 @@ from backend.tests.integration.api.route_helpers import (
     make_user,
 )
 from backend.tests.unit.core.test_experiment_targeting_validation import (
+    DASHBOARD_NODES_LIMIT,
+    NATIVE_NODES_LIMIT,
     REGEX_LIMIT,
+    US,
     dash,
+    native_one_rule,
     native_regex,
     regex_conditions,
 )
@@ -1311,6 +1315,53 @@ def test_an_audience_with_more_than_10_regex_conditions_is_refused(
     )
     assert [(e["loc"], e["msg"]) for e in refused.json()["detail"]] == [
         (["body", "targeting_rules"], f"Value error, {REGEX_LIMIT}")
+    ]
+    dashboard = client.put(
+        f"{EXPERIMENTS}/{experiment}",
+        json={"targeting_rules": over},
+        headers=auth(developer),
+    )
+    assert dashboard.status_code == 422
+    assert refused.json()["detail"] == dashboard.json()["detail"]
+    assert _detail(client, developer, experiment) == before
+
+    saved = _patch(
+        client,
+        token,
+        {
+            "design_etag": _shown(client, token)["design_etag"],
+            "targeting_rules": at_limit,
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    assert _detail(client, developer, experiment)["targeting_rules"] == at_limit
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("shape", ["dashboard", "native"])
+def test_an_audience_with_more_than_1000_groups_and_conditions_is_refused(
+    client, developer, experiment, shape
+):
+    if shape == "dashboard":
+        over, at_limit = dash([US] * 1000), dash([US] * 999)
+        message = DASHBOARD_NODES_LIMIT
+    else:
+        over, at_limit = native_one_rule(999), native_one_rule(998)
+        message = NATIVE_NODES_LIMIT
+    token = _token(client, developer, experiment)
+    before = _detail(client, developer, experiment)
+
+    refused = _patch(
+        client,
+        token,
+        {"design_etag": _shown(client, token)["design_etag"], "targeting_rules": over},
+    )
+
+    assert refused.status_code == 422, (
+        f"1001 groups and conditions saved: {refused.status_code} != 422"
+    )
+    assert [(e["loc"], e["msg"]) for e in refused.json()["detail"]] == [
+        (["body", "targeting_rules"], f"Value error, {message}")
     ]
     dashboard = client.put(
         f"{EXPERIMENTS}/{experiment}",

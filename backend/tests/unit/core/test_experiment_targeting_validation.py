@@ -11,7 +11,8 @@ without a word in the log.
 Three things are pinned here:
 
 * the accept/refuse table, with the exact message for each refusal (more
-  than 10 ``regex`` conditions in one value among them, in both shapes);
+  than 10 ``regex`` conditions in one value among them, in both shapes, and
+  more than 1,000 groups and conditions, the flag limit);
 * parity: for every accepted value, what the validator returns is what
   ``AssignmentService._coerce_targeting_rules`` evaluates;
 * the message never repeats the submitted value.
@@ -140,6 +141,81 @@ REGEX_OVER_LIMIT = [
     "11 regex, one of them RE2 refuses",
 ]
 
+NATIVE_EQ = {"attribute": "country", "operator": "eq", "value": "US"}
+
+
+def native_one_rule(conditions):
+    """``NATIVE_US``'s rule holding *conditions* ``eq`` conditions: with the
+    rule and its group, *conditions* + 2 rules, groups and conditions."""
+    rule = {
+        **NATIVE_US["rules"][0],
+        "rule": {"operator": "and", "conditions": [NATIVE_EQ] * conditions},
+    }
+    return {"rules": [rule]}
+
+
+def native_spread(total):
+    """Native rules of *total* (at least 1,000) rules, groups and conditions:
+    two rules, a group nested in the second and one nested in that, and a
+    ``default_rule``. Each rule, group and condition counts as one."""
+
+    def conditions(count):
+        return [NATIVE_EQ] * count
+
+    return {
+        "version": "1.0",
+        "rules": [
+            {
+                "id": "first",
+                "rule": {"operator": "or", "conditions": conditions(300)},
+                "rollout_percentage": 100,
+                "priority": 1,
+            },
+            {
+                "id": "second",
+                "rule": {
+                    "operator": "and",
+                    "conditions": conditions(200),
+                    "groups": [
+                        {
+                            "operator": "or",
+                            "conditions": conditions(200),
+                            "groups": [
+                                {
+                                    "operator": "or",
+                                    "conditions": conditions(total - 808),
+                                }
+                            ],
+                        }
+                    ],
+                },
+                "rollout_percentage": 100,
+                "priority": 2,
+            },
+        ],
+        "default_rule": {
+            "id": "fallback",
+            "rule": {"operator": "or", "conditions": conditions(100)},
+            "rollout_percentage": 100,
+            "priority": 0,
+        },
+    }
+
+
+#: The messages for more than 1,000 nodes, the flag limit, in each shape.
+DASHBOARD_NODES_LIMIT = "at most 1000 groups and conditions are allowed"
+NATIVE_NODES_LIMIT = "at most 1000 rules, groups and conditions are allowed"
+#: The table rows over it.
+NODES_OVER_LIMIT = [
+    "dashboard, 1 group and 1000 conditions",
+    "dashboard, 500 groups and 501 conditions",
+    "dashboard, 100 groups of 50 conditions",
+    "dashboard over the cap with an unknown operator",
+    "native, 1001 rules, groups and conditions",
+    "native, 1001 across rules, nested groups and default_rule",
+    "native, 1001 with only a default_rule",
+]
+
 #: What the dashboard's rule builder sends: ``id`` keys on groups and conditions.
 BUILDER = {
     "logical_operator": "AND",
@@ -196,6 +272,11 @@ ACCEPTED = {
     "native, 10 match_regex across rules, nested groups and default_rule": (
         native_regex(10)
     ),
+    # The flag limit: 1,000 groups and conditions in all, in both shapes.
+    "native, 1000 rules, groups and conditions": native_one_rule(998),
+    "native, 1000 across rules, nested groups and default_rule": native_spread(1000),
+    "dashboard, 1 group and 999 conditions": dash([US] * 999),
+    "dashboard, 500 groups of 1 condition": dash(*[[US]] * 500, top="OR"),
 }
 
 #: value -> the exact message
@@ -352,6 +433,42 @@ REFUSED = {
     "11 regex, one of them RE2 refuses": (
         dash([*regex_conditions(10), cond("email", "regex", "(unclosed")]),
         REGEX_LIMIT,
+    ),
+    # One more than the flag limit, in both shapes.
+    "dashboard, 1 group and 1000 conditions": (
+        dash([US] * 1000),
+        DASHBOARD_NODES_LIMIT,
+    ),
+    "dashboard, 500 groups and 501 conditions": (
+        dash([US, US], *[[US]] * 499, top="OR"),
+        DASHBOARD_NODES_LIMIT,
+    ),
+    "dashboard, 100 groups of 50 conditions": (
+        dash(*[[US] * 50] * 100, top="OR"),
+        DASHBOARD_NODES_LIMIT,
+    ),
+    # The size is checked before the groups are: the bad operator is not named.
+    "dashboard over the cap with an unknown operator": (
+        dash([cond("country", "equal", "US")] * 1000),
+        DASHBOARD_NODES_LIMIT,
+    ),
+    "native, 1001 rules, groups and conditions": (
+        native_one_rule(999),
+        NATIVE_NODES_LIMIT,
+    ),
+    "native, 1001 across rules, nested groups and default_rule": (
+        native_spread(1001),
+        NATIVE_NODES_LIMIT,
+    ),
+    "native, 1001 with only a default_rule": (
+        {
+            "default_rule": {
+                "id": "fallback",
+                "rule": {"operator": "and", "conditions": [NATIVE_EQ] * 999},
+                "rollout_percentage": 100,
+            }
+        },
+        NATIVE_NODES_LIMIT,
     ),
 }
 

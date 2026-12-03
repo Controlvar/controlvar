@@ -19,7 +19,8 @@ Pinned here, without a database:
 * nothing accepted is dropped: an accepted non-empty value is never read as
   "no rules" by ``normalise_targeting_rules`` (V7);
 * dashboard rules hold at most 1,000 groups and conditions in all, counted
-  before any condition is converted (#828); experiments are not capped;
+  before any condition is converted (#828); experiment rules hold the same
+  limit, in both shapes, counted as flag rules are;
 * flag and experiment rules hold at most 10 ``regex`` conditions, the
   segment number and message, counted before any pattern is checked, in
   every rule, nested group and ``default_rule``;
@@ -33,7 +34,7 @@ Pinned here, without a database:
   dashboard or native, must be an integer from 0 to 100 (``100.0`` is
   accepted; ``33.5``, ``true`` and text are not). Experiments are unchanged.
 
-The experiment validator is unchanged: its own table
+The experiment validator's own table
 (``test_experiment_targeting_validation.py``) is imported here, not copied.
 """
 
@@ -74,12 +75,14 @@ from backend.tests.unit.core.test_experiment_targeting_validation import (
 )
 from backend.tests.unit.core.test_experiment_targeting_validation import (
     NATIVE_US,
+    NODES_OVER_LIMIT,
     REGEX_AT_LIMIT,
     REGEX_LIMIT,
     REGEX_OVER_LIMIT,
     US,
     cond,
     dash,
+    native_spread,
     regex_conditions,
 )
 from backend.tests.unit.core.test_experiment_targeting_validation import (
@@ -146,12 +149,6 @@ ACCEPTED: Dict[str, Any] = {
     "native rollout_percentage 100.0": native({"rollout_percentage": 100.0}),
     "native rollout_percentage 0": native({"rollout_percentage": 0}),
     "native groups nested 10 levels deep": native(group=nested(10)),
-    "native, 1000 rules, groups and conditions": native(
-        group=group(*[NATIVE_EQ] * 998)
-    ),
-    # #828: the same total, 1,000 groups and conditions, in two shapes.
-    "dashboard, 1 group and 999 conditions": dash([US] * 999),
-    "dashboard, 500 groups of 1 condition": dash(*[[US]] * 500, top="OR"),
     "native, every schema key at every level": {
         "version": "1.0",
         "rules": [
@@ -197,6 +194,12 @@ _FLAG_MESSAGE = {
     "rollout_percentage 101": "rollout_percentage: must be an integer from 0 to 100",
     "rollout_percentage true": "rollout_percentage: must be an integer from 0 to 100",
     **dict.fromkeys(REGEX_OVER_LIMIT, f"targeting rules: {REGEX_LIMIT}"),
+    **{
+        name: f"targeting rules: {EXPERIMENT_REFUSED[name][1]}"
+        for name in NODES_OVER_LIMIT
+    },
+    # A flag's native rules need ``rules``, checked before the size.
+    "native, 1001 with only a default_rule": "rules: required",
 }
 
 DEFAULT_RULE = {
@@ -350,10 +353,6 @@ NATIVE_REFUSED: Dict[str, Tuple[Any, str]] = {
         {"rules": [], "default_rule": {**DEFAULT_RULE, "rule": nested(11)}},
         "default_rule.rule" + ".groups[0]" * 10 + ".groups: nested too deeply",
     ),
-    "native, 1001 rules, groups and conditions": (
-        native(group=group(*[NATIVE_EQ] * 999)),
-        f"targeting rules: {_NODES}",
-    ),
 }
 
 #: value -> the exact message. Every experiment row, then the flag-only rows.
@@ -415,24 +414,6 @@ REFUSED: Dict[str, Tuple[Any, str]] = {
         "groups[1].conditions[0].value: value is not valid for the operator",
     ),
     **NATIVE_REFUSED,
-    # #828: one more than the cap, in the same two shapes as the accepted rows.
-    "dashboard, 1 group and 1000 conditions": (
-        dash([US] * 1000),
-        f"targeting rules: {_DASHBOARD_NODES}",
-    ),
-    "dashboard, 500 groups and 501 conditions": (
-        dash([US, US], *[[US]] * 499, top="OR"),
-        f"targeting rules: {_DASHBOARD_NODES}",
-    ),
-    "dashboard, 100 groups of 50 conditions": (
-        dash(*[[US] * 50] * 100, top="OR"),
-        f"targeting rules: {_DASHBOARD_NODES}",
-    ),
-    # The size is checked before the groups are: the bad operator is not named.
-    "dashboard over the cap with an unknown operator": (
-        dash([cond("country", "equal", "US")] * 1000),
-        f"targeting rules: {_DASHBOARD_NODES}",
-    ),
 }
 
 
@@ -488,13 +469,17 @@ def test_a_very_wide_value_is_refused_at_the_node_bound(value):
 
 
 @pytest.mark.regression
+@pytest.mark.parametrize("kind", ["flag", "experiment"])
 @pytest.mark.parametrize(
     "value",
     [dash([US] * 100_000), dash(*[[US] * 50] * 100, top="OR")],
     ids=["1 group of 100000 conditions", "100 groups of 50 conditions"],
 )
-def test_a_wide_dashboard_value_is_refused_at_the_condition_cap(monkeypatch, value):
-    """#828: refused by counting, before a single condition is converted."""
+def test_a_wide_dashboard_value_is_refused_at_the_condition_cap(
+    monkeypatch, value, kind
+):
+    """#828: refused by counting, before a single condition is converted;
+    flag and experiment rules alike."""
     calls = 0
     convert = targeting_adapter.convert_dashboard_condition
 
@@ -505,12 +490,50 @@ def test_a_wide_dashboard_value_is_refused_at_the_condition_cap(monkeypatch, val
 
     monkeypatch.setattr(targeting_adapter, "convert_dashboard_condition", counted)
     with pytest.raises(TargetingRulesError) as caught:
-        validate_flag_targeting(value)
-    assert str(caught.value) == f"targeting rules: {_DASHBOARD_NODES}"
+        VALIDATORS[kind](value)
+    expected = (
+        f"targeting rules: {_DASHBOARD_NODES}" if kind == "flag" else _DASHBOARD_NODES
+    )
+    assert str(caught.value) == expected
     assert calls == 0
     # The counter is wired: a value under the cap does reach the converter.
-    validate_flag_targeting(dash([US] * 3))
+    VALIDATORS[kind](dash([US] * 3))
     assert calls == 3
+
+
+#: Native values far over the node limit, each in one kind of node.
+_WIDE_NATIVE = {
+    "conditions": native(group=group(*[NATIVE_EQ] * 100_000)),
+    "groups": native(group=group(groups=[group(NATIVE_EQ)] * 100_000)),
+    "rules": {"rules": [NATIVE_RULE] * 100_000},
+}
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("kind", ["flag", "experiment"])
+@pytest.mark.parametrize("shape", list(_WIDE_NATIVE))
+def test_a_wide_native_value_is_refused_before_the_model_reads_it(
+    monkeypatch, shape, kind
+):
+    """Refused by counting, before ``TargetingRules.model_validate`` reads
+    the value; flag and experiment rules alike."""
+    calls = 0
+    real = targeting_adapter.TargetingRules.model_validate
+
+    def counted(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(targeting_adapter.TargetingRules, "model_validate", counted)
+    with pytest.raises(TargetingRulesError) as caught:
+        VALIDATORS[kind](_WIDE_NATIVE[shape])
+    expected = f"targeting rules: {_NODES}" if kind == "flag" else _NODES
+    assert str(caught.value) == expected
+    assert calls == 0
+    # The counter is wired: a value at the limit does reach the model.
+    VALIDATORS[kind](native(group=group(*[NATIVE_EQ] * 998)))
+    assert calls >= 1
 
 
 def test_the_dashboard_cap_is_the_native_one():
@@ -520,11 +543,170 @@ def test_the_dashboard_cap_is_the_native_one():
     )
 
 
-def test_experiment_dashboard_rules_are_not_capped():
-    """#828 caps flags only; experiments are unchanged (#734)."""
-    over = dash([US] * 1001)
-    assert validate_experiment_targeting(copy.deepcopy(over)) is not None
-    assert ExperimentUpdate(targeting_rules=copy.deepcopy(over)).targeting_rules == over
+@pytest.mark.regression
+@pytest.mark.parametrize("shape", ["dashboard", "native"])
+def test_experiment_rules_hold_the_flag_node_cap(shape):
+    """Experiment rules hold the flag limit, 1,000 groups and conditions in
+    all (rules, groups and conditions in the native shape), with the flag's
+    message less its subject."""
+    if shape == "dashboard":
+        over, at_limit, message = dash([US] * 1000), dash([US] * 999), _DASHBOARD_NODES
+    else:
+        over = native(group=group(*[NATIVE_EQ] * 999))
+        at_limit, message = native(group=group(*[NATIVE_EQ] * 998)), _NODES
+    with pytest.raises(TargetingRulesError) as caught:
+        validate_experiment_targeting(copy.deepcopy(over))
+    assert str(caught.value) == message
+    with pytest.raises(ValidationError) as refused:
+        ExperimentUpdate(targeting_rules=copy.deepcopy(over))
+    assert [(e["loc"], e["msg"]) for e in refused.value.errors()] == [
+        (("targeting_rules",), f"Value error, {message}")
+    ]
+    assert validate_experiment_targeting(copy.deepcopy(at_limit)) is not None
+    update = ExperimentUpdate(targeting_rules=copy.deepcopy(at_limit))
+    assert update.targeting_rules == at_limit
+
+
+# --- one count and one wording for flag and experiment rules ---------------
+
+
+def _native_size_refuses(value) -> bool:
+    """Whether the experiment count refuses *value*; it names nothing else."""
+    try:
+        targeting_adapter._check_native_size(copy.deepcopy(value))
+    except TargetingRulesError as err:
+        assert (err.path, err.code) == ("", _NODES)
+        return True
+    return False
+
+
+def _flag_walk_refuses_at_the_bound(value) -> Optional[bool]:
+    """Whether the flag walk refuses *value* at the node bound; ``None`` when
+    it refuses it for another reason first."""
+    try:
+        targeting_adapter._check_native_flag_rules(copy.deepcopy(value))
+    except TargetingRulesError as err:
+        return True if (err.path, err.code) == ("", _NODES) else None
+    return False
+
+
+def _rules_without_rule(count, *more):
+    return {"rules": [{"id": f"r{index}"} for index in range(count)] + list(more)}
+
+
+def _empty_groups(total):
+    """*total* rules, groups and conditions: rules whose group is empty, the
+    first holding one condition when *total* is odd."""
+    rules = [{"id": f"r{index}", "rule": group()} for index in range(total // 2)]
+    if total % 2:
+        rules[0] = {"id": "r0", "rule": group(NATIVE_EQ)}
+    return {"rules": rules}
+
+
+def _nested_groups(total):
+    """*total* rules, groups and conditions, most of them empty groups nested
+    two levels below the rule's group."""
+    rest = total - 11
+    children = [group(groups=[group()] * (rest // 9)) for _ in range(9)]
+    children[0] = group(groups=[group()] * (rest // 9 + rest % 9))
+    return native(group=group(groups=children))
+
+
+def _with_null_groups(conditions):
+    return native(group={**group(*[NATIVE_EQ] * conditions), "groups": None})
+
+
+#: name -> (value, whether it is over the limit): the limit's edges in each
+#: kind of node, and the odd shapes the count must agree on.
+_SIZED: Dict[str, Tuple[Any, bool]] = {
+    "1000 conditions": (native(group=group(*[NATIVE_EQ] * 998)), False),
+    "1001 conditions": (native(group=group(*[NATIVE_EQ] * 999)), True),
+    "1000 in empty groups": (_empty_groups(1000), False),
+    "1001 in empty groups": (_empty_groups(1001), True),
+    "1000 in nested groups": (_nested_groups(1000), False),
+    "1001 in nested groups": (_nested_groups(1001), True),
+    "1000 in a default_rule": (
+        {"rules": [], "default_rule": {"id": "d", "rule": group(*[NATIVE_EQ] * 998)}},
+        False,
+    ),
+    "1001 in a default_rule": (
+        {"rules": [], "default_rule": {"id": "d", "rule": group(*[NATIVE_EQ] * 999)}},
+        True,
+    ),
+    "1000 across rules, nested groups and default_rule": (native_spread(1000), False),
+    "1001 across rules, nested groups and default_rule": (native_spread(1001), True),
+    "500 rules without rule": (_rules_without_rule(500), False),
+    "500 rules without rule and one that is not an object": (
+        _rules_without_rule(500, 7),
+        True,
+    ),
+    "default_rule null, 1000": (
+        native(group=group(*[NATIVE_EQ] * 997), default_rule=None),
+        False,
+    ),
+    "default_rule null, 1001": (
+        native(group=group(*[NATIVE_EQ] * 998), default_rule=None),
+        True,
+    ),
+    "groups null, 1000": (_with_null_groups(998), False),
+    "groups null, 1001": (_with_null_groups(999), True),
+    "1001 rules that are not objects": ({"rules": [7] * 1001}, True),
+    "rules not a list": ({"rules": {"r": NATIVE_RULE}}, False),
+}
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("name", list(_SIZED))
+def test_the_experiment_count_is_the_flag_count(name):
+    value, over = _SIZED[name]
+    assert _flag_walk_refuses_at_the_bound(value) is over
+    assert _native_size_refuses(value) is over
+
+
+#: Every native row of both tables the flag walk does not refuse for another
+#: reason, with whether it refuses it at the node bound.
+_NATIVE_ROWS = [
+    (name, value, refused)
+    for name, value in [
+        *[(f"accepted: {n}", v) for n, v in ACCEPTED.items()],
+        *[(f"refused: {n}", v) for n, (v, _message) in REFUSED.items()],
+    ]
+    if isinstance(value, dict)
+    and value
+    and not targeting_adapter._is_dashboard_rules_shape(value)
+    for refused in [_flag_walk_refuses_at_the_bound(value)]
+    if refused is not None
+]
+
+
+def test_the_native_rows_include_both_answers():
+    """Guards the test below: it compares refusals as well as acceptances."""
+    assert {refused for _name, _value, refused in _NATIVE_ROWS} == {True, False}
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize(
+    "name, value, refused", _NATIVE_ROWS, ids=[n for n, _v, _r in _NATIVE_ROWS]
+)
+def test_the_experiment_count_agrees_with_the_flag_walk_on_every_native_row(
+    name, value, refused
+):
+    assert _native_size_refuses(value) is refused, name
+
+
+@pytest.mark.regression
+def test_one_count_and_one_wording_for_flag_and_experiment_rules():
+    assert targeting_adapter.MAX_NATIVE_NODES == 1000
+    for over, message in [
+        (dash([US] * 1000), _DASHBOARD_NODES),
+        (native(group=group(*[NATIVE_EQ] * 999)), _NODES),
+    ]:
+        with pytest.raises(TargetingRulesError) as flag:
+            validate_flag_targeting(copy.deepcopy(over))
+        with pytest.raises(TargetingRulesError) as experiment:
+            validate_experiment_targeting(copy.deepcopy(over))
+        assert str(flag.value) == f"targeting rules: {message}"
+        assert str(experiment.value) == message
 
 
 def test_the_depth_cap_is_the_rule_validators():
