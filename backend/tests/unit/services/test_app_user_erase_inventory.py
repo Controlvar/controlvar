@@ -60,6 +60,7 @@ KEPT_CORE: Dict[str, str] = {
         "a flag's staging and development configuration; a targeting rule "
         "naming an id is kept"
     ),
+    "flag_prerequisites": "configuration: which flags each flag requires",
     "global_holdouts": "holdout configuration",
     "llm_experiments": "LLM experiment configuration",
     "llm_variants": "LLM experiment configuration",

@@ -45,6 +45,7 @@ function panelStrings(): [string, string][] {
     editingHeading: () => panelTexts.editingHeading('Homepage headline'),
     pickedText: () => panelTexts.pickedText("Button 'Add to cart'"),
     chosenText: () => panelTexts.chosenText("Button 'Add to cart'"),
+    contrastText: () => panelTexts.contrastText(3.2),
     describePick: () =>
       [
         panelTexts.describePick(PICK),
@@ -60,7 +61,9 @@ function panelStrings(): [string, string][] {
   const out: [string, string][] = [];
   for (const [name, value] of Object.entries(panelTexts)) {
     if (typeof value === 'string') out.push([`texts.ts ${name}`, value]);
-    else if (typeof value === 'function') {
+    else if (typeof value === 'object' && value !== null) {
+      for (const [key, item] of Object.entries(value)) out.push([`texts.ts ${name}.${key}`, String(item)]);
+    } else if (typeof value === 'function') {
       const call = calls[name];
       if (!call) throw new Error(`texts.ts ${name}: a function this test does not call; add it above`);
       out.push([`texts.ts ${name}()`, call()]);
