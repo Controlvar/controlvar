@@ -1026,6 +1026,8 @@ def test_the_walker_is_called_from_write_paths_only():
     # characters, runs only for a flag write and the check script; read
     # paths (``normalise_targeting_rules``) never judge a stored id.
     assert _callers("_check_native_flag_rules") == {(adapter, "_validated_native")}
+    # The experiment count beside it, on the same write path only.
+    assert _callers("_check_native_size") == {(adapter, "_validated_native")}
     assert _callers("_validated_native") == {(adapter, "_validate_targeting")}
     assert _callers("validate_flag_targeting") == {
         ("backend/app/schemas/feature_flag.py", "checked_targeting_rules"),

@@ -623,6 +623,7 @@ async def update_feature_flag(
     ),
     db: Session = Depends(deps.get_db),
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
     _skip_cache: None = Depends(_skip_cache_ignored),
 ) -> FeatureFlagRead:
     """
