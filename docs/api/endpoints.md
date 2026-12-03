@@ -697,7 +697,9 @@ curl -s "http://localhost:8000/api/v1/audit-logs/?page=4611686018427387905&limit
 - **Audit log**: a change to `is_superuser` is recorded as `role_assign`, with
   the role and superuser flag before and after, and a change to `is_active` as
   `user_deactivate` or `user_activate`, in the same transaction as the change.
-  If the entry cannot be written, nothing is saved.
+  A change to `username`, `email`, `full_name` or `password` is recorded as
+  one `user_update`: the username before and after, the other fields by name
+  only. If the entry cannot be written, nothing is saved.
 - **Response**: 200 OK, the user as in Get User
 - **Errors**: 400 "You can't remove your own superuser access. Ask another
   administrator to do it." when a superuser's request would turn off their own
@@ -1469,7 +1471,9 @@ an id like any other, so send each visitor's own id.
 - **Audit log**: a change to `is_superuser` is recorded as `role_assign`, with
   the role and superuser flag before and after, and a change to `is_active` as
   `user_deactivate` or `user_activate`, in the same transaction as the change.
-  If the entry cannot be written, nothing is saved.
+  A change to `username`, `email`, `full_name` or `password` is recorded as
+  one `user_update`: the username before and after, the other fields by name
+  only. If the entry cannot be written, nothing is saved.
 - **Response**: 200 OK, the user
 - **Errors**: 400 "You can't remove your own superuser access. Ask another
   administrator to do it." when the request would turn off your own

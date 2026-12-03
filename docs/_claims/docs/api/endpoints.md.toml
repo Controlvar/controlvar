@@ -1017,8 +1017,19 @@ by = [
 count = 2
 
 [[unit]]
+text = "A change to username, email, full_name or password is recorded as one user_update: the username before and after, the other fields by name only."
+by = [
+    "test:backend/tests/integration/api/test_audit_route_events.py::test_a_changed_name_email_username_or_password_writes_one_user_update",
+    "test:backend/tests/integration/api/test_audit_route_events.py::test_a_put_changing_all_four_writes_one_entry_naming_them",
+]
+count = 2
+
+[[unit]]
 text = "If the entry cannot be written, nothing is saved."
-by = ["test:backend/tests/integration/api/test_audit_route_events.py::test_put_under_a_failed_audit_write_keeps_neither"]
+by = [
+    "test:backend/tests/integration/api/test_audit_route_events.py::test_put_under_a_failed_audit_write_keeps_neither",
+    "test:backend/tests/integration/api/test_audit_route_events.py::test_a_name_or_password_change_under_a_failed_audit_write_keeps_neither",
+]
 count = 3
 
 [[unit]]
