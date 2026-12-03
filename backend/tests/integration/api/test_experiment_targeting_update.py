@@ -27,6 +27,12 @@ from backend.app.core.config import settings
 from backend.app.main import app
 from backend.app.models.experiment import Experiment
 from backend.app.models.user import User, UserRole
+from backend.tests.unit.core.test_experiment_targeting_validation import (
+    REGEX_LIMIT,
+    dash,
+    native_regex,
+    regex_conditions,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.requires_db, pytest.mark.regression]
 
@@ -68,6 +74,8 @@ INVALID = {
     },
     "groups not a list": {"groups": "nonsense"},
     "groups and rules": {"groups": [{"conditions": [GB]}], "rules": []},
+    "11 regex conditions": dash(regex_conditions(11)),
+    "11 native match_regex conditions": native_regex(11),
 }
 
 #: What the dashboard's builder sends, ``id`` keys included.
@@ -188,10 +196,42 @@ def test_invalid_rules_are_refused_and_nothing_is_written(
     assert fresh(experiment_id) == STORED
 
 
+@pytest.mark.parametrize("shape", ["dashboard", "native"])
+def test_more_than_10_regex_conditions_are_refused_on_update(
+    client, developer, experiment_id, fresh, shape
+):
+    rules = dash(regex_conditions(11)) if shape == "dashboard" else native_regex(11)
+    response = client.put(
+        f"{EXPERIMENTS}/{experiment_id}",
+        json={"targeting_rules": rules},
+        headers=_auth(developer),
+    )
+
+    assert response.status_code == 422, response.text
+    assert [(e["loc"], e["msg"]) for e in response.json()["detail"]] == [
+        (["body", "targeting_rules"], f"Value error, {REGEX_LIMIT}")
+    ]
+    assert fresh(experiment_id) == STORED
+
+
 @pytest.mark.parametrize(
     "rules",
-    [BUILDER_GB, {}, None, {"groups": []}],
-    ids=["builder payload", "empty dict", "null", "empty groups"],
+    [
+        BUILDER_GB,
+        {},
+        None,
+        {"groups": []},
+        dash(regex_conditions(10)),
+        native_regex(10),
+    ],
+    ids=[
+        "builder payload",
+        "empty dict",
+        "null",
+        "empty groups",
+        "10 regex conditions",
+        "10 native match_regex conditions",
+    ],
 )
 def test_valid_rules_are_stored_as_sent(client, developer, experiment_id, fresh, rules):
     response = client.put(

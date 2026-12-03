@@ -93,6 +93,8 @@ lists stored patterns that are refused or use the ASCII-only classes or `$`.
 A pattern RE2 refuses answers 422 when experiment or feature-flag targeting
 rules are saved; `python -m backend.scripts.check_targeting_rules` lists the
 flags whose stored rules a save would now refuse, including such patterns.
+Feature-flag and experiment targeting rules hold at most 10 `regex`
+conditions each, as segment rules do; a save with more answers 422.
 
 ### SEMANTIC_VERSION (`semantic_version`)
 

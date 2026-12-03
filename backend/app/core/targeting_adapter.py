@@ -421,6 +421,8 @@ def validate_experiment_targeting(value: Any) -> Optional[TargetingRules]:
     (ERROR issues only).
 
     ``None``, ``{}`` and ``{"groups": []}`` mean "no rules" and are accepted.
+    More than :data:`MAX_REGEX_CONDITIONS` ``regex`` conditions in all are
+    refused: ``at most 10 regex conditions are allowed``.
 
     Returns:
         What assignment will evaluate: the ``TargetingRules``, or ``None``
@@ -466,6 +468,8 @@ def validate_flag_targeting(value: Any) -> Optional[TargetingRules]:
       (each group is one, and each of its conditions one) are refused
       before any group is checked or converted: ``targeting rules: at most
       1000 groups and conditions are allowed``;
+    * more than :data:`MAX_REGEX_CONDITIONS` ``regex`` conditions in all
+      read ``targeting rules: at most 10 regex conditions are allowed``;
     * ``rollout_percentage``, on dashboard rules and on a native rule, must be
       an integer from 0 to 100. A float with no fractional part (``100.0``)
       is accepted, as the native model accepts it; ``33.5``, ``true`` and
@@ -502,12 +506,18 @@ def validate_flag_targeting(value: Any) -> Optional[TargetingRules]:
 #: What :func:`validate_segment_rules` calls the rules when a problem has no path.
 SEGMENT_RULES_SUBJECT = "rules"
 
+#: Most ``regex`` conditions one value of targeting rules may hold, a flag's,
+#: an experiment's or a segment's.
+MAX_REGEX_CONDITIONS = 10
+#: The refusal of a value with more, the same text for all three.
+_REGEX_LIMIT = f"at most {MAX_REGEX_CONDITIONS} regex conditions are allowed"
+
 #: Limits on one segment's rules. They are the audience preview's limits
 #: (``backend.app.core.segment_preview_limits`` (a), (a'), (b) and (c)), so
 #: every saved segment also passes the preview's static checks.
 MAX_SEGMENT_GROUPS = 20
 MAX_SEGMENT_CONDITIONS = 50
-MAX_SEGMENT_REGEX_CONDITIONS = 10
+MAX_SEGMENT_REGEX_CONDITIONS = MAX_REGEX_CONDITIONS
 MAX_SEGMENT_LIST_ELEMENTS = 1000
 
 _SEGMENT_TOP_KEYS = frozenset({"logical_operator", "groups"})
@@ -580,10 +590,7 @@ def _validate_segment_rules(value: Any) -> TargetingRules:
             "", f"at most {MAX_SEGMENT_CONDITIONS} conditions are allowed"
         )
     if counts["regex_conditions"] > MAX_SEGMENT_REGEX_CONDITIONS:
-        raise TargetingRulesError(
-            "",
-            f"at most {MAX_SEGMENT_REGEX_CONDITIONS} regex conditions are allowed",
-        )
+        raise TargetingRulesError("", _REGEX_LIMIT)
     if counts["list_elements"] > MAX_SEGMENT_LIST_ELEMENTS:
         raise TargetingRulesError("", _SEGMENT_LIST_LIMIT)
 
@@ -621,7 +628,10 @@ def _converted_list_elements(rules: TargetingRules) -> int:
 
 
 def _validate_targeting(value: Any, *, kind: str) -> Optional[TargetingRules]:
-    """The checks both validators share; ``kind`` is ``"experiment"`` or ``"flag"``."""
+    """The checks both validators share; ``kind`` is ``"experiment"`` or ``"flag"``.
+
+    Both refuse more than :data:`MAX_REGEX_CONDITIONS` ``regex`` conditions
+    in one value (:func:`_check_regex_count`)."""
     if value is None:
         return None
     if isinstance(value, list):
@@ -657,10 +667,35 @@ def _validate_targeting(value: Any, *, kind: str) -> Optional[TargetingRules]:
         return None
     _check_list_sizes(rules, groups_base)
     _check_segment_conditions(rules, groups_base)
+    # Counted before the rule validator, so a value over the limit has no
+    # pattern compiled.
+    _check_regex_count(rules)
     _check_rule_validator(rules, groups_base)
     # Last, so a value refused before #1204 keeps its message.
     _check_supported_vocabulary(rules, groups_base, kind, value)
     return rules
+
+
+def _check_regex_count(rules: TargetingRules) -> None:
+    """Refuse rules with more than :data:`MAX_REGEX_CONDITIONS` ``regex``
+    conditions in all: in every rule, in ``default_rule``, and in every group
+    nested in them at any depth.
+
+    Groups are walked with an explicit stack, not by recursion, and the walk
+    stops at the first condition over the limit.
+    """
+    count = 0
+    stack = [rule.rule for rule in rules.rules]
+    if rules.default_rule is not None:
+        stack.append(rules.default_rule.rule)
+    while stack:
+        group = stack.pop()
+        for condition in group.conditions:
+            if condition.operator == OperatorType.MATCH_REGEX:
+                count += 1
+                if count > MAX_REGEX_CONDITIONS:
+                    raise TargetingRulesError("", _REGEX_LIMIT)
+        stack.extend(group.groups or [])
 
 
 #: The answer for a dashboard condition the converter cannot read, and for a

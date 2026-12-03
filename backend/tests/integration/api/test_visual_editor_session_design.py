@@ -90,6 +90,12 @@ from backend.tests.integration.api.route_helpers import (
     client_address_count,
     make_user,
 )
+from backend.tests.unit.core.test_experiment_targeting_validation import (
+    REGEX_LIMIT,
+    dash,
+    native_regex,
+    regex_conditions,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.requires_db]
 
@@ -1280,6 +1286,51 @@ def test_an_audience_naming_an_archived_segment_is_refused(
     assert dashboard.status_code == 422
     assert refused.json()["detail"] == dashboard.json()["detail"]
     assert _detail(client, developer, experiment) == before
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("shape", ["dashboard", "native"])
+def test_an_audience_with_more_than_10_regex_conditions_is_refused(
+    client, developer, experiment, shape
+):
+    if shape == "dashboard":
+        over, at_limit = dash(regex_conditions(11)), dash(regex_conditions(10))
+    else:
+        over, at_limit = native_regex(11), native_regex(10)
+    token = _token(client, developer, experiment)
+    before = _detail(client, developer, experiment)
+
+    refused = _patch(
+        client,
+        token,
+        {"design_etag": _shown(client, token)["design_etag"], "targeting_rules": over},
+    )
+
+    assert refused.status_code == 422, (
+        f"11 regex conditions saved: {refused.status_code} != 422"
+    )
+    assert [(e["loc"], e["msg"]) for e in refused.json()["detail"]] == [
+        (["body", "targeting_rules"], f"Value error, {REGEX_LIMIT}")
+    ]
+    dashboard = client.put(
+        f"{EXPERIMENTS}/{experiment}",
+        json={"targeting_rules": over},
+        headers=auth(developer),
+    )
+    assert dashboard.status_code == 422
+    assert refused.json()["detail"] == dashboard.json()["detail"]
+    assert _detail(client, developer, experiment) == before
+
+    saved = _patch(
+        client,
+        token,
+        {
+            "design_etag": _shown(client, token)["design_etag"],
+            "targeting_rules": at_limit,
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    assert _detail(client, developer, experiment)["targeting_rules"] == at_limit
 
 
 def _group_entries(db_session, group_id: str) -> List[Dict[str, Any]]:

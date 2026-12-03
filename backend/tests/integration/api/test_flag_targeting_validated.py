@@ -119,6 +119,30 @@ STORED_INVALID = {
             }
         ],
     },
+    # 11 regex conditions, one over the limit; every pattern matches DE.
+    "over the regex limit": {
+        "logical_operator": "AND",
+        "groups": [
+            {
+                "conditions": [
+                    {"attribute": "country", "operator": "regex", "value": pattern}
+                    for pattern in (
+                        "^DE$",
+                        "^D",
+                        "E$",
+                        "DE",
+                        "^DE",
+                        "DE$",
+                        "D",
+                        "E",
+                        "^.E$",
+                        "^D.$",
+                        "[D]E",
+                    )
+                ]
+            }
+        ],
+    },
 }
 
 
@@ -331,6 +355,8 @@ def test_d41_a_valid_stored_value_still_round_trips(admin_client, make_feature_f
         (STORED_INVALID["unknown operator"], "rollout"),
         # Over the cap, still evaluated in full: every condition matches DE.
         (STORED_INVALID["over the condition cap"], "targeting_rule"),
+        # Over the limit, every pattern still evaluated: each matches DE.
+        (STORED_INVALID["over the regex limit"], "targeting_rule"),
         ([{"type": "user_id", "user_ids": ["someone-else"]}], "rollout"),
         ({"country": ["DE"]}, "rollout"),
     ],
@@ -413,6 +439,9 @@ def test_the_check_script_lists_stored_rules_and_writes_nothing(
         "wide": make_feature_flag(
             targeting_rules=STORED_INVALID["over the condition cap"]
         ),
+        "patterns": make_feature_flag(
+            targeting_rules=STORED_INVALID["over the regex limit"]
+        ),
         "clean": make_feature_flag(targeting_rules=RULES),
     }
     before = _all_flag_rows(db_session)
@@ -444,6 +473,7 @@ def test_the_check_script_lists_stored_rules_and_writes_nothing(
         line(
             "wide", "targeting_rules", "at most 1000 groups and conditions are allowed"
         ),
+        line("patterns", "targeting_rules", "at most 10 regex conditions are allowed"),
     ):
         assert expected in out
     assert not [o for o in out if f"\t{planted['clean'].id}\t" in o]

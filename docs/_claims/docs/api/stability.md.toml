@@ -1855,3 +1855,32 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "POST /api/v1/feature-flags/, PUT /api/v1/feature-flags/{flag_id}, PUT /api/v1/feature-flags/{flag_id}/environments/{environment} (beta), POST /api/v1/feature-flags/{flag_id}/environments/{target}/promote (beta), POST /api/v1/experiments/, PUT /api/v1/experiments/{experiment_id} | 0.50.0 | Feature-flag and experiment targeting_rules with more than 10 regex conditions in all answer 422, where they used to be accepted, and so does the visual editor's save of an experiment's design; segment rules already had this limit and its message. Every rule, nested group and default_rule counts, in both shapes, and each flag environment's rules count on their own. The refusal is at [\"body\", \"targeting_rules\"], its msg is Value error, targeting rules: at most 10 regex conditions are allowed for a flag and Value error, at most 10 regex conditions are allowed for an experiment, and nothing is written. A PUT that does not send targeting_rules is unaffected, but one that sends back stored rules over the limit answers 422 until they are reduced, and so does a promote from an environment that holds them. Stored rules over the limit are still read and evaluated as before, POST /api/v1/experiments/{experiment_id}/clone copies them as they are, and python -m backend.scripts.check_targeting_rules lists the flags and experiments whose own rules hold them. Segment rules are unchanged. The OpenAPI document does not change. See Creating Feature Flags."
+by = [
+    "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_refused",
+    "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_accepted",
+    "test:backend/tests/unit/core/test_experiment_targeting_validation.py::test_refused",
+    "test:backend/tests/unit/core/test_experiment_targeting_validation.py::test_accepted",
+    "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_the_regex_count_is_the_number_of_patterns",
+    "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_the_regex_limit_is_the_segment_one",
+    "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_an_environment_change_takes_at_most_10_regex_conditions",
+    "test:backend/tests/integration/api/test_flag_targeting_validated.py::test_post_refuses_rules_the_evaluator_would_not_apply",
+    "test:backend/tests/integration/api/test_flag_targeting_validated.py::test_put_refuses_rules_the_evaluator_would_not_apply",
+    "test:backend/tests/integration/api/test_flag_targeting_validated.py::test_d41_stored_rules_the_api_refuses_cannot_be_sent_back",
+    "test:backend/tests/integration/api/test_flag_targeting_validated.py::test_stored_rules_the_api_refuses_are_still_read_and_evaluated",
+    "test:backend/tests/integration/api/test_flag_targeting_validated.py::test_the_check_script_lists_stored_rules_and_writes_nothing",
+    "test:backend/tests/integration/api/test_check_targeting_rules_experiments.py::test_the_default_report_lists_experiments_the_api_now_refuses",
+    "test:backend/tests/integration/api/test_flag_environments_api.py::test_a_put_with_more_than_10_regex_conditions_is_refused",
+    "test:backend/tests/integration/api/test_flag_environments_api.py::test_a_promotion_from_more_than_10_regex_conditions_is_refused",
+    "test:backend/tests/integration/api/test_flag_environments_api.py::test_stored_rules_over_the_regex_limit_are_read_kept_and_replaced",
+    "test:backend/tests/integration/api/test_experiment_targeting_create.py::test_more_than_10_regex_conditions_are_refused_on_create",
+    "test:backend/tests/integration/api/test_experiment_targeting_create.py::test_invalid_rules_are_refused_on_create_and_nothing_is_written",
+    "test:backend/tests/integration/api/test_experiment_targeting_create.py::test_clone_copies_stored_rules_over_the_regex_limit",
+    "test:backend/tests/integration/api/test_experiment_targeting_update.py::test_more_than_10_regex_conditions_are_refused_on_update",
+    "test:backend/tests/integration/api/test_experiment_targeting_update.py::test_invalid_rules_are_refused_and_nothing_is_written",
+    "test:backend/tests/integration/api/test_visual_editor_session_design.py::test_an_audience_with_more_than_10_regex_conditions_is_refused",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
