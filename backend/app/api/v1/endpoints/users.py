@@ -55,6 +55,7 @@ from backend.app.schemas.user import (
 from backend.app.services.audit_service import (
     AuditActor,
     AuditService,
+    audit_changes,
     audit_identity,
     audit_snapshot,
     role_value,
@@ -499,6 +500,54 @@ def record_access_changes(
             before={"is_active": bool(active_before)},
             after={"is_active": bool(user.is_active)},
         )
+
+
+def identity_value(user: User) -> Dict[str, Any]:
+    """What ``record_identity_changes`` compares: the username as a value; the
+    email address and the name (``full_name``, as the API shows it) by name
+    only. Never written as it is."""
+    return {
+        "username": user.username,
+        "#email": user.email,
+        "#full_name": user.full_name,
+    }
+
+
+def record_identity_changes(
+    db: Session,
+    actor: Any,
+    user: User,
+    before: Dict[str, Any],
+    password_reset: bool,
+) -> None:
+    """Add one ``user_update`` entry for a change to a user's username, email
+    address, name or password, in the caller's transaction (#2427).
+
+    ``before`` is ``identity_value(user)`` read before the change, and
+    ``password_reset`` whether the request set a password (``hashed_password``
+    in the update). A changed username is recorded before and after; the
+    email address, the name and a password only by name, in
+    ``new_value["changed_fields"]``: never a value, never the hash. ``reason``
+    is ``password reset`` when a password was set, else ``profile changed``.
+    Nothing changed, nothing added.
+    """
+    old, new = audit_changes(
+        {**before, "#password": False},
+        {**identity_value(user), "#password": password_reset},
+    )
+    if old is None and new is None:
+        return
+    AuditService.record(
+        db,
+        actor=actor,
+        action=ActionType.USER_UPDATE,
+        entity_type=EntityType.USER,
+        entity_id=user.id,
+        entity_name=user.username or str(user.id),
+        before=old,
+        after=new,
+        reason="password reset" if password_reset else "profile changed",
+    )
 
 
 def require_local_provider() -> None:
@@ -1199,7 +1248,12 @@ async def update_user(
     if removes_an_active_superuser(user, update_data):
         require_still_active_superuser(db, current_user)
 
+    # Read before anything is set. The caller too: changing your own email
+    # address is recorded under the address you sent the request with.
     role_before, active_before = role_value(user), user.is_active
+    identity_before = identity_value(user)
+    password_reset = "hashed_password" in update_data
+    actor = AuditActor.of(current_user)
 
     # Update user attributes
     for field in update_data:
@@ -1208,7 +1262,8 @@ async def update_user(
 
     # The audit entries go in the same transaction as the change: both are
     # written or neither is. No await between the lock above and the commit.
-    record_access_changes(db, current_user, user, role_before, active_before)
+    record_access_changes(db, actor, user, role_before, active_before)
+    record_identity_changes(db, actor, user, identity_before, password_reset)
     commit_user_write(db, new_email, exclude_id=user.id, username=new_username)
     db.refresh(user)
 
