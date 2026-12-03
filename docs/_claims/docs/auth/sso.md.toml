@@ -199,27 +199,126 @@ text = "saml | the ACS URL (Assertion Consumer Service; Single sign-on URL in Ok
 by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot"]
 
 [[unit]]
-text = "saml | the SP entity ID (Audience URI in Okta, Identifier in Azure) | the value of SAML_SP_ENTITY_ID"
-by = ["test:modules/backend/tests/unit/services/test_sso_service.py::TestGenerateSAMLMetadata::test_contains_sp_entity_id"]
+text = "saml | the SP entity ID (Audience URI in Okta, Identifier in Azure) | {PUBLIC_BASE_URL}/api/v1/auth/sso/saml/{config_id}/metadata"
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_the_metadata_names_the_configurations_own_entity_id_and_acs_url",
+    "test:modules/backend/tests/unit/services/test_sso_service.py::TestGenerateSAMLMetadata::test_contains_sp_entity_id",
+]
+
+[[unit]]
+text = "saml | the SP metadata URL, for an IdP that reads metadata | the same URL as the SP entity ID"
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_the_metadata_names_the_configurations_own_entity_id_and_acs_url",
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_the_administrators_order_create_inactive_then_activate",
+]
 
 [[unit]]
 text = "When PUBLIC_BASE_URL is not set, the OIDC redirect URI is built from the request's own scheme and Host instead, which behind a proxy is usually not the URL the IdP has registered."
 by = ["test:modules/backend/tests/unit/api/test_sso_redirect_uri.py::test_without_the_setting_it_still_falls_back_to_the_request"]
 
 [[unit]]
-text = "The SP metadata document, GET /api/v1/auth/sso/saml/{config_id}/metadata, advertises SAML_SP_ENTITY_ID and SAML_SP_ACS_URL."
+text = "Each SAML configuration has its own entity ID and ACS URL, built from PUBLIC_BASE_URL and the configuration's id, never from the request, so two configurations never share them."
 by = [
-    "test:modules/backend/tests/unit/services/test_sso_service.py::TestGenerateSAMLMetadata::test_contains_sp_entity_id",
-    "test:modules/backend/tests/unit/services/test_sso_service.py::TestGenerateSAMLMetadata::test_contains_acs_url_or_sp_info",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_two_saml_configurations_each_name_their_own_values",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_the_values_come_from_public_base_url_whatever_host_the_request_names",
+    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_each_configuration_is_checked_against_its_own_acs_url_and_entity_id",
 ]
 
 [[unit]]
-text = "SAML_SP_ACS_URL is one value for the whole deployment, not one per configuration, and incoming assertions are checked against it: set it to the ACS URL above."
+text = "They change when PUBLIC_BASE_URL changes, and a configuration deleted and created again has a new id: register the new values with the IdP."
 by = [
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_the_acs_url_is_one_setting_for_every_configuration",
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_each_check_refuses_an_assertion_that_fails_it",
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_an_assertion_that_passes_every_check_is_accepted",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_a_response_for_one_configuration_is_accepted_at_its_acs_and_refused_at_another",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_two_saml_configurations_each_name_their_own_values",
 ]
+
+[[unit]]
+text = "The SP metadata document, GET /api/v1/auth/sso/saml/{config_id}/metadata, advertises the configuration's entity ID and ACS URL, the HTTP-POST binding, WantAssertionsSigned=\"true\", AuthnRequestsSigned=\"false\" and the emailAddress name ID format, and no single logout service."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_the_metadata_names_the_configurations_own_entity_id_and_acs_url",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_the_metadata_carries_what_an_idp_reads",
+]
+
+[[unit]]
+text = "It carries a validUntil two days ahead, so an IdP that re-reads the metadata fetches it again."
+by = ["test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_the_librarys_metadata_is_valid_for_two_days"]
+
+[[unit]]
+text = "It answers only while the configuration is active."
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestDeactivatedSAMLProvider::test_a_deactivated_config_stops_advertising_its_acs",
+    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_provisioning_cannot_be_turned_off_and_is_active_stops_sign_in",
+]
+
+[[unit]]
+text = "SAML needs PUBLIC_BASE_URL."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_both_routes_answer_501",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_the_metadata_answers_501",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_the_acs_answers_501",
+]
+
+[[unit]]
+text = "Without it, the metadata and the ACS answer 501 in every environment, with a detail that starts SAML single sign-on needs PUBLIC_BASE_URL, and the API logs an error."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_the_metadata_answers_501",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_the_acs_answers_501",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_both_routes_answer_501",
+]
+
+[[unit]]
+text = "That includes a staging or production deployment that sets ALLOWED_HOSTS and not PUBLIC_BASE_URL."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_the_metadata_answers_501",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_the_acs_answers_501",
+]
+
+[[unit]]
+text = "To set up a SAML configuration:"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Create it with is_active: false; it needs none of the IdP's values yet."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_an_incomplete_inactive_saml_configuration_saves",
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_an_incomplete_inactive_create_is_201",
+]
+
+[[unit]]
+text = "The response carries its id."
+by = ["test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_the_administrators_order_create_inactive_then_activate"]
+
+[[unit]]
+text = "Register its ACS URL and SP entity ID, above, with the IdP."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Set the IdP's entity_id, sso_url and x509_certificate, and is_active: true, with PUT /api/v1/auth/sso/configs/{config_id}."
+by = ["test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_the_administrators_order_create_inactive_then_activate"]
+
+[[unit]]
+text = "Upgrading from SAML_SP_ENTITY_ID and SAML_SP_ACS_URL"
+by = ["exempt:label"]
+
+[[unit]]
+text = "These two settings are gone."
+by = [
+    "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_the_setting_is_gone",
+    "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_no_module_reads_them",
+]
+
+[[unit]]
+text = "A deployment that still sets either one, in the environment or in the API's .env.dev, .env.test or .env.prod file, starts, logs one warning at start-up for each one it finds, and does not read it."
+by = [
+    "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_one_set_in_the_environment_is_warned_about_once",
+    "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_both_set_in_the_env_file_are_warned_about_once_each",
+    "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_the_settings_load_with_both_set",
+    "test:backend/tests/unit/core/test_config_environment.py::TestEnvFileTable::test_each_settings_class_reads_the_table_entry",
+    "test:backend/tests/unit/core/test_config_environment.py::TestEnvFileTable::test_staging_shares_the_production_file",
+]
+
+[[unit]]
+text = "Register each SAML configuration's own ACS URL and SP entity ID, above, with its IdP."
+by = ["exempt:instruction"]
 
 [[unit]]
 text = "Trying it on the Docker Compose stack"
@@ -839,8 +938,43 @@ text = "SAML Configuration"
 by = ["exempt:label"]
 
 [[unit]]
-text = "The response carries the configuration's id: the ACS URL to register is https://app.example.com/api/v1/auth/sso/saml/<id>/acs."
-by = ["test:modules/backend/tests/integration/api/test_sso_api.py::TestCreateSSOConfig::test_created_config_has_id"]
+text = "The response carries the configuration's id: the ACS URL to register is https://app.example.com/api/v1/auth/sso/saml/<id>/acs, and the SP entity ID https://app.example.com/api/v1/auth/sso/saml/<id>/metadata."
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestCreateSSOConfig::test_created_config_has_id",
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_the_administrators_order_create_inactive_then_activate",
+]
+
+[[unit]]
+text = "A SAML configuration can be active only with the IdP's entity_id, sso_url and x509_certificate."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_creating_an_active_saml_configuration_needs_the_idp_values",
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_an_incomplete_active_create_is_refused_and_nothing_is_saved",
+]
+
+[[unit]]
+text = "Creating one, or an update that leaves one, active without any of them answers 400 in every environment, naming each one missing (missing: sso_url, x509_certificate), and nothing is saved."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_creating_an_active_saml_configuration_needs_the_idp_values",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_an_update_that_leaves_saml_active_without_the_idp_values_is_refused",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_an_oidc_configuration_switched_to_saml_while_active_needs_them",
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_an_incomplete_active_create_is_refused_and_nothing_is_saved",
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_an_update_that_blanks_a_value_of_an_active_one_is_refused",
+]
+
+[[unit]]
+text = "An empty value is missing."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_creating_an_active_saml_configuration_needs_the_idp_values",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_a_value_of_white_space_only_is_missing",
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_an_update_that_blanks_a_value_of_an_active_one_is_refused",
+]
+
+[[unit]]
+text = "An inactive SAML configuration saves without them."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_an_incomplete_inactive_saml_configuration_saves",
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_an_incomplete_inactive_create_is_201",
+]
 
 [[unit]]
 text = "A SAML configuration's sso_url must be https when it is saved: creating one, or an update that sets sso_url or provider_type, with another scheme is answered 400 SAML single sign-on URL must use https; check this SSO configuration's sso_url, in every environment except test."
@@ -1313,17 +1447,19 @@ by = [
 ]
 
 [[unit]]
-text = "the Audience, when present, includes SAML_SP_ENTITY_ID;"
+text = "the Audience, when present, includes the configuration's SP entity ID;"
 by = [
     "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_each_check_refuses_an_assertion_that_fails_it",
     "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_an_assertion_that_passes_every_check_is_accepted",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_a_response_for_one_configuration_is_accepted_at_its_acs_and_refused_at_another",
 ]
 
 [[unit]]
-text = "the Destination and the Recipient, when present, match SAML_SP_ACS_URL;"
+text = "the Destination and the Recipient, when present, match the configuration's ACS URL;"
 by = [
     "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_each_check_refuses_an_assertion_that_fails_it",
     "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_an_assertion_that_passes_every_check_is_accepted",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_a_response_for_one_configuration_is_accepted_at_its_acs_and_refused_at_another",
 ]
 
 [[unit]]
@@ -1375,10 +1511,12 @@ text = "Variable | What it does"
 by = ["exempt:label"]
 
 [[unit]]
-text = "PUBLIC_BASE_URL | The origin users reach the service at, e.g. https://app.example.com. The OIDC redirect URI is built from it; see What to Register. Staging and production refuse to start without it or ALLOWED_HOSTS"
+text = "PUBLIC_BASE_URL | The origin users reach the service at, e.g. https://app.example.com. The OIDC redirect URI and each SAML configuration's entity ID and ACS URL are built from it; see What to Register. Without it SAML answers 501. Staging and production refuse to start without it or ALLOWED_HOSTS"
 by = [
     "test:backend/tests/unit/core/test_config_public_base_url.py",
     "test:backend/tests/unit/core/test_config_allowed_hosts.py::TestFailClosedWhenHardened::test_public_base_url_alone_satisfies_it",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_the_metadata_names_the_configurations_own_entity_id_and_acs_url",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_both_routes_answer_501",
 ]
 
 [[unit]]
@@ -1387,18 +1525,6 @@ by = [
     "test:backend/tests/unit/core/test_dashboard_origins.py::test_the_first_dashboard_origins_entry_is_primary",
     "test:backend/tests/unit/core/test_cors_allow_list_by_environment.py::test_dashboard_origins_are_added_after_cors_origins_once_each",
 ]
-
-[[unit]]
-text = "SAML_SP_ENTITY_ID | This service's SAML entity ID, which the IdP puts in the Audience. Default https://experimently.example.com"
-by = [
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_the_saml_sp_settings_and_their_defaults",
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_each_check_refuses_an_assertion_that_fails_it",
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_an_assertion_that_passes_every_check_is_accepted",
-]
-
-[[unit]]
-text = "SAML_SP_ACS_URL | The ACS URL the metadata advertises and assertions are checked against. Default https://experimently.example.com/auth/sso/saml/acs, which is not a route of this API: set it"
-by = ["test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_the_saml_sp_settings_and_their_defaults"]
 
 [[unit]]
 text = "SECRET_KEY | Signs the sign-in cookie and the hand-off code (through derived keys), and sessions"
@@ -1615,10 +1741,17 @@ by = [
 ]
 
 [[unit]]
-text = "SAML_SP_ACS_URL is the ACS URL the IdP posts to, and SAML_SP_ENTITY_ID the audience it sends."
+text = "The IdP posts to the configuration's own ACS URL and sends its SP entity ID as the audience, as the metadata names them."
 by = [
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_each_check_refuses_an_assertion_that_fails_it",
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_an_assertion_that_passes_every_check_is_accepted",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_a_response_for_one_configuration_is_accepted_at_its_acs_and_refused_at_another",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_the_metadata_names_the_configurations_own_entity_id_and_acs_url",
+]
+
+[[unit]]
+text = "After a change of PUBLIC_BASE_URL, or for a configuration created again, register the new values."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_a_response_for_one_configuration_is_accepted_at_its_acs_and_refused_at_another",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_two_saml_configurations_each_name_their_own_values",
 ]
 
 [[unit]]
@@ -1627,6 +1760,64 @@ by = [
     "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_each_check_refuses_an_assertion_that_fails_it",
     "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_an_assertion_that_passes_every_check_is_accepted",
 ]
+
+[[unit]]
+text = "\"SAML single sign-on needs PUBLIC_BASE_URL: …\""
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_both_routes_answer_501",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_the_metadata_answers_501",
+]
+
+[[unit]]
+text = "PUBLIC_BASE_URL is not set, so the metadata and the ACS answer 501, in every environment."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_the_metadata_answers_501",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_the_acs_answers_501",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_both_routes_answer_501",
+]
+
+[[unit]]
+text = "Set it to the URL users reach the service at, restart the API, and register each SAML configuration's ACS URL and SP entity ID with its IdP."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "\"An active SAML configuration needs the identity provider's entity_id, sso_url and x509_certificate; missing: …\""
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_creating_an_active_saml_configuration_needs_the_idp_values",
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_an_incomplete_active_create_is_refused_and_nothing_is_saved",
+]
+
+[[unit]]
+text = "The configuration was saved active without the values named after missing:."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_creating_an_active_saml_configuration_needs_the_idp_values",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_an_update_that_leaves_saml_active_without_the_idp_values_is_refused",
+]
+
+[[unit]]
+text = "Save it with is_active: false until the IdP has given them; see What to Register."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "A warning at start-up names SAML_SP_ENTITY_ID or SAML_SP_ACS_URL"
+by = [
+    "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_one_set_in_the_environment_is_warned_about_once",
+    "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_both_set_in_the_env_file_are_warned_about_once_each",
+]
+
+[[unit]]
+text = "The setting is still set, in the environment or the API's .env.dev, .env.test or .env.prod file, and is ignored: each SAML configuration's values come from PUBLIC_BASE_URL."
+by = [
+    "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_one_set_in_the_environment_is_warned_about_once",
+    "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_both_set_in_the_env_file_are_warned_about_once_each",
+    "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_the_settings_load_with_both_set",
+    "test:backend/tests/unit/core/test_config_environment.py::TestEnvFileTable::test_each_settings_class_reads_the_table_entry",
+    "test:backend/tests/unit/core/test_config_environment.py::TestEnvFileTable::test_staging_shares_the_production_file",
+]
+
+[[unit]]
+text = "Remove it."
+by = ["exempt:instruction"]
 
 [[unit]]
 text = "\"Failed to parse SAML response\""

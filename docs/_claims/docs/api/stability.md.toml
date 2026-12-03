@@ -1942,3 +1942,22 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "GET /api/v1/auth/sso/saml/{config_id}/metadata, POST /api/v1/auth/sso/configs, PUT /api/v1/auth/sso/configs/{config_id} (full profile) | #123 (service provider values) | The metadata advertises the configuration's own entity ID, {PUBLIC_BASE_URL}/api/v1/auth/sso/saml/{config_id}/metadata, and ACS URL, {PUBLIC_BASE_URL}/api/v1/auth/sso/saml/{config_id}/acs, where it advertised the values of SAML_SP_ENTITY_ID and SAML_SP_ACS_URL, which are removed; without PUBLIC_BASE_URL it answers 501, in every environment. Creating a SAML configuration, or an update that leaves one, active without the identity provider's entity_id, sso_url or x509_certificate answers 400 naming the missing ones, where it answered 201 or 200; nothing is saved, and an inactive configuration saves as before. POST /api/v1/auth/sso/saml/{config_id}/acs checks a response against the same two values, answers 501 without PUBLIC_BASE_URL, and is beta from this release (x-stability: beta). The OpenAPI document changes only in the ACS's x-stability."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_the_metadata_names_the_configurations_own_entity_id_and_acs_url",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_two_saml_configurations_each_name_their_own_values",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_both_routes_answer_501",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_the_metadata_answers_501",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_the_acs_answers_501",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_a_response_for_one_configuration_is_accepted_at_its_acs_and_refused_at_another",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_creating_an_active_saml_configuration_needs_the_idp_values",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_an_update_that_leaves_saml_active_without_the_idp_values_is_refused",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_an_incomplete_inactive_saml_configuration_saves",
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_an_incomplete_active_create_is_refused_and_nothing_is_saved",
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_an_incomplete_inactive_create_is_201",
+    "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_the_setting_is_gone",
+    "test:modules/backend/tests/unit/api/test_sso_dashboard_routes_are_beta.py::test_the_saml_acs_is_beta",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
