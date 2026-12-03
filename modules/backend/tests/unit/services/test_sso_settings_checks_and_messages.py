@@ -271,39 +271,54 @@ def test_callback_refusals_and_failures_are_logged(caplog):
 # ---------------------------------------------------------------------------
 
 
-def test_the_saml_sp_settings_and_their_defaults():
-    defaults = ModulesSettings(_env_file=None)
-    assert defaults.SAML_SP_ENTITY_ID == "https://experimently.example.com"
-    assert (
-        defaults.SAML_SP_ACS_URL == "https://experimently.example.com/auth/sso/saml/acs"
-    )
-    routes = {getattr(r, "path", "") for r in app.routes}
-    paths = set(app.openapi()["paths"])
-    assert "/auth/sso/saml/acs" not in routes | paths
+@pytest.fixture
+def public_base_url(monkeypatch):
+    """The deployment's PUBLIC_BASE_URL, which the SAML values are built from."""
+    monkeypatch.setattr(core_settings, "PUBLIC_BASE_URL", saml.PUBLIC_BASE_URL)
 
 
-def test_the_acs_url_is_one_setting_for_every_configuration():
+#: A second configuration, and its values as its IdP registers them.
+OTHER_CONFIG_ID = uuid.UUID("9e8d7c6b-5a49-4382-a1b0-c9d8e7f6a5b4")
+OTHER_ENTITY_ID = (
+    "https://sso.example.com/api/v1/auth/sso/saml/"
+    "9e8d7c6b-5a49-4382-a1b0-c9d8e7f6a5b4/metadata"
+)
+OTHER_ACS_URL = (
+    "https://sso.example.com/api/v1/auth/sso/saml/"
+    "9e8d7c6b-5a49-4382-a1b0-c9d8e7f6a5b4/acs"
+)
+
+
+def test_each_configuration_is_checked_against_its_own_acs_url_and_entity_id(
+    public_base_url,
+):
     seen = []
 
     class Auth:
         def __init__(self, request, settings):
-            seen.append(settings)
+            seen.append((request, settings))
 
         def process_response(self):
             raise RuntimeError("stop here")
 
     with patch.object(sso_service, "OneLogin_Saml2_Auth", Auth):
-        for _ in range(2):
+        for config_id in (saml.CONFIG_ID, OTHER_CONFIG_ID):
             with pytest.raises(HTTPException):
                 sso_service._parse_saml_response_with_library(
-                    saml._config("cert"), base64.b64encode(b"<x/>").decode()
+                    saml._config("cert", config_id=config_id),
+                    base64.b64encode(b"<x/>").decode(),
                 )
-    urls = {s["sp"]["assertionConsumerService"]["url"] for s in seen}
-    assert urls == {sso_service.settings.SAML_SP_ACS_URL}
-    assert {s["sp"]["entityId"] for s in seen} == {
-        sso_service.settings.SAML_SP_ENTITY_ID
-    }
-    assert all(s["strict"] is True for s in seen)
+    assert [
+        (s["sp"]["entityId"], s["sp"]["assertionConsumerService"]["url"])
+        for _, s in seen
+    ] == [(saml.SP_ENTITY_ID, saml.SP_ACS_URL), (OTHER_ENTITY_ID, OTHER_ACS_URL)]
+    # The URL the library compares Destination and Recipient with is built
+    # from these keys: the ACS URL's own scheme, host and path.
+    assert [(r["https"], r["http_host"], r["script_name"]) for r, _ in seen] == [
+        ("on", "sso.example.com", f"/api/v1/auth/sso/saml/{saml.CONFIG_ID}/acs"),
+        ("on", "sso.example.com", f"/api/v1/auth/sso/saml/{OTHER_CONFIG_ID}/acs"),
+    ]
+    assert all(s["strict"] is True for _, s in seen)
 
 
 def test_provider_client_ids_and_secrets_are_configuration_fields_and_the_oidc_settings_are_unread():
@@ -379,9 +394,9 @@ def _assertion(
 ):
     now = datetime.datetime.now(datetime.timezone.utc)
     if audience == "default":
-        audience = sso_service.settings.SAML_SP_ENTITY_ID
+        audience = saml.SP_ENTITY_ID
     if recipient == "default":
-        recipient = sso_service.settings.SAML_SP_ACS_URL
+        recipient = saml.SP_ACS_URL
     later = _instant(now + datetime.timedelta(seconds=max(not_on_or_after, 300)))
     assertion_id = f"_{uuid.uuid4().hex}"
     audience_xml = (
@@ -425,7 +440,7 @@ def _assertion(
 
 def _response(assertion, destination="default"):
     if destination == "default":
-        destination = sso_service.settings.SAML_SP_ACS_URL
+        destination = saml.SP_ACS_URL
     now = _instant(datetime.datetime.now(datetime.timezone.utc))
     destination_xml = f' Destination="{destination}"' if destination else ""
     return (
@@ -482,6 +497,7 @@ REFUSED = {
 }
 
 
+@pytest.mark.usefixtures("public_base_url")
 @pytest.mark.parametrize("case", list(ACCEPTED))
 def test_an_assertion_that_passes_every_check_is_accepted(key, case):
     spec = ACCEPTED[case]
@@ -489,6 +505,7 @@ def test_an_assertion_that_passes_every_check_is_accepted(key, case):
     assert info["email"] == ALICE
 
 
+@pytest.mark.usefixtures("public_base_url")
 @pytest.mark.parametrize("case", list(REFUSED))
 def test_each_check_refuses_an_assertion_that_fails_it(key, case):
     spec = REFUSED[case]
@@ -498,6 +515,7 @@ def test_each_check_refuses_an_assertion_that_fails_it(key, case):
     assert refused.value.detail.startswith("SAML validation failed: ")
 
 
+@pytest.mark.usefixtures("public_base_url")
 def test_the_certificate_may_have_or_lack_its_pem_lines(key):
     bare = "".join(
         line for line in key.certificate_pem.splitlines() if "CERTIFICATE" not in line
@@ -507,6 +525,7 @@ def test_the_certificate_may_have_or_lack_its_pem_lines(key):
     assert _parse(key, certificate=key.certificate_pem)["email"] == ALICE
 
 
+@pytest.mark.usefixtures("public_base_url")
 def test_the_email_is_the_name_id_with_an_at_else_the_email_attribute_else_the_claim(
     key,
 ):
