@@ -254,6 +254,7 @@ update, and nothing is saved. That is:
   rules, groups and conditions in all;
 - dashboard rules with more than 1,000 groups and conditions in all, each group and each
   condition counting as one;
+- more than 10 `regex` conditions in all, in every group, rule and `default_rule` together;
 - a group with no conditions, a condition with no attribute, and an attribute with
   anything other than letters, digits, `_` and `.`;
 - an unknown operator or logical operator (`and`, `or` or `not`, in any case);
@@ -334,6 +335,9 @@ pattern RE2 refuses answers `422` when it is saved (`groups[0].conditions[0]: pa
 not valid`). A flag whose rules were stored with such a pattern before this check, or whose
 context value cannot be evaluated, evaluates disabled with reason `error` rather than falling
 through to the rollout; `python -m backend.scripts.check_targeting_rules` lists those flags.
+A flag's rules hold at most 10 `regex` conditions, as a segment's do; more answer `422`
+(`targeting rules: at most 10 regex conditions are allowed`), and in a flag's environments
+each environment's rules count on their own.
 See the [rules engine reference](../Enhanced_Rules_Engine_Reference.md#match_regex-match_regex).
 
 **`in_segment`, `not_in_segment`.** `{"attribute": "segment", "operator": "in_segment", "value": "<segment id>"}`.

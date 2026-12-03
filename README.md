@@ -4,7 +4,7 @@
 
 **Website:** [controlvar.com](https://controlvar.com) · **Documentation:** [docs.controlvar.com](https://docs.controlvar.com)
 
-![The power calculator: the baseline conversion rate, the minimum detectable effect, the sample size each variant needs, and a power curve.](frontend/public/screens/power-calculator-2268c898864d.webp)
+![The power calculator: the baseline conversion rate, the minimum detectable effect, the sample size each variant needs, and a power curve.](https://raw.githubusercontent.com/Controlvar/controlvar/main/frontend/public/screens/power-calculator-2268c898864d.webp)
 
 Watch the [walkthrough videos](https://controlvar.com/walkthroughs) on controlvar.com.
 
@@ -12,7 +12,7 @@ The core, the optional modules and the dashboard are Apache-2.0; the client SDKs
 are MIT. Controlvar is pre-1.0: see the
 [releases](https://github.com/Controlvar/controlvar/releases).
 Controlvar was called Experimently before 0.35.0;
-[Upgrading to Controlvar](docs/self-hosting/upgrading-to-controlvar.md) says what
+[Upgrading to Controlvar](https://docs.controlvar.com/self-hosting/upgrading-to-controlvar/) says what
 that changes for an install you already run.
 
 ---
@@ -23,7 +23,7 @@ A read-only copy runs at <https://demo.controlvar.com>: the dashboard as a viewe
 StreamPulse sending it simulated traffic. Creating and changing things is turned off there, and
 everything is rebuilt every night at 08:00 UTC. To create experiments, run it on your machine
 (below).
-[The live demo](docs/getting-started/live-demo.md) says what is turned off there, and why.
+[The live demo](https://docs.controlvar.com/getting-started/live-demo/) says what is turned off there, and why.
 
 ---
 
@@ -49,7 +49,7 @@ docker compose up -d --wait
 Open **http://localhost:8080** and sign in as **admin@example.com** with the
 `FIRST_SUPERUSER_PASSWORD` that `generate-env.sh` wrote to `deploy/compose/.env`.
 This stack has no demo data and no demo account. Its settings are in
-[deploy/compose/README.md](deploy/compose/README.md).
+[deploy/compose/README.md](https://github.com/Controlvar/controlvar/blob/main/deploy/compose/README.md).
 
 ### Built from source, with the demo data
 
@@ -83,7 +83,7 @@ The first start builds the API and dashboard images from source.
 This stack is for your own machine. It runs with development settings and publishes its ports
 on `127.0.0.1` only, and the demo account's password is on this page. To run Controlvar
 where others can reach it, see [Self-host it](#self-host-it).
-[**Quick start**](docs/getting-started/quick-start.md) has the rest: the
+[**Quick start**](https://docs.controlvar.com/getting-started/quick-start/) has the rest: the
 service table, the verification commands, and the `demo`, `tools` and `aws`
 profiles.
 
@@ -101,15 +101,15 @@ a customer app would. `./demo/setup-local.sh` starts everything.
   exclusion and a scripted rollout story in which a crash spike triggers an automatic safety
   rollback.
 
-Walkthrough: [demo/DEMO_GUIDE.md](demo/DEMO_GUIDE.md). Step by step, with what you will see at each
-step: [Guided examples](docs/guides/guided-examples.md).
+Walkthrough: [demo/DEMO_GUIDE.md](https://github.com/Controlvar/controlvar/blob/main/demo/DEMO_GUIDE.md). Step by step, with what you will see at each
+step: [Guided examples](https://docs.controlvar.com/guides/guided-examples/).
 
 ---
 
 ## What it does
 
 - **A/B Testing & Multivariate Experiments**: Frequentist, sequential (mSPRT) and Bayesian analysis
-  in the API; [which of them the dashboard shows](docs/guides/dashboard-and-api.md)
+  in the API; [which of them the dashboard shows](https://docs.controlvar.com/guides/dashboard-and-api/)
 - **Sequential testing (beta)**: mSPRT with always-valid confidence intervals, so you can read results at
   any time. There are no O'Brien-Fleming or Pocock boundaries.
 - **Multiple-comparison correction**: Benjamini-Hochberg by default, or Bonferroni, across each experiment's variants; stored with the experiment alongside its confidence level
@@ -148,7 +148,7 @@ step: [Guided examples](docs/guides/guided-examples.md).
   user's data through the API (beta); there is no dashboard control. The platform's own
   analysis history is purged after `ANALYSIS_HISTORY_RETENTION_DAYS` (90 days by default).
 
-[Limitations](docs/getting-started/limitations.md) lists these and the rest, with what happens
+[Limitations](https://docs.controlvar.com/getting-started/limitations/) lists these and the rest, with what happens
 instead.
 
 ---
@@ -157,18 +157,18 @@ instead.
 
 | Option | What you run | What CI runs |
 |---|---|---|
-| Docker Compose on one host | [`deploy/compose/compose.yml`](deploy/compose/compose.yml), on the published images | starts it and checks the API answers |
-| Helm on Kubernetes | [`charts/experimently`](charts/experimently) | installs it on a kind cluster |
-| AWS CDK | [`infrastructure/cdk`](infrastructure/cdk) | synthesises every stack; no CI job deploys it |
+| Docker Compose on one host | [`deploy/compose/compose.yml`](https://github.com/Controlvar/controlvar/blob/main/deploy/compose/compose.yml), on the published images | starts it and checks the API answers |
+| Helm on Kubernetes | [`charts/experimently`](https://github.com/Controlvar/controlvar/tree/main/charts/experimently/) | installs it on a kind cluster |
+| AWS CDK | [`infrastructure/cdk`](https://github.com/Controlvar/controlvar/tree/main/infrastructure/cdk/) | synthesises every stack; no CI job deploys it |
 
-[AWS CDK Deployment](docs/self-hosting/cdk.md) and [Kubernetes](docs/self-hosting/kubernetes.md)
+[AWS CDK Deployment](https://docs.controlvar.com/self-hosting/cdk/) and [Kubernetes](https://docs.controlvar.com/self-hosting/kubernetes/)
 have the steps.
 
 ---
 
 ## SDKs
 
-There are 16 SDKs under [`sdk/`](sdk/), and 13 of them run assignment, flag evaluation and event
+There are 16 SDKs under [`sdk/`](https://github.com/Controlvar/controlvar/tree/main/sdk/), and 13 of them run assignment, flag evaluation and event
 tracking against a live API in CI (the SDK Live Contract job of `pr-qa-gate.yml`).
 
 | SDK | Install |
@@ -183,22 +183,22 @@ tracking against a live API in CI (the SDK Live Contract job of `pr-qa-gate.yml`
 | Java | `com.controlvar:controlvar-sdk` (Maven Central) |
 | .NET | `dotnet add package Controlvar.SDK` |
 
-Every other SDK installs from a clone of this repository. The [SDK guide](docs/sdk-guide.md) says
+Every other SDK installs from a clone of this repository. The [SDK guide](https://docs.controlvar.com/sdk-guide/) says
 how, and what CI runs for each one.
 
 The Controlvar MCP server is not an SDK. An AI assistant such as Claude Code starts it on your
 computer to read your instance's feature flags, experiments and results with your API key, and it
 changes no flag or experiment. The `@controlvar/mcp-server` package is on npm.
-[The MCP Server and the AI Endpoints](docs/mcp-server.md) has the command that adds it to Claude
-Code, and the settings for Claude Desktop and Cursor. Its source is [`sdk/mcp`](sdk/mcp/).
+[The MCP Server and the AI Endpoints](https://docs.controlvar.com/mcp-server/) has the command that adds it to Claude
+Code, and the settings for Claude Desktop and Cursor. Its source is [`sdk/mcp`](https://github.com/Controlvar/controlvar/tree/main/sdk/mcp/).
 
 ---
 
 ## Documentation
 
-- [Documentation home](docs/README.md)
-- [Architecture overview](docs/getting-started/architecture.md)
-- [Targeting rules](docs/feature-flags/create.md): operators, attribute aliases and examples
+- [Documentation home](https://docs.controlvar.com/)
+- [Architecture overview](https://docs.controlvar.com/getting-started/architecture/)
+- [Targeting rules](https://docs.controlvar.com/feature-flags/create/): operators, attribute aliases and examples
 - [The Controlvar books](https://github.com/amarkanday/controlvar-books): engineering, programming and the craft of
   shipping software, taught through this codebase, for newcomers to a language or framework, engineers who already
   code, and contributors (CC BY 4.0)
@@ -237,7 +237,7 @@ the core through the registration hooks in `backend/app/core/`:
 | `sso` | OIDC identity providers with just-in-time provisioning and role mapping. SAML 2.0 sign-in is not available yet; use OIDC |
 | `hipaa` | PHI encryption, PHI access records stamped with a six-year retention (nothing deletes them), BAA records |
 | `compliance` | SOC 2 / ISO 27001 reports, signed audit exports |
-| `warehouse` | Warehouse analysis (beta): run an experiment's analysis on tables in your own warehouse, under `/api/v1/warehouse/analysis` (connections, sources, runs). Snowflake, BigQuery and Amazon Redshift are available; `GET /api/v1/warehouse/analysis/connectors` lists which connectors are. See [docs/api/warehouse-analytics.md](docs/api/warehouse-analytics.md) |
+| `warehouse` | Warehouse analysis (beta): run an experiment's analysis on tables in your own warehouse, under `/api/v1/warehouse/analysis` (connections, sources, runs). Snowflake, BigQuery and Amazon Redshift are available; `GET /api/v1/warehouse/analysis/connectors` lists which connectors are. See [docs/api/warehouse-analytics.md](https://docs.controlvar.com/api/warehouse-analytics/) |
 | `integrations` | Jira, Salesforce and GitHub |
 | `counters` | Routes to increment and read assignment and conversion counters in DynamoDB; assignment and tracking do not write them |
 | `etl` | Glue crawlers, Athena partitions and scheduled jobs |
@@ -252,7 +252,7 @@ a core router but implemented by a module — `/api/v1/compliance/reports/{stand
 **501**, as does creating an experiment with `experiment_type=split_url`: the route exists in both
 profiles, so it says "not installed" rather than leaving you to wonder about a typo.
 The two profiles are under the same licence. Details in
-[docs/getting-started/modules.md](docs/getting-started/modules.md).
+[docs/getting-started/modules.md](https://docs.controlvar.com/getting-started/modules/).
 
 ---
 
@@ -260,18 +260,18 @@ The two profiles are under the same licence. Details in
 
 | Part of the repository | Licence |
 |---|---|
-| Everything except `sdk/` — the core, the modules, the dashboard, the docs | [Apache-2.0](LICENSE) |
-| `sdk/` (all client SDKs and OpenFeature providers) | [MIT](sdk/LICENSE) |
+| Everything except `sdk/` — the core, the modules, the dashboard, the docs | [Apache-2.0](https://github.com/Controlvar/controlvar/blob/main/LICENSE) |
+| `sdk/` (all client SDKs and OpenFeature providers) | [MIT](https://github.com/Controlvar/controlvar/blob/main/sdk/LICENSE) |
 
-Third-party dependency licences are listed in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md);
-attribution is in [NOTICE](NOTICE). Security reports go to [SECURITY.md](SECURITY.md), not to
-public issues. Contributions are accepted under the DCO — see [CONTRIBUTING.md](CONTRIBUTING.md).
+Third-party dependency licences are listed in [THIRD_PARTY_LICENSES.md](https://github.com/Controlvar/controlvar/blob/main/THIRD_PARTY_LICENSES.md);
+attribution is in [NOTICE](https://github.com/Controlvar/controlvar/blob/main/NOTICE). Security reports go to [SECURITY.md](https://github.com/Controlvar/controlvar/blob/main/SECURITY.md), not to
+public issues. Contributions are accepted under the DCO — see [CONTRIBUTING.md](https://github.com/Controlvar/controlvar/blob/main/CONTRIBUTING.md).
 
 ---
 
 ## Contributing
 
-[CONTRIBUTING.md](CONTRIBUTING.md) covers the development setup, the test suites and the
+[CONTRIBUTING.md](https://github.com/Controlvar/controlvar/blob/main/CONTRIBUTING.md) covers the development setup, the test suites and the
 core/modules boundary.
 
-[ROADMAP.md](ROADMAP.md) says what is planned Now, Next and Later, and how to influence it.
+[ROADMAP.md](https://github.com/Controlvar/controlvar/blob/main/ROADMAP.md) says what is planned Now, Next and Later, and how to influence it.
