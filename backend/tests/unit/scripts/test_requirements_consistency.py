@@ -127,6 +127,25 @@ class TestDependabotCoverage:
         assert len(backend) == 1, backend
         assert "/tests/acceptance" in backend[0].get("directories", []), backend[0]
 
+    def test_the_relay_pins_move_with_the_backend(self, checker):
+        """relay/requirements.txt pins uvicorn and httpx at
+        backend/requirements.txt's versions, and the lock check holds that
+        pair; in the `/backend` entry, a bump moves both files in one pull
+        request."""
+        relay = REPO_ROOT / "relay" / "requirements.txt"
+        backend_pins = REPO_ROOT / "backend" / "requirements.txt"
+        assert (relay, backend_pins, True, False) in checker.SUPERSETS
+        shared = set(checker.read_pins(relay)) & set(checker.read_pins(backend_pins))
+        assert shared == {"uvicorn", "httpx"}, shared
+        config = yaml.safe_load(DEPENDABOT.read_text())
+        (backend,) = [
+            update
+            for update in config["updates"]
+            if update["package-ecosystem"] == "pip"
+            and "/backend" in update.get("directories", [update.get("directory")])
+        ]
+        assert "/relay" in backend.get("directories", []), backend
+
     def test_every_pinned_requirements_file_in_the_tree_is_covered(self):
         """A requirements file nobody watches is a dependency nobody updates.
 

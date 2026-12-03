@@ -244,8 +244,9 @@ BROWSER_SUITE_JOB = "browser suites ({})"
 JUNIT_ARTIFACT = "rc-evidence-junit-{}"
 
 #: The SDK jobs of sdk-unit-tests.yml (its LINUX and HEAVY lists). `mcp` is
-#: the MCP server, which is not an SDK but has its job there like one, and
-#: `visual` is the visual experiments' browser script, not published (#1545).
+#: the MCP server, which is not an SDK but has its job there like one,
+#: `visual` is the visual experiments' browser script, not published (#1545),
+#: and `relay` is the flag relay (relay/, #2212): not an SDK, and not in sdk/.
 SDK_JOBS: Tuple[str, ...] = (
     "js",
     "react",
@@ -261,6 +262,7 @@ SDK_JOBS: Tuple[str, ...] = (
     "dotnet",
     "mcp",
     "visual",
+    "relay",
     "elixir",
     "flutter",
     "android",
@@ -1461,12 +1463,14 @@ def jest_title_pattern(name: str) -> "re.Pattern[str]":
 
 def sdk_job_of(target: str) -> Optional[str]:
     """The sdk-unit-tests.yml job that holds *target* at job level: its SDK's,
-    when the target is in an SDK tree no suite here runs test by test; None
-    for any other target."""
+    when the target is in an SDK tree no suite here runs test by test, or the
+    relay's, for a target under relay/; None for any other target."""
     match = TEST_TARGET.fullmatch(target)
     if not match:
         return None
     parts = match.group("path").split("/")
+    if len(parts) > 2 and parts[0] == "relay":
+        return "relay"
     if len(parts) > 2 and parts[0] == "sdk" and parts[1] in SDK_JOBS:
         return None if parts[1] in PACKAGES else parts[1]
     return None
