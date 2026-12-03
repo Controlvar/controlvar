@@ -1510,7 +1510,7 @@ waits, and a flag change up to 1.5 seconds, through the last two; reads of
 `experiments`, at most 1 second, every new request that reads an experiment
 queues behind it: assignment, event tracking that names an experiment, and the
 dashboard's experiment pages. That wait is the run's last, so such a request
-waits up to 1 second at most. An SDK whose timeout is shorter gets no
+waits about 1 second at the longest. An SDK whose timeout is shorter gets no
 assignment meanwhile and serves its default experience: the edge SDK waits
 500 ms by default (`sdk/edge/src/client.ts:44`), and its `getAssignment` then
 resolves to `null` (`sdk/edge/src/client.ts:329`). Flag evaluation and the
@@ -1526,6 +1526,15 @@ can be emitted as SQL (`--sql`). This revision's own `down_revision` is
 `t2014_flag_prerequisites`; this undoes this revision alone, and drops every
 experiment's coverage:
 `docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2014_flag_prerequisites`.
+
+A downgrade that also undoes an earlier revision is one run. It takes
+`experiments` first and holds it until it commits, so assignment, event
+tracking that names an experiment and the dashboard's experiment pages wait
+through every later wait of the run. To 0.49.0's heads that is about
+3.5 seconds at the longest: 1 second for `experiments`, then 0.5 seconds for
+each of `feature_flags` and `flag_prerequisites`, then 0.5 seconds for each of
+`flag_approval_requests`, `users` and `flag_environment_policies`. An SDK whose
+timeout is shorter serves its default experience meanwhile.
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 

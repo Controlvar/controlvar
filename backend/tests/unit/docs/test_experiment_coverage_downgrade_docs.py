@@ -98,13 +98,42 @@ def test_the_runbooks_section_says_what_an_operator_must_know(said):
         "and this revision, in that order, and it waits at most 2 seconds in all",
         "a write to `users` can wait up to 2 seconds at most, through all three "
         "waits, and a flag change up to 1.5 seconds, through the last two",
-        "That wait is the run's last, so such a request waits up to 1 second at most",
+        "That wait is the run's last, so such a request waits about 1 second at the "
+        "longest",
         "Every experiment reads 100 after the upgrade",
         "an experiment it creates, and a clone it makes, store 100",
     ],
 )
 def test_the_migrations_pages_section_says_it_too(said):
     assert said in _section(MIGRATIONS_PAGE, PAGE_SECTION)
+
+
+#: What a run that also undoes earlier revisions does to a request that
+#: reads an experiment, in both documents, word for word. The order is
+#: ``test_experiment_coverage_migration.py``'s; the sum is the declared
+#: bounds': 1 + (0.5 + 0.5) + (0.5 + 0.5 + 0.5).
+ONE_RUN = (
+    "A downgrade that also undoes an earlier revision is one run. It takes "
+    "`experiments` first and holds it until it commits, so assignment, event "
+    "tracking that names an experiment and the dashboard's experiment pages wait "
+    "through every later wait of the run. To 0.49.0's heads that is about "
+    "3.5 seconds at the longest: 1 second for `experiments`, then 0.5 seconds for "
+    "each of `feature_flags` and `flag_prerequisites`, then 0.5 seconds for each of "
+    "`flag_approval_requests`, `users` and `flag_environment_policies`. An SDK whose "
+    "timeout is shorter serves its default experience meanwhile."
+)
+
+
+@pytest.mark.parametrize(
+    "path, heading",
+    [(ROLLBACK_RUNBOOK, RUNBOOK_SECTION), (MIGRATIONS_PAGE, PAGE_SECTION)],
+    ids=["runbook", "page"],
+)
+def test_both_documents_say_a_longer_run_holds_experiments_until_it_commits(
+    path, heading
+):
+    assert ONE_RUN in _section(path, heading)
+    assert 1 + (0.5 + 0.5) + (0.5 + 0.5 + 0.5) == 3.5
 
 
 def test_the_page_gives_the_undo_command_inline_and_says_what_it_drops():
@@ -195,7 +224,7 @@ FROM_T2014 = "From a release that carries `t2014_flag_prerequisites`, it also ru
 
 
 def test_every_section_about_an_earlier_revision_says_this_one_is_undone_first():
-    """The ten sections that name ``t2014_flag_prerequisites``' downgrade,
+    """The eleven sections that name ``t2014_flag_prerequisites``' downgrade,
     ``t2013_flag_approvals``' own section among them, and
     ``t2014_flag_prerequisites``' own: twelve in all. Deleting the sentence
     from any one of them fails here."""

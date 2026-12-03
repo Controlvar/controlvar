@@ -35,7 +35,9 @@ release walk. Then:
    that read ``api_keys`` and then ``experiments`` ends the downgrade to 0.49.0's
    heads (one run, which undoes ``t2014_flag_prerequisites`` and
    ``t2013_flag_approvals`` after this revision) with its refusal, changing
-   nothing, or, gone within the bound, lets it run through;
+   nothing, or, gone within the bound, lets it run through; while that run
+   waits for ``feature_flags``, a later table, a read of ``experiments`` is
+   queued behind it, and is answered only once the run has committed;
 7. while the upgrade waits for ``experiments``, a new SDK-shaped read of it
    waits with it, and is answered once the run ends; while a session holds
    ``experiments`` in ACCESS EXCLUSIVE, as the upgrade's block does, flag
@@ -85,6 +87,7 @@ from backend.tests.integration.database.test_flag_environments_migration import 
     _token,
     _until_waiting_for,
     _user,
+    _waiting_for,
 )
 from backend.tests.integration.database.test_flag_environments_migration import (
     _to_previous_release as _to_0_48_0,
@@ -759,6 +762,78 @@ def test_a_downgrade_to_0_49_0s_heads_met_by_an_sdk_request_refuses_or_runs_thro
     assert _rows(test_db, scratch_schema) == RELEASED_0_49_0_ROWS[CORE]
     assert _coverage_column(test_db, scratch_schema) is None
     assert not set(FLAG_TABLES) & _tables(test_db, scratch_schema)
+
+
+@pytest.mark.regression
+def test_a_read_of_experiments_waits_through_a_later_wait_of_one_downgrade_run(
+    test_db, scratch_schema, tmp_path
+):
+    """One run from this revision to 0.49.0's heads takes ``experiments``
+    first, for this revision, and keeps it while ``t2014_flag_prerequisites``'
+    downgrade waits for ``feature_flags`` (here behind a session that read the
+    flags). By order, never by time: ``pg_locks`` shows the run waiting for
+    ``feature_flags`` and, at the same moment, a new read of ``experiments``
+    queued for that table and not answered, with ``alembic_version`` still
+    this revision's; once the session lets go the run commits, and the read's
+    answer has no coverage column, so it was given after the commit. A
+    downgrade that did not take ``experiments`` would leave the read with
+    nothing to wait for, and this fails."""
+    tree = _at_this_revision(test_db, CORE, scratch_schema, tmp_path)
+    s = scratch_schema
+    _insert_experiment(test_db, s, 37)
+    later = _table_lock(s, "feature_flags")
+    outcome: dict = {}
+    seen: dict = {}
+    holder = test_db.connect()
+    transaction = holder.begin()
+    holder.execute(text(_reading(s, "feature_flags")))
+    try:
+        with test_db.connect() as sdk:
+            sdk_transaction = sdk.begin()
+            sdk.execute(text("SET LOCAL statement_timeout = '60s'"))
+            pid = sdk.execute(text("SELECT pg_backend_pid()")).scalar()
+
+            def read_an_experiment() -> None:
+                try:
+                    answer = sdk.execute(text(f'SELECT * FROM "{s}".{TABLE} LIMIT 1'))
+                    outcome["columns"] = list(answer.keys())
+                except Exception as exc:  # reported by the assertion below
+                    outcome["error"] = exc
+
+            with _in_the_background(
+                tree, s, "downgrade", RELEASED_0_49_0_CORE_HEAD
+            ) as (process, name):
+                _until_waiting_for(test_db, process, name, later)
+                reading = threading.Thread(target=read_an_experiment)
+                reading.start()
+                seen["the read waits for"] = until_the_pid_waits(test_db, pid)
+                seen["the run still waits for the later table"] = any(
+                    later(request) for request in _waiting_for(test_db, name)
+                )
+                seen["answered"] = dict(outcome)
+                seen["rows"] = _rows(test_db, s)
+                transaction.rollback()
+                stderr = process.communicate(timeout=PROCESS_SECONDS)[1]
+                reading.join(timeout=PROCESS_SECONDS)
+            sdk_transaction.rollback()
+    finally:
+        if transaction.is_active:
+            transaction.rollback()
+        holder.close()
+    print(f"while the run waited for feature_flags: {seen}")
+    print(f"the read was answered with {len(outcome.get('columns', []))} columns")
+    assert seen == {
+        "the read waits for": f"{s}.{TABLE}",
+        "the run still waits for the later table": True,
+        "answered": {},
+        "rows": REVISION_ROWS[CORE],
+    }
+    assert process.returncode == 0, stderr[-3000:]
+    assert "error" not in outcome, outcome
+    assert "key" in outcome["columns"]
+    assert COLUMN not in outcome["columns"]
+    assert _rows(test_db, s) == RELEASED_0_49_0_ROWS[CORE]
+    assert not set(FLAG_TABLES) & _tables(test_db, s)
 
 
 # ---------------------------------------------------------------------------

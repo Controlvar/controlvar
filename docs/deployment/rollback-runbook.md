@@ -492,6 +492,15 @@ read it and not ended its transaction, an assignment among them. If the lock
 cannot be taken in time, or a deadlock is detected, it stops with nothing
 changed, and is simply run again.
 
+A downgrade that also undoes an earlier revision is one run. It takes
+`experiments` first and holds it until it commits, so assignment, event
+tracking that names an experiment and the dashboard's experiment pages wait
+through every later wait of the run. To 0.49.0's heads that is about
+3.5 seconds at the longest: 1 second for `experiments`, then 0.5 seconds for
+each of `feature_flags` and `flag_prerequisites`, then 0.5 seconds for each of
+`flag_approval_requests`, `users` and `flag_environment_policies`. An SDK whose
+timeout is shorter serves its default experience meanwhile.
+
 ### Step 1: Find the Previous Task Definition ARN
 
 > **Two producers write to this family, and only one of them is runnable.**
