@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ChangesStep } from "./ChangesStep";
 import { browserEnv, startPanel, type PanelController, type PanelEnv, type PanelState } from "./controller";
 import {
   chosenText,
@@ -6,6 +7,7 @@ import {
   CLOSED_HEADING,
   describePick,
   editingHeading,
+  ENDING_TEXT,
   EXPERIMENT_LINK_TEXT,
   NESTED_TEXT,
   NOT_OPENED_HEADING,
@@ -57,7 +59,7 @@ function Notice({ heading, text }: { heading: string; text: string }) {
 
 type Open = Extract<PanelState, { phase: "open" }>;
 
-/** Picking: pick mode, the page outline, and the pick. A pick is only shown; nothing is saved. */
+/** Picking: pick mode, the page outline, and the pick. The pick fills the panel; picking saves nothing. */
 function Picking({ state, controller }: { state: Open; controller: PanelController }) {
   const clickButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -157,7 +159,12 @@ function View({ state, controller }: { state: PanelState; controller: PanelContr
               {state.notice}
             </p>
           ) : null}
-          <Picking state={state} controller={controller} />
+          {state.ending ? (
+            <p role="alert" className="mt-1 text-sm text-gray-900">
+              {ENDING_TEXT}
+            </p>
+          ) : null}
+          <ChangesStep state={state} controller={controller} picking={<Picking state={state} controller={controller} />} />
           <p className="mt-4 text-sm">
             <a
               href={`/experiments/${encodeURIComponent(state.experiment.id)}`}
