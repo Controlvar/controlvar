@@ -844,6 +844,7 @@ async def create_experiment(
     experiment_in: ExperimentCreate = Body(..., description="Experiment creation data"),
     db: Session = Depends(deps.get_db),
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_experiment_create),
     cache_control: Dict[str, Any] = Depends(deps.get_cache_control),
 ) -> ExperimentResponse:
     """
@@ -1123,6 +1124,7 @@ async def update_experiment(
     experiment_in: ExperimentUpdate = Body(..., description="Experiment update data"),
     db: Session = Depends(deps.get_db),
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_experiment_update),
     cache_control: Dict[str, Any] = Depends(deps.get_cache_control),
 ) -> ExperimentResponse:
     """
@@ -1184,8 +1186,8 @@ async def update_experiment(
             a metric name, or a request sending `variants`,
             `split_url_config` or `experiment_type` would leave a split URL
             experiment whose `split_url_config` does not match its variants.
-            An empty or repeating `metrics` is refused before the caller's
-            role, the experiment's existence or its state is checked.
+            An empty or repeating `metrics` is refused before the
+            experiment's existence or its state is checked.
             Also (#1545): `visual_config: null` on a visual draft, and
             `visual_config` on a draft with a scheduled start, at
             `["body", "visual_config"]`; and, at the field the rule is about,
