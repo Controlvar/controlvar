@@ -52,6 +52,9 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from backend.tests.integration.database import tree_profiles
+from backend.tests.integration.database.experiment_coverage_column import (
+    without_the_experiment_coverage,
+)
 from backend.tests.integration.database.lock_capture import until_the_pid_waits
 from backend.tests.integration.database.metric_window_column import (
     without_the_metric_window,
@@ -102,7 +105,7 @@ PREVIOUS_CORE_HEAD = "t2012_flag_split"
 FLAG_ENVIRONMENTS = "t2011_flag_environments"
 RELEASED_CORE_HEAD = "t449_identity_aliases"
 #: The core head of this tree.
-CORE_HEAD = "t2014_flag_prerequisites"
+CORE_HEAD = "t1932_experiment_coverage"
 MODULES_HEAD = "modules_0006_saml_requests"
 
 PREVIOUS_ROWS = {
@@ -249,12 +252,20 @@ def _bootstrapped(profile, schema, tmp_path):
 
 
 def _to_t2012(engine, profile, schema) -> None:
-    """Turn a bootstrapped *schema* into what ``t2012_flag_split`` left."""
+    """Turn a bootstrapped *schema* into what ``t2012_flag_split`` left: no
+    window, and no coverage (``t1932_experiment_coverage`` comes after this
+    revision)."""
     with engine.begin() as conn:
         # IF EXISTS: a plant that removes it from the model leaves create_all
         # without it, and the test must reach the assertion that says so.
         conn.execute(
             text(f'ALTER TABLE "{schema}".{TABLE} DROP COLUMN IF EXISTS {COLUMN}')
+        )
+        conn.execute(
+            text(
+                f'ALTER TABLE "{schema}".experiments '
+                "DROP COLUMN IF EXISTS coverage_percentage"
+            )
         )
     _stamp(engine, schema, PREVIOUS_ROWS[profile])
     assert _window_column(engine, schema) is None
@@ -422,13 +433,15 @@ def test_the_check_stores_null_and_1_to_8760_and_refuses_the_rest(
 # 4. The previous release on this schema
 # ---------------------------------------------------------------------------
 def _previous_release(profile: str, tmp_path) -> Path:
-    """Release N-1: a copy of this tree without the revision and the column."""
+    """Release N-1: a copy of this tree without the revision and the column,
+    nor ``t1932_experiment_coverage``, which comes after it, and its column."""
     destination = tmp_path / "release-n-minus-1"
     if profile == FULL:
         tree = tree_profiles.full_tree(destination)
     else:
         tree = tree_profiles.core_tree(destination)
     without_the_metric_window(tree)
+    without_the_experiment_coverage(tree)
     return tree
 
 

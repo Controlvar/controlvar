@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
 from contextlib import contextmanager
 from typing import Iterator, List, Tuple
@@ -55,8 +56,8 @@ pytestmark = [pytest.mark.integration, pytest.mark.requires_db]
 #: A new user's ``/tracking/assign``, with a context, and no active holdout.
 ASSIGN_NEW_USER = [
     ("SET search_path TO test_experimentation", "ff5c96ca3f3a2d4d"),
-    ("SELECT experiments", "deb03a6ac648343e"),
-    ("SELECT experiments+variants", "92e5c9fa28954735"),
+    ("SELECT experiments", "72e71bb1d6fcf86d"),
+    ("SELECT experiments+variants", "44ddb2c8acbb4503"),
     ("SELECT identity_aliases", "057d9e83406ae342"),
     ("SELECT assignments", "9f4f07bfbdd34878"),
     ("SELECT global_holdouts", "0b4c48f8051086b3"),
@@ -66,22 +67,22 @@ ASSIGN_NEW_USER = [
     ("SELECT events", "dc44e28bf432a997"),
     ("SELECT assignments", "9f4f07bfbdd34878"),
     ("SELECT variants", "17dfe07abcf55f97"),
-    ("SELECT experiments", "dc0a2d5b8215565b"),
+    ("SELECT experiments", "76ee50d88a627550"),
     ("SELECT variants", "ef2cccb95e119ad1"),
 ]
 
 #: The same user and context again: the stored variant, and one exposure.
 ASSIGN_STICKY_REPEAT = [
     ("SET search_path TO test_experimentation", "ff5c96ca3f3a2d4d"),
-    ("SELECT experiments", "deb03a6ac648343e"),
-    ("SELECT experiments+variants", "92e5c9fa28954735"),
+    ("SELECT experiments", "72e71bb1d6fcf86d"),
+    ("SELECT experiments+variants", "44ddb2c8acbb4503"),
     ("SELECT identity_aliases", "057d9e83406ae342"),
     ("SELECT assignments", "9f4f07bfbdd34878"),
     ("SELECT assignments", "9f4f07bfbdd34878"),
     ("SELECT variants", "17dfe07abcf55f97"),
     ("INSERT events", "19bd997a94b8dc62"),
     ("SELECT events", "dc44e28bf432a997"),
-    ("SELECT experiments", "dc0a2d5b8215565b"),
+    ("SELECT experiments", "76ee50d88a627550"),
     ("SELECT variants", "ef2cccb95e119ad1"),
 ]
 
@@ -89,8 +90,8 @@ ASSIGN_STICKY_REPEAT = [
 #: ``tier``.
 BALANCED_NEW_USER = [
     ("SET search_path TO test_experimentation", "ff5c96ca3f3a2d4d"),
-    ("SELECT experiments", "deb03a6ac648343e"),
-    ("SELECT experiments+variants", "92e5c9fa28954735"),
+    ("SELECT experiments", "72e71bb1d6fcf86d"),
+    ("SELECT experiments+variants", "44ddb2c8acbb4503"),
     ("SELECT identity_aliases", "057d9e83406ae342"),
     ("SELECT assignments", "9f4f07bfbdd34878"),
     ("SELECT global_holdouts", "0b4c48f8051086b3"),
@@ -105,22 +106,22 @@ BALANCED_NEW_USER = [
     ("SELECT events", "dc44e28bf432a997"),
     ("SELECT assignments", "9f4f07bfbdd34878"),
     ("SELECT variants", "17dfe07abcf55f97"),
-    ("SELECT experiments", "dc0a2d5b8215565b"),
+    ("SELECT experiments", "76ee50d88a627550"),
     ("SELECT variants", "ef2cccb95e119ad1"),
 ]
 
 #: The same user and context again: the stored variant, and one exposure.
 BALANCED_STICKY_REPEAT = [
     ("SET search_path TO test_experimentation", "ff5c96ca3f3a2d4d"),
-    ("SELECT experiments", "deb03a6ac648343e"),
-    ("SELECT experiments+variants", "92e5c9fa28954735"),
+    ("SELECT experiments", "72e71bb1d6fcf86d"),
+    ("SELECT experiments+variants", "44ddb2c8acbb4503"),
     ("SELECT identity_aliases", "057d9e83406ae342"),
     ("SELECT assignments", "9f4f07bfbdd34878"),
     ("SELECT assignments", "9f4f07bfbdd34878"),
     ("SELECT variants", "17dfe07abcf55f97"),
     ("INSERT events", "19bd997a94b8dc62"),
     ("SELECT events", "dc44e28bf432a997"),
-    ("SELECT experiments", "dc0a2d5b8215565b"),
+    ("SELECT experiments", "76ee50d88a627550"),
     ("SELECT variants", "ef2cccb95e119ad1"),
 ]
 
@@ -138,6 +139,53 @@ FLAG_EVALUATE = [
     ("SELECT raw_metrics", "b0caed01a9fe2077"),
     ("SELECT feature_flags", "4fca93d67167fe74"),
 ]
+
+
+#: Re-recorded for #1932: each read of the experiment row selects one more
+#: column, ``experiments.coverage_percentage``, which the eligibility check
+#: reads from the row it already loaded. No statement, join or filter is
+#: added, and each changed statement with that one column taken out is the one
+#: recorded before it (``_one_column_more``): the new pin, and the one before.
+#: The column in a select list, whatever label the statement gives it; and,
+#: where the experiment is read through a subquery (the read joined with its
+#: variants), the outer select's projection of that same column.
+COVERAGE_COLUMN = re.compile(
+    r", test_experimentation\.experiments\.coverage_percentage AS [a-z0-9_]{1,80}"
+)
+COVERAGE_OUTER = re.compile(
+    r", anon_\d{1,3}\.test_experimentation_experiments_coverage_percentage "
+    r"AS [a-z0-9_]{1,80}"
+)
+BEFORE_COVERAGE = {
+    ("SELECT experiments", "72e71bb1d6fcf86d"): (
+        "SELECT experiments",
+        "deb03a6ac648343e",
+    ),
+    ("SELECT experiments+variants", "44ddb2c8acbb4503"): (
+        "SELECT experiments+variants",
+        "92e5c9fa28954735",
+    ),
+    ("SELECT experiments", "76ee50d88a627550"): (
+        "SELECT experiments",
+        "dc0a2d5b8215565b",
+    ),
+}
+
+
+def _one_column_more(statements: List[str]) -> None:
+    """Each statement that reads the coverage column names it once, and with
+    it taken out is the statement pinned before #1932; no other statement
+    names it."""
+    for statement in statements:
+        (pin,) = _pinned([statement])
+        if pin not in BEFORE_COVERAGE:
+            assert not COVERAGE_COLUMN.search(statement), pin
+            continue
+        before, found = COVERAGE_COLUMN.subn("", statement)
+        assert found == 1, statement
+        before, outer = COVERAGE_OUTER.subn("", before)
+        assert outer <= 1, statement
+        assert _pinned([before]) == [BEFORE_COVERAGE[pin]], statement
 
 
 def _brief(statement: str) -> str:
@@ -306,6 +354,7 @@ def test_assign_runs_the_statements_it_ran_before(
         {"country": "US", "plan": "pro"},
     )
 
+    _one_column_more(new_user + sticky)
     assert _pinned(new_user) == ASSIGN_NEW_USER
     assert _pinned(sticky) == ASSIGN_STICKY_REPEAT
 
@@ -325,6 +374,7 @@ def test_a_balanced_assign_runs_the_statements_it_ran_before(
         {"country": "US", "tier": "gold"},
     )
 
+    _one_column_more(new_user + sticky)
     assert _pinned(new_user) == BALANCED_NEW_USER
     assert _pinned(sticky) == BALANCED_STICKY_REPEAT
 

@@ -1364,6 +1364,8 @@ class ExperimentService:
             # #1545: a clone of a visual experiment is a visual draft with the
             # same pages, goals and page changes. The route has checked them.
             visual_config=copy.deepcopy(visual_config_of(experiment)),
+            # #1932: a clone enrols the same share of its eligible users.
+            coverage_percentage=experiment.coverage_percentage,
             **{
                 field: copy.deepcopy(getattr(experiment, field))
                 for field in CLONED_ANALYSIS_FIELDS

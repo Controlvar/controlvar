@@ -119,6 +119,9 @@ def experiment():
     exp.status = ExperimentStatus.ACTIVE
     exp.mutual_exclusion_group_id = None
     exp.targeting_rules = None
+    # Every eligible user is enrolled (#1932): set as a row has it, since the
+    # service reads the column with no default.
+    exp.coverage_percentage = 100
     exp.variants = [_variant("control", True), _variant("treatment", False)]
     return exp
 

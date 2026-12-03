@@ -58,11 +58,12 @@ PREVIOUS_CORE_HEAD = "d12cbd384bbe"
 #: ``t1812_user_totp`` (two-step sign-in), ``t449_identity_aliases``
 #: (identity aliases), ``t2011_flag_environments`` (flag environments) and
 #: ``t2012_flag_split`` (flag splits), ``t1934_metric_window`` (metric
-#: windows), ``t2013_flag_approvals`` (flag approvals) and
-#: ``t2014_flag_prerequisites`` (flag prerequisites) find their
+#: windows), ``t2013_flag_approvals`` (flag approvals),
+#: ``t2014_flag_prerequisites`` (flag prerequisites) and
+#: ``t1932_experiment_coverage`` (experiment coverage) find their
 #: objects already built by
 #: ``create_all`` and add none.
-CORE_HEAD = "t2014_flag_prerequisites"
+CORE_HEAD = "t1932_experiment_coverage"
 #: Tables that a later core revision's downgrade drops: a downgrade from the
 #: head to this test's target unapplies those revisions too.  ``d29a479daafe``
 #: (#445) drops ``holdout_population``; ``37dcb2969766`` (#440) drops
