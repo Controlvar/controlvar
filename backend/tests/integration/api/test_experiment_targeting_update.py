@@ -28,8 +28,11 @@ from backend.app.main import app
 from backend.app.models.experiment import Experiment
 from backend.app.models.user import User, UserRole
 from backend.tests.unit.core.test_experiment_targeting_validation import (
+    DASHBOARD_NODES_LIMIT,
+    NATIVE_NODES_LIMIT,
     REGEX_LIMIT,
     dash,
+    native_one_rule,
     native_regex,
     regex_conditions,
 )
@@ -76,6 +79,14 @@ INVALID = {
     "groups and rules": {"groups": [{"conditions": [GB]}], "rules": []},
     "11 regex conditions": dash(regex_conditions(11)),
     "11 native match_regex conditions": native_regex(11),
+    "1001 dashboard groups and conditions": dash([US] * 1000),
+    "1001 native rules, groups and conditions": native_one_rule(999),
+}
+
+#: One more than 1,000 groups and conditions in each shape, and the message.
+OVER_THE_NODE_LIMIT = {
+    "dashboard": (dash([US] * 1000), DASHBOARD_NODES_LIMIT),
+    "native": (native_one_rule(999), NATIVE_NODES_LIMIT),
 }
 
 #: What the dashboard's builder sends, ``id`` keys included.
@@ -214,6 +225,69 @@ def test_more_than_10_regex_conditions_are_refused_on_update(
     assert fresh(experiment_id) == STORED
 
 
+@pytest.mark.parametrize("shape", list(OVER_THE_NODE_LIMIT))
+def test_more_than_1000_groups_and_conditions_are_refused_on_update(
+    client, developer, experiment_id, fresh, shape
+):
+    rules, message = OVER_THE_NODE_LIMIT[shape]
+    response = client.put(
+        f"{EXPERIMENTS}/{experiment_id}",
+        json={"targeting_rules": rules},
+        headers=_auth(developer),
+    )
+
+    assert response.status_code == 422, response.text
+    assert [(e["loc"], e["msg"]) for e in response.json()["detail"]] == [
+        (["body", "targeting_rules"], f"Value error, {message}")
+    ]
+    assert fresh(experiment_id) == STORED
+
+
+@pytest.mark.parametrize("shape", list(OVER_THE_NODE_LIMIT))
+def test_stored_rules_over_the_node_limit_are_kept_until_sent_back(
+    client, developer, experiment_id, fresh, test_db, shape
+):
+    """Rules stored over the limit before it existed: an update without
+    ``targeting_rules`` keeps them; sending back what GET answers is refused
+    and writes nothing."""
+    over, message = OVER_THE_NODE_LIMIT[shape]
+    # Written through the ORM, as rules stored before the limit were.
+    session = sessionmaker(bind=test_db)()
+    try:
+        session.execute(text("SET search_path TO test_experimentation"))
+        session.get(Experiment, uuid.UUID(experiment_id)).targeting_rules = over
+        session.commit()
+    finally:
+        session.close()
+
+    renamed = client.put(
+        f"{EXPERIMENTS}/{experiment_id}",
+        json={"description": "renamed with the rules left out"},
+        headers=_auth(developer),
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert fresh(experiment_id) == over
+
+    shown = client.get(f"{EXPERIMENTS}/{experiment_id}", headers=_auth(developer))
+    assert shown.status_code == 200, shown.text
+    assert shown.json()["targeting_rules"] == over
+    sent_back = client.put(
+        f"{EXPERIMENTS}/{experiment_id}",
+        json={
+            "targeting_rules": shown.json()["targeting_rules"],
+            "description": "sent back",
+        },
+        headers=_auth(developer),
+    )
+    assert sent_back.status_code == 422, sent_back.text
+    assert [(e["loc"], e["msg"]) for e in sent_back.json()["detail"]] == [
+        (["body", "targeting_rules"], f"Value error, {message}")
+    ]
+    assert fresh(experiment_id) == over
+    again = client.get(f"{EXPERIMENTS}/{experiment_id}", headers=_auth(developer))
+    assert again.json()["description"] == "renamed with the rules left out"
+
+
 @pytest.mark.parametrize(
     "rules",
     [
@@ -223,6 +297,8 @@ def test_more_than_10_regex_conditions_are_refused_on_update(
         {"groups": []},
         dash(regex_conditions(10)),
         native_regex(10),
+        dash([US] * 999),
+        native_one_rule(998),
     ],
     ids=[
         "builder payload",
@@ -231,6 +307,8 @@ def test_more_than_10_regex_conditions_are_refused_on_update(
         "empty groups",
         "10 regex conditions",
         "10 native match_regex conditions",
+        "1000 groups and conditions",
+        "1000 native rules, groups and conditions",
     ],
 )
 def test_valid_rules_are_stored_as_sent(client, developer, experiment_id, fresh, rules):
