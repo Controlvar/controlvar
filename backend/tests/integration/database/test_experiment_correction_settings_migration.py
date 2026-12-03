@@ -56,9 +56,11 @@ PREVIOUS_CORE_HEAD = "1ab99332f0ba"
 #: drops ``flag_environment_settings`` and ``api_keys.environment``:
 #: ``t2012_flag_split`` (#2012), whose downgrade drops two columns and no table,
 #: ``t1934_metric_window`` (#1934), whose downgrade drops one column and no
-#: table, and ``t2013_flag_approvals`` (#2013), whose downgrade drops
-#: ``flag_environment_policies`` and ``flag_approval_requests``.
-CORE_HEAD = "t2013_flag_approvals"
+#: table, ``t2013_flag_approvals`` (#2013), whose downgrade drops
+#: ``flag_environment_policies`` and ``flag_approval_requests``, and
+#: ``t2014_flag_prerequisites`` (#2014), whose downgrade drops
+#: ``flag_prerequisites``.
+CORE_HEAD = "t2014_flag_prerequisites"
 #: Tables that a later core revision's downgrade drops: a downgrade from the
 #: head to this test's target unapplies those revisions too.  ``d29a479daafe``
 #: (#445) drops ``holdout_population``; ``37dcb2969766`` (#440) drops
@@ -80,6 +82,7 @@ LATER_DOWNGRADE_TABLES = {
     "flag_environment_settings",
     "flag_environment_policies",
     "flag_approval_requests",
+    "flag_prerequisites",
 }
 #: The modules branch's head in this tree, recorded on both sides of every
 #: step here: this file is about the core chain.

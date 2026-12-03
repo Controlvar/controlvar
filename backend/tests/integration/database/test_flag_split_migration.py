@@ -135,11 +135,13 @@ pytestmark = [pytest.mark.integration]
 REVISION = "t2012_flag_split"
 PREVIOUS_CORE_HEAD = "t2011_flag_environments"
 RELEASED_CORE_HEAD = "t449_identity_aliases"
-#: The core head of this tree: ``t2013_flag_approvals`` (#2013), whose downgrade
+#: The core head of this tree: ``t2014_flag_prerequisites`` (#2014), whose
+#: downgrade drops ``flag_prerequisites``, after ``t2013_flag_approvals``
+#: (#2013), whose downgrade
 #: drops ``flag_environment_policies`` and ``flag_approval_requests``, after
 #: ``t1934_metric_window`` (#1934), the revision after this one, whose
 #: downgrade drops ``metrics.conversion_window_hours``.
-CORE_HEAD = "t2013_flag_approvals"
+CORE_HEAD = "t2014_flag_prerequisites"
 MODULES_HEAD = "modules_0006_saml_requests"
 
 PREVIOUS_ROWS = {

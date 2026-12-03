@@ -119,13 +119,15 @@ pytestmark = [pytest.mark.integration]
 #: This revision, and the core revision it extends (0.48.0's core head).
 REVISION = "t2011_flag_environments"
 PREVIOUS_CORE_HEAD = "t449_identity_aliases"
-#: The core head of this tree: ``t2013_flag_approvals`` (#2013), whose downgrade
+#: The core head of this tree: ``t2014_flag_prerequisites`` (#2014), whose
+#: downgrade drops ``flag_prerequisites``, after ``t2013_flag_approvals``
+#: (#2013), whose downgrade
 #: drops ``flag_environment_policies`` and ``flag_approval_requests``, after
 #: ``t1934_metric_window`` (#1934), whose downgrade
 #: drops ``metrics.conversion_window_hours``, after ``t2012_flag_split``
 #: (#2012), the revision after this one, whose downgrade drops
 #: ``feature_flags.split`` and ``flag_environment_settings.split``.
-CORE_HEAD = "t2013_flag_approvals"
+CORE_HEAD = "t2014_flag_prerequisites"
 MODULES_HEAD = "modules_0006_saml_requests"
 #: The core revisions after this one, which the previous release does not have
 #: either, and the side table's columns they add: this file compares what this
@@ -390,9 +392,11 @@ def _to_previous_release(engine, profile, schema) -> None:
         # IF EXISTS: a plant that removes them from the model leaves create_all
         # without them, and the test must reach the assertion that says so.
         conn.execute(text(f'DROP TABLE IF EXISTS "{schema}".{TABLE}'))
-        # t2013_flag_approvals' two tables (#2013) stay: an upgrade from here
+        # t2013_flag_approvals' two tables (#2013) and
+        # t2014_flag_prerequisites' table (#2014) stay: an upgrade from here
         # meets them as create_all left them and adds nothing to them.
-        # test_flag_approvals_migration.py drops them for its own start.
+        # test_flag_approvals_migration.py and
+        # test_flag_prerequisites_migration.py drop them for their own start.
         conn.execute(
             text(f'ALTER TABLE "{schema}".feature_flags DROP COLUMN IF EXISTS split')
         )

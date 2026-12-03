@@ -27,8 +27,8 @@ ALEMBIC_INI = REPO_ROOT / "backend" / "app" / "db" / "alembic.ini"
 CORE_VERSIONS = REPO_ROOT / "backend" / "app" / "db" / "migrations" / "versions"
 ENV_PY = REPO_ROOT / "backend" / "app" / "db" / "migrations" / "env.py"
 
-#: The core chain's head (#2013).
-CORE_HEAD = "t2013_flag_approvals"
+#: The core chain's head (#2014).
+CORE_HEAD = "t2014_flag_prerequisites"
 #: The modules branch's head (#123).
 MODULES_HEAD = "modules_0006_saml_requests"
 #: The revision 1ab99332f0ba's re-run recipe downgrades to, and what lies past it.
@@ -210,8 +210,11 @@ def test_past_1ab99332f0ba_its_rerun_downgrade_also_undoes_the_later_revisions()
     # metrics.conversion_window_hours.
     assert "t1934_metric_window" in from_head
     # And flag approvals' (#2013), which drops flag_environment_policies and
-    # flag_approval_requests, first of all.
-    assert from_head[0] == "t2013_flag_approvals", from_head
+    # flag_approval_requests.
+    assert "t2013_flag_approvals" in from_head
+    # And flag prerequisites' (#2014), which drops flag_prerequisites and
+    # refuses while any flag requires another, first of all.
+    assert from_head[0] == "t2014_flag_prerequisites", from_head
 
 
 def _bootstrap_url(env: dict[str, str]) -> str:

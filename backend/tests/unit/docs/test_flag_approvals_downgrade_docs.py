@@ -6,7 +6,8 @@ that crosses it. This file holds what an operator reads instead: what the
 downgrade drops and that it does not refuse, in each of the three documents
 (for the workflow, inside its clause about this revision); its bound; and that
 every section about an earlier revision that names ``t1934_metric_window``
-also says this one is undone first. The behaviour is the one
+also says this one is undone before it (``t2014_flag_prerequisites``, #2014,
+is undone first now). The behaviour is the one
 ``test_flag_approvals_migration.py`` measures.
 """
 
@@ -77,8 +78,8 @@ def test_the_runbooks_section_says_what_an_operator_must_know(said):
         f"`flag_environment_policies`: {LOST}.",
         "It does not refuse, and nothing restores them",
         "waits at most 0.5 s for each lock it needs",
-        "This revision's own `down_revision` is `t1934_metric_window`; this undoes "
-        "this revision alone:",
+        "This revision's own `down_revision` is `t1934_metric_window`; from a "
+        "release that carries no later revision, this undoes this revision alone:",
         "Both are empty after the upgrade: no environment requires approval",
         "This upgrade waits at most 0.5 s for each of `users` and `feature_flags`, "
         "1 s in all",
@@ -90,16 +91,15 @@ def test_the_migrations_pages_section_says_it_too(said):
 
 def test_the_migrations_pages_command_undoes_this_revision_alone():
     """The section's command names this revision's ``down_revision``. The
-    page's generic commands follow the section under the same heading level;
-    they are not its own."""
+    page's generic commands follow ``t2014_flag_prerequisites``' section now
+    (#2014), which comes after this one."""
     (found,) = [
         section
         for section in _markdown_sections(MIGRATIONS_PAGE.read_text(encoding="utf-8"))
         if section.startswith(f"### {PAGE_SECTION}\n")
     ]
-    own, generic, _ = found.partition("Roll back to a specific revision:")
-    assert generic, "the generic commands moved"
-    commands = re.findall(r"(?m)^docker compose exec api .* downgrade (\S+)$", own)
+    assert "Roll back to a specific revision:" not in found
+    commands = re.findall(r"(?m)^docker compose exec api .* downgrade (\S+)$", found)
     assert commands == ["t1934_metric_window"]
 
 
@@ -119,16 +119,17 @@ def test_the_runbooks_target_bullet_says_it_for_this_revision():
 
 
 #: The sentence each earlier section carries, after the one about
-#: ``t1934_metric_window`` (whose downgrade is no longer the first).
+#: ``t1934_metric_window``. Neither downgrade is the first any more:
+#: ``t2014_flag_prerequisites``' (#2014) is.
 FROM_THIS_RELEASE = (
-    f"From a release that carries `{REVISION}`, it first runs that revision's "
+    f"From a release that carries `{REVISION}`, it also runs that revision's "
     f"downgrade, which drops {TABLES}, every environment's approval setting and "
     "every approval request"
 )
 FROM_T1934 = "From a release that carries `t1934_metric_window`, it also runs that"
 
 
-def test_every_section_that_names_t1934_says_this_revision_is_undone_first():
+def test_every_section_that_names_t1934_says_this_revision_is_undone_before_it():
     sections = [
         _flat(section)
         for section in _markdown_sections(MIGRATIONS_PAGE.read_text(encoding="utf-8"))
@@ -173,7 +174,7 @@ def test_the_workflows_help_says_what_the_downgrade_drops():
     assert LOST in clause, clause
     assert "does not refuse" in clause, clause
     assert "at most 0.5 s for each lock it needs" in clause, clause
-    assert "it first undoes that too" in clause, clause
+    assert "it also undoes that" in clause, clause
     assert "from a release that carries t1934_metric_window it also undoes that" in (
         description
     )
