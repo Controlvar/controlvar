@@ -394,11 +394,13 @@ def test_without_a_valid_token_the_answer_is_401(client, developer, names):
 
 @pytest.mark.regression
 @pytest.mark.parametrize("names", [[], ["Signup", "Signup"]], ids=["empty", "repeat"])
-def test_the_schema_answers_before_the_role_the_existence_and_the_state(
+def test_the_role_then_the_schema_then_the_existence_and_the_state(
     client, developer, viewer, superuser, names
 ):
-    """On main a VIEWER got 403, a missing experiment 404 and a non-draft
-    experiment 400 for these bodies, and an empty list on a draft 200."""
+    """A missing experiment got 404 and a non-draft experiment 400 for these
+    bodies, and an empty list on a draft 200; the schema answers first. A
+    role that may not update is refused before the schema, by the route's
+    role dependency."""
     draft_id = _create(client, developer)
     active_id = _create(client, developer)
     started = client.post(f"{BASE}/{active_id}/start", headers=_auth(developer))
@@ -428,11 +430,13 @@ def test_the_schema_answers_before_the_role_the_existence_and_the_state(
     ):
         response = _put_metrics(client, user, experiment_id, names)
         body = response.json()
-        loc = body["detail"][0].get("loc") if isinstance(body["detail"], list) else None
-        answers[label] = (response.status_code, loc)
+        if isinstance(body["detail"], list):
+            answers[label] = (response.status_code, body["detail"][0].get("loc"))
+        else:
+            answers[label] = (response.status_code, body["detail"])
 
     assert answers == {
-        "viewer, draft": (422, ["body", "metrics"]),
+        "viewer, draft": (403, "You don't have permission to update experiments"),
         "developer, missing": (422, ["body", "metrics"]),
         "developer, active": (422, ["body", "metrics"]),
         "superuser, active": (422, ["body", "metrics"]),
@@ -440,15 +444,19 @@ def test_the_schema_answers_before_the_role_the_existence_and_the_state(
 
 
 @pytest.mark.parametrize("names", [[], ["Signup", "Signup"]], ids=["empty", "repeat"])
-def test_a_create_refused_by_the_schema_is_422_before_the_role(client, viewer, names):
-    """A VIEWER may not create (403 with a valid body); an invalid list is
-    refused by the schema first."""
+def test_a_create_by_a_role_that_may_not_create_is_403_before_the_schema(
+    client, viewer, names
+):
+    """A role that may not create gets 403 with a valid list, and the same
+    403 with one the schema refuses: the role dependency answers first."""
+    refused = {"detail": "You don't have permission to create experiments"}
     valid = client.post(
         f"{BASE}/", json=_create_body(["Signup"]), headers=_auth(viewer)
     )
     assert valid.status_code == 403, valid.text
+    assert valid.json() == refused
 
     response = client.post(f"{BASE}/", json=_create_body(names), headers=_auth(viewer))
 
-    assert response.status_code == 422, response.text
-    assert response.json()["detail"][0]["loc"] == ["body", "metrics"]
+    assert response.status_code == 403, response.text
+    assert response.json() == refused

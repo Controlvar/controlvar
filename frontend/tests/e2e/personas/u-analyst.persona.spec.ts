@@ -276,7 +276,9 @@ test("U-ANALYST: the analyst's day", async ({ analyst, request }) => {
     await page.goto("/experiments/new");
     const notice = page.getByTestId("require-auth-forbidden");
     await expect(notice).toBeVisible({ timeout: 15_000 });
-    const words = notice.locator("p");
+    // By role and by words, not by position: the sentence is the view's h1.
+    const sentence = notice.getByRole("heading", { level: 1 });
+    const account = notice.locator("p").filter({ hasText: "Signed in as" });
     decide(
       "u-analyst.6.refusal-words",
       "text_exact",
@@ -287,8 +289,8 @@ test("U-ANALYST: the analyst's day", async ({ analyst, request }) => {
         forms: 0,
       },
       {
-        refused: (await words.nth(1).innerText()).trim(),
-        says: (await words.nth(2).innerText()).replace(/\s+/g, " ").trim(),
+        refused: (await sentence.innerText()).trim(),
+        says: (await account.innerText()).replace(/\s+/g, " ").trim(),
         wayOut: await notice.getByRole("link", { name: "Go to Home" }).getAttribute("href"),
         forms: await page.locator('[data-testid="new-experiment-form"], [data-testid="wizard-step-heading"]').count(),
       },

@@ -85,7 +85,10 @@ fully-qualified path.
 ### Feature Flag Access
 
 Access to a flag is by role, not ownership. Every route that changes a flag calls the
-one rule, which is synchronous:
+one rule, which is synchronous. The flag update and the environment update also take
+the async route dependency `deps.require_feature_flag_update`, so a role that may not
+change flags gets 403 before the path and the body are checked; the rule still runs
+once the flag is loaded, because `FEATURE_FLAG_SCOPE` needs its owner:
 
 ```python
 from backend.app.core.permissions import Action, can_act_on_feature_flag
@@ -96,6 +99,7 @@ async def update_feature_flag(
     flag_id: UUID,
     db: Session = Depends(deps.get_db),
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
 ):
     flag = db.query(FeatureFlag).filter(FeatureFlag.id == flag_id).first()
     if flag is None:
@@ -108,7 +112,13 @@ async def update_feature_flag(
 Create is gated by the async dependency `deps.can_create_feature_flag`. The other flag
 helpers in `deps.py` are not used by any route.
 
-### Experiment Access (SYNC)
+### Experiment Access
+
+The experiment route dependencies in `deps.py` are async:
+`require_experiment_read`, `require_experiment_list`, and
+`require_experiment_create` and `require_experiment_update`, which the create
+and the update take so that a role without the permission gets 403 before the
+path and the body are checked.
 
 Two synchronous checks in `deps.py`, called from the endpoint once the
 experiment is loaded (they are not `Depends` targets). Neither considers who

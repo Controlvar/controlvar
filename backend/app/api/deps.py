@@ -515,6 +515,73 @@ async def require_feature_flag_list(
     return current_user
 
 
+async def require_feature_flag_update(
+    current_user: User = Depends(get_current_active_user),
+) -> User:
+    """
+    Admit a caller who may change feature flags: a superuser, or a role,
+    custom role or grant holding UPDATE on feature flags.
+
+    A route dependency of ``PUT /feature-flags/{flag_id}`` and
+    ``PUT /feature-flags/{flag_id}/environments/{environment}``, so a caller
+    it refuses gets 403 before the path, the body and the flag are checked.
+    It admits every caller ``can_act_on_feature_flag`` can admit; the routes
+    still call that once the flag is loaded, because ``FEATURE_FLAG_SCOPE``
+    needs the flag's owner. The 403's text is theirs.
+
+    Raises:
+        HTTPException 403: If the caller does not hold UPDATE on feature flags
+    """
+    if not check_permission(current_user, ResourceType.FEATURE_FLAG, Action.UPDATE):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not enough permissions to update this feature flag",
+        )
+    return current_user
+
+
+async def require_experiment_create(
+    current_user: User = Depends(get_current_active_user),
+) -> User:
+    """
+    Admit a caller who may create experiments: a superuser, or a role, custom
+    role or grant holding CREATE on experiments.
+
+    A route dependency of ``POST /experiments/``, so a caller it refuses gets
+    403 before the body is checked. The route checks the same again.
+
+    Raises:
+        HTTPException 403: If the caller does not hold CREATE on experiments
+    """
+    if not check_permission(current_user, ResourceType.EXPERIMENT, Action.CREATE):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=get_permission_error_message(ResourceType.EXPERIMENT, Action.CREATE),
+        )
+    return current_user
+
+
+async def require_experiment_update(
+    current_user: User = Depends(get_current_active_user),
+) -> User:
+    """
+    Admit a caller who may change experiments, by the rule of
+    :func:`get_experiment_change_access`: a superuser, or a role, custom role
+    or grant holding READ and UPDATE on experiments, READ checked first.
+
+    A route dependency of ``PUT /experiments/{experiment_id}``, so a caller it
+    refuses gets 403 before the path, the body and the experiment are checked.
+    ``get_experiment_change_access`` never reads its experiment argument, so
+    None is passed; the route calls it again once the experiment is loaded.
+
+    Raises:
+        HTTPException 403: If the caller does not hold READ and UPDATE on
+            experiments
+    """
+    get_experiment_change_access(None, current_user)
+    return current_user
+
+
 def get_experiment_change_access(
     experiment: Union[Experiment, Dict[str, Any]],
     current_user: User,
