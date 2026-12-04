@@ -207,7 +207,7 @@ Resolved with `license-checker-rseidelsohn --production`.
 
 These are the dashboard's **build-time** dependencies. The dashboard image runs nginx over the static Next.js export: `frontend/Dockerfile`'s runtime stage copies `frontend/out` and the nginx configuration and nothing else, so none of the packages below is redistributed in it. They are listed because anyone building the dashboard from source resolves them.
 
-#### MIT (40)
+#### MIT (39)
 
 | Package | Version |
 |---|---|
@@ -223,13 +223,12 @@ These are the dashboard's **build-time** dependencies. The dashboard image runs 
 | `@types/d3-interpolate` | 3.0.4 |
 | `@types/d3-path` | 3.1.1 |
 | `@types/d3-scale` | 4.0.9 |
-| `@types/d3-shape` | 3.1.8 |
+| `@types/d3-shape` | 3.2.0 |
 | `@types/d3-time` | 3.0.4 |
 | `@types/d3-timer` | 3.0.2 |
-| `@types/react` | 19.3.0 |
+| `@types/react` | 19.3.3 |
 | `@types/use-sync-external-store` | 0.0.6 |
 | `client-only` | 0.0.1 |
-| `clsx` | 2.1.1 |
 | `csstype` | 3.2.3 |
 | `decimal.js-light` | 2.5.1 |
 | `es-toolkit` | 1.44.0 |
@@ -243,7 +242,7 @@ These are the dashboard's **build-time** dependencies. The dashboard image runs 
 | `react-dom` | 19.3.1 |
 | `react-is` | 19.2.4 |
 | `react-redux` | 9.2.0 |
-| `recharts` | 3.11.0 |
+| `recharts` | 3.11.2 |
 | `redux` | 5.0.1 |
 | `redux-thunk` | 3.1.0 |
 | `reselect` | 5.2.0 |
@@ -256,16 +255,16 @@ These are the dashboard's **build-time** dependencies. The dashboard image runs 
 
 | Package | Version |
 |---|---|
-| `d3-array` | 3.2.4 |
-| `d3-color` | 3.1.0 |
-| `d3-format` | 3.1.2 |
-| `d3-interpolate` | 3.0.1 |
-| `d3-path` | 3.1.0 |
-| `d3-scale` | 4.0.2 |
-| `d3-shape` | 3.2.0 |
-| `d3-time` | 3.1.0 |
-| `d3-time-format` | 4.1.0 |
-| `d3-timer` | 3.0.1 |
+| `d3-array` | 3.2.5 |
+| `d3-color` | 3.1.1 |
+| `d3-format` | 3.1.3 |
+| `d3-interpolate` | 3.0.2 |
+| `d3-path` | 3.1.1 |
+| `d3-scale` | 4.0.3 |
+| `d3-shape` | 3.2.1 |
+| `d3-time` | 3.1.1 |
+| `d3-time-format` | 4.1.1 |
+| `d3-timer` | 3.0.2 |
 | `internmap` | 2.0.3 |
 | `picocolors` | 1.1.1 |
 | `semver` | 7.8.5 |
@@ -288,8 +287,8 @@ These are the dashboard's **build-time** dependencies. The dashboard image runs 
 
 | Package | Version |
 |---|---|
-| `d3-ease` | 3.0.1 |
-| `source-map-js` | 1.2.2 |
+| `d3-ease` | 3.0.2 |
+| `source-map-js` | 1.2.4 |
 
 #### LGPL-3.0-or-later (2)  ⚠️ weak copyleft — linking an unmodified copy is fine; modifications to the library must be published under the LGPL
 
@@ -308,13 +307,13 @@ These are the dashboard's **build-time** dependencies. The dashboard image runs 
 
 | Package | Version |
 |---|---|
-| `caniuse-lite` | 1.0.30001826 |
+| `caniuse-lite` | 1.0.30001829 |
 
-#### MIT AND ISC (1)
+#### MIT AND ISC AND BSD-3-Clause (1)
 
 | Package | Version |
 |---|---|
-| `victory-vendor` | 37.3.6 |
+| `victory-vendor` | 38.1.1 |
 
 ## Node — Edge SDK (`sdk/edge`)
 
