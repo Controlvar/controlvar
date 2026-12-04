@@ -346,3 +346,7 @@ by = [
 [[unit]]
 text = "See Archived flags."
 by = ["exempt:navigation"]
+
+[[unit]]
+text = "A flag that requires other flags (prerequisites) is never on_for_everyone: a flag it requires can keep users off."
+by = ["test:backend/tests/unit/services/test_flag_prerequisite_evaluation.py::test_a_flag_with_prerequisites_is_never_on_for_everyone", "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_a_flag_with_prerequisites_is_never_on_for_everyone"]

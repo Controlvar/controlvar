@@ -82,6 +82,8 @@ INVENTORY = {
         "POST",
         "/api/v1/feature-flags/{flag_id}/environments/{target}/promote",
     ): FLAG_RULE,
+    # The flags a flag requires (#2014): a change of who gets the flag.
+    ("PUT", "/api/v1/feature-flags/{flag_id}/prerequisites"): FLAG_RULE,
     ("POST", "/api/v1/rollout-schedules/"): ROLLOUT_RULE,
     ("PUT", "/api/v1/rollout-schedules/{schedule_id}"): ROLLOUT_RULE,
     ("DELETE", "/api/v1/rollout-schedules/{schedule_id}"): ROLLOUT_RULE,
@@ -143,7 +145,7 @@ def test_the_inventory_is_exact():
         f"unclassified: {sorted(found - set(INVENTORY))}; "
         f"gone: {sorted(set(INVENTORY) - found)}"
     )
-    assert len(INVENTORY) == 30
+    assert len(INVENTORY) == 31
 
 
 @pytest.mark.parametrize(

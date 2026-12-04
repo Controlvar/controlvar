@@ -79,6 +79,7 @@ from backend.tests.integration.database import lock_capture, tree_profiles
 from backend.tests.integration.database.lock_capture import until_the_pid_waits
 from backend.tests.integration.database.prerequisite_read_path import (
     without_the_read_path,
+    without_the_routes,
 )
 from backend.tests.integration.database.test_flag_approvals_migration import (
     READS_API_KEYS,
@@ -462,14 +463,16 @@ def test_the_constraints_hold(built_by, test_db, scratch_schema, tmp_path):
 # 4. The previous release on this schema
 # ---------------------------------------------------------------------------
 def _without_the_prerequisites(tree: Path) -> None:
-    """Remove the revision, the model and the reads of the table from the
-    copy at *tree*. The rules module stays: it is pure and names no table, and
-    with nothing read it changes no answer."""
+    """Remove the revision, the model, the reads of the table, the routes that
+    set it and the flag delete's refusal from the copy at *tree*. The rules
+    module stays: it is pure and names no table, and with nothing read it
+    changes no answer."""
     app = tree / "backend" / "app"
     (revision_file,) = (app / "db" / "migrations" / "versions").glob(f"{REVISION}_*.py")
     revision_file.unlink()
     (app / "models" / "flag_prerequisite.py").unlink()
     without_the_read_path(tree)
+    without_the_routes(tree)
     registry = app / "models" / "__init__.py"
     source = registry.read_text(encoding="utf-8")
     assert source.count('    "flag_prerequisite",\n') == 1
@@ -957,11 +960,13 @@ def test_this_release_still_serving_after_the_downgrade_answers_500_to_flag_read
     """Every flag evaluation, flag list, bulk flags request and ruleset
     request reads the table, so once the downgrade has dropped it the release
     still serving answers each of them 500, never a flag served without its
-    prerequisites; the other flag routes answer as before. What the
-    downgrade documents say."""
+    prerequisites. So do a flag delete, which reads whether another flag
+    requires it, and the two prerequisites routes. The other flag routes
+    answer as before. What the downgrade documents say."""
     tree = _at_this_revision(test_db, CORE, scratch_schema, tmp_path)
     s = scratch_schema
     flag_id = _insert_flag(test_db, s, "still-served")
+    deleted_id = _insert_flag(test_db, s, "to-delete")
     user = _user(test_db, s)
     _, key = _insert_key(test_db, s, user.id, "production", "sdk:ruleset")
     signed_in = {"Authorization": f"Bearer {_token(user)}"}
@@ -982,6 +987,13 @@ def test_this_release_still_serving_after_the_downgrade_answers_500_to_flag_read
         "one flag": ["GET", flag, signed_in, None],
         "change the flag": ["PUT", flag, signed_in, {"rollout_percentage": 90}],
         "turn it off": ["POST", f"{flag}/deactivate", signed_in, None],
+        "its prerequisites": ["GET", f"{flag}/prerequisites", signed_in, None],
+        "set its prerequisites": [
+            "PUT",
+            f"{flag}/prerequisites",
+            signed_in,
+            {"prerequisites": []},
+        ],
     }
     before = dict(zip(requests, _answers(tree, s, tmp_path, list(requests.values()))))
     assert {name: a[0] for name, a in before.items()} == {
@@ -991,6 +1003,7 @@ def test_this_release_still_serving_after_the_downgrade_answers_500_to_flag_read
     down = tree_profiles.alembic(tree, s, "downgrade", PREVIOUS_CORE_HEAD)
     assert down.returncode == 0, down.stderr[-3000:]
     assert TABLE not in _tables(test_db, s)
+    requests["delete a flag"] = ["DELETE", flags_url + deleted_id, signed_in, None]
     after = dict(zip(requests, _answers(tree, s, tmp_path, list(requests.values()))))
     measured = {name: answer[0] for name, answer in after.items()}
     print(f"on the downgraded schema: {measured}")
@@ -1004,7 +1017,11 @@ def test_this_release_still_serving_after_the_downgrade_answers_500_to_flag_read
         "one flag": 200,
         "change the flag": 200,
         "turn it off": 200,
+        "its prerequisites": 500,
+        "set its prerequisites": 500,
+        "delete a flag": 500,
     }
+    assert "to-delete" in json.dumps(_stored(test_db, s, "feature_flags"))
 
 
 @pytest.mark.regression

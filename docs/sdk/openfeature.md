@@ -117,6 +117,7 @@ string, number or object call gets the caller's default.
 | `reason: "targeting_rule"`, on / off | the on value (or the split's or the rule's own value) / the off value | `TARGETING_MATCH` | `"on"` / `"off"` |
 | `reason: "rollout"`, on / off | the on value (or the split's value) / the off value | `SPLIT` | `"on"` / `"off"` |
 | `reason: "inactive"` | the off value, not the caller's default | `DISABLED` | `"off"` |
+| `reason: "prerequisite"` (a flag it requires held it off) | the off value, not the caller's default | `UNKNOWN` | `"off"` |
 | answered from the JS SDK's cache | as cached | `CACHED` | as cached |
 | `reason: "error"` | the caller's default | `ERROR`, `errorCode: GENERAL` | not set |
 | the flag serves another type than the call | the caller's default | `ERROR`, `errorCode: TYPE_MISMATCH` | not set |
@@ -311,6 +312,7 @@ rather than the caller's default.
 | `reason: "targeting_rule"`, on / off | the on value (or the split's or the rule's own value) / the off value | `TARGETING_MATCH` | `"on"` / `"off"` |
 | `reason: "rollout"`, on / off | the on value (or the split's value) / the off value | `SPLIT` | `"on"` / `"off"` |
 | `reason: "inactive"` | the off value, not the caller's default | `DISABLED` | `"off"` |
+| `reason: "prerequisite"` (a flag it requires held it off) | the off value, not the caller's default | `UNKNOWN` | `"off"` |
 | answered from the SDK's cache | as cached | `CACHED` | as cached |
 | `reason: "error"` | the caller's default | `ERROR`, `error_code` `GENERAL` | not set |
 | the flag serves another type than the call | the caller's default | `ERROR`, `error_code` `TYPE_MISMATCH` | not set |

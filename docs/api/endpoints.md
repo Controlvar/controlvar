@@ -1139,6 +1139,80 @@ development a flag is off until someone configures it there.
 - Archiving a flag with bulk toggle turns it off in staging and development too; unarchiving it
   leaves it off there
 
+### Flag prerequisites (beta)
+A flag can require other flags. It is on for a user only while each flag it requires is on for
+that user, and serves the value named where there is one; otherwise the user gets its off value
+and `reason: "prerequisite"`. The list belongs to the flag and applies in every environment: each
+requirement is checked in the environment of the API key that asks.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/v1/feature-flags/{flag_id}/prerequisites` | The flags it requires, and the keys of the flags that require it |
+| `PUT /api/v1/feature-flags/{flag_id}/prerequisites` | Replace the flags it requires; `[]` clears them |
+
+- **Headers**: Authorization: Bearer {token}
+- **Permissions**: any signed-in user may read. Setting them needs ADMIN or DEVELOPER, and in the
+  full profile anyone whose custom role or direct grant gives `feature_flag (update)`; anyone else
+  gets 403
+- **PUT body**: `{"prerequisites": [...]}`, at most 10 entries, each
+  `{"key": "<flag key>", "is": "on"}` or `{"key": "<flag key>", "value": <value>}`, never both
+- **Response**: 200 OK, the list as stored and the keys of the flags that require this one, both
+  sorted by key
+  ```json
+  {"prerequisites": [{"key": "new-checkout", "is": "on"}, {"key": "plan", "value": "pro"}],
+   "required_by": ["checkout-banner"]}
+  ```
+- **A value**: the flag required must be on for the user and serve that value. A boolean flag can
+  only be required to be on. A value is checked against the flag's value type, is never its off
+  value, and is one it serves while on in some environment now: its on value, a value of its
+  split, or a rule's own value
+- **Errors**: 403 without permission to change flags; 404 `{"detail": "Feature flag not found"}`
+  for an unknown flag; 422 for a body of another shape; 500 when the change cannot be saved with
+  its audit entry, and then nothing is changed
+
+An entry that cannot be stored answers 422 at its place (`loc` ends with the entry's index and
+`key` or `value`), with one of these messages, none of which repeats a key that was sent:
+
+| Message | When |
+|---|---|
+| `listed twice` | The key is earlier in the list |
+| `no flag has this key` | No flag has the key |
+| `a flag cannot be its own prerequisite` | The key is the flag's own |
+| `a boolean flag can only be required to be on: send "is": "on"` | A value for a boolean flag |
+| `this is the flag's off value, which it serves while it is off, so it cannot be required: send "is": "on" or a value it serves while it is on` | The flag's off value |
+| `the flag does not serve this value in any environment now` | Any other value it does not serve |
+
+A list that would break a limit answers 409 with `detail` `{"code", "message", "path"}`, the keys
+read from the stored flags, and changes nothing:
+
+| `code` | When |
+|---|---|
+| `prerequisite_cycle` | A flag would require itself, directly or through other flags |
+| `prerequisite_too_deep` | A chain of prerequisites through this flag would be longer than 3 links (A requires B, B requires C and C requires D is 3) |
+| `prerequisite_reach` | A flag would reach more than 20 flags through prerequisites |
+
+An archived flag can be required: it is off everywhere, so the flags that require it are off.
+Sending the stored list changes nothing and writes no audit entry; a change writes one
+`feature_flag_update` entry, saved with it, with the keys required before and after and
+`changed_fields` naming `prerequisites`. A change to a flag,
+approved or not, also changes the flags that require it: turning it off turns them off.
+
+**Deleting a flag that other flags require** answers 409 and deletes nothing:
+
+```json
+{"detail": {"code": "flag_is_prerequisite",
+            "message": "This flag is a prerequisite of 1 flag. Remove it from their prerequisites first.",
+            "feature_flags": [{"id": "…", "key": "checkout-banner", "name": "Checkout banner",
+                               "environments": ["production"]}]}}
+```
+
+Each of `feature_flags` is a flag that requires it, by key; `environments` are the ones it is on
+in now. Remove the flag from their prerequisites, then delete it. Turning it off or archiving it
+is allowed, and keeps those flags off.
+
+**Upgrading.** Add prerequisites only once every API task runs this release: a release before
+0.50.0 serves a flag without checking its prerequisites.
+
 ## Tracking Endpoints
 
 All tracking endpoints use API-key authentication (`X-API-Key`). They address experiments and flags by

@@ -58,8 +58,10 @@ pytestmark = [pytest.mark.unit]
 #: both: its body (EditorDesignChange) and a variant's share in it
 #: (EditorSplitShare). #2013 added 2 to both: the bodies of an approval
 #: request's approve (ApprovalDecision) and reject (RejectionDecision).
-CORE_MODEL_COUNT = 106
-FULL_MODEL_COUNT = 150
+#: #2014 added 2 to both: the body of a flag's prerequisites PUT
+#: (FlagPrerequisitesUpdate) and its entry (Prerequisite).
+CORE_MODEL_COUNT = 108
+FULL_MODEL_COUNT = 152
 
 #: ``(model, field)`` pairs that a ``mode="before"`` field validator covers.
 #: #2011 added 2: FlagEnvironmentUpdate's is_active and rollout_percentage.

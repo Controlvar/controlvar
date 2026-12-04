@@ -170,6 +170,10 @@ INVENTORY = {
     ("POST", f"{V1}/approval-requests/{{request_id}}/cancel"): Audited(
         A.APPROVAL_REQUEST_CANCEL
     ),
+    # --- the flags a flag requires (#2014): one update entry per change ------
+    ("PUT", f"{V1}/feature-flags/{{flag_id}}/prerequisites"): Audited(
+        A.FEATURE_FLAG_UPDATE
+    ),
     # --- rollout schedules: an entry on the schedule's flag ------------------
     ("POST", f"{V1}/rollout-schedules/"): ROLLOUT,
     ("PUT", f"{V1}/rollout-schedules/{{schedule_id}}"): ROLLOUT,
@@ -393,7 +397,7 @@ def test_the_inventory_is_exact():
         f"unclassified: {sorted(found - set(INVENTORY))}; "
         f"gone: {sorted(set(INVENTORY) - found)}"
     )
-    assert len(INVENTORY) == 129
+    assert len(INVENTORY) == 130
 
 
 #: Where a flag's settings per environment are changed (#2011).

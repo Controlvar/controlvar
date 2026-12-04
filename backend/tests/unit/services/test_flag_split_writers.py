@@ -206,6 +206,7 @@ SCHEMAS = "backend/app/schemas/feature_flag.py"
 GATE = "backend/app/api/flag_approval_gate.py"
 APPROVALS = "backend/app/api/v1/endpoints/flag_approvals.py"
 ENVIRONMENT_SCHEMAS = "backend/app/schemas/flag_environment.py"
+PREREQUISITE_WRITES = "backend/app/services/flag_prerequisite_writes.py"
 
 #: Every use there is. ``models/feature_flag.py`` declares the two columns;
 #: ``core/flag_environments.py`` names the field in the two lists and the
@@ -600,7 +601,9 @@ def test_the_readers_are_the_environment_view_a_promotion_a_response_and_serving
     """Serving one: the ruleset's query loads the column, the stale-flag hint
     asks whether there is one, and ``flag_values._split_of`` (in EXPECTED above,
     read by name) is the rest. An environment's response reads the view's; a
-    flag response and an update's check read it by name."""
+    flag response and an update's check read it by name. A prerequisite's
+    required value is checked against the values the flag can serve, its
+    split's included, in each environment (#2014): a read, nothing written."""
     found = {name: by_function(tree, reads) for name, tree in _sources().items()}
     assert {name: places for name, places in found.items() if places} == {
         ENVIRONMENTS: {"FlagInEnvironment.__init__": ["read"]},
@@ -608,6 +611,7 @@ def test_the_readers_are_the_environment_view_a_promotion_a_response_and_serving
         RULESET_ROUTE: {"_ruleset_response": ["read"]},
         STALE: {"_one_answer": ["read"]},
         ENVIRONMENT_SCHEMAS: {"FlagEnvironmentSettings.of": ["read"]},
+        PREREQUISITE_WRITES: {"_servable_while_on": ["read"]},
     }
     assert reads(ast.parse("value = flag.split\nwords = 'a b'.split(' ')\n")) == [
         "read"

@@ -293,6 +293,20 @@ DECIDER_CALLS = {
         "can_act_on_feature_flag",
         "flag.owner_id, Action.UPDATE",
     ),
+    # The flags a flag requires (#2014): read as the flag is read, set as the
+    # flag is changed.
+    (
+        E + "flag_prerequisites.py",
+        "get_flag_prerequisites",
+        "can_act_on_feature_flag",
+        "flag.owner_id, Action.READ",
+    ),
+    (
+        E + "flag_prerequisites.py",
+        "update_flag_prerequisites",
+        "can_act_on_feature_flag",
+        "flag.owner_id, Action.UPDATE",
+    ),
     # Approval requests (#2013): deciding needs UPDATE on the request's flag
     # before can_approve_flag_change; who requested or decided one is shown
     # as the audit log shows it, and whether the caller may approve.

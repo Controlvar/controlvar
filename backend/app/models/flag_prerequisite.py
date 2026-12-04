@@ -21,8 +21,9 @@ deleting a flag that another flag requires is refused by the database
 relationship: nothing loads the rows first.
 
 Every flag evaluation reads this table, and so do the SDK ruleset and the
-stale-flag advice (``backend/app/services/flag_environment_reads.py``);
-nothing writes it yet. Revision
+stale-flag advice (``backend/app/services/flag_environment_reads.py``).
+``PUT /api/v1/feature-flags/{flag_id}/prerequisites`` is its one writer, and
+a flag delete answers 409 while another flag requires the flag. Revision
 ``t2014_flag_prerequisites`` creates it with these names; the revision spells
 the same names and conditions as its own literals, because a migration
 imports nothing from the application. Downgrading below it refuses while any

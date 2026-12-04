@@ -426,3 +426,11 @@ by = [
     "test:backend/tests/unit/core/test_safety_scheduler_off_loop.py::test_the_safety_loop_checks_then_sleeps_the_interval_in_seconds",
     "test:backend/tests/unit/sdk/test_kill_switch_numbers.py::test_every_sdk_but_the_edge_sdk_keeps_an_answer_five_minutes_and_the_edge_sdk_one",
 ]
+
+[[unit]]
+text = "A flag that requires other flags (prerequisites) is also one the SDK sends to the server while it is on."
+by = ["test:backend/tests/unit/services/test_flag_prerequisite_evaluation.py::test_an_active_flag_with_prerequisites_is_a_remote_entry", "test:sdk/js/__tests__/evaluator.test.ts::nothing outside must_local is answered locally"]
+
+[[unit]]
+text = "Turning off a flag it requires reaches it once its cached answer expires (5 minutes by default), not at the next refresh: turn the flag that requires it off too if it must stop sooner."
+by = ["test:sdk/js/__tests__/client.test.ts::caches a success for 300000 ms by default", "test:sdk/python/tests/test_client.py::TestGetFeatureFlag::test_cache_expires_after_ttl", "test:backend/tests/unit/sdk/test_kill_switch_numbers.py::test_every_sdk_but_the_edge_sdk_keeps_an_answer_five_minutes_and_the_edge_sdk_one"]

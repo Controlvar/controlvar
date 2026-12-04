@@ -114,7 +114,10 @@ from backend.tests.integration.database.experiment_coverage_column import (
 from backend.tests.integration.database.metric_window_column import (
     without_the_metric_window,
 )
-from backend.tests.integration.database.prerequisite_read_path import NOTHING_READ
+from backend.tests.integration.database.prerequisite_read_path import (
+    NOTHING_READ,
+    without_the_routes,
+)
 from backend.tests.integration.database.split_read_path import without_the_read_path
 from backend.tests.integration.database.tree_profiles import CORE, FULL
 from backend.tests.unit.services.test_sdk_ruleset_vectors import (
@@ -1587,7 +1590,8 @@ def _previous_release(profile: str, tmp_path) -> Path:
     ones after it, the models' additions, the environment routes and the
     approval gate (``approval_gate_path.py``), where every key is a production
     key, nothing reads or writes a side row or an approval table and no flag
-    serves a split or a rule's own value.
+    serves a split or a rule's own value. The routes that set prerequisites
+    (#2014) go too: they lock the flag through the module replaced here.
     ``core/flag_environments.py`` stays: the names of the environments, and a
     view of a side row that nothing left in the copy makes."""
     destination = tmp_path / "release-n-minus-1"
@@ -1615,6 +1619,7 @@ def _previous_release(profile: str, tmp_path) -> Path:
             assert found == 1, f"{found} matches of {declaration.pattern}: update it"
         model.write_text(source, encoding="utf-8")
     without_the_read_path(tree)
+    without_the_routes(tree)
     return tree
 
 

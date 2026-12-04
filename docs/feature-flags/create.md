@@ -598,6 +598,8 @@ boolean flag), when:
   (`reason: "rollout"`);
 - the user matches a rule but falls outside that rule's own rollout percentage
   (`reason: "targeting_rule"`);
+- the flag is on, but a flag it requires does not give this user what it requires
+  (`reason: "prerequisite"`; see [Flag prerequisites](../api/endpoints.md#flag-prerequisites-beta));
 - evaluation fails on the server (`reason: "error"`).
 
 A safety rollback to 1–100% lowers only the global rollout percentage: a user it takes away gets
@@ -704,8 +706,9 @@ curl -s -G localhost:8000/api/v1/feature-flags/evaluate/new-checkout-flow \
 <!-- expect: "reason": "rollout" -->
 
 `reason` explains the outcome: `targeting_rule` (a rule matched and its rollout percentage
-decided), `rollout` (no rule matched; the global rollout percentage decided), `inactive` or
-`error`. A `context` that is not a JSON object returns `422`.
+decided), `rollout` (no rule matched; the global rollout percentage decided), `inactive`,
+`prerequisite` (a flag it requires held it off) or `error`. A `context` that is not a JSON
+object returns `422`.
 `GET /api/v1/feature-flags/user/{user_id}?context=...` evaluates every active flag the same way
 and returns `{"flag-key": true|false, ...}`. A value flag answers `true` when the flag is on
 for the user, whatever value it serves them.

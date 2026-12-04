@@ -1370,12 +1370,13 @@ text = "The 10% rollout then decides, and user-123 falls outside it:"
 by = ["docex:docs/feature-flags/create.md#\"enabled\": false"]
 
 [[unit]]
-text = "reason explains the outcome: targeting_rule (a rule matched and its rollout percentage decided), rollout (no rule matched; the global rollout percentage decided), inactive or error."
+text = "reason explains the outcome: targeting_rule (a rule matched and its rollout percentage decided), rollout (no rule matched; the global rollout percentage decided), inactive, prerequisite (a flag it requires held it off) or error."
 by = [
     "journey:feature-flag-create#rule-users",
     "journey:feature-flag-create#rollout-users",
     "journey:feature-flag-create#off-users",
     "test:backend/tests/unit/core/test_pattern_ruleset_abort.py",
+    "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_every_route_answers_every_user_alike",
 ]
 
 [[unit]]
@@ -1523,3 +1524,7 @@ by = [
 [[unit]]
 text = "SDK Documentation — full SDK integration guide"
 by = ["exempt:navigation"]
+
+[[unit]]
+text = "the flag is on, but a flag it requires does not give this user what it requires (reason: \"prerequisite\"; see Flag prerequisites);"
+by = ["test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_every_route_answers_every_user_alike", "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_an_unmet_value_flag_serves_its_off_value"]

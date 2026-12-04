@@ -83,6 +83,8 @@ APPROVAL_CLASS = {
     ("POST", f"{F}/{{flag_id}}/unarchive"): ALLOWED,
     ("PUT", f"{F}/{{flag_id}}/environments/{{environment}}"): GATED_202,
     ("POST", f"{F}/{{flag_id}}/environments/{{target}}/promote"): GATED_202,
+    # The flags a flag requires (#2014) apply in every environment.
+    ("PUT", f"{F}/{{flag_id}}/prerequisites"): FLAG_LEVEL_403,
     ("POST", f"{R}/"): ROLLOUT_ALLOWED,
     ("PUT", f"{R}/{{schedule_id}}"): ROLLOUT_403_IF_ACTIVE,
     ("DELETE", f"{R}/{{schedule_id}}"): ROLLOUT_ALLOWED,
@@ -105,7 +107,7 @@ APPROVAL_CLASS = {
 CLASS_COUNTS = {
     GATED_202: 2,
     REFUSED_403: 8,
-    FLAG_LEVEL_403: 1,
+    FLAG_LEVEL_403: 2,
     BULK: 1,
     ALLOWED: 1,
     ROLLOUT_403: 2,
@@ -259,8 +261,8 @@ def test_the_stable_route_refusal_is_verbatim():
 
 def test_the_flag_level_refusal_is_verbatim():
     assert gate.flag_level_refusal_text(["<environments>"]) == (
-        "A flag's key, values, archiving and deletion apply in every environment "
-        "and cannot be sent for approval yet, so they are refused while an "
+        "A flag's key, values, prerequisites, archiving and deletion apply in every "
+        "environment and cannot be sent for approval yet, so they are refused while an "
         "environment requires approval (<environments>). A superuser can turn "
         "approval off. Nothing was changed."
     )

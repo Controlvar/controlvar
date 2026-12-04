@@ -32,7 +32,9 @@ days ago still counts.
 Targeting rules that select nobody, such as a rule group with no conditions,
 are no rules; rules that cannot be read count as rules. A flag at any other
 percentage serves different users different answers, so neither of the last two
-reasons applies to it.
+reasons applies to it. A flag that requires other flags
+([prerequisites](../api/endpoints.md#flag-prerequisites-beta)) is never
+`on_for_everyone`: a flag it requires can keep users off.
 
 An archived flag is never stale, and neither is a flag whose rollout schedule is
 active, because its next stage will change it. A schedule that is paused, a

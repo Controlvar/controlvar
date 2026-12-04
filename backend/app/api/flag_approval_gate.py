@@ -12,8 +12,10 @@ it:
   field differs from what production stores, and activate, deactivate,
   toggle, enable and disable whatever the flag's status, while production
   requires approval; a create that sends ``is_active: true`` likewise;
-* a flag's key, values, archiving and deletion (:data:`FLAG_LEVEL_FIELDS`),
-  which apply in every environment, while any environment requires approval;
+* a flag's key, values, prerequisites, archiving and deletion
+  (:data:`FLAG_LEVEL_FIELDS`, and ``PUT /feature-flags/{id}/prerequisites``,
+  #2014), which apply in every environment, while any environment requires
+  approval;
 * a rollout schedule's activation (resuming included) and a manual stage
   advance, and changes to an active schedule or its stages, while production
   requires approval: schedules write production only.
@@ -139,8 +141,8 @@ def flag_level_refusal_text(environments: Iterable[str]) -> str:
     """A change that applies in every environment, refused while *environments*
     require approval."""
     return (
-        "A flag's key, values, archiving and deletion apply in every environment "
-        "and cannot be sent for approval yet, so they are refused while an "
+        "A flag's key, values, prerequisites, archiving and deletion apply in every "
+        "environment and cannot be sent for approval yet, so they are refused while an "
         f"environment requires approval ({', '.join(environments)}). A superuser "
         "can turn approval off. Nothing was changed."
     )

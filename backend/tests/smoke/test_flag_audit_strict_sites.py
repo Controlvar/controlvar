@@ -6,7 +6,8 @@ file pins, from the source, what keeps a new or edited route from writing its
 entry after the change is committed again:
 
 * the flag routes (``feature_flags.py``), bulk toggle (``bulk_toggle.py``), a
-  flag's settings per environment (``flag_environments.py``), the rollout
+  flag's settings per environment (``flag_environments.py``), a flag's
+  prerequisites (``flag_prerequisites.py``, #2014), the rollout
   schedule routes (``rollout_schedules.py``) and approval requests
   (``flag_approvals.py``, #2013: approving applies the change through
   ``flag_environments._save``, so the writer count below does not move) call
@@ -60,6 +61,7 @@ STRICT_FILES = (
     "feature_flags.py",
     "bulk_toggle.py",
     "flag_environments.py",
+    "flag_prerequisites.py",
     "rollout_schedules.py",
     "flag_approvals.py",
 )

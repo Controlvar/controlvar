@@ -6,7 +6,10 @@ crosses it. This file holds what an operator reads instead: what the
 downgrade drops, that it refuses while any flag requires another and what to
 do then, in each of the three documents (for the workflow, inside its clause
 about this revision); its bound; what the release still serving answers once
-the downgrade has committed (every flag evaluation reads the table, #2014);
+the downgrade has committed (every flag evaluation reads the table, and so do
+a flag delete and the prerequisites routes, #2014: the last two in the
+runbook's and the page's sections only); what a release before the table's
+readers does with it, and so the upgrade order;
 and that every section about an earlier revision that names
 ``t2013_flag_approvals`` also says this one is undone before it
 (``t1932_experiment_coverage``, #1932, is undone first now). The behaviour is
@@ -36,7 +39,8 @@ RUNBOOK_SECTION = "Rolling back past flag prerequisites"
 PAGE_SECTION = "`t2014_flag_prerequisites` adds the flags each flag requires"
 
 #: What the release still serving answers 500 to once the downgrade has
-#: committed: everything that reads the table.
+#: committed: the reads that evaluate a flag or list flags. The workflow's
+#: clause says this much.
 ANSWERED = (
     "every flag evaluation (one flag or a user's flags), flag list and ruleset request"
 )
@@ -44,6 +48,16 @@ SERVING = (
     f"the release still serving answers `500` to {ANSWERED}, until the API is "
     "rolled back"
 )
+#: The rest of what reads the table, said in the runbook's and the page's
+#: sections about this revision only (the workflow's clause is not changed).
+ALSO_SERVING = "A flag delete and both prerequisites routes answer `500` then too."
+#: What a release before the table's readers does with it (a rolling upgrade,
+#: an image rolled back), and so the order of an upgrade.
+OLDER_RELEASE = (
+    "a release before 0.50.0 serves a flag without checking its prerequisites, "
+    "and answers `500` to deleting a flag another flag requires, deleting nothing"
+)
+UPGRADE_ORDER = "add prerequisites only once every API task runs 0.50.0."
 
 
 def _flat(text: str) -> str:
@@ -73,7 +87,9 @@ def _section(path, heading: str) -> str:
         "waits at most 0.5 s for each lock it needs, on `feature_flags` and then "
         "on `flag_prerequisites`",
         "so flag reads wait until then",
-        f"Once the downgrade has committed, {SERVING}.",
+        f"Once the downgrade has committed, {SERVING}. {ALSO_SERVING}",
+        OLDER_RELEASE,
+        UPGRADE_ORDER,
     ],
 )
 def test_the_runbooks_section_says_what_an_operator_must_know(said):
@@ -99,7 +115,9 @@ def test_the_runbooks_section_says_what_an_operator_must_know(said):
         "on `flag_prerequisites`",
         f"This revision's own `down_revision` is `{PREVIOUS}`; from a release that "
         "carries no later revision, this undoes this revision alone:",
-        f"Once the downgrade has committed, {SERVING}.",
+        f"Once the downgrade has committed, {SERVING}. {ALSO_SERVING}",
+        OLDER_RELEASE[0].upper() + OLDER_RELEASE[1:],
+        UPGRADE_ORDER,
     ],
 )
 def test_the_migrations_pages_section_says_it_too(said):

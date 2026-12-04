@@ -113,6 +113,7 @@ routes = [
   "/api/v1/feature-flags/{flag_id}/environments/{environment}",
   "/api/v1/feature-flags/{flag_id}/environments/{target}/promote",
   "/api/v1/feature-flags/{flag_id}/history",
+  "/api/v1/feature-flags/{flag_id}/prerequisites",
   "/api/v1/feature-flags/{flag_id}/toggle",
   "/api/v1/feature-flags/{flag_id}/unarchive",
   "/api/v1/hipaa/status",

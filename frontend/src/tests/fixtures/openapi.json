@@ -681,6 +681,16 @@
         "summary": "Get change history for a feature flag"
       }
     },
+    "/api/v1/feature-flags/{flag_id}/prerequisites": {
+      "get": {
+        "operationId": "get_flag_prerequisites_api_v1_feature_flags__flag_id__prerequisites_get",
+        "summary": "Get a feature flag's prerequisites (beta)"
+      },
+      "put": {
+        "operationId": "update_flag_prerequisites_api_v1_feature_flags__flag_id__prerequisites_put",
+        "summary": "Set a feature flag's prerequisites (beta)"
+      }
+    },
     "/api/v1/feature-flags/{flag_id}/toggle": {
       "post": {
         "operationId": "toggle_feature_flag_api_v1_feature_flags__flag_id__toggle_post",

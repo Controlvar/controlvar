@@ -65,6 +65,11 @@ answers locally, so it reaches every release at the next refresh. Any other chan
 weights, the rollout percentage, a safety rollback to 1–99%, its rules) reaches a user the SDK has
 already cached once that answer expires, in every release.
 
+A flag that requires other flags ([prerequisites](../api/endpoints.md#flag-prerequisites-beta))
+is also one the SDK sends to the server while it is on. Turning off a flag it requires reaches it
+once its cached answer expires (5 minutes by default), not at the next refresh: turn the flag that
+requires it off too if it must stop sooner.
+
 ## While a client cannot reach the API
 
 | Client | What it serves |

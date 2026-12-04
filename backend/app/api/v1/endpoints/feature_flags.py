@@ -106,6 +106,10 @@ from backend.app.services.feature_flag_service import (
 )
 from backend.app.services.flag_environment_reads import served_flag
 from backend.app.services.flag_environment_service import audit_side_rows
+from backend.app.services.flag_prerequisite_writes import (
+    flag_is_prerequisite,
+    is_prerequisite_violation,
+)
 from backend.app.services.stale_flags import stale_clock, stale_reasons
 
 # Setup logger
@@ -786,6 +790,12 @@ async def update_feature_flag(
             "Feature flag not found",
             "Feature flag not found",
         ),
+        status.HTTP_409_CONFLICT: {
+            "description": (
+                "Other flags require this flag (`code`: `flag_is_prerequisite`); "
+                "nothing was deleted"
+            )
+        },
     },
 )
 async def delete_feature_flag(
@@ -808,6 +818,12 @@ async def delete_feature_flag(
     - An audit record of the deletion is written with it: if the record cannot
       be written, nothing is deleted and the request answers 500
 
+    A flag that other flags require (their prerequisites) is not deleted: the
+    request answers 409 with `code` `flag_is_prerequisite`, a `message`, and
+    `feature_flags`, each `{id, key, name, environments}` (the environments
+    it is on in). Remove it from their prerequisites first. Archiving it is
+    allowed, and keeps those flags off.
+
     **Note**: This operation cannot be undone. For active feature flags, consider
     changing the status to 'archived' instead.
 
@@ -817,6 +833,7 @@ async def delete_feature_flag(
     Raises:
         HTTPException 403: If the user doesn't have permission to delete this feature flag
         HTTPException 404: If the feature flag doesn't exist
+        HTTPException 409: Other flags require this flag; nothing was deleted
         HTTPException 500: The audit record could not be written; nothing was deleted
     """
     # Get feature flag
@@ -837,6 +854,12 @@ async def delete_feature_flag(
         )
     # Refused while any environment requires approval (#2013).
     refuse_flag_level_change(db)
+
+    # A flag other flags require is not deleted (#2014). The database refuses
+    # it too (ON DELETE RESTRICT), for a requirement stored after this read.
+    required = flag_is_prerequisite(db, flag.id)
+    if required is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=required)
 
     # Capture flag info before deletion for audit trail
     deleted_flag_snapshot = {
@@ -894,6 +917,15 @@ async def delete_feature_flag(
             db=db,
             logger=logger,
         )
+    except IntegrityError as e:
+        if not is_prerequisite_violation(e):
+            raise
+        # Required since the read above: rolled back, nothing deleted.
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=flag_is_prerequisite(db, flag_id, refused=True),
+        ) from None
 
     # Return 204 No Content
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -1349,8 +1381,10 @@ async def evaluate_feature_flag(
         ``{"key", "enabled", "value", "value_type", "config", "reason"}``
         where ``reason`` is one of ``targeting_rule`` (a rule matched and its
         rollout % decided), ``rollout`` (the global rollout % decided),
-        ``inactive`` (the flag exists but is not ACTIVE: ``enabled`` is false)
-        or ``error``. ``value`` is the flag's ``on_value`` when ``enabled`` is
+        ``inactive`` (the flag exists but is not ACTIVE: ``enabled`` is false),
+        ``prerequisite`` (the flag is on, but a flag it requires does not give
+        this user what it requires: ``enabled`` is false) or ``error``.
+        ``value`` is the flag's ``on_value`` when ``enabled`` is
         true and its ``off_value`` otherwise (for a boolean flag, ``value``
         equals ``enabled``); ``value_type`` is the flag's type. ``config`` is
         always null.
@@ -1436,7 +1470,8 @@ async def evaluate_feature_flag_post(
 
     Body: ``{"user_id": "...", "context": {...}}``. Returns the same
     ``{"key", "enabled", "value", "value_type", "config", "reason"}`` payload
-    as the GET variant: ``value`` is the flag's ``on_value`` when ``enabled``
+    as the GET variant, with the same ``reason`` values, ``prerequisite``
+    included: ``value`` is the flag's ``on_value`` when ``enabled``
     is true and its ``off_value`` otherwise (for a boolean flag, ``value``
     equals ``enabled``); ``value_type`` is the flag's type. ``config`` is
     always null.
@@ -1520,6 +1555,11 @@ async def get_user_flags(
     feature flags for a user session.
 
     **Authentication**: Requires a valid API key in the X-API-Key header.
+
+    A flag that requires other flags (its prerequisites) is true only when
+    each of them gives this user what it requires, in the key's environment;
+    otherwise it is false, as for ``reason: "prerequisite"`` on the evaluate
+    routes.
 
     Returns:
         Dict[str, bool]: Dictionary mapping flag keys to boolean values
