@@ -155,6 +155,10 @@ FROZEN_DIGESTS: Dict[str, str] = {
     # pins the Bayesian view's new answer, and the other five views' 1.15.0
     # answers.
     "1.16.0": "34f5903b1141dd4e0744a71fc660a748aacc4e94a5de73d48b992ad7b4d5994d",
+    # 1.17.0 (#2383) changes only which metric an experiment with no primary
+    # metric, or several, is analysed on: its entries are 1.16.0's, so its
+    # digest is too.
+    "1.17.0": "34f5903b1141dd4e0744a71fc660a748aacc4e94a5de73d48b992ad7b4d5994d",
 }
 
 
@@ -179,6 +183,7 @@ FROZEN_VERSIONS: Tuple[str, ...] = (
     "1.14.0",
     "1.15.0",
     "1.16.0",
+    "1.17.0",
 )
 
 

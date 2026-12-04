@@ -1129,12 +1129,10 @@ def _sequential_variants(experiment: Any) -> Tuple[Any, Any]:
 
 
 def _sequential_metric(experiment: Any) -> Any:
-    """The metric the sequential analysis reads: the primary one, else the
-    first, else None."""
-    return next(
-        (m for m in experiment.metric_definitions if m.is_primary),
-        experiment.metric_definitions[0] if experiment.metric_definitions else None,
-    )
+    """The metric the sequential analysis reads: the one GET /results lists
+    first (``AnalysisService.lead_metric``: the primary, else the first by
+    name, #2383), else None."""
+    return AnalysisService.lead_metric(experiment)
 
 
 def _get_sequential_data(

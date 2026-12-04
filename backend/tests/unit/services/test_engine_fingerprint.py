@@ -115,6 +115,9 @@ ENGINE_FINGERPRINTS: Dict[str, str] = {
     # 1.16.0: a revenue, count, duration or custom metric's Bayesian
     # analysis compares means, which no fixture here runs: 1.15.0's entries.
     "1.16.0": "99d7a3cc572e1181cf24400c893b7fbe6889425247dc2f1a759171ca5db39f84",
+    # 1.17.0 (#2383) changes only which metric an experiment with no
+    # primary metric, or several, is analysed on: 1.16.0's entries.
+    "1.17.0": "99d7a3cc572e1181cf24400c893b7fbe6889425247dc2f1a759171ca5db39f84",
 }
 
 # Two ids where the control sorts AFTER the treatment, so an engine that

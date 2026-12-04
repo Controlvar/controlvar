@@ -55,6 +55,7 @@ from backend.app.models.assignment import Assignment
 from backend.app.models.bandit_state import BanditState, BanditStateHistory
 from backend.app.models.event import Event
 from backend.app.models.experiment import Experiment, ExperimentStatus
+from backend.app.services.analysis_service import AnalysisService
 from backend.app.services.analysis_snapshot_service import build_snapshot
 from backend.app.services.bandit_service import (
     BanditService,
@@ -635,14 +636,9 @@ class BanditScheduler:
 
     @staticmethod
     def _primary_metric(experiment: Optional[Experiment]) -> Any:
-        """The ``is_primary`` Metric row, else the first one, else ``None``."""
-        if experiment is None:
-            return None
-        metrics = list(getattr(experiment, "metric_definitions", None) or [])
-        primary = next((m for m in metrics if getattr(m, "is_primary", False)), None)
-        if primary is None and metrics:
-            primary = metrics[0]
-        return primary
+        """The metric ``GET /results`` lists first (``AnalysisService.lead_metric``):
+        the ``is_primary`` Metric row, else the first by name, else ``None``."""
+        return AnalysisService.lead_metric(experiment)
 
     @classmethod
     def _primary_lower_is_better(cls, experiment: Optional[Experiment]) -> bool:
@@ -657,8 +653,9 @@ class BanditScheduler:
         """
         Resolve the conversion events for an experiment.
 
-        Uses the ``is_primary`` Metric row, then the first Metric row
-        (``metric_events``), then the legacy
+        Uses the metric ``GET /results`` lists first (``_primary_metric``:
+        the ``is_primary`` Metric row, else the first by name;
+        ``metric_events``), then the legacy
         ``experiments.metrics['primary_metric']`` JSON value, which names an
         event and nothing else.  Returns ``None`` when nothing is configured.
         """

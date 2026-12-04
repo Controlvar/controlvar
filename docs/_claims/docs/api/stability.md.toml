@@ -1991,3 +1991,30 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "GET /api/v1/results/{experiment_id}, GET /api/v1/experiments/{experiment_id}/results, GET /api/v1/results/{experiment_id}/sequential, GET /api/v1/results/{experiment_id}/bayesian, GET /api/v1/results/{experiment_id}/segments/{segment_id} (beta), GET /api/v1/bandit/{experiment_id}, POST /api/v1/bandit/{experiment_id}/update, GET /api/v1/export/experiments, GET /api/v1/export/reports/experiments/{experiment_id}, GET /api/v1/experiments/, POST /api/v1/experiments/, GET/PUT /api/v1/experiments/{experiment_id}, POST /api/v1/experiments/{experiment_id}/start, POST /api/v1/experiments/{experiment_id}/pause, PUT /api/v1/experiments/{experiment_id}/schedule, POST /api/v1/experiments/{experiment_id}/complete, POST /api/v1/experiments/{experiment_id}/archive, POST /api/v1/experiments/{experiment_id}/unarchive (beta), POST /api/v1/experiments/{experiment_id}/clone | #2383 (engine 1.17.0) | For an experiment with no metric marked primary, the sequential analysis (/sequential and sequential_testing), the Bayesian analysis (/bayesian and bayesian_results), the bandit's counts, direction and weights, and the live results stream (/ws/experiments/{experiment_id}/results) read the metric GET /api/v1/results/{experiment_id} lists first: the first by name. They used to read the first metric the database returned, which could be another one and could change after an unrelated update to the table. The minimum sample size behind summary.recommendation is that metric's own minimum_sample_size, where it was 100, so summary.recommendation can change in /results, its alias, a saved segment's results, the experiments export and the experiment report. With several metrics marked primary, each of these answers for the first of them by name. Names are compared by code point, so uppercase sorts before lowercase: Zeta comes before alpha. Every experiment response lists metrics in that order, then by id, where they came in the order the database returned them; so does the experiment in the visual editor's session answers (beta). So on the dashboard the experiment page's SDK hint names that metric's event, and the results page's sequential banner judges direction by that metric, as the server does. A no-primary bandit's weights move at its first tick after the upgrade. An experiment with exactly one primary metric keeps every number and decision; an operation that reports engine_version reports 1.17.0, so /results serves no answer cached before the upgrade. With CACHE_ENABLED on, GET /api/v1/experiments/{experiment_id} can answer in the earlier order for up to an hour after the upgrade, or until the experiment is next changed. The OpenAPI document changes only in the four engine_version defaults, in both snapshots."
+by = [
+    "test:backend/tests/integration/api/test_no_primary_metric_lead.py::test_the_sequential_analysis_reads_the_lead_metric",
+    "test:backend/tests/integration/api/test_no_primary_metric_lead.py::test_the_bayesian_analysis_reads_the_lead_metric",
+    "test:backend/tests/integration/api/test_no_primary_metric_lead.py::test_the_bandit_reads_the_lead_metric",
+    "test:backend/tests/integration/api/test_no_primary_metric_lead.py::test_the_live_results_stream_reads_the_lead_metric",
+    "test:backend/tests/integration/api/test_no_primary_metric_lead.py::test_the_recommendation_reads_the_lead_metrics_minimum_sample",
+    "test:backend/tests/integration/api/test_no_primary_metric_lead.py::test_the_export_and_the_report_carry_that_recommendation",
+    "test:backend/tests/integration/api/test_no_primary_metric_lead.py::test_the_saved_segment_recommendation_reads_the_lead_metrics_minimum_sample",
+    "test:backend/tests/integration/api/test_no_primary_metric_lead.py::test_the_experiment_lists_its_metrics_by_name_in_code_point_order",
+    "test:backend/tests/unit/services/test_lead_metric.py::test_the_lead_metric",
+    "test:backend/tests/unit/services/test_lead_metric.py::test_the_bandit_reads_the_lead_metric",
+    "test:backend/tests/unit/services/test_lead_metric.py::test_the_bayesian_analysis_reads_the_lead_metric",
+    "test:backend/tests/unit/services/test_lead_metric.py::test_the_sequential_analysis_reads_the_lead_metric",
+    "test:backend/tests/unit/services/test_lead_metric.py::test_the_live_results_stream_reads_the_lead_metric",
+    "test:backend/tests/unit/services/test_lead_metric.py::test_the_minimum_sample_size_is_the_lead_metrics",
+    "test:backend/tests/unit/models/test_metric_order.py::test_the_metrics_load_by_name_in_code_point_order_then_id",
+    "test:frontend/src/tests/components/ResultsDashboard.test.tsx::reads the first metric when none is primary, as the server does",
+    "test:frontend/src/tests/components/ResultsDashboard.test.tsx::reads the primary metric, not the first one listed",
+    "test:backend/tests/integration/api/test_unfiltered_results_pinned.py::test_the_unfiltered_answers_are_byte_identical",
+    "test:backend/tests/integration/api/test_unfiltered_results_pinned.py::test_one_primary_moves_only_the_engine_version",
+    "test:backend/tests/unit/services/test_engine_versions_frozen.py",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
