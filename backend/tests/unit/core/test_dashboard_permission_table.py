@@ -35,6 +35,10 @@ run by both profiles' Jest) holds every permission helper to:
   ADMIN who is not a superuser is accepted; #2277);
 * ``scheduler_webhook_test_route``: who ``POST /scheduler/notify/test`` admits
   (``deps.get_current_superuser``: the flag and nothing else; #2277);
+* ``flag_safety_config_route``: who ``POST /safety/feature-flags/{id}/config``
+  admits (the ``current_user`` dependency the route declares, read from the
+  route and called for each role, once without and once with the superuser
+  flag; the flag page's safety configuration form saves with it);
 * ``admin_user_edit_route``: who ``PUT`` and ``PATCH /admin/users/{user_id}``
   admit (the ``current_user`` dependency each route declares, read from the
   route and called for each role, once without and once with the superuser
@@ -71,6 +75,7 @@ from backend.app.api.v1.endpoints import (
     interactions,
     mutual_exclusion_groups,
     notifications,
+    safety,
 )
 from backend.app.core.permissions import (
     AUDIT_LOG_READ_ALL_ROLES,
@@ -306,6 +311,16 @@ def _admitted_by_dependency(check, is_superuser: bool) -> List[str]:
     return admitted
 
 
+def _flag_safety_config_route(is_superuser: bool) -> List[str]:
+    """Who ``POST /safety/feature-flags/{id}/config`` admits."""
+    return _admitted_by_dependency(
+        _current_user_check(
+            safety.router, "/feature-flags/{feature_flag_id}/config", "POST"
+        ),
+        is_superuser,
+    )
+
+
 def _admin_user_edit_route(is_superuser: bool) -> List[str]:
     """Who ``PUT`` and ``PATCH /admin/users/{user_id}`` admit; the dialog sends both."""
     put = _admitted_by_dependency(
@@ -388,6 +403,10 @@ def build_table() -> Dict[str, Any]:
             "role": _scheduler_webhook_test_route(False),
             "superuser": _scheduler_webhook_test_route(True),
         },
+        "flag_safety_config_route": {
+            "role": _flag_safety_config_route(False),
+            "superuser": _flag_safety_config_route(True),
+        },
         "admin_user_edit_route": {
             "role": _admin_user_edit_route(False),
             "superuser": _admin_user_edit_route(True),
@@ -441,6 +460,10 @@ def test_the_table_is_not_empty():
         "superuser": ["ADMIN"],
     }
     assert table["scheduler_webhook_test_route"] == {
+        "role": [],
+        "superuser": ["ADMIN", "DEVELOPER", "ANALYST", "VIEWER"],
+    }
+    assert table["flag_safety_config_route"] == {
         "role": [],
         "superuser": ["ADMIN", "DEVELOPER", "ANALYST", "VIEWER"],
     }
