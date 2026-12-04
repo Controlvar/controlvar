@@ -173,6 +173,10 @@ interface World {
   get?: () => unknown;
   /** Replaces the save's answer; a throw refuses it. */
   put?: (body: unknown) => unknown;
+  /** The environments that require approval for flag changes; none by default. */
+  approval?: string[];
+  /** The policy read answers only once this settles; an unread policy protects nothing. */
+  policyGate?: Promise<void>;
 }
 
 function world(o: Partial<World> = {}): World {
@@ -181,6 +185,21 @@ function world(o: Partial<World> = {}): World {
 
 function routes(w: World): Route[] {
   return [
+    {
+      path: '/api/v1/environments',
+      handler: async () => {
+        await w.policyGate;
+        return [
+          { key: 'production', name: 'Production', default: true },
+          { key: 'staging', name: 'Staging', default: false },
+          { key: 'development', name: 'Development', default: false },
+        ].map((env) => ({
+          ...env,
+          requires_approval: (w.approval ?? []).includes(env.key),
+          approver_role: 'ADMIN',
+        }));
+      },
+    },
     { path: '/api/v1/feature-flags/flag-1', handler: () => w.page ?? pageFlag() },
     {
       method: 'PUT',
@@ -252,7 +271,9 @@ function calls(): string[] {
   });
 }
 const callsTo = (signature: string) => calls().filter((c) => c === signature).length;
-const anyEnvironmentRoute = () => calls().filter((c) => c.includes('/environments'));
+/** The approval policy read the page makes on every flag page, which is not a flag environment route. */
+const POLICY_READ = 'GET /api/v1/environments';
+const anyEnvironmentRoute = () => calls().filter((c) => c.includes('/environments') && c !== POLICY_READ);
 /** Every write so far, as `[METHOD path, body]`. */
 function writes(): Array<[string, unknown]> {
   return mockedApiFetch.mock.calls
@@ -401,6 +422,93 @@ describe('the section, read', () => {
     expect(callsTo('GET /api/v1/feature-flags')).toBe(1);
     expect(callsTo(`GET ${PREREQUISITES}`)).toBe(1);
     expect(anyEnvironmentRoute()).toEqual([]);
+  });
+
+  it('Production reads the approval policy, and any other environment route still counts', async () => {
+    install(world({ stored: [{ key: 'new-checkout', is: 'on' }] }));
+    await renderPage();
+    expect(callsTo(POLICY_READ)).toBeGreaterThan(0);
+    expect(anyEnvironmentRoute()).toEqual([]);
+    // The helper leaves out that one read and nothing else under /environments.
+    for (const [method, path] of [
+      ['PUT', '/api/v1/environments'],
+      ['GET', '/api/v1/environments/staging'],
+      ['GET', '/api/v1/feature-flags/flag-1/environments'],
+    ]) {
+      await Promise.resolve(mockedApiFetch(path, { method } as ApiFetchOptions)).catch(() => undefined);
+    }
+    expect(anyEnvironmentRoute()).toEqual([
+      'PUT /api/v1/environments',
+      'GET /api/v1/environments/staging',
+      'GET /api/v1/feature-flags/flag-1/environments',
+    ]);
+  });
+
+  describe('while an environment requires approval', () => {
+    const REASON = "A flag's key, values, prerequisites, archiving and deletion apply in every environment and cannot be sent for approval yet, so they are refused while an environment requires approval (production). A superuser can turn approval off. Nothing was changed.";
+
+    it('Add, Remove and Save are aria-disabled with the API\'s reason, and pressing them sends nothing', async () => {
+      install(world({ stored: [{ key: 'new-checkout', is: 'on' }], approval: ['production'] }));
+      const section = await renderPage();
+      const reason = await within(section).findByTestId('flag-prerequisites-approval-reason');
+      expect(reason).toHaveTextContent(REASON);
+      const remove = within(section).getByTestId('flag-prerequisite-remove');
+      for (const button of [addButton(), remove, saveButton()]) {
+        expect(button).toHaveAttribute('aria-disabled', 'true');
+        expect(button).toHaveAttribute('aria-describedby', reason.id);
+      }
+      const listReads = callsTo('GET /api/v1/feature-flags');
+      fireEvent.click(addButton());
+      fireEvent.click(remove);
+      fireEvent.click(saveButton());
+      await act(async () => {});
+      expect(within(section).getAllByTestId('flag-prerequisite-row')).toHaveLength(1);
+      expect(callsTo('GET /api/v1/feature-flags')).toBe(listReads);
+      expect(writes()).toEqual([]);
+    });
+
+    it('a Save pressed after the policy arrives sends nothing, though the rows were made dirty before it was read', async () => {
+      let open!: () => void;
+      const w = world({ approval: ['production'], policyGate: new Promise<void>((resolve) => (open = resolve)) });
+      install(w);
+      const section = await renderPage();
+      // The policy is still unread, so the section is as it is where nothing requires approval.
+      expect(within(section).queryByTestId('flag-prerequisites-approval-reason')).toBeNull();
+      expect(addButton()).not.toHaveAttribute('aria-disabled');
+      fireEvent.click(addButton());
+      await waitFor(() => expect(flagSelect(1)).toBeInTheDocument());
+      pick(flagSelect(1), 'Plan (plan)');
+      pick(requiresSelect(1), 'serves "team"');
+      expect(saveButton()).not.toHaveAttribute('aria-disabled');
+      expect(screen.getByTestId('flag-prerequisites-not-saved')).toBeInTheDocument();
+      expect(writes()).toEqual([]);
+
+      await act(async () => open());
+      const reason = await within(section).findByTestId('flag-prerequisites-approval-reason');
+      // The rows stay as the user made them, and Save is now refused: it was dirty, so only the guard stops it.
+      expect(screen.getByTestId('flag-prerequisites-not-saved')).toBeInTheDocument();
+      expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
+      expect(saveButton()).toHaveAttribute('aria-describedby', reason.id);
+      fireEvent.click(saveButton());
+      await act(async () => {});
+      expect(writes()).toEqual([]);
+      expect(callsTo(`PUT ${PREREQUISITES}`)).toBe(0);
+    });
+
+    it('names the protected environment, though it is not the one on screen', async () => {
+      install(world({ approval: ['staging'] }));
+      const section = await renderPage();
+      expect(await within(section).findByTestId('flag-prerequisites-approval-reason')).toHaveTextContent('(staging)');
+      expect(addButton()).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it('no environment requiring approval: no reason, and the controls are as they were', async () => {
+      install(world({ stored: [{ key: 'new-checkout', is: 'on' }] }));
+      const section = await renderPage();
+      expect(within(section).queryByTestId('flag-prerequisites-approval-reason')).toBeNull();
+      expect(addButton()).not.toHaveAttribute('aria-disabled');
+      expect(within(section).getByTestId('flag-prerequisite-remove')).not.toHaveAttribute('aria-disabled');
+    });
   });
 
   it.each([

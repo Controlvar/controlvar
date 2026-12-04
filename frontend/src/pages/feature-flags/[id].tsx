@@ -1440,6 +1440,7 @@ function FlagInEnvironment({
               linkEnvironment={switchable ? environment : null}
               canEdit={production && canChange && !demo}
               changeInProduction={!production && canChange && !demo}
+              approvalRefusal={flagLevelRefusal}
             />
           )}
 
