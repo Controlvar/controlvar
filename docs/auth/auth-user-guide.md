@@ -354,7 +354,9 @@ If you notice suspicious activity on your account:
    the account (`is_active` set to `false`). A deactivated account's tokens are refused only
    while it stays deactivated.
 3. The audit log records sign-ins with a password, through Cognito (`POST /auth/token`) or
-   through SSO, and an administrator's
-   changes to your account's role, superuser flag or active status. A password change that
-   returns a new token is recorded as a sign-in; other password changes and profile changes
-   are not (#502); keep the account deactivated while you check.
+   through SSO, an administrator's changes to your account's role, superuser flag or active
+   status, and changes to your account's name, email address, username or password through
+   `PUT /api/v1/users/{user_id}` or `PUT /api/v1/admin/users/{user_id}`. A change of your
+   own password with `POST /api/v1/users/me/password` that returns a new token is recorded
+   as a sign-in; one that returns `204` is not recorded. Keep the account deactivated while
+   you check.

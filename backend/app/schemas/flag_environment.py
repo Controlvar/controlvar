@@ -54,6 +54,20 @@ class FlagEnvironmentRead(BaseModel):
             "True for production, the environment a flag's own settings belong to."
         ),
     )
+    requires_approval: bool = Field(
+        ...,
+        description=(
+            "Whether a change to what this environment serves waits for an "
+            "approver (#2013). False until a superuser turns it on."
+        ),
+    )
+    approver_role: Literal["ADMIN", "DEVELOPER"] = Field(
+        ...,
+        description=(
+            "Who approves here besides superusers: `ADMIN`, or `DEVELOPER` "
+            "(developers and admins). Kept while approval is off."
+        ),
+    )
 
 
 class FlagEnvironmentSettings(BaseModel):

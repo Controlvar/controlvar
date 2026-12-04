@@ -2,27 +2,31 @@
 No results view's answer on a mean metric moves without an engine bump.
 
 Six views read a metric beside ``/results`` itself: sequential, Bayesian,
-sample size, daily, live and the breakdown.  Each reads the share of users
-who sent a mean metric's event today, and each is to read the metric's values
-per user instead, one change at a time.  Each such change moves that view's
-numbers, so it bumps ``ENGINE_VERSION``.
+sample size, daily, live and the breakdown.  Each read the share of users
+who sent a mean metric's event, and each is to read the metric's values per
+user instead, one change at a time (the sequential and the Bayesian views
+have).  Each such change moves that view's numbers, so it bumps
+``ENGINE_VERSION``.
 
 This test runs each view on ``mean_metrics_harness.SHARE_IS_NOT_THE_MEAN`` (a
 revenue primary whose two arms have the same share of buyers and different
-means), hashes its answer, and requires the hash to be one of two:
+means), hashes its answer, and requires the hash to be:
 
-* ``PRE_MEAN_DIGESTS[view]``: the view's answer before any view read a mean
-  metric's values, recorded by running this module on main's code before
-  ``mean_arms.py`` existed;
-* ``MEAN_VIEW_PINS[ENGINE_VERSION][view]``: the answer pinned for the running
-  engine version.
+* ``MEAN_VIEW_PINS[ENGINE_VERSION][view]``, the answer pinned for the running
+  engine version, when the running version has an entry;
+* otherwise ``PRE_MEAN_DIGESTS[view]``, the view's answer before any view read
+  a mean metric's values, recorded by running this module on main's code
+  before ``mean_arms.py`` existed.
 
 So a change that moves a view's answer fails here until it bumps the engine
-and pins the new answer under the new version.  ``MEAN_VIEW_PINS`` is empty
-until the first view moves; the change that adds its first entry registers it
-in ``test_engine_versions_frozen.PIN_TABLES``, which from then on refuses an
-edit to a frozen version's entry.  A view that moved keeps its pin in every
-later version's entry.
+and pins the new answer under the new version.  ``MEAN_VIEW_PINS`` is
+registered in ``test_engine_versions_frozen.PIN_TABLES``, which refuses an
+edit to a frozen version's entry.  Every version's entry pins all six views:
+a view that has not moved yet is pinned at its ``PRE_MEAN_DIGESTS`` answer,
+and a view that moved keeps its pin in every later version's entry.  So from
+the first entry on, the answers before the mean views are frozen with each
+version's digest, and an edit to ``PRE_MEAN_DIGESTS`` cannot let a view's
+answer move: the running version's pin is the only answer accepted.
 
 The hash is of the answer's canonical JSON with floats at 10 significant
 digits (``test_engine_fingerprint._canonical``), without the fields that are
@@ -56,8 +60,35 @@ PRE_MEAN_DIGESTS: Dict[str, str] = {
     "breakdown": "24c44e68cc1ca8d45120ae0ca4ca61217e2e6e007485f8564c6543438e9f8d13",
 }
 
-#: ``{engine version: {view: digest}}`` for the views whose answer moved.
-MEAN_VIEW_PINS: Dict[str, Dict[str, str]] = {}
+#: ``{engine version: {view: digest}}``: every view's answer under each
+#: version, the ones that have not moved at their ``PRE_MEAN_DIGESTS`` answer.
+MEAN_VIEW_PINS: Dict[str, Dict[str, str]] = {
+    # 1.15.0 (#2214): the sequential analysis compares the means, 5.0 and 6.5:
+    # the difference 1.5 with its confidence sequence (-0.556, 3.556), Lambda
+    # 4.19 against the boundary 20, so "continue".  The other five views
+    # still read the share of users.
+    "1.15.0": {
+        "sequential": "7786cb95e26feb5998d62b1be3d2ca65e77c0595627c8d5003c0066fc1510d84",
+        "bayesian": "2fdf7e6d03cc2e665e5fe030a1395f1ab57d26fbd6e3aea898bc52c3396ff8ab",
+        "sample_size": "b8a9abd1209ceb876e4d2c08d426c599b0f4d7506aa45b4318604d299836e745",
+        "daily": "970e795476740dbeb266dc48896ccdeda31447325af3949b55fcda79dd15d71d",
+        "live": "478190aac00a035a6a96f733eef37074ebdc0bdf76f4d11bc81904b25b7dbadd",
+        "breakdown": "24c44e68cc1ca8d45120ae0ca4ca61217e2e6e007485f8564c6543438e9f8d13",
+    },
+    # 1.16.0 (#2214): the Bayesian analysis compares the means too:
+    # Student-t posteriors at 5.0 and 6.5 with 3,998 degrees of freedom, the
+    # treatment best in 99.6% of the draws (F(1.5 / se) = 0.99616), so
+    # "STOP_WINNER".  The sequential view keeps 1.15.0's answer; the other
+    # four still read the share of users.
+    "1.16.0": {
+        "sequential": "7786cb95e26feb5998d62b1be3d2ca65e77c0595627c8d5003c0066fc1510d84",
+        "bayesian": "49c566d972845a671a04e89b1e119a20351c2814e4c537ee41ff646d91e8aaee",
+        "sample_size": "b8a9abd1209ceb876e4d2c08d426c599b0f4d7506aa45b4318604d299836e745",
+        "daily": "970e795476740dbeb266dc48896ccdeda31447325af3949b55fcda79dd15d71d",
+        "live": "478190aac00a035a6a96f733eef37074ebdc0bdf76f4d11bc81904b25b7dbadd",
+        "breakdown": "24c44e68cc1ca8d45120ae0ca4ca61217e2e6e007485f8564c6543438e9f8d13",
+    },
+}
 
 
 def view_digest(view: str, monkeypatch: pytest.MonkeyPatch) -> Tuple[str, str]:
@@ -70,13 +101,14 @@ def view_digest(view: str, monkeypatch: pytest.MonkeyPatch) -> Tuple[str, str]:
 @pytest.mark.parametrize("view", harness.VIEWS)
 def test_a_views_answer_moves_only_with_an_engine_bump(view, monkeypatch):
     digest, payload = view_digest(view, monkeypatch)
-    allowed = {PRE_MEAN_DIGESTS.get(view)}
-    pinned = MEAN_VIEW_PINS.get(ENGINE_VERSION, {}).get(view)
-    if pinned is not None:
-        allowed.add(pinned)
-    assert digest in allowed, (
-        f"{view}: digest {digest} is neither the answer before the mean views "
-        f"nor pinned under {ENGINE_VERSION}. A change that moves a view's "
+    if ENGINE_VERSION in MEAN_VIEW_PINS:
+        expected = MEAN_VIEW_PINS[ENGINE_VERSION][view]
+        what = f"the answer pinned under {ENGINE_VERSION}"
+    else:
+        expected = PRE_MEAN_DIGESTS[view]
+        what = f"the answer before the mean views ({ENGINE_VERSION} pins none)"
+    assert digest == expected, (
+        f"{view}: digest {digest} is not {what}. A change that moves a view's "
         "answer bumps ENGINE_VERSION and pins it in MEAN_VIEW_PINS under the "
         f"new version (see this module's docstring).\n{payload}"
     )
@@ -84,6 +116,13 @@ def test_a_views_answer_moves_only_with_an_engine_bump(view, monkeypatch):
 
 def test_every_view_has_its_answer_before_the_mean_views():
     assert set(PRE_MEAN_DIGESTS) == set(harness.VIEWS)
+
+
+def test_every_pinned_version_pins_every_view():
+    """A version's entry that left a view out would send that view back to
+    ``PRE_MEAN_DIGESTS``, which nothing freezes on its own."""
+    for version, pins in MEAN_VIEW_PINS.items():
+        assert set(pins) == set(harness.VIEWS), (version, sorted(pins))
 
 
 def test_every_pin_is_under_a_frozen_version_after_1_14_0():

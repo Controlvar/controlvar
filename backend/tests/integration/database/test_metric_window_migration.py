@@ -33,7 +33,10 @@ too), in each profile, and run the documented commands. Then:
    and keeps the column and its windows;
 9. offline (``--sql``), both directions refuse and emit no DDL;
 10. this release, still running against the downgraded schema, answers 500 to
-    what reads a metric, and SDK requests are still answered;
+    what reads a metric, and SDK requests are still answered; after a run from
+    this release's heads, which undoes ``t1932_experiment_coverage`` and
+    ``t2014_flag_prerequisites`` first, assignment and event tracking answer
+    500, and so do flag evaluation, the flag list and the ruleset;
 11. ``alembic heads`` names exactly this revision and the modules head.
 """
 
@@ -52,6 +55,9 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from backend.tests.integration.database import tree_profiles
+from backend.tests.integration.database.experiment_coverage_column import (
+    without_the_experiment_coverage,
+)
 from backend.tests.integration.database.lock_capture import until_the_pid_waits
 from backend.tests.integration.database.metric_window_column import (
     without_the_metric_window,
@@ -102,7 +108,7 @@ PREVIOUS_CORE_HEAD = "t2012_flag_split"
 FLAG_ENVIRONMENTS = "t2011_flag_environments"
 RELEASED_CORE_HEAD = "t449_identity_aliases"
 #: The core head of this tree.
-CORE_HEAD = "t1934_metric_window"
+CORE_HEAD = "t1932_experiment_coverage"
 MODULES_HEAD = "modules_0006_saml_requests"
 
 PREVIOUS_ROWS = {
@@ -249,12 +255,20 @@ def _bootstrapped(profile, schema, tmp_path):
 
 
 def _to_t2012(engine, profile, schema) -> None:
-    """Turn a bootstrapped *schema* into what ``t2012_flag_split`` left."""
+    """Turn a bootstrapped *schema* into what ``t2012_flag_split`` left: no
+    window, and no coverage (``t1932_experiment_coverage`` comes after this
+    revision)."""
     with engine.begin() as conn:
         # IF EXISTS: a plant that removes it from the model leaves create_all
         # without it, and the test must reach the assertion that says so.
         conn.execute(
             text(f'ALTER TABLE "{schema}".{TABLE} DROP COLUMN IF EXISTS {COLUMN}')
+        )
+        conn.execute(
+            text(
+                f'ALTER TABLE "{schema}".experiments '
+                "DROP COLUMN IF EXISTS coverage_percentage"
+            )
         )
     _stamp(engine, schema, PREVIOUS_ROWS[profile])
     assert _window_column(engine, schema) is None
@@ -422,13 +436,15 @@ def test_the_check_stores_null_and_1_to_8760_and_refuses_the_rest(
 # 4. The previous release on this schema
 # ---------------------------------------------------------------------------
 def _previous_release(profile: str, tmp_path) -> Path:
-    """Release N-1: a copy of this tree without the revision and the column."""
+    """Release N-1: a copy of this tree without the revision and the column,
+    nor ``t1932_experiment_coverage``, which comes after it, and its column."""
     destination = tmp_path / "release-n-minus-1"
     if profile == FULL:
         tree = tree_profiles.full_tree(destination)
     else:
         tree = tree_profiles.core_tree(destination)
     without_the_metric_window(tree)
+    without_the_experiment_coverage(tree)
     return tree
 
 
@@ -960,6 +976,70 @@ def test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_sche
         for name in served_cached:
             assert after[name][1] == before[name][1], name
         assert after["its results, cached"][1] == before["its results"][1]
+
+
+@pytest.mark.regression
+def test_this_release_from_its_heads_answers_500_to_flag_reads_below_this_revision(
+    test_db, scratch_schema, tmp_path
+):
+    """A downgrade below this revision from this release's heads undoes
+    ``t1932_experiment_coverage`` (#1932), ``t2014_flag_prerequisites`` and
+    ``t2013_flag_approvals`` first, in the same run. Once it has committed,
+    the release still serving answers 500 to every flag evaluation, flag list
+    and ruleset request: they read the table the run dropped. It answers 500
+    to assignment and event tracking too: they read the column
+    ``t1932_experiment_coverage``'s downgrade dropped. What the downgrade
+    documents say."""
+    tree = _bootstrapped(CORE, scratch_schema, tmp_path)
+    s = scratch_schema
+    assert _rows(test_db, s) == ROWS[CORE]
+    user = _user(test_db, s)
+    signed_in = {"Authorization": f"Bearer {_token(user)}"}
+    _, key = _insert_key(test_db, s, user.id, "production", "sdk:ruleset")
+    sdk = {"X-API-Key": key}
+    _insert_flag(test_db, s, "windowed-flag")
+    running = _started_experiment(tree, s, tmp_path, signed_in)
+    assign = {"experiment_key": running["key"], "user_id": "u1"}
+    track = {
+        "experiment_key": running["key"],
+        "user_id": "u1",
+        "event_type": running["event"],
+    }
+    flags_url = "/api/v1/feature-flags/"
+    requests = {
+        "assign": ["POST", "/api/v1/tracking/assign", sdk, assign],
+        "track": ["POST", "/api/v1/tracking/track", sdk, track],
+        "evaluate": _evaluate("windowed-flag", "u1", key),
+        "a user's flags": ["GET", f"{flags_url}user/u1", sdk, None],
+        "ruleset": ["GET", "/api/v1/sdk/ruleset", sdk, None],
+        "the flags": ["GET", flags_url, signed_in, None],
+        "the experiments": ["GET", "/api/v1/experiments/", signed_in, None],
+    }
+    before = dict(zip(requests, _answers(tree, s, tmp_path, list(requests.values()))))
+    assert {name: a[0] for name, a in before.items()} == dict.fromkeys(requests, 200)
+    down = tree_profiles.alembic(tree, s, "downgrade", PREVIOUS_CORE_HEAD)
+    assert down.returncode == 0, down.stderr[-3000:]
+    undone = re.findall(r"Running downgrade (\S+) -> (\S+),", down.stderr)
+    assert undone == [
+        (CORE_HEAD, "t2014_flag_prerequisites"),
+        ("t2014_flag_prerequisites", "t2013_flag_approvals"),
+        ("t2013_flag_approvals", REVISION),
+        (REVISION, PREVIOUS_CORE_HEAD),
+    ]
+    assert _rows(test_db, s) == PREVIOUS_ROWS[CORE]
+    assert "flag_prerequisites" not in _tables(test_db, s)
+    after = dict(zip(requests, _answers(tree, s, tmp_path, list(requests.values()))))
+    measured = {name: answer[0] for name, answer in after.items()}
+    print(f"from this release's heads to {PREVIOUS_CORE_HEAD}: {measured}")
+    assert measured == {
+        "assign": 500,
+        "track": 500,
+        "evaluate": 500,
+        "a user's flags": 500,
+        "ruleset": 500,
+        "the flags": 500,
+        "the experiments": 500,
+    }
 
 
 #: What the experiment routes' cache (``CACHE_ENABLED``) still answers on the

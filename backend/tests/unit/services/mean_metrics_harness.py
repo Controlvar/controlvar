@@ -3,8 +3,9 @@ Datasets and an in-memory database for the tests of the mean-metric views.
 
 A revenue, count, duration or custom metric is analysed by ``/results`` as
 its mean per assigned user, from the values ``mean_arms.prepare_mean_arms``
-reads.  The other results views (sequential, Bayesian, sample size, daily,
-live and the breakdown) still read the share of users who sent the event.
+reads, and so are the sequential and the Bayesian analyses.  The other
+results views (sample size, daily, live and the breakdown) still read the
+share of users who sent the event.
 The tests that move each view onto the mean, and the test that no view moves
 without an engine bump (``test_mean_views_engine_bump.py``), share what is
 here:

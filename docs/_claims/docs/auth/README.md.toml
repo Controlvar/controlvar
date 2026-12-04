@@ -33,4 +33,4 @@ by = ["exempt:navigation"]
 
 [[unit]]
 text = "SAML 2.0 sign-in is not available yet; use OIDC."
-by = ["test:modules/backend/tests/integration/api/test_saml_acs_answers.py::test_the_token_the_acs_returns_is_not_a_session"]
+by = ["test:modules/backend/tests/integration/sso/test_saml_acs_answers.py::test_the_token_the_acs_returns_is_not_a_session"]

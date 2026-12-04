@@ -155,6 +155,22 @@ curl -s localhost:8000/api/v1/safety/feature-flags/$FLAG_ID/config \
 }
 ```
 
+### In the Dashboard
+
+Open the flag's page and find the **Safety check** section (Production only: safety monitoring
+measures Production). Under the check, **Safety configuration** shows whether the monitor checks
+the flag, a row for each metric it reads (`error_rate`, `error_count`, `total_evaluations` and the
+latency metrics, each with its unit), and the rollback percentage. A flag without a configuration
+of its own says it is checked against the global defaults, and shows those values; saving gives it
+its own.
+
+A superuser edits the thresholds and comparison of the checked metrics, the rollback percentage and
+the monitor switch, then chooses **Save safety configuration**. Everyone else sees the same values
+read-only. A value the API refuses is shown at its field. A stored metric name the monitor does not
+read is shown as not measured and is kept when you save. `error_rate` is a fraction: `0.05` is 5%.
+
+The API does the same, as follows.
+
 ### Create or Update a Flag's Configuration
 
 Requires a superuser. The call creates the configuration, or replaces the fields you send:

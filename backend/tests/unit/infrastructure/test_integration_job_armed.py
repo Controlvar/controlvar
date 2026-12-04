@@ -485,12 +485,14 @@ def test_the_shards_are_a_static_matrix_that_does_not_fail_fast():
     assert "if" not in _job(), _job().get("if")
 
 
-def test_a_shard_gets_45_minutes():
-    """Each shard job has `timeout-minutes: 45`, the value of the nightly's
-    `integration-shard` job. At 30, shard 3 was cancelled five times out of 28
-    finished attempts between 2026-11-24 11:49Z and 2026-11-25 05:00Z, at 30.2
-    to 30.3 minutes, while the 23 that finished took 19.6 to 29.8 minutes."""
-    assert _job().get("timeout-minutes") == 45, _job().get("timeout-minutes")
+def test_a_shard_gets_60_minutes():
+    """Each shard job has `timeout-minutes: 60`, the value of the nightly's
+    `integration-shard` job. On 2026-12-04 shard 3 took 30.8 and 39.2 minutes
+    on two main commits (shards 1, 2 and 4: 35.9, 37.0 and 27.4) and 42.5 on a
+    pull request, and another pull request's shard 3 was cancelled at the
+    45-minute limit at 96%. Earlier, 23 of 28 attempts between
+    2026-11-24 and 2026-11-25 finished in 19.6 to 29.8 minutes."""
+    assert _job().get("timeout-minutes") == 60, _job().get("timeout-minutes")
 
 
 def test_the_shard_env_is_on_the_suite_step_only():

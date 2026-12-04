@@ -17,6 +17,10 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from backend.app.api import deps
+from backend.app.api.flag_approval_gate import (
+    bulk_refusal_text,
+    protected_environments,
+)
 from backend.app.api.off_loop_route import OffLoopRoute
 from backend.app.api.query_params import MAX_OFFSET, describe_as_int64
 from backend.app.core.logger import failure_detail, unexpected_failure
@@ -103,6 +107,9 @@ async def bulk_toggle_flags(
     changed = []
     # Read now: after a flag's write fails, the session cannot load it.
     actor = AuditActor.of(current_user)
+    # Once per request, outside every ``try`` (#2013): a policy that cannot be
+    # read answers 500, never "not required".
+    protected = protected_environments(db)
 
     for flag_id_str in request.flag_ids:
         try:
@@ -146,6 +153,20 @@ async def bulk_toggle_flags(
                 )
                 continue
             verb, action_type = _ACTIONS[request.action]
+
+            # Enable and disable while production requires approval, archive
+            # while any environment does, whatever the status (#2013).
+            refused = bulk_refusal_text(protected, request.action, flag.id)
+            if refused is not None:
+                results.append(
+                    BulkToggleResult(
+                        flag_id=str(flag.id),
+                        flag_key=flag.key,
+                        success=False,
+                        error=refused,
+                    )
+                )
+                continue
 
             # Refused here, before the row is touched (#631): the model's own
             # guard would raise on the assignment instead, and the final commit

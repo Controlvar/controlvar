@@ -35,7 +35,7 @@ export type PanelToPageType = keyof typeof PANEL_TO_PAGE;
 export type PageToPanelType = keyof typeof PAGE_TO_PANEL;
 
 /** The panel-to-page types this version of the panel sends. */
-export const PANEL_SENDS: readonly PanelToPageType[] = ["hello", "ready", "mode", "highlight", "outline", "close"];
+export const PANEL_SENDS: readonly PanelToPageType[] = ["hello", "ready", "mode", "preview", "highlight", "outline", "close"];
 
 /** What the panel posts to: its parent window. */
 export interface MessageTarget {

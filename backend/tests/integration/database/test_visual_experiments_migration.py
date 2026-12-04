@@ -43,19 +43,32 @@ pytestmark = [pytest.mark.integration]
 #: This revision, and the core revision it extends.
 REVISION = "4955571d232c"
 PREVIOUS_CORE_HEAD = "c448_balance_within"
-#: The core head of this tree: ``t1934_metric_window`` (#1934), whose downgrade
+#: The core head of this tree: ``t1932_experiment_coverage`` (#1932), whose
+#: downgrade drops ``experiments.coverage_percentage``, after
+#: ``t2014_flag_prerequisites`` (#2014), whose
+#: downgrade drops ``flag_prerequisites``, after ``t2013_flag_approvals``
+#: (#2013), whose downgrade
+#: drops ``flag_environment_policies`` and ``flag_approval_requests``, after
+#: ``t1934_metric_window`` (#1934), whose downgrade
 #: drops ``metrics.conversion_window_hours``, after ``t2012_flag_split`` (#2012), whose downgrade
 #: drops two columns and no table, after ``t2011_flag_environments`` (#2011),
 #: whose downgrade drops ``flag_environment_settings`` and
 #: ``api_keys.environment``, after ``t449_identity_aliases`` (#449), whose
 #: downgrade drops ``identity_aliases``, after ``t1812_user_totp`` (#1812), the
 #: revision after this one, whose downgrade drops ``user_totp``.
-CORE_HEAD = "t1934_metric_window"
+CORE_HEAD = "t1932_experiment_coverage"
 #: Tables a later core revision's downgrade drops: a downgrade from the head to
 #: this test's target unapplies ``t1812_user_totp``, ``t449_identity_aliases``,
-#: ``t2011_flag_environments``, ``t2012_flag_split`` and
-#: ``t1934_metric_window`` too.
-LATER_DOWNGRADE_TABLES = {"user_totp", "identity_aliases", "flag_environment_settings"}
+#: ``t2011_flag_environments``, ``t2012_flag_split``, ``t1934_metric_window``
+#: and ``t2013_flag_approvals`` too.
+LATER_DOWNGRADE_TABLES = {
+    "user_totp",
+    "identity_aliases",
+    "flag_environment_settings",
+    "flag_environment_policies",
+    "flag_approval_requests",
+    "flag_prerequisites",
+}
 MODULES_HEAD = "modules_0006_saml_requests"
 
 PREVIOUS_ROWS = {

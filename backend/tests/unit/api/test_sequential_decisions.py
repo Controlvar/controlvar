@@ -74,6 +74,8 @@ def _experiment(
     experiment.sequential_testing_enabled = True
     experiment.sequential_testing_method = "msprt"
     experiment.sequential_testing_config = config
+    # No metric: the analysis reads the counts these tests give it.
+    experiment.metric_definitions = []
     experiment.confidence_level = confidence_level
     experiment.correction_method = correction_method
     experiment.start_date = datetime.now(timezone.utc) - timedelta(days=3)

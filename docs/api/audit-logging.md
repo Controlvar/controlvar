@@ -4,9 +4,10 @@ The audit log is a record of who changed what. No API edits or deletes an entry.
 records the changes people make through the API: creating, changing and deleting feature
 flags and experiments, turning flags on and off, starting, pausing and completing
 experiments, rollout schedule changes, API keys, holdouts, mutual exclusion groups,
-segments, creating and deleting users, changes to a user's role, superuser flag or active
-status, signing in with a password or through Cognito (`POST /auth/token`; a sign-in
-through the Cognito Hosted UI does not pass through the API and is not recorded),
+segments, creating and deleting users, changes to a user's name, email address, username,
+password, role, superuser flag or active status, signing in with a password or through
+Cognito (`POST /auth/token`; a sign-in through the Cognito Hosted UI does not pass through
+the API and is not recorded),
 safety rollbacks and saves of the global safety settings, and erasing one app user's data. In the full profile it also records custom roles defined, changed,
 deleted, assigned and revoked, direct permissions granted and revoked, a workspace
 member's role changes, and single sign-on (SSO) sign-ins.
@@ -287,8 +288,9 @@ entries. Both filters go to the downloads too.
 
 Every action below is written by the route or the part of the platform named. A route
 writes it with the signed-in user as the actor, after the change is saved, except a
-feature flag or rollout schedule route, which writes it in the same transaction as the
-change; the
+route that changes a feature flag, a rollout schedule, two-step sign-in, or a user's
+role, superuser flag, active status, name, email address, username or password, which
+writes it in the same transaction as the change; the
 [failure policy](#when-an-entry-can-be-missing) says what happens when an entry cannot be
 written. An update records only the fields that changed, as
 `old_value` and `new_value` JSON; a create records the new entity's identifying fields in
@@ -297,8 +299,8 @@ rules, segment rules, variants, a flag's values and split, metrics, an experimen
 configurations
 (`variance_reduction_config` for CUPED, `sequential_testing_config`, `bayesian_config`)
 and a visual experiment's pages, goals and page changes (`visual_config`,
-`visual_changes`) are never stored. A change to any of them is named in
-`new_value.changed_fields`.
+`visual_changes`) are never stored. A change to any of them, or to a user's name, email
+address or password, is named in `new_value.changed_fields`.
 Whether sequential testing and Bayesian analysis are on (`sequential_testing_enabled`,
 `bayesian_enabled`) is stored as a value, in an experiment's create and delete entries too.
 No entry holds a password, a token, any part of an API key, or a request body.
@@ -332,6 +334,7 @@ No entry holds a password, a token, any part of an API key, or a request body.
 | `user_create`, `user_delete` | `user` | `POST /users/`; `DELETE /users/{id}` and `DELETE /admin/users/{id}`. Deleting your own account is recorded with no `user_id` |
 | `role_assign` | `user` | A superuser changes a user's role or superuser flag (`PATCH /admin/users/{id}`, `PUT /admin/users/{id}`, `PUT /users/{id}`); `old_value` and `new_value` are `{"role", "is_superuser"}` |
 | `user_activate`, `user_deactivate` | `user` | The same routes change a user's active status |
+| `user_update` | `user` | `PUT /admin/users/{id}` or `PUT /users/{id}` changes a user's name, email address, username or password (a superuser setting another account's password): one entry per request. `old_value` and `new_value` hold `username` when it changed, and `entity_name` is the new one; `new_value.changed_fields` names `email`, `full_name` and `password`, never their values. `reason` is `password reset` when a password was set, else `profile changed`. A change to your own account is recorded the same way; `user_email` is the caller's address when the request arrived, also when the request changes it. A request that changes none of them writes none; a role or active status change in the same request writes its own entry |
 | `user_2fa_enable`, `user_2fa_disable`, `user_2fa_recovery_used`, `user_2fa_recovery_regenerate` | `user` | An account's two-step sign-in is turned on (`new_value` is `{"recovery_codes": 10}`), turned off (`new_value` is `{"second_step"}`, `totp` or `recovery`), signs in or turns off with a recovery code (`new_value` is `{"recovery_codes_remaining"}`), or gets a new set of recovery codes (`POST /users/me/2fa/confirm`, `/disable`, `/recovery-codes`, and `POST /auth/mfa/verify` with a recovery code). The actor is the account itself |
 | `user_2fa_reset` | `user` | A superuser's `DELETE /admin/users/{user_id}/2fa`, the actor being that superuser, or `python -m backend.app.db.two_factor_reset` (`--email`, or every account's with `--all --yes-reset-every-account`), the actor being `system:operator-cli`, deletes an account's two-step sign-in; `old_value` is `{"enabled"}`, `false` for an account that had started setting it up but not finished |
 | `user_login` | `user` | Signing in with a password (`POST /auth/login`, or `POST /auth/token` with `AUTH_PROVIDER=local`); `new_value` is `{"provider": "local"}`. For an account with two-step sign-in on, the entry is written by the code step, `POST /auth/mfa/verify`, and `new_value` is `{"provider": "local", "second_step"}`, `totp` or `recovery`. A password change through `POST /users/me/password` that answers a new access token writes one too, with `new_value` `{"provider": "local", "via": "password_change"}`; a change that answers `204` writes none |
@@ -367,15 +370,14 @@ sends what is stored, a revoke with no grant to delete, a workspace role or SSO 
 already equal) writes no entry. Adding or removing a workspace member, invites, SSO
 configuration and the other module routes write none.
 
-User changes record the superuser flag. A change to a user's role, superuser flag or
-active status is saved together with its entry: if the entry cannot be written, the
-change is refused with a `500` and nothing is saved, and sending the same request again
-once the problem is fixed writes it once.
+User changes record the superuser flag. A change to a user's name, email address,
+username, password, role, superuser flag or active status is saved together with its
+entry: if the entry cannot be written, the change is refused with a `500` and nothing is
+saved, and sending the same request again once the problem is fixed writes it once.
 
-`ActionType` also defines `user_update` and `user_logout`. You can
-filter on them, but nothing in this release writes them. `role_unassign`, `role_create`,
-`role_update`, `role_delete`, `permission_grant` and `permission_revoke` are written only
-with the modules installed.
+`ActionType` also defines `user_logout`. You can filter on it, but nothing in this
+release writes it. `role_unassign`, `role_create`, `role_update`, `role_delete`,
+`permission_grant` and `permission_revoke` are written only with the modules installed.
 
 ### Changes the platform makes on its own
 
@@ -425,7 +427,7 @@ Whether a change is kept when its entry cannot be written depends on where it is
 | A feature flag created, changed (in any environment), promoted, deleted, activated, deactivated, unarchived, toggled, enabled or disabled, or a bulk toggle | Nothing is saved and the response is `500` with a request ID; a bulk toggle saves none of its flags. Resend it once the problem is fixed |
 | Rollout schedule and stage changes (recorded on the flag) | Nothing is saved and the response is `500`; resend it once the problem is fixed |
 | Any other route (the other route actions above) | The change is kept and the response is `2xx`; there is no entry |
-| A superuser's change to a user's role, superuser flag or active status | Nothing is saved and the response is `500`; resend it once the problem is fixed |
+| A change to a user's name, email address, username, password, role, superuser flag or active status | Nothing is saved and the response is `500`; resend it once the problem is fixed |
 | Two-step sign-in turned on or off, a recovery code used or renewed, or a reset by `python -m backend.app.db.two_factor_reset` | Nothing is saved: the change and its entry are kept or lost together. The reset command says `Nothing was changed.` and exits with status 2 |
 | A custom role defined, changed, deleted, assigned or revoked, or a direct permission granted or revoked (full profile) | The change is kept and the response is `2xx`; there is no entry. Unlike a change to a user's built-in role, it is not refused |
 | A safety rollback, manual or by the safety monitor | The rollback is kept; there is no entry |

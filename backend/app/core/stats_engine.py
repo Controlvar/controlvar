@@ -93,6 +93,22 @@ import numpy as np
 #: ``metrics[].conversion_window_hours`` and
 #: ``metrics[].variants[].open_window_users``.  A metric without a window gives
 #: 1.13.0's numbers.
+#: 1.15.0 (#2214): the sequential analysis (``/sequential`` and the results'
+#: ``sequential_testing`` block) of a revenue, count, duration or custom
+#: metric compares the mean per assigned user, on the values ``/results``
+#: reads, with the per-user variance pooled over both arms and the mixing
+#: variance ``tau_squared`` times it, instead of the share of users who sent
+#: the event; the response carries ``metric_id`` and ``analysis``.  A
+#: conversion metric gives 1.14.0's numbers.
+#: 1.16.0 (#2214): the Bayesian analysis (``/bayesian`` and the results'
+#: ``bayesian_results``) of a revenue, count, duration or custom metric
+#: compares the mean per assigned user, on the values ``/results`` reads, with
+#: a Student-t posterior per variant whose variance is pooled over every variant,
+#: and ``loss_threshold`` and ``rope`` read as fractions of the control's
+#: mean, instead of a Beta posterior over the share of users who sent the
+#: event; the response carries ``metric_id``, ``analysis`` and
+#: ``decision_reason``, and each posterior its ``family``.  A conversion
+#: metric gives 1.15.0's numbers.
 #:
 #: The rule: an engine-changing PR bumps ``ENGINE_VERSION`` to the next minor
 #: and appends it to ``RELEASED_ENGINE_VERSIONS`` ("frozen on main", in
@@ -104,7 +120,7 @@ import numpy as np
 #: path stamping ``engine_version`` returns, caches or persists: results and
 #: its snapshots, Bayesian, CUPED, sequential, and the bandit's state, history
 #: and status.  A revert of an engine-changing PR bumps again.
-ENGINE_VERSION: str = "1.14.0"
+ENGINE_VERSION: str = "1.16.0"
 
 #: Mask that keeps the derived seed inside the signed 64-bit range.
 _SEED_MASK = (1 << 63) - 1

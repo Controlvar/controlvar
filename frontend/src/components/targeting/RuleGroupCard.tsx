@@ -1,5 +1,5 @@
 import React from 'react';
-import { TargetingRuleGroup, TargetingCondition, LogicalOperator } from '@/types/targeting';
+import { AttributeSuggestion, TargetingRuleGroup, TargetingCondition, LogicalOperator } from '@/types/targeting';
 import { createEmptyCondition, OperatorOptions } from '@/utils/targeting';
 import { ConditionRow } from './ConditionRow';
 
@@ -11,6 +11,10 @@ interface RuleGroupCardProps {
   onRemove: () => void;
   readOnly?: boolean;
   operatorOptions?: OperatorOptions;
+  /** The attributes each condition suggests; see `ConditionRow`. */
+  suggestions?: AttributeSuggestion[];
+  /** The visual editor's chosen-attribute form; see `ConditionRow`. */
+  chooseAttribute?: boolean;
 }
 
 export function RuleGroupCard({
@@ -21,6 +25,8 @@ export function RuleGroupCard({
   onRemove,
   readOnly = false,
   operatorOptions,
+  suggestions,
+  chooseAttribute,
 }: RuleGroupCardProps) {
   const handleLogicalOperatorChange = (op: LogicalOperator) => {
     onChange({ ...group, logical_operator: op });
@@ -119,6 +125,8 @@ export function RuleGroupCard({
               readOnly={readOnly}
               label={`Group ${groupIndex + 1}, condition ${index + 1}`}
               operatorOptions={operatorOptions}
+              suggestions={suggestions}
+              chooseAttribute={chooseAttribute}
             />
           </div>
         ))}

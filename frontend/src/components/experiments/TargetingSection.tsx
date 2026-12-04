@@ -4,8 +4,9 @@ import { InlineConfirm } from '@/components/ui/InlineConfirm';
 import { docsUrl } from '@/services/docs';
 import { ExperimentsService } from '@/services/experiments';
 import { Experiment } from '@/types/experiments';
-import { TargetingRules } from '@/types/targeting';
+import { AttributeSuggestion, COMMON_ATTRIBUTES, TargetingRules, WEB_ATTRIBUTES } from '@/types/targeting';
 import { checkTargeting } from '@/components/experiments/new/formState';
+import { isVisualExperiment } from '@/components/experiments/visualDraft';
 import { createEmptyRules, jsonToRules } from '@/utils/targeting';
 import { RulesSummary } from '@/components/experiments/RulesSummary';
 import {
@@ -35,6 +36,16 @@ const STATE_REASONS: Record<string, string> = {
   completed: 'Who can join cannot be changed after an experiment is completed.',
   archived: 'Who can join cannot be changed after an experiment is archived.',
 };
+
+/**
+ * The website details as this section's builder suggests them on a visual
+ * experiment (#1545), after the app attributes and named apart from them:
+ * "Website: Device type" (`web_device`) is not "Device Type" (`device_type`).
+ */
+export const WEBSITE_SUGGESTIONS: AttributeSuggestion[] = WEB_ATTRIBUTES.map((attr) => ({
+  ...attr,
+  label: `Website: ${attr.label}`,
+}));
 
 export function roleReason(role: string | null | undefined): string {
   return `Changing who can join needs permission to change experiments, which the ADMIN and DEVELOPER roles have; you are ${role || 'signed in without a role'}.`;
@@ -338,7 +349,11 @@ export function TargetingSection({
 
       {editing && rules && (
         <div ref={editor} data-testid="targeting-editor">
-          <TargetingRuleBuilder value={rules} onChange={setRules} />
+          <TargetingRuleBuilder
+            value={rules}
+            onChange={setRules}
+            suggestions={isVisualExperiment(experiment) ? [...COMMON_ATTRIBUTES, ...WEBSITE_SUGGESTIONS] : undefined}
+          />
           {confirmingSave ? (
             // This stands in for the Save rules row, which comes back on Keep
             // editing: focus returns through Save rules' ref. While the save

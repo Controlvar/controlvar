@@ -73,6 +73,10 @@ class MetricType(enum.Enum):
 DEFAULT_CORRECTION_METHOD = "benjamini_hochberg"
 DEFAULT_CONFIDENCE_LEVEL = 0.95
 
+#: An experiment's traffic coverage when nothing else is stored (#1932): every
+#: eligible user is enrolled. What the migration fills every existing row with.
+MAX_COVERAGE_PERCENTAGE = 100
+
 
 class Experiment(Base, BaseModel):
     """Experiment model for A/B testing."""
@@ -193,6 +197,19 @@ class Experiment(Base, BaseModel):
     # from a visual draft.
     visual_config = Column(JSONB, nullable=True)
 
+    # #1932: traffic coverage, the whole-number share (1 to 100) of the users
+    # who pass every other eligibility check that the experiment enrols
+    # (``consistent_hash.in_coverage``); 100 enrols all of them. Nothing sets
+    # another value yet. The server default is what the migration fills every
+    # existing row with, and what lets an older image that does not know the
+    # column keep inserting experiments.
+    coverage_percentage = Column(
+        Integer,
+        nullable=False,
+        default=MAX_COVERAGE_PERCENTAGE,
+        server_default=text("100"),
+    )
+
     # EP-057: Multi-Tenant Workspace isolation (nullable for backwards-compatibility).
     # The seam: a bare indexed UUID, not a ForeignKey. `workspaces` is the
     # workspaces module's table, and a ForeignKey here is the only thing in
@@ -275,6 +292,11 @@ class Experiment(Base, BaseModel):
             CheckConstraint(
                 "confidence_level >= 0.80 AND confidence_level <= 0.99",
                 name="ck_experiments_confidence_level",
+            ),
+            # #1932: the same name and SQL as migration t1932_experiment_coverage.
+            CheckConstraint(
+                "coverage_percentage BETWEEN 1 AND 100",
+                name="ck_experiments_coverage_percentage",
             ),
             {"schema": schema_name},
         )

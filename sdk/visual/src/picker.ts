@@ -15,18 +15,24 @@
  *   buttons and images, each described as a pick, for picking by keyboard.
  * - A change of address (history.pushState or replaceState, popstate, a hash
  *   change) answers `navigated {}`.
+ * - `preview {changes}` undoes the last preview, shows one variant's page
+ *   changes as a visitor's page would, and answers `applied {report}`
+ *   (editor-preview.ts). It needs the visual script's captures; without them
+ *   a preview is ignored.
  *
  * The outlines are drawn inside a host element of its own on <html>, with a
  * closed shadow root, styled through the CSSOM so a strict
  * Content-Security-Policy allows them. The picker never picks or outlines
  * <html>, <body>, its host, or anything `owns` says belongs to the editor.
  */
+import type { Captures } from "./captures";
 import { utf8Bytes } from "./config";
+import { createPreviewer, type Previewer } from "./editor-preview";
 import { HOST_TAG } from "./own-ui";
 import { selectorFor } from "./selector";
 
 /** The page-to-panel types the picker sends (the visual script sends `claim`). */
-export const PICKER_SENDS = ["picked", "navigated", "outline_result"] as const;
+export const PICKER_SENDS = ["picked", "navigated", "applied", "outline_result"] as const;
 
 /** A message's limit: its JSON in UTF-8. */
 export const MAX_MESSAGE_BYTES = 256 * 1024;
@@ -142,9 +148,10 @@ const BOX_STYLE: Record<string, string> = {
   background: "rgba(26, 115, 232, 0.08)",
 };
 
-export function createPicker(win: Window & typeof globalThis, post: Post, owns: Owns): Picker {
+export function createPicker(win: Window & typeof globalThis, post: Post, owns: Owns, captures?: Captures): Picker {
   const doc = win.document;
   let active = true;
+  let previewer: Previewer | null = null;
   let picking = false;
   let host: HTMLElement | null = null;
   let hoverBox: HTMLElement | null = null;
@@ -282,6 +289,24 @@ export function createPicker(win: Window & typeof globalThis, post: Post, owns: 
     post(message);
   };
 
+  /** Shows one variant's page changes and answers what each came to. */
+  const preview = (changes: unknown): void => {
+    if (captures === undefined) return;
+    if (previewer === null) {
+      // <html>, the outlines' host and the editor's frame are never changed (own_ui), as on a visitor's page.
+      previewer = createPreviewer(
+        win,
+        captures,
+        (element) =>
+          element === doc.documentElement ||
+          (host !== null && (element === host || host.contains(element))) ||
+          element.closest(HOST_TAG) !== null ||
+          owns(element),
+      );
+    }
+    post({ cv: 1, type: "applied", report: previewer.show(changes) });
+  };
+
   const navigated = (): void => {
     if (!active || win.location.href === address) return;
     address = win.location.href;
@@ -310,7 +335,7 @@ export function createPicker(win: Window & typeof globalThis, post: Post, owns: 
   return {
     receive(data) {
       if (!active || typeof data !== "object" || data === null) return;
-      const message = data as { cv?: unknown; type?: unknown; mode?: unknown; selector?: unknown };
+      const message = data as { cv?: unknown; type?: unknown; mode?: unknown; selector?: unknown; changes?: unknown };
       if (message.cv !== 1) return;
       if (message.type === "mode") {
         if (message.mode === "pick") startPicking();
@@ -319,12 +344,16 @@ export function createPicker(win: Window & typeof globalThis, post: Post, owns: 
         highlight(message.selector);
       } else if (message.type === "outline") {
         outline();
+      } else if (message.type === "preview") {
+        preview(message.changes);
       }
     },
     destroy() {
       if (!active) return;
       stopPicking();
       active = false;
+      if (previewer !== null) previewer.clear();
+      previewer = null;
       win.removeEventListener("popstate", navigated);
       win.removeEventListener("hashchange", navigated);
       win.removeEventListener("scroll", placeAll, true);

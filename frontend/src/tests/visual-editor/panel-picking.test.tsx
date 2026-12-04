@@ -1,9 +1,10 @@
 /**
  * Picking in the visual editor panel (#1545): its controls post `mode`,
  * `outline`, `highlight` and `close` to the page; the page's `picked` and
- * `outline_result` only fill the panel ("Picked: Button 'Add to cart'. [Use
- * this click] [Pick again]"); a pick from the page outline moves focus to
- * [Use this click]; and nothing in the flow calls a write route.
+ * `outline_result` only fill the panel ("Picked: Button 'Add to cart'."); in
+ * the Metrics step a pick offers [Use this click] [Pick again], and one from
+ * the page outline moves focus to [Use this click]; and nothing in the flow
+ * calls a write route.
  */
 import React from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
@@ -26,6 +27,21 @@ import {
 } from "./panel-env";
 
 const opened: Answer = { status: 201, body: sessionBody() };
+/** A session whose experiment has a page, where a click goal is counted. */
+const openedWithPage: Answer = {
+  status: 201,
+  body: sessionBody({
+    experiment: { id: "0d9c2b8e-7f3a-4c5b-9a1e-2f6d8c4b3a10", name: "Homepage headline", pages: [{ match: "prefix", url: `${SITE}/` }] },
+  }),
+};
+
+/** Goes to a step by its button in the steps list. */
+async function goTo(user: ReturnType<typeof userEvent.setup>, name: string): Promise<void> {
+  const nav = screen.getByRole("navigation", { name: "Steps" });
+  const button = Array.from(nav.querySelectorAll("button")).find((item) => item.textContent?.endsWith(`. ${name}`));
+  if (!button) throw new Error(`no step named ${name}`);
+  await user.click(button);
+}
 
 const BUTTON_PICK = {
   selector: "main > section:nth-of-type(2) > button",
@@ -75,20 +91,23 @@ describe("picking on the page", () => {
     const before = document.activeElement;
     deliver(t, { cv: 1, type: "picked", ...BUTTON_PICK });
     expect(screen.getByRole("status").textContent).toBe("Picked: Button 'Add to cart'.");
-    expect(screen.getByRole("button", { name: "Use this click" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Pick again" })).toBeInTheDocument();
+    // The goal pick's controls are the Metrics step's, not the page changes'.
+    expect(screen.queryByRole("button", { name: "Use this click" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Pick again" })).toBeNull();
     expect(document.activeElement).toBe(before);
     expect(postedAfterHello(t)).toEqual([
       ["ready", {}, SITE],
+      ["preview", { changes: [] }, SITE],
       ["mode", { mode: "pick" }, SITE],
     ]);
   });
 
-  it("[Use this click] only fills the panel; [Pick again] picks again; [Stop picking] stops", async () => {
+  it("in the Metrics step, [Use this click] only fills the panel; [Pick again] picks again; [Stop picking] stops", async () => {
     const user = userEvent.setup();
-    const t = makeEnv(() => opened);
+    const t = makeEnv(() => openedWithPage);
     await openPanel(t);
-    await user.click(screen.getByRole("button", { name: "Pick an element on the page" }));
+    await goTo(user, "Metrics");
+    await user.click(screen.getByRole("button", { name: "Pick a click on the page" }));
     deliver(t, { cv: 1, type: "picked", ...BUTTON_PICK });
     await user.click(screen.getByRole("button", { name: "Use this click" }));
     expect(screen.getByText("Chosen: Button 'Add to cart'. Nothing is saved yet.")).toBeInTheDocument();
@@ -96,6 +115,7 @@ describe("picking on the page", () => {
     await user.click(screen.getByRole("button", { name: "Stop picking" }));
     expect(postedAfterHello(t).map(([type, payload]) => [type, payload])).toEqual([
       ["ready", {}],
+      ["preview", { changes: [] }],
       ["mode", { mode: "pick" }],
       ["mode", { mode: "pick" }],
       ["mode", { mode: "interact" }],
@@ -105,7 +125,7 @@ describe("picking on the page", () => {
 });
 
 describe("picking by keyboard through the page outline", () => {
-  it("asks for the outline, outlines each item it reaches, and moves focus to [Use this click] after a pick", async () => {
+  it("asks for the outline, outlines each item it reaches, and moves focus to what was picked", async () => {
     const user = userEvent.setup();
     const t = makeEnv(() => opened);
     await openPanel(t);
@@ -123,7 +143,7 @@ describe("picking by keyboard through the page outline", () => {
     expect(document.activeElement).toHaveTextContent("Button 'Add to cart'");
     await user.keyboard("{Enter}");
     expect(screen.getByRole("status").textContent).toBe("Picked: Button 'Add to cart'.");
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Use this click" }));
+    expect(document.activeElement).toBe(screen.getByRole("status"));
     expect(postedOfType(t.parent, "highlight").map((post) => (post.message as { selector: unknown }).selector)).toEqual([
       "h1",
       BUTTON_PICK.selector,
@@ -155,9 +175,12 @@ describe("closing", () => {
 describe("the whole flow", () => {
   it("posts only the types the panel sends, to the page's exact origin, and calls no write route", async () => {
     const user = userEvent.setup();
-    const t = makeEnv((call) => (call.method === "POST" ? opened : { status: 200, body: sessionBody() }));
+    const t = makeEnv((call) => (call.method === "POST" ? openedWithPage : { status: 200, body: sessionBody() }));
     await openPanel(t);
     await user.click(screen.getByRole("button", { name: "Pick an element on the page" }));
+    deliver(t, { cv: 1, type: "picked", ...BUTTON_PICK });
+    await goTo(user, "Metrics");
+    await user.click(screen.getByRole("button", { name: "Pick a click on the page" }));
     deliver(t, { cv: 1, type: "picked", ...BUTTON_PICK });
     await user.click(screen.getByRole("button", { name: "Use this click" }));
     await user.click(screen.getByRole("button", { name: "Page outline" }));

@@ -421,11 +421,17 @@ const PRIORS_HELP =
 const MUST_POSITIVE = 'Must be greater than 0.';
 const MUST_BETWEEN = 'Must be more than 0 and less than 1.';
 
+/** #2214: the prior is read for a conversion only, and the loss threshold's unit depends on the metric. */
+const PRIOR_SCOPE = 'Conversion metrics only.';
+const LOSS_UNIT =
+  'For a conversion metric, a difference in conversion rate; for a revenue, count, duration ' +
+  "or custom metric, a fraction of the control's mean per user.";
+
 /** Each field: its label, its test id, the value it starts with, and its help. No prior family (T337). */
 const PRIOR_FIELDS: [string, string, string, string][] = [
-  ['Prior alpha', 'bayesian-alpha', '1.0', `Default 1.0. ${MUST_POSITIVE}`],
-  ['Prior beta', 'bayesian-beta', '1.0', `Default 1.0. ${MUST_POSITIVE}`],
-  ['Loss threshold', 'bayesian-loss-threshold', '0.001', `Default 0.001. ${MUST_POSITIVE}`],
+  ['Prior alpha', 'bayesian-alpha', '1.0', `Default 1.0. ${PRIOR_SCOPE} ${MUST_POSITIVE}`],
+  ['Prior beta', 'bayesian-beta', '1.0', `Default 1.0. ${PRIOR_SCOPE} ${MUST_POSITIVE}`],
+  ['Loss threshold', 'bayesian-loss-threshold', '0.001', `Default 0.001. ${LOSS_UNIT} ${MUST_POSITIVE}`],
   ['Credible level', 'bayesian-credible-level', '0.95', `Default 0.95. ${MUST_BETWEEN}`],
 ];
 
@@ -546,7 +552,7 @@ describe('#442: Advanced Bayesian settings, set when creating an experiment', ()
     const alpha = screen.getByTestId('bayesian-alpha');
     expect(screen.getByTestId('bayesian-alpha-error').textContent).toBe(MUST_POSITIVE);
     expect(alpha).toHaveAttribute('aria-invalid', 'true');
-    expect(alpha).toHaveAccessibleDescription(`Default 1.0. ${MUST_POSITIVE} ${MUST_POSITIVE}`);
+    expect(alpha).toHaveAccessibleDescription(`Default 1.0. ${PRIOR_SCOPE} ${MUST_POSITIVE} ${MUST_POSITIVE}`);
 
     pressCreate(advanced);
     await waitFor(() =>

@@ -708,11 +708,12 @@ def test_post_checks_permission_before_the_body(viewer_client):
 
 
 @pytest.mark.regression
-def test_put_checks_the_body_before_permission(viewer_client, make_feature_flag):
-    """PUT checks permission in the handler, after FastAPI validated the body."""
+def test_put_checks_permission_before_the_body(viewer_client, make_feature_flag):
+    """PUT's permission is a dependency too, so a role that may not change
+    flags gets 403 for a body the schema refuses as for one it accepts."""
     flag = make_feature_flag()
     response = viewer_client.put(f"{COLLECTION}/{flag.id}", json={"rules": {}})
-    assert _errors(response) == [("extra_forbidden", ["body", "rules"])]
+    assert response.status_code == 403, response.text
 
     allowed_shape = viewer_client.put(
         f"{COLLECTION}/{flag.id}", json={"description": "x"}

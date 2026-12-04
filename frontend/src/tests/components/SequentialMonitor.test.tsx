@@ -190,4 +190,46 @@ describe('SequentialMonitor', () => {
     rerender(<SequentialMonitor data={fullData} lowerIsBetter={false} />);
     expect(screen.getByTestId('early-stopping-banner')).toHaveAttribute('data-direction', 'better');
   });
+
+  // #2214: a mean metric's interval is a difference in its value per user.
+  const meanData: SequentialTestingResponse = {
+    ...fullData,
+    analysis: 'mean',
+    metric_id: 'm-1',
+    confidence_sequence: { lower: 0.4, upper: 2.6, width: 2.2, sample_size: 4000 },
+  };
+
+  it('names the mean it compares and shows its interval as signed amounts', () => {
+    render(<SequentialMonitor data={meanData} meanLabel="revenue per user" />);
+    expect(screen.getByTestId('sequential-analysis-line')).toHaveTextContent(
+      'Difference in revenue per user, treatment minus control, over every assigned user (0 for a user with none).'
+    );
+    expect(screen.getByTestId('confidence-sequence')).toHaveTextContent(
+      'Always-Valid Confidence Interval — difference in revenue per user'
+    );
+    expect(screen.getByTestId('ci-lower')).toHaveTextContent('+0.40');
+    expect(screen.getByTestId('ci-upper')).toHaveTextContent('+2.60');
+    expect(screen.getByTestId('ci-width')).toHaveTextContent('2.20');
+    expect(screen.getByTestId('ci-n')).toHaveTextContent('4,000');
+  });
+
+  it('calls a mean it cannot name the mean per user', () => {
+    render(<SequentialMonitor data={meanData} />);
+    expect(screen.getByTestId('sequential-analysis-line')).toHaveTextContent(
+      'Difference in mean per user, treatment minus control'
+    );
+  });
+
+  it.each([
+    ['a proportion', { ...fullData, analysis: 'proportion' as const }],
+    ['an answer without analysis', fullData],
+  ])('shows %s as it always was', (_name, data) => {
+    render(<SequentialMonitor data={data} meanLabel="revenue per user" />);
+    expect(screen.queryByTestId('sequential-analysis-line')).toBeNull();
+    expect(screen.getByTestId('confidence-sequence')).toHaveTextContent(
+      /^Always-Valid Confidence IntervalLower/
+    );
+    expect(screen.getByTestId('ci-lower')).toHaveTextContent('0.0050');
+    expect(screen.getByTestId('ci-width')).toHaveTextContent('0.0300');
+  });
 });

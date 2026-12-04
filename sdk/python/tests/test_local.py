@@ -152,9 +152,10 @@ def test_the_vectors_through_get_feature_flag(no_thread):
     assert client.ready(0) == ReadyResult(True, VECTORS["ruleset"]["version"])
 
     # The flags this ruleset sends to the server are exactly its active "remote" ones, computed here
-    # from the file so the list cannot drift without this failing.
+    # from the file so the list cannot drift without this failing. 70: the 16 flags that require
+    # another flag (#2014) are among them.
     remote_keys = sorted(f["key"] for f in VECTORS["ruleset"]["flags"] if f.get("active") and f.get("evaluation") == "remote")
-    assert len(remote_keys) == 54
+    assert len(remote_keys) == 70
     assert client.status().server_evaluated_flags == remote_keys
 
     wrong, unsendable = [], []

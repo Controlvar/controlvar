@@ -546,9 +546,15 @@ class TestBayesianDirection:
         from datetime import datetime, timezone
         from unittest.mock import MagicMock
 
+        # The response names the metric by its id (#2214), so each is a UUID.
+        ids = {
+            "purchase": "99999999-0000-4000-8000-0000000000a1",
+            "uninstall": "99999999-0000-4000-8000-0000000000a2",
+        }
+
         def metric(name, event, is_primary, lower_is_better):
             return SimpleNamespace(
-                id=f"{event}-0000",
+                id=ids[event],
                 name=name,
                 event_name=event,
                 metric_type="conversion",

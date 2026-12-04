@@ -117,6 +117,14 @@ export interface EditorOptions {
   exchange?: (call: ApiCall) => ApiAnswer;
   /** Answers GET …/sessions/current; the default is the session. */
   current?: (call: ApiCall) => ApiAnswer;
+  /** Answers PUT …/sessions/current/variants/{id}/changes; without it, 404 as for any other path. */
+  save?: (call: ApiCall) => ApiAnswer;
+  /** Answers PATCH …/sessions/current/experiment (a design step's save); without it, 404. */
+  design?: (call: ApiCall) => ApiAnswer;
+  /** Answers GET …/sessions/current/segments; without it, 404. */
+  segments?: (call: ApiCall) => ApiAnswer;
+  /** Answers GET …/sessions/current/exclusion-groups; without it, 404. */
+  groups?: (call: ApiCall) => ApiAnswer;
   /** Other pages on EDITOR, by path. */
   pages?: Record<string, string>;
   /** Changes the panel page's HTML before it is served (for a test that plants a change). */
@@ -171,6 +179,14 @@ export async function routeEditor(context: BrowserContext, options: EditorOption
         answer = options.exchange ? options.exchange(call) : { status: 201, body: { ...sessionState(), token: TOKEN } };
       } else if (call.method === "GET" && pathname === `${SESSIONS_PATH}/current`) {
         answer = options.current ? options.current(call) : { status: 200, body: sessionState() };
+      } else if (call.method === "PUT" && options.save && /^\/api\/v1\/visual-editor\/sessions\/current\/variants\/[^/]+\/changes$/.test(pathname)) {
+        answer = options.save(call);
+      } else if (call.method === "PATCH" && options.design && pathname === `${SESSIONS_PATH}/current/experiment`) {
+        answer = options.design(call);
+      } else if (call.method === "GET" && options.segments && pathname === `${SESSIONS_PATH}/current/segments`) {
+        answer = options.segments(call);
+      } else if (call.method === "GET" && options.groups && pathname === `${SESSIONS_PATH}/current/exclusion-groups`) {
+        answer = options.groups(call);
       }
       await route.fulfill({
         status: answer.status,

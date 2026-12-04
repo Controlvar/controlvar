@@ -57,9 +57,10 @@ function canarySession(): Record<string, unknown> {
     ...state,
     experiment: {
       ...state.experiment,
+      pages: [{ match: "prefix", url: `${SITE}/` }],
       targeting_rules: { groups: [{ conditions: [{ attribute: "segment", operator: "in", value: ["seg-canary-41"] }] }] },
       exclusion_group_id: "grp-canary-42",
-      metrics: [{ id: "metric-canary-44", event_name: "buy" }],
+      metrics: [{ id: "metric-canary-44", name: "Purchases", event_name: "buy", metric_type: "conversion", is_primary: true }],
       holdout_percentage: 7.3,
       qa_emails: ["qa-canary-45@example.test"],
     },
@@ -150,6 +151,8 @@ test("a pick on the page and one from the page outline only fill the panel; clos
   await page.click("#buy");
   await expect(frame.getByRole("status")).toHaveText("Picked: Button 'Add to cart'.");
 
+  // The goal pick is the Metrics step's.
+  await frame.getByRole("navigation", { name: "Steps" }).getByRole("button", { name: "4. Metrics" }).click();
   await frame.getByRole("button", { name: "Page outline" }).click();
   const outline = frame.getByRole("list", { name: "Elements on the page" });
   await expect(outline.getByRole("button")).toHaveText(["Heading 'Spring sale'", "Button 'Add to cart'", "Link 'Help'"]);
@@ -314,7 +317,7 @@ test.describe("accessibility", () => {
     }
   });
 
-  test("a keyboard-only walk picks through the page outline and ends on Use this click", async ({
+  test("a keyboard-only walk goes to Metrics, picks through the page outline and ends on Use this click", async ({
     page,
     context,
     visualPackage,
@@ -325,6 +328,9 @@ test.describe("accessibility", () => {
     const { frame } = await openEditor(page, context, visualPackage);
     await panelOpened(frame);
     const focused = () => frame.evaluate(() => document.activeElement?.textContent ?? "");
+    for (let i = 0; i < 20 && (await focused()) !== "4. Metrics"; i += 1) await page.keyboard.press(TAB);
+    expect(await focused(), "focus reached the Metrics step by Tab").toBe("4. Metrics");
+    await page.keyboard.press("Enter");
     for (let i = 0; i < 20 && (await focused()) !== "Page outline"; i += 1) await page.keyboard.press(TAB);
     expect(await focused(), "focus reached the page outline by Tab").toBe("Page outline");
     await page.keyboard.press("Enter");

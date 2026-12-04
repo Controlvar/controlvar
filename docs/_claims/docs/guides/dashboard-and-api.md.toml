@@ -64,7 +64,7 @@ text = "Roll a feature flag back from the safety page | Dashboard | Safety monit
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
-text = "Set a feature flag's per-flag safety config (error-rate and latency thresholds, rollback percentage) | API only | Safety monitoring"
+text = "Set a feature flag's per-flag safety config (error-rate and latency thresholds, rollback percentage) | Dashboard | Safety monitoring"
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]

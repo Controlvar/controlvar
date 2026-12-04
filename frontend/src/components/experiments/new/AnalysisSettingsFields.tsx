@@ -53,12 +53,23 @@ export const BAYESIAN_HELP =
   'best, using the priors under Advanced Bayesian settings (the defaults unless you change them). ' +
   'The frequentist results and the recommendation are unchanged.';
 
+/**
+ * What the prior applies to: a revenue, count, duration or custom metric's
+ * analysis has none (#2214).
+ */
+const PRIOR_SCOPE = 'Conversion metrics only.';
+
+/** The loss threshold's unit, which depends on the primary metric (#2214). */
+const LOSS_THRESHOLD_UNIT =
+  'For a conversion metric, a difference in conversion rate; for a revenue, count, duration ' +
+  "or custom metric, a fraction of the control's mean per user.";
+
 /** Advanced Bayesian settings (#442): the disclosure's name and each field's help. */
 export const BAYESIAN_CONFIG_TOGGLE = 'Advanced Bayesian settings';
 export const BAYESIAN_FIELD_HELPS: Record<BayesianNumberField, string> = {
-  alpha: `Default 1.0. ${MUST_BE_POSITIVE}`,
-  beta: `Default 1.0. ${MUST_BE_POSITIVE}`,
-  lossThreshold: `Default 0.001. ${MUST_BE_POSITIVE}`,
+  alpha: `Default 1.0. ${PRIOR_SCOPE} ${MUST_BE_POSITIVE}`,
+  beta: `Default 1.0. ${PRIOR_SCOPE} ${MUST_BE_POSITIVE}`,
+  lossThreshold: `Default 0.001. ${LOSS_THRESHOLD_UNIT} ${MUST_BE_POSITIVE}`,
   credibleLevel: `Default 0.95. ${MUST_BE_BETWEEN_0_AND_1}`,
 };
 

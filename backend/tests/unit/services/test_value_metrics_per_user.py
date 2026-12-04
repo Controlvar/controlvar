@@ -521,6 +521,12 @@ VALUE_RESULTS_FINGERPRINTS: Dict[str, str] = {
     # 1.14.0 (#1934): a metric's conversion window; no fixture here has one,
     # so 1.13.0's entries.
     "1.14.0": "91e20f3464393510a306f69a8dc1df666e5a49a7124005f376559a71e00da685",
+    # 1.15.0: a revenue, count, duration or custom metric's sequential
+    # analysis compares means, which no fixture here runs: 1.14.0's entries.
+    "1.15.0": "91e20f3464393510a306f69a8dc1df666e5a49a7124005f376559a71e00da685",
+    # 1.16.0: a revenue, count, duration or custom metric's Bayesian
+    # analysis compares means, which no fixture here runs: 1.15.0's entries.
+    "1.16.0": "91e20f3464393510a306f69a8dc1df666e5a49a7124005f376559a71e00da685",
 }
 
 

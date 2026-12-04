@@ -35,12 +35,12 @@ heads, in each profile, and run the documented commands. Then:
    than one; and a deadlock with a session updating a key ends it with the
    same refusal;
 6. the previous release's code (this tree without the revision, the models'
-   additions and the environment routes, where every key is a production key
-   and nothing reads or writes a side row) creates, sets, lists, builds the
-   ruleset and evaluates on this schema exactly as this release does, through
-   its routes too, ignoring a staging row; this release turns the flag off
-   through the stable PUT, and through production's environment PUT, and the
-   previous release answers ``inactive`` each time;
+   additions, the environment routes and the approval gate, where every key is
+   a production key and nothing reads or writes a side row) creates, sets,
+   lists, builds the ruleset and evaluates on this schema exactly as this
+   release does, through its routes too, ignoring a staging row; this release
+   turns the flag off through the stable PUT, and through production's
+   environment PUT, and the previous release answers ``inactive`` each time;
 7. the staging-key leg: the previous release treats a staging key as a
    production key: production's configuration on ``/evaluate``, its server
    error report counted, its evaluation counts recorded, and its assignment,
@@ -105,9 +105,16 @@ from backend.scripts.generate_ruleset_vectors import (
     VECTORS_PATH,
 )
 from backend.tests.integration.database import tree_profiles
+from backend.tests.integration.database.approval_gate_path import (
+    without_the_approval_gate,
+)
+from backend.tests.integration.database.experiment_coverage_column import (
+    without_the_experiment_coverage,
+)
 from backend.tests.integration.database.metric_window_column import (
     without_the_metric_window,
 )
+from backend.tests.integration.database.prerequisite_read_path import NOTHING_READ
 from backend.tests.integration.database.split_read_path import without_the_read_path
 from backend.tests.integration.database.tree_profiles import CORE, FULL
 from backend.tests.unit.services.test_sdk_ruleset_vectors import (
@@ -119,11 +126,17 @@ pytestmark = [pytest.mark.integration]
 #: This revision, and the core revision it extends (0.48.0's core head).
 REVISION = "t2011_flag_environments"
 PREVIOUS_CORE_HEAD = "t449_identity_aliases"
-#: The core head of this tree: ``t1934_metric_window`` (#1934), whose downgrade
+#: The core head of this tree: ``t1932_experiment_coverage`` (#1932), whose
+#: downgrade drops ``experiments.coverage_percentage``, after
+#: ``t2014_flag_prerequisites`` (#2014), whose
+#: downgrade drops ``flag_prerequisites``, after ``t2013_flag_approvals``
+#: (#2013), whose downgrade
+#: drops ``flag_environment_policies`` and ``flag_approval_requests``, after
+#: ``t1934_metric_window`` (#1934), whose downgrade
 #: drops ``metrics.conversion_window_hours``, after ``t2012_flag_split``
 #: (#2012), the revision after this one, whose downgrade drops
 #: ``feature_flags.split`` and ``flag_environment_settings.split``.
-CORE_HEAD = "t1934_metric_window"
+CORE_HEAD = "t1932_experiment_coverage"
 MODULES_HEAD = "modules_0006_saml_requests"
 #: The core revisions after this one, which the previous release does not have
 #: either, and the side table's columns they add: this file compares what this
@@ -382,11 +395,17 @@ def _bootstrapped(profile, schema, tmp_path):
 
 def _to_previous_release(engine, profile, schema) -> None:
     """Turn a bootstrapped *schema* into what 0.48.0 left: no side table, no
-    key column or check, nothing a later revision adds, 0.48.0's heads."""
+    key column or check, nothing a later revision adds to an existing table,
+    0.48.0's heads."""
     with engine.begin() as conn:
         # IF EXISTS: a plant that removes them from the model leaves create_all
         # without them, and the test must reach the assertion that says so.
         conn.execute(text(f'DROP TABLE IF EXISTS "{schema}".{TABLE}'))
+        # t2013_flag_approvals' two tables (#2013) and
+        # t2014_flag_prerequisites' table (#2014) stay: an upgrade from here
+        # meets them as create_all left them and adds nothing to them.
+        # test_flag_approvals_migration.py and
+        # test_flag_prerequisites_migration.py drop them for their own start.
         conn.execute(
             text(f'ALTER TABLE "{schema}".feature_flags DROP COLUMN IF EXISTS split')
         )
@@ -394,6 +413,12 @@ def _to_previous_release(engine, profile, schema) -> None:
             text(
                 f'ALTER TABLE "{schema}".metrics '
                 "DROP COLUMN IF EXISTS conversion_window_hours"
+            )
+        )
+        conn.execute(
+            text(
+                f'ALTER TABLE "{schema}".experiments '
+                "DROP COLUMN IF EXISTS coverage_percentage"
             )
         )
         conn.execute(
@@ -1486,8 +1511,10 @@ _MODEL_DECLARATIONS = {
 
 #: The module the key routes read the side rows through, as 0.48.0 answers: from
 #: the flag rows alone. Asked about any other environment, it fails the request.
-_FLAG_ROWS_ONLY = textwrap.dedent(
-    """
+#: It reads no prerequisites either (#2014): ``NOTHING_READ``.
+_FLAG_ROWS_ONLY = (
+    textwrap.dedent(
+        """
     from backend.app.models.feature_flag import FeatureFlag, FeatureFlagStatus
 
 
@@ -1509,6 +1536,9 @@ _FLAG_ROWS_ONLY = textwrap.dedent(
             .all()
         )
     """
+    )
+    + "\n\n"
+    + NOTHING_READ
 )
 
 
@@ -1554,8 +1584,9 @@ _WITHOUT_SIDE_ROWS = {
 
 def _previous_release(profile: str, tmp_path) -> Path:
     """Release N-1 (0.48.0): a copy of this tree without the revision and the
-    ones after it, the models' additions and the environment routes, where every
-    key is a production key, nothing reads or writes a side row and no flag
+    ones after it, the models' additions, the environment routes and the
+    approval gate (``approval_gate_path.py``), where every key is a production
+    key, nothing reads or writes a side row or an approval table and no flag
     serves a split or a rule's own value.
     ``core/flag_environments.py`` stays: the names of the environments, and a
     view of a side row that nothing left in the copy makes."""
@@ -1566,9 +1597,12 @@ def _previous_release(profile: str, tmp_path) -> Path:
         tree = tree_profiles.core_tree(destination)
     versions = tree / "backend" / "app" / "db" / "migrations" / "versions"
     without_the_metric_window(tree)
+    without_the_experiment_coverage(tree)
     for revision in (REVISION, *LATER_REVISIONS):
         (revision_file,) = versions.glob(f"{revision}_*.py")
         revision_file.unlink()
+    # Before the environment routes are replaced: it edits them too.
+    without_the_approval_gate(tree)
     for parts, (line, stub) in _WITHOUT_SIDE_ROWS.items():
         module = tree.joinpath(*parts)
         assert line in module.read_text(encoding="utf-8"), f"{module}: update it"

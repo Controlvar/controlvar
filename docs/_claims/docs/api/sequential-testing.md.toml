@@ -147,6 +147,70 @@ text = "An arm in which every user has the same outcome (nobody converts, or eve
 by = ["test:backend/tests/unit/stats_validation/test_sequential_confidence_sequence.py::test_all_or_nothing_arms_get_a_finite_interval"]
 
 [[unit]]
+text = "A revenue, count, duration or custom metric"
+by = ["exempt:label"]
+
+[[unit]]
+text = "When the primary metric is a revenue, count, duration or custom metric, the analysis compares its mean per assigned user, on the values the results read for it."
+by = [
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_sequential_analysis_of_a_mean_metric_compares_its_means",
+    "test:backend/tests/unit/services/test_sequential_means.py::test_the_route_compares_the_means_of_a_revenue_metric",
+]
+
+[[unit]]
+text = "A user's value is the total of their events' values, or for a count metric their number of events, counted within the metric's conversion window when it has one; a user with none is 0."
+by = [
+    "test:backend/tests/integration/api/test_sequential_results_routes.py::test_a_mean_metric_is_compared_by_each_users_value",
+    "test:backend/tests/integration/api/test_metric_window_results.py::test_every_view_counts_the_window_for_a_revenue_primary",
+    "test:backend/tests/unit/services/test_sequential_means.py::test_a_count_metric_is_compared_by_its_number_of_events",
+]
+
+[[unit]]
+text = "The response says \"analysis\": \"mean\", where a conversion metric's says \"proportion\", and metric_id names the metric."
+by = [
+    "test:backend/tests/unit/services/test_sequential_means.py::test_the_route_compares_the_means_of_a_revenue_metric",
+    "test:backend/tests/unit/services/test_sequential_means.py::test_a_conversion_metric_is_compared_as_a_proportion",
+    "test:backend/tests/integration/api/test_sequential_results_routes.py::test_a_conversion_counts_the_users_who_sent_the_event",
+]
+
+[[unit]]
+text = "The estimate is the treatment's mean minus the control's, and V is s²p (1/n_c + 1/n_t), where s²p is the variance per user pooled over both arms."
+by = [
+    "test:backend/tests/unit/services/test_sequential_means.py::test_an_uneven_split_reads_the_pooled_variance",
+    "test:backend/tests/unit/services/test_sequential_means.py::test_the_known_answers_are_the_datasets_own",
+    "test:backend/tests/integration/api/test_sequential_results_routes.py::test_a_mean_metric_is_compared_by_each_users_value",
+]
+
+[[unit]]
+text = "The mixing variance is tau_squared times s²p: for a mean, tau_squared is a multiple of the per-user variance, so the answer is the same in any unit."
+by = [
+    "test:backend/tests/unit/services/test_sequential_means.py::test_the_answer_is_the_same_in_any_unit",
+    "test:backend/tests/unit/services/test_sequential_means.py::test_the_known_answers_are_the_datasets_own",
+]
+
+[[unit]]
+text = "The interval is in the metric's unit and is not clipped."
+by = [
+    "test:backend/tests/unit/services/test_sequential_means.py::test_the_route_compares_the_means_of_a_revenue_metric",
+    "test:backend/tests/unit/services/test_sequential_means.py::test_the_answer_is_the_same_in_any_unit",
+]
+
+[[unit]]
+text = "While either arm has fewer than 2 users, or no user's value differs from their arm's mean, nothing is measured: lambda_ratio is 1, can_stop is false and confidence_sequence is null."
+by = [
+    "test:backend/tests/unit/services/test_sequential_means.py::test_nothing_is_measured_below_two_users_or_without_variance",
+    "test:backend/tests/unit/services/test_sequential_means.py::test_nothing_is_measured_when_each_arm_has_one_value",
+]
+
+[[unit]]
+text = "The variance is pooled because, when most users have 0 and a few have a lot, an arm's own variance moves with its mean, which at an uneven split stops A/A experiments far more often than α."
+by = ["exempt:theory"]
+
+[[unit]]
+text = "With the pooled variance, 2,000 generated A/A experiments on such revenue, read 20 times, stop within α at 600 against 5,400 users, 5,400 against 600, 6,000 against 54,000, 3,000 against 3,000 and 20,000 against 20,000."
+by = ["test:backend/tests/unit/stats_validation/test_sequential_means_battery.py::test_aa_experiments_stop_within_alpha_in_each_direction"]
+
+[[unit]]
 text = "Alpha Spending (not computed yet)"
 by = ["exempt:label"]
 
@@ -201,8 +265,9 @@ text = "sequential_testing_config.alpha | float | 0.05 | The significance level,
 by = ["docex:docs/api/sequential-testing.md#\"method\": \"msprt\""]
 
 [[unit]]
-text = "sequential_testing_config.tau_squared | float | 0.001 | The mSPRT mixing parameter, above 0 and at most 1"
+text = "sequential_testing_config.tau_squared | float | 0.001 | The mSPRT mixing parameter, above 0 and at most 1. For a revenue, count, duration or custom metric, a multiple of the per-user variance"
 by = [
+    "test:backend/tests/unit/services/test_sequential_means.py::test_the_answer_is_the_same_in_any_unit",
     "test:backend/tests/unit/api/test_sequential_decisions.py::test_tau_squared_outside_above_zero_and_at_most_one_is_refused",
     "test:backend/tests/unit/api/test_sequential_decisions.py::test_tau_squared_up_to_one_is_accepted",
     "test:backend/tests/unit/api/test_sequential_decisions.py::test_with_no_tau_squared_stored_the_analysis_uses_0001",
@@ -395,8 +460,11 @@ by = [
 ]
 
 [[unit]]
-text = "The response has no separate \"worse\" value, so read the direction from the confidence_sequence, which is the difference in rates, treatment minus control:"
-by = ["test:backend/tests/unit/api/test_sequential_contract.py::test_recommended_action_set_is_the_dashboard_type"]
+text = "The response has no separate \"worse\" value, so read the direction from the confidence_sequence, which is the difference, treatment minus control, in rates or, for a mean metric, in means:"
+by = [
+    "test:backend/tests/unit/api/test_sequential_contract.py::test_recommended_action_set_is_the_dashboard_type",
+    "test:backend/tests/unit/services/test_sequential_means.py::test_the_route_compares_the_means_of_a_revenue_metric",
+]
 
 [[unit]]
 text = "confidence_sequence | Metric where higher is better | Metric where lower is better (lower_is_better)"
@@ -441,23 +509,21 @@ by = [
 ]
 
 [[unit]]
-text = "Only for conversion metrics."
-by = ["exempt:label"]
+text = "It follows it for a mean metric too when the response says \"analysis\": \"mean\", and shows the interval as amounts per user."
+by = [
+    "test:frontend/src/tests/components/ResultsDashboard.test.tsx::judges a %s metric by its direction when the analysis compares its means",
+    "test:frontend/src/tests/components/ResultsDashboard.test.tsx::shows a mean analysis as amounts of the metric, with no percentage",
+]
 
 [[unit]]
-text = "The analysis counts the users who sent the metric's event (the same count the results use for a conversion), whatever the metric's metric_type, so the confidence_sequence is always a difference in the share of users who sent the event."
-by = ["test:backend/tests/integration/api/test_sequential_results_routes.py::test_it_counts_users_who_sent_the_event_whatever_the_metric_type"]
+text = "An older server compared every metric as the share of users who sent its event and does not send analysis."
+by = [
+    "test:backend/tests/integration/api/test_unfiltered_results_pinned.py::test_the_sequential_keys_are_all_that_moved_from_1_14_0",
+    "test:frontend/src/tests/components/ResultsDashboard.test.tsx::keeps an older answer without analysis as it was, and names no mean",
+]
 
 [[unit]]
-text = "For a conversion metric that share is the metric."
-by = ["test:frontend/src/tests/components/ResultsDashboard.test.tsx::keeps judging a conversion metric, whatever other metrics the experiment has"]
-
-[[unit]]
-text = "For a duration, count, revenue or custom metric it is not: with a lower-is-better metric such as a page load time, fewer treatment users sending the event can mean the page broke, not that it got faster."
-by = ["test:frontend/src/tests/components/ResultsDashboard.test.tsx::does not judge direction for a %s metric that is lower-is-better, with a negative interval"]
-
-[[unit]]
-text = "The table above therefore does not apply to those metrics, and the dashboard's banner does not judge their direction: it shows \"Significant change detected — direction unknown\" and leaves the call to you."
+text = "For its duration, count, revenue or custom metric the dashboard's banner does not judge the direction: it shows \"Significant change detected — direction unknown\" and leaves the call to you."
 by = [
     "test:frontend/src/tests/components/ResultsDashboard.test.tsx::does not judge direction for a %s metric that is lower-is-better, with a negative interval",
     "test:frontend/src/tests/components/ResultsDashboard.test.tsx::does not judge a non-conversion metric that is higher-is-better either",
