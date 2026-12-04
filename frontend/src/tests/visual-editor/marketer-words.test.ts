@@ -18,6 +18,7 @@ import fs from 'fs';
 import path from 'path';
 import * as panelTexts from '@/visual-editor/texts';
 import { PANEL_HEADING, WAITING_TEXT } from '@/visual-editor/PanelApp';
+import { CHOOSE_ATTRIBUTE_COPY } from '@/components/targeting/ConditionRow';
 import {
   VISUAL_SECTION_COPY,
   describeChange,
@@ -26,6 +27,9 @@ import {
 } from '@/components/experiments/visualDraft';
 import { START_CONFIRM_COPY, startQuestion } from '@/components/experiments/VisualStartConfirm';
 import { START_HELP, VISUAL_NO_START, VISUAL_STORED_START } from '@/components/experiments/ExperimentScheduleSection';
+import { PREVIEW_COPY, codeAlt, previewNotice } from '@/components/experiments/VisualPreviewControls';
+import { WEBSITE_KEY_COPY, websiteKeyName } from '@/components/experiments/WebsiteKeys';
+import { WARNING_ICON_LABEL, offSiteText } from '@/utils/offSite';
 import { visualDraft } from '../pages/helpers/visualExperiment';
 
 const BANNED = /\b(selectors?|dom|css|wysiwyg|payloads?|inject\w*|null)\b/i;
@@ -46,6 +50,17 @@ function panelStrings(): [string, string][] {
     pickedText: () => panelTexts.pickedText("Button 'Add to cart'"),
     chosenText: () => panelTexts.chosenText("Button 'Add to cart'"),
     contrastText: () => panelTexts.contrastText(3.2),
+    idListText: () => panelTexts.idListText('Beta customers'),
+    shareLabel: () => panelTexts.shareLabel('Variant B'),
+    splitTotalText: () => panelTexts.splitTotalText(90),
+    holdoutText: () => panelTexts.holdoutText(5),
+    clickMetricName: () => panelTexts.clickMetricName("Button 'Add to cart'"),
+    pageMetricName: () => panelTexts.pageMetricName('https://shop.example.com/thank-you'),
+    pageGoalText: () => panelTexts.pageGoalText('https://shop.example.com/thank-you'),
+    eventGoalText: () => panelTexts.eventGoalText('purchase'),
+    hiddenInText: () => panelTexts.hiddenInText('Variant B'),
+    notFoundInText: () => panelTexts.notFoundInText('Variant B'),
+    pageGoalNote: () => panelTexts.pageGoalNote('/thank-you', 'shop.example.com'),
     describePick: () =>
       [
         panelTexts.describePick(PICK),
@@ -70,6 +85,8 @@ function panelStrings(): [string, string][] {
     }
   }
   out.push(['PanelApp.tsx PANEL_HEADING', PANEL_HEADING], ['PanelApp.tsx WAITING_TEXT', WAITING_TEXT]);
+  // The rule builder's words in the panel's Who can join step.
+  for (const [key, item] of Object.entries(CHOOSE_ATTRIBUTE_COPY)) out.push([`ConditionRow.tsx ${key}`, item]);
   return out;
 }
 
@@ -108,6 +125,22 @@ function startStrings(): [string, string][] {
   return out;
 }
 
+/** The experiment page's preview controls, website keys and off-site warnings. */
+function previewAndKeyStrings(): [string, string][] {
+  const out: [string, string][] = [
+    ...Object.entries(PREVIEW_COPY).map(([k, v]): [string, string] => [`VisualPreviewControls.tsx ${k}`, v]),
+    ...Object.entries(WEBSITE_KEY_COPY).map(([k, v]): [string, string] => [`WebsiteKeys.tsx ${k}`, v]),
+  ];
+  out.push(['VisualPreviewControls.tsx previewNotice()', previewNotice('2026-12-01T10:00:00Z')]);
+  out.push(['VisualPreviewControls.tsx codeAlt()', codeAlt('Variant B')]);
+  out.push(['WebsiteKeys.tsx websiteKeyName()', websiteKeyName('shop.example.com')]);
+  out.push(['offSite.ts WARNING_ICON_LABEL', WARNING_ICON_LABEL]);
+  for (const kind of ['link', 'image'] as const) {
+    out.push([`offSite.ts offSiteText(${kind})`, offSiteText({ variant: 'Variant B', kind, host: 'pay.example.net' })]);
+  }
+  return out;
+}
+
 /** The documentation pages this work changes. */
 const DOCS = ['docs/guides/user-guide.md'];
 const REPO = path.join(__dirname, '..', '..', '..', '..');
@@ -128,7 +161,7 @@ function misspelt(strings: [string, string][]): string[] {
   return found;
 }
 
-const ALL = () => [...panelStrings(), ...sectionStrings(), ...startStrings()];
+const ALL = () => [...panelStrings(), ...sectionStrings(), ...startStrings(), ...previewAndKeyStrings()];
 
 describe('the glossary', () => {
   it('a planted word is named (positive control)', () => {
@@ -140,6 +173,7 @@ describe('the glossary', () => {
     expect(panelStrings().length).toBeGreaterThan(20);
     expect(sectionStrings().length).toBeGreaterThan(20);
     expect(startStrings().length).toBeGreaterThan(8);
+    expect(previewAndKeyStrings().length).toBeGreaterThan(15);
   });
 
   it('no banned word in any of these strings', () => {

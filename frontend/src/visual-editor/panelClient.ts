@@ -1,7 +1,8 @@
 /**
  * The visual editor panel's only API client (#1545). It calls the visual
  * editor's routes on the panel's own origin and nothing else (the exchange,
- * the session read and one variant's save), and keeps the
+ * the session read, one variant's save, the design save, and the segment and
+ * exclusion group reads), and keeps the
  * editor session's token in memory, in this module, for the life of the page:
  * it is never stored, never handed to the rest of the panel, and a new page
  * load starts without it.
@@ -49,6 +50,26 @@ export type SaveAnswer =
   | { kind: "refused"; status: number; detail: string }
   | { kind: "failed"; status: number | null };
 
+/** An active segment as the editor's read lists it: no rules, no members. */
+export interface EditorSegment {
+  id: string;
+  name: string;
+  kind: string;
+  rules_valid: boolean;
+}
+
+/** An active exclusion group as the editor's read lists it. */
+export interface EditorGroup {
+  id: string;
+  name: string;
+}
+
+/** What a list read came to: the items, or refused with the API's words, or failed. */
+export type ListAnswer<T> =
+  | { kind: "ok"; items: T[] }
+  | { kind: "refused"; status: number; detail: string }
+  | { kind: "failed"; status: number | null };
+
 export interface PanelClient {
   /** POST /sessions with the page's claim and the origin that handed it over. */
   exchange(claim: string, pageOrigin: string): Promise<ClientAnswer>;
@@ -56,6 +77,12 @@ export interface PanelClient {
   readSession(): Promise<ClientAnswer>;
   /** PUT /sessions/current/variants/{id}/changes with one variant's whole list of page changes. */
   saveChanges(variantId: string, changes: unknown[]): Promise<SaveAnswer>;
+  /** PATCH /sessions/current/experiment with the design's version and one step's part of the design. */
+  saveDesign(body: Record<string, unknown>): Promise<SaveAnswer>;
+  /** GET /sessions/current/segments: the segments Who can join may use. */
+  readSegments(): Promise<ListAnswer<EditorSegment>>;
+  /** GET /sessions/current/exclusion-groups: the groups Split may put the draft in. */
+  readGroups(): Promise<ListAnswer<EditorGroup>>;
 }
 
 type Fetch = (input: string, init: RequestInit) => Promise<Response>;
@@ -149,23 +176,65 @@ export function panelClient(owner: object, fetchImpl: Fetch): PanelClient {
     },
 
     async saveChanges(variantId, changes) {
-      const token = tokens.get(owner);
-      if (token === undefined) return { kind: "failed", status: null };
-      const response = await call(`${CURRENT}/variants/${encodeURIComponent(variantId)}/changes`, {
-        method: "PUT",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ version: 1, changes }),
+      return write("PUT", `${CURRENT}/variants/${encodeURIComponent(variantId)}/changes`, { version: 1, changes });
+    },
+
+    async saveDesign(body) {
+      return write("PATCH", `${CURRENT}/experiment`, body);
+    },
+
+    async readSegments() {
+      return list(`${CURRENT}/segments`, (item): item is EditorSegment => {
+        const { id, name, kind, rules_valid } = item as Record<string, unknown>;
+        return typeof id === "string" && typeof name === "string" && typeof kind === "string" && typeof rules_valid === "boolean";
       });
-      if (response === null) return { kind: "failed", status: null };
-      if (response.status === 200) {
-        const current = session(await readJson(response));
-        return current === null ? { kind: "failed", status: 200 } : { kind: "ok", session: current };
-      }
-      if (response.status < 400 || response.status >= 500) return { kind: "failed", status: response.status };
-      const detail = detailText(await readJson(response));
-      if (detail === null) return { kind: "failed", status: response.status };
-      if (response.status === 401) tokens.delete(owner);
-      return { kind: "refused", status: response.status, detail };
+    },
+
+    async readGroups() {
+      return list(`${CURRENT}/exclusion-groups`, (item): item is EditorGroup => {
+        const { id, name } = item as Record<string, unknown>;
+        return typeof id === "string" && typeof name === "string";
+      });
     },
   };
+
+  /** One write with the session's token: the session as answered, refused with the API's words, or failed. */
+  async function write(method: "PUT" | "PATCH", path: string, body: unknown): Promise<SaveAnswer> {
+    const token = tokens.get(owner);
+    if (token === undefined) return { kind: "failed", status: null };
+    const response = await call(path, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (response === null) return { kind: "failed", status: null };
+    if (response.status === 200) {
+      const current = session(await readJson(response));
+      return current === null ? { kind: "failed", status: 200 } : { kind: "ok", session: current };
+    }
+    if (response.status < 400 || response.status >= 500) return { kind: "failed", status: response.status };
+    const detail = detailText(await readJson(response));
+    if (detail === null) return { kind: "failed", status: response.status };
+    if (response.status === 401) tokens.delete(owner);
+    return { kind: "refused", status: response.status, detail };
+  }
+
+  /** One list read with the session's token: the items it can read, refused with the API's words, or failed. */
+  async function list<T>(path: string, isItem: (item: object) => item is T & object): Promise<ListAnswer<T>> {
+    const token = tokens.get(owner);
+    if (token === undefined) return { kind: "failed", status: null };
+    const response = await call(path, { method: "GET", headers: { Authorization: `Bearer ${token}` } });
+    if (response === null) return { kind: "failed", status: null };
+    if (response.status === 200) {
+      const body = await readJson(response);
+      if (!Array.isArray(body)) return { kind: "failed", status: 200 };
+      const items = body.filter((item): item is T & object => typeof item === "object" && item !== null && isItem(item));
+      return items.length === body.length ? { kind: "ok", items } : { kind: "failed", status: 200 };
+    }
+    if (response.status < 400 || response.status >= 500) return { kind: "failed", status: response.status };
+    const detail = detailText(await readJson(response));
+    if (detail === null) return { kind: "failed", status: response.status };
+    if (response.status === 401) tokens.delete(owner);
+    return { kind: "refused", status: response.status, detail };
+  }
 }

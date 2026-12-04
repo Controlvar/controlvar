@@ -173,6 +173,12 @@ export interface OperatorOptions {
    * because a segment cannot contain a segment.
    */
   allowSegments?: boolean;
+  /**
+   * Offer only these operators, of the ones the attribute has, in this
+   * list's order. Absent offers every one (every page but the visual
+   * editor's "Who can join" step).
+   */
+  only?: readonly OperatorType[];
 }
 
 /** The flag pages' builder: version operators on any attribute the builder has no type for, and on `FORMERLY_CUSTOM`. */
@@ -205,6 +211,10 @@ export function getOperatorsForAttribute(attribute: string, options: OperatorOpt
   }
   if (attribute === SEGMENT_ATTRIBUTE && options.allowSegments !== false) {
     operators = [...operators, ...SEGMENT_OPERATORS];
+  }
+  if (options.only) {
+    const offered = operators;
+    operators = options.only.filter((operator) => offered.includes(operator));
   }
   return operators;
 }

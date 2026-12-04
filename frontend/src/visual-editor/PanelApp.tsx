@@ -1,28 +1,36 @@
 import { useEffect, useRef, useState } from "react";
+import { AudienceStep } from "./AudienceStep";
 import { ChangesStep } from "./ChangesStep";
 import { browserEnv, startPanel, type PanelController, type PanelEnv, type PanelState } from "./controller";
+import { phonesOnly, STEPS, type Step } from "./design";
+import { MetricsStep } from "./MetricsStep";
+import { PickSection } from "./PickSection";
+import { SplitStep } from "./SplitStep";
+import { StartStep } from "./StartStep";
+import { StepNav } from "./StepParts";
 import {
-  chosenText,
   CLOSE_EDITOR,
   CLOSED_HEADING,
-  describePick,
   editingHeading,
   ENDING_TEXT,
   EXPERIMENT_LINK_TEXT,
   NESTED_TEXT,
   NOT_OPENED_HEADING,
   OPENING_TEXT,
-  OUTLINE_BUTTON,
-  OUTLINE_EMPTY,
-  OUTLINE_LABEL,
-  PICK_AGAIN,
-  PICK_BUTTON,
-  PICK_HEADING,
-  pickedText,
-  PICKING_TEXT,
-  STOP_PICKING,
-  USE_CLICK,
+  PHONES_ONLY_TEXT,
 } from "./texts";
+
+/** The panel's steps, in order. */
+export const PANEL_STEPS: readonly Step[] = STEPS;
+
+/** A link to the experiment's page in Controlvar, in a new tab. */
+function ExperimentLink({ id }: { id: string }) {
+  return (
+    <a href={`/experiments/${encodeURIComponent(id)}`} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">
+      {EXPERIMENT_LINK_TEXT}
+    </a>
+  );
+}
 
 /** The panel's root element: rendered on the server and in the browser. */
 export const PANEL_TEST_ID = "visual-editor-panel";
@@ -37,7 +45,6 @@ export const PANEL_HEADING = "Controlvar visual editor";
 export const WAITING_TEXT = "Waiting for your page.";
 
 const BUTTON = "rounded border border-gray-500 bg-white px-3 py-1 text-sm text-gray-900 hover:bg-gray-100";
-const PRIMARY = "rounded bg-blue-700 px-3 py-1 text-sm text-white hover:bg-blue-800";
 
 /** A heading that takes focus when shown, with its text in a live region. */
 function Notice({ heading, text }: { heading: string; text: string }) {
@@ -59,81 +66,20 @@ function Notice({ heading, text }: { heading: string; text: string }) {
 
 type Open = Extract<PanelState, { phase: "open" }>;
 
-/** Picking: pick mode, the page outline, and the pick. The pick fills the panel; picking saves nothing. */
-function Picking({ state, controller }: { state: Open; controller: PanelController }) {
-  const clickButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (state.fromOutline && state.picked !== null) clickButton.current?.focus();
-  }, [state.fromOutline, state.picked]);
-
-  return (
-    <section aria-labelledby="visual-editor-pick" className="mt-4">
-      <h3 id="visual-editor-pick" className="text-sm font-semibold">
-        {PICK_HEADING}
-      </h3>
-      {state.picking ? (
-        <>
-          <p role="status" className="mt-1 text-sm text-gray-700">
-            {PICKING_TEXT}
-          </p>
-          <button type="button" className={`mt-2 ${BUTTON}`} onClick={() => controller.stopPicking()}>
-            {STOP_PICKING}
-          </button>
-        </>
-      ) : (
-        <button type="button" className={`mt-2 ${PRIMARY}`} onClick={() => controller.pick()}>
-          {PICK_BUTTON}
-        </button>
-      )}
-      <button
-        type="button"
-        className={`ml-2 mt-2 ${BUTTON}`}
-        aria-expanded={state.outline !== null}
-        onClick={() => controller.showOutline()}
-      >
-        {OUTLINE_BUTTON}
-      </button>
-      {state.outline !== null ? (
-        state.outline.length > 0 ? (
-          <ul aria-label={OUTLINE_LABEL} className="mt-2 max-h-64 overflow-y-auto">
-            {state.outline.map((item, index) => (
-              <li key={`${index}-${item.selector}`}>
-                <button
-                  type="button"
-                  className="w-full truncate px-2 py-1 text-left text-sm text-gray-900 hover:bg-gray-100 focus:bg-gray-100"
-                  onFocus={() => controller.highlight(item.selector)}
-                  onMouseEnter={() => controller.highlight(item.selector)}
-                  onClick={() => controller.choose(item)}
-                >
-                  {describePick(item)}
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-2 text-sm text-gray-700">{OUTLINE_EMPTY}</p>
-        )
-      ) : null}
-      {state.picked !== null ? (
-        <div className="mt-3">
-          <p role="status" className="text-sm text-gray-900">
-            {pickedText(describePick(state.picked))}
-          </p>
-          <div className="mt-2">
-            <button ref={clickButton} type="button" className={PRIMARY} onClick={() => controller.useClick()}>
-              {USE_CLICK}
-            </button>
-            <button type="button" className={`ml-2 ${BUTTON}`} onClick={() => controller.pick()}>
-              {PICK_AGAIN}
-            </button>
-          </div>
-          {state.chosen !== null ? (
-            <p className="mt-2 text-sm text-gray-700">{chosenText(describePick(state.chosen))}</p>
-          ) : null}
-        </div>
-      ) : null}
-    </section>
-  );
+/** The step shown. */
+function CurrentStep({ state, controller }: { state: Open; controller: PanelController }) {
+  switch (state.step) {
+    case "audience":
+      return <AudienceStep state={state} controller={controller} />;
+    case "split":
+      return <SplitStep state={state} controller={controller} />;
+    case "metrics":
+      return <MetricsStep state={state} controller={controller} />;
+    case "start":
+      return <StartStep state={state} controller={controller} />;
+    default:
+      return <ChangesStep state={state} controller={controller} picking={<PickSection state={state} controller={controller} goal={false} />} />;
+  }
 }
 
 function View({ state, controller }: { state: PanelState; controller: PanelController }) {
@@ -164,16 +110,15 @@ function View({ state, controller }: { state: PanelState; controller: PanelContr
               {ENDING_TEXT}
             </p>
           ) : null}
-          <ChangesStep state={state} controller={controller} picking={<Picking state={state} controller={controller} />} />
+          {phonesOnly(state.design.targeting) ? (
+            <p className="mt-2 text-sm text-gray-900" data-testid="visual-editor-phones">
+              {PHONES_ONLY_TEXT} <ExperimentLink id={state.experiment.id} />
+            </p>
+          ) : null}
+          <StepNav state={state} controller={controller} steps={PANEL_STEPS} />
+          <CurrentStep state={state} controller={controller} />
           <p className="mt-4 text-sm">
-            <a
-              href={`/experiments/${encodeURIComponent(state.experiment.id)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-blue-700 underline"
-            >
-              {EXPERIMENT_LINK_TEXT}
-            </a>
+            <ExperimentLink id={state.experiment.id} />
           </p>
           <button type="button" className={`mt-3 ${BUTTON}`} onClick={() => controller.closeEditor()}>
             {CLOSE_EDITOR}

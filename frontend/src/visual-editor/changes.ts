@@ -14,12 +14,14 @@ import type { PickedElement } from "./controller";
 
 export type Change = VisualChange;
 
-/** A variant as the panel keeps it: its stored page changes. */
+/** A variant as the panel keeps it: its stored page changes and share of the traffic. */
 export interface PanelVariant {
   id: string;
   name: string;
   isControl: boolean;
   changes: Change[];
+  /** Its share of the traffic, in percent, as stored. */
+  share: number;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -34,7 +36,8 @@ export function readVariants(experiment: unknown): PanelVariant[] {
     if (!isRecord(variant) || typeof variant.id !== "string" || typeof variant.name !== "string") return [];
     const stored = variant.visual_changes;
     const changes = isRecord(stored) && Array.isArray(stored.changes) ? (stored.changes as Change[]) : [];
-    out.push({ id: variant.id, name: variant.name, isControl: variant.is_control === true, changes: [...changes] });
+    const share = typeof variant.traffic_allocation === "number" ? variant.traffic_allocation : 0;
+    out.push({ id: variant.id, name: variant.name, isControl: variant.is_control === true, changes: [...changes], share });
   }
   return out;
 }
@@ -115,6 +118,16 @@ export const STYLE_FIELDS = [
 ] as const;
 
 export type StyleField = (typeof STYLE_FIELDS)[number][0];
+
+/** Whether a Spacing value has a negative number in it ("-4px", "0 -1px", "calc(-1 * 8px)"); a subtraction is not one. */
+export function negativeSpacing(value: string): boolean {
+  return /(^|[\s(,])-(\d|\.\d)/.test(value);
+}
+
+/** Whether a change sets Spacing below 0. */
+export function spacingRefused(change: Change): boolean {
+  return change.op === "set_style" && typeof change.styles.padding === "string" && negativeSpacing(change.styles.padding);
+}
 
 /** Style: the fields that have a value; null when none has. */
 export function styleChange(pick: PickedElement, values: Partial<Record<StyleField, string>>): Change | null {

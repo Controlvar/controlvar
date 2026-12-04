@@ -59,6 +59,12 @@ export function readPages(experiment: Pick<Experiment, 'visual_config'>): Visual
   return pages;
 }
 
+/** The page the editor opens, from `visual_config`, or null. */
+export function readEditorUrl(experiment: Pick<Experiment, 'visual_config'>): string | null {
+  const config = experiment.visual_config;
+  return isRecord(config) && typeof config.editor_url === 'string' ? config.editor_url : null;
+}
+
 /**
  * A variant's page changes: [] when it has none, null when what is stored is
  * not a list of changes this page can read.
@@ -101,6 +107,14 @@ export function pageHosts(pages: VisualPage[]): string[] {
     if (host && !hosts.includes(host)) hosts.push(host);
   }
   return hosts;
+}
+
+/**
+ * The split in words: "Control 50%, Variant B 50%". The Start confirm and the
+ * visual editor's Start step both say it so.
+ */
+export function splitWords(variants: { name: string; traffic_allocation: number }[]): string {
+  return variants.map((v) => `${v.name} ${v.traffic_allocation}%`).join(', ');
 }
 
 /** "a", "a and b", "a, b and c". */
