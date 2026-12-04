@@ -68,6 +68,10 @@ text = "Set a feature flag's per-flag safety config (error-rate and latency thre
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
+text = "Set the flags a feature flag requires (its prerequisites) | API only | Flag prerequisites"
+by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
 text = "Invite users, change their role and whether they are active | Dashboard | Authentication user guide"
 by = ["mechanism:dashboard-and-api"]
 

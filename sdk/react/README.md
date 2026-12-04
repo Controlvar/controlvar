@@ -48,7 +48,7 @@ return isEnabled ? <NewSearch /> : <LegacySearch />;
 `variant` is `null` when off and `'on'` otherwise, and `config` is always `null`: the evaluate
 endpoint returns `config: null` for every flag. On error `error` is set and the flag is reported off,
 or, if it started from the Provider's `bootstrap`, keeps that answer. `reason`
-(`'targeting_rule' | 'rollout' | 'inactive' | 'error'`) says why the server decided; it is
+(`'targeting_rule' | 'rollout' | 'inactive' | 'prerequisite' | 'error'`) says why the server decided; it is
 `undefined` while loading, on error, or when the server does not send one.
 
 ### `useVariant(flagKey): string | null` — just the variant string (or `null` while loading / off / error).

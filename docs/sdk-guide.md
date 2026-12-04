@@ -59,7 +59,7 @@ limit for these paths: `SDK_RATE_LIMIT_PER_MINUTE` (default 6000/min).
 **Targeting context.** The user's attributes (`user.attributes` / `user_attributes`) are sent as `context`:
 in the `/tracking/assign` body, and on flag evaluation as `context=<url-encoded JSON>` (omitted when empty).
 A flag's targeting rules — as written in the dashboard rule editor — evaluate against them; the response's
-`reason` (`targeting_rule` / `rollout` / `inactive` / `error`) says which path decided. Attribute lookup is
+`reason` (`targeting_rule` / `rollout` / `inactive` / `prerequisite` / `error`) says which path decided. Attribute lookup is
 aliased: a top-level `country` also matches a rule on `user.country` (likewise `device.` / `app.` prefixes),
 and nested objects flatten to dotted keys (`{"app": {"version": "3.2.1"}}` answers `app.version`). The
 JavaScript, Python, React and Go SDKs send it on both calls; each SDK's page says what that SDK sends.

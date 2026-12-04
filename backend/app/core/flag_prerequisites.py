@@ -21,8 +21,9 @@ follows a flag's requirements it asks :func:`evaluation_problem`, which finds
 a cycle, a chain longer than :data:`MAX_DEPTH` links or more than
 :data:`MAX_REACH` flags reached anywhere below the flag: none can be stored
 through the API, so only a direct database write leaves one, and the flag then
-answers ``error``. Nothing writes the table yet: :func:`check_graph` has no
-caller.
+answers ``error``. ``PUT /api/v1/feature-flags/{flag_id}/prerequisites`` is the
+one writer of the table, and it calls :func:`check_graph` on the proposed list
+before it stores it.
 """
 
 from __future__ import annotations

@@ -73,6 +73,11 @@ WITNESSES: Dict[str, str] = {
     # (FlagSafetyConfig.tsx; a superuser saves, everyone else reads).
     "Set a feature flag's per-flag safety config (error-rate and latency "
     "thresholds, rollback percentage)": "safety-config-editor",
+    # #2014: the API sets a flag's prerequisites; the flag page's section that
+    # does it carries this id and flips the row to Dashboard.
+    "Set the flags a feature flag requires (its prerequisites)": (
+        "flag-prerequisites-section"
+    ),
     "Invite users, change their role and whether they are active": "user-management-page",
     "Change your own password (local sign-in)": "change-password-page",  # #503
     "Read the audit log, and download it as CSV or JSON": "audit-log-page",  # #915

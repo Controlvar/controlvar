@@ -295,7 +295,8 @@ writes it in the same transaction as the change; the
 written. An update records only the fields that changed, as
 `old_value` and `new_value` JSON; a create records the new entity's identifying fields in
 `new_value`, and a delete the old ones in `old_value`. Descriptions, hypotheses, targeting
-rules, segment rules, variants, a flag's values and split, metrics, an experiment's analysis
+rules, segment rules, variants, a flag's values and split, the value a flag is required to
+serve, metrics, an experiment's analysis
 configurations
 (`variance_reduction_config` for CUPED, `sequential_testing_config`, `bayesian_config`)
 and a visual experiment's pages, goals and page changes (`visual_config`,
@@ -310,6 +311,7 @@ No entry holds a password, a token, any part of an API key, or a request body.
 | `feature_flag_create` | `feature_flag` | `POST /feature-flags/` |
 | `feature_flag_update` | `feature_flag` | `PUT /feature-flags/{id}`; `/unarchive`; bulk `archive`; every change to one of the flag's rollout schedules or stages (`reason` is `rollout schedule <change>`, such as `rollout schedule activated`) |
 | `feature_flag_update` | `feature_flag` | `PUT /feature-flags/{id}/environments/production` and a promotion into production (beta), with what `PUT /feature-flags/{id}` records |
+| `feature_flag_update` | `feature_flag` | `PUT /feature-flags/{id}/prerequisites` (beta) changes the flags a flag requires; the same list again writes none. `old_value` and `new_value` hold `prerequisites`, the keys of the flags required, only when those keys changed; `new_value.changed_fields` names `prerequisites` for every change, including one to the value a flag is required to serve |
 | `feature_flag_update` | `feature_flag` | Bulk `archive` of a flag that was on in staging or development, which turns it off there: `old_value` and `new_value` are then `{"status", "environments"}`, with the `is_active` of each of those environments |
 | `feature_flag_environment_update` | `feature_flag` | `PUT /feature-flags/{id}/environments/{environment}` (beta) changes a flag's settings in staging or development. `old_value` and `new_value` name the `environment` and what changed of `is_active`, `rollout_percentage` and `configured` (whether the flag had settings there); a change of rules is named in `changed_fields` |
 | `feature_flag_promote` | `feature_flag` | `POST /feature-flags/{id}/environments/{target}/promote` (beta) copies a flag's settings from one environment into another. `old_value` and `new_value` are as for `feature_flag_environment_update`, with `from` and `to` |
@@ -412,7 +414,7 @@ entry. No entry ever holds:
   reason, never the code);
 - request bodies, IP addresses or user agents;
 - the contents of descriptions, hypotheses, targeting rules, segment rules, variants, a
-  flag's values and split, metrics, an experiment's CUPED, sequential testing and Bayesian configurations, and a
+  flag's values and split, the value a flag is required to serve, metrics, an experiment's CUPED, sequential testing and Bayesian configurations, and a
   visual experiment's pages, goals and page changes (a change to one is named under
   `changed_fields`);
 - error text;

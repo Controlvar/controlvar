@@ -538,8 +538,9 @@ by = [
 ]
 
 [[unit]]
-text = "Descriptions, hypotheses, targeting rules, segment rules, variants, a flag's values and split, metrics, an experiment's analysis configurations (variance_reduction_config for CUPED, sequential_testing_config, bayesian_config) and a visual experiment's pages, goals and page changes (visual_config, visual_changes) are never stored."
+text = "Descriptions, hypotheses, targeting rules, segment rules, variants, a flag's values and split, the value a flag is required to serve, metrics, an experiment's analysis configurations (variance_reduction_config for CUPED, sequential_testing_config, bayesian_config) and a visual experiment's pages, goals and page changes (visual_config, visual_changes) are never stored."
 by = [
+    "test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_each_change_writes_one_audit_entry_and_an_equal_list_writes_nothing",
     "test:backend/tests/integration/api/test_audit_route_events.py::test_free_text_never_reaches_an_entry",
     "test:backend/tests/integration/api/test_audit_analysis_settings.py::test_a_draft_put_of_an_analysis_setting_is_named_in_its_entry",
     "test:backend/tests/integration/api/test_visual_experiment_api.py::test_v30_a_save_names_visual_config_and_stores_none_of_it",
@@ -602,6 +603,10 @@ by = [
     "test:backend/tests/integration/api/test_flag_environments_api.py::test_a_put_to_production_is_the_stable_put",
     "test:backend/tests/integration/api/test_flag_environments_api.py::test_a_promotion_into_production_also_records_what_a_flag_update_records",
 ]
+
+[[unit]]
+text = "feature_flag_update | feature_flag | PUT /feature-flags/{id}/prerequisites (beta) changes the flags a flag requires; the same list again writes none. old_value and new_value hold prerequisites, the keys of the flags required, only when those keys changed; new_value.changed_fields names prerequisites for every change, including one to the value a flag is required to serve"
+by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_each_change_writes_one_audit_entry_and_an_equal_list_writes_nothing"]
 
 [[unit]]
 text = "feature_flag_update | feature_flag | Bulk archive of a flag that was on in staging or development, which turns it off there: old_value and new_value are then {\"status\", \"environments\"}, with the is_active of each of those environments"
@@ -1141,8 +1146,9 @@ text = "request bodies, IP addresses or user agents;"
 by = ["test:backend/tests/unit/models/test_audit_log_text_normalised.py"]
 
 [[unit]]
-text = "the contents of descriptions, hypotheses, targeting rules, segment rules, variants, a flag's values and split, metrics, an experiment's CUPED, sequential testing and Bayesian configurations, and a visual experiment's pages, goals and page changes (a change to one is named under changed_fields);"
+text = "the contents of descriptions, hypotheses, targeting rules, segment rules, variants, a flag's values and split, the value a flag is required to serve, metrics, an experiment's CUPED, sequential testing and Bayesian configurations, and a visual experiment's pages, goals and page changes (a change to one is named under changed_fields);"
 by = [
+    "test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_each_change_writes_one_audit_entry_and_an_equal_list_writes_nothing",
     "test:backend/tests/integration/api/test_audit_route_events.py::test_free_text_never_reaches_an_entry",
     "test:backend/tests/integration/api/test_audit_route_events.py::test_a_design_save_names_the_variants_and_metrics_it_changed",
     "test:backend/tests/integration/api/test_audit_analysis_settings.py::test_a_draft_put_of_an_analysis_setting_is_named_in_its_entry",
