@@ -423,6 +423,62 @@ def _normalise_analysis_configs(
     return data
 
 
+def _new_metric_id() -> UUID:
+    """The id of a metric row about to be added, chosen before the row is
+    flushed so that the CUPED covariate can name it (#2415)."""
+    import uuid
+
+    return uuid.uuid4()
+
+
+def _covariate_moved(
+    config: Optional[Dict[str, Any]], new_ids: Dict[str, UUID]
+) -> Optional[Dict[str, Any]]:
+    """*config* with its CUPED covariate on the metric that takes the place of
+    the one it names (#2415).
+
+    *new_ids* maps the id of each metric being replaced, written as the CUPED
+    results read it (``str(metric.id)``), to the id of the metric that takes
+    its place. When ``covariate_metric_id`` is none of them, *config* itself is
+    returned. Otherwise the result is a new dict: the JSONB column is
+    reassigned, never changed in place.
+    """
+    covariate = config.get("covariate_metric_id") if isinstance(config, dict) else None
+    new_id = new_ids.get(covariate) if isinstance(covariate, str) else None
+    if new_id is None:
+        return config
+    return {**config, "covariate_metric_id": str(new_id)}
+
+
+def _covariate_follows_its_metric(data: Dict[str, Any], experiment: Experiment) -> None:
+    """Prepare an update that re-creates the metrics (``metrics`` sent) so that
+    the CUPED covariate stays on its metric (#2415). Changes *data* in place.
+
+    Each metric sent gets the id of the row that will hold it. The covariate of
+    the config sent, else of the stored one, moves to the new metric with
+    exactly the name of the metric it names now, and the moved config is put in
+    *data*. A covariate that names none of the experiment's metrics, or a
+    metric no new one has the name of, is left as it is. Reads the stored
+    metrics and config; writes nothing.
+    """
+    metrics = data.get("metrics")
+    if metrics is None:
+        return
+    data["metrics"] = [{**metric, "id": _new_metric_id()} for metric in metrics]
+    by_name = {metric.get("name"): metric["id"] for metric in data["metrics"]}
+    config = data.get("variance_reduction_config", experiment.variance_reduction_config)
+    moved = _covariate_moved(
+        config,
+        {
+            str(metric.id): by_name[metric.name]
+            for metric in experiment.metric_definitions
+            if metric.name in by_name
+        },
+    )
+    if moved is not config:
+        data["variance_reduction_config"] = moved
+
+
 # --- each experiment's partial rollout buckets on its own id (#533) ------------
 #
 # The rules engine admits a user to a rule with a partial ``rollout_percentage``
@@ -926,6 +982,12 @@ class ExperimentService:
                 experiment, update_data["targeting_rules"]
             )
 
+        # A design save re-creates the metrics: each new one gets its id here,
+        # and the CUPED covariate moves to the new metric with its metric's
+        # name (#2415). Before any attribute or row changes: it reads the
+        # stored metrics and config.
+        _covariate_follows_its_metric(update_data, experiment)
+
         # Extract nested objects if present
         variants_data = update_data.pop("variants", None)
         metrics_data = update_data.pop("metrics", None)
@@ -1372,6 +1434,16 @@ class ExperimentService:
             },
         )
 
+        # Each metric's copy gets its id now, so that a CUPED covariate naming
+        # one of the source's metrics names that metric's copy (#2415). One
+        # naming none of them is copied as stored.
+        copy_ids = {
+            str(metric.id): _new_metric_id() for metric in experiment.metric_definitions
+        }
+        new_experiment.variance_reduction_config = _covariate_moved(
+            new_experiment.variance_reduction_config, copy_ids
+        )
+
         # A key of its own, generated as create does and with the same bounded
         # retry: the tracking API finds an experiment by key, so a clone with
         # none could never be assigned (#609).
@@ -1394,6 +1466,7 @@ class ExperimentService:
         for metric in experiment.metric_definitions:
             new_metric = Metric(
                 name=metric.name,
+                id=copy_ids[str(metric.id)],
                 description=metric.description,
                 event_name=metric.event_name,
                 metric_type=metric.metric_type,
