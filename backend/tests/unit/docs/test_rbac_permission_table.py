@@ -107,6 +107,11 @@ WORDS = {
     (E + "flag_environments.py", "update_flag_environment"): [
         (("feature_flag", "update"), "its settings in each environment")
     ],
+    # Who requested and who decided an approval request is shown as the
+    # audit log shows another user's entries (#2013).
+    ("api/flag_approval_gate.py", "read_requests"): [
+        (("audit_log", "read"), "other users' entries")
+    ],
     (E + "global_holdout.py", "_require_developer"): [
         (("experiment", "create"), "read the global holdout")
     ],
@@ -179,6 +184,10 @@ NO_WORDS = {
     (E + "llm_experiments.py", "list_llm_experiments"),
     (E + "llm_proxy.py", "get_llm_results"),
     (E + "llm_proxy.py", "llm_complete"),
+    # Asked before can_approve_flag_change, which no grant satisfies: a grant
+    # of feature_flag (update) admits no approval (#2013).
+    ("api/flag_approval_gate.py", "_read"),
+    (E + "flag_approvals.py", "_refuse_unless_approver"),
 }
 
 _ROW = re.compile(

@@ -23,6 +23,7 @@ from backend.app.api.v1.endpoints import (
     experiments,
     export,
     feature_flags,
+    flag_approvals,
     flag_environments,
     flag_evaluations,
     global_holdout,
@@ -116,6 +117,10 @@ def register_core_routers(router: APIRouter) -> APIRouter:
         flag_environments.environments_router,
         prefix="/environments",
         tags=["Feature Flags"],
+    )
+    # #2013: approval requests for flag changes (beta).
+    router.include_router(
+        flag_approvals.router, prefix="/approval-requests", tags=["Feature Flags"]
     )
     router.include_router(admin.router, prefix="/admin", tags=["Administration"])
     router.include_router(

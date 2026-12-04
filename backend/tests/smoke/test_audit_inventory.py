@@ -141,12 +141,34 @@ INVENTORY = {
     ),
     # --- a flag's settings per environment (#2011) ---------------------------
     # Staging and development, or production (what the flag's own PUT writes).
+    # Where the environment requires approval (#2013), the approval request
+    # it files instead.
     ("PUT", f"{V1}/feature-flags/{{flag_id}}/environments/{{environment}}"): Audited(
-        A.FEATURE_FLAG_ENVIRONMENT_UPDATE, A.FEATURE_FLAG_UPDATE
+        A.FEATURE_FLAG_ENVIRONMENT_UPDATE,
+        A.FEATURE_FLAG_UPDATE,
+        A.APPROVAL_REQUEST_CREATE,
     ),
     # Into production it also writes what the flag's own PUT writes.
     ("POST", f"{V1}/feature-flags/{{flag_id}}/environments/{{target}}/promote"): (
-        Audited(A.FEATURE_FLAG_PROMOTE, A.FEATURE_FLAG_UPDATE)
+        Audited(
+            A.FEATURE_FLAG_PROMOTE, A.FEATURE_FLAG_UPDATE, A.APPROVAL_REQUEST_CREATE
+        )
+    ),
+    # --- approval requests (#2013) --------------------------------------------
+    # Approving applies the change: its own entries, as the environment PUT or
+    # the promotion writes them, and the approval's; or the failure's.
+    ("POST", f"{V1}/approval-requests/{{request_id}}/approve"): Audited(
+        A.APPROVAL_REQUEST_APPROVE,
+        A.APPROVAL_REQUEST_FAIL,
+        A.FEATURE_FLAG_ENVIRONMENT_UPDATE,
+        A.FEATURE_FLAG_UPDATE,
+        A.FEATURE_FLAG_PROMOTE,
+    ),
+    ("POST", f"{V1}/approval-requests/{{request_id}}/reject"): Audited(
+        A.APPROVAL_REQUEST_REJECT
+    ),
+    ("POST", f"{V1}/approval-requests/{{request_id}}/cancel"): Audited(
+        A.APPROVAL_REQUEST_CANCEL
     ),
     # --- rollout schedules: an entry on the schedule's flag ------------------
     ("POST", f"{V1}/rollout-schedules/"): ROLLOUT,
@@ -371,7 +393,7 @@ def test_the_inventory_is_exact():
         f"unclassified: {sorted(found - set(INVENTORY))}; "
         f"gone: {sorted(set(INVENTORY) - found)}"
     )
-    assert len(INVENTORY) == 126
+    assert len(INVENTORY) == 129
 
 
 #: Where a flag's settings per environment are changed (#2011).

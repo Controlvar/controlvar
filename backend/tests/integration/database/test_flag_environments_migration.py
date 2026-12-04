@@ -35,12 +35,12 @@ heads, in each profile, and run the documented commands. Then:
    than one; and a deadlock with a session updating a key ends it with the
    same refusal;
 6. the previous release's code (this tree without the revision, the models'
-   additions and the environment routes, where every key is a production key
-   and nothing reads or writes a side row) creates, sets, lists, builds the
-   ruleset and evaluates on this schema exactly as this release does, through
-   its routes too, ignoring a staging row; this release turns the flag off
-   through the stable PUT, and through production's environment PUT, and the
-   previous release answers ``inactive`` each time;
+   additions, the environment routes and the approval gate, where every key is
+   a production key and nothing reads or writes a side row) creates, sets,
+   lists, builds the ruleset and evaluates on this schema exactly as this
+   release does, through its routes too, ignoring a staging row; this release
+   turns the flag off through the stable PUT, and through production's
+   environment PUT, and the previous release answers ``inactive`` each time;
 7. the staging-key leg: the previous release treats a staging key as a
    production key: production's configuration on ``/evaluate``, its server
    error report counted, its evaluation counts recorded, and its assignment,
@@ -105,6 +105,9 @@ from backend.scripts.generate_ruleset_vectors import (
     VECTORS_PATH,
 )
 from backend.tests.integration.database import tree_profiles
+from backend.tests.integration.database.approval_gate_path import (
+    without_the_approval_gate,
+)
 from backend.tests.integration.database.metric_window_column import (
     without_the_metric_window,
 )
@@ -1564,8 +1567,9 @@ _WITHOUT_SIDE_ROWS = {
 
 def _previous_release(profile: str, tmp_path) -> Path:
     """Release N-1 (0.48.0): a copy of this tree without the revision and the
-    ones after it, the models' additions and the environment routes, where every
-    key is a production key, nothing reads or writes a side row and no flag
+    ones after it, the models' additions, the environment routes and the
+    approval gate (``approval_gate_path.py``), where every key is a production
+    key, nothing reads or writes a side row or an approval table and no flag
     serves a split or a rule's own value.
     ``core/flag_environments.py`` stays: the names of the environments, and a
     view of a side row that nothing left in the copy makes."""
@@ -1579,6 +1583,8 @@ def _previous_release(profile: str, tmp_path) -> Path:
     for revision in (REVISION, *LATER_REVISIONS):
         (revision_file,) = versions.glob(f"{revision}_*.py")
         revision_file.unlink()
+    # Before the environment routes are replaced: it edits them too.
+    without_the_approval_gate(tree)
     for parts, (line, stub) in _WITHOUT_SIDE_ROWS.items():
         module = tree.joinpath(*parts)
         assert line in module.read_text(encoding="utf-8"), f"{module}: update it"

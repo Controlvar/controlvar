@@ -151,6 +151,8 @@ CLASSIFIED = {
     ("GET", "/api/v1/notifications/delivery-log", "status"): ENUM_FILTER,
     ("GET", "/api/v1/rollout-schedules/", "status"): SCHEMA_ENUM,
     ("GET", "/api/v1/segments", "status"): SCHEMA_ENUM,
+    # Approval requests (#2013): the five statuses, as the schema spells them.
+    ("GET", "/api/v1/approval-requests", "status"): SCHEMA_ENUM,
     ("GET", "/api/v1/experiments/", "status_filter"): EXPERIMENTS,
 }
 
@@ -180,7 +182,7 @@ def _found(document):
 
 def test_every_status_like_query_parameter_is_classified(document):
     assert set(_found(document)) == set(CLASSIFIED)
-    assert len(CLASSIFIED) == 8
+    assert len(CLASSIFIED) == 9
 
 
 def test_the_enum_filters_are_plain_strings_that_list_their_values(document):
