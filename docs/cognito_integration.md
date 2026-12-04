@@ -16,12 +16,13 @@ The platform uses AWS Cognito for user authentication and leverages Cognito grou
 
 ## Signing in under Cognito
 
-The dashboard does not yet sign in with Cognito. Sign in through the API with
+The dashboard signs in with Cognito through the Hosted UI when
+`COGNITO_DOMAIN` is set (beta: tested against a stand-in, not a real user pool). Sign in through the API with
 `POST /api/v1/auth/token`. SSO sign-in needs `AUTH_PROVIDER=local`.
 
-Under `AUTH_PROVIDER=cognito` the dashboard's sign-in form answers that its endpoint is not
-available, and an SSO sign-in does not sign the user in. Dashboard sign-in
-under Cognito is tracked in [#708](https://github.com/Controlvar/controlvar/issues/708).
+Under `AUTH_PROVIDER=cognito` the dashboard's sign-in page has one button, which goes to the
+Hosted UI, and no password form. An SSO sign-in does not sign the user in. Checking dashboard
+sign-in against a real user pool is tracked in [#708](https://github.com/Controlvar/controlvar/issues/708).
 
 ## Required settings
 
@@ -159,8 +160,8 @@ their account on the platform.
 5. **First sign-in.** The user calls `POST /api/v1/auth/token` (form fields `username` and
    `password`), then `GET /api/v1/users/me` with the access token. That first authenticated
    call creates their account (see
-   [How a sign-in finds its account](#how-a-sign-in-finds-its-account)). The dashboard does
-   not yet sign in with Cognito.
+   [How a sign-in finds its account](#how-a-sign-in-finds-its-account)). The dashboard signs in with Cognito through the Hosted UI when
+   `COGNITO_DOMAIN` is set (beta: tested against a stand-in, not a real user pool).
 
 6. **If the user cannot sign in with the password you set,** they still have a temporary
    password: step 3 was skipped or run without `--permanent`, or Cognito sent an invitation
