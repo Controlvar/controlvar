@@ -57,6 +57,8 @@ const FILES = [
   // Unarchive), and the archived flag's note on both flag pages.
   'components/feature-flags/FlagManageSection.tsx',
   'components/feature-flags/ArchivedFlag.tsx',
+  // #2014: the flag page's Prerequisites section.
+  'components/feature-flags/FlagPrerequisites.tsx',
   // The flag pages' environment switcher, banner, production-only note and
   // "Compare environments" table.
   'components/feature-flags/EnvironmentSwitcher.tsx',

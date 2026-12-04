@@ -241,24 +241,3 @@ def test_a_number_value_is_compared_as_a_number():
     assert _check(SentPrerequisite("level", VALUE, 0.0), targets=targets)[0][1] == (
         "off_value"
     )
-
-
-def test_the_dashboard_does_not_show_prerequisites_yet():
-    """No dashboard source names the routes; the generated OpenAPI fixture
-    under ``src/tests/fixtures`` is the only file that does. The page that
-    shows them removes this test and the limitations row it holds."""
-    from pathlib import Path
-
-    src = Path(__file__).resolve().parents[4] / "frontend" / "src"
-    if not src.is_dir():
-        pytest.skip("this tree has no frontend/src")
-    fixtures = src / "tests" / "fixtures"
-    callers = sorted(
-        str(path.relative_to(src))
-        for path in src.rglob("*")
-        if path.is_file()
-        and path.suffix in {".ts", ".tsx", ".js", ".jsx", ".json"}
-        and fixtures not in path.parents
-        and "/prerequisites" in path.read_text(encoding="utf-8", errors="replace")
-    )
-    assert callers == []

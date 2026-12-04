@@ -87,6 +87,7 @@ import {
 } from '@/components/feature-flags/ArchivedFlag';
 import { FlagManageSection, FlagStatusChange } from '@/components/feature-flags/FlagManageSection';
 import { PromoteFlag } from '@/components/feature-flags/PromoteFlag';
+import { FlagPrerequisitesSection } from '@/components/feature-flags/FlagPrerequisites';
 import { promotionTarget } from '@/utils/flagPromotion';
 import { RolloutScheduleManager } from '@/components/feature-flags/RolloutScheduleManager';
 import {
@@ -1195,6 +1196,19 @@ function FlagInEnvironment({
                 <SplitReadOnly split={loadedSplit ?? null} />
               )}
             </section>
+          )}
+
+          {/* Prerequisites (#2014): the flag's own list, in every environment; changed only
+              in Production, with a Save of its own. The Save below never sends it. */}
+          {environment && (
+            <FlagPrerequisitesSection
+              key={flag.id}
+              flagId={flag.id}
+              environment={environment}
+              linkEnvironment={switchable ? environment : null}
+              canEdit={production && canChange && !demo}
+              changeInProduction={!production && canChange && !demo}
+            />
           )}
 
           {/* Targeting Rules */}

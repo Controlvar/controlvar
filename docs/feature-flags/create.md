@@ -112,6 +112,33 @@ flag: see [Turning a Flag Off](kill-switch.md).
 The dashboard's **On**/**Off** is the API's `is_active` (`true`/`false`), reported
 beside it as `status` (`"active"`/`"inactive"`). You set it with `is_active`.
 
+### Optional: require other flags
+
+A flag can require other flags: it is then on for a user only while each flag it requires gives
+that user what it requires. Its page lists them in a **Prerequisites** section above Targeting
+Rules, each linking to that flag's page, and names the flags that require it after
+*Prerequisite of*.
+
+- The list belongs to the flag and applies in every environment, so it is changed in Production,
+  by a user who may change the flag. Staging and Development show it read-only and say *Change
+  prerequisites in Production.*
+- Click **Add prerequisite** and choose a flag. For a string, number or JSON flag, also choose
+  what it requires: *is on*, or a value it serves in Production while it is on. Its off value is never
+  offered.
+  A flag can require at most 10 flags.
+- The section has its own **Save prerequisites**, which sends the whole list. **Save Changes**
+  never saves prerequisites, and until you save them the section says *Not saved*. A refused list
+  is shown at its row or in the section, and the rows stay as you left them.
+- In every environment, a line under the heading says when a prerequisite holds the flag off for
+  every user there, because it is off there, not configured there, or archived: for example,
+  *Off for every user in Staging: its prerequisite new-checkout is not configured there.* The
+  flag's own switch and status still show its own setting.
+- A flag can also be off for every user in other ways: through a prerequisite's rollout, its
+  rules, the value it serves, or its own prerequisites. A user a prerequisite holds off is
+  answered `reason: "prerequisite"` (see [When a Flag Evaluates to Off](#when-a-flag-evaluates-to-off)).
+
+The requests are in [Flag prerequisites](../api/endpoints.md#flag-prerequisites-beta).
+
 ---
 
 ## Creating a Flag with the API

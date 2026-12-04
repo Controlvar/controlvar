@@ -6,9 +6,11 @@
  * of the wrong shape (#891).
  *
  * It understands the subset those snapshots use: `$ref`, `type`, `properties`,
- * `required`, `items`, `minItems`, `enum`, `anyOf` and `additionalProperties`,
- * and a number's `minimum`, `maximum`, `exclusiveMinimum` and
- * `exclusiveMaximum` (#442: the create request's `bayesian_config`).
+ * `required`, `items`, `minItems`, `enum`, `const`, `anyOf` and
+ * `additionalProperties`, and a number's `minimum`, `maximum`,
+ * `exclusiveMinimum` and `exclusiveMaximum` (#442: the create request's
+ * `bayesian_config`). `const` (#2014: a prerequisite's `"is": "on"`) is
+ * compared as JSON text, which is enough for the strings it holds.
  * `writeOnly` (a password, #2279) is an annotation and checks nothing.
  * A keyword it does not know throws, so a schema that grows cannot be skipped
  * silently.
@@ -20,7 +22,7 @@ type Schema = Record<string, unknown>;
 
 const SNAPSHOT = path.resolve(__dirname, '..', '..', '..', '..', 'docs', 'api', 'openapi-v1.full.json');
 const KNOWN = new Set([
-  '$ref', 'type', 'properties', 'required', 'items', 'minItems', 'maxItems', 'enum', 'anyOf',
+  '$ref', 'type', 'properties', 'required', 'items', 'minItems', 'maxItems', 'enum', 'const', 'anyOf',
   'additionalProperties', 'title', 'description', 'default', 'format', 'maxLength', 'minLength', 'pattern',
   'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'example', 'writeOnly',
 ]);
@@ -67,6 +69,10 @@ function check(value: unknown, schema: Schema, where: string, errors: string[]):
   }
   if (Array.isArray(schema.enum) && !schema.enum.includes(value)) {
     errors.push(`${where}: ${JSON.stringify(value)} is not one of ${JSON.stringify(schema.enum)}`);
+    return;
+  }
+  if ('const' in schema && JSON.stringify(value) !== JSON.stringify(schema.const)) {
+    errors.push(`${where}: ${JSON.stringify(value)} is not ${JSON.stringify(schema.const)}`);
     return;
   }
   switch (schema.type) {

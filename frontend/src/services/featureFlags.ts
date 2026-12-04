@@ -252,6 +252,28 @@ export interface UpdateFlagEnvironmentRequest {
 /** The batch route takes 1 to 100 `flag_id` parameters per request. */
 export const ENVIRONMENT_SETTINGS_BATCH = 100;
 
+// ---------------------------------------------------------------------------
+// Flag prerequisites (beta, #2014): `/api/v1/feature-flags/{id}/prerequisites`
+// ---------------------------------------------------------------------------
+
+/**
+ * One flag a flag requires, by key: on (`is: "on"`), or on and serving
+ * `value`. Exactly one of the two; a boolean flag can only be required on.
+ */
+export type FlagPrerequisite = { key: string; is: 'on' } | { key: string; value: unknown };
+
+/**
+ * `GET`/`PUT /feature-flags/{id}/prerequisites` (beta): the flags this flag
+ * requires, and the keys of the flags that require it, each sorted by key.
+ */
+export interface FlagPrerequisites {
+  prerequisites: FlagPrerequisite[];
+  required_by: string[];
+}
+
+/** The page size `listAll` reads the flag list in. */
+export const FLAG_LIST_PAGE = 100;
+
 const BASE = '/api/v1/feature-flags';
 const ENVIRONMENTS_BASE = '/api/v1/environments';
 
@@ -276,8 +298,39 @@ export const FeatureFlagsService = {
     });
   },
 
+  /**
+   * Every flag, archived ones included: the list read in pages of
+   * {@link FLAG_LIST_PAGE}, stopping at the first short page.
+   */
+  async listAll(): Promise<FeatureFlagListItem[]> {
+    const all: FeatureFlagListItem[] = [];
+    for (let page = 0; page < 10000; page += 1) {
+      const res = await FeatureFlagsService.list({ skip: page * FLAG_LIST_PAGE, limit: FLAG_LIST_PAGE });
+      const items = res.items ?? [];
+      all.push(...items);
+      if (items.length < FLAG_LIST_PAGE) break;
+    }
+    return all;
+  },
+
   async get(id: string): Promise<FeatureFlag> {
     return apiFetch<FeatureFlag>(`${BASE}/${id}`);
+  },
+
+  /** `GET /feature-flags/{id}/prerequisites` (beta). */
+  async getPrerequisites(id: string): Promise<FlagPrerequisites> {
+    return apiFetch<FlagPrerequisites>(`${BASE}/${id}/prerequisites`);
+  },
+
+  /**
+   * `PUT /feature-flags/{id}/prerequisites` (beta): the whole list, which
+   * replaces the stored one (`[]` clears it); answers the list as stored.
+   */
+  async setPrerequisites(id: string, prerequisites: FlagPrerequisite[]): Promise<FlagPrerequisites> {
+    return apiFetch<FlagPrerequisites>(`${BASE}/${id}/prerequisites`, {
+      method: 'PUT',
+      json: { prerequisites },
+    });
   },
 
   async create(data: CreateFeatureFlagRequest): Promise<FeatureFlag> {

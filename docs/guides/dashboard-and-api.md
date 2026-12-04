@@ -18,7 +18,7 @@ The list under the table says why some of these stay API only.
 | See a flag's rollout schedule and its stages | Dashboard | [Gradual rollouts](../feature-flags/rollouts.md) |
 | Roll a feature flag back from the safety page | Dashboard | [Safety monitoring](../feature-flags/safety.md) |
 | Set a feature flag's per-flag safety config (error-rate and latency thresholds, rollback percentage) | Dashboard | [Safety monitoring](../feature-flags/safety.md#configuring-per-flag-safety) |
-| Set the flags a feature flag requires (its prerequisites) | API only | [Flag prerequisites](../api/endpoints.md#flag-prerequisites-beta) |
+| Set the flags a feature flag requires (its prerequisites) | Dashboard | [Creating feature flags](../feature-flags/create.md#optional-require-other-flags) |
 | Invite users, change their role and whether they are active | Dashboard | [Authentication user guide](../auth/auth-user-guide.md) |
 | Change your own password (local sign-in) | Dashboard | [Authentication user guide](../auth/auth-user-guide.md#changing-your-password) |
 | Read the audit log, and download it as CSV or JSON | Dashboard | [Audit logging](../api/audit-logging.md) |
