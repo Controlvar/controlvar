@@ -45,12 +45,13 @@ pytest backend/tests/integration/  # Integration tests only
 
 # Code quality (ruff replaces black, isort and flake8). The scope is
 # `backend/ modules/ scripts/ tests/acceptance/ tests/ground_truth/
-# tests/usecases/ tests/personas/` -- exactly what `make format` / `make lint`
-# and the lint CI job pass; linting backend/ alone leaves the modules, the
-# repository tooling, the acceptance runner, the ground-truth library, the
-# use-case harness and the persona catalogue unchecked.
-ruff format backend/ modules/ scripts/ tests/acceptance/ tests/ground_truth/ tests/usecases/ tests/personas/        # Format code
-ruff check backend/ modules/ scripts/ tests/acceptance/ tests/ground_truth/ tests/usecases/ tests/personas/ --fix   # Lint and auto-fix (includes import sorting)
+# tests/usecases/ tests/personas/ relay/` -- exactly what `make format` /
+# `make lint` and the lint CI job pass; linting backend/ alone leaves the
+# modules, the repository tooling, the acceptance runner, the ground-truth
+# library, the use-case harness, the persona catalogue and the flag relay
+# unchecked.
+ruff format backend/ modules/ scripts/ tests/acceptance/ tests/ground_truth/ tests/usecases/ tests/personas/ relay/        # Format code
+ruff check backend/ modules/ scripts/ tests/acceptance/ tests/ground_truth/ tests/usecases/ tests/personas/ relay/ --fix   # Lint and auto-fix (includes import sorting)
 mypy backend/app/                             # Type checking: NOT gated, NOT clean (#788)
 make format                 # The two ruff commands above
 make lint                   # Everything the `lint` CI job runs (see below)
@@ -185,7 +186,10 @@ source venv/bin/activate && pytest -m "unit" -v
 
 ### Authentication & Permissions
 - Feature flag and report dependencies are async (use `await`)
-- Experiment dependencies are synchronous
+- Experiment route dependencies (`require_experiment_read`, `require_experiment_list`,
+  `require_experiment_create`, `require_experiment_update`) are async too; the checks
+  a handler calls once the experiment is loaded (`get_experiment_read_access`,
+  `get_experiment_change_access`) are synchronous
 - Use role-based access control (ADMIN, DEVELOPER, ANALYST, VIEWER)
 - Permission checking: `check_permission(user, resource_type, action)`
 - Mock authentication in tests with proper user objects including `hashed_password`
@@ -395,6 +399,11 @@ The `core/permissions.py` module implements a comprehensive RBAC system with fou
   schedule and stage change (against the schedule's flag).
   `backend/tests/smoke/test_flag_change_routes_guarded.py` pins the exact set of
   mutating routes; a new one fails until it is classified there.
+- `PUT /feature-flags/{flag_id}` and `PUT /feature-flags/{flag_id}/environments/{environment}`
+  also take the async route dependency `deps.require_feature_flag_update`
+  (`check_permission`, so a custom role or grant admits), which refuses a role that may
+  not change flags before the path and the body are checked; their
+  `can_act_on_feature_flag` call stays, because `FEATURE_FLAG_SCOPE` needs the flag's owner.
 - Create is gated by the routed, async `deps.can_create_feature_flag`. The other flag
   helpers in `deps.py` (`get_feature_flag_access`, `can_update_feature_flag`,
   `can_delete_feature_flag`) are **not used by any route**; do not build on them.
@@ -406,7 +415,9 @@ The `core/permissions.py` module implements a comprehensive RBAC system with fou
 
 ### Async/Sync Pattern Guidelines
 - **Feature flag and report-related dependencies are asynchronous** (use `await`)
-- **Experiment-related dependencies are synchronous**
+- **Experiment route dependencies are asynchronous too**; `get_experiment_read_access`
+  and `get_experiment_change_access`, called in the handler once the experiment is
+  loaded, are synchronous
 - When testing async functions:
   - Use `@pytest.mark.asyncio` decorator on test functions
   - Use `async def` for test function declarations
@@ -1271,14 +1282,14 @@ python -m alembic -c backend/app/db/alembic.ini current
 ### Code Quality Checks
 ```bash
 # Format and auto-fix backend/, modules/, scripts/, tests/acceptance/,
-# tests/ground_truth/, tests/usecases/ and tests/personas/ in place (ruff:
-# format + lint + import order)
+# tests/ground_truth/, tests/usecases/, tests/personas/ and relay/ in place
+# (ruff: format + lint + import order)
 make format
 
 # The full lint gate, in this order:
 #   ruff check / ruff format --check   backend/ modules/ scripts/ tests/acceptance/
 #                                      tests/ground_truth/ tests/usecases/
-#                                      tests/personas/
+#                                      tests/personas/ relay/
 #   lint-imports                       the core/modules import boundary
 #                                      ([tool.importlinter] in pyproject.toml,
 #                                      backend/lambda/.importlinter)

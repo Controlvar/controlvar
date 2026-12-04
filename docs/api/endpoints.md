@@ -697,7 +697,9 @@ curl -s "http://localhost:8000/api/v1/audit-logs/?page=4611686018427387905&limit
 - **Audit log**: a change to `is_superuser` is recorded as `role_assign`, with
   the role and superuser flag before and after, and a change to `is_active` as
   `user_deactivate` or `user_activate`, in the same transaction as the change.
-  If the entry cannot be written, nothing is saved.
+  A change to `username`, `email`, `full_name` or `password` is recorded as
+  one `user_update`: the username before and after, the other fields by name
+  only. If the entry cannot be written, nothing is saved.
 - **Response**: 200 OK, the user as in Get User
 - **Errors**: 400 "You can't remove your own superuser access. Ask another
   administrator to do it." when a superuser's request would turn off their own
@@ -1469,7 +1471,9 @@ an id like any other, so send each visitor's own id.
 - **Audit log**: a change to `is_superuser` is recorded as `role_assign`, with
   the role and superuser flag before and after, and a change to `is_active` as
   `user_deactivate` or `user_activate`, in the same transaction as the change.
-  If the entry cannot be written, nothing is saved.
+  A change to `username`, `email`, `full_name` or `password` is recorded as
+  one `user_update`: the username before and after, the other fields by name
+  only. If the entry cannot be written, nothing is saved.
 - **Response**: 200 OK, the user
 - **Errors**: 400 "You can't remove your own superuser access. Ask another
   administrator to do it." when the request would turn off your own
@@ -1840,10 +1844,13 @@ See [Segments](../guides/segments.md#target-a-flag-or-an-experiment-at-a-segment
 422 for experiment rules that would not be applied as written: a list of rules, a flat object such as
 `{"country": ["US"]}`, an unknown key, `groups` together with `rules`,
 `logical_operator` without `groups`, a group with no conditions, an unknown
-operator or logical operator, a value the operator cannot use, and a list
-operator with more than 1,000 values. The message names the place, for example
-`groups[0].conditions[1].operator: unknown operator`, and never repeats the
-submitted value.
+operator or logical operator, a value the operator cannot use, a list
+operator with more than 1,000 values, and more than 1,000 groups and conditions
+in all (rules, groups and conditions for native rules). The message names the
+place, for example `groups[0].conditions[1].operator: unknown operator`, and
+never repeats the submitted value. Rules over the size limit read `at most 1000
+groups and conditions are allowed`, or `at most 1000 rules, groups and
+conditions are allowed` for native rules.
 
 Cloning an experiment copies its stored rules as they are, without this check,
 so an experiment created before the check keeps rules it would now refuse. The

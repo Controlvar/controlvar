@@ -1,0 +1,1116 @@
+"""``t2014_flag_prerequisites``: the prerequisites table, through the transitions (#2014).
+
+The revision creates ``flag_prerequisites``, each object only when absent, and
+nothing else. A schema built by ``create_all`` already has it, so the tests
+that start from before it take a bootstrapped schema with the table DROPPED
+and ``alembic_version`` at ``t2013_flag_approvals`` (a database already at the
+previous revision), or with ``t2013_flag_approvals``' two tables dropped too and
+``alembic_version`` at 0.49.0's heads (``t1934_metric_window``), in each
+profile, and run the documented commands. Then:
+
+1. ``alembic upgrade heads``: the ``alembic_version`` rows are this release's,
+   the table exists and is empty, the flag rows, every evaluation answer and
+   the ruleset are unchanged, and autogenerate is empty;
+2. an upgraded database and a bootstrapped one have the same columns,
+   constraints and indexes, compared by name;
+3. the constraints hold: one row per pair, never the flag itself, the two
+   kinds of requirement with a value exactly for ``value``; deleting a flag
+   deletes the requirements it has, and deleting a flag another requires is
+   refused by the database;
+4. the previous release's code (0.49.0: this tree without this revision,
+   ``t2013_flag_approvals`` and their models) serves and writes on this
+   schema: it serves a flag that requires another without the requirement,
+   deletes it (its row goes with it), and answers 500 to deleting a flag
+   another flag requires, deleting nothing;
+5. the statements each direction runs, captured online;
+6. what the upgrade's backend holds before its commit (``lock_capture``):
+   exactly ``feature_flags`` in its declared modes, besides
+   ``alembic_version``; a planted read of another table is caught; while it
+   holds it, flag reads and inserts into a table that references the flags
+   pass and flag writes wait, and the revision scans no table; the
+   downgrade's backend holds both tables in ACCESS EXCLUSIVE;
+7. the waits, each leg naming its revision: a session writing the flags ends
+   the upgrade at its bound with the refusal, applying nothing (the measured
+   wait is printed); a session reading the flags does not; a session reading
+   the flags ends the downgrade with its refusal, changing nothing;
+8. the downgrade refuses while any flag requires another, naming at most ten
+   of them, and changes nothing; an empty table is dropped and nothing else
+   is, and an upgrade afterwards creates it empty;
+9. offline (``--sql``), both directions refuse and emit no DDL;
+10. ``alembic heads`` names exactly this revision and the modules head;
+11. one run from 0.49.0's heads applies ``t2013_flag_approvals`` and this
+    revision in one transaction (the release walk): each bounded span is
+    printed; before its commit the run holds exactly ``users`` and
+    ``feature_flags``; a flag writer released (by a ``pg_locks`` handshake)
+    while the run waits lets it apply both; a flag writer held ends it at
+    ``t2013_flag_approvals``' bound with nothing applied.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import re
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+
+from backend.tests.integration.database import lock_capture, tree_profiles
+from backend.tests.integration.database.test_flag_approvals_migration import (
+    READS_API_KEYS,
+    _blocked,
+    _measured_wait,
+    _settled_scans,
+    _waiting_on,
+    _without_the_approvals,
+)
+from backend.tests.integration.database.test_flag_environments_migration import (
+    _CAPTURE,
+    _captured,
+    _columns,
+    _constraints,
+    _holding,
+    _indexes,
+    _insert_key,
+    _rows,
+    _scratch,
+    _stamp,
+    _tables,
+    _token,
+    _until_waiting_for,
+    _user,
+)
+from backend.tests.integration.database.test_flag_split_migration import (
+    LEG_STATEMENT_TIMEOUT,
+    PROCESS_SECONDS,
+    _answers,
+    _evaluate,
+    _in_the_background,
+    _insert_flag,
+    _leg,
+    _reading,
+    _refusal,
+    _ruleset,
+)
+from backend.tests.integration.database.tree_profiles import CORE, FULL
+
+pytestmark = [pytest.mark.integration]
+
+#: This revision, the core revision it extends, and 0.49.0's core head.
+REVISION = "t2014_flag_prerequisites"
+PREVIOUS_CORE_HEAD = "t2013_flag_approvals"
+RELEASED_0_49_0_CORE_HEAD = "t1934_metric_window"
+#: The core head of this tree.
+CORE_HEAD = "t2014_flag_prerequisites"
+MODULES_HEAD = "modules_0006_saml_requests"
+
+PREVIOUS_ROWS = {CORE: {PREVIOUS_CORE_HEAD}, FULL: {PREVIOUS_CORE_HEAD, MODULES_HEAD}}
+RELEASED_0_49_0_ROWS = {
+    CORE: {RELEASED_0_49_0_CORE_HEAD},
+    FULL: {RELEASED_0_49_0_CORE_HEAD, MODULES_HEAD},
+}
+ROWS = {CORE: {CORE_HEAD}, FULL: {CORE_HEAD, MODULES_HEAD}}
+#: Where every downgrade leg starts: this revision's own rows, whatever later
+#: revision the tree's head is.
+REVISION_ROWS = {CORE: {REVISION}, FULL: {REVISION, MODULES_HEAD}}
+
+TABLE = "flag_prerequisites"
+#: ``t2013_flag_approvals``' two tables: the release walk creates them too.
+APPROVAL_TABLES = ("flag_environment_policies", "flag_approval_requests")
+
+#: What the upgrade locks among the tables that exist before it runs: its
+#: foreign keys take SHARE ROW EXCLUSIVE on ``feature_flags``, and ACCESS SHARE
+#: on it too, which waits only behind ACCESS EXCLUSIVE.
+DECLARED = {"feature_flags": {"AccessShareLock", "ShareRowExclusiveLock"}}
+#: What one run from 0.49.0's heads locks: ``t2013_flag_approvals``' two
+#: blocks and this one, the same two modes on each table.
+WALK_DECLARED = {
+    "users": {"AccessShareLock", "ShareRowExclusiveLock"},
+    "feature_flags": {"AccessShareLock", "ShareRowExclusiveLock"},
+}
+#: What the downgrade locks: ACCESS EXCLUSIVE on ``feature_flags`` and on the
+#: table before it reads the table, and the read's own ACCESS SHARE on both.
+DOWNGRADE_LOCKS = {
+    TABLE: {"AccessExclusiveLock", "AccessShareLock"},
+    "feature_flags": {"AccessExclusiveLock", "AccessShareLock"},
+}
+
+#: The full-profile case needs a ``modules/`` directory; the core one builds
+#: its own sealed tree and runs in either checkout.
+BOTH_PROFILES = [CORE, pytest.param(FULL, marks=pytest.mark.modules)]
+
+UPGRADED = "upgraded"
+BOOTSTRAPPED = "bootstrapped"
+
+#: Where an upgrade starts: a database at ``t2013_flag_approvals`` (an install
+#: from ``main``), where it runs this revision alone, and 0.49.0's heads, where
+#: one run applies ``t2013_flag_approvals`` and then this one.
+FROM_T2013 = "from-t2013"
+FROM_0_49_0 = "from-0.49.0"
+STARTS = [FROM_T2013, FROM_0_49_0]
+
+
+@pytest.fixture
+def scratch_schema(test_db):
+    yield from _scratch(test_db, "prereq")
+
+
+@pytest.fixture
+def reference_schema(test_db):
+    yield from _scratch(test_db, "prereqref")
+
+
+# ---------------------------------------------------------------------------
+# Reading the catalog and the rows
+# ---------------------------------------------------------------------------
+def _definition(engine, schema: str) -> tuple:
+    """The table's columns by name, constraints and indexes, schema-neutral."""
+    return (
+        {row[0]: row[1:] for row in _columns(engine, schema, TABLE)},
+        _constraints(engine, schema, TABLE),
+        _indexes(engine, schema, TABLE),
+    )
+
+
+def _count(engine, schema: str, table: str = TABLE) -> int:
+    with engine.connect() as conn:
+        return conn.execute(text(f'SELECT count(*) FROM "{schema}".{table}')).scalar()
+
+
+def _stored(engine, schema: str, table: str) -> list[str]:
+    """Every row of *table*, as JSON text, sorted."""
+    with engine.connect() as conn:
+        return sorted(
+            json.dumps(row, sort_keys=True, default=str)
+            for row in conn.execute(
+                text(f'SELECT to_jsonb(t) FROM "{schema}".{table} t')
+            ).scalars()
+        )
+
+
+def _everything_else(engine, schema: str) -> dict:
+    """Every other table's columns, constraints and indexes, schema-neutral."""
+    return {
+        table: (
+            _columns(engine, schema, table),
+            _constraints(engine, schema, table),
+            _indexes(engine, schema, table),
+        )
+        for table in sorted(_tables(engine, schema) - {TABLE})
+    }
+
+
+def _report(profile, label, engine, schema) -> None:
+    present = {t: t in _tables(engine, schema) for t in (TABLE, *APPROVAL_TABLES)}
+    print(f"[{profile}] {label}: alembic_version={sorted(_rows(engine, schema))}")
+    print(f"[{profile}] {label}: tables present={present}")
+
+
+# ---------------------------------------------------------------------------
+# Building the databases
+# ---------------------------------------------------------------------------
+def _bootstrapped(profile, schema, tmp_path, tree=None):
+    tree = tree or tree_profiles.tree_for(profile, tmp_path)
+    created = tree_profiles.bootstrap_schema(tree, schema)
+    assert created.returncode == 0, created.stderr[-3000:]
+    return tree
+
+
+def _drop(engine, schema: str, *tables: str) -> None:
+    with engine.begin() as conn:
+        # IF EXISTS: a plant that removes one from the model leaves create_all
+        # without it, and the test must reach the assertion that says so.
+        for table in tables:
+            conn.execute(text(f'DROP TABLE IF EXISTS "{schema}".{table}'))
+
+
+def _starting(test_db, profile, schema, tmp_path, start, tree=None):
+    """A schema at *start*, and the tree to upgrade it with."""
+    tree = _bootstrapped(profile, schema, tmp_path, tree)
+    if start == FROM_T2013:
+        _drop(test_db, schema, TABLE)
+        _stamp(test_db, schema, PREVIOUS_ROWS[profile])
+    else:
+        _drop(test_db, schema, TABLE, *reversed(APPROVAL_TABLES))
+        _stamp(test_db, schema, RELEASED_0_49_0_ROWS[profile])
+        assert not set(APPROVAL_TABLES) & _tables(test_db, schema)
+    assert TABLE not in _tables(test_db, schema)
+    return tree
+
+
+def _at_this_revision(test_db, profile, schema, tmp_path, tree=None):
+    """A schema whose ``alembic_version`` is this revision's, named: a
+    downgrade from here runs this revision's downgrade first."""
+    tree = _bootstrapped(profile, schema, tmp_path, tree)
+    _stamp(test_db, schema, REVISION_ROWS[profile])
+    assert TABLE in _tables(test_db, schema)
+    return tree
+
+
+def _upgrade(tree, schema: str):
+    return tree_profiles.alembic(tree, schema, "upgrade", "heads")
+
+
+def _at_head(test_db, profile, built_by, schema, tmp_path):
+    if built_by == UPGRADED:
+        tree = _starting(test_db, profile, schema, tmp_path, FROM_T2013)
+        upgrade = _upgrade(tree, schema)
+        assert upgrade.returncode == 0, upgrade.stderr[-3000:]
+        return tree
+    return _bootstrapped(profile, schema, tmp_path)
+
+
+def _insert_prerequisite(
+    engine, schema: str, flag: str, prerequisite: str, requirement="on", value=None
+) -> str:
+    row = {
+        "id": str(uuid.uuid4()),
+        "flag": flag,
+        "prerequisite": prerequisite,
+        "requirement": requirement,
+        "value": None if value is None else json.dumps(value),
+    }
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                f'INSERT INTO "{schema}".{TABLE} (id, feature_flag_id, '
+                "prerequisite_flag_id, requirement, required_value, created_at, "
+                "updated_at) VALUES (:id, :flag, :prerequisite, :requirement, "
+                "CAST(:value AS jsonb), now(), now())"
+            ),
+            row,
+        )
+    return row["id"]
+
+
+def _sdk_requests(api_key: str) -> list:
+    return [_evaluate("prereq-flag", f"user-{n}", api_key) for n in range(20)] + [
+        _ruleset(api_key)
+    ]
+
+
+# ---------------------------------------------------------------------------
+# 1-3. The upgrade, the definition and the constraints
+# ---------------------------------------------------------------------------
+@pytest.mark.regression
+@pytest.mark.parametrize("start", STARTS)
+@pytest.mark.parametrize("profile", BOTH_PROFILES)
+def test_an_earlier_database_gains_the_table_and_no_data(
+    profile, start, test_db, scratch_schema, tmp_path
+):
+    """No flag requires another after the upgrade: the table is empty. The
+    flags, every evaluation answer and the ruleset's ETag are what they were.
+    Nothing reads the table yet, so the answers asked before the upgrade are
+    asked with this tree."""
+    tree = _starting(test_db, profile, scratch_schema, tmp_path, start)
+    _insert_flag(test_db, scratch_schema, "prereq-flag", rollout_percentage=50)
+    flags = _stored(test_db, scratch_schema, "feature_flags")
+    user = _user(test_db, scratch_schema)
+    _, key = _insert_key(test_db, scratch_schema, user.id, "production", "sdk:ruleset")
+    answered = _answers(tree, scratch_schema, tmp_path, _sdk_requests(key))
+    _report(profile, f"{start}, before", test_db, scratch_schema)
+
+    upgrade = _upgrade(tree, scratch_schema)
+    assert upgrade.returncode == 0, upgrade.stderr[-3000:]
+    print(f"[{profile}/{start}] upgrade stderr tail:\n{upgrade.stderr[-1500:]}")
+    _report(profile, f"{start}, after upgrade heads", test_db, scratch_schema)
+    assert f"Running upgrade {PREVIOUS_CORE_HEAD} -> {REVISION}" in upgrade.stderr
+    if start == FROM_0_49_0:
+        assert (
+            f"Running upgrade {RELEASED_0_49_0_CORE_HEAD} -> {PREVIOUS_CORE_HEAD}"
+        ) in upgrade.stderr
+    assert _rows(test_db, scratch_schema) == ROWS[profile]
+    assert _count(test_db, scratch_schema) == 0
+    assert _stored(test_db, scratch_schema, "feature_flags") == flags
+    after = _answers(tree, scratch_schema, tmp_path, _sdk_requests(key))
+    assert [a[0] for a in after] == [200] * len(after), after
+    assert after == answered
+
+    generated = tree_profiles.autogenerate(
+        tree, scratch_schema, tmp_path, head=tree_profiles.CORE_HEAD
+    )
+    print(f"[{profile}/{start}] autogenerate: {generated.operations}")
+    assert generated.body is not None, generated.describe()
+    assert generated.operations == [], generated.describe()
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("profile", BOTH_PROFILES)
+def test_an_upgraded_database_and_a_bootstrapped_one_have_the_same_table(
+    profile, test_db, scratch_schema, reference_schema, tmp_path
+):
+    tree = _starting(test_db, profile, scratch_schema, tmp_path, FROM_T2013)
+    upgrade = _upgrade(tree, scratch_schema)
+    assert upgrade.returncode == 0, upgrade.stderr[-3000:]
+    _bootstrapped(profile, reference_schema, tmp_path / "reference")
+    upgraded = _definition(test_db, scratch_schema)
+    bootstrapped = _definition(test_db, reference_schema)
+    print(f"[{profile}] constraints: {sorted(upgraded[1])}")
+    print(f"[{profile}] indexes: {sorted(upgraded[2])}")
+    assert upgraded == bootstrapped
+    names = " ".join(str(c) for c in upgraded[1])
+    for name in (
+        "check_flag_prerequisite_requirement",
+        "check_flag_prerequisite_value",
+        "check_flag_prerequisite_not_itself",
+        "uq_flag_prerequisite",
+    ):
+        assert name in names, name
+    assert any("ix_flag_prerequisites_prerequisite_flag_id" in i for i in upgraded[2])
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("built_by", [UPGRADED, BOOTSTRAPPED])
+def test_the_constraints_hold(built_by, test_db, scratch_schema, tmp_path):
+    _at_head(test_db, CORE, built_by, scratch_schema, tmp_path)
+    s = scratch_schema
+    dependent = _insert_flag(test_db, s, "dependent")
+    gate = _insert_flag(test_db, s, "gate")
+    plan = _insert_flag(
+        test_db, s, "plan", value_type="string", on_value="pro", off_value="free"
+    )
+    _insert_prerequisite(test_db, s, dependent, gate)
+    # The state "on" and the string value "on" are two different rows.
+    _insert_prerequisite(test_db, s, dependent, plan, "value", "on")
+    # One row per pair, in the database.
+    with pytest.raises(IntegrityError) as raised:
+        _insert_prerequisite(test_db, s, dependent, gate, "value", True)
+    assert "uq_flag_prerequisite" in str(raised.value)
+    # Each row breaks one check only: PostgreSQL names the first it finds.
+    for args, check in (
+        ((gate, gate), "check_flag_prerequisite_not_itself"),
+        ((gate, plan, "maybe"), "check_flag_prerequisite_requirement"),
+        ((gate, plan, "value"), "check_flag_prerequisite_value"),
+        ((gate, plan, "on", "pro"), "check_flag_prerequisite_value"),
+    ):
+        with pytest.raises(IntegrityError) as raised:
+            _insert_prerequisite(test_db, s, *args)
+        assert check in str(raised.value), args
+    stored = _stored(test_db, s, TABLE)
+    # Deleting a flag another requires is refused, and nothing is deleted.
+    with pytest.raises(IntegrityError) as raised:
+        with test_db.begin() as conn:
+            conn.execute(
+                text(f'DELETE FROM "{s}".feature_flags WHERE id = :id'), {"id": gate}
+            )
+    assert getattr(raised.value.orig, "pgcode", None) == "23503"
+    assert "flag_prerequisites_prerequisite_flag_id_fkey" in str(raised.value)
+    assert _stored(test_db, s, TABLE) == stored
+    # Deleting the flag that has the requirements deletes them, and nothing
+    # else.
+    with test_db.begin() as conn:
+        conn.execute(
+            text(f'DELETE FROM "{s}".feature_flags WHERE id = :id'), {"id": dependent}
+        )
+    assert _count(test_db, s) == 0
+    assert _count(test_db, s, "feature_flags") == 2
+
+
+# ---------------------------------------------------------------------------
+# 4. The previous release on this schema
+# ---------------------------------------------------------------------------
+def _without_the_prerequisites(tree: Path) -> None:
+    """Remove the revision, the model and its rules module from the copy at
+    *tree*."""
+    app = tree / "backend" / "app"
+    (revision_file,) = (app / "db" / "migrations" / "versions").glob(f"{REVISION}_*.py")
+    revision_file.unlink()
+    (app / "models" / "flag_prerequisite.py").unlink()
+    (app / "core" / "flag_prerequisites.py").unlink()
+    registry = app / "models" / "__init__.py"
+    source = registry.read_text(encoding="utf-8")
+    assert source.count('    "flag_prerequisite",\n') == 1
+    registry.write_text(
+        source.replace('    "flag_prerequisite",\n', ""), encoding="utf-8"
+    )
+
+
+def _previous_release(profile: str, tmp_path) -> Path:
+    """Release N-1, 0.49.0: a copy of this tree without this revision,
+    ``t2013_flag_approvals`` and their models, which names neither revision's
+    tables."""
+    destination = tmp_path / "release-n-minus-1"
+    if profile == FULL:
+        tree = tree_profiles.full_tree(destination)
+    else:
+        tree = tree_profiles.core_tree(destination)
+    _without_the_prerequisites(tree)
+    _without_the_approvals(tree)
+    return tree
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("built_by", [UPGRADED, BOOTSTRAPPED])
+@pytest.mark.parametrize("profile", BOTH_PROFILES)
+def test_the_previous_release_serves_and_writes_on_this_schema(
+    profile, built_by, test_db, scratch_schema, tmp_path
+):
+    """It names the table nowhere. It creates and changes a flag, and serves
+    a flag that requires an inactive one as if it required nothing: the
+    exposure of a rollback below this release. Deleting the inactive flag,
+    which another requires, answers 500 and deletes nothing: the row is
+    intact, so the flag is held again once this release serves. Deleting
+    the dependent flag deletes its row."""
+    _at_head(test_db, profile, built_by, scratch_schema, tmp_path)
+    release_n_minus_1 = _previous_release(profile, tmp_path)
+    s = scratch_schema
+    admin = _user(test_db, s)
+    headers = {"Authorization": f"Bearer {_token(admin)}"}
+    _, key = _insert_key(test_db, s, admin.id, "production", "sdk:ruleset")
+    gate = _insert_flag(test_db, s, "gate-flag", status="INACTIVE")
+    dependent = _insert_flag(test_db, s, "dependent-flag")
+    _insert_prerequisite(test_db, s, dependent, gate)
+    stored = _stored(test_db, s, TABLE)
+    body = {"key": "made-by-n-minus-1", "name": "Made by N-1", "is_active": False}
+    ((status, made, _),) = _answers(
+        release_n_minus_1,
+        s,
+        tmp_path,
+        [["POST", "/api/v1/feature-flags/", headers, body]],
+    )
+    assert status in (200, 201), made
+    flag = f"/api/v1/feature-flags/{made['id']}"
+    asked = [
+        ["PUT", flag, headers, {"rollout_percentage": 30, "description": "N-1"}],
+        _evaluate("dependent-flag", "u1", key),
+        _ruleset(key),
+        ["DELETE", f"/api/v1/feature-flags/{gate}", headers, None],
+    ]
+    answered = _answers(release_n_minus_1, s, tmp_path, asked)
+    statuses = [answer[0] for answer in answered]
+    print(f"[{profile}/{built_by}] the previous release answered {statuses}")
+    print(f"[{profile}/{built_by}] it served dependent-flag {answered[1][1]}")
+    assert statuses == [200, 200, 200, 500], answered
+    assert answered[1][1]["enabled"] is True
+    assert _stored(test_db, s, TABLE) == stored
+    assert gate in json.dumps(_stored(test_db, s, "feature_flags"))
+    ((deleted, _, _),) = _answers(
+        release_n_minus_1,
+        s,
+        tmp_path,
+        [["DELETE", f"/api/v1/feature-flags/{dependent}", headers, None]],
+    )
+    assert deleted == 204
+    assert _count(test_db, s) == 0
+
+
+# ---------------------------------------------------------------------------
+# 5. The statements each direction runs
+# ---------------------------------------------------------------------------
+SET = "SET LOCAL lock_timeout = '500ms'"
+RESET = "SET LOCAL lock_timeout TO DEFAULT"
+
+
+def _shape(statement: str) -> str:
+    """A statement as its verb and its object: the bound and its reset
+    whole, ``CREATE TABLE``, ``CREATE INDEX``, ``LOCK TABLE`` and ``DROP
+    TABLE`` with the relation's name."""
+    if statement.startswith("SET LOCAL"):
+        return statement
+    found = re.match(
+        r"(CREATE TABLE|CREATE (?:UNIQUE )?INDEX|DROP TABLE|LOCK TABLE) (\S+)",
+        statement,
+    )
+    assert found, statement
+    return f"{found.group(1)} {found.group(2).split('.')[-1].strip(chr(34))}"
+
+
+def _without_catalog_reads(captured: list[str]) -> tuple[list[str], list[str]]:
+    """The statements with ``alembic_version`` and the catalog reads set
+    aside, and the reads of anything else, apart."""
+    kept = [s for s in captured if "alembic_version" not in s]
+    is_read = [s.split(" ", 1)[0].upper() in {"SELECT", "WITH"} for s in kept]
+    reads = [s for s, r in zip(kept, is_read) if r and "pg_catalog." not in s]
+    return [s for s, r in zip(kept, is_read) if not r], reads
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("profile", BOTH_PROFILES)
+def test_the_upgrade_and_the_downgrade_run_exactly_their_statements(
+    profile, test_db, scratch_schema, tmp_path
+):
+    """One block each way between the bound and the reset, with only reads
+    of the catalog set aside upgrading, and only the one read of the flags
+    that require another downgrading. No data step in either direction."""
+    tree = _starting(test_db, profile, scratch_schema, tmp_path, FROM_T2013)
+    captured = _captured(tree, scratch_schema, tmp_path, "upgrade", REVISION)
+    for statement in captured:
+        print(f"[{profile}] upgrade captured: {statement[:200]}")
+    assert _rows(test_db, scratch_schema) == REVISION_ROWS[profile]
+    remaining, reads = _without_catalog_reads(captured)
+    assert reads == []
+    assert [_shape(s) for s in remaining] == [
+        SET,
+        f"CREATE TABLE {TABLE}",
+        f"CREATE INDEX ix_{scratch_schema}_{TABLE}_created_at",
+        "CREATE INDEX ix_flag_prerequisites_prerequisite_flag_id",
+        RESET,
+    ]
+
+    captured = _captured(
+        tree, scratch_schema, tmp_path, "downgrade", PREVIOUS_CORE_HEAD
+    )
+    for statement in captured:
+        print(f"[{profile}] downgrade captured: {statement[:200]}")
+    assert _rows(test_db, scratch_schema) == PREVIOUS_ROWS[profile]
+    remaining, reads = _without_catalog_reads(captured)
+    assert [_shape(s) for s in remaining] == [
+        SET,
+        "LOCK TABLE feature_flags",
+        f"LOCK TABLE {TABLE}",
+        f"DROP TABLE {TABLE}",
+        RESET,
+    ]
+    (read,) = reads
+    assert read.startswith("SELECT flag.key AS key, count(*) OVER () AS total")
+    for statement in remaining + reads:
+        verb = statement.split(" ", 1)[0].upper()
+        assert verb not in {"INSERT", "UPDATE", "DELETE"}, statement
+
+
+# ---------------------------------------------------------------------------
+# 6. What the run's backend holds before its commit
+# ---------------------------------------------------------------------------
+def _held(test_db, profile, schema, tmp_path, *alembic_args, plant=None, probes=None):
+    """``alembic <alembic_args>`` from a pausing copy, held before its
+    commit; the capture, once the run has committed. Each of *probes*
+    (``{name: statement}``) is run while the run is held."""
+    tree = lock_capture.pausing_tree(profile, tmp_path)
+    if alembic_args[0] == "upgrade":
+        start = FROM_0_49_0 if alembic_args[1] == "heads" else FROM_T2013
+        _starting(test_db, profile, schema, tmp_path, start, tree=tree)
+    else:
+        _at_this_revision(test_db, profile, schema, tmp_path, tree=tree)
+    if plant:
+        lock_capture.plant_after_upgrade(tree, REVISION, plant)
+    with lock_capture.held_before_commit(tree, schema, *alembic_args) as held:
+        found = lock_capture.capture(test_db, held, schema)
+        outcomes = {
+            name: _blocked(test_db, statement)
+            for name, statement in (probes or {}).items()
+        }
+    print(f"[{profile}] {' '.join(alembic_args)} captured: {found}; {outcomes}")
+    assert held.process.returncode == 0, held.output()[-3000:]
+    return (found, outcomes) if probes else found
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("profile", BOTH_PROFILES)
+def test_the_upgrade_holds_exactly_what_it_declares(
+    profile, test_db, scratch_schema, tmp_path
+):
+    found = _held(test_db, profile, scratch_schema, tmp_path, "upgrade", REVISION)
+    lock_capture.assert_locks(found, DECLARED)
+    assert _rows(test_db, scratch_schema) == REVISION_ROWS[profile]
+
+
+@pytest.mark.regression
+def test_a_table_the_upgrade_does_not_declare_is_caught(
+    test_db, scratch_schema, tmp_path
+):
+    found = _held(
+        test_db,
+        CORE,
+        scratch_schema,
+        tmp_path,
+        "upgrade",
+        REVISION,
+        plant=READS_API_KEYS,
+    )
+    assert found.locks["api_keys"] == {"AccessShareLock"}
+    with pytest.raises(AssertionError, match=r"api_keys: \{AccessShareLock\}"):
+        lock_capture.assert_locks(found, DECLARED)
+
+
+@pytest.mark.regression
+def test_while_the_upgrade_holds_its_lock_reads_pass_writes_wait_and_nothing_is_scanned(
+    test_db, scratch_schema, tmp_path
+):
+    """A flag read and an insert into a table that references the flags pass
+    while the run holds its lock; a flag write waits until it commits. The
+    revision scans no table: the scan counts move by the read and the
+    insert's foreign-key check alone, and a read made afterwards moves them
+    (the control)."""
+    tree = lock_capture.pausing_tree(CORE, tmp_path)
+    _starting(test_db, CORE, scratch_schema, tmp_path, FROM_T2013, tree=tree)
+    s = scratch_schema
+    flag = _insert_flag(test_db, s, "held")
+    before = _settled_scans(test_db, s, {})
+    with lock_capture.held_before_commit(tree, s, "upgrade", REVISION) as held:
+        lock_capture.assert_locks(lock_capture.capture(test_db, held, s), DECLARED)
+        outcomes = {
+            "read flags": _blocked(
+                test_db, f'SELECT key FROM "{s}".feature_flags LIMIT 1'
+            ),
+            "insert a flag setting": _blocked(
+                test_db,
+                f'INSERT INTO "{s}".flag_environment_settings (id, feature_flag_id, '
+                f"environment, created_at, updated_at) VALUES (gen_random_uuid(), "
+                f"'{flag}', 'staging', now(), now())",
+            ),
+            "write flags": _blocked(
+                test_db, f'UPDATE "{s}".feature_flags SET name = name WHERE false'
+            ),
+        }
+    assert held.process.returncode == 0, held.output()[-3000:]
+    print(f"while held: {outcomes}")
+    assert outcomes == {
+        "read flags": "passed",
+        "insert a flag setting": "passed",
+        "write flags": "waited",
+    }
+    # The read and the insert's foreign-key check each scanned the flags once;
+    # nothing else scanned either table.
+    expected = {**before, "feature_flags": before["feature_flags"] + 2}
+    after_run = _settled_scans(test_db, s, expected)
+    print(f"scans before {before}, after the run, one read and one insert {after_run}")
+    assert after_run == expected
+    with test_db.connect() as conn:
+        conn.execute(text(_reading(s, "feature_flags")))
+        conn.rollback()
+    control = _settled_scans(
+        test_db, s, {"feature_flags": expected["feature_flags"] + 1}
+    )
+    assert control["feature_flags"] == expected["feature_flags"] + 1
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("profile", BOTH_PROFILES)
+def test_the_downgrade_holds_both_tables(profile, test_db, scratch_schema, tmp_path):
+    """ACCESS EXCLUSIVE on ``feature_flags`` and on the table until it
+    commits: a flag read waits for it."""
+    s = scratch_schema
+    found, outcomes = _held(
+        test_db,
+        profile,
+        s,
+        tmp_path,
+        "downgrade",
+        PREVIOUS_CORE_HEAD,
+        probes={"read flags": f'SELECT key FROM "{s}".feature_flags LIMIT 1'},
+    )
+    lock_capture.assert_locks(found, DOWNGRADE_LOCKS)
+    assert outcomes == {"read flags": "waited"}
+    assert _rows(test_db, scratch_schema) == PREVIOUS_ROWS[profile]
+
+
+# ---------------------------------------------------------------------------
+# 7. The waits
+# ---------------------------------------------------------------------------
+def _load_revision(schema: str, revision: str = REVISION):
+    """A revision's module, its schema pointed at *schema*."""
+    import importlib.util
+
+    versions = Path(__file__).resolve().parents[3] / "app" / "db" / "migrations"
+    (path,) = (versions / "versions").glob(f"{revision}_*.py")
+    spec = importlib.util.spec_from_file_location(
+        f"_rev_{revision}_{uuid.uuid4().hex[:6]}", path
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module._SCHEMA = schema
+    return module
+
+
+WRITING_FLAGS = 'UPDATE "{schema}".feature_flags SET name = name WHERE id = :id'
+
+
+@pytest.mark.regression
+def test_a_session_writing_the_flags_ends_the_upgrade_with_the_refusal(
+    test_db, scratch_schema, tmp_path
+):
+    """Creating a table that references ``feature_flags`` waits for every
+    session writing it. The bound ends the wait (55P03) with the refusal, and
+    nothing is applied; once the session is gone, the same command runs
+    through. Without the ``SET`` only the leg's own ``statement_timeout`` ends
+    it (57014), and this fails."""
+    tree = _starting(test_db, CORE, scratch_schema, tmp_path, FROM_T2013)
+    row = _insert_flag(test_db, scratch_schema, "written")
+    expected = _load_revision(scratch_schema)._lock_refusal()
+    statement = WRITING_FLAGS.format(schema=scratch_schema)
+    with _holding(test_db, statement, params={"id": row}):
+        with _in_the_background(tree, scratch_schema, "upgrade", REVISION) as (
+            process,
+            name,
+        ):
+            waited = _measured_wait(
+                test_db,
+                process,
+                name,
+                _waiting_on(scratch_schema, "feature_flags", "ShareRowExclusiveLock"),
+            )
+            stderr = process.communicate(timeout=PROCESS_SECONDS)[1]
+    print(f"the upgrade waited {waited:.3f} s for feature_flags, bound 0.5 s")
+    print(f"upgrade stderr tail:\n{stderr[-1500:]}")
+    assert process.returncode != 0
+    assert _refusal(stderr) == expected
+    assert "statement timeout" not in stderr
+    assert _rows(test_db, scratch_schema) == PREVIOUS_ROWS[CORE]
+    assert TABLE not in _tables(test_db, scratch_schema)
+    again = _leg(tree, scratch_schema, "upgrade", REVISION)
+    assert again.returncode == 0, again.stderr[-3000:]
+    assert _rows(test_db, scratch_schema) == REVISION_ROWS[CORE]
+    assert TABLE in _tables(test_db, scratch_schema)
+
+
+@pytest.mark.regression
+def test_sessions_reading_the_flags_or_inserting_a_child_do_not_hold_the_upgrade(
+    test_db, scratch_schema, tmp_path
+):
+    """A request reading the flags, and one inserting a row that references a
+    flag, each keep their transaction open: the upgrade runs through behind
+    both (its duration is printed, never asserted)."""
+    tree = _starting(test_db, CORE, scratch_schema, tmp_path, FROM_T2013)
+    s = scratch_schema
+    flag = _insert_flag(test_db, s, "read")
+    child = (
+        f'INSERT INTO "{s}".flag_environment_settings (id, feature_flag_id, '
+        "environment, created_at, updated_at) VALUES (gen_random_uuid(), :id, "
+        "'staging', now(), now())"
+    )
+    with _holding(test_db, _reading(s, "feature_flags")):
+        with _holding(test_db, child, params={"id": flag}):
+            started = time.monotonic()
+            done = _leg(tree, s, "upgrade", REVISION)
+            took = time.monotonic() - started
+    print(f"the upgrade ran through in {took:.3f} s behind a reader and a child insert")
+    assert done.returncode == 0, done.stderr[-3000:]
+    assert _rows(test_db, s) == REVISION_ROWS[CORE]
+
+
+@pytest.mark.regression
+def test_a_session_reading_the_flags_ends_the_downgrade_with_its_refusal(
+    test_db, scratch_schema, tmp_path
+):
+    """The downgrade takes ACCESS EXCLUSIVE on ``feature_flags`` first, so it
+    waits behind a request reading the flags. The bound ends the wait with the
+    downgrade's refusal and nothing is changed; once the session is gone, the
+    same command runs through."""
+    tree = _at_this_revision(test_db, CORE, scratch_schema, tmp_path)
+    _insert_flag(test_db, scratch_schema, "read")
+    expected = _load_revision(scratch_schema)._downgrade_lock_refusal()
+    with _holding(test_db, _reading(scratch_schema, "feature_flags")):
+        with _in_the_background(
+            tree, scratch_schema, "downgrade", PREVIOUS_CORE_HEAD
+        ) as (process, name):
+            waited = _measured_wait(
+                test_db,
+                process,
+                name,
+                _waiting_on(scratch_schema, "feature_flags", "AccessExclusiveLock"),
+            )
+            stderr = process.communicate(timeout=PROCESS_SECONDS)[1]
+    print(f"the downgrade waited {waited:.3f} s for feature_flags, bound 0.5 s")
+    assert process.returncode != 0
+    assert _refusal(stderr) == expected
+    assert "Refusing to upgrade" not in stderr
+    assert "statement timeout" not in stderr
+    assert _rows(test_db, scratch_schema) == REVISION_ROWS[CORE]
+    assert TABLE in _tables(test_db, scratch_schema)
+    again = _leg(tree, scratch_schema, "downgrade", PREVIOUS_CORE_HEAD)
+    assert again.returncode == 0, again.stderr[-3000:]
+    assert _rows(test_db, scratch_schema) == PREVIOUS_ROWS[CORE]
+
+
+# ---------------------------------------------------------------------------
+# 8. The downgrade
+# ---------------------------------------------------------------------------
+@pytest.mark.regression
+@pytest.mark.parametrize("profile", BOTH_PROFILES)
+def test_the_downgrade_refuses_while_any_flag_requires_another_and_changes_nothing(
+    profile, test_db, scratch_schema, tmp_path
+):
+    """Twelve flags require ``gate``, one of them twice over: the refusal
+    names the first ten keys and the two more, and nothing is changed. A
+    downgrade that would also undo ``t2013_flag_approvals`` refuses the same
+    way, and nothing of either revision is changed. Once the rows are
+    cleared, the same command drops the table."""
+    tree = _at_this_revision(test_db, profile, scratch_schema, tmp_path)
+    s = scratch_schema
+    gate = _insert_flag(test_db, s, "gate")
+    other = _insert_flag(test_db, s, "other")
+    keys = [f"dep-{n:02d}" for n in range(12)]
+    for key in keys:
+        dependent = _insert_flag(test_db, s, key)
+        _insert_prerequisite(test_db, s, dependent, gate)
+        if key == "dep-03":
+            _insert_prerequisite(test_db, s, dependent, other, "value", True)
+    stored = {t: _stored(test_db, s, t) for t in (TABLE, "feature_flags")}
+    expected = _load_revision(s)._in_use_refusal(keys[:10], 12)
+    for target in (PREVIOUS_CORE_HEAD, RELEASED_0_49_0_CORE_HEAD):
+        down = tree_profiles.alembic(tree, s, "downgrade", target)
+        print(f"[{profile}] the refused downgrade said: {_refusal(down.stderr)}")
+        assert down.returncode != 0, target
+        assert _refusal(down.stderr) == expected
+        assert _rows(test_db, s) == REVISION_ROWS[profile]
+        assert {t: _stored(test_db, s, t) for t in (TABLE, "feature_flags")} == stored
+        assert all(_all_tables(test_db, s).values())
+    assert "dep-09 and 2 more." in expected
+
+    with test_db.begin() as conn:
+        conn.execute(text(f'DELETE FROM "{s}".{TABLE}'))
+    again = tree_profiles.alembic(tree, s, "downgrade", PREVIOUS_CORE_HEAD)
+    assert again.returncode == 0, again.stderr[-3000:]
+    assert _rows(test_db, s) == PREVIOUS_ROWS[profile]
+    assert TABLE not in _tables(test_db, s)
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("profile", BOTH_PROFILES)
+def test_an_empty_table_is_dropped_and_nothing_else(
+    profile, test_db, scratch_schema, tmp_path
+):
+    """With flags stored and none requiring another, the downgrade drops the
+    table and changes nothing else; an upgrade afterwards creates it empty."""
+    tree = _at_this_revision(test_db, profile, scratch_schema, tmp_path)
+    s = scratch_schema
+    _insert_flag(test_db, s, "kept")
+    others = _everything_else(test_db, s)
+    flags = _stored(test_db, s, "feature_flags")
+    _report(profile, "before the downgrade", test_db, s)
+    down = tree_profiles.alembic(tree, s, "downgrade", PREVIOUS_CORE_HEAD)
+    assert down.returncode == 0, down.stderr[-3000:]
+    _report(profile, "after the downgrade", test_db, s)
+    assert f"Running downgrade {REVISION} -> {PREVIOUS_CORE_HEAD}" in down.stderr
+    assert _rows(test_db, s) == PREVIOUS_ROWS[profile]
+    assert TABLE not in _tables(test_db, s)
+    assert _everything_else(test_db, s) == others
+    assert _stored(test_db, s, "feature_flags") == flags
+
+    again = tree_profiles.alembic(tree, s, "upgrade", REVISION)
+    assert again.returncode == 0, again.stderr[-3000:]
+    assert _count(test_db, s) == 0
+
+
+# ---------------------------------------------------------------------------
+# 9. Offline mode
+# ---------------------------------------------------------------------------
+@pytest.mark.regression
+def test_offline_mode_is_refused_in_both_directions_and_emits_nothing(
+    test_db, scratch_schema, tmp_path
+):
+    tree = _at_this_revision(test_db, CORE, scratch_schema, tmp_path)
+    expected = _load_revision(scratch_schema)._OFFLINE_REFUSAL
+    for argv in (
+        ("downgrade", f"{REVISION}:{PREVIOUS_CORE_HEAD}", "--sql"),
+        ("upgrade", f"{PREVIOUS_CORE_HEAD}:{REVISION}", "--sql"),
+    ):
+        done = tree_profiles.alembic(tree, scratch_schema, *argv)
+        assert done.returncode != 0, argv
+        assert expected in done.stderr, done.stderr[-3000:]
+        assert "CREATE TABLE" not in done.stdout, done.stdout[-3000:]
+        assert "DROP TABLE" not in done.stdout, done.stdout[-3000:]
+    assert _rows(test_db, scratch_schema) == REVISION_ROWS[CORE]
+    assert TABLE in _tables(test_db, scratch_schema)
+
+
+# ---------------------------------------------------------------------------
+# 10. The heads
+# ---------------------------------------------------------------------------
+HEADS = {CORE: {CORE_HEAD}, FULL: {CORE_HEAD, MODULES_HEAD}}
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("profile", BOTH_PROFILES)
+def test_alembic_heads_are_this_revision_and_the_modules_head(profile, tmp_path):
+    tree = tree_profiles.tree_for(profile, tmp_path)
+    heads = tree_profiles.alembic(tree, "public", "heads")
+    assert heads.returncode == 0, heads.stderr[-3000:]
+    printed = {line.split(" ", 1)[0] for line in heads.stdout.split("\n") if line}
+    print(f"[{profile}] alembic heads: {heads.stdout.strip()!r}")
+    assert printed == HEADS[profile]
+
+
+@pytest.mark.regression
+def test_the_tree_pins_this_revision_as_the_core_head():
+    assert tree_profiles.CORE_HEAD == CORE_HEAD
+    assert re.fullmatch(r"[a-z0-9_]{1,32}", REVISION)
+
+
+# ---------------------------------------------------------------------------
+# 11. The release walk: t2013_flag_approvals and this revision in one run
+# ---------------------------------------------------------------------------
+#: ``_CAPTURE`` with the moment of each statement: the bounded spans are
+#: measured from it.
+_TIMED_CAPTURE = _CAPTURE.replace(
+    "import json\n", "import json\nimport time\n", 1
+).replace(
+    "statements.append(statement)",
+    "statements.append([time.monotonic(), statement])",
+    1,
+)
+assert "time.monotonic()" in _TIMED_CAPTURE
+
+
+def _spans(timed: list) -> list[tuple[str, float]]:
+    """Each ``SET LOCAL lock_timeout`` ... ``TO DEFAULT`` span of a run, named
+    by the first table it creates, with its length in seconds."""
+    spans, opened, name = [], None, None
+    for moment, statement in timed:
+        normal = " ".join(statement.split())
+        if normal.startswith("SET LOCAL lock_timeout = "):
+            opened, name = moment, None
+        elif normal == RESET and opened is not None:
+            spans.append((name, moment - opened))
+            opened = None
+        elif opened is not None and name is None:
+            found = re.match(r"CREATE TABLE (\S+)", normal)
+            if found:
+                name = found.group(1).split(".")[-1].strip('"')
+    return spans
+
+
+#: The spans one run from 0.49.0's heads makes, in order: two blocks of
+#: ``t2013_flag_approvals``, then this revision's.
+WALK_SPANS = ["flag_environment_policies", "flag_approval_requests", TABLE]
+
+
+@contextlib.contextmanager
+def _timed_in_the_background(tree, schema: str, out: Path, *argv: str):
+    """``alembic <argv>`` in another process, each statement's moment
+    written to *out*. Yields ``(process, application_name)``."""
+    application = f"t2014-{uuid.uuid4().hex[:8]}"
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            _TIMED_CAPTURE,
+            str(out),
+            "-c",
+            str(tree_profiles.alembic_ini(tree)),
+            *argv,
+        ],
+        cwd=str(tree),
+        env=tree_profiles._environment(
+            tree,
+            schema,
+            {"PGAPPNAME": application, "PGOPTIONS": LEG_STATEMENT_TIMEOUT},
+        ),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        yield process, application
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.communicate()
+
+
+def _all_tables(engine, schema: str) -> dict:
+    present = _tables(engine, schema)
+    return {t: t in present for t in (*APPROVAL_TABLES, TABLE)}
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("profile", BOTH_PROFILES)
+def test_one_run_from_0_49_0_applies_both_revisions_and_prints_each_span(
+    profile, test_db, scratch_schema, tmp_path
+):
+    """(a) With no session holding anything, ``upgrade heads`` from 0.49.0's
+    heads runs ``t2013_flag_approvals``' two blocks and this revision's, in
+    that order, in one transaction, and lands all three tables."""
+    tree = _starting(test_db, profile, scratch_schema, tmp_path, FROM_0_49_0)
+    out = tmp_path / "walk-a.json"
+    with _timed_in_the_background(tree, scratch_schema, out, "upgrade", "heads") as (
+        process,
+        _,
+    ):
+        stderr = process.communicate(timeout=PROCESS_SECONDS)[1]
+    assert process.returncode == 0, stderr[-3000:]
+    spans = _spans(json.loads(out.read_text(encoding="utf-8")))
+    print(f"[{profile}] (a) spans, no holder: {[(n, round(t, 4)) for n, t in spans]}")
+    assert [name for name, _ in spans] == WALK_SPANS
+    assert _rows(test_db, scratch_schema) == ROWS[profile]
+    assert all(_all_tables(test_db, scratch_schema).values())
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("profile", BOTH_PROFILES)
+def test_one_run_from_0_49_0_holds_exactly_users_and_feature_flags_before_its_commit(
+    profile, test_db, scratch_schema, tmp_path
+):
+    """(d) The release walk's backend, held before its commit, holds
+    ``users`` and ``feature_flags`` in the modes both revisions declare, and
+    nothing else besides ``alembic_version``."""
+    found = _held(test_db, profile, scratch_schema, tmp_path, "upgrade", "heads")
+    lock_capture.assert_locks(found, WALK_DECLARED)
+    assert _rows(test_db, scratch_schema) == ROWS[profile]
+
+
+@pytest.mark.regression
+def test_a_flag_writer_released_while_the_run_waits_lets_one_run_apply_both(
+    test_db, scratch_schema, tmp_path
+):
+    """(b) A session writing a flag holds the run at ``t2013_flag_approvals``'
+    requests block; it is released the moment ``pg_locks`` shows the run
+    waiting for ``feature_flags`` (a handshake, never a sleep). The run then
+    applies both revisions; this revision's block waits for nothing, because
+    the same transaction already holds the lock. The spans are printed, not
+    asserted."""
+    tree = _starting(test_db, CORE, scratch_schema, tmp_path, FROM_0_49_0)
+    s = scratch_schema
+    row = _insert_flag(test_db, s, "written")
+    out = tmp_path / "walk-b.json"
+    holder = test_db.connect()
+    transaction = holder.begin()
+    try:
+        holder.execute(text(WRITING_FLAGS.format(schema=s)), {"id": row})
+        with _timed_in_the_background(tree, s, out, "upgrade", "heads") as (
+            process,
+            name,
+        ):
+            _until_waiting_for(
+                test_db,
+                process,
+                name,
+                _waiting_on(s, "feature_flags", "ShareRowExclusiveLock"),
+            )
+            transaction.rollback()
+            stderr = process.communicate(timeout=PROCESS_SECONDS)[1]
+    finally:
+        if transaction.is_active:
+            transaction.rollback()
+        holder.close()
+    assert process.returncode == 0, stderr[-3000:]
+    spans = _spans(json.loads(out.read_text(encoding="utf-8")))
+    print(f"(b) spans, writer released: {[(n, round(t, 4)) for n, t in spans]}")
+    assert [name for name, _ in spans] == WALK_SPANS
+    assert _rows(test_db, s) == ROWS[CORE]
+    assert all(_all_tables(test_db, s).values())
+
+
+@pytest.mark.regression
+def test_a_flag_writer_held_ends_the_run_at_t2013s_bound_and_applies_nothing(
+    test_db, scratch_schema, tmp_path
+):
+    """(c) A session writing a flag that never lets go: the run's first wait
+    for ``feature_flags``, ``t2013_flag_approvals``' requests block, ends at
+    its bound with that revision's refusal. ``alembic_version`` is still
+    0.49.0's and neither revision's tables exist."""
+    tree = _starting(test_db, CORE, scratch_schema, tmp_path, FROM_0_49_0)
+    s = scratch_schema
+    row = _insert_flag(test_db, s, "written")
+    expected = _load_revision(s, PREVIOUS_CORE_HEAD)._lock_refusal("feature_flags")
+    out = tmp_path / "walk-c.json"
+    with _holding(test_db, WRITING_FLAGS.format(schema=s), params={"id": row}):
+        with _timed_in_the_background(tree, s, out, "upgrade", "heads") as (
+            process,
+            _,
+        ):
+            stderr = process.communicate(timeout=PROCESS_SECONDS)[1]
+    spans = _spans(json.loads(out.read_text(encoding="utf-8")))
+    print(f"(c) spans, writer held: {[(n, round(t, 4)) for n, t in spans]}")
+    print(f"(c) stderr tail:\n{stderr[-1500:]}")
+    assert process.returncode != 0
+    assert _refusal(stderr) == expected
+    assert "statement timeout" not in stderr
+    assert _rows(test_db, s) == RELEASED_0_49_0_ROWS[CORE]
+    assert not any(_all_tables(test_db, s).values())

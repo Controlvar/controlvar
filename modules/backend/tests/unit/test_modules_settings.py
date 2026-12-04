@@ -9,6 +9,8 @@ is a registration failure the loader reports, never a crash.
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 from pydantic import ValidationError
 
@@ -33,8 +35,6 @@ _MOVED_FIELDS = (
     "GLUE_DATABASE",
     "GLUE_EVENTS_TABLE",
     "GLUE_CRAWLER_NAME",
-    "SAML_SP_ENTITY_ID",
-    "SAML_SP_ACS_URL",
     "OIDC_GOOGLE_CLIENT_ID",
     "OIDC_GOOGLE_CLIENT_SECRET",
     "OIDC_GITHUB_CLIENT_ID",
@@ -161,7 +161,6 @@ class TestTheProcessInstance:
         [
             ("modules.backend.app.services.audit_signing_service", "AUDIT_HMAC_KEY"),
             ("modules.backend.app.services.hipaa_service", "HIPAA_ALLOWED_REGIONS"),
-            ("modules.backend.app.services.sso_service", "SAML_SP_ENTITY_ID"),
         ],
     )
     def test_module_readers_bind_the_modules_instance(self, module, name):
@@ -432,3 +431,94 @@ def test_a_refused_modules_configuration_does_not_echo_the_audit_key():
     assert "AUDIT_HMAC_KEY" in rendered
     assert "distinctive" not in rendered
     assert "input_value" not in rendered
+
+
+class TestRemovedSamlSettings:
+    """``SAML_SP_ENTITY_ID`` and ``SAML_SP_ACS_URL`` are gone: each SAML
+    configuration's entity ID and ACS URL come from ``PUBLIC_BASE_URL``. A
+    deployment that still sets one starts, and logs one warning per name,
+    never its value."""
+
+    NAMES = ("SAML_SP_ENTITY_ID", "SAML_SP_ACS_URL")
+    #: A value no message may repeat.
+    VALUE = "https://zq7-registered.example.net/acs-4411"
+
+    @pytest.fixture
+    def env(self, tmp_path, monkeypatch):
+        """A development process in *tmp_path*, neither name set anywhere."""
+        from backend.app.core.config import settings as core
+
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(core, "ENVIRONMENT", "development")
+        for name in self.NAMES:
+            monkeypatch.delenv(name, raising=False)
+        return tmp_path
+
+    def _warnings(self, caplog):
+        return [
+            r
+            for r in caplog.records
+            if r.name == modules_settings.logger.name and r.levelno == logging.WARNING
+        ]
+
+    def _start(self, caplog):
+        with caplog.at_level(logging.WARNING, logger=modules_settings.logger.name):
+            return modules_settings.build_modules_settings()
+
+    @pytest.mark.parametrize("name", NAMES)
+    def test_the_setting_is_gone(self, name):
+        assert name not in ModulesSettings.model_fields
+        assert name not in Settings.model_fields
+
+    def test_no_module_reads_them(self):
+        """Every reader went with the fields; settings.py only names them."""
+        import pathlib
+
+        tree = pathlib.Path(modules_settings.__file__).resolve().parent
+        readers = [
+            str(path.relative_to(tree))
+            for path in tree.rglob("*.py")
+            if path.name != "settings.py"
+            and any(name in path.read_text() for name in self.NAMES)
+        ]
+        assert readers == []
+
+    @pytest.mark.parametrize("name", NAMES)
+    def test_one_set_in_the_environment_is_warned_about_once(
+        self, env, monkeypatch, caplog, name
+    ):
+        monkeypatch.setenv(name, self.VALUE)
+        self._start(caplog)
+        (record,) = self._warnings(caplog)
+        message = record.getMessage()
+        assert message.startswith(f"{name} is set but no longer read, and is ignored")
+        assert "PUBLIC_BASE_URL" in message
+        assert "What to Register with the Identity Provider" in message
+        assert "auth/sso.md" in message
+        assert self.VALUE not in message and not record.args
+
+    def test_both_set_in_the_env_file_are_warned_about_once_each(self, env, caplog):
+        (env / ".env.dev").write_text(
+            "".join(f"{name}={self.VALUE}\n" for name in self.NAMES)
+        )
+        self._start(caplog)
+        messages = [r.getMessage() for r in self._warnings(caplog)]
+        assert [m.split(" ", 1)[0] for m in messages] == list(self.NAMES)
+        assert not [m for m in messages if self.VALUE in m]
+
+    def test_neither_set_is_no_warning(self, env, caplog):
+        (env / ".env.dev").write_text("DYNAMODB_COUNTERS_TABLE=t\n")
+        self._start(caplog)
+        assert self._warnings(caplog) == []
+
+    def test_the_settings_load_with_both_set(self, env, monkeypatch, caplog):
+        """``extra="ignore"``: a deployment that still sets them starts."""
+        (env / ".env.dev").write_text(
+            "".join(f"{name}={self.VALUE}\n" for name in self.NAMES)
+        )
+        for name in self.NAMES:
+            monkeypatch.setenv(name, self.VALUE)
+        built = self._start(caplog)
+        assert built.ENVIRONMENT == "development"
+        assert not [n for n in self.NAMES if hasattr(built, n)]
+        assert ModulesSettings(_env_file=env / ".env.dev").ENVIRONMENT
