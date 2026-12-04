@@ -8,7 +8,9 @@ each of the three documents (for the workflow, inside its clause about this
 revision), and that the sections about the revisions below it say this one is
 undone first. The answers are the ones
 ``test_metric_window_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema``
-measures.
+measures; what a run from this release's heads leaves answered is measured by
+``test_this_release_from_its_heads_answers_500_to_flag_reads_below_this_revision``
+there.
 """
 
 from __future__ import annotations
@@ -45,7 +47,19 @@ CACHED = (
     "default) so does the experiment's `daily-results`, for an hour."
 )
 #: And what is still answered.
-STILL = "ssignment, event tracking, flag evaluation and the ruleset are still answered"
+STILL = "ssignment and event tracking are still answered"
+#: What is not: a run that undoes this revision has undone
+#: ``t2014_flag_prerequisites`` first (#2014), and these read its table. As
+#: the sections say it, and as the workflow's target list does.
+NOT_ANSWERED = (
+    "Flag evaluation, flag lists and the ruleset are not: "
+    "`t2014_flag_prerequisites` is undone before this revision, and they answer "
+    "`500` once it is."
+)
+NOT_ANSWERED_SHORT = (
+    ", but flag evaluation, flag lists and the ruleset answer `500` too, because "
+    "`t2014_flag_prerequisites` is undone first"
+)
 
 RUNBOOK_SECTION = "Rolling back past metric windows"
 PAGE_SECTION = "`t1934_metric_window` adds a conversion window to each metric"
@@ -76,7 +90,7 @@ def _paragraph(path, anchor: str) -> str:
         "It does not refuse, and nothing restores the windows",
         "the release still serving answers `500` to " + FAILING,
         "until the API is rolled back",
-        "A" + STILL,
+        "A" + STILL + ". " + NOT_ANSWERED,
         CACHED,
         "waits at most 0.5 s for `metrics`",
     ],
@@ -92,7 +106,7 @@ def test_the_runbooks_section_says_what_an_operator_must_know(said):
         "It does not refuse, and nothing restores the windows",
         "this release answers `500` to " + FAILING,
         "until the API is rolled back",
-        "A" + STILL,
+        "A" + STILL + ". " + NOT_ANSWERED,
         CACHED,
         "waits at most 0.5 s",
         "This revision's own `down_revision` is `t2012_flag_split`",
@@ -112,7 +126,7 @@ def test_the_runbooks_target_bullet_says_it_for_this_revision():
         "within 0.5 s on `metrics`",
         "a downgrade to `t2012_flag_split` undoes it alone",
         "the release still serving answers `500` to " + FAILING,
-        "a" + STILL,
+        "a" + STILL + NOT_ANSWERED_SHORT,
     ):
         assert said in clause, said
 
@@ -173,5 +187,6 @@ def test_the_workflows_help_says_what_the_release_still_serving_answers():
         + FAILING
         + ", until the API is rolled back; a"
         + STILL
+        + NOT_ANSWERED_SHORT.replace("`", "")
     )
     assert said in clause, clause

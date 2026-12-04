@@ -15,6 +15,12 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from backend.app.core.flag_environments import PRODUCTION, FlagInEnvironment
+from backend.app.core.flag_prerequisites import (
+    ON,
+    PrerequisiteGraph,
+    evaluation_problem,
+    requirement_met,
+)
 from backend.app.core.flag_values import (
     BOOLEAN,
     SERVING_FIELDS,
@@ -22,6 +28,7 @@ from backend.app.core.flag_values import (
     VALUE_TYPE_READ_ONLY,
     flag_value_type,
     percent_bucket,
+    serve,
     serving_errors,
     stored_values,
     values_equal_refusal,
@@ -61,7 +68,11 @@ from backend.app.schemas.feature_flag import (
     flag_to_read,
 )
 from backend.app.schemas.metrics import ErrorLogCreate
-from backend.app.services.flag_environment_reads import flags_on_in
+from backend.app.services.flag_environment_reads import (
+    flags_on_in,
+    prerequisite_graph,
+    prerequisites_of,
+)
 from backend.app.services.metrics_service import MetricsService
 from backend.app.services.segment_membership import (
     SegmentMemberships,
@@ -76,12 +87,32 @@ logger = logging.getLogger(__name__)
 #   targeting_rule - a targeting rule matched; its rollout % decided
 #   rollout        - no rule matched (or none defined); the global rollout % decided
 #   inactive       - the flag is not ACTIVE
+#   prerequisite   - the flag is ACTIVE, and a flag it requires (#2014) is not
+#                    on for this user, or does not serve the value required
 #   error          - evaluation raised, or a pattern condition could not be
-#                    evaluated; the flag defaulted to off
+#                    evaluated, or the flag's prerequisites cannot be followed;
+#                    the flag defaulted to off
 REASON_TARGETING_RULE = "targeting_rule"
 REASON_ROLLOUT = "rollout"
 REASON_INACTIVE = "inactive"
+REASON_PREREQUISITE = "prerequisite"
 REASON_ERROR = "error"
+
+
+class PrerequisitesUnreadable(Exception):
+    """A flag's prerequisites cannot be followed: a cycle, a chain or a reach
+    past the limits, which only a direct database write leaves. The flag
+    answers ``error``, one WARNING names it, and no error-log row is
+    written."""
+
+    def __init__(self, kind: str) -> None:
+        super().__init__(kind)
+        self.kind = kind
+
+
+def _environment_of(flag: Any) -> str:
+    return flag.environment if isinstance(flag, FlagInEnvironment) else PRODUCTION
+
 
 # The operators a legacy (list-shaped) ``context`` condition understands. A
 # tuple, not a set: a stored operator can be any JSON value, a list among them.
@@ -626,9 +657,14 @@ class FeatureFlagService:
             Dictionary mapping flag keys to their values for this user. A
             flag whose stored rules cannot be read answers ``False``, and the
             other flags are unaffected (#1674).
+
+        Every flag's prerequisites (#2014) are read in one statement, before
+        any flag is evaluated: if they cannot be read the call fails, and no
+        flag is answered without them.
         """
         # Get all active flags
         flags = flags_on_in(self.db, environment)
+        prerequisites = prerequisites_of(self.db, flags)
         record_metrics = environment == PRODUCTION
 
         # Segment membership is resolved once for every segment any flag
@@ -660,8 +696,9 @@ class FeatureFlagService:
                 log_unavailable("feature flags", memberships.unavailable)
 
         # Evaluate each flag for the user. The options are given only when they
-        # differ from the defaults.
-        options: Dict[str, Any] = {}
+        # differ from the defaults; the prerequisites always, so that no flag
+        # reads them again.
+        options: Dict[str, Any] = {"prerequisites": prerequisites}
         if memberships is not None:
             options["memberships"] = memberships
         if not record_metrics:
@@ -679,6 +716,7 @@ class FeatureFlagService:
         context: Optional[Dict[str, Any]] = None,
         memberships: Optional[SegmentMemberships] = None,
         record_metrics: bool = True,
+        prerequisites: Optional[PrerequisiteGraph] = None,
     ) -> bool:
         """
         Evaluate a feature flag for a specific user.
@@ -689,6 +727,7 @@ class FeatureFlagService:
             context: Optional context data for rule evaluation
             memberships: As for :meth:`evaluate_flag_detailed`
             record_metrics: As for :meth:`evaluate_flag_detailed`
+            prerequisites: As for :meth:`evaluate_flag_detailed`
 
         Returns:
             Boolean indicating if the flag is enabled for this user
@@ -698,6 +737,8 @@ class FeatureFlagService:
             options["memberships"] = memberships
         if not record_metrics:
             options["record_metrics"] = False
+        if prerequisites is not None:
+            options["prerequisites"] = prerequisites
         return self.evaluate_flag_detailed(flag, user_id, context, **options)["enabled"]
 
     def evaluate_flag_detailed(
@@ -707,9 +748,25 @@ class FeatureFlagService:
         context: Optional[Dict[str, Any]] = None,
         memberships: Optional[SegmentMemberships] = None,
         record_metrics: bool = True,
+        prerequisites: Optional[PrerequisiteGraph] = None,
+        record_errors: bool = True,
+        *,
+        _answers: Optional[Dict[Any, Tuple[bool, bool, Any]]] = None,
     ) -> Dict[str, Any]:
         """
         Evaluate a feature flag for a user and explain the outcome.
+
+        An ACTIVE flag is first checked against its prerequisites (#2014),
+        before its rules: each flag it requires is evaluated for the same user
+        and context, in the same environment, recording no metric and no
+        error-log row. ``on`` is met when that flag is enabled; a value only
+        when it is enabled and serves that value
+        (:func:`~backend.app.core.flag_prerequisites.requirement_met`). Any
+        requirement unmet, including one whose flag failed to evaluate or does
+        not exist: ``enabled: false``, ``reason: "prerequisite"``, no rule.
+        Prerequisites that cannot be followed (a cycle, a chain or a reach
+        past the limits, only a direct database write leaves one): ``reason:
+        "error"``, one WARNING, no error-log row.
 
         Targeting rules are honoured in every stored shape:
 
@@ -757,11 +814,26 @@ class FeatureFlagService:
                 (``get_user_flags`` resolves every flag's segments at once).
                 Its unavailable segments were logged by the caller.
             record_metrics: Whether the evaluation is recorded as metrics
+            prerequisites: The flag's prerequisites as read for this
+                evaluation. ``None`` reads them from the database, before the
+                evaluation and outside its catch, so a database error fails the
+                call and nothing is recorded: never an answer without them.
+                With no database (``db=None``) and none given, the flag
+                requires nothing. ``get_user_flags`` and the vectors generator
+                pass them.
+            record_errors: Whether a failed evaluation writes its error-log
+                row. A prerequisite's own evaluation never does: the safety
+                monitor counts those rows against that flag.
 
         Returns:
             ``{"enabled": bool, "reason": "targeting_rule" | "rollout" |
-            "inactive" | "error", "rule_id": Optional[str]}``
+            "inactive" | "prerequisite" | "error", "rule_id": Optional[str]}``
         """
+        if prerequisites is None and self.db is not None:
+            prerequisites = prerequisite_graph(self.db, flag, _environment_of(flag))
+        if _answers is None:
+            _answers = {}
+
         # Track evaluation time for latency metrics
         start_time = time.time()
 
@@ -782,6 +854,11 @@ class FeatureFlagService:
             ):
                 result = False
                 reason = REASON_INACTIVE
+            elif prerequisites is not None and not self._prerequisites_met(
+                flag, user_id, context, memberships, prerequisites, _answers
+            ):
+                result = False
+                reason = REASON_PREREQUISITE
             else:
                 matched = self._match_targeting_rule(
                     flag, user_id, context or {}, memberships
@@ -824,6 +901,19 @@ class FeatureFlagService:
             result = False
             reason = REASON_ERROR
 
+        except PrerequisitesUnreadable as exc:
+            # The same: no error-log row, which the safety monitor would count
+            # against the flag for a list no route can store.
+            logger.warning(
+                "Cannot follow the prerequisites of flag:%s (%s); it answers "
+                'false (reason "error").',
+                flag.key,
+                exc.kind,
+            )
+            targeting_rule_id = None
+            result = False
+            reason = REASON_ERROR
+
         except Exception as e:
             # Log and record the error
             error = str(e)
@@ -851,7 +941,7 @@ class FeatureFlagService:
                     )
 
                 # If there was an error, log it separately
-                if error:
+                if error and record_errors:
                     request_data: Dict[str, Any] = {"context": context}
                     if isinstance(flag, FlagInEnvironment):
                         request_data[REPORT_ENVIRONMENT] = flag.environment
@@ -872,6 +962,81 @@ class FeatureFlagService:
                 )
 
         return {"enabled": result, "reason": reason, "rule_id": targeting_rule_id}
+
+    def _prerequisites_met(
+        self,
+        flag: Any,
+        user_id: str,
+        context: Optional[Dict[str, Any]],
+        memberships: Optional[SegmentMemberships],
+        graph: PrerequisiteGraph,
+        answers: Dict[Any, Tuple[bool, bool, Any]],
+    ) -> bool:
+        """Whether every requirement of *flag* is met for this user.
+
+        Raises :class:`PrerequisitesUnreadable` when they cannot be followed.
+        Each flag required is evaluated once per call (*answers*), however
+        many flags below require it.
+        """
+        entries = graph.requirements.get(flag.id, ())
+        if not entries:
+            return True
+        problem = evaluation_problem(graph.edges, flag.id)
+        if problem is not None:
+            raise PrerequisitesUnreadable(problem.kind)
+        for entry in entries:
+            if entry.prerequisite not in answers:
+                answers[entry.prerequisite] = self._answer_as_prerequisite(
+                    graph.served.get(entry.prerequisite),
+                    user_id,
+                    context,
+                    memberships,
+                    graph,
+                    answers,
+                )
+            enabled, servable, value = answers[entry.prerequisite]
+            if entry.requirement != ON and not servable:
+                return False
+            if not requirement_met(
+                entry.requirement, entry.required_value, enabled, value
+            ):
+                return False
+        return True
+
+    def _answer_as_prerequisite(
+        self,
+        served: Any,
+        user_id: str,
+        context: Optional[Dict[str, Any]],
+        memberships: Optional[SegmentMemberships],
+        graph: PrerequisiteGraph,
+        answers: Dict[Any, Tuple[bool, bool, Any]],
+    ) -> Tuple[bool, bool, Any]:
+        """``(enabled, servable, value)`` of a required flag for this user: off
+        when the environment serves nothing for it, or when anything about
+        it raises. Records no metric and no error-log row."""
+        if served is None:
+            return False, False, None
+        try:
+            evaluation = self.evaluate_flag_detailed(
+                served,
+                user_id,
+                context,
+                memberships=memberships,
+                record_metrics=False,
+                prerequisites=graph,
+                record_errors=False,
+                _answers=answers,
+            )
+            servable, value = serve(served, evaluation, user_id)
+        except Exception as exc:
+            # The type only: the text can repeat a user's value.
+            logger.error(
+                f"Error evaluating flag {served.key} as a prerequisite: "
+                f"{type(exc).__name__}"
+            )
+            return False, False, None
+        return evaluation["enabled"] is True, servable, value
 
     def _match_targeting_rule(
         self,

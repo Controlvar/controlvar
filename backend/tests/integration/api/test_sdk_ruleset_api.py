@@ -22,7 +22,7 @@ from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event, text
+from sqlalchemy import event, select, text
 from sqlalchemy.orm import sessionmaker
 
 from backend.app.api import deps
@@ -32,6 +32,7 @@ from backend.app.core.security import create_local_access_token, get_password_ha
 from backend.app.main import app
 from backend.app.models.api_key import APIKey
 from backend.app.models.feature_flag import FeatureFlag, FeatureFlagStatus
+from backend.app.models.flag_prerequisite import FlagPrerequisite
 from backend.app.models.segment import (
     Segment,
     SegmentKind,
@@ -769,31 +770,54 @@ TOO_LONG_USER_ID = {
 }
 
 
+def _remove_prerequisites(db_session, keys) -> None:
+    """The prerequisite rows of the flags with *keys*, either side: the
+    database refuses to delete a flag another requires."""
+    ids = select(FeatureFlag.id).where(FeatureFlag.key.in_(keys))
+    db_session.query(FlagPrerequisite).filter(
+        FlagPrerequisite.feature_flag_id.in_(ids)
+        | FlagPrerequisite.prerequisite_flag_id.in_(ids)
+    ).delete(synchronize_session=False)
+
+
 class TestVectorsThroughTheRoutes:
     @pytest.fixture
     def stored_corpus(self, db_session, developer):
         vectors = json.loads(VECTORS_PATH.read_text(encoding="utf-8"))
         keys = [spec["key"] for spec in vectors["stored_flags"]]
+        _remove_prerequisites(db_session, keys)
         db_session.query(FeatureFlag).filter(FeatureFlag.key.in_(keys)).delete(
             synchronize_session=False
         )
+        stored = {}
         for spec in vectors["stored_flags"]:
             # A value flag's row carries its type and two values (#1497); a
             # boolean flag's spec names none, and its row stores NULL/NULL.
-            db_session.add(
-                FeatureFlag(
-                    key=spec["key"],
-                    name=spec["key"][:100],
-                    status=FeatureFlagStatus[spec["status"]],
-                    owner_id=developer.id,
-                    rollout_percentage=spec["rollout_percentage"],
-                    targeting_rules=spec["targeting_rules"],
-                    value_type=spec.get("value_type", "boolean"),
-                    on_value=spec.get("on_value"),
-                    off_value=spec.get("off_value"),
-                    split=spec.get("split"),
-                )
+            stored[spec["key"]] = flag = FeatureFlag(
+                key=spec["key"],
+                name=spec["key"][:100],
+                status=FeatureFlagStatus[spec["status"]],
+                owner_id=developer.id,
+                rollout_percentage=spec["rollout_percentage"],
+                targeting_rules=spec["targeting_rules"],
+                value_type=spec.get("value_type", "boolean"),
+                on_value=spec.get("on_value"),
+                off_value=spec.get("off_value"),
+                split=spec.get("split"),
             )
+            db_session.add(flag)
+        db_session.flush()
+        # The prerequisites (#2014), once every flag is stored.
+        for spec in vectors["stored_flags"]:
+            for entry in spec.get("prerequisites", ()):
+                db_session.add(
+                    FlagPrerequisite(
+                        feature_flag_id=stored[spec["key"]].id,
+                        prerequisite_flag_id=stored[entry["key"]].id,
+                        requirement="on" if "is" in entry else "value",
+                        required_value=entry.get("value"),
+                    )
+                )
         # The segment the segment flags name, stored with the members the
         # generator's stubbed resolver gives (#440), so the routes answer
         # them from the database as the vectors expect. The unknown one is
@@ -821,6 +845,8 @@ class TestVectorsThroughTheRoutes:
         db_session.query(Segment).filter(
             Segment.id == uuid.UUID(VECTOR_SEGMENT)
         ).delete(synchronize_session=False)
+        # So that a later test may delete the flags they name.
+        _remove_prerequisites(db_session, keys)
         db_session.commit()
 
     def test_the_served_entries_are_the_vectors_entries(
@@ -891,10 +917,11 @@ class TestVectorsThroughTheRoutes:
         assert skipped == 11
         assert refused == 7
         total = len(stored_corpus["cases"])
-        assert total == stored_corpus["counts"]["cases"] == 2406
+        assert total == stored_corpus["counts"]["cases"] == 2566
         assert checked + skipped + refused == total
         assert checked >= stored_corpus["counts"]["must_local"]
-        # Every value flag's case, all 51 of them well-formed, and the 164 of
-        # the flags with a split or a rule's own value (#2012), less the one
-        # of those refused (split-string#25).
-        assert values == 214
+        # Every value flag's case, all 51 of them well-formed, the 164 of the
+        # flags with a split or a rule's own value (#2012), less the one of
+        # those refused (split-string#25), and the 10 of the string flag that
+        # requires another (#2014).
+        assert values == 224

@@ -111,6 +111,7 @@ from backend.tests.integration.database.approval_gate_path import (
 from backend.tests.integration.database.metric_window_column import (
     without_the_metric_window,
 )
+from backend.tests.integration.database.prerequisite_read_path import NOTHING_READ
 from backend.tests.integration.database.split_read_path import without_the_read_path
 from backend.tests.integration.database.tree_profiles import CORE, FULL
 from backend.tests.unit.services.test_sdk_ruleset_vectors import (
@@ -1499,8 +1500,10 @@ _MODEL_DECLARATIONS = {
 
 #: The module the key routes read the side rows through, as 0.48.0 answers: from
 #: the flag rows alone. Asked about any other environment, it fails the request.
-_FLAG_ROWS_ONLY = textwrap.dedent(
-    """
+#: It reads no prerequisites either (#2014): ``NOTHING_READ``.
+_FLAG_ROWS_ONLY = (
+    textwrap.dedent(
+        """
     from backend.app.models.feature_flag import FeatureFlag, FeatureFlagStatus
 
 
@@ -1522,6 +1525,9 @@ _FLAG_ROWS_ONLY = textwrap.dedent(
             .all()
         )
     """
+    )
+    + "\n\n"
+    + NOTHING_READ
 )
 
 

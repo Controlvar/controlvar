@@ -14,7 +14,10 @@ And what the release still serving answers once the downgrade has committed
 (every route that reads the approval tables answers 500 until the API is
 rolled back), in each of the three documents, the runbook twice: the
 behaviour ``test_flag_approval_refusals.py`` and
-``test_flag_approval_requests.py`` measure with the tables gone.
+``test_flag_approval_requests.py`` measure with the tables gone. A run that
+undoes this revision has undone ``t2014_flag_prerequisites`` first, so the
+documents say flag evaluation, flag lists and the ruleset answer 500 as well:
+``test_flag_prerequisites_migration.py`` measures that run.
 """
 
 from __future__ import annotations
@@ -195,8 +198,11 @@ SERVING = (
     "delete and status changes, a create that turns the flag on, a bulk toggle, a "
     "change or promotion in an environment, and a rollout schedule's activation, "
     "manual advance and changes to it or its stages.",
-    "Flag evaluation, flag reads, the ruleset, unarchiving a flag, a superuser's "
-    "rollback and the other rollout schedule routes are still answered.",
+    "Reading one flag, unarchiving a flag, a superuser's rollback and the other "
+    "rollout schedule routes are still answered.",
+    "Flag evaluation, flag lists and the ruleset are not: "
+    "`t2014_flag_prerequisites` is undone before this revision, and they answer "
+    "`500` once it is.",
 )
 #: The three it answers `500` to, however the sentence around them goes.
 ANSWERED = (
@@ -207,7 +213,8 @@ ANSWERED = (
 SHORT = (
     "the release still serving answers `500` to every approval request route, to "
     "the environment list and to every flag change it checks for approval",
-    "flag evaluation, flag reads and the ruleset are still answered",
+    "one flag is still read, but flag evaluation, flag lists and the ruleset "
+    "answer `500` too, because `t2014_flag_prerequisites` is undone first",
 )
 
 

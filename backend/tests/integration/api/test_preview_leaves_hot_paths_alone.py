@@ -129,9 +129,13 @@ BALANCED_STICKY_REPEAT = [
 #: Re-recorded for #2012: both reads of the flag row select one more column,
 #: ``feature_flags.split``, which the evaluation does not use. No statement,
 #: join or filter is added.
+#:
+#: Re-recorded for #2014: one statement is added, the flag's prerequisites,
+#: read once before it is evaluated (an indexed read of none here).
 FLAG_EVALUATE = [
     ("SET search_path TO test_experimentation", "ff5c96ca3f3a2d4d"),
     ("SELECT feature_flags", "007d955ac819baac"),
+    ("SELECT flag_prerequisites", "b4611e9d1f42b518"),
     ("INSERT raw_metrics", "fd0a8005b25de354"),
     ("SELECT raw_metrics", "b0caed01a9fe2077"),
     ("INSERT raw_metrics", "fd0a8005b25de354"),

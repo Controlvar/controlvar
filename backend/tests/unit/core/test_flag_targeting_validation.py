@@ -24,7 +24,7 @@ Pinned here, without a database:
 * flag and experiment rules hold at most 10 ``regex`` conditions, the
   segment number and message, counted before any pattern is checked, in
   every rule, nested group and ``default_rule``;
-* the SDK ruleset vectors split exactly 164 accepted / 6 refused / 2 legacy
+* the SDK ruleset vectors split exactly 180 accepted / 6 refused / 2 legacy
   rows the API now refuses (V12); since #1204 the refused include
   ``op-json-path`` and ``op-percentage-bucket``, operators flag evaluation does
   not implement;
@@ -1082,15 +1082,16 @@ def test_what_is_accepted_is_what_the_flag_evaluator_applies(monkeypatch):
     )
     service = ffs.FeatureFlagService(db=MagicMock())
     corpus = _accepted_corpus()
-    # The vectors' 164 accepted rows: 141 (143 until #1204 refused
+    # The vectors' 180 accepted rows: 141 (143 until #1204 refused
     # op-json-path and op-percentage-bucket), since #1497 (F5) the 12
-    # value flags' (each value type, four ways a flag reaches an SDK), and
+    # value flags' (each value type, four ways a flag reaches an SDK),
     # since #2012 the 8 flags with a split and the 3 whose rules carry a value
-    # of their own (the write path takes one since #2012's switch). The builder
+    # of their own (the write path takes one since #2012's switch), and since
+    # #2014 the 16 flags that require another flag. The builder
     # grid's 641 accepted rows: 529 until #1775, which stopped
     # suggesting session.new_user and suggests device_type, app_version and
     # account_age_days with every operator they had as custom attributes.
-    assert len(corpus) == len(ACCEPTED) + 164 + 641
+    assert len(corpus) == len(ACCEPTED) + 180 + 641
     with_rules = 0
     diverged = []
     for name, raw in corpus:
@@ -1177,7 +1178,7 @@ def test_the_ruleset_vectors_split_exactly():
             accepted.append(flag["key"])
         else:
             refused.append(flag["key"])
-    assert (len(accepted), len(refused), len(legacy)) == (164, 6, 2)
+    assert (len(accepted), len(refused), len(legacy)) == (180, 6, 2)
     assert sorted(refused) == [
         "empty-list",
         # #1204: flag evaluation does not implement either operator.

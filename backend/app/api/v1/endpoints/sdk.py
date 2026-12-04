@@ -47,7 +47,10 @@ from backend.app.api.sdk_scope import require_sdk_ruleset_key
 from backend.app.models.api_key import APIKey
 from backend.app.models.feature_flag import FeatureFlag
 from backend.app.models.user import User
-from backend.app.services.flag_environment_reads import served_flags
+from backend.app.services.flag_environment_reads import (
+    flags_with_prerequisites,
+    served_flags,
+)
 from backend.app.services.sdk_ruleset import (
     build_ruleset,
     canonical_json,
@@ -314,7 +317,12 @@ def _ruleset_response(request: Request, environment: str, db: Session) -> Respon
             )
             .all()
         )
-        ruleset = build_ruleset(served_flags(db, flags, environment))
+        # Which of them require another flag (#2014): one statement, before
+        # the side rows, whatever the number of flags.
+        with_prerequisites = flags_with_prerequisites(db)
+        ruleset = build_ruleset(
+            served_flags(db, flags, environment), with_prerequisites
+        )
         headers = {
             "ETag": f'"{ruleset["version"]}"',
             "Cache-Control": "private, no-cache",

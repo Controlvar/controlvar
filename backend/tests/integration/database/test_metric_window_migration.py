@@ -33,7 +33,10 @@ too), in each profile, and run the documented commands. Then:
    and keeps the column and its windows;
 9. offline (``--sql``), both directions refuse and emit no DDL;
 10. this release, still running against the downgraded schema, answers 500 to
-    what reads a metric, and SDK requests are still answered;
+    what reads a metric, and SDK requests are still answered; after a run from
+    this release's heads, which undoes ``t2014_flag_prerequisites`` first,
+    assignment and event tracking are, and flag evaluation, the flag list and
+    the ruleset answer 500;
 11. ``alembic heads`` names exactly this revision and the modules head.
 """
 
@@ -960,6 +963,67 @@ def test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_sche
         for name in served_cached:
             assert after[name][1] == before[name][1], name
         assert after["its results, cached"][1] == before["its results"][1]
+
+
+@pytest.mark.regression
+def test_this_release_from_its_heads_answers_500_to_flag_reads_below_this_revision(
+    test_db, scratch_schema, tmp_path
+):
+    """A downgrade below this revision from this release's heads undoes
+    ``t2014_flag_prerequisites`` and ``t2013_flag_approvals`` first, in the
+    same run. Once it has committed, the release still serving answers
+    assignment and event tracking, and answers 500 to every flag evaluation,
+    flag list and ruleset request: they read the table the run dropped. What
+    the downgrade documents say."""
+    tree = _bootstrapped(CORE, scratch_schema, tmp_path)
+    s = scratch_schema
+    assert _rows(test_db, s) == ROWS[CORE]
+    user = _user(test_db, s)
+    signed_in = {"Authorization": f"Bearer {_token(user)}"}
+    _, key = _insert_key(test_db, s, user.id, "production", "sdk:ruleset")
+    sdk = {"X-API-Key": key}
+    _insert_flag(test_db, s, "windowed-flag")
+    running = _started_experiment(tree, s, tmp_path, signed_in)
+    assign = {"experiment_key": running["key"], "user_id": "u1"}
+    track = {
+        "experiment_key": running["key"],
+        "user_id": "u1",
+        "event_type": running["event"],
+    }
+    flags_url = "/api/v1/feature-flags/"
+    requests = {
+        "assign": ["POST", "/api/v1/tracking/assign", sdk, assign],
+        "track": ["POST", "/api/v1/tracking/track", sdk, track],
+        "evaluate": _evaluate("windowed-flag", "u1", key),
+        "a user's flags": ["GET", f"{flags_url}user/u1", sdk, None],
+        "ruleset": ["GET", "/api/v1/sdk/ruleset", sdk, None],
+        "the flags": ["GET", flags_url, signed_in, None],
+        "the experiments": ["GET", "/api/v1/experiments/", signed_in, None],
+    }
+    before = dict(zip(requests, _answers(tree, s, tmp_path, list(requests.values()))))
+    assert {name: a[0] for name, a in before.items()} == dict.fromkeys(requests, 200)
+    down = tree_profiles.alembic(tree, s, "downgrade", PREVIOUS_CORE_HEAD)
+    assert down.returncode == 0, down.stderr[-3000:]
+    undone = re.findall(r"Running downgrade (\S+) -> (\S+),", down.stderr)
+    assert undone == [
+        (CORE_HEAD, "t2013_flag_approvals"),
+        ("t2013_flag_approvals", REVISION),
+        (REVISION, PREVIOUS_CORE_HEAD),
+    ]
+    assert _rows(test_db, s) == PREVIOUS_ROWS[CORE]
+    assert "flag_prerequisites" not in _tables(test_db, s)
+    after = dict(zip(requests, _answers(tree, s, tmp_path, list(requests.values()))))
+    measured = {name: answer[0] for name, answer in after.items()}
+    print(f"from this release's heads to {PREVIOUS_CORE_HEAD}: {measured}")
+    assert measured == {
+        "assign": 200,
+        "track": 200,
+        "evaluate": 500,
+        "a user's flags": 500,
+        "ruleset": 500,
+        "the flags": 500,
+        "the experiments": 500,
+    }
 
 
 #: What the experiment routes' cache (``CACHE_ENABLED``) still answers on the

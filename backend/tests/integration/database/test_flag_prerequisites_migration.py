@@ -9,8 +9,9 @@ previous revision), or with ``t2013_flag_approvals``' two tables dropped too and
 profile, and run the documented commands. Then:
 
 1. ``alembic upgrade heads``: the ``alembic_version`` rows are this release's,
-   the table exists and is empty, the flag rows, every evaluation answer and
-   the ruleset are unchanged, and autogenerate is empty;
+   the table exists and is empty, the flag rows are unchanged, every
+   evaluation answer and the ruleset are the ones the previous release gave
+   before it, and autogenerate is empty;
 2. an upgraded database and a bootstrapped one have the same columns,
    constraints and indexes, compared by name;
 3. the constraints hold: one row per pair, never the flag itself, the two
@@ -18,10 +19,11 @@ profile, and run the documented commands. Then:
    deletes the requirements it has, and deleting a flag another requires is
    refused by the database;
 4. the previous release's code (0.49.0: this tree without this revision,
-   ``t2013_flag_approvals`` and their models) serves and writes on this
-   schema: it serves a flag that requires another without the requirement,
-   deletes it (its row goes with it), and answers 500 to deleting a flag
-   another flag requires, deleting nothing;
+   ``t2013_flag_approvals``, their models and the reads of this table,
+   ``prerequisite_read_path.py``) serves and writes on this schema: it serves
+   a flag that requires another without the requirement, deletes it (its row
+   goes with it), and answers 500 to deleting a flag another flag requires,
+   deleting nothing;
 5. the statements each direction runs, captured online;
 6. what the upgrade's backend holds before its commit (``lock_capture``):
    exactly ``feature_flags`` in its declared modes, besides
@@ -35,7 +37,11 @@ profile, and run the documented commands. Then:
    the flags ends the downgrade with its refusal, changing nothing;
 8. the downgrade refuses while any flag requires another, naming at most ten
    of them, and changes nothing; an empty table is dropped and nothing else
-   is, and an upgrade afterwards creates it empty;
+   is, and an upgrade afterwards creates it empty; this release, still
+   serving once it is dropped, answers 500 to every flag evaluation, flag
+   list, bulk flags request and ruleset request, and the other flag routes as
+   before; and after a downgrade below ``t2013_flag_approvals``, which undoes
+   this revision first, it answers those 500 too;
 9. offline (``--sql``), both directions refuse and emit no DDL;
 10. ``alembic heads`` names exactly this revision and the modules head;
 11. one run from 0.49.0's heads applies ``t2013_flag_approvals`` and this
@@ -62,6 +68,9 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from backend.tests.integration.database import lock_capture, tree_profiles
+from backend.tests.integration.database.prerequisite_read_path import (
+    without_the_read_path,
+)
 from backend.tests.integration.database.test_flag_approvals_migration import (
     READS_API_KEYS,
     _blocked,
@@ -305,15 +314,17 @@ def test_an_earlier_database_gains_the_table_and_no_data(
     profile, start, test_db, scratch_schema, tmp_path
 ):
     """No flag requires another after the upgrade: the table is empty. The
-    flags, every evaluation answer and the ruleset's ETag are what they were.
-    Nothing reads the table yet, so the answers asked before the upgrade are
-    asked with this tree."""
+    flags are what they were, and every evaluation answer and the ruleset's
+    ETag are what the previous release, which reads no table this revision
+    adds, gave before the upgrade."""
     tree = _starting(test_db, profile, scratch_schema, tmp_path, start)
     _insert_flag(test_db, scratch_schema, "prereq-flag", rollout_percentage=50)
     flags = _stored(test_db, scratch_schema, "feature_flags")
     user = _user(test_db, scratch_schema)
     _, key = _insert_key(test_db, scratch_schema, user.id, "production", "sdk:ruleset")
-    answered = _answers(tree, scratch_schema, tmp_path, _sdk_requests(key))
+    release_n_minus_1 = _previous_release(profile, tmp_path)
+    answered = _answers(release_n_minus_1, scratch_schema, tmp_path, _sdk_requests(key))
+    assert [a[0] for a in answered] == [200] * len(answered), answered
     _report(profile, f"{start}, before", test_db, scratch_schema)
 
     upgrade = _upgrade(tree, scratch_schema)
@@ -416,13 +427,14 @@ def test_the_constraints_hold(built_by, test_db, scratch_schema, tmp_path):
 # 4. The previous release on this schema
 # ---------------------------------------------------------------------------
 def _without_the_prerequisites(tree: Path) -> None:
-    """Remove the revision, the model and its rules module from the copy at
-    *tree*."""
+    """Remove the revision, the model and the reads of the table from the
+    copy at *tree*. The rules module stays: it is pure and names no table, and
+    with nothing read it changes no answer."""
     app = tree / "backend" / "app"
     (revision_file,) = (app / "db" / "migrations" / "versions").glob(f"{REVISION}_*.py")
     revision_file.unlink()
     (app / "models" / "flag_prerequisite.py").unlink()
-    (app / "core" / "flag_prerequisites.py").unlink()
+    without_the_read_path(tree)
     registry = app / "models" / "__init__.py"
     source = registry.read_text(encoding="utf-8")
     assert source.count('    "flag_prerequisite",\n') == 1
@@ -886,6 +898,120 @@ def test_an_empty_table_is_dropped_and_nothing_else(
     again = tree_profiles.alembic(tree, s, "upgrade", REVISION)
     assert again.returncode == 0, again.stderr[-3000:]
     assert _count(test_db, s) == 0
+
+
+@pytest.mark.regression
+def test_this_release_still_serving_after_the_downgrade_answers_500_to_flag_reads(
+    test_db, scratch_schema, tmp_path
+):
+    """Every flag evaluation, flag list, bulk flags request and ruleset
+    request reads the table, so once the downgrade has dropped it the release
+    still serving answers each of them 500, never a flag served without its
+    prerequisites; the other flag routes answer as before. What the
+    downgrade documents say."""
+    tree = _at_this_revision(test_db, CORE, scratch_schema, tmp_path)
+    s = scratch_schema
+    flag_id = _insert_flag(test_db, s, "still-served")
+    user = _user(test_db, s)
+    _, key = _insert_key(test_db, s, user.id, "production", "sdk:ruleset")
+    signed_in = {"Authorization": f"Bearer {_token(user)}"}
+    flags_url = "/api/v1/feature-flags/"
+    flag = flags_url + flag_id
+    requests = {
+        "evaluate": _evaluate("still-served", "u1", key),
+        "evaluate (POST)": [
+            "POST",
+            f"{flags_url}evaluate/still-served",
+            {"X-API-Key": key},
+            {"user_id": "u1"},
+        ],
+        "a user's flags": ["GET", f"{flags_url}user/u1", {"X-API-Key": key}, None],
+        "ruleset": _ruleset(key),
+        "the flags": ["GET", flags_url, signed_in, None],
+        "an unknown flag": _evaluate("no-such-flag", "u1", key),
+        "one flag": ["GET", flag, signed_in, None],
+        "change the flag": ["PUT", flag, signed_in, {"rollout_percentage": 90}],
+        "turn it off": ["POST", f"{flag}/deactivate", signed_in, None],
+    }
+    before = dict(zip(requests, _answers(tree, s, tmp_path, list(requests.values()))))
+    assert {name: a[0] for name, a in before.items()} == {
+        **dict.fromkeys(requests, 200),
+        "an unknown flag": 404,
+    }
+    down = tree_profiles.alembic(tree, s, "downgrade", PREVIOUS_CORE_HEAD)
+    assert down.returncode == 0, down.stderr[-3000:]
+    assert TABLE not in _tables(test_db, s)
+    after = dict(zip(requests, _answers(tree, s, tmp_path, list(requests.values()))))
+    measured = {name: answer[0] for name, answer in after.items()}
+    print(f"on the downgraded schema: {measured}")
+    assert measured == {
+        "evaluate": 500,
+        "evaluate (POST)": 500,
+        "a user's flags": 500,
+        "ruleset": 500,
+        "the flags": 500,
+        "an unknown flag": 404,
+        "one flag": 200,
+        "change the flag": 200,
+        "turn it off": 200,
+    }
+
+
+@pytest.mark.regression
+def test_this_release_still_serving_below_t2013_answers_500_to_flag_reads_too(
+    test_db, scratch_schema, tmp_path
+):
+    """A downgrade below ``t2013_flag_approvals`` undoes this revision first,
+    in the same run, so once it has committed the release still serving
+    answers 500 to every flag evaluation, flag list, bulk flags request and
+    ruleset request as well; one flag is still read. What
+    ``t2013_flag_approvals``' downgrade documents say."""
+    tree = _at_this_revision(test_db, CORE, scratch_schema, tmp_path)
+    s = scratch_schema
+    flag_id = _insert_flag(test_db, s, "still-served")
+    user = _user(test_db, s)
+    _, key = _insert_key(test_db, s, user.id, "production", "sdk:ruleset")
+    signed_in = {"Authorization": f"Bearer {_token(user)}"}
+    flags_url = "/api/v1/feature-flags/"
+    requests = {
+        "evaluate": _evaluate("still-served", "u1", key),
+        "evaluate (POST)": [
+            "POST",
+            f"{flags_url}evaluate/still-served",
+            {"X-API-Key": key},
+            {"user_id": "u1"},
+        ],
+        "a user's flags": ["GET", f"{flags_url}user/u1", {"X-API-Key": key}, None],
+        "ruleset": _ruleset(key),
+        "the flags": ["GET", flags_url, signed_in, None],
+        "an unknown flag": _evaluate("no-such-flag", "u1", key),
+        "one flag": ["GET", flags_url + flag_id, signed_in, None],
+    }
+    before = dict(zip(requests, _answers(tree, s, tmp_path, list(requests.values()))))
+    assert {name: a[0] for name, a in before.items()} == {
+        **dict.fromkeys(requests, 200),
+        "an unknown flag": 404,
+    }
+    down = tree_profiles.alembic(tree, s, "downgrade", RELEASED_0_49_0_CORE_HEAD)
+    assert down.returncode == 0, down.stderr[-3000:]
+    first = down.stderr.index(f"Running downgrade {REVISION} -> {PREVIOUS_CORE_HEAD}")
+    assert first < down.stderr.index(
+        f"Running downgrade {PREVIOUS_CORE_HEAD} -> {RELEASED_0_49_0_CORE_HEAD}"
+    )
+    assert _rows(test_db, s) == RELEASED_0_49_0_ROWS[CORE]
+    assert not any(_all_tables(test_db, s).values())
+    after = dict(zip(requests, _answers(tree, s, tmp_path, list(requests.values()))))
+    measured = {name: answer[0] for name, answer in after.items()}
+    print(f"below {PREVIOUS_CORE_HEAD}: {measured}")
+    assert measured == {
+        "evaluate": 500,
+        "evaluate (POST)": 500,
+        "a user's flags": 500,
+        "ruleset": 500,
+        "the flags": 500,
+        "an unknown flag": 404,
+        "one flag": 200,
+    }
 
 
 # ---------------------------------------------------------------------------

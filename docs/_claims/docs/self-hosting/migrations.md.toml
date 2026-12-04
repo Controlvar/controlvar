@@ -1981,8 +1981,11 @@ text = "Once the downgrade has committed, this release answers 500 to the experi
 by = ["test:backend/tests/integration/database/test_metric_window_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema"]
 
 [[unit]]
-text = "Assignment, event tracking, flag evaluation and the ruleset are still answered."
-by = ["test:backend/tests/integration/database/test_metric_window_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema"]
+text = "Assignment and event tracking are still answered."
+by = [
+    "test:backend/tests/integration/database/test_metric_window_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema",
+    "test:backend/tests/integration/database/test_metric_window_migration.py::test_this_release_from_its_heads_answers_500_to_flag_reads_below_this_revision",
+]
 
 [[unit]]
 text = "Roll back to a specific revision:"
@@ -3150,9 +3153,19 @@ by = [
 ]
 
 [[unit]]
-text = "Flag evaluation, flag reads, the ruleset, unarchiving a flag, a superuser's rollback and the other rollout schedule routes are still answered."
+text = "Reading one flag, unarchiving a flag, a superuser's rollback and the other rollout schedule routes are still answered."
 by = [
     "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_without_the_policy_table_the_rest_is_still_answered",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_without_the_prerequisites_table_too_only_what_reads_it_stops_answering",
+]
+
+[[unit]]
+text = "Flag evaluation, flag lists and the ruleset are not: t2014_flag_prerequisites is undone before this revision, and they answer 500 once it is."
+count = 2
+by = [
+    "test:backend/tests/integration/database/test_metric_window_migration.py::test_this_release_from_its_heads_answers_500_to_flag_reads_below_this_revision",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_this_release_still_serving_below_t2013_answers_500_to_flag_reads_too",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_without_the_prerequisites_table_too_only_what_reads_it_stops_answering",
 ]
 
 [[unit]]
@@ -3264,6 +3277,13 @@ text = "An empty table is dropped."
 by = [
     "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_an_empty_table_is_dropped_and_nothing_else",
     "test:backend/tests/unit/db/test_flag_prerequisites_revision.py::test_an_empty_table_is_dropped_in_one_block_after_both_locks",
+]
+
+[[unit]]
+text = "Once the downgrade has committed, the release still serving answers 500 to every flag evaluation (one flag or a user's flags), flag list and ruleset request, until the API is rolled back."
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_this_release_still_serving_after_the_downgrade_answers_500_to_flag_reads",
+    "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_prerequisites_that_cannot_be_read_answer_500_and_record_nothing",
 ]
 
 [[unit]]
