@@ -1,0 +1,10 @@
+# The flag relay's dependencies (#2212), as plain pins. The relay leg of
+# .github/workflows/sdk-unit-tests.yml installs these with the Python SDK
+# built from this tree (sdk/python, for its evaluator) and runs relay/tests.
+#
+# uvicorn and httpx are pinned at backend/requirements.txt's versions, and
+# scripts/check_requirements_lock.py fails the lint job when they differ.
+# starlette has no pin there (FastAPI brings it in), so it has its own here.
+starlette==1.10.0
+uvicorn==0.54.0
+httpx==0.28.1

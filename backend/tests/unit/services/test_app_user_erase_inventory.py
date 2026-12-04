@@ -51,10 +51,16 @@ KEPT_CORE: Dict[str, str] = {
     "experiments": "configuration; a targeting rule naming an id is kept",
     "feature_flag_safety_configs": "safety configuration of a flag",
     "feature_flags": "configuration; a targeting rule naming an id is kept",
+    "flag_approval_requests": (
+        "flag changes waiting for approval; requested_by and decided_by are "
+        "dashboard accounts, and a targeting rule naming an id is kept"
+    ),
+    "flag_environment_policies": "each environment's approval setting",
     "flag_environment_settings": (
         "a flag's staging and development configuration; a targeting rule "
         "naming an id is kept"
     ),
+    "flag_prerequisites": "configuration: which flags each flag requires",
     "global_holdouts": "holdout configuration",
     "llm_experiments": "LLM experiment configuration",
     "llm_variants": "LLM experiment configuration",

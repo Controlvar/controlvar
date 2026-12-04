@@ -9,8 +9,10 @@
  * So the gates here are on the exact body: every item, every time (QA #5),
  * and every field, held to the OpenAPI snapshot's own schema (QA #6). The one
  * exception is `visual_changes` (#1545): a variant sent without it keeps the
- * page changes stored for the variant of the same name, so the dashboard never
- * sends it, and a copy read with the page cannot overwrite a later save.
+ * page changes stored for the variant of the same name, so the dashboard sends
+ * it only for a renamed variant of a visual experiment (as the page read it,
+ * null included), which would otherwise lose its own; every other variant
+ * leaves it out, so a copy read with the page cannot overwrite a later save.
  *
  * Every case renders the page module itself, with `apiFetch` mocked and a
  * RESOLVED user (a null user is offered everything, so a role case rendered
@@ -467,13 +469,15 @@ describe('the body', () => {
       ) as { components: { schemas: Record<string, { properties: Record<string, unknown> }> } };
       return Object.keys(doc.components.schemas[schema].properties).sort();
     };
-    // Left out on purpose: the server keeps a variant's stored page changes
-    // when the key is absent (#1545), so sending a copy read with the page
-    // would overwrite changes saved since.
+    // Left out unless the variant was renamed: the server keeps a variant's
+    // stored page changes when the key is absent (#1545), so sending a copy
+    // read with the page would overwrite changes saved since.
     const sentVariantFields = (file: string) =>
       properties(file, 'VariantBase').filter((k) => k !== 'visual_changes');
-    // The page read them, as the API's GET returns them; they still stay out.
+    // A visual draft: the page read them, as the API's GET returns them; with
+    // no variant renamed they still stay out.
     const withPageChanges = experiment({
+      visual_config: { version: 1, editor_url: 'https://shop.example.com/', pages: [{ match: 'exact', url: 'https://shop.example.com/' }] },
       variants: FULL.variants.map((v, i) =>
         i === 1 ? { ...v, visual_changes: { version: 1, changes: [{ op: 'hide', selector: '#banner' }] } } : v,
       ),
@@ -510,6 +514,128 @@ describe('the body', () => {
       { ...asSent(FULL.metrics[0]), is_primary: false, expected_effect: null },
       { ...asSent(FULL.metrics[1]), is_primary: true, expected_effect: 0.1 },
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A rename keeps the variant's page changes (#1545)
+// ---------------------------------------------------------------------------
+
+describe("a rename keeps a visual variant's page changes (#1545)", () => {
+  const HIDE_BANNER = { version: 1, changes: [{ op: 'hide', selector: '#banner' }] };
+  const NEW_TEXT = { version: 1, changes: [{ op: 'set_text', selector: 'h1', text: 'Free shipping today' }] };
+  const VISUAL_CONFIG = {
+    version: 1,
+    editor_url: 'https://shop.example.com/',
+    pages: [{ match: 'exact' as const, url: 'https://shop.example.com/' }],
+  };
+  /** FULL as a visual draft: the control has none, Blue and Green each their own. */
+  const visual = (changes: [unknown, unknown] = [HIDE_BANNER, NEW_TEXT]) =>
+    experiment({
+      visual_config: VISUAL_CONFIG,
+      design_etag: 'e'.repeat(64),
+      variants: FULL.variants.map((v, i) => ({
+        ...v,
+        visual_changes: (i === 0 ? null : changes[i - 1]) as Experiment['variants'][number]['visual_changes'],
+      })),
+    });
+
+  /**
+   * The answer the API gives: a variant sent without `visual_changes` keeps
+   * the changes stored for the variant of the same name, as
+   * `carry_over_visual_changes` does; one sent with the key keeps what it sent.
+   */
+  const carriedOver = (current: Experiment) => (body: Record<string, unknown>) => {
+    const byName = new Map(current.variants.map((v) => [v.name, v.visual_changes ?? null] as const));
+    const variants = (body.variants as Record<string, unknown>[]).map((v) =>
+      'visual_changes' in v ? v : { ...v, visual_changes: byName.get(v.name as string) ?? null },
+    );
+    return stored(current, { ...body, variants });
+  };
+
+  /** Fails naming a renamed variant that was sent without its page changes. */
+  function expectSent(body: { variants: Record<string, unknown>[] }, index: number, changes: unknown): void {
+    const sent = body.variants[index];
+    if (!('visual_changes' in sent)) throw new Error("renamed variant's page changes: sent none");
+    expect(sent.visual_changes).toEqual(changes);
+  }
+
+  it('a renamed variant carries the page changes read with the page; the others carry none', async () => {
+    const current = visual();
+    await openDesign(current, carriedOver(current));
+    type('variant-name-1', 'Blue button');
+    save();
+    await screen.findByTestId('design-saved');
+    const body = putBody();
+    expect(body.variants.map((v) => v.name)).toEqual(['Control', 'Blue button', 'Green CTA']);
+    expectSent(body, 1, HIDE_BANNER);
+    expect(body.variants[0]).not.toHaveProperty('visual_changes');
+    expect(body.variants[2]).not.toHaveProperty('visual_changes');
+  });
+
+  it('two variants that swap names each keep their own page changes', async () => {
+    const current = visual();
+    await openDesign(current, carriedOver(current));
+    type('variant-name-1', 'Green CTA');
+    type('variant-name-2', 'Blue CTA');
+    save();
+    await screen.findByTestId('design-saved');
+    expectSent(putBody(), 1, HIDE_BANNER);
+    expectSent(putBody(), 2, NEW_TEXT);
+    // The page now shows the answer: each row under its new name, with its own changes.
+    const rows = within(screen.getByTestId('visual-pages')).getAllByTestId('visual-variant');
+    const changesOf = (name: string) =>
+      within(rows.find((row) => row.querySelector('p')?.textContent === name) as HTMLElement)
+        .queryAllByTestId('visual-change')
+        .map((li) => li.textContent);
+    expect(changesOf('Green CTA')).toEqual(['Hidden']);
+    expect(changesOf('Blue CTA')).toEqual(["Text: 'Free shipping today'"]);
+  });
+
+  it('a renamed variant with no page changes sends null, so it takes none from the old name', async () => {
+    const current = visual([null, NEW_TEXT]);
+    await openDesign(current, carriedOver(current));
+    // Blue (no changes) takes Green's name, and Green a new one.
+    type('variant-name-1', 'Green CTA');
+    type('variant-name-2', 'Green button');
+    save();
+    await screen.findByTestId('design-saved');
+    expectSent(putBody(), 1, null);
+    expectSent(putBody(), 2, NEW_TEXT);
+  });
+
+  it('a variant that keeps its name carries none, so a later editor save is never overwritten', async () => {
+    const current = visual();
+    await openDesign(current, carriedOver(current));
+    type('variant-allocation-1', '32');
+    type('variant-allocation-2', '34');
+    save();
+    await screen.findByTestId('design-saved');
+    for (const v of putBody().variants) expect(v).not.toHaveProperty('visual_changes');
+  });
+
+  it.each<[string, Partial<Experiment>]>([
+    ['no visual_config', {}],
+    ['visual_config null, and each variant answered with visual_changes null', {
+      visual_config: null,
+      variants: FULL.variants.map((v) => ({ ...v, visual_changes: null })),
+    }],
+  ])('an experiment that is not visual (%s): a rename sends the body it sent before', async (_n, overrides) => {
+    await openDesign(experiment(overrides));
+    type('variant-name-1', 'Blue button');
+    save();
+    await screen.findByTestId('design-saved');
+    const body = puts()[0][1]?.json as { variants: unknown[]; metrics: unknown[] };
+    expect(Object.keys(body)).toEqual(['variants', 'metrics']);
+    // The variants exactly as before #1545, byte for byte: the five fields, in order, and nothing else.
+    const before = JSON.stringify(
+      FULL.variants.map((v, i) => {
+        const { name, description, is_control, traffic_allocation, configuration } = v;
+        return { name: i === 1 ? 'Blue button' : name, description, is_control, traffic_allocation, configuration };
+      }),
+    );
+    expect(JSON.stringify(body.variants)).toBe(before);
+    expect(body.metrics).toEqual(FULL.metrics.map(asSent));
   });
 });
 

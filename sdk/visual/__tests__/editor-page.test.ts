@@ -11,6 +11,10 @@ import { EDITOR_SCRIPT_NAME, readConfig } from '../src/config';
 import { EDITOR_GLOBAL } from '../src/editor-global';
 import { editorPage, EDITOR_WAITING } from '../src/editor-link';
 import type { Picker } from '../src/picker';
+import type { Captures } from '../src/captures';
+
+/** The visual script's captures, as the page side hands them to the picker; only passed on here. */
+const CAPTURES = { now: () => 0 } as unknown as Captures;
 
 const SCRIPT = 'https://cdn.shop.example/v1/controlvar-visual-editor.js';
 const EDITOR_KEY = 'controlvar_editor_open';
@@ -35,7 +39,7 @@ function setup(scriptUrl: string | null = SCRIPT, url = 'https://shop.example/a'
   win.document.documentElement.appendChild(frame);
   const posted: unknown[] = [];
   const made: Setup['made'] = [];
-  const page = editorPage(win, scriptUrl, frame, (message) => {
+  const page = editorPage(win, scriptUrl, frame, CAPTURES, (message) => {
     posted.push(message);
     return undefined;
   });
@@ -74,8 +78,9 @@ describe("the panel's ready", () => {
     expect(s.scripts().map((script) => script.getAttribute('src'))).toEqual([SCRIPT]);
     s.load();
     expect(s.made).toHaveLength(1);
-    const [win, post, owns] = s.made[0].args as [unknown, (message: unknown) => undefined, (element: Element) => boolean];
+    const [win, post, owns, captures] = s.made[0].args as [unknown, (message: unknown) => undefined, (element: Element) => boolean, unknown];
     expect(win).toBe(s.win);
+    expect(captures).toBe(CAPTURES);
     expect(owns(s.frame)).toBe(true);
     expect(owns(s.win.document.body)).toBe(false);
     post({ cv: 1, type: 'navigated' });
@@ -106,14 +111,14 @@ describe('picking messages', () => {
       { cv: 1, type: 'mode', mode: 'pick' },
       { cv: 1, type: 'highlight', selector: 'h1' },
       { cv: 1, type: 'outline' },
+      { cv: 1, type: 'preview', changes: [] },
     ];
     for (const data of early) s.page.receive(data);
-    s.page.receive({ cv: 1, type: 'preview', changes: [] });
     s.page.receive({ cv: 1, type: 'save' });
     s.load();
     expect(s.made[0].received).toEqual(early);
     s.page.receive({ cv: 1, type: 'mode', mode: 'interact' });
-    expect(s.made[0].received).toHaveLength(4);
+    expect(s.made[0].received).toHaveLength(5);
   });
 
   test(`at most ${EDITOR_WAITING} wait`, () => {
