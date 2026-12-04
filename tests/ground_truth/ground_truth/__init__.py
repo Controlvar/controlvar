@@ -7,7 +7,9 @@ event contract turns the ledger into the exact counts and per-user values the
 results must show (``contract``); and an independent reference computes the
 statistics from those values (``reference``). ``hashing`` is the assignment
 hash, re-implemented, and ``targeting`` is who a targeted flag serves, written
-from the docs.
+from the docs. ``holdout`` is whether the global holdout keeps a user out, and
+``exclusion`` which experiment of a mutual exclusion group a user may join,
+both written from the docs.
 
 Every module here imports only the standard library, scipy and statsmodels:
 never ``backend``, ``modules``, an HTTP library or the docs runner, so a defect

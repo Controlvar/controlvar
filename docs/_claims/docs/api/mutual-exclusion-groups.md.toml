@@ -74,12 +74,13 @@ text = "How It Works"
 by = ["exempt:label"]
 
 [[unit]]
-text = "Traffic is partitioned using consistent hashing on user ID."
+text = "Traffic is partitioned by hashing the user's id with the group's id."
 by = [
     "test:backend/tests/unit/services/test_mutual_exclusion_service.py::TestSelectExperimentForUser::test_excluded_by_traffic_allocation",
     "test:backend/tests/unit/services/test_mutual_exclusion_service.py::TestSelectExperimentForUser::test_even_distribution_among_experiments",
     "test:backend/tests/unit/services/test_mutual_exclusion_service.py::TestSelectExperimentForUser::test_deterministic_same_input",
     "test:backend/tests/unit/api/test_mutual_exclusion_group_endpoints.py::TestCreateGroup::test_create_group_returns_422_for_invalid_traffic_allocation",
+    "test:backend/tests/unit/ground_truth/test_holdout_exclusion_copies.py::test_the_server_gives_every_exclusion_vector",
 ]
 
 [[unit]]
@@ -94,6 +95,34 @@ by = [
 [[unit]]
 text = "Users are assigned to at most one experiment within the group."
 by = ["test:backend/tests/integration/services/test_mutual_exclusion_sticky.py::TestGroupRules::test_m9_with_both_live_from_the_start_each_user_is_in_exactly_one"]
+
+[[unit]]
+text = "A user's position in a group is the first four bytes of MD5(\"{user_id}:{group_id}\"), read as a little-endian unsigned integer and divided by 2^32, where group_id is the group's id exactly as the API returns it."
+by = [
+    "test:backend/tests/unit/ground_truth/test_holdout_exclusion_copies.py::test_the_server_gives_every_exclusion_vector",
+    "test:backend/tests/unit/ground_truth/test_holdout_exclusion_copies.py::test_the_exclusion_copy_agrees_with_the_server_on_20000_ids",
+]
+
+[[unit]]
+text = "A user whose position is at or above the group's traffic_allocation is eligible for none of its experiments."
+by = [
+    "test:backend/tests/unit/ground_truth/test_holdout_exclusion_copies.py::test_the_server_gives_every_exclusion_vector",
+    "test:backend/tests/unit/services/test_mutual_exclusion_service.py::TestSelectExperimentForUser::test_excluded_by_traffic_allocation",
+]
+
+[[unit]]
+text = "Below it, the group's active experiments, ordered by their ids as text, take equal consecutive shares of the range from 0 to traffic_allocation, and the user is eligible only for the experiment whose share holds their position."
+by = [
+    "test:backend/tests/unit/ground_truth/test_holdout_exclusion_copies.py::test_the_server_gives_every_exclusion_vector",
+    "test:backend/tests/unit/ground_truth/test_holdout_exclusion_copies.py::test_the_exclusion_copy_agrees_with_the_server_on_20000_ids",
+    "test:backend/tests/unit/services/test_mutual_exclusion_service.py::TestSelectExperimentForUser::test_even_distribution_among_experiments",
+    "test:backend/tests/unit/services/test_mutual_exclusion_service.py::TestIsUserEligibleForExperiment::test_eligible_when_selected",
+    "test:backend/tests/unit/services/test_mutual_exclusion_service.py::TestIsUserEligibleForExperiment::test_not_eligible_when_different_experiment_selected",
+]
+
+[[unit]]
+text = "Each share includes its lower end, so a position exactly on the line between two shares belongs to the upper one."
+by = ["test:backend/tests/unit/ground_truth/test_holdout_exclusion_copies.py::test_the_server_gives_every_exclusion_vector"]
 
 [[unit]]
 text = "A user who is not eligible is still answered by POST /api/v1/tracking/assign, with status 200, the control variant, \"assigned\": false and \"reason\": \"mutual_exclusion\"."

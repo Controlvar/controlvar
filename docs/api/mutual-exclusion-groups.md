@@ -31,7 +31,16 @@ Archiving and unarchiving a group there needs the ADMIN role.
 
 ### How It Works
 
-Traffic is partitioned using consistent hashing on user ID. Each group has a `traffic_allocation` (0.0–1.0) that defines the fraction of users eligible for experiments within the group. Users are assigned to at most one experiment within the group.
+Traffic is partitioned by hashing the user's id with the group's id. Each group has a `traffic_allocation` (0.0–1.0) that defines the fraction of users eligible for experiments within the group. Users are assigned to at most one experiment within the group.
+
+A user's position in a group is the first four bytes of `MD5("{user_id}:{group_id}")`, read
+as a little-endian unsigned integer and divided by 2^32, where `group_id` is the group's `id`
+exactly as the API returns it. A user whose position is at or above the group's
+`traffic_allocation` is eligible for none of its experiments. Below it, the group's active
+experiments, ordered by their ids as text, take equal consecutive shares of the range from 0
+to `traffic_allocation`, and the user is eligible only for the experiment whose share holds
+their position. Each share includes its lower end, so a position exactly on the line between
+two shares belongs to the upper one.
 
 A user who is not eligible is still answered by `POST /api/v1/tracking/assign`, with status
 `200`, the control variant, `"assigned": false` and `"reason": "mutual_exclusion"`. Nothing
