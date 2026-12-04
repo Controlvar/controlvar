@@ -398,6 +398,16 @@ by = [
 ]
 
 [[unit]]
+text = "Feature-flag and experiment targeting rules hold at most 10 regex conditions each, as segment rules do; a save with more answers 422."
+by = [
+    "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_the_regex_limit_is_the_segment_one",
+    "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_refused",
+    "test:backend/tests/unit/core/test_experiment_targeting_validation.py::test_refused",
+    "test:backend/tests/integration/api/test_flag_targeting_validated.py::test_post_refuses_rules_the_evaluator_would_not_apply",
+    "test:backend/tests/integration/api/test_experiment_targeting_create.py::test_more_than_10_regex_conditions_are_refused_on_create",
+]
+
+[[unit]]
 text = "SEMANTIC_VERSION (semantic_version)"
 by = ["exempt:label"]
 
@@ -411,6 +421,14 @@ by = [
 [[unit]]
 text = "An attribute that is not a whole version, such as \"17.4\", does not match."
 by = ["test:backend/tests/unit/core/test_rules_engine_semver.py::TestSemanticVersionInvalidFormat::test_invalid_format_two_parts"]
+
+[[unit]]
+text = "An attribute longer than 255 characters, not counting a leading v, does not match either."
+by = [
+    "test:backend/tests/unit/core/test_targeting_adapter.py::TestOperatorMapping::test_semver_gte_matches_a_version_of_255_characters",
+    "test:backend/tests/unit/core/test_targeting_adapter.py::TestOperatorMapping::test_semver_gte_does_not_count_a_leading_v",
+    "test:backend/tests/unit/core/test_targeting_adapter.py::TestOperatorMapping::test_semver_gte_does_not_match_a_version_of_256_characters",
+]
 
 [[unit]]
 text = "In the dashboard shape a short value is filled in: 17 is 17.0.0 and 17.4 is 17.4.0."

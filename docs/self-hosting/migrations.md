@@ -91,7 +91,9 @@ docker compose exec api python -m alembic -c backend/app/db/alembic.ini history
 Output, for example:
 
 ```text
-t2012_flag_split -> t1934_metric_window (head), Metric window: a nullable conversion window, in hours, on each metric
+t2013_flag_approvals -> t2014_flag_prerequisites (head), Flag prerequisites: the flags each flag requires
+t1934_metric_window -> t2013_flag_approvals, Flag approvals: each environment's approval setting, and the approval requests
+t2012_flag_split -> t1934_metric_window, Metric window: a nullable conversion window, in hours, on each metric
 t2011_flag_environments -> t2012_flag_split, Flag split: a nullable split on each feature flag and each flag environment setting
 t449_identity_aliases -> t2011_flag_environments, Flag environments: each flag's staging and development settings, and each key's environment
 t1812_user_totp -> t449_identity_aliases, Identity aliases: the table that links an anonymous id to a known id
@@ -123,7 +125,7 @@ docker compose exec api python -m alembic -c backend/app/db/alembic.ini current
 Output, for a full install (a core install prints the first line only):
 
 ```text
-t1934_metric_window (head)
+t2014_flag_prerequisites (head)
 modules_0006_saml_requests (head)
 ```
 
@@ -494,9 +496,20 @@ while any flag has a split or a rule value**: that downgrade refuses, names
 those flags, and changes nothing (see
 [`t2012_flag_split`](#t2012_flag_split-adds-a-split-to-each-flag-and-each-flag-environment-setting)).
 
-Past `t1934_metric_window` it first runs that revision's downgrade, which drops
+Past `t1934_metric_window` it also runs that revision's downgrade, which drops
 `metrics.conversion_window_hours`: every metric's conversion window (see
 [`t1934_metric_window`](#t1934_metric_window-adds-a-conversion-window-to-each-metric)).
+
+Past `t2013_flag_approvals` it also runs that revision's downgrade, which
+drops the tables `flag_environment_policies` and `flag_approval_requests`:
+every environment's approval setting and every approval request (see
+[`t2013_flag_approvals`](#t2013_flag_approvals-adds-each-environments-approval-setting-and-the-approval-requests)).
+
+Past `t2014_flag_prerequisites` it first runs that revision's downgrade,
+which drops the table `flag_prerequisites`. **So it first stops while any
+flag requires another flag**: that downgrade refuses, names those flags,
+and changes nothing (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
 
 ### `d29a479daafe` records who each global holdout covers
 
@@ -600,10 +613,19 @@ downgrade, which drops `feature_flags.split` and
 `flag_environment_settings.split` and refuses while any flag has a split or a
 rule value (see
 [`t2012_flag_split`](#t2012_flag_split-adds-a-split-to-each-flag-and-each-flag-environment-setting)).
-From a release that carries `t1934_metric_window`, it first runs that
+From a release that carries `t1934_metric_window`, it also runs that
 revision's downgrade, which drops `metrics.conversion_window_hours`, every
 metric's conversion window (see
 [`t1934_metric_window`](#t1934_metric_window-adds-a-conversion-window-to-each-metric)).
+From a release that carries `t2013_flag_approvals`, it also runs that
+revision's downgrade, which drops `flag_environment_policies` and
+`flag_approval_requests`, every environment's approval setting and every
+approval request (see
+[`t2013_flag_approvals`](#t2013_flag_approvals-adds-each-environments-approval-setting-and-the-approval-requests)).
+From a release that carries `t2014_flag_prerequisites`, it first runs that
+revision's downgrade, which drops `flag_prerequisites`, every flag's
+prerequisites, and refuses while any flag requires another flag (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
 
 ### `4c2c09a2b3e8` keeps rollback records without a safety configuration
 
@@ -691,10 +713,19 @@ downgrade, which drops `feature_flags.split` and
 `flag_environment_settings.split` and refuses while any flag has a split or a
 rule value (see
 [`t2012_flag_split`](#t2012_flag_split-adds-a-split-to-each-flag-and-each-flag-environment-setting)).
-From a release that carries `t1934_metric_window`, it first runs that
+From a release that carries `t1934_metric_window`, it also runs that
 revision's downgrade, which drops `metrics.conversion_window_hours`, every
 metric's conversion window (see
 [`t1934_metric_window`](#t1934_metric_window-adds-a-conversion-window-to-each-metric)).
+From a release that carries `t2013_flag_approvals`, it also runs that
+revision's downgrade, which drops `flag_environment_policies` and
+`flag_approval_requests`, every environment's approval setting and every
+approval request (see
+[`t2013_flag_approvals`](#t2013_flag_approvals-adds-each-environments-approval-setting-and-the-approval-requests)).
+From a release that carries `t2014_flag_prerequisites`, it first runs that
+revision's downgrade, which drops `flag_prerequisites`, every flag's
+prerequisites, and refuses while any flag requires another flag (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
 
 ### `85dd4796bb8b` stores an event sent again with its event_id once
 
@@ -779,10 +810,19 @@ downgrade, which drops `feature_flags.split` and
 `flag_environment_settings.split` and refuses while any flag has a split or a
 rule value (see
 [`t2012_flag_split`](#t2012_flag_split-adds-a-split-to-each-flag-and-each-flag-environment-setting)).
-From a release that carries `t1934_metric_window`, it first runs that
+From a release that carries `t1934_metric_window`, it also runs that
 revision's downgrade, which drops `metrics.conversion_window_hours`, every
 metric's conversion window (see
 [`t1934_metric_window`](#t1934_metric_window-adds-a-conversion-window-to-each-metric)).
+From a release that carries `t2013_flag_approvals`, it also runs that
+revision's downgrade, which drops `flag_environment_policies` and
+`flag_approval_requests`, every environment's approval setting and every
+approval request (see
+[`t2013_flag_approvals`](#t2013_flag_approvals-adds-each-environments-approval-setting-and-the-approval-requests)).
+From a release that carries `t2014_flag_prerequisites`, it first runs that
+revision's downgrade, which drops `flag_prerequisites`, every flag's
+prerequisites, and refuses while any flag requires another flag (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
 
 On Helm, run the same command in an API pod with `kubectl exec`. Once the
 database is at the previous release's heads, start the previous release. The
@@ -853,10 +893,19 @@ downgrade, which drops `feature_flags.split` and
 `flag_environment_settings.split` and refuses while any flag has a split or a
 rule value (see
 [`t2012_flag_split`](#t2012_flag_split-adds-a-split-to-each-flag-and-each-flag-environment-setting)).
-From a release that carries `t1934_metric_window`, it first runs that
+From a release that carries `t1934_metric_window`, it also runs that
 revision's downgrade, which drops `metrics.conversion_window_hours`, every
 metric's conversion window (see
 [`t1934_metric_window`](#t1934_metric_window-adds-a-conversion-window-to-each-metric)).
+From a release that carries `t2013_flag_approvals`, it also runs that
+revision's downgrade, which drops `flag_environment_policies` and
+`flag_approval_requests`, every environment's approval setting and every
+approval request (see
+[`t2013_flag_approvals`](#t2013_flag_approvals-adds-each-environments-approval-setting-and-the-approval-requests)).
+From a release that carries `t2014_flag_prerequisites`, it first runs that
+revision's downgrade, which drops `flag_prerequisites`, every flag's
+prerequisites, and refuses while any flag requires another flag (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
 
 On Helm, run the same command in an API pod with `kubectl exec`. The upgrade
 cannot be emitted as SQL (`--sql`).
@@ -903,10 +952,19 @@ downgrade, which drops `feature_flags.split` and
 `flag_environment_settings.split` and refuses while any flag has a split or a
 rule value (see
 [`t2012_flag_split`](#t2012_flag_split-adds-a-split-to-each-flag-and-each-flag-environment-setting)).
-From a release that carries `t1934_metric_window`, it first runs that
+From a release that carries `t1934_metric_window`, it also runs that
 revision's downgrade, which drops `metrics.conversion_window_hours`, every
 metric's conversion window (see
 [`t1934_metric_window`](#t1934_metric_window-adds-a-conversion-window-to-each-metric)).
+From a release that carries `t2013_flag_approvals`, it also runs that
+revision's downgrade, which drops `flag_environment_policies` and
+`flag_approval_requests`, every environment's approval setting and every
+approval request (see
+[`t2013_flag_approvals`](#t2013_flag_approvals-adds-each-environments-approval-setting-and-the-approval-requests)).
+From a release that carries `t2014_flag_prerequisites`, it first runs that
+revision's downgrade, which drops `flag_prerequisites`, every flag's
+prerequisites, and refuses while any flag requires another flag (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -947,10 +1005,19 @@ downgrade, which drops `feature_flags.split` and
 `flag_environment_settings.split` and refuses while any flag has a split or a
 rule value (see
 [`t2012_flag_split`](#t2012_flag_split-adds-a-split-to-each-flag-and-each-flag-environment-setting)).
-From a release that carries `t1934_metric_window`, it first runs that
+From a release that carries `t1934_metric_window`, it also runs that
 revision's downgrade, which drops `metrics.conversion_window_hours`, every
 metric's conversion window (see
 [`t1934_metric_window`](#t1934_metric_window-adds-a-conversion-window-to-each-metric)).
+From a release that carries `t2013_flag_approvals`, it also runs that
+revision's downgrade, which drops `flag_environment_policies` and
+`flag_approval_requests`, every environment's approval setting and every
+approval request (see
+[`t2013_flag_approvals`](#t2013_flag_approvals-adds-each-environments-approval-setting-and-the-approval-requests)).
+From a release that carries `t2014_flag_prerequisites`, it first runs that
+revision's downgrade, which drops `flag_prerequisites`, every flag's
+prerequisites, and refuses while any flag requires another flag (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1001,10 +1068,19 @@ downgrade, which drops `feature_flags.split` and
 `flag_environment_settings.split` and refuses while any flag has a split or a
 rule value (see
 [`t2012_flag_split`](#t2012_flag_split-adds-a-split-to-each-flag-and-each-flag-environment-setting)).
-From a release that carries `t1934_metric_window`, it first runs that
+From a release that carries `t1934_metric_window`, it also runs that
 revision's downgrade, which drops `metrics.conversion_window_hours`, every
 metric's conversion window (see
 [`t1934_metric_window`](#t1934_metric_window-adds-a-conversion-window-to-each-metric)).
+From a release that carries `t2013_flag_approvals`, it also runs that
+revision's downgrade, which drops `flag_environment_policies` and
+`flag_approval_requests`, every environment's approval setting and every
+approval request (see
+[`t2013_flag_approvals`](#t2013_flag_approvals-adds-each-environments-approval-setting-and-the-approval-requests)).
+From a release that carries `t2014_flag_prerequisites`, it first runs that
+revision's downgrade, which drops `flag_prerequisites`, every flag's
+prerequisites, and refuses while any flag requires another flag (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1086,10 +1162,19 @@ downgrade, which drops `feature_flags.split` and
 `flag_environment_settings.split` and refuses while any flag has a split or a
 rule value (see
 [`t2012_flag_split`](#t2012_flag_split-adds-a-split-to-each-flag-and-each-flag-environment-setting)).
-From a release that carries `t1934_metric_window`, it first runs that
+From a release that carries `t1934_metric_window`, it also runs that
 revision's downgrade, which drops `metrics.conversion_window_hours`, every
 metric's conversion window (see
 [`t1934_metric_window`](#t1934_metric_window-adds-a-conversion-window-to-each-metric)).
+From a release that carries `t2013_flag_approvals`, it also runs that
+revision's downgrade, which drops `flag_environment_policies` and
+`flag_approval_requests`, every environment's approval setting and every
+approval request (see
+[`t2013_flag_approvals`](#t2013_flag_approvals-adds-each-environments-approval-setting-and-the-approval-requests)).
+From a release that carries `t2014_flag_prerequisites`, it first runs that
+revision's downgrade, which drops `flag_prerequisites`, every flag's
+prerequisites, and refuses while any flag requires another flag (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1156,10 +1241,19 @@ later revision, this undoes this revision alone:
 docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2011_flag_environments
 ```
 
-From a release that carries `t1934_metric_window`, it first runs that
+From a release that carries `t1934_metric_window`, it also runs that
 revision's downgrade, which drops `metrics.conversion_window_hours`, every
 metric's conversion window (see
 [`t1934_metric_window`](#t1934_metric_window-adds-a-conversion-window-to-each-metric)).
+From a release that carries `t2013_flag_approvals`, it also runs that
+revision's downgrade, which drops `flag_environment_policies` and
+`flag_approval_requests`, every environment's approval setting and every
+approval request (see
+[`t2013_flag_approvals`](#t2013_flag_approvals-adds-each-environments-approval-setting-and-the-approval-requests)).
+From a release that carries `t2014_flag_prerequisites`, it first runs that
+revision's downgrade, which drops `flag_prerequisites`, every flag's
+prerequisites, and refuses while any flag requires another flag (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
 
 A downgrade that also undoes `t2011_flag_environments` is one run. It holds
 `feature_flags` while it waits for `api_keys`, and an SDK request reads
@@ -1209,11 +1303,22 @@ upgrade afterwards adds the column empty. It waits at most 0.5 s for
 `metrics`; a lock that cannot be taken within its bound, or a deadlock, stops
 it with nothing changed, and it is run again. Neither direction can be
 emitted as SQL (`--sql`). This revision's own `down_revision` is
-`t2012_flag_split`; this undoes this revision alone:
+`t2012_flag_split`; from a release that carries no later revision, this
+undoes this revision alone:
 
 ```{.bash skip reason="destructive: drops metrics.conversion_window_hours, every metric's conversion window"}
 docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2012_flag_split
 ```
+
+From a release that carries `t2013_flag_approvals`, it also runs that
+revision's downgrade, which drops `flag_environment_policies` and
+`flag_approval_requests`, every environment's approval setting and every
+approval request (see
+[`t2013_flag_approvals`](#t2013_flag_approvals-adds-each-environments-approval-setting-and-the-approval-requests)).
+From a release that carries `t2014_flag_prerequisites`, it first runs that
+revision's downgrade, which drops `flag_prerequisites`, every flag's
+prerequisites, and refuses while any flag requires another flag (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
 
 A downgrade that also undoes `t2012_flag_split` is one run: while that revision
 refuses, nothing of either is changed, and the windows stay.
@@ -1232,6 +1337,85 @@ evaluation and the ruleset are still answered.
 cached before the downgrade until it expires (5 minutes for a running
 experiment, 24 hours otherwise), and with `CACHE_ENABLED` on (it is off by
 default) so does the experiment's `daily-results`, for an hour. Start the previous release straight after the downgrade.
+
+### `t2013_flag_approvals` adds each environment's approval setting and the approval requests
+
+This revision adds two tables: `flag_environment_policies`, whether an
+environment requires approval for flag changes and which role approves there,
+and `flag_approval_requests`, a change to one flag in one environment that
+waits for an approver. Both are empty after the upgrade: no environment
+requires approval, and every flag answers as before.
+
+The previous release, 0.49.0, runs against this schema unchanged: it names
+neither table. Deleting a flag deletes its approval requests, and deleting a
+user keeps the rows that name it and empties the reference.
+
+This upgrade waits at most 0.5 s for each of `users` and `feature_flags`, 1 s
+in all: each new table's foreign keys need a lock on the table they reference.
+While it waits, and until it commits, writes to those two tables wait (an
+account created or changed, a flag changed); reads of them do not. If a lock
+cannot be taken in time, or a deadlock is detected, the upgrade stops with
+nothing applied, and is simply run again.
+
+**The downgrade drops both tables.** `t2013_flag_approvals`'s downgrade drops
+`flag_approval_requests` and `flag_environment_policies`: every environment
+becomes unprotected and pending approval requests are lost; their audit
+entries stay. It does not refuse, and nothing restores them: an upgrade
+afterwards creates both tables empty. It waits at most 0.5 s for each lock it
+needs, on `flag_approval_requests`, `feature_flags` and `users`, then on
+`flag_environment_policies`, and holds them until it commits, so flag reads
+and every read of `users` wait until then. A lock that cannot be taken within
+its bound, or a deadlock, stops it with nothing changed, and it is run again.
+Neither direction can be emitted as SQL (`--sql`). This revision's own
+`down_revision` is `t1934_metric_window`; from a release that carries no later
+revision, this undoes this revision alone:
+
+```{.bash skip reason="destructive: drops flag_environment_policies and flag_approval_requests"}
+docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t1934_metric_window
+```
+
+From a release that carries `t2014_flag_prerequisites`, it first runs that
+revision's downgrade, which drops `flag_prerequisites`, every flag's
+prerequisites, and refuses while any flag requires another flag (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
+
+On Helm, run the same command in an API pod with `kubectl exec`.
+
+### `t2014_flag_prerequisites` adds the flags each flag requires
+
+This revision adds the table `flag_prerequisites`: one row for each flag that
+another flag requires, on or serving a named value. It is empty after the
+upgrade: no flag requires another, and every flag answers as before.
+
+The previous release, 0.49.0, runs against this schema unchanged: it names the
+table in no statement. Deleting a flag deletes the prerequisites it has, and
+the database refuses to delete a flag that another flag requires.
+
+This upgrade waits at most 0.5 s for `feature_flags`: the new table's foreign
+keys need a lock on it. While it waits, and until it commits, flag changes
+wait; flag reads do not. Upgrading from 0.49.0, `t2013_flag_approvals` takes
+the same lock earlier in the same run, so this revision waits for nothing more.
+If the lock cannot be taken in time, or a deadlock is detected, the upgrade
+stops with nothing applied, and is simply run again.
+
+**The downgrade refuses while any flag requires another flag.**
+`t2014_flag_prerequisites`'s downgrade drops `flag_prerequisites`, and the
+release it rolls back to would serve each such flag without its prerequisites,
+so while the table holds a row it refuses: it names up to ten of those flags
+and how many more there are, and changes nothing. Clear each one's
+prerequisites first, while the release that stored them is still serving, and
+run it again. An empty table is dropped. It waits at most 0.5 s for each lock
+it needs, on `feature_flags` and then on `flag_prerequisites`, and holds them
+until it commits, so flag reads wait until then. A lock that cannot be taken
+within its bound, or a deadlock, stops it with nothing changed, and it is run
+again. Neither direction can be emitted as SQL (`--sql`). This revision's own
+`down_revision` is `t2013_flag_approvals`; this undoes this revision alone:
+
+```{.bash skip reason="destructive: drops flag_prerequisites, every flag's prerequisites"}
+docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2013_flag_approvals
+```
+
+On Helm, run the same command in an API pod with `kubectl exec`.
 
 Roll back to a specific revision:
 

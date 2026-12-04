@@ -37,7 +37,9 @@ pytestmark = [pytest.mark.integration]
 REVISION = "8fd44fb483a2"
 PREVIOUS_CORE_HEAD = "b8c9d0e1f2a3"
 #: The core head of this tree: ``upgrade heads`` runs on past this revision to
-#: ``t1934_metric_window`` (metric windows), ``t2012_flag_split`` (flag
+#: ``t2014_flag_prerequisites`` (flag prerequisites),
+#: ``t2013_flag_approvals`` (flag approvals), ``t1934_metric_window`` (metric
+#: windows), ``t2012_flag_split`` (flag
 #: splits), through
 #: ``t2011_flag_environments`` (flag environments),
 #: ``t449_identity_aliases`` (identity aliases), ``t1812_user_totp``
@@ -52,7 +54,7 @@ PREVIOUS_CORE_HEAD = "b8c9d0e1f2a3"
 #: stage started) and ``c448_balance_within`` (balance the split within
 #: groups); a database built by ``create_all`` already carries what they
 #: build, so they add nothing here.
-CORE_HEAD = "t1934_metric_window"
+CORE_HEAD = "t2014_flag_prerequisites"
 #: Tables that a later core revision's downgrade drops: a downgrade from the
 #: head to this test's target unapplies those revisions too.  ``d29a479daafe``
 #: (#445) drops ``holdout_population``; ``37dcb2969766`` (#440) drops
@@ -61,7 +63,8 @@ CORE_HEAD = "t1934_metric_window"
 #: ``4955571d232c`` (#1545) drops ``visual_tokens``; ``t1812_user_totp``
 #: (#1812) drops ``user_totp``; ``t449_identity_aliases`` (#449) drops
 #: ``identity_aliases``; ``t2011_flag_environments`` (#2011) drops
-#: ``flag_environment_settings``.
+#: ``flag_environment_settings``; ``t2013_flag_approvals`` (#2013) drops
+#: ``flag_environment_policies`` and ``flag_approval_requests``.
 LATER_DOWNGRADE_TABLES = {
     "holdout_population",
     "segment_members",
@@ -71,6 +74,9 @@ LATER_DOWNGRADE_TABLES = {
     "user_totp",
     "identity_aliases",
     "flag_environment_settings",
+    "flag_environment_policies",
+    "flag_approval_requests",
+    "flag_prerequisites",
 }
 #: The modules revision the previous full release (0.10.0) recorded, and the
 #: branch's head in this tree.  This tree also carries

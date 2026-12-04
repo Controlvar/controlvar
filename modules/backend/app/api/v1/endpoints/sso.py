@@ -382,6 +382,8 @@ def saml_metadata(
     response_model=SAMLLoginResponse,
     summary="SAML Assertion Consumer Service",
     tags=["sso"],
+    # Beta: its answer is still changing (docs/api/stability.md).
+    openapi_extra={"x-stability": "beta"},
 )
 def saml_acs(
     config_id: uuid.UUID,

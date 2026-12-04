@@ -2,9 +2,9 @@
 
 pytest loads it for every session whose rootdir is the repository root (the
 ``[tool.pytest.ini_options]`` in pyproject.toml): backend/tests,
-modules/backend/tests, each backend/lambda/<function>, infrastructure/tests
-and tests/sdk-contract. The two SDK suites have their own rootdir and carry
-their own copy.
+modules/backend/tests, each backend/lambda/<function>, infrastructure/tests,
+tests/sdk-contract and relay/tests. The two SDK suites have their own rootdir
+and carry their own copy.
 
 It carries four plugins, and must stay importable with only pytest installed
 (tests/sdk-contract runs that way): no test may reach real AWS credentials or
