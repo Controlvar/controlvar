@@ -1,5 +1,5 @@
 import { TargetingRules } from '@/types/targeting';
-import type { SafetyCheckResponse } from '@/types/safety';
+import type { FlagSafetyConfig, FlagSafetyConfigUpdate, SafetyCheckResponse } from '@/types/safety';
 import type { ValueFlagType } from '@/utils/flagValues';
 import type { FlagEnvironment, NonProductionEnvironment } from '@/utils/flagEnvironments';
 import { apiFetch } from '@/services/api';
@@ -336,6 +336,22 @@ export const FeatureFlagsService = {
    */
   async safetyCheck(flagId: string): Promise<SafetyCheckResponse> {
     return apiFetch<SafetyCheckResponse>(`/api/v1/safety/feature-flags/${flagId}/check`);
+  },
+
+  /** `GET /api/v1/safety/feature-flags/{id}/config`: the flag's own configuration, or the global defaults (nil UUID `id`). */
+  async getSafetyConfig(flagId: string): Promise<FlagSafetyConfig> {
+    return apiFetch<FlagSafetyConfig>(`/api/v1/safety/feature-flags/${flagId}/config`);
+  },
+
+  /**
+   * `POST /api/v1/safety/feature-flags/{id}/config` (superuser): creates the
+   * configuration or changes the fields sent. `metrics` replaces the stored map.
+   */
+  async saveSafetyConfig(flagId: string, update: FlagSafetyConfigUpdate): Promise<FlagSafetyConfig> {
+    return apiFetch<FlagSafetyConfig>(`/api/v1/safety/feature-flags/${flagId}/config`, {
+      method: 'POST',
+      json: update,
+    });
   },
 
   /** `GET /feature-flags/{id}/environments` (beta): the flag in all three environments. */

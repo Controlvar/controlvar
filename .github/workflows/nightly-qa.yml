@@ -178,14 +178,15 @@ jobs:
   # services, as integration-tests.yml runs it: a test belongs to piece `i`
   # when sha256(its node id) % 4 == i-1 (backend/tests/shard.py). One session
   # took 57.5, 63.6, 78.3 and 79.8 minutes in its last four green runs against
-  # a 100 minute limit; a quarter of it is about 15-20 minutes plus the setup,
-  # so 45 leaves more than double. The job named `Integration Tests` is the
-  # summary below, not these.
+  # a 100 minute limit. A shard took 27.4 to 42.5 minutes on 2026-12-04 and
+  # one was cancelled at 45 minutes at 96%, so each gets 60, the same as
+  # integration-tests.yml. The job named `Integration Tests` is the summary
+  # below, not these.
   integration-shard:
     name: Integration Tests (shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
     needs: unit-tests
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       # One red shard must not cancel the others: the summary needs every
       # shard's report to say which tests failed and that the rest ran.

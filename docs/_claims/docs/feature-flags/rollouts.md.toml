@@ -126,7 +126,7 @@ by = ["test:frontend/src/tests/pages/feature-flag-detail.test.tsx::renders heade
 text = "Users who may change the flag create and run a schedule there: ADMIN and DEVELOPER, and in the full profile anyone whose custom role or direct grant gives feature_flag (update)."
 by = [
     "test:frontend/src/tests/pages/feature-flag-rollout-schedule.test.tsx::%s (superuser: %s): the controls are offered only when it may change flags",
-    "test:frontend/src/tests/pages/feature-flag-rollout-schedule.test.tsx::%s sends no write and only the three reads",
+    "test:frontend/src/tests/pages/feature-flag-rollout-schedule.test.tsx::%s sends no write and only the four reads",
     "test:backend/tests/integration/api/test_flag_change_routes_access.py",
     "test:backend/tests/integration/api/test_flag_change_routes_access.py::test_rollout_schedule_changes_follow_a_flag_update_grant",
 ]
@@ -135,7 +135,7 @@ by = [
 text = "Everyone else sees the schedule and its stages, and changes nothing."
 by = [
     "test:frontend/src/tests/pages/feature-flag-rollout-schedule.test.tsx::%s (superuser: %s): the controls are offered only when it may change flags",
-    "test:frontend/src/tests/pages/feature-flag-rollout-schedule.test.tsx::%s sends no write and only the three reads",
+    "test:frontend/src/tests/pages/feature-flag-rollout-schedule.test.tsx::%s sends no write and only the four reads",
     "test:backend/tests/integration/api/test_flag_change_routes_access.py",
 ]
 

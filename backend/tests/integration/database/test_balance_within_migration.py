@@ -43,7 +43,13 @@ pytestmark = [pytest.mark.integration]
 #: This revision, and the core revision it extends: ``7b6b4b4fe246`` (#1528).
 REVISION = "c448_balance_within"
 PREVIOUS_CORE_HEAD = "7b6b4b4fe246"
-#: The core head of this tree: ``t1934_metric_window`` (#1934), whose downgrade
+#: The core head of this tree: ``t1932_experiment_coverage`` (#1932), whose
+#: downgrade drops ``experiments.coverage_percentage``, after
+#: ``t2014_flag_prerequisites`` (#2014), whose
+#: downgrade drops ``flag_prerequisites``, after ``t2013_flag_approvals``
+#: (#2013), whose downgrade
+#: drops ``flag_environment_policies`` and ``flag_approval_requests``, after
+#: ``t1934_metric_window`` (#1934), whose downgrade
 #: drops ``metrics.conversion_window_hours``, after ``t2012_flag_split`` (#2012), whose downgrade
 #: drops ``feature_flags.split`` and ``flag_environment_settings.split``, after
 #: ``t2011_flag_environments`` (#2011), whose downgrade drops
@@ -53,18 +59,22 @@ PREVIOUS_CORE_HEAD = "7b6b4b4fe246"
 #: drops ``user_totp``, after ``4955571d232c`` (#1545), the revision after this
 #: one, whose downgrade drops ``visual_tokens``, ``experiments.visual_config``
 #: and ``variants.visual_changes``.
-CORE_HEAD = "t1934_metric_window"
+CORE_HEAD = "t1932_experiment_coverage"
 #: What a later core revision's downgrade drops: a downgrade from the head to
 #: this test's target unapplies ``4955571d232c``, ``t1812_user_totp``,
-#: ``t449_identity_aliases``, ``t2011_flag_environments`` and
-#: ``t2012_flag_split`` and ``t1934_metric_window`` too.
+#: ``t449_identity_aliases``, ``t2011_flag_environments``,
+#: ``t2012_flag_split``, ``t1934_metric_window``, ``t2013_flag_approvals``
+#: and ``t1932_experiment_coverage`` too.
 LATER_DOWNGRADE_TABLES = {
     "visual_tokens",
     "user_totp",
     "identity_aliases",
     "flag_environment_settings",
+    "flag_environment_policies",
+    "flag_approval_requests",
+    "flag_prerequisites",
 }
-LATER_DOWNGRADE_EXPERIMENT_COLUMNS = {"visual_config"}
+LATER_DOWNGRADE_EXPERIMENT_COLUMNS = {"visual_config", "coverage_percentage"}
 #: The modules branch's head in this tree, recorded on both sides of every
 #: step here: this file is about the core chain.
 MODULES_HEAD = "modules_0006_saml_requests"

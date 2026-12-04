@@ -204,6 +204,9 @@ def _rows(data) -> Experiment:
         targeting_rules=data["targeting_rules"],
         mutual_exclusion_group_id=data["mutual_exclusion_group_id"],
         visual_config=data["visual_config"],
+        # A stored row reads 100 unless set (#1932); an unsaved one has no
+        # value until it is inserted, so it is set here as a row has it.
+        coverage_percentage=data.get("coverage_percentage", 100),
     )
     experiment.variants = [Variant(**variant) for variant in data["variants"]]
     experiment.metric_definitions = [
@@ -420,8 +423,35 @@ def test_every_experiment_column_is_classified_for_the_etag():
     columns = {column.name for column in Experiment.__table__.columns}
     design = set(visual.DESIGN_EXPERIMENT_FIELDS)
     when_set = set(visual.DESIGN_EXPERIMENT_FIELDS_WHEN_SET)
-    classified = design | when_set | set(NOT_DESIGN)
+    unless = set(visual.DESIGN_EXPERIMENT_FIELDS_UNLESS)
+    classified = design | when_set | unless | set(NOT_DESIGN)
     assert columns - classified == set(), "classify these columns for the etag"
     assert classified - columns == set(), "these are not Experiment columns"
     assert design & set(NOT_DESIGN) == set()
     assert when_set & (design | set(NOT_DESIGN)) == set()
+    assert unless & (design | when_set | set(NOT_DESIGN)) == set()
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("percentage", [37, 50, 1])
+def test_traffic_coverage_is_hashed_only_when_not_100(percentage):
+    """#1932's ``coverage_percentage`` is part of the design, left out at 100,
+    the value every experiment had before it existed: a design at 100 keeps
+    ``BASE_ETAG``, and any other value changes it."""
+    data = _as_data()
+    full = _rows(data)
+    assert full.coverage_percentage == 100
+    assert "coverage_percentage" not in visual.design_document(full)
+    assert visual.design_etag(full) == BASE_ETAG
+    covered = _rows({**data, "coverage_percentage": percentage})
+    assert visual.design_document(covered)["coverage_percentage"] == percentage
+    assert visual.design_etag(covered) != BASE_ETAG
+
+
+def test_a_row_without_a_coverage_value_does_not_read_as_100():
+    """A row whose value is missing hashes it as null, so its etag is not the
+    one a design at 100 has."""
+    data = _as_data()
+    missing = _rows({**data, "coverage_percentage": None})
+    assert visual.design_document(missing)["coverage_percentage"] is None
+    assert visual.design_etag(missing) != BASE_ETAG

@@ -34,6 +34,7 @@ from backend.app.api import deps
 from backend.app.api.key_environment import require_production_key
 from backend.app.api.off_loop_route import OffLoopRoute
 from backend.app.api.v1.endpoints import tracking
+from backend.app.core.consistent_hash import in_coverage
 from backend.app.core.context_limits import check_context
 from backend.app.models.experiment import Experiment, ExperimentStatus
 from backend.app.schemas.split_url_config import normalize_host, normalize_path
@@ -371,7 +372,15 @@ async def assign_split_url_visitor(
     if experiment.status == ExperimentStatus.ACTIVE and split_url_service.is_bot(
         request.user_agent
     ):
-        variant = split_url_service.new_visitor_variant(db, experiment, request.user_id)
+        # A crawler outside the experiment's traffic coverage (#1932) is
+        # served the control, as a person outside it is. Checked here, not in
+        # new_visitor_variant: the preview shares that function and checks no
+        # rule.
+        variant = None
+        if in_coverage(request.user_id, experiment, experiment.coverage_percentage):
+            variant = split_url_service.new_visitor_variant(
+                db, experiment, request.user_id
+            )
         if variant is None or variant.is_control:
             variant = variant or control
             return _answer(

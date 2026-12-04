@@ -3306,9 +3306,17 @@ def test_the_expected_evaluate_reasons_are_what_the_evaluation_answers():
         def first(self):
             return flags.get(self.key)
 
+    class NoRows:
+        def all(self):
+            return []
+
     class Session:
         def query(self, model):
             return Lookup(model)
+
+        def execute(self, statement):
+            # The flags' prerequisites (#2014): none.
+            return NoRows()
 
         def add(self, row):
             pass

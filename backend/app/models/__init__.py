@@ -107,6 +107,8 @@ CORE_MODEL_MODULES = (
     "event_dedup_key",
     "experiment",
     "feature_flag",
+    "flag_approval",
+    "flag_prerequisite",
     "global_holdout",
     "holdout_population",
     "identity_alias",

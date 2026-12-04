@@ -282,6 +282,10 @@ def vector_cases():
     stored = {flag["key"]: flag for flag in vectors["stored_flags"]}
     cases, with_time_window, not_compared = [], 0, set()
     for case in vectors["cases"]:
+        if "prerequisites" in stored[case["flag"]]:
+            # Its prerequisites answer before its rules (#2014); an
+            # experiment has none, so there is nothing to compare.
+            continue
         raw = stored[case["flag"]]["targeting_rules"]
         rules = evaluable(raw)
         if rules is None:
@@ -297,11 +301,12 @@ def vector_cases():
 
 def test_the_vectors_get_the_same_answer_from_both_evaluators():
     cases, with_time_window, not_compared = vector_cases()
-    # Exact, so a case cannot stop being compared unseen: 2097 of the 2406
+    # Exact, so a case cannot stop being compared unseen: 2097 of the 2566
     # cases have rules to evaluate, the time_window flag's two among them (it
     # was left out until #1145), the value flags' 51 (#1497) and the 58 of the
     # flags with a split or a rule's own value that have rules (#2012: which
-    # rule matches is the same question), and the 309 others are NOT_COMPARED's.
+    # rule matches is the same question); the 160 of the flags that require
+    # another flag are left out (#2014), and the 309 others are NOT_COMPARED's.
     assert not_compared == NOT_COMPARED
     assert len(cases) == 2097, len(cases)
     assert with_time_window == 2, with_time_window

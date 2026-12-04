@@ -39,6 +39,10 @@ INSTALLER = "backend/tests/installer_sweeps"
 #: The ground-truth library's gates (#1544): its cross-checks need nothing a
 #: full checkout lacks, so a skip there is an answer left unchecked.
 GROUND_TRUTH = "backend/tests/unit/ground_truth"
+#: The SAML tests (#123), one directory per kind: Module Tests installs
+#: python3-saml, so a skip there is a SAML check that did not run.
+SSO_UNIT = "modules/backend/tests/unit/sso"
+SSO_INTEGRATION = "modules/backend/tests/integration/sso"
 
 
 def _report(tmp_path: Path, cases: str) -> Path:
@@ -196,6 +200,8 @@ def _job_steps(workflow: str, job_name: str) -> list[dict]:
             "backend/tests/unit/services/test_email_notifier_tls",
         ),
         ("infrastructure-tests.yml", "CDK Stack Tests (Python)", CDK),
+        ("pr-qa-gate.yml", "Module Tests", SSO_UNIT),
+        ("pr-qa-gate.yml", "Module Tests", SSO_INTEGRATION),
     ],
 )
 def test_the_job_asserts_zero_skips(workflow, job_name, scope):

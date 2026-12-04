@@ -140,6 +140,15 @@
       "VIEWER"
     ]
   },
+  "flag_safety_config_route": {
+    "role": [],
+    "superuser": [
+      "ADMIN",
+      "DEVELOPER",
+      "ANALYST",
+      "VIEWER"
+    ]
+  },
   "admin_user_edit_route": {
     "role": [],
     "superuser": [

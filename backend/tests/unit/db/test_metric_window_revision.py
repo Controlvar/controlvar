@@ -1,8 +1,8 @@
 """``t1934_metric_window``, read without a database (#1934).
 
 * Its id fits ``alembic_version.version_num`` (32 characters), its
-  ``down_revision`` is the literal ``t2012_flag_split``, and the heads are
-  exactly this revision and, in a full tree, the modules head.
+  ``down_revision`` is the literal ``t2012_flag_split``, and its only child
+  is ``t2013_flag_approvals`` (#2013).
 * The migration adds the model's column (``integer``, nullable, no default) and
   the model's check, word for word: NULL, or 1 to 8760.
 * The bound: ``_LOCK_TIMEOUT`` is ``500ms``, written once and never a zero
@@ -67,11 +67,18 @@ def test_it_extends_t2012_flag_split_and_fits_the_version_table():
     assert len(revision.revision) <= 32
 
 
-def test_the_heads_are_this_revision_and_in_a_full_tree_the_modules_head():
-    expected = {REVISION}
-    if (REPO_ROOT / "modules").is_dir():
-        expected.add("modules_0006_saml_requests")
-    assert set(_script().get_heads()) == expected
+def test_this_revision_is_extended_by_t2013_flag_approvals_and_nothing_else():
+    """``t2013_flag_approvals`` (#2013) is its only child, and the heads test
+    is the core head's now (``test_flag_approvals_revision.py``)."""
+    script = _script()
+    children = [
+        r.revision
+        for r in script.walk_revisions()
+        if r.down_revision == REVISION
+        or (isinstance(r.down_revision, tuple) and REVISION in r.down_revision)
+    ]
+    assert children == ["t2013_flag_approvals"]
+    assert REVISION not in script.get_heads()
 
 
 class _Recorder:
@@ -347,7 +354,7 @@ def test_offline_mode_is_refused(monkeypatch, direction):
 
 #: The database test files of this revision, and how many tests each defines.
 DATABASE_TESTS = {
-    "backend/tests/integration/database/test_metric_window_migration.py": 16,
+    "backend/tests/integration/database/test_metric_window_migration.py": 17,
 }
 
 

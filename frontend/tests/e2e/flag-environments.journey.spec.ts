@@ -72,6 +72,31 @@ async function expectNoSidewaysScroll(page: Page, where: string): Promise<void> 
   expect(scroll, `${where} does not scroll sideways`).toBeLessThanOrEqual(client);
 }
 
+/**
+ * Wait until the page has stopped scrolling: the offset the same for ten frames
+ * in a row. A smooth scroll a focus started may still be running, and in
+ * Chromium an instant scroll made meanwhile does not stop it: the page goes on
+ * moving from the new offset.
+ */
+async function scrollEnded(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        let last = window.scrollY;
+        let still = 0;
+        let frames = 0;
+        const tick = () => {
+          still = window.scrollY === last ? still + 1 : 0;
+          last = window.scrollY;
+          frames += 1;
+          if (still >= 10 || frames >= 600) done();
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
+}
+
 /** The token of the session the page is signed in with. */
 async function tokenIn(page: Page): Promise<string> {
   const token = await page.evaluate((storageKey) => window.localStorage.getItem(storageKey), TOKEN_STORAGE_KEY);
@@ -599,6 +624,8 @@ test.describe("Journey: a flag in each environment", () => {
     // The select is in the header, so focusing it moves nothing, at any size.
     for (const size of [{ width: 320, height: 256 }, PHONE, { width: 1280, height: 720 }]) {
       await page.setViewportSize(size);
+      // The page is long (the safety form), so the switch's smooth scroll may still be ending: let it end first.
+      await scrollEnded(page);
       const before = await page.evaluate(() => {
         (document.activeElement as HTMLElement | null)?.blur();
         window.scrollTo({ top: 300, behavior: "instant" });

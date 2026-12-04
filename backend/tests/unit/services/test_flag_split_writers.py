@@ -203,6 +203,8 @@ ROUTES = "backend/app/api/v1/endpoints/flag_environments.py"
 SETTINGS = "backend/app/services/flag_environment_service.py"
 SERVICE = "backend/app/services/feature_flag_service.py"
 SCHEMAS = "backend/app/schemas/feature_flag.py"
+GATE = "backend/app/api/flag_approval_gate.py"
+APPROVALS = "backend/app/api/v1/endpoints/flag_approvals.py"
 ENVIRONMENT_SCHEMAS = "backend/app/schemas/flag_environment.py"
 
 #: Every use there is. ``models/feature_flag.py`` declares the two columns;
@@ -223,8 +225,11 @@ ENVIRONMENT_SCHEMAS = "backend/app/schemas/flag_environment.py"
 #: traffic split, not a column. Serving one writes none: ``core/flag_values.py``
 #: reads it by name in one function, and its variables and parameters are
 #: called that; the two vector generators build a transient row of their own
-#: corpus, never saved.
+#: corpus, never saved. Approvals (#2013) name it among the fields an entry
+#: names only, and compare it, never write it: an approval applies a request
+#: through ``_save``.
 EXPECTED: Dict[str, Dict[str, List[str]]] = {
+    GATE: {MODULE: ["string"]},
     "backend/app/core/balanced_blocks.py": {"balance_problem": ["keyword argument"]},
     VALUES: {
         "_split_of": ["string"],
@@ -436,10 +441,16 @@ def test_a_split_reaches_a_writer_from_a_request_or_a_promotion_checked_first():
         (ROUTES, "promote_flag_environment"),
         (ROUTES, "_refuse_what_cannot_be_served"),
         (SETTINGS, "audit_setting"),
+        # Approvals (#2013) compare with it: a change held or refused, and an
+        # approval checked against the settings it was requested on.
+        (GATE, "refuse_stable_update"),
+        (ROUTES, "_hold"),
+        (APPROVALS, "approve_approval_request"),
     }
     assert callers("_refuse_what_cannot_be_served") == {
         (ROUTES, "promote_flag_environment"),
         (ROUTES, "update_flag_environment"),
+        (APPROVALS, "approve_approval_request"),
     }
     assert callers("serving_errors") == {
         (SCHEMAS, "FeatureFlagCreate.values_fit_the_type"),
@@ -449,6 +460,7 @@ def test_a_split_reaches_a_writer_from_a_request_or_a_promotion_checked_first():
     assert callers("_save") == {
         (ROUTES, "promote_flag_environment"),
         (ROUTES, "update_flag_environment"),
+        (APPROVALS, "approve_approval_request"),
     }
     assert callers("save_environment_setting") == {(ROUTES, "_save")}
 

@@ -202,7 +202,7 @@ describe('who may create and run a schedule', () => {
     }
   });
 
-  it.each(['ANALYST', 'VIEWER'])('%s sends no write and only the three reads', async (role) => {
+  it.each(['ANALYST', 'VIEWER'])('%s sends no write and only the four reads', async (role) => {
     signIn(role);
     install({ schedules: [schedule({ status: 'paused' })] });
     await renderPage();
@@ -216,6 +216,7 @@ describe('who may create and run a schedule', () => {
       '/api/v1/feature-flags/flag-1',
       '/api/v1/rollout-schedules',
       '/api/v1/safety/feature-flags/flag-1/check',
+      '/api/v1/safety/feature-flags/flag-1/config',
     ]);
   });
 });
