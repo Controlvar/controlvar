@@ -12,6 +12,7 @@ import {
   RolloutStageUpdateRequest,
 } from '@/services/rolloutSchedules';
 import { parseApiTimestamp } from '@/utils/apiTimestamp';
+import { PAUSE_APPROVAL_NOTE } from '@/utils/flagApprovals';
 
 // ---------------------------------------------------------------------------
 // Copy. Fixed sentences only: nothing the server sends in an error is shown.
@@ -115,6 +116,11 @@ export function pausedNote(flagPercentage: number): string {
     `Paused. No stage starts or completes until you resume it, and the flag stays at ${flagPercentage}%. ` +
     'A safety rollback pauses a schedule this way too: check Safety check on this page before you resume.'
   );
+}
+
+/** Pause's confirm, asked only while Production requires approval (#2013): a paused schedule cannot be resumed then. */
+export function pauseConfirm(schedule: Pick<RolloutSchedule, 'name'>): string {
+  return `Pause “${schedule.name}”? ${PAUSE_APPROVAL_NOTE}`;
 }
 
 export function startConfirm(stage: Pick<RolloutStage, 'name' | 'target_percentage'>): string {
@@ -608,7 +614,7 @@ function OrderNotes({ triggers }: { triggers: string[] }) {
 // The manager
 // ---------------------------------------------------------------------------
 
-type ConfirmKind = 'activate' | 'resume' | 'cancel' | 'start' | 'complete';
+type ConfirmKind = 'activate' | 'resume' | 'cancel' | 'start' | 'complete' | 'pause';
 
 interface FormProblem {
   /** The id of the input to mark and focus, when the problem has one on screen. */
@@ -636,10 +642,22 @@ export interface RolloutScheduleManagerProps {
   headingRef?: React.RefObject<HTMLElement | null>;
   /** Reload after a change; `flagMoved` when the flag's percentage may have changed. */
   onChanged: (change: { flagMoved: boolean }) => Promise<void> | void;
+  /**
+   * While Production requires approval (#2013), the API's refusal of
+   * Activate, Resume and a manual stage advance: those controls then do
+   * nothing and show it as their reason, and Pause asks first. Null otherwise.
+   */
+  approvalRefusal?: string | null;
+  /**
+   * After a 403: read the approval policy again and answer the refusal it
+   * explains, or null when Production does not require approval. A 403 is
+   * explained by the policy read, never by its status alone.
+   */
+  recheckApproval?: () => Promise<string | null>;
 }
 
 const BUTTON =
-  'px-3 py-1.5 rounded-md text-sm font-medium border transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
+  'px-3 py-1.5 rounded-md text-sm font-medium border transition-colors disabled:opacity-50 disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:cursor-not-allowed';
 const SECONDARY = `${BUTTON} bg-white text-slate-700 border-slate-300 hover:bg-slate-50`;
 const PRIMARY = `${BUTTON} bg-blue-600 text-white border-blue-600 hover:bg-blue-700`;
 const DANGER = `${BUTTON} bg-white text-red-700 border-red-300 hover:bg-red-50`;
@@ -665,8 +683,12 @@ export function RolloutScheduleManager({
   canChange,
   headingRef,
   onChanged,
+  approvalRefusal = null,
+  recheckApproval,
 }: RolloutScheduleManagerProps) {
   const uid = useId().replace(/[^A-Za-z0-9_-]/g, '');
+  const refused = approvalRefusal !== null;
+  const approvalReasonId = `${uid}-approval-reason`;
   const zone = browserZone();
 
   const [mode, setMode] = useState<'create' | 'edit' | null>(null);
@@ -751,7 +773,8 @@ export function RolloutScheduleManager({
     try {
       await request();
     } catch (err) {
-      setError(copy(err));
+      const approval = recheckApproval && isApiError(err) && err.status === 403 ? await recheckApproval() : null;
+      setError(approval ?? copy(err));
       setPending(null);
       return false;
     }
@@ -952,6 +975,8 @@ export function RolloutScheduleManager({
     let ok = false;
     if (kind === 'activate' || kind === 'resume') {
       ok = await run(kind, () => RolloutSchedulesService.activate(schedule.id));
+    } else if (kind === 'pause') {
+      ok = await run(kind, () => RolloutSchedulesService.pause(schedule.id));
     } else if (kind === 'cancel') {
       ok = await run(kind, () => RolloutSchedulesService.cancel(schedule.id));
     } else if (advance) {
@@ -974,6 +999,7 @@ export function RolloutScheduleManager({
     if (confirm === 'activate') return activateConfirm(schedule);
     if (confirm === 'resume') return resumeConfirm(schedule);
     if (confirm === 'cancel') return cancelConfirm(schedule, flagPercentage);
+    if (confirm === 'pause') return pauseConfirm(schedule);
     if (!advance) return '';
     return advance.kind === 'start'
       ? startConfirm(advance.stage)
@@ -988,6 +1014,7 @@ export function RolloutScheduleManager({
       cancel: cancelButton,
       start: advanceButton,
       complete: advanceButton,
+      pause: pauseButton,
     })[kind];
 
   const confirmYes: Record<ConfirmKind, string> = {
@@ -996,6 +1023,7 @@ export function RolloutScheduleManager({
     cancel: 'Cancel schedule',
     start: 'Start stage',
     complete: 'Complete stage',
+    pause: 'Pause',
   };
 
   const invalidFor = (prefix: string) => ({
@@ -1051,8 +1079,12 @@ export function RolloutScheduleManager({
                       <button
                         ref={advanceButton}
                         type="button"
-                        onClick={() => ask(advanceHere.kind)}
+                        onClick={() => {
+                          if (!refused) ask(advanceHere.kind);
+                        }}
                         disabled={busy || confirm !== null}
+                        aria-disabled={refused ? true : undefined}
+                        aria-describedby={refused ? approvalReasonId : undefined}
                         aria-label={`${advanceHere.kind === 'start' ? 'Start' : 'Complete'} stage ${index + 1} (${stage.name})`}
                         className={SECONDARY}
                         data-testid={advanceHere.kind === 'start' ? 'rollout-stage-start' : 'rollout-stage-complete'}
@@ -1079,8 +1111,12 @@ export function RolloutScheduleManager({
             <button
               ref={activateButton}
               type="button"
-              onClick={() => ask('activate')}
+              onClick={() => {
+                if (!refused) ask('activate');
+              }}
               disabled={busy || confirm !== null}
+              aria-disabled={refused ? true : undefined}
+              aria-describedby={refused ? approvalReasonId : undefined}
               className={PRIMARY}
               data-testid="rollout-schedule-activate"
             >
@@ -1091,8 +1127,12 @@ export function RolloutScheduleManager({
             <button
               ref={activateButton}
               type="button"
-              onClick={() => ask('resume')}
+              onClick={() => {
+                if (!refused) ask('resume');
+              }}
               disabled={busy || confirm !== null}
+              aria-disabled={refused ? true : undefined}
+              aria-describedby={refused ? approvalReasonId : undefined}
               className={PRIMARY}
               data-testid="rollout-schedule-resume"
             >
@@ -1103,7 +1143,7 @@ export function RolloutScheduleManager({
             <button
               ref={pauseButton}
               type="button"
-              onClick={() => void pause()}
+              onClick={() => (refused ? ask('pause') : void pause())}
               disabled={busy || confirm !== null}
               className={SECONDARY}
               data-testid="rollout-schedule-pause"
@@ -1134,6 +1174,12 @@ export function RolloutScheduleManager({
             {pending === 'cancel' ? 'Cancelling…' : 'Cancel schedule'}
           </button>
         </div>
+      )}
+
+      {refused && canChange && schedule && (status === 'draft' || status === 'paused' || advance !== null) && (
+        <p id={approvalReasonId} className="mt-2 text-sm text-slate-700" data-testid="rollout-schedule-approval-reason">
+          {approvalRefusal}
+        </p>
       )}
 
       {confirm && schedule && (

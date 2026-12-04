@@ -16,6 +16,12 @@ import {
   scheduleNote,
   statusWord,
 } from '@/utils/flagPromotion';
+import {
+  promotionApprovalText,
+  requestPromotionText,
+  requiresApproval,
+  sentForApprovalText,
+} from '@/utils/flagApprovals';
 
 /** What the dialog read when it opened: the flag in both environments, and Production's schedule. */
 interface Loaded {
@@ -114,7 +120,10 @@ function DiffTable({
  * they will be, names every field that
  * changes, and says so when the source has nothing configured and the target
  * will be turned off. Nothing is sent until the confirming button. Into
- * Production the confirmation is a second step in the same dialog.
+ * Production the confirmation is a second step in the same dialog, and so it
+ * is into any environment that requires approval (#2013): there the button
+ * requests the promotion, a held answer says it was sent for approval, and
+ * `onPromoted` is not called, since nothing was copied.
  *
  * It belongs to the environment on screen: the flag page starts again when
  * another environment is chosen, so an answer that arrives later has nothing
@@ -137,7 +146,11 @@ export function PromoteFlag({
   /** The target's settings as the promotion left them. */
   onPromoted?: (settings: FlagEnvironmentSettings) => void;
 }) {
-  const { choose } = useFlagEnvironment();
+  const { choose, policy } = useFlagEnvironment();
+  // The target requires approval under the policy as last read: the button
+  // requests the promotion. A held answer is shown as held whatever was read.
+  const approvalTarget = requiresApproval(policy, target);
+  const [held, setHeld] = useState(false);
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
@@ -205,6 +218,7 @@ export function PromoteFlag({
     setConfirming(false);
     setError(null);
     setResult(null);
+    setHeld(false);
     setPhase({ kind: 'loading' });
     void (async () => {
       try {
@@ -243,10 +257,16 @@ export function PromoteFlag({
     try {
       const done = await FeatureFlagsService.promote(flagId, target, source);
       if (!alive.current || opening.current !== mine) return;
-      setResult(promotedText(source, target, done));
       setOpen(false);
       setConfirming(false);
-      onPromoted?.(done);
+      if (done.held) {
+        // Filed as an approval request: nothing was copied, so nothing reloads.
+        setHeld(true);
+        setResult(sentForApprovalText(target));
+        return;
+      }
+      setResult(promotedText(source, target, done.settings));
+      onPromoted?.(done.settings);
     } catch (err) {
       if (!alive.current || opening.current !== mine) return;
       setError(err instanceof Error && err.message ? err.message : PROMOTE_ERROR);
@@ -261,7 +281,8 @@ export function PromoteFlag({
   const notCopied = notCopiedNote(valueFlag);
   const emptySource = loaded ? !loaded.source.configured : false;
   const nothingChanges = loaded ? rows.every((row) => !row.changes) : false;
-  const production = target === 'production';
+  // A second step asks first: into Production, and into an environment that requires approval.
+  const production = target === 'production' || approvalTarget;
   const stepOne = !(production && confirming);
 
   // What a screen reader hears while the dialog works, in one polite region
@@ -293,7 +314,7 @@ export function PromoteFlag({
         <div role="status" className="text-sm text-slate-700" data-testid="promote-result">
           {result}
         </div>
-        {result && (
+        {result && !held && (
           <button
             type="button"
             onClick={showTarget}
@@ -362,7 +383,9 @@ export function PromoteFlag({
                   changes and a target turned off. The notes below stay readable but are
                   not read again at each button. */}
               <div className="space-y-2" id={confirmTextId} data-testid="promote-confirm-text">
-                <p className="font-medium text-slate-900">{PRODUCTION_CONFIRM_TEXT}</p>
+                <p className="font-medium text-slate-900" data-testid="promote-confirm-warning">
+                  {approvalTarget ? promotionApprovalText(target) : PRODUCTION_CONFIRM_TEXT}
+                </p>
                 <p data-testid="promote-confirm-fields">
                   {nothingChanges
                     ? `No field changes in ${into}.`
@@ -416,7 +439,7 @@ export function PromoteFlag({
                 className="rounded-lg bg-blue-700 px-3 py-1.5 font-medium text-white hover:bg-blue-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 aria-disabled:opacity-60"
                 data-testid="promote-confirm"
               >
-                {busy ? 'Promoting…' : `Promote ${from} to ${into}`}
+                {busy ? 'Promoting…' : approvalTarget ? requestPromotionText(target) : `Promote ${from} to ${into}`}
               </button>
             )}
             {production && confirming && (

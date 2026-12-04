@@ -1,10 +1,13 @@
-import React, { ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import { useOptionalAuth } from '@/contexts/AuthContext';
+import { FeatureFlagsService } from '@/services/featureFlags';
+import { EnvironmentPolicies, readPolicies } from '@/utils/flagApprovals';
 import {
   DEFAULT_FLAG_ENVIRONMENT,
   FLAG_ENVIRONMENT_QUERY,
   FlagEnvironment,
+  flagEnvironmentApplies,
   parseFlagEnvironment,
 } from '@/utils/flagEnvironments';
 
@@ -35,6 +38,16 @@ export interface FlagEnvironmentValue {
   reportShown: (shown: ShownEnvironment | null) => void;
   /** False outside a provider (Production only, nothing to choose). */
   switchable: boolean;
+  /**
+   * Each environment's approval setting (#2013), from `GET /api/v1/environments`:
+   * read on the flag pages for a signed-in user, again each time one of them
+   * is entered, and again by `refreshPolicy`. Null until it has been read, after
+   * a read that failed, and outside a provider: the pages then send changes
+   * where they did before approvals, and a held answer is still shown as held.
+   */
+  policy: EnvironmentPolicies | null;
+  /** Read the policy again now, never from an earlier answer; null when the read fails. */
+  refreshPolicy: () => Promise<EnvironmentPolicies | null>;
 }
 
 /** An environment a flag page has on screen, and whether its data loaded. */
@@ -51,6 +64,8 @@ const PRODUCTION_ONLY: FlagEnvironmentValue = {
   shown: null,
   reportShown: () => undefined,
   switchable: false,
+  policy: null,
+  refreshPolicy: async () => null,
 };
 
 const FlagEnvironmentContext = createContext<FlagEnvironmentValue | null>(null);
@@ -129,6 +144,34 @@ export function FlagEnvironmentProvider({ children }: { children: ReactNode }) {
     [router, userId],
   );
 
+  // The approval policy. Only the newest read's answer is kept, so a slow
+  // earlier read never replaces a later one.
+  const signedIn = Boolean(auth && auth.status === 'authenticated' && auth.user);
+  const onFlagPage = ready && flagEnvironmentApplies(router.pathname);
+  const [policy, setPolicy] = useState<EnvironmentPolicies | null>(null);
+  const policyReads = useRef(0);
+
+  const refreshPolicy = useCallback(async (): Promise<EnvironmentPolicies | null> => {
+    const mine = ++policyReads.current;
+    let read: EnvironmentPolicies | null;
+    try {
+      read = readPolicies(await FeatureFlagsService.listEnvironments());
+    } catch {
+      read = null;
+    }
+    if (mine === policyReads.current) setPolicy(read);
+    return read;
+  }, []);
+
+  useEffect(() => {
+    if (!signedIn) {
+      policyReads.current += 1;
+      setPolicy(null);
+      return;
+    }
+    if (onFlagPage) void refreshPolicy();
+  }, [signedIn, onFlagPage, router.pathname, userId, refreshPolicy]);
+
   const value = useMemo<FlagEnvironmentValue>(
     () => ({
       environment: ready && current && current.userId === userId ? current.environment : null,
@@ -137,8 +180,10 @@ export function FlagEnvironmentProvider({ children }: { children: ReactNode }) {
       shown,
       reportShown,
       switchable: true,
+      policy,
+      refreshPolicy,
     }),
-    [ready, current, userId, choose, routeChanges, shown],
+    [ready, current, userId, choose, routeChanges, shown, policy, refreshPolicy],
   );
 
   return <FlagEnvironmentContext.Provider value={value}>{children}</FlagEnvironmentContext.Provider>;

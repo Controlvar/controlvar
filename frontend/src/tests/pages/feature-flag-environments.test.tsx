@@ -112,6 +112,15 @@ const STAGING = () =>
   });
 const DEVELOPMENT = () => settings('development');
 
+/** `GET /api/v1/environments` (#2013) with nothing requiring approval: every test here is an unprotected install. */
+const UNPROTECTED = ['production', 'staging', 'development'].map((key) => ({
+  key,
+  name: key[0].toUpperCase() + key.slice(1),
+  default: key === 'production',
+  requires_approval: false,
+  approver_role: 'ADMIN',
+}));
+
 interface Overrides {
   flag?: FeatureFlag;
   staging?: FlagEnvironmentSettings;
@@ -137,6 +146,7 @@ function routes(o: Overrides = {}): Route[] {
     };
   };
   return [
+    { path: '/api/v1/environments', handler: () => UNPROTECTED },
     { path: '/api/v1/feature-flags/flag-1', handler: production },
     { method: 'PUT', path: '/api/v1/feature-flags/flag-1', handler: (_p, opts) => ({ ...production(), ...(opts.json as object) }) },
     {
@@ -201,7 +211,10 @@ function calls(): string[] {
   });
 }
 const callsTo = (signature: string) => calls().filter((c) => c === signature).length;
-const anyEnvironmentRoute = () => calls().filter((c) => c.includes('/environments'));
+/** The approval policy the switcher and the page read (#2013): not a flag's environment route. */
+const POLICY_READ = 'GET /api/v1/environments';
+/** Every call to an environment route, the policy read excepted. */
+const anyEnvironmentRoute = () => calls().filter((c) => c.includes('/environments') && c !== POLICY_READ);
 const bodyOf = (signature: string) => {
   const found = mockedApiFetch.mock.calls.find(
     ([p, opts]) => `${((opts as ApiFetchOptions | undefined)?.method ?? 'GET').toUpperCase()} ${String(p)}` === signature,
@@ -276,6 +289,10 @@ it("mocks the environment routes in the API's own shapes", async () => {
 // ---------------------------------------------------------------------------
 // The switcher really switches
 // ---------------------------------------------------------------------------
+
+it('answers the approval policy read as the API does, with nothing requiring approval', () => {
+  for (const entry of UNPROTECTED) expect(shapeErrors('FlagEnvironmentRead', entry)).toEqual([]);
+});
 
 describe('the environment switcher on a flag page', () => {
   it('offers Development, Staging and Production, labelled "Environment", with Production marked in text', async () => {
