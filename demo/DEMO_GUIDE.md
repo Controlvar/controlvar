@@ -207,10 +207,11 @@ See `demo/streampulse/README.md`.
   These entries are not signed; do not describe them as signed or tamper-proof.
 - Show the log: it records creating, changing and deleting flags and experiments, turning flags on and off,
   starting, pausing and completing experiments, rollout schedule changes, API keys, holdouts, mutual exclusion
-  groups, segments, creating and deleting users, changes to a user's role, superuser flag or active status,
-  signing in with a password, and safety rollbacks. Changes the platform makes on its own (scheduled starts and
-  ends, rollout stages, the safety monitor's rollbacks, a first Cognito sign-in and Cognito role sync) are
-  recorded too, by a named system actor; the page shows it as, for example, "Safety monitor (automatic)"
+  groups, segments, creating and deleting users, changes to a user's name, email address, username, password,
+  role, superuser flag or active status, signing in with a password, and safety rollbacks. Changes the platform
+  makes on its own (scheduled starts and ends, rollout stages, the safety monitor's rollbacks, a first Cognito
+  sign-in and Cognito role sync) are recorded too, by a named system actor; the page shows it as, for example,
+  "Safety monitor (automatic)"
   - "You can filter these entries by action, resource type and date."
 - Press **Download CSV** (or **Download JSON**): the file holds every entry the current filters match
 - Show the `compliance` module's reports: `GET /api/v1/compliance/reports/soc2` (or `iso27001`) builds a report, and

@@ -12,7 +12,9 @@ Each belongs to exactly one class, and the number in each class is pinned:
   counted in neither of the flag's safety numbers;
 * ACCEPTED_ZERO: the local evaluation counts, 201 with nothing recorded and
   every flag listed with code ``environment``;
-* ENV_AGNOSTIC: the ``mcp:read`` routes, which read production with any key.
+* ENV_AGNOSTIC: the ``mcp:read`` routes, which read production with any key;
+* KEYS_LISTED: the flag relay's key list (#2212), the keys of the presented
+  key's environment and of no other, with nothing written.
 
 One flag is on at 100% in production and off in staging; a second one is the
 other way round. Every route is called with keys of both environments, so each
@@ -31,6 +33,7 @@ import pytest
 from sqlalchemy import text
 
 from backend.app.api import deps, sdk_scope
+from backend.app.core.security import hash_api_key
 from backend.app.main import app
 from backend.app.models.base import Base
 from backend.app.models.feature_flag import FeatureFlag, FeatureFlagStatus
@@ -85,6 +88,7 @@ ENV_AGNOSTIC = {
     ("GET", "/api/v1/experiments/{experiment_id}"),
     ("GET", "/api/v1/experiments/{experiment_id}/results"),
 }
+KEYS_LISTED = {("GET", "/api/v1/sdk/relay/keys")}
 
 FULL = bool(shape._expected() & PRODUCTION_ONLY_SPLIT_URL)
 if FULL:
@@ -96,6 +100,7 @@ CLASSES = {
     "STORED_NOT_COUNTED": STORED_NOT_COUNTED,
     "ACCEPTED_ZERO": ACCEPTED_ZERO,
     "ENV_AGNOSTIC": ENV_AGNOSTIC,
+    "KEYS_LISTED": KEYS_LISTED,
 }
 COUNTS = {
     "ENV_SCOPED": 4,
@@ -103,6 +108,7 @@ COUNTS = {
     "STORED_NOT_COUNTED": 2,
     "ACCEPTED_ZERO": 1,
     "ENV_AGNOSTIC": 5,
+    "KEYS_LISTED": 1,
 }
 
 #: The 403, word for word.
@@ -115,6 +121,7 @@ DETAIL = (
 #: visual routes refuse a key with any scope.
 SERVER_KEY_ROUTES = {
     ("GET", "/api/v1/sdk/ruleset"),
+    ("GET", "/api/v1/sdk/relay/keys"),
     ("POST", "/api/v1/tracking/alias"),
     ("POST", "/api/v1/tracking/assign/batch"),
     ("POST", "/api/v1/tracking/evaluations"),
@@ -145,7 +152,7 @@ def test_every_key_route_is_in_exactly_one_class_and_the_counts_are_exact():
 def test_the_walk_agrees_with_the_shape_tests_set():
     """Guard the guard: what is classified is what the application serves."""
     assert set(shape._key_routes(app)) == shape._expected()
-    assert len(shape._expected()) == (23 if FULL else 21)
+    assert len(shape._expected()) == (24 if FULL else 22)
 
 
 # ---------------------------------------------------------------------------
@@ -277,6 +284,7 @@ REQUESTS: Dict[Route, Callable[[Made], Tuple[str, Dict[str, Any], Any]]] = {
         None,
     ),
     ("GET", "/api/v1/sdk/ruleset"): lambda m: ("/api/v1/sdk/ruleset", {}, None),
+    ("GET", "/api/v1/sdk/relay/keys"): lambda m: ("/api/v1/sdk/relay/keys", {}, None),
     ("POST", "/api/v1/tracking/assign"): lambda m: (
         "/api/v1/tracking/assign",
         {},
@@ -738,3 +746,28 @@ def test_an_mcp_read_route_reads_production_with_a_key_of_any_environment(made, 
             100,
         )
         assert item["status"] == "active"
+
+
+# ---------------------------------------------------------------------------
+# KEYS_LISTED
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("environment", ["production", "staging", "development"])
+def test_the_key_list_is_the_presented_keys_environment_and_writes_nothing(
+    made, environment
+):
+    """Each of the nine keys is listed for its own environment's key and for
+    no other; the request adds no row."""
+    (route,) = KEYS_LISTED
+    before = _rows(made)
+    response = _send(made, route, made.key(environment, route))
+    assert response.status_code == 200, response.text
+    assert _added(before, _rows(made)) == {}
+    assert response.json()["environment"] == environment
+    listed = {entry["hash"] for entry in response.json()["keys"]}
+    placed = {
+        made_for: hash_api_key(headers["X-API-Key"]) in listed
+        for made_for, headers in made.keys.items()
+    }
+    assert placed == {made_for: made_for[0] == environment for made_for in made.keys}

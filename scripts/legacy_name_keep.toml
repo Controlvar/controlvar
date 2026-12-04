@@ -730,18 +730,6 @@ count = 1
 reason = "K8: the header Jira and Salesforce senders are configured with"
 
 [[keep]]
-path = "docs/_claims/docs/auth/sso.md.toml"
-literal = "https://experimently.example.com"
-count = 2
-reason = "K9: the SAML defaults an operator may have registered in their IdP"
-
-[[keep]]
-path = "docs/auth/sso.md"
-literal = "https://experimently.example.com"
-count = 2
-reason = "K9: the SAML defaults an operator may have registered in their IdP"
-
-[[keep]]
 path = "modules/backend/tests/unit/services/test_sso_service.py"
 literal = "\"experimently\" in xml"
 count = 2
@@ -2858,24 +2846,6 @@ path = "modules/backend/tests/unit/test_cross_version_identifiers_modules.py"
 literal = "X-Experimently-Webhook-Secret"
 count = 1
 reason = "K8: the header Jira and Salesforce senders are configured with"
-
-[[keep]]
-path = "modules/backend/app/services/sso_service.py"
-literal = "https://experimently.example.com"
-count = 4
-reason = "K9: the SAML defaults an operator may have registered in their IdP"
-
-[[keep]]
-path = "modules/backend/app/settings.py"
-literal = "https://experimently.example.com"
-count = 2
-reason = "K9: the SAML defaults an operator may have registered in their IdP"
-
-[[keep]]
-path = "modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py"
-literal = "https://experimently.example.com"
-count = 2
-reason = "K9: the SAML defaults an operator may have registered in their IdP"
 
 [[keep]]
 path = "modules/backend/app/services/warehouse_runner.py"
