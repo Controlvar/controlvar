@@ -506,15 +506,15 @@ def seed_experiments(db, admin_user) -> Dict[str, Experiment]:
                 )
             )
 
-        metric_rows: List[Metric] = []
+        shop_metrics: List[Metric] = []
         for m in spec["metrics"]:
             metric = Metric(experiment_id=exp.id, **m)
             db.add(metric)
-            metric_rows.append(metric)
+            shop_metrics.append(metric)
         db.flush()
 
         if spec["cuped"]:
-            primary = next(m for m in metric_rows if m.is_primary)
+            primary = next(m for m in shop_metrics if m.is_primary)
             exp.variance_reduction_config = VarianceReductionConfig(
                 method=VarianceReductionMethod.CUPED,
                 covariate_metric_id=str(primary.id),
