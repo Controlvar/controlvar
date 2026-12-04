@@ -91,9 +91,10 @@ PARENT = "a89544fb1075"
 #: ``c448_balance_within`` (#448), ``4955571d232c`` (#1545),
 #: ``t1812_user_totp`` (#1812), ``t449_identity_aliases`` (#449) and
 #: ``t2011_flag_environments`` (#2011), ``t2012_flag_split`` (#2012),
-#: ``t1934_metric_window`` (#1934) and ``t2013_flag_approvals`` (#2013):
-#: ``t2014_flag_prerequisites`` (#2014).
-CORE_HEAD = "t2014_flag_prerequisites"
+#: ``t1934_metric_window`` (#1934), ``t2013_flag_approvals`` (#2013) and
+#: ``t2014_flag_prerequisites`` (#2014): ``t1932_experiment_coverage``
+#: (#1932).
+CORE_HEAD = "t1932_experiment_coverage"
 #: The core head of the previous release (0.16.2), with ``d12cbd384bbe`` and
 #: ``a89544fb1075`` pending in front of this revision.
 RELEASED = "271f03a31742"

@@ -57,10 +57,11 @@ PREVIOUS_CORE_HEAD = "1ab99332f0ba"
 #: ``t2012_flag_split`` (#2012), whose downgrade drops two columns and no table,
 #: ``t1934_metric_window`` (#1934), whose downgrade drops one column and no
 #: table, ``t2013_flag_approvals`` (#2013), whose downgrade drops
-#: ``flag_environment_policies`` and ``flag_approval_requests``, and
+#: ``flag_environment_policies`` and ``flag_approval_requests``,
 #: ``t2014_flag_prerequisites`` (#2014), whose downgrade drops
-#: ``flag_prerequisites``.
-CORE_HEAD = "t2014_flag_prerequisites"
+#: ``flag_prerequisites``, and ``t1932_experiment_coverage`` (#1932), whose
+#: downgrade drops one column and no table.
+CORE_HEAD = "t1932_experiment_coverage"
 #: Tables that a later core revision's downgrade drops: a downgrade from the
 #: head to this test's target unapplies those revisions too.  ``d29a479daafe``
 #: (#445) drops ``holdout_population``; ``37dcb2969766`` (#440) drops
@@ -84,6 +85,9 @@ LATER_DOWNGRADE_TABLES = {
     "flag_approval_requests",
     "flag_prerequisites",
 }
+#: And the check on ``experiments`` that ``t1932_experiment_coverage`` (#1932)
+#: drops with its column.
+LATER_DOWNGRADE_CHECKS = {"ck_experiments_coverage_percentage"}
 #: The modules branch's head in this tree, recorded on both sides of every
 #: step here: this file is about the core chain.
 MODULES_HEAD = "modules_0006_saml_requests"
@@ -368,7 +372,9 @@ def test_downgrade_removes_the_columns_and_the_checks_and_nothing_else(
     assert _rows(test_db, scratch_schema) == PREVIOUS_ROWS[profile]
     assert _columns(test_db, scratch_schema) == {}
     assert _checks(test_db, scratch_schema) == {
-        name: definition for name, definition in checks.items() if name not in CHECKS
+        name: definition
+        for name, definition in checks.items()
+        if name not in CHECKS and name not in LATER_DOWNGRADE_CHECKS
     }
     assert (
         set(inspect(test_db).get_table_names(schema=scratch_schema))

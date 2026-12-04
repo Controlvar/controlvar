@@ -8,7 +8,8 @@ do then, in each of the three documents (for the workflow, inside its clause
 about this revision); its bound; what the release still serving answers once
 the downgrade has committed (every flag evaluation reads the table, #2014);
 and that every section about an earlier revision that names
-``t2013_flag_approvals`` also says this one is undone first. The behaviour is
+``t2013_flag_approvals`` also says this one is undone before it
+(``t1932_experiment_coverage``, #1932, is undone first now). The behaviour is
 the one ``test_flag_prerequisites_migration.py`` measures.
 """
 
@@ -96,8 +97,8 @@ def test_the_runbooks_section_says_what_an_operator_must_know(said):
         "An empty table is dropped.",
         "waits at most 0.5 s for each lock it needs, on `feature_flags` and then "
         "on `flag_prerequisites`",
-        f"This revision's own `down_revision` is `{PREVIOUS}`; this undoes this "
-        "revision alone:",
+        f"This revision's own `down_revision` is `{PREVIOUS}`; from a release that "
+        "carries no later revision, this undoes this revision alone:",
         f"Once the downgrade has committed, {SERVING}.",
     ],
 )
@@ -107,34 +108,34 @@ def test_the_migrations_pages_section_says_it_too(said):
 
 def test_the_migrations_pages_command_undoes_this_revision_alone():
     """The section's command names this revision's ``down_revision``. The
-    page's generic commands follow the section under the same heading level;
-    they are not its own."""
+    page's generic commands follow ``t1932_experiment_coverage``'s section now
+    (#1932), which comes after this one."""
     (found,) = [
         s for s in _sections(MIGRATIONS_PAGE) if s.startswith(f"### {PAGE_SECTION}\n")
     ]
-    own, generic, _ = found.partition("Roll back to a specific revision:")
-    assert generic, "the generic commands moved"
-    commands = re.findall(r"(?m)^docker compose exec api .* downgrade (\S+)$", own)
+    assert "Roll back to a specific revision:" not in found
+    commands = re.findall(r"(?m)^docker compose exec api .* downgrade (\S+)$", found)
     assert commands == [PREVIOUS]
 
 
-def test_the_migrations_pages_history_and_current_name_this_revision_as_the_head():
+def test_the_migrations_pages_history_names_this_revision_below_the_head():
+    """``t1932_experiment_coverage`` (#1932) is the head the page shows now."""
     page = MIGRATIONS_PAGE.read_text(encoding="utf-8")
     assert (
-        f"{PREVIOUS} -> {REVISION} (head), Flag prerequisites: the flags each flag "
-        "requires\n"
+        f"{PREVIOUS} -> {REVISION}, Flag prerequisites: the flags each flag requires\n"
     ) in page
+    assert f"{REVISION} (head)" not in page
     assert f"\n{PREVIOUS} (head)\n" not in page
-    assert f"```text\n{REVISION} (head)\nmodules_0006_saml_requests (head)\n```" in page
 
 
-def test_the_migrations_pages_past_list_says_it_stops_first():
+def test_the_migrations_pages_past_list_says_it_stops_too():
     flat = _flat(MIGRATIONS_PAGE.read_text(encoding="utf-8"))
     assert (
-        f"Past `{REVISION}` it first runs that revision's downgrade, which drops "
-        "the table `flag_prerequisites`. **So it first stops while any flag "
+        f"Past `{REVISION}` it also runs that revision's downgrade, which drops "
+        "the table `flag_prerequisites`. **So it also stops while any flag "
         "requires another flag**"
     ) in flat
+    assert f"Past `{REVISION}` it first runs" not in flat
     assert f"Past `{PREVIOUS}` it also runs that revision's downgrade" in flat
     assert f"Past `{PREVIOUS}` it first runs" not in flat
 
@@ -142,7 +143,11 @@ def test_the_migrations_pages_past_list_says_it_stops_first():
 def test_the_runbooks_target_bullet_says_it_for_this_revision():
     flat = _flat(ROLLBACK_RUNBOOK.read_text(encoding="utf-8"))
     start = flat.index(f"From a release that carries `{REVISION}`, whose")
-    clause = flat[start : flat.index(" Until the API is rolled back", start)]
+    clause = flat[
+        start : flat.index(
+            " From a release that carries `t1932_experiment_coverage`, whose", start
+        )
+    ]
     for said in (
         f"undoes `{REVISION}` before all of these, `{PREVIOUS}` included",
         "drops the table `flag_prerequisites`, every flag's prerequisites",
@@ -172,16 +177,17 @@ def test_every_place_that_says_what_is_answered_says_all_of_it():
 
 
 #: The sentence each earlier section carries, after the one about
-#: ``t2013_flag_approvals``.
+#: ``t2013_flag_approvals``. Neither downgrade is the first any more:
+#: ``t1932_experiment_coverage``'s (#1932) is.
 FROM_THIS_RELEASE = (
-    f"From a release that carries `{REVISION}`, it first runs that revision's "
+    f"From a release that carries `{REVISION}`, it also runs that revision's "
     "downgrade, which drops `flag_prerequisites`, every flag's prerequisites, "
     "and refuses while any flag requires another flag"
 )
 FROM_PREVIOUS = f"From a release that carries `{PREVIOUS}`, it also runs that"
 
 
-def test_every_section_that_names_t2013_says_this_revision_is_undone_first():
+def test_every_section_that_names_t2013_says_this_revision_is_undone_before_it():
     """Deleting the sentence from any one of these sections fails here."""
     sections = [_flat(s) for s in _sections(MIGRATIONS_PAGE)]
     naming = [s for s in sections if FROM_PREVIOUS in s]
@@ -191,6 +197,7 @@ def test_every_section_that_names_t2013_says_this_revision_is_undone_first():
         assert section.index(FROM_PREVIOUS) < section.index(FROM_THIS_RELEASE)
     flat = _flat(MIGRATIONS_PAGE.read_text(encoding="utf-8"))
     assert f"From a release that carries `{PREVIOUS}`, it first runs" not in flat
+    assert f"From a release that carries `{REVISION}`, it first runs" not in flat
     assert flat.count(FROM_THIS_RELEASE) == 11
     # The section about t2013_flag_approvals itself carries it too.
     t2013 = _section(
@@ -235,7 +242,7 @@ def test_the_workflows_help_says_what_the_downgrade_drops_and_refuses():
     _, _, rest = description.partition(f"from a release that carries {REVISION} ")
     clause, undone, _ = rest.partition(f"{PREVIOUS} undoes it alone")
     assert undone, "the clause about this revision is gone"
-    assert "it first undoes that too" in clause, clause
+    assert "it also undoes that" in clause, clause
     assert "drops flag_prerequisites, every flag's prerequisites" in clause, clause
     assert "refuses while any flag requires another flag" in clause, clause
     assert "it names up to ten of those flags and changes nothing" in clause, clause
@@ -243,7 +250,7 @@ def test_the_workflows_help_says_what_the_downgrade_drops_and_refuses():
     assert f"once it has committed, {SERVING}".replace("`", "") in clause, clause
     assert f"from a release that carries {PREVIOUS} it also undoes that" in description
     assert (
-        f"from a release that carries {REVISION} first undoes that, dropping "
+        f"from a release that carries {REVISION} also undoes that, dropping "
         "flag_prerequisites, every flag's prerequisites, refusing while any flag "
         "requires another flag"
     ) in source

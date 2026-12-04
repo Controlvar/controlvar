@@ -35,7 +35,9 @@ pytestmark = [pytest.mark.integration]
 #: This revision, and the core revision it extends.
 REVISION = "t1812_user_totp"
 PREVIOUS_CORE_HEAD = "4955571d232c"
-#: The core head of this tree: ``t2014_flag_prerequisites`` (#2014), whose
+#: The core head of this tree: ``t1932_experiment_coverage`` (#1932), whose
+#: downgrade drops ``experiments.coverage_percentage``, after
+#: ``t2014_flag_prerequisites`` (#2014), whose
 #: downgrade drops ``flag_prerequisites``, after ``t2013_flag_approvals``
 #: (#2013), whose downgrade
 #: drops ``flag_environment_policies`` and ``flag_approval_requests``, after
@@ -43,7 +45,7 @@ PREVIOUS_CORE_HEAD = "4955571d232c"
 #: drops ``metrics.conversion_window_hours``, after ``t2012_flag_split`` (#2012), after
 #: ``t2011_flag_environments`` (#2011) and ``t449_identity_aliases`` (#449), the
 #: revision after this one.
-CORE_HEAD = "t2014_flag_prerequisites"
+CORE_HEAD = "t1932_experiment_coverage"
 #: Tables a later core revision's downgrade drops: a downgrade from the head to
 #: this test's target unapplies ``t449_identity_aliases``,
 #: ``t2011_flag_environments``, ``t2012_flag_split``, ``t1934_metric_window``

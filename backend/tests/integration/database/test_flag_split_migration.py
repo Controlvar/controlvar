@@ -95,6 +95,9 @@ from backend.scripts.generate_ruleset_vectors import (
     VECTORS_PATH,
 )
 from backend.tests.integration.database import tree_profiles
+from backend.tests.integration.database.experiment_coverage_column import (
+    without_the_experiment_coverage,
+)
 from backend.tests.integration.database.lock_capture import until_the_pid_waits
 from backend.tests.integration.database.metric_window_column import (
     without_the_metric_window,
@@ -135,13 +138,15 @@ pytestmark = [pytest.mark.integration]
 REVISION = "t2012_flag_split"
 PREVIOUS_CORE_HEAD = "t2011_flag_environments"
 RELEASED_CORE_HEAD = "t449_identity_aliases"
-#: The core head of this tree: ``t2014_flag_prerequisites`` (#2014), whose
+#: The core head of this tree: ``t1932_experiment_coverage`` (#1932), whose
+#: downgrade drops ``experiments.coverage_percentage``, after
+#: ``t2014_flag_prerequisites`` (#2014), whose
 #: downgrade drops ``flag_prerequisites``, after ``t2013_flag_approvals``
 #: (#2013), whose downgrade
 #: drops ``flag_environment_policies`` and ``flag_approval_requests``, after
 #: ``t1934_metric_window`` (#1934), the revision after this one, whose
 #: downgrade drops ``metrics.conversion_window_hours``.
-CORE_HEAD = "t2014_flag_prerequisites"
+CORE_HEAD = "t1932_experiment_coverage"
 MODULES_HEAD = "modules_0006_saml_requests"
 
 PREVIOUS_ROWS = {
@@ -746,9 +751,11 @@ def _previous_release(profile: str, tmp_path) -> Path:
     app = tree / "backend" / "app"
     (revision_file,) = (app / "db" / "migrations" / "versions").glob(f"{REVISION}_*.py")
     revision_file.unlink()
-    # And the revision after this one, ``t1934_metric_window``, with its
-    # column: the previous release has neither.
+    # And the revisions after this one, ``t1934_metric_window`` and
+    # ``t1932_experiment_coverage``, with their columns: the previous
+    # release has none of them.
     without_the_metric_window(tree)
+    without_the_experiment_coverage(tree)
     for parts, additions in _ADDED.items():
         module = app.joinpath(*parts)
         source = module.read_text(encoding="utf-8")

@@ -43,7 +43,7 @@ pytestmark = [pytest.mark.integration]
 REVISION = "271f03a31742"
 PREVIOUS_CORE_HEAD = "8fd44fb483a2"
 #: The core head of this tree, which ``upgrade heads`` runs on to.
-CORE_HEAD = "t2014_flag_prerequisites"
+CORE_HEAD = "t1932_experiment_coverage"
 #: Tables that a later core revision's downgrade drops: a downgrade from the
 #: head to this test's target unapplies those revisions too.  ``37dcb2969766``
 #: (#440) drops ``segment_members``; ``d29a479daafe`` (#445) drops
@@ -366,8 +366,13 @@ def test_downgrade_removes_the_column_and_the_check_and_nothing_else(
     assert _rows(test_db, scratch_schema) == PREVIOUS_ROWS[profile]
     assert _column(test_db, scratch_schema) is None
     # The downgrade to the previous core head also unapplies every revision
-    # above this one; ``806901fb7735`` (#580) drops its own two checks.
-    later = {"ck_experiments_correction_method", "ck_experiments_confidence_level"}
+    # above this one; ``806901fb7735`` (#580) drops its own two checks, and
+    # ``t1932_experiment_coverage`` (#1932) its one with its column.
+    later = {
+        "ck_experiments_correction_method",
+        "ck_experiments_confidence_level",
+        "ck_experiments_coverage_percentage",
+    }
     assert _checks(test_db, scratch_schema) == {
         name: definition
         for name, definition in checks.items()

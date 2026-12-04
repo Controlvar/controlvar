@@ -258,6 +258,10 @@ DESIGN_EXPERIMENT_FIELDS = (
 #: when null, so an experiment that balances nothing has the etag it had
 #: before the field was hashed.
 DESIGN_EXPERIMENT_FIELDS_WHEN_SET = ("balance_within",)
+#: Design fields hashed only when they are not the value every experiment had
+#: before the field existed: traffic coverage (#1932) at 100. So a design that
+#: enrols every eligible user has the etag it had before the field was hashed.
+DESIGN_EXPERIMENT_FIELDS_UNLESS = {"coverage_percentage": 100}
 #: Every column of a variant row that is part of its design: all of them but
 #: its id, its experiment and its timestamps, which every save re-creates.
 DESIGN_VARIANT_COLUMNS = (
@@ -325,6 +329,12 @@ def design_document(experiment: Any) -> Dict[str, Any]:
     for field in DESIGN_EXPERIMENT_FIELDS_WHEN_SET:
         value = _get(experiment, field)
         if value is not None:
+            document[field] = _plain(value)
+    for field, before in DESIGN_EXPERIMENT_FIELDS_UNLESS.items():
+        # Anything else, null included, is hashed: a row that lost the value
+        # changes the etag rather than reading as the old one.
+        value = _get(experiment, field)
+        if value != before:
             document[field] = _plain(value)
     variants = [
         {column: _plain(_get(v, column)) for column in DESIGN_VARIANT_COLUMNS}

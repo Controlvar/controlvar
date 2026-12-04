@@ -108,6 +108,9 @@ from backend.tests.integration.database import tree_profiles
 from backend.tests.integration.database.approval_gate_path import (
     without_the_approval_gate,
 )
+from backend.tests.integration.database.experiment_coverage_column import (
+    without_the_experiment_coverage,
+)
 from backend.tests.integration.database.metric_window_column import (
     without_the_metric_window,
 )
@@ -123,7 +126,9 @@ pytestmark = [pytest.mark.integration]
 #: This revision, and the core revision it extends (0.48.0's core head).
 REVISION = "t2011_flag_environments"
 PREVIOUS_CORE_HEAD = "t449_identity_aliases"
-#: The core head of this tree: ``t2014_flag_prerequisites`` (#2014), whose
+#: The core head of this tree: ``t1932_experiment_coverage`` (#1932), whose
+#: downgrade drops ``experiments.coverage_percentage``, after
+#: ``t2014_flag_prerequisites`` (#2014), whose
 #: downgrade drops ``flag_prerequisites``, after ``t2013_flag_approvals``
 #: (#2013), whose downgrade
 #: drops ``flag_environment_policies`` and ``flag_approval_requests``, after
@@ -131,7 +136,7 @@ PREVIOUS_CORE_HEAD = "t449_identity_aliases"
 #: drops ``metrics.conversion_window_hours``, after ``t2012_flag_split``
 #: (#2012), the revision after this one, whose downgrade drops
 #: ``feature_flags.split`` and ``flag_environment_settings.split``.
-CORE_HEAD = "t2014_flag_prerequisites"
+CORE_HEAD = "t1932_experiment_coverage"
 MODULES_HEAD = "modules_0006_saml_requests"
 #: The core revisions after this one, which the previous release does not have
 #: either, and the side table's columns they add: this file compares what this
@@ -408,6 +413,12 @@ def _to_previous_release(engine, profile, schema) -> None:
             text(
                 f'ALTER TABLE "{schema}".metrics '
                 "DROP COLUMN IF EXISTS conversion_window_hours"
+            )
+        )
+        conn.execute(
+            text(
+                f'ALTER TABLE "{schema}".experiments '
+                "DROP COLUMN IF EXISTS coverage_percentage"
             )
         )
         conn.execute(
@@ -1586,6 +1597,7 @@ def _previous_release(profile: str, tmp_path) -> Path:
         tree = tree_profiles.core_tree(destination)
     versions = tree / "backend" / "app" / "db" / "migrations" / "versions"
     without_the_metric_window(tree)
+    without_the_experiment_coverage(tree)
     for revision in (REVISION, *LATER_REVISIONS):
         (revision_file,) = versions.glob(f"{revision}_*.py")
         revision_file.unlink()

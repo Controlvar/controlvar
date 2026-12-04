@@ -44,12 +44,19 @@ profile, and run the documented commands. Then:
    this revision first, it answers those 500 too;
 9. offline (``--sql``), both directions refuse and emit no DDL;
 10. ``alembic heads`` names exactly this revision and the modules head;
-11. one run from 0.49.0's heads applies ``t2013_flag_approvals`` and this
-    revision in one transaction (the release walk): each bounded span is
-    printed; before its commit the run holds exactly ``users`` and
-    ``feature_flags``; a flag writer released (by a ``pg_locks`` handshake)
-    while the run waits lets it apply both; a flag writer held ends it at
-    ``t2013_flag_approvals``' bound with nothing applied.
+11. one run from 0.49.0's heads applies ``t2013_flag_approvals``, this
+    revision and ``t1932_experiment_coverage`` (#1932), in that order, in one
+    transaction (the release walk): each bounded span is printed; before its
+    commit the run holds exactly ``users``, ``feature_flags`` and
+    ``experiments``; a flag writer released (by a ``pg_locks`` handshake)
+    while the run waits lets it apply all three; a flag writer held ends it
+    at ``t2013_flag_approvals``' bound with nothing applied; with a writer of
+    ``users``, a writer of the flags and a reader of ``experiments`` each let
+    go while the run waits for it, a write to ``users``, a flag write and a
+    read of ``experiments`` that arrive meanwhile each wait until the run
+    commits (each wait is printed); a reader of ``experiments`` held ends the
+    run at ``t1932_experiment_coverage``'s bound with nothing applied, and a
+    read of ``experiments`` that waited with it is answered.
 """
 
 from __future__ import annotations
@@ -59,6 +66,7 @@ import json
 import re
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -68,11 +76,13 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from backend.tests.integration.database import lock_capture, tree_profiles
+from backend.tests.integration.database.lock_capture import until_the_pid_waits
 from backend.tests.integration.database.prerequisite_read_path import (
     without_the_read_path,
 )
 from backend.tests.integration.database.test_flag_approvals_migration import (
     READS_API_KEYS,
+    WRITING,
     _blocked,
     _measured_wait,
     _settled_scans,
@@ -116,7 +126,7 @@ REVISION = "t2014_flag_prerequisites"
 PREVIOUS_CORE_HEAD = "t2013_flag_approvals"
 RELEASED_0_49_0_CORE_HEAD = "t1934_metric_window"
 #: The core head of this tree.
-CORE_HEAD = "t2014_flag_prerequisites"
+CORE_HEAD = "t1932_experiment_coverage"
 MODULES_HEAD = "modules_0006_saml_requests"
 
 PREVIOUS_ROWS = {CORE: {PREVIOUS_CORE_HEAD}, FULL: {PREVIOUS_CORE_HEAD, MODULES_HEAD}}
@@ -132,16 +142,23 @@ REVISION_ROWS = {CORE: {REVISION}, FULL: {REVISION, MODULES_HEAD}}
 TABLE = "flag_prerequisites"
 #: ``t2013_flag_approvals``' two tables: the release walk creates them too.
 APPROVAL_TABLES = ("flag_environment_policies", "flag_approval_requests")
+#: ``t1932_experiment_coverage`` (#1932), the revision after this one, and the
+#: column it adds: the release walk runs it last.
+COVERAGE_REVISION = "t1932_experiment_coverage"
+COVERAGE_TABLE = "experiments"
+COVERAGE_COLUMN = "coverage_percentage"
 
 #: What the upgrade locks among the tables that exist before it runs: its
 #: foreign keys take SHARE ROW EXCLUSIVE on ``feature_flags``, and ACCESS SHARE
 #: on it too, which waits only behind ACCESS EXCLUSIVE.
 DECLARED = {"feature_flags": {"AccessShareLock", "ShareRowExclusiveLock"}}
 #: What one run from 0.49.0's heads locks: ``t2013_flag_approvals``' two
-#: blocks and this one, the same two modes on each table.
+#: blocks and this one, the same two modes on each table, and then
+#: ``t1932_experiment_coverage``'s ACCESS EXCLUSIVE on ``experiments``.
 WALK_DECLARED = {
     "users": {"AccessShareLock", "ShareRowExclusiveLock"},
     "feature_flags": {"AccessShareLock", "ShareRowExclusiveLock"},
+    COVERAGE_TABLE: {"AccessExclusiveLock"},
 }
 #: What the downgrade locks: ACCESS EXCLUSIVE on ``feature_flags`` and on the
 #: table before it reads the table, and the read's own ACCESS SHARE on both.
@@ -158,8 +175,9 @@ UPGRADED = "upgraded"
 BOOTSTRAPPED = "bootstrapped"
 
 #: Where an upgrade starts: a database at ``t2013_flag_approvals`` (an install
-#: from ``main``), where it runs this revision alone, and 0.49.0's heads, where
-#: one run applies ``t2013_flag_approvals`` and then this one.
+#: from ``main``), where it runs this revision and then
+#: ``t1932_experiment_coverage``, and 0.49.0's heads, where one run applies
+#: ``t2013_flag_approvals`` before them.
 FROM_T2013 = "from-t2013"
 FROM_0_49_0 = "from-0.49.0"
 STARTS = [FROM_T2013, FROM_0_49_0]
@@ -239,9 +257,26 @@ def _drop(engine, schema: str, *tables: str) -> None:
             conn.execute(text(f'DROP TABLE IF EXISTS "{schema}".{table}'))
 
 
+def _has_coverage(engine, schema: str) -> bool:
+    """Whether ``experiments`` has ``t1932_experiment_coverage``'s column."""
+    return any(
+        row[0] == COVERAGE_COLUMN for row in _columns(engine, schema, COVERAGE_TABLE)
+    )
+
+
 def _starting(test_db, profile, schema, tmp_path, start, tree=None):
-    """A schema at *start*, and the tree to upgrade it with."""
+    """A schema at *start*, and the tree to upgrade it with. Neither start
+    has ``t1932_experiment_coverage``'s column (its check goes with it): the
+    revision after this one adds it."""
     tree = _bootstrapped(profile, schema, tmp_path, tree)
+    with test_db.begin() as conn:
+        conn.execute(
+            text(
+                f'ALTER TABLE "{schema}".{COVERAGE_TABLE} '
+                f"DROP COLUMN IF EXISTS {COVERAGE_COLUMN}"
+            )
+        )
+    assert not _has_coverage(test_db, schema)
     if start == FROM_T2013:
         _drop(test_db, schema, TABLE)
         _stamp(test_db, schema, PREVIOUS_ROWS[profile])
@@ -841,8 +876,10 @@ def test_the_downgrade_refuses_while_any_flag_requires_another_and_changes_nothi
     """Twelve flags require ``gate``, one of them twice over: the refusal
     names the first ten keys and the two more, and nothing is changed. A
     downgrade that would also undo ``t2013_flag_approvals`` refuses the same
-    way, and nothing of either revision is changed. Once the rows are
-    cleared, the same command drops the table."""
+    way, and nothing of either revision is changed; so does one from the
+    head, which undoes ``t1932_experiment_coverage`` first, and the coverage
+    column stays. Once the rows are cleared, the same command drops the
+    table."""
     tree = _at_this_revision(test_db, profile, scratch_schema, tmp_path)
     s = scratch_schema
     gate = _insert_flag(test_db, s, "gate")
@@ -864,6 +901,19 @@ def test_the_downgrade_refuses_while_any_flag_requires_another_and_changes_nothi
         assert {t: _stored(test_db, s, t) for t in (TABLE, "feature_flags")} == stored
         assert all(_all_tables(test_db, s).values())
     assert "dep-09 and 2 more." in expected
+
+    # From this tree's head, ``t1932_experiment_coverage``'s downgrade runs
+    # first, in the same run: this revision's refusal takes it back too, and
+    # every experiment keeps its coverage column.
+    _stamp(test_db, s, ROWS[profile])
+    down = tree_profiles.alembic(tree, s, "downgrade", PREVIOUS_CORE_HEAD)
+    assert down.returncode != 0
+    assert f"Running downgrade {COVERAGE_REVISION} -> {REVISION}" in down.stderr
+    assert _refusal(down.stderr) == expected
+    assert _rows(test_db, s) == ROWS[profile]
+    assert all(_walk_objects(test_db, s).values())
+    assert {t: _stored(test_db, s, t) for t in (TABLE, "feature_flags")} == stored
+    _stamp(test_db, s, REVISION_ROWS[profile])
 
     with test_db.begin() as conn:
         conn.execute(text(f'DELETE FROM "{s}".{TABLE}'))
@@ -1076,7 +1126,7 @@ assert "time.monotonic()" in _TIMED_CAPTURE
 
 def _spans(timed: list) -> list[tuple[str, float]]:
     """Each ``SET LOCAL lock_timeout`` ... ``TO DEFAULT`` span of a run, named
-    by the first table it creates, with its length in seconds."""
+    by the first table it creates or alters, with its length in seconds."""
     spans, opened, name = [], None, None
     for moment, statement in timed:
         normal = " ".join(statement.split())
@@ -1086,15 +1136,21 @@ def _spans(timed: list) -> list[tuple[str, float]]:
             spans.append((name, moment - opened))
             opened = None
         elif opened is not None and name is None:
-            found = re.match(r"CREATE TABLE (\S+)", normal)
+            found = re.match(r"(?:CREATE|ALTER) TABLE (\S+)", normal)
             if found:
                 name = found.group(1).split(".")[-1].strip('"')
     return spans
 
 
 #: The spans one run from 0.49.0's heads makes, in order: two blocks of
-#: ``t2013_flag_approvals``, then this revision's.
-WALK_SPANS = ["flag_environment_policies", "flag_approval_requests", TABLE]
+#: ``t2013_flag_approvals``, then this revision's, then
+#: ``t1932_experiment_coverage``'s one block on ``experiments``.
+WALK_SPANS = [
+    "flag_environment_policies",
+    "flag_approval_requests",
+    TABLE,
+    COVERAGE_TABLE,
+]
 
 
 @contextlib.contextmanager
@@ -1135,14 +1191,24 @@ def _all_tables(engine, schema: str) -> dict:
     return {t: t in present for t in (*APPROVAL_TABLES, TABLE)}
 
 
+def _walk_objects(engine, schema: str) -> dict:
+    """What the release walk adds, each present or not: the three tables and
+    ``t1932_experiment_coverage``'s column."""
+    return {
+        **_all_tables(engine, schema),
+        f"{COVERAGE_TABLE}.{COVERAGE_COLUMN}": _has_coverage(engine, schema),
+    }
+
+
 @pytest.mark.regression
 @pytest.mark.parametrize("profile", BOTH_PROFILES)
-def test_one_run_from_0_49_0_applies_both_revisions_and_prints_each_span(
+def test_one_run_from_0_49_0_applies_the_three_revisions_and_prints_each_span(
     profile, test_db, scratch_schema, tmp_path
 ):
     """(a) With no session holding anything, ``upgrade heads`` from 0.49.0's
-    heads runs ``t2013_flag_approvals``' two blocks and this revision's, in
-    that order, in one transaction, and lands all three tables."""
+    heads runs ``t2013_flag_approvals``' two blocks, this revision's and
+    ``t1932_experiment_coverage``'s, in that order, in one transaction, and
+    lands all three tables and the column."""
     tree = _starting(test_db, profile, scratch_schema, tmp_path, FROM_0_49_0)
     out = tmp_path / "walk-a.json"
     with _timed_in_the_background(tree, scratch_schema, out, "upgrade", "heads") as (
@@ -1154,33 +1220,37 @@ def test_one_run_from_0_49_0_applies_both_revisions_and_prints_each_span(
     spans = _spans(json.loads(out.read_text(encoding="utf-8")))
     print(f"[{profile}] (a) spans, no holder: {[(n, round(t, 4)) for n, t in spans]}")
     assert [name for name, _ in spans] == WALK_SPANS
+    for revision in (PREVIOUS_CORE_HEAD, REVISION, COVERAGE_REVISION):
+        assert f" -> {revision}, " in stderr, revision
     assert _rows(test_db, scratch_schema) == ROWS[profile]
-    assert all(_all_tables(test_db, scratch_schema).values())
+    assert all(_walk_objects(test_db, scratch_schema).values())
 
 
 @pytest.mark.regression
 @pytest.mark.parametrize("profile", BOTH_PROFILES)
-def test_one_run_from_0_49_0_holds_exactly_users_and_feature_flags_before_its_commit(
+def test_one_run_from_0_49_0_holds_exactly_its_three_tables_before_its_commit(
     profile, test_db, scratch_schema, tmp_path
 ):
     """(d) The release walk's backend, held before its commit, holds
-    ``users`` and ``feature_flags`` in the modes both revisions declare, and
-    nothing else besides ``alembic_version``."""
+    ``users`` and ``feature_flags`` in the modes the two flag revisions
+    declare and ``experiments`` in ACCESS EXCLUSIVE, and nothing else besides
+    ``alembic_version``."""
     found = _held(test_db, profile, scratch_schema, tmp_path, "upgrade", "heads")
     lock_capture.assert_locks(found, WALK_DECLARED)
     assert _rows(test_db, scratch_schema) == ROWS[profile]
+    assert all(_walk_objects(test_db, scratch_schema).values())
 
 
 @pytest.mark.regression
-def test_a_flag_writer_released_while_the_run_waits_lets_one_run_apply_both(
+def test_a_flag_writer_released_while_the_run_waits_lets_one_run_apply_all_three(
     test_db, scratch_schema, tmp_path
 ):
     """(b) A session writing a flag holds the run at ``t2013_flag_approvals``'
     requests block; it is released the moment ``pg_locks`` shows the run
     waiting for ``feature_flags`` (a handshake, never a sleep). The run then
-    applies both revisions; this revision's block waits for nothing, because
-    the same transaction already holds the lock. The spans are printed, not
-    asserted."""
+    applies the three revisions; this revision's block waits for nothing,
+    because the same transaction already holds the lock. The spans are
+    printed, not asserted."""
     tree = _starting(test_db, CORE, scratch_schema, tmp_path, FROM_0_49_0)
     s = scratch_schema
     row = _insert_flag(test_db, s, "written")
@@ -1210,7 +1280,7 @@ def test_a_flag_writer_released_while_the_run_waits_lets_one_run_apply_both(
     print(f"(b) spans, writer released: {[(n, round(t, 4)) for n, t in spans]}")
     assert [name for name, _ in spans] == WALK_SPANS
     assert _rows(test_db, s) == ROWS[CORE]
-    assert all(_all_tables(test_db, s).values())
+    assert all(_walk_objects(test_db, s).values())
 
 
 @pytest.mark.regression
@@ -1220,7 +1290,8 @@ def test_a_flag_writer_held_ends_the_run_at_t2013s_bound_and_applies_nothing(
     """(c) A session writing a flag that never lets go: the run's first wait
     for ``feature_flags``, ``t2013_flag_approvals``' requests block, ends at
     its bound with that revision's refusal. ``alembic_version`` is still
-    0.49.0's and neither revision's tables exist."""
+    0.49.0's, no revision's table exists and ``experiments`` has no coverage
+    column."""
     tree = _starting(test_db, CORE, scratch_schema, tmp_path, FROM_0_49_0)
     s = scratch_schema
     row = _insert_flag(test_db, s, "written")
@@ -1239,4 +1310,174 @@ def test_a_flag_writer_held_ends_the_run_at_t2013s_bound_and_applies_nothing(
     assert _refusal(stderr) == expected
     assert "statement timeout" not in stderr
     assert _rows(test_db, s) == RELEASED_0_49_0_ROWS[CORE]
-    assert not any(_all_tables(test_db, s).values())
+    assert not any(_walk_objects(test_db, s).values())
+
+
+class _Arrival:
+    """A request that arrives while the run waits: *statement* in its own
+    session and thread. ``waited`` is how long it took to be answered, in
+    seconds: printed for the record, never asserted."""
+
+    def __init__(self, engine, statement: str):
+        self.conn = engine.connect()
+        self.transaction = self.conn.begin()
+        self.conn.execute(text("SET LOCAL statement_timeout = '60s'"))
+        self.pid = self.conn.execute(text("SELECT pg_backend_pid()")).scalar()
+        self.statement = statement
+        self.outcome: dict = {}
+        self.thread = threading.Thread(target=self._run)
+
+    def _run(self) -> None:
+        started = time.monotonic()
+        try:
+            self.conn.execute(text(self.statement))
+            self.outcome["answered"] = True
+        except Exception as exc:  # reported by the assertion that reads it
+            self.outcome["error"] = exc
+        self.outcome["waited"] = time.monotonic() - started
+
+    def start_and_queue(self, engine) -> str:
+        """Start it, and return the relation it waits for once it waits."""
+        self.thread.start()
+        return until_the_pid_waits(engine, self.pid)
+
+    def finish(self) -> dict:
+        self.thread.join(timeout=PROCESS_SECONDS)
+        self.transaction.rollback()
+        self.conn.close()
+        return self.outcome
+
+
+#: The staged leg, in the order the run takes its locks: the table, the mode
+#: the run waits for, what the session in its way ran, what the arriving
+#: request runs, and how long the session in the way stays from the moment the
+#: run is seen waiting for it: 100 ms of each 500 ms bound and 300 ms of the
+#: 1 s one, so every wait ends well inside its bound, and each is long enough
+#: to show in the arrivals' waits.
+STAGES = (
+    (
+        "users",
+        "ShareRowExclusiveLock",
+        WRITING["users"],
+        'UPDATE "{schema}".users SET email = email WHERE false',
+        0.1,
+    ),
+    (
+        "feature_flags",
+        "ShareRowExclusiveLock",
+        WRITING["feature_flags"],
+        'UPDATE "{schema}".feature_flags SET name = name WHERE false',
+        0.1,
+    ),
+    (
+        COVERAGE_TABLE,
+        "AccessExclusiveLock",
+        'SELECT count(*) FROM "{schema}".experiments',
+        'SELECT count(*) FROM "{schema}".experiments',
+        0.3,
+    ),
+)
+
+
+@pytest.mark.regression
+def test_requests_that_arrive_during_one_run_from_0_49_0_wait_until_it_commits(
+    test_db, scratch_schema, tmp_path
+):
+    """(e) The whole run of 0.50.0, each of its three waits met and let go: a
+    session writing ``users``, one writing a flag and one that read
+    ``experiments`` each stay a while (``STAGES``) once ``pg_locks`` shows the
+    run waiting for it, and let go inside that block's bound (the wait for the
+    arrival to queue is a handshake; only the rest of the stay is a sleep). A
+    write to ``users``, a flag write and a
+    read of ``experiments`` arrive at the moment of each wait, queue behind the
+    run (``pg_locks`` shows each waiting for its table), and are answered once
+    it commits: the first waits through all three of the run's waits, the
+    second through two, the read through the last alone. The run applies the
+    three revisions. Each wait is printed, not asserted."""
+    tree = _starting(test_db, CORE, scratch_schema, tmp_path, FROM_0_49_0)
+    s = scratch_schema
+    ids = {
+        "users": str(_user(test_db, s).id),
+        "feature_flags": _insert_flag(test_db, s, "written"),
+    }
+    out = tmp_path / "walk-e.json"
+    holders, arrivals = {}, {}
+    try:
+        for table, _, held_by, _, _ in STAGES:
+            holder = test_db.connect()
+            holders[table] = (holder, holder.begin())
+            statement = held_by.format(schema=s)
+            holder.execute(
+                text(statement), {"id": ids[table]} if ":id" in statement else {}
+            )
+        with _timed_in_the_background(tree, s, out, "upgrade", "heads") as (
+            process,
+            name,
+        ):
+            for table, mode, _, arriving, stays in STAGES:
+                _until_waiting_for(test_db, process, name, _waiting_on(s, table, mode))
+                seen = time.monotonic()
+                arrivals[table] = _Arrival(test_db, arriving.format(schema=s))
+                assert arrivals[table].start_and_queue(test_db) == f"{s}.{table}"
+                time.sleep(max(0.0, seen + stays - time.monotonic()))
+                holders[table][1].rollback()
+            stderr = process.communicate(timeout=PROCESS_SECONDS)[1]
+        outcomes = {table: arrival.finish() for table, arrival in arrivals.items()}
+    finally:
+        for holder, transaction in holders.values():
+            if transaction.is_active:
+                transaction.rollback()
+            holder.close()
+    assert process.returncode == 0, stderr[-3000:]
+    spans = _spans(json.loads(out.read_text(encoding="utf-8")))
+    print(f"(e) spans, each wait let go: {[(n, round(t, 4)) for n, t in spans]}")
+    for table, outcome in outcomes.items():
+        print(f"(e) a request for {table} waited {outcome.get('waited', 0):.3f} s")
+        assert outcome.get("answered") is True, (table, outcome)
+    assert [name for name, _ in spans] == WALK_SPANS
+    assert _rows(test_db, s) == ROWS[CORE]
+    assert all(_walk_objects(test_db, s).values())
+
+
+@pytest.mark.regression
+def test_a_reader_of_experiments_held_ends_the_run_at_t1932s_bound_and_applies_nothing(
+    test_db, scratch_schema, tmp_path
+):
+    """(f) A session that read ``experiments`` and never lets go: the run's
+    last wait, ``t1932_experiment_coverage``'s, ends at its bound with that
+    revision's refusal, after both flag revisions ran. ``alembic_version`` is
+    still 0.49.0's, no revision's table exists and ``experiments`` has no
+    coverage column. A read of ``experiments`` that arrived when the run began
+    to wait queued behind it and is answered once it ends (its wait is
+    printed)."""
+    tree = _starting(test_db, CORE, scratch_schema, tmp_path, FROM_0_49_0)
+    s = scratch_schema
+    expected = _load_revision(s, COVERAGE_REVISION)._lock_refusal()
+    out = tmp_path / "walk-f.json"
+    reading = _reading(s, COVERAGE_TABLE)
+    with _holding(test_db, reading):
+        with _timed_in_the_background(tree, s, out, "upgrade", "heads") as (
+            process,
+            name,
+        ):
+            _until_waiting_for(
+                test_db,
+                process,
+                name,
+                _waiting_on(s, COVERAGE_TABLE, "AccessExclusiveLock"),
+            )
+            arrival = _Arrival(test_db, reading)
+            waited_for = arrival.start_and_queue(test_db)
+            stderr = process.communicate(timeout=PROCESS_SECONDS)[1]
+            outcome = arrival.finish()
+    spans = _spans(json.loads(out.read_text(encoding="utf-8")))
+    print(f"(f) spans, reader held: {[(n, round(t, 4)) for n, t in spans]}")
+    print(f"(f) a read of experiments waited {outcome.get('waited', 0):.3f} s")
+    print(f"(f) stderr tail:\n{stderr[-1500:]}")
+    assert waited_for == f"{s}.{COVERAGE_TABLE}", waited_for
+    assert process.returncode != 0
+    assert _refusal(stderr) == expected
+    assert "statement timeout" not in stderr
+    assert outcome.get("answered") is True, outcome
+    assert _rows(test_db, s) == RELEASED_0_49_0_ROWS[CORE]
+    assert not any(_walk_objects(test_db, s).values())

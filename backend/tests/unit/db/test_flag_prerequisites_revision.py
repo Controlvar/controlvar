@@ -1,8 +1,8 @@
 """``t2014_flag_prerequisites``, read without a database (#2014).
 
 * Its id fits ``alembic_version.version_num`` (32 characters), its
-  ``down_revision`` is the literal ``t2013_flag_approvals``, and the heads are
-  exactly this revision and, in a full tree, the modules head.
+  ``down_revision`` is the literal ``t2013_flag_approvals``, and its only
+  child is ``t1932_experiment_coverage`` (#1932).
 * The migration creates the model's table (columns, types, lengths,
   nullability, the named checks, the unique constraint, the foreign keys with
   their ``ON DELETE``, and the indexes), and the requirement check lists
@@ -74,11 +74,18 @@ def test_it_extends_t2013_flag_approvals_and_fits_the_version_table():
     assert len(revision.revision) <= 32
 
 
-def test_the_heads_are_this_revision_and_in_a_full_tree_the_modules_head():
-    expected = {REVISION}
-    if (REPO_ROOT / "modules").is_dir():
-        expected.add("modules_0006_saml_requests")
-    assert set(_script().get_heads()) == expected
+def test_this_revision_is_extended_by_t1932_experiment_coverage_and_nothing_else():
+    """``t1932_experiment_coverage`` (#1932) is its only child, and the heads
+    test is the core head's now (``test_experiment_coverage_revision.py``)."""
+    script = _script()
+    children = [
+        r.revision
+        for r in script.walk_revisions()
+        if r.down_revision == REVISION
+        or (isinstance(r.down_revision, tuple) and REVISION in r.down_revision)
+    ]
+    assert children == ["t1932_experiment_coverage"]
+    assert REVISION not in script.get_heads()
 
 
 class _Result:
@@ -529,7 +536,7 @@ def test_offline_mode_is_refused(monkeypatch, direction):
 
 #: The database test files of this revision, and how many tests each defines.
 DATABASE_TESTS = {
-    "backend/tests/integration/database/test_flag_prerequisites_migration.py": 23,
+    "backend/tests/integration/database/test_flag_prerequisites_migration.py": 25,
 }
 
 
