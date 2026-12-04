@@ -714,9 +714,5 @@ by = [
 ]
 
 [[unit]]
-text = "A flag's prerequisites on its dashboard page | The dashboard does not show prerequisites yet; use the API."
-by = ["test:backend/tests/unit/api/test_flag_prerequisites_body.py::test_the_dashboard_does_not_show_prerequisites_yet", "test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_a_list_is_stored_sorted_and_read_back"]
-
-[[unit]]
 text = "A segment edit that changes only the flags whose rules use the segment | It also changes every flag that requires one of those flags."
 by = ["test:backend/tests/integration/api/test_segment_targeting_api.py::test_flag_agrees_with_segment_evaluate", "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_every_route_answers_every_user_alike"]
