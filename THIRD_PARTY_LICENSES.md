@@ -25,11 +25,11 @@ Development-only dependencies — what `backend/requirements.txt` adds for test 
 |---|---|
 | `Mako` | 1.4.1 |
 | `PyJWT` | 2.15.1 |
-| `SQLAlchemy` | 2.0.54 |
-| `alembic` | 1.20.0 |
+| `SQLAlchemy` | 2.0.58 |
+| `alembic` | 1.20.1 |
 | `annotated-doc` | 0.0.5 |
 | `annotated-types` | 0.8.0 |
-| `anthropic` | 1.12.1 |
+| `anthropic` | 1.17.0 |
 | `anyio` | 4.15.1 |
 | `charset-normalizer` | 3.5.1 |
 | `docstring_parser` | 0.18.0 |
@@ -39,25 +39,25 @@ Development-only dependencies — what `backend/requirements.txt` adds for test 
 | `interface_meta` | 2.0.1 |
 | `jiter` | 0.17.0 |
 | `jmespath` | 1.1.0 |
-| `loguru` | 0.7.3 |
+| `loguru` | 0.8.0 |
 | `narwhals` | 2.26.0 |
-| `pydantic` | 2.13.5 |
-| `pydantic-settings` | 2.15.0 |
-| `pydantic_core` | 2.46.5 |
+| `pydantic` | 2.14.4 |
+| `pydantic-settings` | 2.16.3 |
+| `pydantic_core` | 2.50.5 |
 | `python-http-client` | 3.3.7 |
 | `python3-saml` | 1.16.0 |
-| `pytz` | 2026.5 |
-| `redis` | 8.1.0 |
+| `pytz` | 2026.6 |
+| `redis` | 8.2.0 |
 | `sendgrid` | 6.12.5 |
 | `six` | 1.17.0 |
-| `slack_sdk` | 3.45.0 |
+| `slack_sdk` | 3.48.0 |
 | `sqlglot` | 30.34.0 |
 | `truststore` | 0.10.4 |
 | `typing-inspection` | 0.4.4 |
 | `urllib3` | 2.8.0 |
 | `xmlsec` | 1.3.17 |
 
-#### BSD-3-Clause (14)
+#### BSD-3-Clause (15)
 
 | Package | Version |
 |---|---|
@@ -66,6 +66,7 @@ Development-only dependencies — what `backend/requirements.txt` adds for test 
 | `click` | 8.5.0 |
 | `httpcore` | 1.0.9 |
 | `httpcore2` | 2.13.1 |
+| `httpx` | 0.29.0 |
 | `httpx2` | 2.13.1 |
 | `idna` | 3.19 |
 | `lxml` | 6.1.3 |
@@ -74,37 +75,37 @@ Development-only dependencies — what `backend/requirements.txt` adds for test 
 | `semver` | 3.2.0 |
 | `starlette` | 1.6.0 |
 | `statsmodels` | 0.15.0 |
-| `uvicorn` | 0.54.0 |
+| `uvicorn` | 0.55.0 |
 
-#### BSD (11)
+#### Apache-2.0 (10)
+
+| Package | Version |
+|---|---|
+| `bcrypt` | 5.0.0 |
+| `boto3` | 1.44.14 |
+| `botocore` | 1.44.18 |
+| `openai` | 3.60.0 |
+| `opentelemetry-api` | 1.45.3 |
+| `python-multipart` | 0.0.34 |
+| `requests` | 2.34.2 |
+| `s3transfer` | 0.19.2 |
+| `tzdata` | 2026.4 |
+| `watchtower` | 3.4.0 |
+
+#### BSD (10)
 
 | Package | Version |
 |---|---|
 | `Authlib` | 1.9.10 |
 | `google-re2` | 1.1.20251105 |
-| `httpx` | 0.28.1 |
 | `isodate` | 0.7.2 |
-| `joserfc` | 1.7.6 |
+| `joserfc` | 1.8.0 |
 | `numpy` | 1.26.4 |
 | `pandas` | 2.3.3 |
 | `patsy` | 1.0.3 |
 | `psutil` | 5.9.8 |
 | `scipy` | 1.17.1 |
 | `websockets` | 15.0.1 |
-
-#### Apache-2.0 (9)
-
-| Package | Version |
-|---|---|
-| `bcrypt` | 5.0.0 |
-| `boto3` | 1.43.109 |
-| `botocore` | 1.43.111 |
-| `openai` | 3.26.0 |
-| `python-multipart` | 0.0.32 |
-| `requests` | 2.34.2 |
-| `s3transfer` | 0.19.2 |
-| `tzdata` | 2026.4 |
-| `watchtower` | 3.4.0 |
 
 #### BSD-2-Clause (2)
 
@@ -190,7 +191,7 @@ Development-only dependencies — what `backend/requirements.txt` adds for test 
 
 | Package | Version |
 |---|---|
-| `email-validator` | 2.3.0 |
+| `email-validator` | 2.4.0 |
 
 #### Compiled into the wheels above
 
