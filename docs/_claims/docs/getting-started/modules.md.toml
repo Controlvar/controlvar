@@ -114,13 +114,6 @@ by = [
 ]
 
 [[unit]]
-text = "SSO / SAML / OIDC | sso | OIDC identity providers with just-in-time provisioning and role mapping. SAML 2.0 sign-in is not available yet; use OIDC"
-by = [
-    "test:modules/backend/tests/integration/api/test_audit_module_events.py::test_an_sso_role_change_writes_one_role_assign_by_sso_sync",
-    "test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py::test_a_saml_acs_token_is_still_not_a_session",
-]
-
-[[unit]]
 text = "HIPAA | hipaa | PHI encryption, PHI access records stamped with a six-year retention (nothing deletes them), BAA records"
 by = [
     "test:modules/backend/tests/integration/api/test_hipaa_api.py::TestEncryptDecrypt::test_admin_can_encrypt_phi",
@@ -412,3 +405,10 @@ by = ["test:frontend/src/tests/modules-alias.test.ts::leaves the twelve page fil
 [[unit]]
 text = "Contributions to modules/ are welcome exactly like contributions anywhere else in the repository; see CONTRIBUTING.md."
 by = ["exempt:navigation"]
+
+[[unit]]
+text = "SSO / SAML / OIDC | sso | SAML 2.0 and OIDC identity providers with just-in-time provisioning and role mapping"
+by = [
+    "test:modules/backend/tests/integration/api/test_audit_module_events.py::test_an_sso_role_change_writes_one_role_assign_by_sso_sync",
+    "test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py::test_a_saml_sign_in_ends_in_a_session",
+]

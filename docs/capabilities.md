@@ -82,6 +82,6 @@ What Controlvar does not do is in [Limitations](getting-started/limitations.md),
 - [Audit log](api/audit-logging.md): the changes people make through the API to flags, experiments, rollout schedules and API keys, and no API edits or deletes an entry.
 - [Signed audit events and compliance reports](api/compliance.md) (full profile): HMAC-signed events, SOC 2 and ISO 27001 reports, and an audit export.
 - [API keys](security/api-keys.md): shown once and stored hashed, with scopes for local evaluation and the MCP server.
-- [Single sign-on](auth/sso.md) (full profile): OIDC providers, with an account created at a user's first sign-in and roles mapped from the provider's groups.
+- [Single sign-on](auth/sso.md) (full profile): SAML 2.0 and OIDC providers, with an account created at a user's first sign-in and roles mapped from the provider's groups.
 - [HIPAA module](hipaa/overview.md) (full profile): PHI encryption, a PHI access log and BAA records.
 - [Workspaces](workspaces/overview.md) (full profile): users grouped into teams; a workspace role does not decide access to experiments and flags.

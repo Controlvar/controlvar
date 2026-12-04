@@ -26,7 +26,7 @@ import logging
 import re
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, Tuple, TypeVar
 from urllib.parse import urlencode
 
@@ -142,16 +142,6 @@ class SSOConfigResponse(BaseModel):
     updated_at: datetime
 
 
-class SAMLLoginResponse(BaseModel):
-    """Response after a successful SAML ACS callback."""
-
-    access_token: str
-    token_type: str = "bearer"
-    user_id: str
-    email: str
-    role: str
-
-
 class OIDCLoginResponse(BaseModel):
     """Response after a successful OIDC callback."""
 
@@ -176,27 +166,6 @@ def _require_admin(current_user: User) -> User:
             detail="Only administrators can manage SSO configurations",
         )
     return current_user
-
-
-def _issue_jwt(user: User) -> str:
-    """Issue a simple JWT for the provisioned user.
-
-    Uses the platform SECRET_KEY as the signing secret.  In production this
-    should go through the same Cognito / token infrastructure as regular login.
-    """
-    import jwt
-
-    payload = {
-        "sub": str(user.id),
-        "email": user.email,
-        "username": user.username,
-        "role": user.role.value if user.role else "viewer",
-        "iat": datetime.utcnow(),
-        "exp": datetime.utcnow()
-        + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
-    }
-    token = jwt.encode(payload, settings.SECRET_KEY, algorithm="HS256")
-    return token
 
 
 def _record_sso_login(db: Session, user: User) -> None:
@@ -377,11 +346,59 @@ def saml_metadata(
     return Response(content=xml, media_type="application/xml")
 
 
+#: The ACS's answer to a refusal when no dashboard origin is configured to send
+#: the browser to: fixed text.
+SAML_SIGN_IN_REFUSED_DETAIL = (
+    "This SAML sign-in could not be completed; start it again from the dashboard"
+)
+SAML_RETURN_TO_GONE_DETAIL = "The sign-in's dashboard origin is no longer accepted"
+
+
+def _see_other(url: str) -> RedirectResponse:
+    """A 303 with `no-store`: the browser GETs *url*, and never re-POSTs to it."""
+    response = RedirectResponse(url=url, status_code=status.HTTP_303_SEE_OTHER)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _saml_refusal(
+    origin: Optional[str], sso_error: str, idp_error: Optional[str] = None
+) -> Response:
+    """To `{origin}/login?sso_error=...&provider=saml`, else to the primary
+    dashboard origin's, else a fixed JSON 400."""
+    target = origin or settings.primary_dashboard_origin
+    if target:
+        return _see_other(
+            _login_error_url(
+                target,
+                sso_error,
+                provider=SSOProviderType.SAML.value,
+                idp_error=idp_error,
+            )
+        )
+    return JSONResponse(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        content={"detail": SAML_SIGN_IN_REFUSED_DETAIL, "sso_error": sso_error},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @public_router.post(
     "/saml/{config_id}/acs",
-    response_model=SAMLLoginResponse,
     summary="SAML Assertion Consumer Service",
     tags=["sso"],
+    status_code=status.HTTP_303_SEE_OTHER,
+    response_class=RedirectResponse,
+    responses={
+        303: {
+            "description": "To the dashboard's /sso/complete#code=... to finish "
+            "the sign-in, or to its /login?sso_error=... when the response is refused"
+        },
+        400: {
+            "description": "Refused, when no dashboard origin is configured to "
+            "send the browser to (JSON)"
+        },
+    },
     # Beta: its answer is still changing (docs/api/stability.md).
     openapi_extra={"x-stability": "beta"},
 )
@@ -389,36 +406,77 @@ def saml_acs(
     config_id: uuid.UUID,
     SAMLResponse: Optional[str] = Form(None),
     db: Session = Depends(deps.get_db),
-) -> SAMLLoginResponse:
-    """Receive and process a SAML assertion from the IdP.
+) -> Response:
+    """Finish a SAML sign-in started from the dashboard.
 
-    On success, provisions/updates the user and returns a JWT.
+    The identity provider posts its response here. A response that the
+    configuration's identity provider signed, for this configuration, in
+    answer to a sign-in started with `GET /api/v1/auth/sso/login` and not used
+    before, answers 303 to the dashboard's `/sso/complete#code=...`, which
+    exchanges the code at `POST /api/v1/auth/sso/exchange`. Any other answers
+    303 to the dashboard's `/login?sso_error=...`; a sign-in started from the
+    identity provider is refused. 404 for an unknown or inactive
+    configuration, 400 for one that is not SAML, 501 without python3-saml or
+    PUBLIC_BASE_URL.
     """
+    # The order of the checks decides what a refusal may say. Until the
+    # response's signature has verified, every refusal is `sso_failed`; only
+    # after it may one be `sso_unsolicited`, `sso_state`, `sso_expired`,
+    # `sso_idp_error` or an account's code.
     config = _active_saml_config(db, config_id)
+    sp = sso_service.saml_service_provider(config.id)
+    sso_service.require_saml_library()
 
-    saml_response_b64 = SAMLResponse
-    if not saml_response_b64:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="SAMLResponse is required",
+    origin: Optional[str] = None
+    try:
+        saml_response = sso_service.bounded_saml_response(SAMLResponse)
+        # Only picks the row to validate against; nothing is written yet.
+        in_response_to = sso_service.saml_response_in_response_to(saml_response)
+        row = sso_service.live_saml_request(db, in_response_to, config.id)
+        if row is not None:
+            origin = _dashboard_origin_for(row.return_to)
+        verified = sso_service.verify_saml_response(
+            config, saml_response, row.id if row is not None else None
         )
-
-    user_info = sso_service.parse_saml_response(config, saml_response_b64)
-    user = sso_service.provision_user(db, user_info, config)
-    if not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Inactive user"
+        if row is None:
+            refusal, return_to = sso_service.saml_request_refusal(
+                db, in_response_to, config.id
+            )
+            origin = _dashboard_origin_for(return_to)
+            raise refusal
+        sso_service.check_saml_assertion(verified, sp, row.id)
+        user_info = sso_service.saml_user_info(verified)
+        if not sso_service.consume_saml_request(db, row.id):
+            raise sso_service.SSORefusal(
+                status.HTTP_400_BAD_REQUEST,
+                sso_service.SAML_STATE_DETAIL,
+                sso_service.SSO_STATE,
+            )
+        if origin is None:
+            raise sso_service.SSORefusal(
+                status.HTTP_400_BAD_REQUEST,
+                SAML_RETURN_TO_GONE_DETAIL,
+                sso_service.SSO_FAILED,
+            )
+        user = sso_service.provision_user(db, user_info, config)
+        if not user.is_active:
+            raise sso_service.SSORefusal(
+                status.HTTP_400_BAD_REQUEST, "Inactive user", sso_service.SSO_INACTIVE
+            )
+        handoff = sso_service.issue_handoff_code(user.id, row.handoff_hash)
+    except sso_service.SSORefusal as exc:
+        _log_refusal("acs", exc, exc.sso_error)
+        return _saml_refusal(origin, exc.sso_error, exc.idp_error)
+    except HTTPException as exc:
+        _log_refusal("acs", exc, sso_service.SSO_FAILED)
+        return _saml_refusal(origin, sso_service.SSO_FAILED)
+    except Exception:
+        logger.exception(
+            "SAML sign-in failed with an unexpected error (request_id=%s)",
+            _request_id(),
         )
-    token = _issue_jwt(user)
-
-    result = SAMLLoginResponse(
-        access_token=token,
-        user_id=str(user.id),
-        email=user.email,
-        role=user.role.value if user.role else "viewer",
-    )
-    _record_sso_login(db, user)
-    return result
+        return _saml_refusal(origin, sso_service.SSO_FAILED)
+    return _see_other(f"{origin}/sso/complete#code={handoff}")
 
 
 # ---------------------------------------------------------------------------
@@ -621,10 +679,12 @@ async def sso_login(
         None, description="base64url(SHA-256(secret)), 43 characters"
     ),
 ) -> RedirectResponse:
-    """Start a dashboard sign-in: find the domain's OIDC config, go to its provider.
+    """Start a dashboard sign-in: find the domain's configuration, go to its provider.
 
-    Every parameter is required. A missing or malformed one is a 400 JSON
-    answer, never a redirect and never an unbound login.
+    An OIDC configuration starts an OIDC sign-in; a SAML one sends the browser
+    to its identity provider with an AuthnRequest. Every parameter is
+    required. A missing or malformed one is a 400 JSON answer, never a
+    redirect and never an unbound login.
     """
     origin = _dashboard_origin_for(return_to)
     if origin is None:
@@ -646,12 +706,17 @@ async def sso_login(
         )
         return _redirect(_login_error_url(origin, sso_service.SSO_NOT_CONFIGURED))
     if not oidc:
-        code = (
-            sso_service.SSO_SAML_ONLY
-            if any(c.provider_type == SSOProviderType.SAML for c in active)
-            else sso_service.SSO_NOT_CONFIGURED
-        )
-        return _redirect(_login_error_url(origin, code))
+        saml = [c for c in active if c.provider_type == SSOProviderType.SAML]
+        if len(saml) == 1:
+            return await _start_saml_sign_in(origin, str(handoff), saml[0])
+        if saml:
+            logger.warning(
+                "More than one active SAML SSO config matches domain %r (%s); "
+                "refusing the sign-in until an administrator removes the duplicates",
+                wanted,
+                ", ".join(sorted(str(c.id) for c in saml)),
+            )
+        return _redirect(_login_error_url(origin, sso_service.SSO_NOT_CONFIGURED))
 
     config = oidc[0]
     provider = config.provider_type.value
@@ -665,6 +730,39 @@ async def sso_login(
         sso_error = getattr(exc, "sso_error", sso_service.SSO_FAILED)
         _log_refusal("login", exc, sso_error)
         return _redirect(_login_error_url(origin, sso_error, provider=provider))
+
+
+async def _start_saml_sign_in(
+    origin: str, handoff: str, config: _ConfigValues
+) -> RedirectResponse:
+    """The 302 to the SAML identity provider, once the sign-in's row is stored.
+
+    The row holds the dashboard origin and the hand-off hash; the URL carries
+    neither. A refusal goes back to `{origin}/login?sso_error=...&provider=saml`.
+    """
+    provider = SSOProviderType.SAML.value
+    try:
+        started = sso_service.start_saml_login(config)
+        await _database_step(
+            lambda db: sso_service.record_saml_request(
+                db,
+                request_id=started.request_id,
+                config_id=config.id,
+                return_to=origin,
+                handoff_hash=handoff,
+            )
+        )
+    except sso_service.SSORefusal as exc:
+        _log_refusal("login", exc, exc.sso_error)
+        return _redirect(_login_error_url(origin, exc.sso_error, provider=provider))
+    except Exception:
+        logger.exception(
+            "SAML sign-in could not be started (request_id=%s)", _request_id()
+        )
+        return _redirect(
+            _login_error_url(origin, sso_service.SSO_FAILED, provider=provider)
+        )
+    return _redirect(started.redirect_url)
 
 
 def _active_domain_configs(db: Session, wanted: str) -> List[_ConfigValues]:
