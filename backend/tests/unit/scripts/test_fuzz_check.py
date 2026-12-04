@@ -776,6 +776,23 @@ def test_the_unreached_list_refuses_for_every_pass(tmp_path, text, message):
             fuzz_check.load_unreached(path, pass_name, OPERATIONS, excluded)
 
 
+def test_the_unreached_list_keeps_one_order_for_the_superuser_and_viewer_passes():
+    """The two passes list the same document's paths, so the operations both
+    list come in the same order in each."""
+    import tomllib
+
+    entries = tomllib.loads(fuzz_check.UNREACHED.read_text(encoding="utf-8"))
+    by_pass = {
+        name: [e["operation"] for e in entries["unreached"] if e["pass"] == name]
+        for name in ("superuser", "viewer")
+    }
+    shared = set(by_pass["superuser"]) & set(by_pass["viewer"])
+    assert shared
+    superuser = [op for op in by_pass["superuser"] if op in shared]
+    viewer = [op for op in by_pass["viewer"] if op in shared]
+    assert superuser == viewer
+
+
 def _known(**fields: Any) -> str:
     entry = {
         "pass": "viewer",

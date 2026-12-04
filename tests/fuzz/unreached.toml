@@ -484,11 +484,6 @@ reason = "The handler refuses the generated values (400); ids that name no store
 
 [[unreached]]
 pass = "superuser"
-operation = "POST /api/v1/tracking/alias"
-reason = "An SDK route: it takes an API key, and this pass sends a bearer token (401). The sdk pass fuzzes it."
-
-[[unreached]]
-pass = "superuser"
 operation = "POST /api/v1/experiments/{experiment_id}/pause"
 reason = "No request names an active experiment: every id sent that passes validation names one the handler refuses to pause (400), and the other requests fail validation (422)."
 
@@ -574,6 +569,11 @@ reason = "An SDK route: it takes an API key, and this pass sends a bearer token 
 
 [[unreached]]
 pass = "superuser"
+operation = "POST /api/v1/tracking/alias"
+reason = "An SDK route: it takes an API key, and this pass sends a bearer token (401). The sdk pass fuzzes it."
+
+[[unreached]]
+pass = "superuser"
 operation = "POST /api/v1/tracking/track"
 reason = "An SDK route: it takes an API key, and this pass sends a bearer token (401). The sdk pass fuzzes it."
 
@@ -616,11 +616,6 @@ reason = "An SDK route: it takes an API key, and this pass sends a bearer token 
 pass = "superuser"
 operation = "POST /api/v1/tracking/evaluations"
 reason = "An SDK route: it takes an API key, and this pass sends a bearer token (401). The sdk pass fuzzes it."
-
-[[unreached]]
-pass = "superuser"
-operation = "POST /api/v1/rbac/users/{user_id}/grant"
-reason = "No generated body's user_id is the path's: those that pass validation answer 400 (#1789, a body naming another user than the path), and the other requests fail validation (422)."
 
 [[unreached]]
 pass = "superuser"
@@ -921,6 +916,11 @@ reason = "Generated ids never name a stored row (404); the other requests fail v
 pass = "superuser"
 operation = "POST /api/v1/rbac/roles/revoke"
 reason = "Generated ids never name a stored row (404); the other requests fail validation (422)."
+
+[[unreached]]
+pass = "superuser"
+operation = "POST /api/v1/rbac/users/{user_id}/grant"
+reason = "No generated body's user_id is the path's: those that pass validation answer 400 (#1789, a body naming another user than the path), and the other requests fail validation (422)."
 
 [[unreached]]
 pass = "superuser"
