@@ -55,7 +55,12 @@ function policy(role = 'ADMIN') {
   ];
 }
 
+/** What the request sets and was made against: in an answer about one request, never in a list item. */
+const CHANGES = { is_active: true, rollout_percentage: 60, targeting_rules: RULES };
+const BASE = { is_active: false, rollout_percentage: 25, targeting_rules: null, split: null };
+
 let serial = 0;
+/** A list item: the summary of CHANGES against BASE. */
 function request(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
   serial += 1;
   return {
@@ -64,8 +69,12 @@ function request(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
     flag_key: 'checkout_v2',
     environment: 'production',
     source_environment: null,
-    changes: { is_active: true, rollout_percentage: 60, targeting_rules: RULES },
-    base: { is_active: false, rollout_percentage: 25, targeting_rules: null, split: null },
+    summary: {
+      is_active: { before: false, after: true },
+      rollout_percentage: { before: 25, after: 60 },
+      targeting_rules: { before: 'none', after: 'set' },
+      split: null,
+    },
     status: 'pending',
     requested_by: OTHER,
     requested_by_email: 'dev@example.com',
@@ -115,7 +124,16 @@ function install(o: Setup = {}) {
         const found = items.find((item) => item.id === id)!;
         const status = p.endsWith('/approve') ? 'applied' : p.endsWith('/reject') ? 'rejected' : 'cancelled';
         found.status = status;
-        return { ...found, status, decided_at: '2026-11-30T15:00:00', can_approve: false, can_cancel: false };
+        // A decision answers the whole request.
+        return {
+          ...found,
+          changes: CHANGES,
+          base: BASE,
+          status,
+          decided_at: '2026-11-30T15:00:00',
+          can_approve: false,
+          can_cancel: false,
+        };
       },
     },
   ];
@@ -155,6 +173,7 @@ beforeEach(() => {
 it('holds the mocked answers to the OpenAPI snapshot', () => {
   for (const entry of policy('DEVELOPER')) expect(shapeErrors('FlagEnvironmentRead', entry)).toEqual([]);
   expect(shapeErrors('FlagApprovalRequestList', { items: [request(), request({ requested_by: null, requested_by_email: null })], total: 2, limit: 20 })).toEqual([]);
+  expect(shapeErrors('FlagApprovalRequestRead', { ...request(), changes: CHANGES, base: BASE })).toEqual([]);
 });
 
 it('lists the newest requests in a table with headers, each with what changes, who asked and when (UTC)', async () => {

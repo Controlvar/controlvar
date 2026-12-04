@@ -41,7 +41,9 @@ from __future__ import annotations
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from fastapi import HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy import bindparam, text
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+from sqlalchemy.orm import Session, load_only
 
 from backend.app.core.flag_environments import FLAG_ENVIRONMENTS, PRODUCTION
 from backend.app.core.flag_values import BOOLEAN, VALUE_FIELDS, flag_value_type
@@ -56,7 +58,14 @@ from backend.app.models.feature_flag import FeatureFlag
 from backend.app.models.flag_approval import FlagApprovalRequest, FlagEnvironmentPolicy
 from backend.app.models.rollout_schedule import RolloutScheduleStatus
 from backend.app.models.user import User
-from backend.app.schemas.flag_approval import FlagApprovalRequestRead
+from backend.app.schemas.flag_approval import (
+    FlagApprovalChangeSummary,
+    FlagApprovalPercentageChange,
+    FlagApprovalPresenceChange,
+    FlagApprovalRequestItem,
+    FlagApprovalRequestRead,
+    FlagApprovalSwitchChange,
+)
 from backend.app.services.feature_flag_service import _json_text
 from backend.app.services.flag_environment_service import (
     SETTING_FIELDS,
@@ -345,10 +354,118 @@ def request_audit(request: FlagApprovalRequest) -> Dict[str, Any]:
     return recorded
 
 
+def _switch(value: str) -> str:
+    """SQL: *value* (a jsonb) as true or false; null for anything else."""
+    return (
+        f"CASE WHEN {value} = 'true'::jsonb THEN true "
+        f"WHEN {value} = 'false'::jsonb THEN false END"
+    )
+
+
+def _percentage(value: str) -> str:
+    """SQL: *value* (a jsonb) as a whole number from 0 to 100; null for
+    anything else. The inner CASE runs only on a number, so no cast fails."""
+    number = f"({value})::numeric"
+    return (
+        f"CASE WHEN jsonb_typeof({value}) = 'number' THEN "
+        f"CASE WHEN {number} BETWEEN 0 AND 100 AND {number} = trunc({number}) "
+        f"THEN {number}::integer END END"
+    )
+
+
+def _presence(value: str) -> str:
+    """SQL: *value* (a jsonb, or null when absent) as ``none`` -- null, an
+    empty list, or an object whose ``groups`` is an empty list -- or ``set``,
+    as the dashboard names rules and splits."""
+    return (
+        f"CASE WHEN {value} IS NULL OR {value} = 'null'::jsonb "
+        f"OR {value} = '[]'::jsonb OR {value} -> 'groups' = '[]'::jsonb "
+        "THEN 'none' ELSE 'set' END"
+    )
+
+
+#: Each setting a summary covers: how the database reads one side of it, and
+#: the summary's part for it.
+SUMMARISED: Tuple[Tuple[str, Any, Any], ...] = (
+    ("is_active", _switch, FlagApprovalSwitchChange),
+    ("rollout_percentage", _percentage, FlagApprovalPercentageChange),
+    ("targeting_rules", _presence, FlagApprovalPresenceChange),
+    ("split", _presence, FlagApprovalPresenceChange),
+)
+
+
+def _summary_sql() -> str:
+    """The statement that summarises requests' changes, by id.
+
+    The inner query reads each row's ``changes`` and ``base`` once: ``#>
+    '{}'`` (the whole value) fetches the stored value there, and ``OFFSET 0``
+    keeps the planner from copying that expression into every expression of
+    the outer query, which then all read the value already fetched. A bare
+    column would be fetched again by each expression that reads it. A setting
+    is changed when ``changes`` holds it with other JSON text than ``base``
+    has (``jsonb`` text is key-sorted, as :func:`differs` compares). Only the
+    summary's small values leave the database.
+    """
+    columns = ["r.id"]
+    for name, side, _ in SUMMARISED:
+        sent, stored = f"r.c -> '{name}'", f"r.b -> '{name}'"
+        columns.append(
+            f"(r.c ? '{name}' AND ({sent})::text IS DISTINCT FROM ({stored})::text) "
+            f"AS {name}"
+        )
+        columns.append(f"{side(stored)} AS {name}_before")
+        columns.append(f"{side(sent)} AS {name}_after")
+    return (
+        "SELECT "
+        + ",\n  ".join(columns)
+        + "\nFROM (SELECT id, changes #> '{}' AS c, base #> '{}' AS b FROM "
+        + FlagApprovalRequest.__table__.fullname
+        + " WHERE id IN :ids OFFSET 0) AS r"
+    )
+
+
+def change_summaries(
+    db: Session, request_ids: Iterable[Any]
+) -> Dict[str, FlagApprovalChangeSummary]:
+    """The summary of each request's change, by its id as text.
+
+    Computed by the database from the stored ``changes`` and ``base``, which
+    this statement never fetches: a setting is summarised only when the
+    request sends it with a value other than ``base``'s (the rule of
+    :func:`changed_fields`), and a stored value of the wrong type reads as
+    null.
+    """
+    ids = [str(request_id) for request_id in request_ids]
+    if not ids:
+        return {}
+    statement = text(_summary_sql()).bindparams(
+        bindparam("ids", expanding=True, type_=PG_UUID(as_uuid=False))
+    )
+    summaries = {}
+    for row in db.execute(statement, {"ids": ids}).mappings():
+        summaries[str(row["id"])] = FlagApprovalChangeSummary(
+            **{
+                name: (
+                    part(before=row[f"{name}_before"], after=row[f"{name}_after"])
+                    if row[name]
+                    else None
+                )
+                for name, _, part in SUMMARISED
+            }
+        )
+    return summaries
+
+
 def read_requests(
-    db: Session, requests: List[FlagApprovalRequest], caller: Any
-) -> List[FlagApprovalRequestRead]:
-    """*requests* as *caller* may see them, in the order given.
+    db: Session,
+    requests: List[FlagApprovalRequest],
+    caller: Any,
+    *,
+    listed: bool = False,
+) -> List[FlagApprovalRequestItem]:
+    """*requests* as *caller* may see them, in the order given: each with the
+    summary of its change, and with ``changes`` and ``base`` too unless
+    *listed* (as a list shows them; their rows need not have loaded either).
 
     A requester's id and email are shown to the requester, to whoever may read
     every audit entry (``can_read_all_audit_logs``), and to whoever may approve
@@ -359,9 +476,10 @@ def read_requests(
         return []
     flags = {
         flag.id: flag
-        for flag in db.query(FeatureFlag).filter(
-            FeatureFlag.id.in_({r.feature_flag_id for r in requests})
-        )
+        # Only what an answer reads of a flag: never its settings.
+        for flag in db.query(FeatureFlag)
+        .options(load_only(FeatureFlag.key, FeatureFlag.owner_id))
+        .filter(FeatureFlag.id.in_({r.feature_flag_id for r in requests}))
     }
     people = {r.requested_by for r in requests} | {r.decided_by for r in requests}
     people.discard(None)
@@ -375,8 +493,18 @@ def read_requests(
     )
     rows = policies(db)
     reads_all = can_read_all_audit_logs(caller)
+    summaries = change_summaries(db, [request.id for request in requests])
     return [
-        _read(request, flags[request.feature_flag_id], caller, rows, emails, reads_all)
+        _read(
+            request,
+            flags[request.feature_flag_id],
+            caller,
+            rows,
+            emails,
+            reads_all,
+            summaries[str(request.id)],
+            listed,
+        )
         for request in requests
     ]
 
@@ -388,7 +516,9 @@ def _read(
     rows: Dict[str, FlagEnvironmentPolicy],
     emails: Dict[Any, str],
     reads_all: bool,
-) -> FlagApprovalRequestRead:
+    summary: FlagApprovalChangeSummary,
+    listed: bool,
+) -> FlagApprovalRequestItem:
     role = approver_role(rows, request.environment)
     caller_id = str(getattr(caller, "id", None))
 
@@ -402,14 +532,19 @@ def _read(
     )
     show_decider = reads_all or is_caller(request.decided_by)
     pending = request.status == "pending"
-    return FlagApprovalRequestRead(
+    if listed:
+        model, settings = FlagApprovalRequestItem, {}
+    else:
+        model = FlagApprovalRequestRead
+        settings = {"changes": request.changes, "base": request.base}
+    return model(
         id=request.id,
         feature_flag_id=request.feature_flag_id,
         flag_key=flag.key,
         environment=request.environment,
         source_environment=request.source_environment,
-        changes=request.changes,
-        base=request.base,
+        summary=summary,
+        **settings,
         status=request.status,
         requested_by=request.requested_by if show_requester else None,
         requested_by_email=emails.get(request.requested_by) if show_requester else None,
