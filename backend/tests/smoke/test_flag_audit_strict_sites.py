@@ -47,6 +47,7 @@ from backend.tests.smoke.test_flag_change_routes_guarded import (
     FLAG_RULE,
     REQUESTER_OR_SUPERUSER,
     ROLLOUT_RULE,
+    UPDATE_GATE,
     _mutating_routes,
 )
 from backend.tests.smoke.test_flag_change_routes_guarded import INVENTORY as GUARDS
@@ -204,7 +205,15 @@ def service_writer_calls():
 #: The guards of a route that changes a flag or its rollout, as classified in
 #: ``test_flag_change_routes_guarded.py``. The superuser safety routes are not
 #: flag changes made through a service writer, and an evaluation changes nothing.
-CHANGE_GUARDS = (CREATE_GATE, FLAG_RULE, ROLLOUT_RULE, APPROVER, REQUESTER_OR_SUPERUSER)
+#: A route behind the role dependency (#2435) is a flag change too.
+CHANGE_GUARDS = (
+    CREATE_GATE,
+    FLAG_RULE,
+    UPDATE_GATE,
+    ROLLOUT_RULE,
+    APPROVER,
+    REQUESTER_OR_SUPERUSER,
+)
 
 
 def test_the_strict_files_are_the_modules_of_every_flag_change_route():

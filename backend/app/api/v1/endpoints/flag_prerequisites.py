@@ -278,6 +278,7 @@ def update_flag_prerequisites(
     ),
     db: Session = Depends(deps.get_db),
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
 ) -> FlagPrerequisites:
     """
     Set a feature flag's prerequisites (beta).

@@ -11,11 +11,12 @@ Routes are read through ``effective_route_contexts``: FastAPI >= 0.141 keeps
 ``include_router`` as a lazy entry, so plain ``app.routes`` holds only a handful
 of entries and would see none of these (``test_app_routes_alone_would_see_nothing``).
 
-The flag update and environment update, and the experiment create and update,
-also carry a role dependency, so a role that may not make the change is
-refused before the path and the body are checked; the routes keep their own
-check after it. Every mutating route whose body is one of those operations'
-models must carry one of the four gates (``test_each_body_of_a_gated_change_is_gated``).
+The flag update, environment update and prerequisites update (#2014), and the
+experiment create and update, also carry a role dependency, so a role that
+may not make the change is refused before the path and the body are checked;
+the routes keep their own check after it. Every mutating route whose body is
+one of those operations' models must carry one of the four gates
+(``test_each_body_of_a_gated_change_is_gated``).
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from fastapi.routing import APIRoute
 from backend.app.api import deps
 from backend.app.api.v1.endpoints import experiments as experiment_routes
 from backend.app.api.v1.endpoints import flag_approvals
+from backend.app.api.v1.endpoints.flag_prerequisites import FlagPrerequisitesUpdate
 from backend.app.main import app
 from backend.app.schemas.experiment import ExperimentCreate, ExperimentUpdate
 from backend.app.schemas.feature_flag import FeatureFlagCreate, FeatureFlagUpdate
@@ -83,7 +85,7 @@ INVENTORY = {
         "/api/v1/feature-flags/{flag_id}/environments/{target}/promote",
     ): FLAG_RULE,
     # The flags a flag requires (#2014): a change of who gets the flag.
-    ("PUT", "/api/v1/feature-flags/{flag_id}/prerequisites"): FLAG_RULE,
+    ("PUT", "/api/v1/feature-flags/{flag_id}/prerequisites"): UPDATE_GATE,
     ("POST", "/api/v1/rollout-schedules/"): ROLLOUT_RULE,
     ("PUT", "/api/v1/rollout-schedules/{schedule_id}"): ROLLOUT_RULE,
     ("DELETE", "/api/v1/rollout-schedules/{schedule_id}"): ROLLOUT_RULE,
@@ -208,6 +210,10 @@ ROLE_GATES = {
         "PUT",
         "/api/v1/feature-flags/{flag_id}/environments/{environment}",
     ): deps.require_feature_flag_update,
+    (
+        "PUT",
+        "/api/v1/feature-flags/{flag_id}/prerequisites",
+    ): deps.require_feature_flag_update,
     ("POST", "/api/v1/experiments/"): deps.require_experiment_create,
     ("PUT", "/api/v1/experiments/{experiment_id}"): deps.require_experiment_update,
 }
@@ -225,12 +231,13 @@ EXPERIMENT_HANDLER_CHECKS = {
     ),
 }
 
-#: The request models of a flag create and of the four changes. A route that
+#: The request models of a flag create and of the five changes. A route that
 #: takes one changes a flag or an experiment, so it carries one of the gates.
 GATED_BODIES = {
     FeatureFlagCreate,
     FeatureFlagUpdate,
     FlagEnvironmentUpdate,
+    FlagPrerequisitesUpdate,
     ExperimentCreate,
     ExperimentUpdate,
 }
