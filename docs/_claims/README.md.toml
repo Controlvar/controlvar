@@ -385,7 +385,7 @@ text = "To compare values on a metric, run a multivariate experiment."
 by = ["exempt:advice"]
 
 [[unit]]
-text = "A revenue, count, duration or custom metric's Bayesian, sample-size, breakdown and daily views are of the share of users who sent its event."
+text = "A revenue, count, duration or custom metric's sample-size, breakdown and daily views are of the share of users who sent its event."
 by = [
     "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_other_analyses_of_a_revenue_metric_stay_on_the_share_of_buyers",
     "test:backend/tests/integration/api/test_revenue_breakdown_share_of_buyers.py::test_a_revenue_metric_breakdown_is_the_share_of_buyers",

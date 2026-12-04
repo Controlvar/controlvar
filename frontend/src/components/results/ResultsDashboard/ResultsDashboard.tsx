@@ -3,6 +3,7 @@ import { ResultsService } from '@/services/results';
 import { ExperimentsService } from '@/services/experiments';
 import {
   BalancedGroupsResponse,
+  BayesianResultsResponse,
   CorrectionMethod,
   ExperimentResultsResponse,
   DailyResultsResponse,
@@ -308,8 +309,9 @@ function primaryMetricHeading(metric: MetricResult): string {
 
 /**
  * In the Bayesian panel, under its heading, when the primary metric is
- * analysed as a mean: the Bayesian analysis stays on the share of users who
- * sent the metric's event.
+ * analysed as a mean and the Bayesian block does not say `analysis` (an older
+ * server): that analysis is of the share of users who sent the metric's
+ * event. The panel shows it only then.
  */
 function bayesianShareNote(metric: MetricResult, eventName?: string): React.ReactNode {
   return (
@@ -319,6 +321,21 @@ function bayesianShareNote(metric: MetricResult, eventName?: string): React.Reac
       {meanDescription(metric)}.
     </>
   );
+}
+
+/**
+ * What the Bayesian panel calls the mean it compares ("revenue per user"),
+ * when the analysis compares means (`analysis: "mean"`): the label of the
+ * metric `metric_id` names. Undefined otherwise, or when the results do not
+ * carry that metric (the panel then says "mean per user").
+ */
+function bayesianMeanLabel(
+  bayesian: BayesianResultsResponse | null | undefined,
+  metrics: MetricResult[],
+): string | undefined {
+  if (bayesian?.analysis !== 'mean' || !bayesian.metric_id) return undefined;
+  const metric = metrics.find((m) => m.metric_id === bayesian.metric_id);
+  return metric ? meanDescription(metric) : undefined;
 }
 
 /**
@@ -920,6 +937,7 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
                   ? bayesianShareNote(primaryMetric, eventNames[primaryMetric.metric_id])
                   : undefined
               }
+              meanLabel={bayesianMeanLabel(results.bayesian_results, results.metrics)}
             />
           </div>
         )}

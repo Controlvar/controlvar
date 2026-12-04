@@ -1975,3 +1975,19 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "GET /api/v1/results/{experiment_id}/bayesian, GET /api/v1/results/{experiment_id}, GET /api/v1/experiments/{experiment_id}/results | #2214 (engine 1.16.0) | The Bayesian analysis (/bayesian, and bayesian_results in the results) of a revenue, count, duration or custom primary metric compares the metric's mean per assigned user, on the values the results read for it, where it compared the share of users who sent the metric's event: each variant's posterior is a Student-t over its mean per user, with N − k degrees of freedom and the variance pooled over every variant, and the stored prior is not read, so its probability_to_be_best, expected_loss, credible interval and decision change, and the experiment's bayesian_decision with it; the posterior mean, the credible interval and the expected loss are in the metric's unit. Not additive: for such a metric each posterior's alpha and beta are null. For such a metric bayesian_config.loss_threshold and rope are fractions of the control's mean per user, and while the control's mean is 0 the decision is CONTINUE with decision_reason control_mean_zero. A conversion metric's numbers do not change. Additive: the analysis carries metric_id, analysis (proportion or mean) and decision_reason, and each posterior its family (beta or student_t). /results serves no answer cached before the upgrade. The OpenAPI document changes in those fields, in alpha and beta, which become nullable, in the bayesian_config descriptions and in the engine_version defaults. See Bayesian experimentation."
+by = [
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_route_compares_the_means_of_a_revenue_metric",
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_a_conversion_metric_keeps_its_beta_analysis",
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_stored_loss_threshold_is_a_fraction_of_the_control_mean",
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_a_control_mean_of_0_continues_and_says_why",
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_bayesian_analysis_of_a_mean_metric_compares_its_means",
+    "test:backend/tests/integration/api/test_bayesian_route_claims.py::test_a_mean_metric_is_analysed_by_each_users_value",
+    "test:backend/tests/integration/api/test_unfiltered_results_pinned.py::test_the_bayesian_keys_are_all_that_moved_from_1_15_0",
+    "test:backend/tests/integration/api/test_metric_window_open_users.py::test_an_answer_cached_by_the_engine_before_is_not_served",
+    "test:backend/tests/unit/services/test_engine_versions_frozen.py",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

@@ -150,6 +150,11 @@ FROZEN_DIGESTS: Dict[str, str] = {
     # first entry it is, pins the sequential view's new answer and the other
     # five views' answers from before the mean views.
     "1.15.0": "1902eebb2b3d5d3e10a3c3517bf4a50683bef405e33cebfe5287fe0418abf814",
+    # 1.16.0 (#2214): a mean metric's Bayesian analysis compares means.  The
+    # eight tables before MEAN_VIEW_PINS carry 1.15.0's entries; its entry
+    # pins the Bayesian view's new answer, and the other five views' 1.15.0
+    # answers.
+    "1.16.0": "34f5903b1141dd4e0744a71fc660a748aacc4e94a5de73d48b992ad7b4d5994d",
 }
 
 
@@ -173,6 +178,7 @@ FROZEN_VERSIONS: Tuple[str, ...] = (
     "1.13.0",
     "1.14.0",
     "1.15.0",
+    "1.16.0",
 )
 
 

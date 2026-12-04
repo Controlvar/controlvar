@@ -2,10 +2,11 @@
 No results view's answer on a mean metric moves without an engine bump.
 
 Six views read a metric beside ``/results`` itself: sequential, Bayesian,
-sample size, daily, live and the breakdown.  Each reads the share of users
-who sent a mean metric's event today, and each is to read the metric's values
-per user instead, one change at a time.  Each such change moves that view's
-numbers, so it bumps ``ENGINE_VERSION``.
+sample size, daily, live and the breakdown.  Each read the share of users
+who sent a mean metric's event, and each is to read the metric's values per
+user instead, one change at a time (the sequential and the Bayesian views
+have).  Each such change moves that view's numbers, so it bumps
+``ENGINE_VERSION``.
 
 This test runs each view on ``mean_metrics_harness.SHARE_IS_NOT_THE_MEAN`` (a
 revenue primary whose two arms have the same share of buyers and different
@@ -69,6 +70,19 @@ MEAN_VIEW_PINS: Dict[str, Dict[str, str]] = {
     "1.15.0": {
         "sequential": "7786cb95e26feb5998d62b1be3d2ca65e77c0595627c8d5003c0066fc1510d84",
         "bayesian": "2fdf7e6d03cc2e665e5fe030a1395f1ab57d26fbd6e3aea898bc52c3396ff8ab",
+        "sample_size": "b8a9abd1209ceb876e4d2c08d426c599b0f4d7506aa45b4318604d299836e745",
+        "daily": "970e795476740dbeb266dc48896ccdeda31447325af3949b55fcda79dd15d71d",
+        "live": "478190aac00a035a6a96f733eef37074ebdc0bdf76f4d11bc81904b25b7dbadd",
+        "breakdown": "24c44e68cc1ca8d45120ae0ca4ca61217e2e6e007485f8564c6543438e9f8d13",
+    },
+    # 1.16.0 (#2214): the Bayesian analysis compares the means too:
+    # Student-t posteriors at 5.0 and 6.5 with 3,998 degrees of freedom, the
+    # treatment best in 99.6% of the draws (F(1.5 / se) = 0.99616), so
+    # "STOP_WINNER".  The sequential view keeps 1.15.0's answer; the other
+    # four still read the share of users.
+    "1.16.0": {
+        "sequential": "7786cb95e26feb5998d62b1be3d2ca65e77c0595627c8d5003c0066fc1510d84",
+        "bayesian": "49c566d972845a671a04e89b1e119a20351c2814e4c537ee41ff646d91e8aaee",
         "sample_size": "b8a9abd1209ceb876e4d2c08d426c599b0f4d7506aa45b4318604d299836e745",
         "daily": "970e795476740dbeb266dc48896ccdeda31447325af3949b55fcda79dd15d71d",
         "live": "478190aac00a035a6a96f733eef37074ebdc0bdf76f4d11bc81904b25b7dbadd",
