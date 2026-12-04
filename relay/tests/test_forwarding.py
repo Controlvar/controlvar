@@ -10,21 +10,40 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
+import tracemalloc
+import zlib
 
 import httpx
 import pytest
 from controlvar_relay import forward
-from controlvar_relay.__main__ import server_config
+from controlvar_relay.__main__ import LIMIT_CONCURRENCY, server_config
 from controlvar_relay.app import ROWS, create_app
-from controlvar_relay.paths import FORWARD
+from controlvar_relay.paths import ANSWER, FORWARD
 from controlvar_relay.settings import HOST_SETTING, Settings
 
 pytestmark = [pytest.mark.unit]
 
-#: conftest.py's server URL and client address.
+#: conftest.py's server URL, client address and relay key.
 API_URL = "http://controlvar-api.internal:8000"
 PEER = "203.0.113.7"
-FORWARDED = [r for r in ROWS if r.action == FORWARD]
+SERVER_KEY = "relay-own-key-0001"
+#: Every row the relay may send to the server: the forwarded ones, and the
+#: answered ones, which a relay holding no ruleset forwards.
+FORWARDED = [r for r in ROWS if r.action in (FORWARD, ANSWER)]
+
+
+def settings(**environ: str) -> Settings:
+    return Settings.from_environ(
+        {"CONTROLVAR_API_URL": API_URL, "CONTROLVAR_SERVER_KEY": SERVER_KEY, **environ}
+    )
+
+
+def test_the_per_row_test_below_covers_every_row_but_the_refused_one():
+    assert len(FORWARDED) == 16
+    assert len(ROWS) - len(FORWARDED) == 1
+
+
 #: Every header name the server may receive, written out: the client's five,
 #: and the three the relay sets.
 SENT_HEADERS = {
@@ -102,6 +121,7 @@ def test_each_forwarded_row_reaches_the_server_unchanged_and_once(
     assert sent.url.raw_path == filled(row.template) + b"?" + query
     assert sent.content == body
     assert sent.headers.get_list("x-api-key") == ["client-key-1"]
+    assert SERVER_KEY not in str(sent.headers.raw)
     assert sent.headers["content-type"] == "application/json"
     assert sent.headers["accept"] == "application/json"
     assert sent.headers["user-agent"] == "controlvar-python/0.3.0"
@@ -125,6 +145,7 @@ def test_a_request_without_a_key_is_forwarded_and_the_server_answers_it(
         headers={"WWW-Authenticate": "APIKey"},
     )
     answer = call(relay(), "GET", b"/api/v1/feature-flags/evaluate/my-flag?user_id=u-1")
+    # Not the relay's own key either: that goes on its polls and reports only.
     assert "x-api-key" not in upstream.only.headers
     assert answer.status == 401
     assert answer.json() == {"detail": "API key missing"}
@@ -232,8 +253,7 @@ def test_host_is_the_servers_own_unless_the_host_setting_names_another(upstream,
         ({HOST_SETTING: "localhost:58791"}, "localhost:58791"),
     ):
         upstream.requests.clear()
-        settings = Settings.from_environ({"CONTROLVAR_API_URL": API_URL, **environ})
-        app = create_app(settings, transport=upstream.transport)
+        app = create_app(settings(**environ), transport=upstream.transport)
         call(
             app, "GET", b"/api/v1/sdk/ruleset", headers=[("Host", "relay.example:8081")]
         )
@@ -264,11 +284,19 @@ def test_the_clients_address_is_appended_to_x_forwarded_for(
 
 
 def test_uvicorn_runs_without_proxy_headers_so_the_address_is_the_connections():
-    settings = Settings.from_environ({"CONTROLVAR_API_URL": API_URL})
-    config = server_config(create_app(settings), settings)
+    config = server_config(create_app(settings()), settings())
     assert config.proxy_headers is False
     assert config.workers == 1
     assert (config.host, config.port) == ("127.0.0.1", 8081)
+
+
+def test_uvicorn_serves_a_bounded_number_of_requests_at_once():
+    config = server_config(create_app(settings()), settings())
+    assert config.limit_concurrency == LIMIT_CONCURRENCY == 128
+    # Each one holds at most its body and the server's answer, twice while
+    # the answer's pieces are joined.
+    held = LIMIT_CONCURRENCY * (forward.MAX_BODY_BYTES + 2 * forward.MAX_ANSWER_BYTES)
+    assert held == 2688 * 2**20
 
 
 def test_the_answer_drops_connection_headers_and_keeps_the_rest(relay, upstream, call):
@@ -444,7 +472,277 @@ def test_the_timeout_setting_is_the_requests_timeout(relay, upstream, call):
 
 
 def test_the_real_transport_never_retries():
-    settings = Settings.from_environ({"CONTROLVAR_API_URL": API_URL})
-    transport = create_app(settings).transport
+    transport = create_app(settings()).transport
     assert isinstance(transport, httpx.AsyncHTTPTransport)
     assert transport._pool._retries == 0
+
+
+class Counted(httpx.AsyncByteStream):
+    """An answer body in chunks, counting how many the relay read."""
+
+    def __init__(self, chunks):
+        self.chunks = chunks
+        self.read = 0
+
+    async def __aiter__(self):
+        for chunk in self.chunks:
+            self.read += 1
+            yield chunk
+
+
+def test_an_answer_of_exactly_the_cap_is_passed_on(relay, upstream, call):
+    body = b"x" * forward.MAX_ANSWER_BYTES
+    upstream.reply = lambda request: httpx.Response(200, content=body)
+    answer = call(relay(), "GET", b"/api/v1/sdk/ruleset")
+    assert answer.status == 200
+    assert answer.body == body
+
+
+def test_an_answer_one_byte_over_the_cap_is_502_and_read_no_further(
+    relay, upstream, call
+):
+    half = forward.MAX_ANSWER_BYTES // 2
+    stream = Counted([b"x" * half, b"x" * half, b"y", b"z" * half])
+    upstream.reply = lambda request: httpx.Response(200, stream=stream)
+    answer = call(relay(), "GET", b"/api/v1/sdk/ruleset")
+    assert answer.status == 502
+    assert answer.json() == {"detail": forward.ANSWER_TOO_LARGE}
+    assert stream.read == 3
+    assert len(upstream.requests) == 1
+
+
+def test_a_compressed_answer_that_inflates_past_the_cap_is_stopped(
+    relay, upstream, call
+):
+    """Counted decoded, as it is read: a small gzip answer that inflates to
+    more than the cap is refused before the rest of it is read."""
+    whole = gzip.compress(b"\0" * (8 * forward.MAX_ANSWER_BYTES))
+    assert len(whole) < forward.MAX_ANSWER_BYTES // 64
+    packed = [whole[i : i + 1024] for i in range(0, len(whole), 1024)]
+    stream = Counted(packed)
+    upstream.reply = lambda request: httpx.Response(
+        200, stream=stream, headers={"Content-Encoding": "gzip"}
+    )
+    answer = call(relay(), "GET", b"/api/v1/sdk/ruleset")
+    assert answer.status == 502
+    assert answer.json() == {"detail": forward.ANSWER_TOO_LARGE}
+    assert stream.read < len(packed)
+
+
+def gzip_of_zeros(size: int) -> bytes:
+    """gzip of *size* zero bytes, built a MiB at a time."""
+    packer = zlib.compressobj(9, zlib.DEFLATED, zlib.MAX_WBITS | 16)
+    block = b"\0" * (1024 * 1024)
+    parts = [packer.compress(block) for _ in range(size // len(block))]
+    return b"".join(parts) + packer.flush()
+
+
+def peak_while(run):
+    """What *run* returns, and the most memory Python held while it ran."""
+    tracemalloc.start()
+    try:
+        result = run()
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    return result, peak
+
+
+def test_an_answer_compressed_twice_is_502_and_never_decompressed(
+    relay, upstream, call
+):
+    """Two layers of gzip, 64 MiB of zeros inside: refused before any of it
+    is decompressed, with memory well under twice the cap."""
+    inner = gzip_of_zeros(8 * forward.MAX_ANSWER_BYTES)
+    outer = gzip.compress(inner)
+    upstream.reply = lambda request: httpx.Response(
+        200,
+        stream=httpx.ByteStream(outer),
+        headers={"Content-Encoding": "gzip, gzip"},
+    )
+    app = relay()
+    answer, peak = peak_while(lambda: call(app, "GET", b"/api/v1/sdk/ruleset"))
+    print(f"tracemalloc peak: {peak} bytes")  # noqa: T201
+    assert peak < 2 * forward.MAX_ANSWER_BYTES, f"tracemalloc peak {peak} bytes"
+    assert answer.status == 502
+    assert answer.json() == {"detail": forward.ANSWER_CODING}
+
+
+def test_one_layer_that_inflates_far_past_the_cap_holds_no_more_than_the_cap(
+    relay, upstream, call
+):
+    """One raw chunk of gzip that inflates to 64 MiB: zlib is never asked for
+    more than one byte past the cap."""
+    packed = gzip_of_zeros(8 * forward.MAX_ANSWER_BYTES)
+    upstream.reply = lambda request: httpx.Response(
+        200, stream=httpx.ByteStream(packed), headers={"Content-Encoding": "gzip"}
+    )
+    app = relay()
+    answer, peak = peak_while(lambda: call(app, "GET", b"/api/v1/sdk/ruleset"))
+    print(f"tracemalloc peak: {peak} bytes")  # noqa: T201
+    assert peak < 2 * forward.MAX_ANSWER_BYTES, f"tracemalloc peak {peak} bytes"
+    assert answer.status == 502
+    assert answer.json() == {"detail": forward.ANSWER_TOO_LARGE}
+
+
+DOCUMENT = json.dumps({"schema": 1, "flags": ["x"] * 50}).encode()
+
+
+def deflated(data: bytes, wbits: int) -> bytes:
+    packer = zlib.compressobj(6, zlib.DEFLATED, wbits)
+    return packer.compress(data) + packer.flush()
+
+
+@pytest.mark.parametrize(
+    "coding, content",
+    [
+        ("identity", DOCUMENT),
+        ("gzip", gzip.compress(DOCUMENT)),
+        ("x-gzip", gzip.compress(DOCUMENT)),
+        ("GZIP", gzip.compress(DOCUMENT)),
+        ("deflate", deflated(DOCUMENT, zlib.MAX_WBITS)),
+        ("deflate", deflated(DOCUMENT, -zlib.MAX_WBITS)),
+        ("gzip, identity", gzip.compress(DOCUMENT)),
+    ],
+    ids=[
+        "identity",
+        "gzip",
+        "x-gzip",
+        "upper case",
+        "deflate",
+        "raw deflate",
+        "and identity",
+    ],
+)
+def test_one_layer_of_gzip_or_deflate_is_decompressed(
+    relay, upstream, call, coding, content
+):
+    upstream.reply = lambda request: httpx.Response(
+        200, stream=httpx.ByteStream(content), headers={"Content-Encoding": coding}
+    )
+    answer = call(relay(), "GET", b"/api/v1/sdk/ruleset")
+    assert (answer.status, answer.body) == (200, DOCUMENT)
+    assert answer.all("content-encoding") == []
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        [("Content-Encoding", "gzip, gzip")],
+        [("Content-Encoding", "gzip"), ("Content-Encoding", "gzip")],
+        [("Content-Encoding", "deflate, gzip")],
+        [("Content-Encoding", "br")],
+        [("Content-Encoding", "zstd")],
+        [("Content-Encoding", "compress")],
+        [("Content-Encoding", "gzip, br")],
+    ],
+    ids=[
+        "gzip twice",
+        "two headers",
+        "deflate then gzip",
+        "br",
+        "zstd",
+        "compress",
+        "gzip and br",
+    ],
+)
+def test_an_answer_compressed_twice_or_otherwise_is_502(relay, upstream, call, headers):
+    upstream.reply = lambda request: httpx.Response(
+        200,
+        stream=httpx.ByteStream(gzip.compress(gzip.compress(DOCUMENT))),
+        headers=headers,
+    )
+    answer = call(relay(), "GET", b"/api/v1/sdk/ruleset")
+    assert answer.status == 502
+    assert answer.json() == {"detail": forward.ANSWER_CODING}
+    assert len(upstream.requests) == 1
+
+
+def test_a_compressed_answer_that_is_not_valid_is_504(relay, upstream, call):
+    upstream.reply = lambda request: httpx.Response(
+        200,
+        stream=httpx.ByteStream(b"\x1f\x8b not gzip at all"),
+        headers={"Content-Encoding": "gzip"},
+    )
+    answer = call(relay(), "GET", b"/api/v1/sdk/ruleset")
+    assert answer.status == 504
+    assert answer.json() == {"detail": forward.NO_ANSWER}
+
+
+class Pieces(httpx.AsyncByteStream):
+    """An answer sent *size* bytes at a time, each piece made as it is sent,
+    then *after* pieces of 64 KiB of zeros (none by default)."""
+
+    def __init__(self, data: bytes, size: int, after: int = 0) -> None:
+        self.data = data
+        self.size = size
+        self.after = after
+
+    async def __aiter__(self):
+        for i in range(0, len(self.data), self.size):
+            yield self.data[i : i + self.size]
+        for _ in range(self.after):
+            yield bytes(65536)
+
+
+def test_an_answer_sent_in_tiny_pieces_holds_no_more_than_twice_the_cap(
+    relay, upstream, call
+):
+    """1 MiB sent two bytes at a time: the pieces are gathered as they come,
+    not kept as one object each."""
+    document = bytes(range(256)) * 4096
+    upstream.reply = lambda request: httpx.Response(200, stream=Pieces(document, 2))
+    app = relay()
+    answer, peak = peak_while(lambda: call(app, "GET", b"/api/v1/sdk/ruleset"))
+    print(f"tracemalloc peak: {peak} bytes")  # noqa: T201
+    assert peak < 2 * forward.MAX_ANSWER_BYTES, f"tracemalloc peak {peak} bytes"
+    assert (answer.status, answer.body) == (200, document)
+
+
+def test_bytes_after_a_compressed_document_are_not_kept_and_pass_the_cap(
+    relay, upstream, call
+):
+    """A small gzip document, then more than the cap in further bytes: zlib is
+    fed nothing after the document's end, and the bytes as sent still count."""
+    head = gzip.compress(DOCUMENT)
+    rest = forward.MAX_ANSWER_BYTES // 65536 + 1
+    upstream.reply = lambda request: httpx.Response(
+        200,
+        stream=Pieces(head, len(head), after=rest),
+        headers={"Content-Encoding": "gzip"},
+    )
+    app = relay()
+    answer, peak = peak_while(lambda: call(app, "GET", b"/api/v1/sdk/ruleset"))
+    print(f"tracemalloc peak: {peak} bytes")  # noqa: T201
+    assert peak < forward.MAX_ANSWER_BYTES, f"tracemalloc peak {peak} bytes"
+    assert answer.status == 502
+    assert answer.json() == {"detail": forward.ANSWER_TOO_LARGE}
+
+
+def test_compressed_bytes_past_the_cap_are_502_though_they_decompress_to_less(
+    relay, upstream, call
+):
+    """Stored (level 0) gzip of random bytes: a little longer as sent than
+    decompressed, so only the count of the bytes as sent refuses it."""
+    plain = os.urandom(forward.MAX_ANSWER_BYTES - 64)
+    packer = zlib.compressobj(0, zlib.DEFLATED, zlib.MAX_WBITS | 16)
+    packed = packer.compress(plain) + packer.flush()
+    assert len(plain) <= forward.MAX_ANSWER_BYTES < len(packed)
+    upstream.reply = lambda request: httpx.Response(
+        200, stream=httpx.ByteStream(packed), headers={"Content-Encoding": "gzip"}
+    )
+    answer = call(relay(), "GET", b"/api/v1/sdk/ruleset")
+    assert answer.status == 502
+    assert answer.json() == {"detail": forward.ANSWER_TOO_LARGE}
+
+
+def test_an_answer_whose_compressed_bytes_pass_the_cap_is_502(relay, upstream, call):
+    """The bytes as sent are counted too, whatever they decompress to."""
+    upstream.reply = lambda request: httpx.Response(
+        200,
+        content=b"x" * (forward.MAX_ANSWER_BYTES + 1),
+        headers={"Content-Encoding": "identity"},
+    )
+    answer = call(relay(), "GET", b"/api/v1/sdk/ruleset")
+    assert answer.status == 502
+    assert answer.json() == {"detail": forward.ANSWER_TOO_LARGE}

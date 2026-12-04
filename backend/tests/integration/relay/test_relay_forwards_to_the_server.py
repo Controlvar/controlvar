@@ -141,9 +141,16 @@ def relayed(
     content: bytes = b"",
     **environ: str,
 ) -> httpx.Response:
-    """One request through a relay whose upstream is the API."""
+    """One request through a relay whose upstream is the API. It holds no
+    ruleset (it has not polled), so it forwards every request."""
     relay = create_app(
-        Settings.from_environ({"CONTROLVAR_API_URL": API_URL, **environ}),
+        Settings.from_environ(
+            {
+                "CONTROLVAR_API_URL": API_URL,
+                "CONTROLVAR_SERVER_KEY": "relay-own-key-0001",
+                **environ,
+            }
+        ),
         transport=httpx.ASGITransport(app=app),
     )
 

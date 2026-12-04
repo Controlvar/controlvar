@@ -30,6 +30,10 @@ page with it, move too:
 * ``LOCAL`` holds the local-evaluation timings of the two SDKs that evaluate
   locally: the refresh interval, its minimum and jitter, the backoff cap, and
   the wait after a refusal.
+* ``RELAY`` holds the same timings of the flag relay's own polls (relay/), and
+  the two figures the page derives from them: a flag the relay answers itself
+  reaches it within 33 seconds, and an SDK in server mode behind it within
+  that plus its cache lifetime, 5 minutes 33 seconds.
 
 Plain file reads only: ``scripts/core_build.sh``'s copy has no ``.git``. The
 file reads no page and matches no ``DOCS_READER`` pattern, so the docs-only gate
@@ -53,6 +57,7 @@ pytestmark = [pytest.mark.unit]
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 SDK = REPO_ROOT / "sdk"
+RELAY_SOURCE = REPO_ROOT / "relay" / "controlvar_relay"
 
 #: Seconds in one unit of a number as the source writes it.
 MS = Fraction(1, 1000)
@@ -429,6 +434,41 @@ JITTER: Dict[str, Tuple[str, str]] = {
 #: "within 33 seconds": the refresh interval at the top of its jitter.
 LOCAL_WORST_SECONDS = 33
 
+#: The flag relay's polls: (file under relay/controlvar_relay/, pattern,
+#: number as the page states it). The page says 30 seconds, give or take 10%,
+#: at least 5, up to 5 minutes apart, every 10 minutes after a refusal.
+RELAY: Dict[str, Pin] = {
+    "refresh": Pin(
+        "settings.py", r"^DEFAULT_REFRESH_INTERVAL_SECONDS = (?P<value>[0-9_]+)$", 30
+    ),
+    "minimum": Pin(
+        "settings.py", r"^MIN_REFRESH_INTERVAL_SECONDS = (?P<value>[0-9_]+)$", 5
+    ),
+    "backoff": Pin("polls.py", r"^MAX_BACKOFF_SECONDS = (?P<value>[0-9_.]+)$", 300),
+    "refused": Pin("polls.py", r"^REFUSED_RETRY_SECONDS = (?P<value>[0-9_.]+)$", 600),
+}
+RELAY_JITTER = (
+    "polls.py",
+    r"^ +return self\._interval \* self\._uniform\((?P<low>[0-9.]+), (?P<high>[0-9.]+)\)$",
+)
+#: "within 33 seconds": a flag the relay answers itself, at the top of the
+#: relay's jitter; a local-evaluation SDK through the relay fetches the
+#: server's ruleset itself, so its own 33 seconds hold.
+RELAY_WORST_SECONDS = 33
+#: "5 minutes 33 seconds": an SDK in server mode behind the relay keeps the
+#: relay's answer for its cache lifetime.
+THROUGH_THE_RELAY_SECONDS = 5 * 60 + 33
+
+
+def relay_read_once(path: str, pattern: str) -> re.Match:
+    """:func:`read_once` for a file of the relay's."""
+    text = (RELAY_SOURCE / path).read_text(encoding="utf-8")
+    found = list(re.finditer(pattern, text, re.MULTILINE))
+    assert len(found) == 1, (
+        f"relay/controlvar_relay/{path}: {pattern!r} matched {len(found)} times, not once"
+    )
+    return found[0]
+
 
 #: Directories under sdk/ that are not SDKs, with what keeps them out of the
 #: table: the MCP server asks the API on every call and keeps no answer, so
@@ -624,6 +664,23 @@ def test_local_evaluation_timings_are_the_numbers_the_page_states(sdk):
         "the page says give or take 10%"
     )
     assert seconds(LOCAL[sdk]["refresh"]) * high == LOCAL_WORST_SECONDS
+
+
+def test_the_flag_relays_timings_are_the_numbers_the_page_states():
+    for name, pin in RELAY.items():
+        found = number(relay_read_once(pin.path, pin.pattern)) * pin.unit
+        assert found == pin.stated, (
+            f"relay {name}: relay/controlvar_relay/{pin.path} says {found} s,"
+            f" the page {pin.stated} s"
+        )
+    jitter = relay_read_once(*RELAY_JITTER)
+    low, high = number(jitter, "low"), number(jitter, "high")
+    assert (low, high) == (Fraction(9, 10), Fraction(11, 10)), (
+        "the page says give or take 10%"
+    )
+    refresh = number(relay_read_once(RELAY["refresh"].path, RELAY["refresh"].pattern))
+    assert refresh * high == RELAY_WORST_SECONDS == LOCAL_WORST_SECONDS
+    assert RELAY_WORST_SECONDS + REMOTE_SECONDS == THROUGH_THE_RELAY_SECONDS
 
 
 def test_the_mobile_sdks_serve_their_stored_answer_offline_by_default():

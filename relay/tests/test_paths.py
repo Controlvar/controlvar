@@ -11,7 +11,7 @@ import json
 
 import pytest
 from controlvar_relay.app import NOT_FORWARDED, ROWS, match
-from controlvar_relay.paths import FORWARD, PATHS, REFUSE
+from controlvar_relay.paths import ANSWER, FORWARD, PATHS, REFUSE
 
 pytestmark = [pytest.mark.unit]
 
@@ -33,11 +33,16 @@ def assert_not_forwarded(answer, upstream) -> None:
     assert upstream.requests == []
 
 
-def test_every_row_is_forwarded_except_the_visual_editor_sign_in():
+def test_every_row_is_answered_or_forwarded_except_the_visual_editor_sign_in():
     assert [(m, t) for m, t, a in PATHS if a == REFUSE] == [
         ("POST", "/api/v1/visual-editor/tickets/claim")
     ]
-    assert {a for _, _, a in PATHS} == {FORWARD, REFUSE}
+    assert [(m, t) for m, t, a in PATHS if a == ANSWER] == [
+        ("GET", "/api/v1/feature-flags/evaluate/{flag_key}"),
+        ("POST", "/api/v1/feature-flags/evaluate/{flag_key}"),
+        ("GET", "/api/v1/feature-flags/user/{user_id}"),
+    ]
+    assert {a for _, _, a in PATHS} == {FORWARD, ANSWER, REFUSE}
     assert len({(m, t) for m, t, _ in PATHS}) == len(PATHS) == 17
 
 
@@ -56,7 +61,8 @@ def test_each_row_is_the_one_its_own_path_matches(row):
         ("GET", b"/api/v1/tracking/split-url/abc"),
         ("POST", b"/api/v1/feature-flags/"),
         ("GET", b"/api/v1/feature-flags/evaluate"),
-        ("GET", b"/health"),
+        ("GET", b"/health/"),
+        ("GET", b"/healthz"),
         ("GET", b"/"),
         ("GET", b"/docs"),
         ("POST", b"/api/v2/tracking/track"),
