@@ -12,7 +12,8 @@ This guide explains how to use the authentication features of Controlvar, includ
     `local`, sign in with `POST /api/v1/auth/login`; an administrator creates accounts
     and resets passwords.
 
-    The dashboard does not yet sign in with Cognito. Sign in through the API with
+    The dashboard signs in with Cognito through the Hosted UI when
+    `COGNITO_DOMAIN` is set (beta: tested against a stand-in, not a real user pool). Sign in through the API with
     `POST /api/v1/auth/token`. SSO sign-in needs `AUTH_PROVIDER=local`.
 
 ## Account Registration
@@ -43,8 +44,8 @@ answer 404 and an administrator creates your account
 1. `POST /api/v1/auth/signup` with `username`, `password`, `email`, `given_name` and
    `family_name`. Cognito emails a verification code to the address.
 2. `POST /api/v1/auth/confirm` with `username` and the `confirmation_code` from the email.
-3. Sign in with `POST /api/v1/auth/token` (form fields `username` and `password`). The
-   dashboard does not yet sign in with Cognito.
+3. Sign in with `POST /api/v1/auth/token` (form fields `username` and `password`). The dashboard signs in with Cognito through the Hosted UI when
+   `COGNITO_DOMAIN` is set (beta: tested against a stand-in, not a real user pool).
 
 ### Email Verification
 
@@ -58,8 +59,8 @@ answer 404 and an administrator creates your account
 2. Enter your email address and password
 3. Click "Sign in"
 
-This is the sign-in for `AUTH_PROVIDER=local`. With `cognito`, the dashboard does not yet
-sign in; see the note at the top of this page.
+This is the sign-in for `AUTH_PROVIDER=local`. With `cognito` and `COGNITO_DOMAIN` set, the dashboard signs in
+through the Hosted UI; see the note at the top of this page.
 
 ### Login Security Features
 

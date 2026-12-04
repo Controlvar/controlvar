@@ -63,10 +63,10 @@ text = "Signing in under Cognito"
 by = ["exempt:label"]
 
 [[unit]]
-text = "The dashboard does not yet sign in with Cognito."
+text = "The dashboard signs in with Cognito through the Hosted UI when COGNITO_DOMAIN is set (beta: tested against a stand-in, not a real user pool)."
 by = [
-    "test:backend/tests/unit/api/test_local_auth.py::TestLoginEndpoint::test_login_404_under_cognito_provider",
-    "test:frontend/src/tests/contexts/AuthContext.test.tsx",
+    "test:frontend/src/tests/auth/hosted-ui-login.test.tsx",
+    "test:backend/tests/unit/api/test_auth_config_route.py::test_under_cognito_it_gives_the_hosted_ui_and_nothing_else",
 ]
 count = 2
 
@@ -85,15 +85,18 @@ by = [
 ]
 
 [[unit]]
-text = "Under AUTH_PROVIDER=cognito the dashboard's sign-in form answers that its endpoint is not available, and an SSO sign-in does not sign the user in."
+text = "Under AUTH_PROVIDER=cognito the dashboard's sign-in page has one button, which goes to the Hosted UI, and no password form."
+by = ["test:frontend/src/tests/auth/hosted-ui-login.test.tsx"]
+
+[[unit]]
+text = "An SSO sign-in does not sign the user in."
 by = [
-    "test:backend/tests/unit/services/test_cognito_mode_needs_no_iam.py::test_under_cognito_the_dashboards_sign_in_endpoint_is_not_available",
     "test:backend/tests/unit/services/test_cognito_mode_needs_no_iam.py::test_under_cognito_a_token_the_platform_issued_signs_nobody_in",
     "test:modules/backend/tests/unit/api/test_sso_ends_with_the_platforms_token.py::test_the_sso_routes_answer_with_the_platforms_own_token",
 ]
 
 [[unit]]
-text = "Dashboard sign-in under Cognito is tracked in #708."
+text = "Checking dashboard sign-in against a real user pool is tracked in #708."
 by = ["exempt:navigation"]
 
 [[unit]]

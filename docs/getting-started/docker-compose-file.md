@@ -111,8 +111,8 @@ require a token on `/metrics`; `WEB_CONCURRENCY` for more uvicorn workers. `AUTH
 switches authentication to Amazon Cognito; the compose file passes `COGNITO_USER_POOL_ID`,
 `COGNITO_CLIENT_ID` and `COGNITO_DOMAIN` from `.env` to the `api` service, empty by default,
 and `AWS_REGION`, `us-west-2` by default. Add the AWS credentials to the `api` service's
-environment yourself: the compose file does not pass them through. The dashboard does not
-yet sign in with Cognito. Sign in through the API with `POST /api/v1/auth/token`. SSO
+environment yourself: the compose file does not pass them through. The dashboard signs in with Cognito through the Hosted UI when
+`COGNITO_DOMAIN` is set (beta: tested against a stand-in, not a real user pool). Sign in through the API with `POST /api/v1/auth/token`. SSO
 sign-in needs `AUTH_PROVIDER=local`. See [Signing in under Cognito](../cognito_integration.md#signing-in-under-cognito).
 
 The compose file passes `WAREHOUSE_CREDENTIALS_KEYS`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`
