@@ -2018,3 +2018,15 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "GET/POST /api/v1/feature-flags/evaluate/{flag_key}, GET /api/v1/feature-flags/user/{user_id}, GET /api/v1/sdk/ruleset | #2014 | A flag can require other flags. reason gains the value prerequisite: the flag is on, but a flag it requires does not give the user what it requires, so enabled is false and value is the off value; /user answers such a flag false. The ruleset lists an active flag that requires another as \"evaluation\": \"remote\". The response schemas do not change."
+by = ["test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_every_route_answers_every_user_alike", "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_an_unmet_value_flag_serves_its_off_value", "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot"]
+
+[[unit]]
+text = "DELETE /api/v1/feature-flags/{flag_id} | #2014 | A flag that other flags require is not deleted: the answer is 409 with code flag_is_prerequisite, a message and feature_flags, the flags that require it. The OpenAPI document gains the 409."
+by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_deleting_a_flag_others_require_answers_409_and_deletes_nothing", "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot"]
+
+[[unit]]
+text = "GET/PUT /api/v1/feature-flags/{flag_id}/prerequisites (beta) | #2014 | Two new beta operations: the flags a flag requires, and the keys of the flags that require it (Flag prerequisites)."
+by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_a_list_is_stored_sorted_and_read_back", "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot"]

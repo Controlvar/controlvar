@@ -9949,6 +9949,60 @@
         "title": "FlagEvaluationRequest",
         "type": "object"
       },
+      "FlagPrerequisites": {
+        "description": "A flag's prerequisites, and the flags that require it.",
+        "properties": {
+          "prerequisites": {
+            "description": "The flags this flag requires, by key",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PrerequisiteOn"
+                },
+                {
+                  "$ref": "#/components/schemas/PrerequisiteValue"
+                }
+              ]
+            },
+            "title": "Prerequisites",
+            "type": "array"
+          },
+          "required_by": {
+            "description": "The keys of the flags that require this flag, sorted",
+            "items": {
+              "type": "string"
+            },
+            "title": "Required By",
+            "type": "array"
+          }
+        },
+        "required": [
+          "prerequisites",
+          "required_by"
+        ],
+        "title": "FlagPrerequisites",
+        "type": "object"
+      },
+      "FlagPrerequisitesUpdate": {
+        "additionalProperties": false,
+        "description": "The body of ``PUT …/prerequisites``: the whole list.",
+        "properties": {
+          "prerequisites": {
+            "description": "The flags this flag requires, at most 10. It replaces the stored list; [] clears it.",
+            "items": {
+              "$ref": "#/components/schemas/Prerequisite"
+            },
+            "maxItems": 10,
+            "title": "Prerequisites",
+            "type": "array"
+          }
+        },
+        "required": [
+          "prerequisites"
+        ],
+        "title": "FlagPrerequisitesUpdate",
+        "type": "object"
+      },
       "FlagPromotion": {
         "additionalProperties": false,
         "description": "The environment to copy a flag's settings from.",
@@ -14324,6 +14378,91 @@
           "power_target"
         ],
         "title": "PowerCurveResponse",
+        "type": "object"
+      },
+      "Prerequisite": {
+        "additionalProperties": false,
+        "description": "One flag the flag requires: on (``\"is\": \"on\"``), or serving a value\n(``\"value\"``). Exactly one of the two.",
+        "properties": {
+          "is": {
+            "const": "on",
+            "description": "Required to be on for the user. The only requirement a boolean flag takes.",
+            "title": "Is",
+            "type": "string"
+          },
+          "key": {
+            "description": "The key of the flag required",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "object"
+              },
+              {
+                "type": "array"
+              }
+            ],
+            "description": "Required to be on for the user and to serve this value. Not the flag's off value, and a value it serves while on in some environment: its on value, a value of its split, or a rule's own value.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "Prerequisite",
+        "type": "object"
+      },
+      "PrerequisiteOn": {
+        "additionalProperties": false,
+        "description": "A flag required to be on.",
+        "properties": {
+          "is": {
+            "const": "on",
+            "title": "Is",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "is"
+        ],
+        "title": "PrerequisiteOn",
+        "type": "object"
+      },
+      "PrerequisiteValue": {
+        "additionalProperties": false,
+        "description": "A flag required to be on and to serve ``value``.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "title": "PrerequisiteValue",
         "type": "object"
       },
       "PreviewLinkCreate": {
@@ -30094,7 +30233,7 @@
     },
     "/api/v1/feature-flags/evaluate/{flag_key}": {
       "get": {
-        "description": "Evaluate a feature flag for a specific user.\n\nThis endpoint evaluates whether a feature flag is enabled for a specific user\nbased on the flag's status, targeting rules, and rollout percentage. Pass the\nuser's attributes as ``context=<url-encoded JSON object>`` so targeting rules\n(dashboard or native shape) can be matched.\n\nThis endpoint is intended to be called by client applications to determine\nif a feature should be enabled for a specific user.\n\n**Authentication**: Requires a valid API key in the X-API-Key header.\n\nReturns:\n    ``{\"key\", \"enabled\", \"value\", \"value_type\", \"config\", \"reason\"}``\n    where ``reason`` is one of ``targeting_rule`` (a rule matched and its\n    rollout % decided), ``rollout`` (the global rollout % decided),\n    ``inactive`` (the flag exists but is not ACTIVE: ``enabled`` is false)\n    or ``error``. ``value`` is the flag's ``on_value`` when ``enabled`` is\n    true and its ``off_value`` otherwise (for a boolean flag, ``value``\n    equals ``enabled``); ``value_type`` is the flag's type. ``config`` is\n    always null.\n\nRaises:\n    HTTPException 401: If the API key is invalid\n    HTTPException 404: If no feature flag has this key. A flag that exists\n        but is not ACTIVE is not a 404: it answers 200 with ``enabled: false``\n        and ``reason: \"inactive\"``.\n    HTTPException 422: If ``context`` is not valid JSON object",
+        "description": "Evaluate a feature flag for a specific user.\n\nThis endpoint evaluates whether a feature flag is enabled for a specific user\nbased on the flag's status, targeting rules, and rollout percentage. Pass the\nuser's attributes as ``context=<url-encoded JSON object>`` so targeting rules\n(dashboard or native shape) can be matched.\n\nThis endpoint is intended to be called by client applications to determine\nif a feature should be enabled for a specific user.\n\n**Authentication**: Requires a valid API key in the X-API-Key header.\n\nReturns:\n    ``{\"key\", \"enabled\", \"value\", \"value_type\", \"config\", \"reason\"}``\n    where ``reason`` is one of ``targeting_rule`` (a rule matched and its\n    rollout % decided), ``rollout`` (the global rollout % decided),\n    ``inactive`` (the flag exists but is not ACTIVE: ``enabled`` is false),\n    ``prerequisite`` (the flag is on, but a flag it requires does not give\n    this user what it requires: ``enabled`` is false) or ``error``.\n    ``value`` is the flag's ``on_value`` when ``enabled`` is\n    true and its ``off_value`` otherwise (for a boolean flag, ``value``\n    equals ``enabled``); ``value_type`` is the flag's type. ``config`` is\n    always null.\n\nRaises:\n    HTTPException 401: If the API key is invalid\n    HTTPException 404: If no feature flag has this key. A flag that exists\n        but is not ACTIVE is not a 404: it answers 200 with ``enabled: false``\n        and ``reason: \"inactive\"``.\n    HTTPException 422: If ``context`` is not valid JSON object",
         "operationId": "evaluate_feature_flag_api_v1_feature_flags_evaluate__flag_key__get",
         "parameters": [
           {
@@ -30208,7 +30347,7 @@
         ]
       },
       "post": {
-        "description": "Evaluate a feature flag for a specific user, sending the targeting context\nin the request body instead of the query string.\n\nBody: ``{\"user_id\": \"...\", \"context\": {...}}``. Returns the same\n``{\"key\", \"enabled\", \"value\", \"value_type\", \"config\", \"reason\"}`` payload\nas the GET variant: ``value`` is the flag's ``on_value`` when ``enabled``\nis true and its ``off_value`` otherwise (for a boolean flag, ``value``\nequals ``enabled``); ``value_type`` is the flag's type. ``config`` is\nalways null.\n\n**Authentication**: Requires a valid API key in the X-API-Key header.\n\nRaises:\n    HTTPException 401: If the API key is invalid\n    HTTPException 404: If no feature flag has this key. A flag that exists\n        but is not ACTIVE is not a 404: it answers 200 with ``enabled: false``\n        and ``reason: \"inactive\"``.\n    HTTPException 422: If the body is invalid",
+        "description": "Evaluate a feature flag for a specific user, sending the targeting context\nin the request body instead of the query string.\n\nBody: ``{\"user_id\": \"...\", \"context\": {...}}``. Returns the same\n``{\"key\", \"enabled\", \"value\", \"value_type\", \"config\", \"reason\"}`` payload\nas the GET variant, with the same ``reason`` values, ``prerequisite``\nincluded: ``value`` is the flag's ``on_value`` when ``enabled``\nis true and its ``off_value`` otherwise (for a boolean flag, ``value``\nequals ``enabled``); ``value_type`` is the flag's type. ``config`` is\nalways null.\n\n**Authentication**: Requires a valid API key in the X-API-Key header.\n\nRaises:\n    HTTPException 401: If the API key is invalid\n    HTTPException 404: If no feature flag has this key. A flag that exists\n        but is not ACTIVE is not a 404: it answers 200 with ``enabled: false``\n        and ``reason: \"inactive\"``.\n    HTTPException 422: If the body is invalid",
         "operationId": "evaluate_feature_flag_post_api_v1_feature_flags_evaluate__flag_key__post",
         "parameters": [
           {
@@ -30305,7 +30444,7 @@
     },
     "/api/v1/feature-flags/user/{user_id}": {
       "get": {
-        "description": "Get all active feature flags for a specific user.\n\nThis endpoint evaluates all active feature flags for a specific user\nand returns a dictionary mapping flag keys to boolean values indicating\nwhether each flag is enabled for the user. Pass the user's attributes as\n``context=<url-encoded JSON object>`` so targeting rules can be matched.\n\nThis endpoint is intended to be called by client applications to initialize\nfeature flags for a user session.\n\n**Authentication**: Requires a valid API key in the X-API-Key header.\n\nReturns:\n    Dict[str, bool]: Dictionary mapping flag keys to boolean values\n\nRaises:\n    HTTPException 401: If the API key is invalid\n    HTTPException 422: If ``context`` is not a valid JSON object",
+        "description": "Get all active feature flags for a specific user.\n\nThis endpoint evaluates all active feature flags for a specific user\nand returns a dictionary mapping flag keys to boolean values indicating\nwhether each flag is enabled for the user. Pass the user's attributes as\n``context=<url-encoded JSON object>`` so targeting rules can be matched.\n\nThis endpoint is intended to be called by client applications to initialize\nfeature flags for a user session.\n\n**Authentication**: Requires a valid API key in the X-API-Key header.\n\nA flag that requires other flags (its prerequisites) is true only when\neach of them gives this user what it requires, in the key's environment;\notherwise it is false, as for ``reason: \"prerequisite\"`` on the evaluate\nroutes.\n\nReturns:\n    Dict[str, bool]: Dictionary mapping flag keys to boolean values\n\nRaises:\n    HTTPException 401: If the API key is invalid\n    HTTPException 422: If ``context`` is not a valid JSON object",
         "operationId": "get_user_flags_api_v1_feature_flags_user__user_id__get",
         "parameters": [
           {
@@ -30412,7 +30551,7 @@
     },
     "/api/v1/feature-flags/{flag_id}": {
       "delete": {
-        "description": "Delete a feature flag.\n\nThis endpoint deletes an existing feature flag. Access is by permission,\nnot ownership: ADMIN and DEVELOPER may delete any flag, and in the full\nprofile so may anyone whose custom role or direct grant gives\nfeature_flag (delete); anyone else gets 403.\n\nDeleting a feature flag has the following effects:\n- The feature flag and its related data are permanently removed, except\n  its events: those are kept, with `feature_flag_id` set to null\n- An audit record of the deletion is written with it: if the record cannot\n  be written, nothing is deleted and the request answers 500\n\n**Note**: This operation cannot be undone. For active feature flags, consider\nchanging the status to 'archived' instead.\n\nReturns:\n    None: No content, feature flag was successfully deleted\n\nRaises:\n    HTTPException 403: If the user doesn't have permission to delete this feature flag\n    HTTPException 404: If the feature flag doesn't exist\n    HTTPException 500: The audit record could not be written; nothing was deleted",
+        "description": "Delete a feature flag.\n\nThis endpoint deletes an existing feature flag. Access is by permission,\nnot ownership: ADMIN and DEVELOPER may delete any flag, and in the full\nprofile so may anyone whose custom role or direct grant gives\nfeature_flag (delete); anyone else gets 403.\n\nDeleting a feature flag has the following effects:\n- The feature flag and its related data are permanently removed, except\n  its events: those are kept, with `feature_flag_id` set to null\n- An audit record of the deletion is written with it: if the record cannot\n  be written, nothing is deleted and the request answers 500\n\nA flag that other flags require (their prerequisites) is not deleted: the\nrequest answers 409 with `code` `flag_is_prerequisite`, a `message`, and\n`feature_flags`, each `{id, key, name, environments}` (the environments\nit is on in). Remove it from their prerequisites first. Archiving it is\nallowed, and keeps those flags off.\n\n**Note**: This operation cannot be undone. For active feature flags, consider\nchanging the status to 'archived' instead.\n\nReturns:\n    None: No content, feature flag was successfully deleted\n\nRaises:\n    HTTPException 403: If the user doesn't have permission to delete this feature flag\n    HTTPException 404: If the feature flag doesn't exist\n    HTTPException 409: Other flags require this flag; nothing was deleted\n    HTTPException 500: The audit record could not be written; nothing was deleted",
         "operationId": "delete_feature_flag_api_v1_feature_flags__flag_id__delete",
         "parameters": [
           {
@@ -30464,6 +30603,9 @@
               }
             },
             "description": "Feature flag not found"
+          },
+          "409": {
+            "description": "Other flags require this flag (`code`: `flag_is_prerequisite`); nothing was deleted"
           },
           "422": {
             "content": {
@@ -31530,6 +31672,136 @@
         "tags": [
           "Advanced Toggle"
         ]
+      }
+    },
+    "/api/v1/feature-flags/{flag_id}/prerequisites": {
+      "get": {
+        "description": "Get a feature flag's prerequisites (beta).\n\n`prerequisites` lists the flags this flag requires, by key: `\"is\": \"on\"`\nfor a flag required to be on, `value` for one required to serve that\nvalue. `required_by` lists the keys of the flags that require this one.\nBoth are sorted by key.\n\nRaises:\n    HTTPException 403: Not enough permissions to read this feature flag\n    HTTPException 404: No feature flag has this id",
+        "operationId": "get_flag_prerequisites_api_v1_feature_flags__flag_id__prerequisites_get",
+        "parameters": [
+          {
+            "description": "The ID of the feature flag",
+            "in": "path",
+            "name": "flag_id",
+            "required": true,
+            "schema": {
+              "description": "The ID of the feature flag",
+              "format": "uuid",
+              "title": "Flag Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagPrerequisites"
+                }
+              }
+            },
+            "description": "The flags it requires, and the flags that require it"
+          },
+          "401": {
+            "description": "Authentication failed"
+          },
+          "403": {
+            "description": "Not enough permissions to access this feature flag"
+          },
+          "404": {
+            "description": "No feature flag has this id"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get a feature flag's prerequisites (beta)",
+        "tags": [
+          "Feature Flags"
+        ],
+        "x-stability": "beta"
+      },
+      "put": {
+        "description": "Set a feature flag's prerequisites (beta).\n\nThe list replaces the stored one; `[]` clears it. A flag is on for a user\nonly while every flag it requires is on for that user, and serves the\nvalue named where there is one; otherwise the user gets its off value\nand `reason: \"prerequisite\"`. The list applies in every environment, and\neach requirement is checked in the caller's environment.\n\nEach entry is `{\"key\": k, \"is\": \"on\"}` or `{\"key\": k, \"value\": v}`, never\nboth. A boolean flag can only be required to be on. A value is checked\nagainst the required flag's value type, is never its off value, and is\none it serves while on in some environment now (its on value, a value of\nits split, or a rule's own value). At most 10 entries.\n\nRefused with 422, each at its entry: a key listed twice, a key no flag\nhas, the flag's own key, a value as above. Refused with 409: a cycle, a\nchain of more than 3 links through this flag, or a flag reaching more than\n20 flags through prerequisites. Archived flags may be required: they are\noff everywhere. A list equal to the stored one changes nothing.\n\nThe change and its audit entry are saved together: if the entry cannot be\nwritten, nothing is changed and the request answers 500.\n\n**Permissions**: ADMIN and DEVELOPER may change any flag, and in the full\nprofile so may anyone whose custom role or direct grant gives\nfeature_flag (update); anyone else gets 403. While any environment\nrequires approval for flag changes, every request answers 403: a flag's\nprerequisites apply in every environment and cannot be sent for approval\nyet.\n\nRaises:\n    HTTPException 403: If the user doesn't have permission to update this\n        feature flag, or an environment requires approval\n    HTTPException 404: No feature flag has this id\n    HTTPException 409: A cycle, too deep a chain or too wide a reach\n    HTTPException 422: The body or an entry is not valid\n    HTTPException 500: Nothing was changed",
+        "operationId": "update_flag_prerequisites_api_v1_feature_flags__flag_id__prerequisites_put",
+        "parameters": [
+          {
+            "description": "The ID of the feature flag",
+            "in": "path",
+            "name": "flag_id",
+            "required": true,
+            "schema": {
+              "description": "The ID of the feature flag",
+              "format": "uuid",
+              "title": "Flag Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlagPrerequisitesUpdate",
+                "description": "The flags this flag requires"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagPrerequisites"
+                }
+              }
+            },
+            "description": "The flags it requires, as stored, and the flags that require it"
+          },
+          "401": {
+            "description": "Authentication failed"
+          },
+          "403": {
+            "description": "Not enough permissions to update this feature flag"
+          },
+          "404": {
+            "description": "No feature flag has this id"
+          },
+          "409": {
+            "description": "The list would make a cycle, a chain of more than 3 links, or let a flag reach more than 20 flags through prerequisites; nothing was changed"
+          },
+          "422": {
+            "description": "An entry cannot be stored: listed twice, no flag has the key, the flag itself, or a value the required flag cannot be required to serve; nothing was changed"
+          },
+          "500": {
+            "description": "The change or its audit entry could not be saved; nothing was changed"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Set a feature flag's prerequisites (beta)",
+        "tags": [
+          "Feature Flags"
+        ],
+        "x-stability": "beta"
       }
     },
     "/api/v1/feature-flags/{flag_id}/toggle": {

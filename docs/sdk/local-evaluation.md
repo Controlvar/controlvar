@@ -163,6 +163,9 @@ Anything else is evaluated by the server, for the flag or for that one evaluatio
   rule that has a value of its own. While such a flag is on, the
   ruleset marks it `"remote"` and carries neither its values nor its rules, and bulk calls go to
   the server, as above;
+- a flag that requires other flags ([Flag prerequisites](../api/endpoints.md#flag-prerequisites-beta)):
+  no release of either SDK evaluates one locally. While it is on, the ruleset marks it `"remote"`,
+  and bulk calls go to the server, as above;
 - an attribute whose type does not match the rule (a string against a number, a boolean, a numeric
   string such as `"10"`); the server's type coercions are not reproduced;
 - a number larger than 2^53 − 1 in magnitude, and a non-finite one;

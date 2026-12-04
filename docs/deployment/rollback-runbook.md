@@ -477,13 +477,21 @@ release that stored them is still serving (the database is downgraded before
 the API is rolled back), and run it again. An empty table is dropped. Once the
 downgrade has committed, the release still serving answers `500` to every flag
 evaluation (one flag or a user's flags), flag list and ruleset request, until
-the API is rolled back.
+the API is rolled back. A flag delete and both prerequisites routes answer
+`500` then too.
 
 The downgrade waits at most 0.5 s for each lock it needs, on `feature_flags`
 and then on `flag_prerequisites`, behind any session that has read or written
 either and not ended its transaction. It holds them until it commits, so flag
 reads wait until then. If a lock cannot be taken in time, or a deadlock is
 detected, it stops with nothing changed, and is simply run again.
+
+Rolling the API image back below 0.50.0 without the downgrade leaves the
+prerequisites stored, and a release before 0.50.0 serves a flag without
+checking its prerequisites, and answers `500` to deleting a flag another flag
+requires, deleting nothing. A task still running 0.49.0 during a rolling
+upgrade does the same, so add prerequisites only once every API task runs
+0.50.0.
 
 From a release that carries `t1932_experiment_coverage`, its downgrade runs
 before this one, in the same run. When this one refuses, nothing of either

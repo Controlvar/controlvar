@@ -107,6 +107,10 @@ WORDS = {
     (E + "flag_environments.py", "update_flag_environment"): [
         (("feature_flag", "update"), "its settings in each environment")
     ],
+    # The flags a flag requires (#2014): a change of the flag, as unarchive is.
+    (E + "flag_prerequisites.py", "update_flag_prerequisites"): [
+        (("feature_flag", "update"), "Change any flag")
+    ],
     # Who requested and who decided an approval request is shown as the
     # audit log shows another user's entries (#2013).
     ("api/flag_approval_gate.py", "read_requests"): [
@@ -179,6 +183,7 @@ NO_WORDS = {
     (E + "feature_flags.py", "list_feature_flags"),
     (E + "flag_environments.py", "_readable_flag"),
     (E + "flag_environments.py", "get_environment_flag_settings"),
+    (E + "flag_prerequisites.py", "get_flag_prerequisites"),
     (E + "global_holdout.py", "get_holdout_results"),
     (E + "llm_experiments.py", "get_llm_experiment"),
     (E + "llm_experiments.py", "list_llm_experiments"),

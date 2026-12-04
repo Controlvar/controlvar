@@ -256,8 +256,9 @@ def requests_of(fresh, flag_ids: Iterable[Any]) -> List[FlagApprovalRequest]:
 
 
 def rows(fresh, flag_ids: Iterable[Any]) -> Dict[str, List[str]]:
-    """Every stored row of these flags, their side rows, schedules and stages,
-    as Postgres's own JSON text: equal exactly when nothing was written."""
+    """Every stored row of these flags, their side rows, prerequisites,
+    schedules and stages, as Postgres's own JSON text: equal exactly when
+    nothing was written."""
     ids = [str(i) for i in flag_ids]
     session = fresh()
     try:
@@ -265,6 +266,7 @@ def rows(fresh, flag_ids: Iterable[Any]) -> Dict[str, List[str]]:
         for table, where in (
             ("feature_flags", "id"),
             ("flag_environment_settings", "feature_flag_id"),
+            ("flag_prerequisites", "feature_flag_id"),
             ("rollout_schedules", "feature_flag_id"),
             ("flag_approval_requests", "feature_flag_id"),
         ):
@@ -560,6 +562,15 @@ REQUESTS: Dict[Tuple[str, str], Tuple[str, Callable[[World], Tuple]]] = {
         lambda w: (
             f"{F}/{w.flag.id}/environments/production/promote",
             {"from": "staging"},
+            None,
+        ),
+    ),
+    # Requiring the archived flag would turn the flag off for every user.
+    ("PUT", f"{F}/{{flag_id}}/prerequisites"): (
+        "person",
+        lambda w: (
+            f"{F}/{w.flag.id}/prerequisites",
+            {"prerequisites": [{"key": w.archived.key, "is": "on"}]},
             None,
         ),
     ),
@@ -921,6 +932,30 @@ def test_a_flag_level_field_that_differs_is_refused_while_any_is_protected(
     before = rows(fresh, [flag.id])
     response = client.put(
         f"{FLAGS}/{flag.id}", json=body, headers=auth(people["developer"])
+    )
+    assert response.status_code == 403, response.text
+    assert response.json() == {"detail": gate.flag_level_refusal_text([environment])}
+    assert rows(fresh, [flag.id]) == before
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("environment", ["production", "staging", "development"])
+@pytest.mark.parametrize("change", ["the stored list", "a new list"])
+def test_a_flags_prerequisites_are_refused_while_any_is_protected(
+    client, db_session, fresh, people, environment, change
+):
+    """A flag's prerequisites apply in every environment (#2014): while any
+    environment requires approval, a PUT is refused without comparing, so the
+    list it already has is refused too, and nothing is written."""
+    flag = _stable_flag(db_session, people)
+    required = make_flag(db_session, PREFIX, people["developer"], ACTIVE, 100, None)
+    entries = [{"key": required.key, "is": "on"}] if change == "a new list" else []
+    protect(db_session, environment)
+    before = rows(fresh, [flag.id])
+    response = client.put(
+        f"{FLAGS}/{flag.id}/prerequisites",
+        json={"prerequisites": entries},
+        headers=auth(people["developer"]),
     )
     assert response.status_code == 403, response.text
     assert response.json() == {"detail": gate.flag_level_refusal_text([environment])}
@@ -1455,6 +1490,11 @@ POLICY_READERS = {
     "toggle": ("POST", lambda w: f"{F}/{w.flag.id}/toggle", {"reason": "r"}),
     "enable": ("POST", lambda w: f"{F}/{w.flag.id}/enable", {"reason": "r"}),
     "disable": ("POST", lambda w: f"{F}/{w.flag.id}/disable", {"reason": "r"}),
+    "prerequisites": (
+        "PUT",
+        lambda w: f"{F}/{w.flag.id}/prerequisites",
+        {"prerequisites": []},
+    ),
     "create on": (
         "POST",
         lambda w: f"{F}/",

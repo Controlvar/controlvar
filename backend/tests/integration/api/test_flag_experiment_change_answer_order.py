@@ -2,6 +2,7 @@
 
 ``PUT /api/v1/feature-flags/{flag_id}``,
 ``PUT /api/v1/feature-flags/{flag_id}/environments/{environment}``,
+``PUT /api/v1/feature-flags/{flag_id}/prerequisites`` (#2014),
 ``POST /api/v1/experiments/`` and ``PUT /api/v1/experiments/{experiment_id}``
 check the caller's permission in a route dependency, as
 ``POST /api/v1/feature-flags/`` does, so a role that may not make the change
@@ -48,6 +49,7 @@ FLAG_UPDATE_REFUSED = "Not enough permissions to update this feature flag"
 REFUSED = {
     "flag": FLAG_UPDATE_REFUSED,
     "flag-environment": FLAG_UPDATE_REFUSED,
+    "flag-prerequisites": FLAG_UPDATE_REFUSED,
     "experiment-create": "You don't have permission to create experiments",
     "experiment-update": "You don't have permission to update experiments",
 }
@@ -94,6 +96,17 @@ ADMITTED = {
         _errors(("literal_error", ["path", "environment"])),
     ),
     ("flag-environment", "no body"): (422, _errors(("missing", ["body"]))),
+    ("flag-prerequisites", "unknown id"): (404, "Feature flag not found"),
+    ("flag-prerequisites", "valid body"): (200, "ok"),
+    ("flag-prerequisites", "invalid body"): (
+        422,
+        _errors(("list_type", ["body", "prerequisites"])),
+    ),
+    ("flag-prerequisites", "id not a UUID"): (
+        422,
+        _errors(("uuid_parsing", ["path", "flag_id"])),
+    ),
+    ("flag-prerequisites", "no body"): (422, _errors(("missing", ["body"]))),
     ("experiment-create", "valid body"): (201, "ok"),
     ("experiment-create", "invalid body"): (
         422,
@@ -217,6 +230,7 @@ def _requests(flag_id: str, experiment_id: str) -> Dict[Tuple[str, str], tuple]:
     """(method, path, body) per route and case; a body of None sends none."""
     unknown = str(uuid.uuid4())
     staging = f"{FLAGS}/{flag_id}/environments/staging"
+    prerequisites = f"{FLAGS}/{flag_id}/prerequisites"
     return {
         ("flag", "unknown id"): ("PUT", f"{FLAGS}/{unknown}", {"description": "d"}),
         ("flag", "valid body"): ("PUT", f"{FLAGS}/{flag_id}", {"description": "d"}),
@@ -253,6 +267,27 @@ def _requests(flag_id: str, experiment_id: str) -> Dict[Tuple[str, str], tuple]:
             {"rollout_percentage": 30},
         ),
         ("flag-environment", "no body"): ("PUT", staging, None),
+        ("flag-prerequisites", "unknown id"): (
+            "PUT",
+            f"{FLAGS}/{unknown}/prerequisites",
+            {"prerequisites": []},
+        ),
+        ("flag-prerequisites", "valid body"): (
+            "PUT",
+            prerequisites,
+            {"prerequisites": []},
+        ),
+        ("flag-prerequisites", "invalid body"): (
+            "PUT",
+            prerequisites,
+            {"prerequisites": "none"},
+        ),
+        ("flag-prerequisites", "id not a UUID"): (
+            "PUT",
+            f"{FLAGS}/abc/prerequisites",
+            {"prerequisites": []},
+        ),
+        ("flag-prerequisites", "no body"): ("PUT", prerequisites, None),
         ("experiment-create", "valid body"): ("POST", f"{EXPERIMENTS}/", "new"),
         ("experiment-create", "invalid body"): (
             "POST",
@@ -294,7 +329,7 @@ def _requests(flag_id: str, experiment_id: str) -> Dict[Tuple[str, str], tuple]:
 def test_a_role_that_may_not_make_the_change_gets_403_before_404_and_422(
     client, db_session
 ):
-    """Every role on every case of the four routes, compared as one dict.
+    """Every role on every case of the five routes, compared as one dict.
 
     The roles that may make the change are the control: their 404s and 422s
     show that each case is one the route answers before the change, so a 403
@@ -336,6 +371,7 @@ def test_a_body_that_is_not_json_answers_422_first_and_then_authentication_401(
     routes = {
         "flag": ("PUT", f"{FLAGS}/{flag_id}"),
         "flag-environment": ("PUT", f"{FLAGS}/{flag_id}/environments/staging"),
+        "flag-prerequisites": ("PUT", f"{FLAGS}/{flag_id}/prerequisites"),
         "experiment-create": ("POST", f"{EXPERIMENTS}/"),
         "experiment-update": ("PUT", f"{EXPERIMENTS}/{experiment_id}"),
     }
@@ -380,7 +416,12 @@ def test_the_flag_routes_still_apply_the_flag_scope_once_the_flag_is_loaded(
             f"{FLAGS}/{flag_id}/environments/staging",
             {"rollout_percentage": 30},
         ),
+        "flag-prerequisites": (
+            f"{FLAGS}/{flag_id}/prerequisites",
+            {"prerequisites": []},
+        ),
     }
+    changed = dict.fromkeys(paths, (200, "ok"))
 
     def answers(user: User) -> Dict[str, Tuple[int, Any]]:
         return {
@@ -389,17 +430,14 @@ def test_the_flag_routes_still_apply_the_flag_scope_once_the_flag_is_loaded(
         }
 
     # The control: with the shipped table, any DEVELOPER may change any flag.
-    assert answers(other) == {"flag": (200, "ok"), "flag-environment": (200, "ok")}
+    assert answers(other) == changed
 
     monkeypatch.setitem(
         FEATURE_FLAG_SCOPE[UserRole.DEVELOPER], Action.UPDATE, Scope.OWN
     )
 
-    assert answers(other) == {
-        "flag": (403, FLAG_UPDATE_REFUSED),
-        "flag-environment": (403, FLAG_UPDATE_REFUSED),
-    }
-    assert answers(owner) == {"flag": (200, "ok"), "flag-environment": (200, "ok")}
+    assert answers(other) == dict.fromkeys(paths, (403, FLAG_UPDATE_REFUSED))
+    assert answers(owner) == changed
 
 
 def test_an_experiment_update_by_a_user_without_a_role_gets_the_read_refusal_first(

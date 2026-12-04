@@ -98,6 +98,7 @@ from backend.app.models.feature_flag import (
     FeatureFlagStatus,
     FlagEnvironmentSetting,
 )
+from backend.app.models.flag_prerequisite import FlagPrerequisite
 from backend.scripts.seed_demo_data import (
     ensure_schema,
     ensure_tables,
@@ -548,13 +549,23 @@ def reset(db) -> None:
         db.query(Metric).filter(Metric.experiment_id == exp.id).delete()
         db.query(Variant).filter(Variant.experiment_id == exp.id).delete()
         db.delete(exp)
-    for key in [
+    keys = [
         FLAG_KEY,
         *(key for key, _, _ in VALUE_FLAGS.values()),
         TARGETED_FLAG_KEY,
         MULTIWAY_FLAG_KEY,
         RULE_VALUE_FLAG_KEY,
-    ]:
+    ]
+    # A flag another flag requires cannot be deleted (#2014): the requirements
+    # on these flags and theirs on others go first, both ways.
+    seeded = [
+        row.id for row in db.query(FeatureFlag.id).filter(FeatureFlag.key.in_(keys))
+    ]
+    db.query(FlagPrerequisite).filter(
+        FlagPrerequisite.feature_flag_id.in_(seeded)
+        | FlagPrerequisite.prerequisite_flag_id.in_(seeded)
+    ).delete(synchronize_session=False)
+    for key in keys:
         flag = db.query(FeatureFlag).filter(FeatureFlag.key == key).first()
         if flag:
             db.query(Event).filter(Event.feature_flag_id == flag.id).delete()

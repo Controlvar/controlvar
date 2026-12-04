@@ -1456,6 +1456,12 @@ The previous release, 0.49.0, runs against this schema unchanged: it names the
 table in no statement. Deleting a flag deletes the prerequisites it has, and
 the database refuses to delete a flag that another flag requires.
 
+A release before 0.50.0 serves a flag without checking its prerequisites, and
+answers `500` to deleting a flag another flag requires, deleting nothing. That
+is what a task still running 0.49.0 does during a rolling upgrade, and what the
+API does after its image is rolled back below 0.50.0. So add prerequisites
+only once every API task runs 0.50.0.
+
 This upgrade waits at most 0.5 s for `feature_flags`: the new table's foreign
 keys need a lock on it. While it waits, and until it commits, flag changes
 wait; flag reads do not. Upgrading from 0.49.0, `t2013_flag_approvals` takes
@@ -1471,7 +1477,8 @@ and how many more there are, and changes nothing. Clear each one's
 prerequisites first, while the release that stored them is still serving, and
 run it again. An empty table is dropped. Once the downgrade has committed, the
 release still serving answers `500` to every flag evaluation (one flag or a
-user's flags), flag list and ruleset request, until the API is rolled back. It
+user's flags), flag list and ruleset request, until the API is rolled back. A
+flag delete and both prerequisites routes answer `500` then too. It
 waits at most 0.5 s for each lock
 it needs, on `feature_flags` and then on `flag_prerequisites`, and holds them
 until it commits, so flag reads wait until then. A lock that cannot be taken

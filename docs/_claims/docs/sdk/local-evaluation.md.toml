@@ -904,3 +904,11 @@ by = [
 [[unit]]
 text = "If you set EXPERIMENTLY_SERVER_KEY or EXPERIMENTLY_API_URL from an earlier version of these pages, set CONTROLVAR_SERVER_KEY and CONTROLVAR_API_URL instead."
 by = ["exempt:instruction"]
+
+[[unit]]
+text = "a flag that requires other flags (Flag prerequisites): no release of either SDK evaluates one locally."
+by = ["test:backend/tests/unit/services/test_flag_prerequisite_evaluation.py::test_an_active_flag_with_prerequisites_is_a_remote_entry", "test:sdk/js/__tests__/evaluator.test.ts::nothing outside must_local is answered locally", "test:sdk/python/tests/test_evaluator.py::test_nothing_outside_must_local_is_answered_locally"]
+
+[[unit]]
+text = "While it is on, the ruleset marks it \"remote\", and bulk calls go to the server, as above;"
+by = ["test:backend/tests/unit/services/test_flag_prerequisite_evaluation.py::test_an_active_flag_with_prerequisites_is_a_remote_entry"]

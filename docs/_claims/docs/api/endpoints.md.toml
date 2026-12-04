@@ -807,12 +807,12 @@ by = ["exempt:label"]
 
 [[unit]]
 text = "Headers: Authorization: Bearer {token}"
+count = 20
 by = [
     "test:backend/tests/unit/api/test_api_key_is_not_a_sign_in.py::test_a_route_outside_the_sdk_and_mcp_read_sets_refuses_a_request_that_carries_only_an_api_key",
     "test:backend/tests/integration/api/test_mcp_read_scope_api.py::test_a_valid_bearer_does_not_read_the_key",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
-count = 19
 
 [[unit]]
 text = "Fields: email, username and full_name may be null."
@@ -1795,6 +1795,7 @@ by = ["test:backend/tests/integration/api/test_flag_environments_api.py::test_a_
 
 [[unit]]
 text = "Endpoint | What it does"
+count = 2
 by = ["exempt:label"]
 
 [[unit]]
@@ -1826,6 +1827,7 @@ by = ["test:backend/tests/integration/api/test_flag_environments_api.py::test_pr
 
 [[unit]]
 text = "Permissions: any signed-in user may read."
+count = 2
 by = [
     "test:backend/tests/integration/api/test_flag_environments_api.py::test_a_flag_nobody_configured_is_off_outside_production",
     "test:backend/tests/integration/api/test_flag_environments_api.py::test_every_route_needs_a_sign_in",
@@ -4722,3 +4724,143 @@ by = [
 [[unit]]
 text = "An experiment that does not balance within groups answers 409."
 by = ["test:backend/tests/integration/api/test_balanced_groups_results.py::test_an_experiment_that_balances_nothing_answers_409"]
+
+[[unit]]
+text = "Flag prerequisites (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A flag can require other flags."
+by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_a_list_is_stored_sorted_and_read_back"]
+
+[[unit]]
+text = "It is on for a user only while each flag it requires is on for that user, and serves the value named where there is one; otherwise the user gets its off value and reason: \"prerequisite\"."
+by = ["test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_every_route_answers_every_user_alike", "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_an_unmet_value_flag_serves_its_off_value"]
+
+[[unit]]
+text = "The list belongs to the flag and applies in every environment: each requirement is checked in the environment of the API key that asks."
+by = ["test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_a_requirement_is_evaluated_in_the_callers_environment"]
+
+[[unit]]
+text = "GET /api/v1/feature-flags/{flag_id}/prerequisites | The flags it requires, and the keys of the flags that require it"
+by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_a_list_is_stored_sorted_and_read_back"]
+
+[[unit]]
+text = "PUT /api/v1/feature-flags/{flag_id}/prerequisites | Replace the flags it requires; [] clears them"
+by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_a_list_is_stored_sorted_and_read_back", "test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_an_empty_list_clears_it"]
+
+[[unit]]
+text = "Setting them needs ADMIN or DEVELOPER, and in the full profile anyone whose custom role or direct grant gives feature_flag (update); anyone else gets 403"
+by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_changing_them_is_a_flag_change_by_role"]
+
+[[unit]]
+text = "PUT body: {\"prerequisites\": [...]}, at most 10 entries, each {\"key\": \"<flag key>\", \"is\": \"on\"} or {\"key\": \"<flag key>\", \"value\": <value>}, never both"
+by = ["test:backend/tests/unit/api/test_flag_prerequisites_body.py::test_ten_entries_are_the_most_the_body_takes", "test:backend/tests/unit/api/test_flag_prerequisites_body.py::test_an_entry_is_exactly_one_of_is_and_value"]
+
+[[unit]]
+text = "Response: 200 OK, the list as stored and the keys of the flags that require this one, both sorted by key"
+by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_a_list_is_stored_sorted_and_read_back"]
+
+[[unit]]
+text = "A value: the flag required must be on for the user and serve that value."
+by = ["test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_an_unmet_value_flag_serves_its_off_value"]
+
+[[unit]]
+text = "A boolean flag can only be required to be on."
+by = ["test:backend/tests/unit/api/test_flag_prerequisites_body.py::test_a_boolean_flag_takes_only_on"]
+
+[[unit]]
+text = "A value is checked against the flag's value type, is never its off value, and is one it serves while on in some environment now: its on value, a value of its split, or a rule's own value"
+by = ["test:backend/tests/unit/api/test_flag_prerequisites_body.py::test_a_value_of_another_type_is_refused_with_the_value_rules", "test:backend/tests/unit/api/test_flag_prerequisites_body.py::test_the_off_value_is_never_accepted", "test:backend/tests/unit/api/test_flag_prerequisites_body.py::test_its_on_value_a_split_value_and_a_rule_value_in_any_environment_are_served", "test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_a_value_served_only_by_a_split_or_a_rule_somewhere_is_accepted"]
+
+[[unit]]
+text = "Errors: 403 without permission to change flags; 404 {\"detail\": \"Feature flag not found\"} for an unknown flag; 422 for a body of another shape; 500 when the change cannot be saved with its audit entry, and then nothing is changed"
+by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_changing_them_is_a_flag_change_by_role", "test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_an_unknown_flag_is_the_flag_routes_404", "test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_a_body_of_the_wrong_shape_is_refused_whatever_the_flag", "test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_a_change_whose_audit_entry_fails_is_not_made"]
+
+[[unit]]
+text = "An entry that cannot be stored answers 422 at its place (loc ends with the entry's index and key or value), with one of these messages, none of which repeats a key that was sent:"
+by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_each_entry_is_refused_at_its_place_with_a_fixed_sentence", "test:backend/tests/unit/api/test_flag_prerequisites_body.py::test_no_sentence_repeats_a_key"]
+
+[[unit]]
+text = "Message | When"
+by = ["exempt:label"]
+
+[[unit]]
+text = "listed twice | The key is earlier in the list"
+by = ["test:backend/tests/unit/api/test_flag_prerequisites_body.py::test_keys_are_checked_in_order_each_at_its_place"]
+
+[[unit]]
+text = "no flag has this key | No flag has the key"
+by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_each_entry_is_refused_at_its_place_with_a_fixed_sentence"]
+
+[[unit]]
+text = "a flag cannot be its own prerequisite | The key is the flag's own"
+by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_each_entry_is_refused_at_its_place_with_a_fixed_sentence"]
+
+[[unit]]
+text = "a boolean flag can only be required to be on: send \"is\": \"on\" | A value for a boolean flag"
+by = ["test:backend/tests/unit/api/test_flag_prerequisites_body.py::test_a_boolean_flag_takes_only_on", "test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_a_value_the_flag_cannot_be_required_to_serve_is_refused"]
+
+[[unit]]
+text = "this is the flag's off value, which it serves while it is off, so it cannot be required: send \"is\": \"on\" or a value it serves while it is on | The flag's off value"
+by = ["test:backend/tests/unit/api/test_flag_prerequisites_body.py::test_the_off_value_is_never_accepted", "test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_a_value_the_flag_cannot_be_required_to_serve_is_refused"]
+
+[[unit]]
+text = "the flag does not serve this value in any environment now | Any other value it does not serve"
+by = ["test:backend/tests/unit/api/test_flag_prerequisites_body.py::test_a_value_it_does_not_serve_is_refused", "test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_a_value_the_flag_cannot_be_required_to_serve_is_refused"]
+
+[[unit]]
+text = "A list that would break a limit answers 409 with detail {\"code\", \"message\", \"path\"}, the keys read from the stored flags, and changes nothing:"
+by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_a_cycle_is_refused_naming_the_keys_and_a_diamond_is_not"]
+
+[[unit]]
+text = "code | When"
+by = ["exempt:label"]
+
+[[unit]]
+text = "prerequisite_cycle | A flag would require itself, directly or through other flags"
+by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_a_cycle_is_refused_naming_the_keys_and_a_diamond_is_not"]
+
+[[unit]]
+text = "prerequisite_too_deep | A chain of prerequisites through this flag would be longer than 3 links (A requires B, B requires C and C requires D is 3)"
+by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_a_chain_of_three_links_is_the_deepest"]
+
+[[unit]]
+text = "prerequisite_reach | A flag would reach more than 20 flags through prerequisites"
+by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_a_flag_reaches_at_most_twenty_flags"]
+
+[[unit]]
+text = "An archived flag can be required: it is off everywhere, so the flags that require it are off."
+by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_an_archived_flag_can_be_required"]
+
+[[unit]]
+text = "Sending the stored list changes nothing and writes no audit entry; a change writes one feature_flag_update entry, saved with it, with the keys required before and after and changed_fields naming prerequisites."
+by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_each_change_writes_one_audit_entry_and_an_equal_list_writes_nothing", "test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_a_change_whose_audit_entry_fails_is_not_made"]
+
+[[unit]]
+text = "A change to a flag, approved or not, also changes the flags that require it: turning it off turns them off."
+by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_turning_a_required_flag_off_or_archiving_it_turns_its_dependents_off"]
+
+[[unit]]
+text = "Deleting a flag that other flags require answers 409 and deletes nothing:"
+by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_deleting_a_flag_others_require_answers_409_and_deletes_nothing", "test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_a_delete_the_database_refuses_answers_the_same_409"]
+
+[[unit]]
+text = "Each of feature_flags is a flag that requires it, by key; environments are the ones it is on in now."
+by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_deleting_a_flag_others_require_answers_409_and_deletes_nothing"]
+
+[[unit]]
+text = "Remove the flag from their prerequisites, then delete it."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Turning it off or archiving it is allowed, and keeps those flags off."
+by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_turning_a_required_flag_off_or_archiving_it_turns_its_dependents_off"]
+
+[[unit]]
+text = "Upgrading."
+by = ["exempt:label"]
+
+[[unit]]
+text = "Add prerequisites only once every API task runs this release: a release before 0.50.0 serves a flag without checking its prerequisites."
+by = ["test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_previous_release_serves_and_writes_on_this_schema"]
