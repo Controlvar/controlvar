@@ -34,9 +34,9 @@ too), in each profile, and run the documented commands. Then:
 9. offline (``--sql``), both directions refuse and emit no DDL;
 10. this release, still running against the downgraded schema, answers 500 to
     what reads a metric, and SDK requests are still answered; after a run from
-    this release's heads, which undoes ``t2014_flag_prerequisites`` first,
-    assignment and event tracking are, and flag evaluation, the flag list and
-    the ruleset answer 500;
+    this release's heads, which undoes ``t1932_experiment_coverage`` and
+    ``t2014_flag_prerequisites`` first, assignment and event tracking answer
+    500, and so do flag evaluation, the flag list and the ruleset;
 11. ``alembic heads`` names exactly this revision and the modules head.
 """
 
@@ -983,11 +983,13 @@ def test_this_release_from_its_heads_answers_500_to_flag_reads_below_this_revisi
     test_db, scratch_schema, tmp_path
 ):
     """A downgrade below this revision from this release's heads undoes
-    ``t2014_flag_prerequisites`` and ``t2013_flag_approvals`` first, in the
-    same run. Once it has committed, the release still serving answers
-    assignment and event tracking, and answers 500 to every flag evaluation,
-    flag list and ruleset request: they read the table the run dropped. What
-    the downgrade documents say."""
+    ``t1932_experiment_coverage`` (#1932), ``t2014_flag_prerequisites`` and
+    ``t2013_flag_approvals`` first, in the same run. Once it has committed,
+    the release still serving answers 500 to every flag evaluation, flag list
+    and ruleset request: they read the table the run dropped. It answers 500
+    to assignment and event tracking too: they read the column
+    ``t1932_experiment_coverage``'s downgrade dropped. What the downgrade
+    documents say."""
     tree = _bootstrapped(CORE, scratch_schema, tmp_path)
     s = scratch_schema
     assert _rows(test_db, s) == ROWS[CORE]
@@ -1019,7 +1021,8 @@ def test_this_release_from_its_heads_answers_500_to_flag_reads_below_this_revisi
     assert down.returncode == 0, down.stderr[-3000:]
     undone = re.findall(r"Running downgrade (\S+) -> (\S+),", down.stderr)
     assert undone == [
-        (CORE_HEAD, "t2013_flag_approvals"),
+        (CORE_HEAD, "t2014_flag_prerequisites"),
+        ("t2014_flag_prerequisites", "t2013_flag_approvals"),
         ("t2013_flag_approvals", REVISION),
         (REVISION, PREVIOUS_CORE_HEAD),
     ]
@@ -1029,8 +1032,8 @@ def test_this_release_from_its_heads_answers_500_to_flag_reads_below_this_revisi
     measured = {name: answer[0] for name, answer in after.items()}
     print(f"from this release's heads to {PREVIOUS_CORE_HEAD}: {measured}")
     assert measured == {
-        "assign": 200,
-        "track": 200,
+        "assign": 500,
+        "track": 500,
         "evaluate": 500,
         "a user's flags": 500,
         "ruleset": 500,

@@ -40,6 +40,14 @@ FAILING = (
 )
 #: And what is still answered.
 STILL = "Flag evaluation and the ruleset are still answered"
+#: Unless the run goes on below ``t2014_flag_prerequisites``: this release
+#: reads that revision's table at every flag evaluation and for the ruleset
+#: (#2014). Measured by
+#: ``test_after_one_run_to_0_49_0s_heads_flag_evaluation_and_the_ruleset_answer_500_too``.
+UNLESS = (
+    STILL + ". After a downgrade that also undoes `t2014_flag_prerequisites`, one "
+    "to 0.49.0's heads among them, they answer `500` too."
+)
 #: The sections about the revision below it, where this one runs first.
 TOO = "assignment and event tracking answer `500` too"
 
@@ -134,6 +142,26 @@ def test_both_documents_say_a_longer_run_holds_experiments_until_it_commits(
 ):
     assert ONE_RUN in _section(path, heading)
     assert 1 + (0.5 + 0.5) + (0.5 + 0.5 + 0.5) == 3.5
+
+
+@pytest.mark.parametrize(
+    "path, heading",
+    [(ROLLBACK_RUNBOOK, RUNBOOK_SECTION), (MIGRATIONS_PAGE, PAGE_SECTION)],
+    ids=["runbook", "page"],
+)
+def test_both_documents_say_a_run_below_t2014_ends_flag_evaluation_too(path, heading):
+    assert UNLESS in _section(path, heading)
+
+
+def test_the_workflows_help_says_a_run_below_t2014_ends_flag_evaluation_too():
+    workflow = yaml.safe_load(DB_MIGRATE.read_text(encoding="utf-8"))
+    # PyYAML reads the key ``on`` as the boolean True.
+    description = workflow[True]["workflow_dispatch"]["inputs"]["target"]["description"]
+    assert (
+        "flag evaluation and the ruleset are still answered, unless the run also "
+        "undoes t2014_flag_prerequisites), and t2014_flag_prerequisites undoes it "
+        "alone"
+    ) in description
 
 
 def test_the_page_gives_the_undo_command_inline_and_says_what_it_drops():

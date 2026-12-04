@@ -47,7 +47,8 @@ release walk. Then:
 9. offline (``--sql``), both directions refuse and emit no DDL;
 10. this release, still running against the downgraded schema, answers 500 to
     what reads an experiment row, and flag evaluation and the ruleset are still
-    answered;
+    answered; after one run to 0.49.0's heads, which also undoes
+    ``t2014_flag_prerequisites``, they answer 500 too;
 11. ``alembic heads`` names exactly this revision and the modules head.
 """
 
@@ -1107,6 +1108,49 @@ def test_this_release_answers_500_where_it_reads_an_experiment_on_the_downgraded
         **dict.fromkeys(FAILING, 500),
         **dict.fromkeys(ANSWERED, 200),
     }
+
+
+@pytest.mark.regression
+def test_after_one_run_to_0_49_0s_heads_flag_evaluation_and_the_ruleset_answer_500_too(
+    test_db, scratch_schema, tmp_path
+):
+    """One run from this revision to 0.49.0's heads also undoes
+    ``t2014_flag_prerequisites``, whose table this release reads at every flag
+    evaluation and for the ruleset (#2014). Once it has committed, they answer
+    500 as assignment does: what the documents add after "still answered"."""
+    tree = _at_this_revision(test_db, CORE, scratch_schema, tmp_path)
+    user = _user(test_db, scratch_schema)
+    signed_in = {"Authorization": f"Bearer {_token(user)}"}
+    _, key = _insert_key(test_db, scratch_schema, user.id, "production", "sdk:ruleset")
+    sdk = {"X-API-Key": key}
+    _insert_flag(test_db, scratch_schema, "coverage-flag")
+    running = _started_experiment(tree, scratch_schema, tmp_path, signed_in)
+    requests = {
+        "assign": [
+            "POST",
+            "/api/v1/tracking/assign",
+            sdk,
+            {"experiment_key": running["key"], "user_id": "u1"},
+        ],
+        "evaluate": _evaluate("coverage-flag", "u1", key),
+        "ruleset": ["GET", "/api/v1/sdk/ruleset", sdk, None],
+    }
+
+    def statuses() -> dict[str, int]:
+        answered = _answers(tree, scratch_schema, tmp_path, list(requests.values()))
+        return {name: answer[0] for name, answer in zip(requests, answered)}
+
+    assert statuses() == dict.fromkeys(requests, 200)
+    down = tree_profiles.alembic(
+        tree, scratch_schema, "downgrade", RELEASED_0_49_0_CORE_HEAD
+    )
+    assert down.returncode == 0, down.stderr[-3000:]
+    assert _rows(test_db, scratch_schema) == RELEASED_0_49_0_ROWS[CORE]
+    assert _coverage_column(test_db, scratch_schema) is None
+    assert not set(FLAG_TABLES) & _tables(test_db, scratch_schema)
+    measured = statuses()
+    print(f"after one run to 0.49.0's heads: {measured}")
+    assert measured == dict.fromkeys(requests, 500)
 
 
 # ---------------------------------------------------------------------------
