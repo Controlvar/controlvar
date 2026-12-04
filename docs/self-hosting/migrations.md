@@ -1330,8 +1330,10 @@ order under Docker Compose and Helm
 ([An Older Image Against a Newer Database](#an-older-image-against-a-newer-database)).
 Once the downgrade has committed, this release answers `500` to the experiment
 list, to reading, creating, changing, pausing or cloning an experiment, and to
-computing its results, until the API is rolled back. Assignment, event tracking, flag
-evaluation and the ruleset are still answered.
+computing its results, until the API is rolled back. Assignment and event tracking
+are still answered. Flag evaluation, flag lists and the ruleset are not:
+`t2014_flag_prerequisites` is undone before this revision, and they answer
+`500` once it is.
 `GET /api/v1/results/{experiment_id}` and
 `GET /api/v1/experiments/{experiment_id}/results` still serve an answer they
 cached before the downgrade until it expires (5 minutes for a running
