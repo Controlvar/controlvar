@@ -25,6 +25,13 @@ def make_mock_user():
     return mock_user
 
 
+@pytest.fixture(autouse=True)
+def _no_environment_requires_approval(monkeypatch):
+    """The mocked session holds no approval policy rows (#2013): nothing is
+    protected, as on every install until approval is turned on."""
+    monkeypatch.setattr("backend.app.api.flag_approval_gate.policies", lambda db: {})
+
+
 def make_mock_db():
     return Mock(spec=Session)
 

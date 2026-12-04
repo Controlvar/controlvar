@@ -385,10 +385,12 @@ def _bodies(client, user, flag_id):
 def test_the_environments_are_listed_for_every_role(client, db_session, role):
     response = _get(client, _user(db_session, role), ENVIRONMENTS)
     assert response.status_code == 200, response.text
+    # Nothing requires approval until a superuser turns it on (#2013).
+    off = {"requires_approval": False, "approver_role": "ADMIN"}
     assert response.json() == [
-        {"key": "production", "name": "Production", "default": True},
-        {"key": "staging", "name": "Staging", "default": False},
-        {"key": "development", "name": "Development", "default": False},
+        {"key": "production", "name": "Production", "default": True, **off},
+        {"key": "staging", "name": "Staging", "default": False, **off},
+        {"key": "development", "name": "Development", "default": False, **off},
     ]
 
 

@@ -7,8 +7,9 @@ name: SDK Unit Tests
 #
 #   Linux tier (required on PRs) — js, react, react-native, edge, openfeature,
 #     python, openfeature-python, go, java, ruby, php, dotnet, mcp (the
-#     MCP server: not an SDK, but its suite runs here like one), and visual
-#     (the visual experiments' browser script, not published). All install
+#     MCP server: not an SDK, but its suite runs here like one), visual
+#     (the visual experiments' browser script, not published), and relay
+#     (the flag relay in relay/: not an SDK and not a package). All install
 #     and run in well under a minute on ubuntu-latest. A pull request runs the SDKs
 #     it touches plus the always-on core three (js, python, react: the dashboard,
 #     the demos and the backend's own examples depend on them), so an unrelated
@@ -121,6 +122,14 @@ jobs:
             visual:
               - *all
               - 'sdk/visual/**'
+            relay:
+              - *all
+              - 'relay/**'
+              # the Python SDK, whose evaluator the relay answers with
+              - 'sdk/python/**'
+              # where the server makes and serves the ruleset it answers from
+              - 'backend/app/services/sdk_ruleset.py'
+              - 'backend/app/api/v1/endpoints/sdk.py'
             elixir:
               - *all
               - 'sdk/elixir/**'
@@ -145,6 +154,7 @@ jobs:
           import json, os
 
           # name -> language, which decides the setup steps in the linux job.
+          # relay is the flag relay (relay/): Python, but no package to build.
           LINUX = {
               "js": "node",
               "react": "node",
@@ -160,6 +170,7 @@ jobs:
               "dotnet": "dotnet",
               "mcp": "node",
               "visual": "node",
+              "relay": "python",
           }
           HEAVY = ["elixir", "flutter", "android", "ios"]
 
@@ -315,6 +326,13 @@ jobs:
               pip install pytest "openfeature-sdk>=0.9.0"
               python -m pytest sdk/openfeature-python/tests -q -o addopts=""
               ;;
+            relay)
+              # The flag relay. Only its own pins and the Python SDK built
+              # from this tree are installed, so an import of anything else
+              # fails here.
+              pip install -r relay/requirements.txt ./sdk/python pytest
+              python -m pytest relay/tests -q -o addopts=""
+              ;;
             go)
               cd sdk/go && go test ./... -count=1
               ;;
@@ -352,8 +370,10 @@ jobs:
       # so a README the release would refuse fails the pull request that
       # wrote it rather than a release tag. An SDK the gate has no rules for
       # is refused by the release itself; here it is named and not packed.
+      # The flag relay is not a package, so none of the package steps runs
+      # for it.
       - name: Check the packed README
-        if: matrix.lang == 'node' || matrix.lang == 'python'
+        if: (matrix.lang == 'node' || matrix.lang == 'python') && matrix.sdk != 'relay'
         env:
           SDK: ${{ matrix.sdk }}
           TOOLCHAIN: ${{ matrix.lang }}
@@ -383,7 +403,7 @@ jobs:
       # prove none of this. openfeature-python needs the sibling controlvar
       # wheel (its pinned range may not be on PyPI yet), built here too.
       - name: Build and twine-check the package
-        if: matrix.lang == 'python'
+        if: matrix.lang == 'python' && matrix.sdk != 'relay'
         env:
           SDK: ${{ matrix.sdk }}
         run: |
@@ -401,14 +421,14 @@ jobs:
 
       - name: Set up the oldest supported Python
         id: oldest
-        if: matrix.lang == 'python'
+        if: matrix.lang == 'python' && matrix.sdk != 'relay'
         uses: actions/setup-python@v7
         with:
           # requires-python: >=3.9 in sdk/python, >=3.10 in sdk/openfeature-python.
           python-version: ${{ matrix.sdk == 'python' && '3.9' || '3.10' }}
 
       - name: Install the wheel on the oldest Python
-        if: matrix.lang == 'python'
+        if: matrix.lang == 'python' && matrix.sdk != 'relay'
         env:
           SDK: ${{ matrix.sdk }}
           OLDEST_PYTHON: ${{ steps.oldest.outputs.python-path }}

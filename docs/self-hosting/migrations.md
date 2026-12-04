@@ -1366,6 +1366,14 @@ needs, on `flag_approval_requests`, `feature_flags` and `users`, then on
 `flag_environment_policies`, and holds them until it commits, so flag reads
 and every read of `users` wait until then. A lock that cannot be taken within
 its bound, or a deadlock, stops it with nothing changed, and it is run again.
+Once the downgrade has committed, the release still serving answers `500` to
+every approval request route, to the environment list and to every flag change
+it checks for approval, until the API is rolled back: a flag's update, delete
+and status changes, a create that turns the flag on, a bulk toggle, a change or
+promotion in an environment, and a rollout schedule's activation, manual
+advance and changes to it or its stages. Flag evaluation, flag reads, the
+ruleset, unarchiving a flag, a superuser's rollback and the other rollout
+schedule routes are still answered.
 Neither direction can be emitted as SQL (`--sql`). This revision's own
 `down_revision` is `t1934_metric_window`; from a release that carries no later
 revision, this undoes this revision alone:

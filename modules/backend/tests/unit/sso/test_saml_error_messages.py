@@ -16,6 +16,7 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi import HTTPException
 
+from backend.app.core.config import settings as core_settings
 from modules.backend.app.models.sso_config import SSOConfig, SSOProviderType
 from modules.backend.app.services import sso_service
 
@@ -23,6 +24,12 @@ pytestmark = [pytest.mark.unit, pytest.mark.regression]
 
 MARKER = "MARKERq7z"
 REQUEST_ID = "3f9c2e1a-req"
+
+
+@pytest.fixture(autouse=True)
+def public_base_url(monkeypatch) -> None:
+    """Set, so the ACS reaches its parser: without it the ACS answers 501."""
+    monkeypatch.setattr(core_settings, "PUBLIC_BASE_URL", "https://sso.example.com")
 
 
 def _b64(text: str) -> str:

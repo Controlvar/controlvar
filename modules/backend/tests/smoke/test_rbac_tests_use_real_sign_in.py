@@ -31,7 +31,8 @@ REPO = pathlib.Path(__file__).resolve().parents[4]
 RBAC = REPO / "modules" / "backend" / "tests" / "integration" / "rbac"
 
 #: Checks #30, #34, #35, #36 (requests through the API), #1002's grant to
-#: a user id with no account, and #449's alias route under a granted key.
+#: a user id with no account, #449's alias route under a granted key, and
+#: #2013's grant holder in an environment that requires approval.
 REQUEST_FILES = (
     "test_rbac_enforcement_routes.py",
     "test_rbac_revocation.py",
@@ -42,6 +43,7 @@ REQUEST_FILES = (
     "test_rbac_statement_count.py",
     "test_rbac_grant_unknown_user.py",
     "test_rbac_alias_key.py",
+    "test_flag_approval_grants.py",
 )
 #: Check #29 (the provider, called directly) and check #33 (the writers, called
 #: directly on one session).
