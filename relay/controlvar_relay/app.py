@@ -2,29 +2,44 @@
 
 Every request is matched against :data:`controlvar_relay.paths.PATHS` on its
 raw path, byte for byte (Starlette's router matches the decoded path, so the
-relay does its own matching). A request that matches a forwarded row is sent
-on to the server (:mod:`controlvar_relay.forward`) and the server's answer
-comes back. The relay itself answers only these:
+relay does its own matching). A request that matches an ``ANSWER`` row is
+answered from the server's ruleset when the relay can be sure of the server's
+answer (:mod:`controlvar_relay.answers`); it and every request that matches a
+``FORWARD`` row are otherwise sent on to the server
+(:mod:`controlvar_relay.forward`) and the server's answer comes back. The
+relay itself answers only these:
 
+* 200 with a flag check's answer, from its ruleset.
+* ``/health/live``, ``/health/ready`` and ``/health`` (:mod:`controlvar_relay.health`).
 * 404 with :data:`NOT_FORWARDED` for a path or method not in the table, the
   refused row, a ``{name}`` segment it will not pass on (empty, ``.`` or
   ``..``, or holding a slash, a backslash or an encoded dot, at any depth of
   percent-encoding, or one of its row's ``NOT_NAMES``), any path with ``//``
   or a dot segment, and a request target httpx would change. The answer
-  repeats nothing from the request.
+  repeats nothing from the request. A local answer comes only for a request
+  that passed all of these.
 * 413 for a body over the server's limit, declared or counted.
-* 502 when nothing reached the server, 504 once something may have.
-* 200 to a CORS preflight from a listed origin for a forwarded row.
+* 502 when nothing reached the server, or its answer was larger than
+  ``forward.MAX_ANSWER_BYTES`` or compressed in a way the relay does not read;
+  504 once something may have reached it.
+* 200 to a CORS preflight from a listed origin for an answered or forwarded row.
 
-The relay writes no 401 or 403: a request without a key is forwarded too, and
-the server answers it.
+The relay writes no 401 or 403: a request without a key, or with a key the
+relay's list does not hold, is forwarded, and the server answers it.
+
+While it serves, one task polls the server (:mod:`controlvar_relay.polls`) and
+sends the counts of its own answers (:mod:`controlvar_relay.reports`); when it
+stops, it sends them once more.
 
 Each request is logged as one line: the method, the matched template (never the
-raw path or its query), the status and the time taken.
+raw path or its query), the status, :data:`LOCAL` or :data:`FORWARDED`, and
+the time taken.
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import time
 from dataclasses import dataclass
@@ -35,9 +50,13 @@ import httpx
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse, PlainTextResponse, Response
 
-from controlvar_relay import forward
-from controlvar_relay.paths import FORWARD, NOT_NAMES, PATHS
+from controlvar_relay import forward, health
+from controlvar_relay.answers import Answers
+from controlvar_relay.paths import ANSWER, FORWARD, NOT_NAMES, PATHS
+from controlvar_relay.polls import Clock, Poller
+from controlvar_relay.reports import FLUSH_INTERVAL_SECONDS, Reporter
 from controlvar_relay.settings import Settings
+from controlvar_relay.store import Store
 
 Scope = Dict[str, Any]
 Message = Dict[str, Any]
@@ -52,6 +71,12 @@ NOT_FORWARDED = (
 )
 #: The template a log line names for a request that matched no row.
 NOT_LISTED = "(not listed)"
+#: A log line's word: the relay answered the request itself (from its
+#: ruleset, health, or its own 404 or 413), or sent it to the server.
+LOCAL = "local"
+FORWARDED = "forwarded"
+#: The rows the relay may send to the server.
+FORWARDABLE = frozenset({FORWARD, ANSWER})
 
 #: CORS, for a listed origin: the server's own choices, narrowed to what the
 #: forwarded paths use. Credentials are never allowed.
@@ -232,28 +257,44 @@ class RelayApp:
 
     *transport* is the httpx transport requests go out on; tests pass an
     ``httpx.MockTransport``, or an ``httpx.ASGITransport`` around the server.
+    *clock* and *uniform* (the polls' jitter) are for tests.
     """
 
     def __init__(
-        self, settings: Settings, transport: Optional[httpx.AsyncBaseTransport] = None
+        self,
+        settings: Settings,
+        transport: Optional[httpx.AsyncBaseTransport] = None,
+        clock: Optional[Clock] = None,
+        uniform: Optional[Callable[[float, float], float]] = None,
     ) -> None:
         self.settings = settings
         self.transport = transport or httpx.AsyncHTTPTransport(retries=0)
+        self.clock = clock or Clock()
         # httpx logs each request's whole URL, query included, at INFO.
         logging.getLogger("httpx").setLevel(logging.WARNING)
         logging.getLogger("httpcore").setLevel(logging.WARNING)
+        store = (
+            Store(settings.data_dir, settings.api_url, settings.server_key)
+            if settings.data_dir
+            else None
+        )
+        self.poller = Poller(settings, self.transport, store, self.clock, uniform)
+        self.reporter = Reporter(settings, self.transport, self.clock)
+        self.answers = Answers(self.poller, self.reporter, self.clock)
+        self._background: Optional["asyncio.Task[None]"] = None
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "lifespan":
             await self._lifespan(receive, send)
         elif scope["type"] == "http":
             started = time.monotonic()
-            template, status = await self._http(scope, receive, send)
+            template, status, word = await self._http(scope, receive, send)
             logger.info(
-                "%s %s %d %.1f ms",
+                "%s %s %d %s %.1f ms",
                 scope["method"],
                 template,
                 status,
+                word,
                 (time.monotonic() - started) * 1000,
             )
         elif scope["type"] == "websocket":
@@ -263,15 +304,43 @@ class RelayApp:
         while True:
             message = await receive()
             if message["type"] == "lifespan.startup":
+                self._background = asyncio.get_running_loop().create_task(self.run())
                 await send({"type": "lifespan.startup.complete"})
             elif message["type"] == "lifespan.shutdown":
-                await self.transport.aclose()
+                await self.stop()
                 await send({"type": "lifespan.shutdown.complete"})
                 return
 
+    async def run(self) -> None:
+        """Poll the server and send the counts, each on its own timetable,
+        until cancelled. Neither ever raises."""
+        clock = self.clock
+        next_poll = clock.monotonic()
+        next_flush = next_poll + FLUSH_INTERVAL_SECONDS
+        while True:
+            now = clock.monotonic()
+            if now >= next_poll:
+                next_poll = clock.monotonic() + await self.poller.cycle()
+            if now >= next_flush:
+                await self.reporter.flush()
+                next_flush = clock.monotonic() + FLUSH_INTERVAL_SECONDS
+            await asyncio.sleep(
+                max(0.0, min(next_poll, next_flush) - clock.monotonic())
+            )
+
+    async def stop(self) -> None:
+        """Stop polling, send the last counts once, and close the transport."""
+        task, self._background = self._background, None
+        if task is not None:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        await self.reporter.flush()
+        await self.transport.aclose()
+
     async def _http(
         self, scope: Scope, receive: Receive, send: Send
-    ) -> Tuple[str, int]:
+    ) -> Tuple[str, int, str]:
         method = scope["method"]
         raw_path = scope.get("raw_path")
         headers = Headers(scope=scope)
@@ -287,12 +356,18 @@ class RelayApp:
             await response(scope, receive, send)
 
         if method == "OPTIONS":
-            return await self._preflight(scope, receive, send, headers, origin)
+            template, status = await self._preflight(
+                scope, receive, send, headers, origin
+            )
+            return template, status, LOCAL
+
+        if raw_path in health.PATHS:
+            return await self._health(method, raw_path, scope, receive, send)
 
         row = match(method, raw_path)
-        if row is None or row.action != FORWARD:
+        if row is None or row.action not in FORWARDABLE:
             await answer(404, NOT_FORWARDED)
-            return (row.template if row else NOT_LISTED), 404
+            return (row.template if row else NOT_LISTED), 404, LOCAL
 
         query = scope.get("query_string", b"")
         request_target = forward.target(raw_path, query)
@@ -303,15 +378,35 @@ class RelayApp:
         )
         if url is None:
             await answer(404, NOT_FORWARDED)
-            return NOT_LISTED, 404
+            return NOT_LISTED, 404, LOCAL
 
         try:
             body = await _read_body(headers, receive)
         except _TooLarge:
             await answer(413, forward.TOO_LARGE, close=True)
-            return row.template, 413
+            return row.template, 413, LOCAL
         except _Disconnected:
-            return row.template, 499
+            return row.template, 499, LOCAL
+
+        if row.action == ANSWER:
+            try:
+                content = self.answers.answer(
+                    method,
+                    row.template,
+                    raw_path,
+                    query,
+                    scope.get("headers", ()),
+                    body,
+                )
+            except Exception as exc:
+                # Never a wrong answer: the server is asked instead.
+                logger.warning("%s %s: %s", method, row.template, type(exc).__name__)
+                content = None
+            if content is not None:
+                response = JSONResponse(content)
+                response.raw_headers += _cors_answer_headers(origin)
+                await response(scope, receive, send)
+                return row.template, 200, LOCAL
 
         client = scope.get("client")
         upstream_headers = forward.request_headers(
@@ -320,7 +415,7 @@ class RelayApp:
             client[0] if client else None,
         )
         try:
-            status, answer_headers, content = await forward.send(
+            status, answer_headers, answer_content = await forward.send(
                 self.transport,
                 method,
                 url,
@@ -332,15 +427,36 @@ class RelayApp:
             logger.warning("%s %s: %s", method, row.template, type(exc).__name__)
             if isinstance(exc, forward.NOTHING_SENT):
                 await answer(502, forward.UNREACHABLE)
-                return row.template, 502
+                return row.template, 502, FORWARDED
+            if isinstance(exc, forward.AnswerTooLarge):
+                await answer(502, forward.ANSWER_TOO_LARGE)
+                return row.template, 502, FORWARDED
+            if isinstance(exc, forward.AnswerCoding):
+                await answer(502, forward.ANSWER_CODING)
+                return row.template, 502, FORWARDED
             await answer(504, forward.NO_ANSWER)
-            return row.template, 504
+            return row.template, 504, FORWARDED
 
-        response = Response(content, status_code=status)
+        response = Response(answer_content, status_code=status)
         response.raw_headers += forward.response_headers(answer_headers)
         response.raw_headers += _cors_answer_headers(origin)
         await response(scope, receive, send)
-        return row.template, status
+        return row.template, status, FORWARDED
+
+    async def _health(
+        self, method: str, path: bytes, scope: Scope, receive: Receive, send: Send
+    ) -> Tuple[str, int, str]:
+        if method != "GET":
+            response = JSONResponse({"detail": NOT_FORWARDED}, status_code=404)
+            await response(scope, receive, send)
+            return path.decode("ascii"), 404, LOCAL
+        status, content = health.answer(
+            path, self.poller, self.answers.counters, self.reporter
+        )
+        response = JSONResponse(content, status_code=status)
+        response.raw_headers.append((b"cache-control", b"no-store"))
+        await response(scope, receive, send)
+        return path.decode("ascii"), status, LOCAL
 
     async def _preflight(
         self,
@@ -358,7 +474,12 @@ class RelayApp:
             for name in wanted.split(",")
             if name.strip()
         )
-        if origin is None or row is None or row.action != FORWARD or not headers_ok:
+        if (
+            origin is None
+            or row is None
+            or row.action not in FORWARDABLE
+            or not headers_ok
+        ):
             response: Response = JSONResponse(
                 {"detail": NOT_FORWARDED}, status_code=404
             )
@@ -377,6 +498,9 @@ class RelayApp:
 
 
 def create_app(
-    settings: Settings, transport: Optional[httpx.AsyncBaseTransport] = None
+    settings: Settings,
+    transport: Optional[httpx.AsyncBaseTransport] = None,
+    clock: Optional[Clock] = None,
+    uniform: Optional[Callable[[float, float], float]] = None,
 ) -> RelayApp:
-    return RelayApp(settings, transport)
+    return RelayApp(settings, transport, clock, uniform)

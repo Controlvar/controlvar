@@ -245,18 +245,22 @@ def resolve(routes, method: str, path: str):
     return None
 
 
+#: Fills a convertor takes that no fixed segment is: a number and a uuid.
+CONVERTOR_FILLS = {"0", "00000000-0000-0000-0000-000000000000"}
+
+
 def overlaps(
     rows: List[Row], refused: Dict[Tuple[str, str], Set[str]], routes
 ) -> List[str]:
     """Each fill of a row's ``{name}`` with a fixed segment of the API's
-    routes that the API answers with another route than the row's own,
-    except the names the relay refuses on that row."""
+    routes, a number or a uuid, that the API answers with another route than
+    the row's own, except the names the relay refuses on that row."""
     segments = {
         part
         for template, _, _ in routes
         for part in template.split("/")
         if part and not part.startswith("{")
-    }
+    } | CONVERTOR_FILLS
     problems = []
     for method, template, _ in rows:
         own = resolve(
@@ -310,6 +314,29 @@ def test_a_planted_overlap_is_found():
     ]
     refused = {("POST", "/api/v1/feature-flags/evaluate/{flag_key}"): {"toggle"}}
     assert overlaps(rows, refused, routes) == []
+
+
+def test_a_planted_overlap_through_a_convertor_is_found():
+    """A route whose segment is a number or a uuid takes no fixed segment,
+    so the fills above include one of each."""
+    from starlette.routing import compile_path
+
+    planted = [
+        ("/api/v1/feature-flags/evaluate/{n:int}", {"POST"}),
+        ("/api/v1/feature-flags/user/{flag_id:uuid}", {"GET"}),
+        ("/api/v1/feature-flags/evaluate/{flag_key}", {"GET", "POST"}),
+        ("/api/v1/feature-flags/user/{user_id}", {"GET"}),
+    ]
+    routes = [(path, compile_path(path)[0], methods) for path, methods in planted]
+    rows = [
+        ("POST", "/api/v1/feature-flags/evaluate/{flag_key}", "answer"),
+        ("GET", "/api/v1/feature-flags/user/{user_id}", "answer"),
+    ]
+    assert overlaps(rows, {}, routes) == [
+        "POST /api/v1/feature-flags/evaluate/0 reaches /api/v1/feature-flags/evaluate/{n:int}",
+        "GET /api/v1/feature-flags/user/00000000-0000-0000-0000-000000000000 reaches"
+        " /api/v1/feature-flags/user/{flag_id:uuid}",
+    ]
 
 
 def test_a_planted_sdk_path_not_in_the_table_is_found(tmp_path):

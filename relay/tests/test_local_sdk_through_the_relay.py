@@ -19,11 +19,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any, Dict, List
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import httpx
 import pytest
 from controlvar import ExperimentationClient
+from controlvar.evaluator import evaluate_locally, index_ruleset
 from controlvar.local import RULESET_PATH, LocalEvaluation
 from controlvar.transport import Response
 
@@ -197,3 +198,74 @@ def test_while_the_server_cannot_be_reached_a_local_sdk_keeps_its_ruleset(
     assert status.ready
     assert status.ruleset_version == RULESET["version"]
     assert answer["enabled"] == case["expected"]["enabled"]
+
+
+def test_a_key_created_after_the_relays_last_poll_is_forwarded_then_answered_locally(
+    relay, upstream, documents, call, tools
+):
+    """The relay answers only for a key in its list, and writes no 401 for one
+    it does not hold yet: that key's checks are forwarded and the server
+    answers them, so an SDK with it keeps evaluating locally. After the
+    relay's next poll the list holds the key, and the relay answers it."""
+    new_key = "created-after-the-poll-1"
+    indexed = index_ruleset(RULESET)
+
+    def the_server_evaluates(request: httpx.Request) -> httpx.Response:
+        if not request.url.path.startswith("/api/v1/feature-flags/evaluate/"):
+            return httpx.Response(500, json={"detail": "not expected in this test"})
+        flag = unquote(request.url.path.rsplit("/", 1)[1])
+        found = evaluate_locally(indexed, flag, request.url.params["user_id"], None)
+        return httpx.Response(
+            200,
+            json={
+                "key": flag,
+                "enabled": found["enabled"],
+                "value": found["value"],
+                "value_type": found["value_type"],
+                "config": None,
+                "reason": found["reason"],
+            },
+        )
+
+    documents.other = the_server_evaluates
+    app = relay()
+    tools.run(app.poller.poll_once)
+    case = next(
+        c
+        for c in VECTORS["cases"]
+        if c["must_local"] and c["context"] is None and c["user_id"].isalnum()
+    )
+    transport = ThroughTheRelay(app, call)
+
+    def checks_sent() -> int:
+        return len([r for r in upstream.requests if "/feature-flags/" in r.url.path])
+
+    with (
+        ExperimentationClient(
+            RELAY_URL, new_key, evaluation="local", transport=transport
+        ) as local_sdk,
+        ExperimentationClient(RELAY_URL, new_key, transport=transport) as server_sdk,
+    ):
+        assert local_sdk.ready(timeout_seconds=30)
+        first = server_sdk.get_feature_flag(case["flag"], case["user_id"])
+        assert (first.enabled, first.reason) == (
+            case["expected"]["enabled"],
+            case["expected"]["reason"],
+        )
+        assert checks_sent() == 1
+        assert app.answers.counters.forwarded_unlisted_key == 1
+        assert (
+            local_sdk.get_feature_flag(case["flag"], case["user_id"]).source == "local"
+        )
+
+        documents.keys = tools.keys_document(tools.CLIENT_KEY, new_key)
+        tools.run(app.poller.poll_once)
+        server_sdk.clear_cache()
+        second = server_sdk.get_feature_flag(case["flag"], case["user_id"])
+        assert (second.enabled, second.reason) == (first.enabled, first.reason)
+        assert checks_sent() == 1
+        assert app.answers.counters.answered_locally == 1
+        assert (
+            local_sdk.get_feature_flag(case["flag"], case["user_id"]).source == "local"
+        )
+        assert local_sdk.status().ready
