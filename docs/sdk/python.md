@@ -124,8 +124,8 @@ every experiment the user is in.
 `.code`: `"TYPE_MISMATCH"` or `"INVALID_RESPONSE"` on an error a typed getter makes itself, and
 `"HOOK_ERROR"` on the error `on_error` receives with `"exposure"`. Other errors carry no code in this
 version; `.status` describes them.
-`FlagEvaluation.reason` (`"targeting_rule"`, `"rollout"`, `"inactive"` or `"error"`) says why the
-server decided; it is `None` when the server does not send one. `FlagEvaluation.source` is set only
+`FlagEvaluation.reason` (`"targeting_rule"`, `"rollout"`, `"inactive"`, `"prerequisite"` or
+`"error"`) says why the server decided; it is `None` when the server does not send one. `FlagEvaluation.source` is set only
 in local mode: `"local"` when answered in-process, `"server"` when the server evaluated it.
 
 ### Enrolment: `assigned` and `reason`

@@ -62,8 +62,9 @@ export interface FeatureFlagEvaluation {
   error: Error | null;
   /**
    * Why the server decided as it did — `'targeting_rule'`, `'rollout'`,
-   * `'inactive'` or `'error'`. `undefined` while loading, on error, or when
-   * the server did not send one.
+   * `'inactive'`, `'prerequisite'` (a flag it requires held it off) or
+   * `'error'`. `undefined` while loading, on error, or when the server did
+   * not send one.
    */
   reason?: string;
   /**
@@ -141,7 +142,7 @@ export interface FeatureFlagEvaluateResponse {
   key: string;
   enabled: boolean;
   config: unknown | null;
-  /** `targeting_rule` | `rollout` | `inactive` | `error`; absent on older servers. */
+  /** `targeting_rule` | `rollout` | `inactive` | `prerequisite` | `error`; absent on older servers. */
   reason?: string;
   /**
    * The value served to this user: the on value when `enabled` (or, in its place, the value its

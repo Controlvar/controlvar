@@ -507,7 +507,7 @@ interface FlagEvaluation {
   key: string;
   enabled: boolean;
   config: unknown | null;
-  reason?: string;     // 'targeting_rule' | 'rollout' | 'inactive' | 'error'; undefined when the server does not send it
+  reason?: string;     // 'targeting_rule' | 'rollout' | 'inactive' | 'prerequisite' | 'error'; undefined when the server does not send it
   value?: unknown;     // what the flag serves this user (see Flag values); undefined when the server does not send it
   valueType?: string;  // 'boolean' | 'string' | 'number' | 'json'; undefined when the server does not send it
   source?: 'server' | 'local'; // local mode only: answered in-process, or by the server

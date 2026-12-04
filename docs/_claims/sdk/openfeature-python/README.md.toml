@@ -157,6 +157,13 @@ by = [
 ]
 
 [[unit]]
+text = "reason: \"prerequisite\" (a flag it requires held it off) | the off value, not your default | UNKNOWN | off"
+by = [
+    "test:sdk/openfeature-python/tests/test_provider.py::TestResolutionTable::test_a_reason_it_does_not_know_is_unknown",
+    "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_every_route_answers_every_user_alike",
+]
+
+[[unit]]
 text = "answered from the SDK's cache | as cached | CACHED | as cached"
 by = ["test:sdk/openfeature-python/tests/test_provider.py::TestResolutionTable::test_a_cached_answer_is_cached_with_the_value_and_variant_it_had"]
 

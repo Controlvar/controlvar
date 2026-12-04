@@ -148,8 +148,8 @@ the next call retries. A `429` is retried once after `Retry-After` seconds (capp
 `user_attributes` is sent as `context` on assignment **and** on flag evaluation
 (`&context=<url-encoded JSON>`, omitted when empty), so flag targeting rules evaluate against it
 (`country` also matches `user.country`; nested dicts flatten to dotted keys such as `app.version`).
-`FlagEvaluation.reason` (`targeting_rule` / `rollout` / `inactive` / `error`, or `None`) says why
-the server decided. Caches are keyed by user + key only — call `clear_cache()` after changing a
+`FlagEvaluation.reason` (`targeting_rule` / `rollout` / `inactive` / `prerequisite` / `error`, or
+`None`) says why the server decided. Caches are keyed by user + key only — call `clear_cache()` after changing a
 user's attributes.
 
 `report_error` returns `True` when the server stored the report. A stored report counts toward the
