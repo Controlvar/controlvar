@@ -354,7 +354,7 @@ def test_offline_mode_is_refused(monkeypatch, direction):
 
 #: The database test files of this revision, and how many tests each defines.
 DATABASE_TESTS = {
-    "backend/tests/integration/database/test_metric_window_migration.py": 16,
+    "backend/tests/integration/database/test_metric_window_migration.py": 17,
 }
 
 
