@@ -238,7 +238,17 @@ class Experiment(Base, BaseModel):
         order_by="[Variant.created_at, Variant.id]",
     )
     metric_definitions = relationship(
-        "Metric", back_populates="experiment", cascade="all, delete-orphan"
+        "Metric",
+        back_populates="experiment",
+        cascade="all, delete-orphan",
+        # By name in code-point order (COLLATE "C": uppercase before lowercase,
+        # as Python sorts strings), the id as the tie-breaker, so that the
+        # metrics come in the same order on every read, and with no primary the
+        # first is the one GET /results lists first (#2383). The database's
+        # own collation could put "alpha" before "Zeta". Without an ORDER BY
+        # PostgreSQL returns the rows in their physical order, which a row
+        # rewritten later in the heap or a plain ANALYZE can change.
+        order_by="[Metric.name.collate('C'), Metric.id]",
     )
     events = relationship(
         "Event", back_populates="experiment", cascade="all, delete-orphan"

@@ -113,7 +113,8 @@ on for that user: `"new_dashboard_ui": true` and `"beta_features": true`.
     `local`, sign in with `POST /api/v1/auth/login`; an administrator creates accounts
     and resets passwords.
 
-    The dashboard does not yet sign in with Cognito. Sign in through the API with
+    The dashboard signs in with Cognito through the Hosted UI when
+    `COGNITO_DOMAIN` is set (beta: tested against a stand-in, not a real user pool). Sign in through the API with
     `POST /api/v1/auth/token`. SSO sign-in needs `AUTH_PROVIDER=local`.
 
 Step 1: Register a new user:
@@ -490,7 +491,8 @@ curl -s "http://localhost:8000/api/v1/audit-logs/?page=4611686018427387905&limit
     `local`, sign in with `POST /api/v1/auth/login`; an administrator creates accounts
     and resets passwords.
 
-    The dashboard does not yet sign in with Cognito. Sign in through the API with
+    The dashboard signs in with Cognito through the Hosted UI when
+    `COGNITO_DOMAIN` is set (beta: tested against a stand-in, not a real user pool). Sign in through the API with
     `POST /api/v1/auth/token`. SSO sign-in needs `AUTH_PROVIDER=local`.
 
 ### Sign Up

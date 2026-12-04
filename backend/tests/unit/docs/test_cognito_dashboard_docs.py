@@ -1,11 +1,12 @@
-"""Every docs page that presents Cognito mode says the dashboard cannot sign in under it (#644).
+"""Every docs page that presents Cognito mode says how the dashboard signs in under it (#644).
 
-Under ``AUTH_PROVIDER=cognito`` the dashboard's sign-in form posts to
-``/api/v1/auth/login``, which answers 404, and an SSO sign-in issues a token
-the Cognito provider refuses.  Until that changes (#708, #707) every page that
-presents Cognito mode carries the same three sentences, :data:`NOTE`:
+Under ``AUTH_PROVIDER=cognito`` the dashboard signs in through the Hosted UI
+when ``COGNITO_DOMAIN`` is set, which is beta: tested against a stand-in, not a
+real user pool (#708).  An SSO sign-in issues a token the Cognito provider
+refuses (#707).  Every page that presents Cognito mode carries the same three
+sentences, :data:`NOTE`:
 
-* the dashboard does not yet sign in with Cognito -- the sentence onboarding
+* the dashboard signs in through the Hosted UI -- the sentence onboarding
   step 5 of ``docs/cognito_integration.md`` already uses, not a variant;
 * sign in through the API with ``POST /api/v1/auth/token``;
 * SSO sign-in needs ``AUTH_PROVIDER=local``.
@@ -39,7 +40,10 @@ DOCS = REPO_ROOT / "docs"
 SSO_PAGE = DOCS / "auth" / "sso.md"
 
 #: Onboarding step 5's sentence in docs/cognito_integration.md (#705).
-SENTENCE = "The dashboard does not yet sign in with Cognito."
+SENTENCE = (
+    "The dashboard signs in with Cognito through the Hosted UI when `COGNITO_DOMAIN` is set "
+    "(beta: tested against a stand-in, not a real user pool)."
+)
 API_PATH = "Sign in through the API with `POST /api/v1/auth/token`."
 SSO_CLAUSE = "SSO sign-in needs `AUTH_PROVIDER=local`."
 NOTE = f"{SENTENCE} {API_PATH} {SSO_CLAUSE}"

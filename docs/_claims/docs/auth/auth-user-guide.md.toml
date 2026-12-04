@@ -42,10 +42,10 @@ text = "With local, sign in with POST /api/v1/auth/login; an administrator creat
 by = ["test:backend/tests/integration/api/test_local_auth_path.py::TestLoginFlow::test_full_flow"]
 
 [[unit]]
-text = "The dashboard does not yet sign in with Cognito."
+text = "The dashboard signs in with Cognito through the Hosted UI when COGNITO_DOMAIN is set (beta: tested against a stand-in, not a real user pool)."
 by = [
-    "test:backend/tests/integration/auth/test_token.py",
-    "test:backend/tests/unit/api/test_local_auth.py::TestLoginEndpoint::test_login_404_under_cognito_provider",
+    "test:frontend/src/tests/auth/hosted-ui-login.test.tsx",
+    "test:backend/tests/unit/api/test_auth_config_route.py::test_under_cognito_it_gives_the_hosted_ui_and_nothing_else",
 ]
 count = 2
 
@@ -206,10 +206,10 @@ by = [
 ]
 
 [[unit]]
-text = "With cognito, the dashboard does not yet sign in; see the note at the top of this page."
+text = "With cognito and COGNITO_DOMAIN set, the dashboard signs in through the Hosted UI; see the note at the top of this page."
 by = [
-    "test:backend/tests/unit/api/test_local_auth.py::TestLoginEndpoint::test_login_404_under_cognito_provider",
-    "journey:onboarding-and-password#demo-admin-signed-in",
+    "test:frontend/src/tests/auth/hosted-ui-login.test.tsx",
+    "test:backend/tests/unit/api/test_auth_config_route.py::test_under_cognito_it_gives_the_hosted_ui_and_nothing_else",
 ]
 
 [[unit]]

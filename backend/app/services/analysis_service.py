@@ -527,16 +527,21 @@ class AnalysisService:
     def _sample_size_adequate(
         experiment: Experiment, metrics_results: List[Dict[str, Any]]
     ) -> bool:
-        """True when every variant meets the primary metric's minimum sample size."""
+        """True when every variant meets the lead metric's minimum sample size.
+
+        The lead metric is the one ``GET /results`` lists first
+        (:meth:`lead_metric`); with no primary it is the first by name, and its
+        own ``minimum_sample_size`` applies (#2383).
+        """
         if not metrics_results:
             return False
-        primary = next((m for m in experiment.metric_definitions if m.is_primary), None)
-        minimum = int(getattr(primary, "minimum_sample_size", None) or 100)
+        lead = AnalysisService.lead_metric(experiment)
+        minimum = int(getattr(lead, "minimum_sample_size", None) or 100)
         raw = next(
             (
                 r
                 for r in metrics_results
-                if primary and r["metric_id"] == str(primary.id)
+                if lead is not None and r["metric_id"] == str(lead.id)
             ),
             metrics_results[0],
         )
@@ -671,8 +676,28 @@ class AnalysisService:
         metrics = list(experiment.metric_definitions or [])
         return sorted(
             metrics,
-            key=lambda m: (not bool(getattr(m, "is_primary", False)), m.name or ""),
+            key=lambda m: (
+                not bool(getattr(m, "is_primary", False)),
+                getattr(m, "name", None) or "",
+            ),
         )
+
+    @staticmethod
+    def lead_metric(experiment: Optional[Experiment]) -> Optional[Metric]:
+        """The metric ``GET /results`` lists first: the primary, else the first
+        by name in code-point order (``Zeta`` before ``alpha``); with several
+        primaries, the first of them by that order.  ``None`` for no experiment
+        or an experiment with no metrics.
+
+        Every analysis that answers for one metric reads this one (#2383): the
+        bandit, the sequential and Bayesian analyses, the live results stream
+        and the minimum sample size behind the recommendation.  It does not
+        depend on the order the metrics were loaded in.
+        """
+        if not getattr(experiment, "metric_definitions", None):
+            return None
+        ordered = AnalysisService._ordered_metrics(experiment)
+        return ordered[0] if ordered else None
 
     def calculate_metric_results(
         self,
@@ -984,12 +1009,9 @@ class AnalysisService:
 
     @staticmethod
     def _bayesian_primary_metric(experiment: Experiment) -> Optional[Metric]:
-        """The metric the Bayesian analysis reads: the primary, else the first."""
-        definitions = list(getattr(experiment, "metric_definitions", None) or [])
-        return next(
-            (m for m in definitions if m.is_primary),
-            definitions[0] if definitions else None,
-        )
+        """The metric the Bayesian analysis reads: the one ``GET /results``
+        lists first (:meth:`lead_metric`)."""
+        return AnalysisService.lead_metric(experiment)
 
     def _bayesian_observations(
         self, experiment: Experiment

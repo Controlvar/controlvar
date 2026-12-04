@@ -527,6 +527,9 @@ VALUE_RESULTS_FINGERPRINTS: Dict[str, str] = {
     # 1.16.0: a revenue, count, duration or custom metric's Bayesian
     # analysis compares means, which no fixture here runs: 1.15.0's entries.
     "1.16.0": "91e20f3464393510a306f69a8dc1df666e5a49a7124005f376559a71e00da685",
+    # 1.17.0 (#2383) changes only which metric an experiment with no
+    # primary metric, or several, is analysed on: 1.16.0's entries.
+    "1.17.0": "91e20f3464393510a306f69a8dc1df666e5a49a7124005f376559a71e00da685",
 }
 
 

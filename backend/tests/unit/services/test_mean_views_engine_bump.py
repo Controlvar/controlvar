@@ -88,6 +88,16 @@ MEAN_VIEW_PINS: Dict[str, Dict[str, str]] = {
         "live": "478190aac00a035a6a96f733eef37074ebdc0bdf76f4d11bc81904b25b7dbadd",
         "breakdown": "24c44e68cc1ca8d45120ae0ca4ca61217e2e6e007485f8564c6543438e9f8d13",
     },
+    # 1.17.0 (#2383) changes only which metric an experiment with no
+    # primary metric, or several, is analysed on: 1.16.0's entries.
+    "1.17.0": {
+        "sequential": "7786cb95e26feb5998d62b1be3d2ca65e77c0595627c8d5003c0066fc1510d84",
+        "bayesian": "49c566d972845a671a04e89b1e119a20351c2814e4c537ee41ff646d91e8aaee",
+        "sample_size": "b8a9abd1209ceb876e4d2c08d426c599b0f4d7506aa45b4318604d299836e745",
+        "daily": "970e795476740dbeb266dc48896ccdeda31447325af3949b55fcda79dd15d71d",
+        "live": "478190aac00a035a6a96f733eef37074ebdc0bdf76f4d11bc81904b25b7dbadd",
+        "breakdown": "24c44e68cc1ca8d45120ae0ca4ca61217e2e6e007485f8564c6543438e9f8d13",
+    },
 }
 
 

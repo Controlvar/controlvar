@@ -172,18 +172,11 @@ class ResultsStreamingService:
                 str(row.variant_id): int(row.cnt) for row in assignment_rows
             }
 
-            # Conversion counts per variant (using first available primary metric)
-            primary_metric = None
-            if (
-                hasattr(experiment, "metric_definitions")
-                and experiment.metric_definitions
-            ):
-                primary_metric = next(
-                    (m for m in experiment.metric_definitions if m.is_primary),
-                    experiment.metric_definitions[0]
-                    if experiment.metric_definitions
-                    else None,
-                )
+            # Conversion counts per variant, of the metric GET /results lists
+            # first: the primary, else the first by name (#2383).
+            from backend.app.services.analysis_service import AnalysisService
+
+            primary_metric = AnalysisService.lead_metric(experiment)
 
             from backend.app.services.event_matching import (
                 count_converting_users,

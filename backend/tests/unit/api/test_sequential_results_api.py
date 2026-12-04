@@ -269,6 +269,8 @@ class TestSequentialTestingInResults:
             ),
         ):
             MockCls.return_value.get_experiment_results.return_value = results
+            # The sequential block reads the lead metric off the class (#2383).
+            MockCls.lead_metric.side_effect = AnalysisService.lead_metric
             return client.get(
                 f"/api/v1/results/{EXPERIMENT_UUID}",
                 params={"use_cache": "false", **kw},

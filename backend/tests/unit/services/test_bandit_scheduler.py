@@ -516,6 +516,8 @@ def _counter_capability(provider):
 
 def _mock_metric(event_name: str, is_primary: bool):
     metric = MagicMock()
+    # Named after its event: the metric read is the first by name (#2383).
+    metric.name = event_name
     metric.event_name = event_name
     metric.conversion_window_hours = None
     metric.is_primary = is_primary
@@ -689,7 +691,7 @@ class TestBanditSchedulerStatsFallback:
         assert stats[vid1].failures == 0
 
     def test_primary_metric_resolution_order(self):
-        """is_primary metric → first metric → legacy JSON → None."""
+        """is_primary metric → first metric by name → legacy JSON → None."""
         exp = _make_experiment(str(uuid.uuid4()))
 
         exp.metric_definitions = [
