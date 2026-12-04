@@ -23,9 +23,10 @@ fixed message that never repeats the value, nothing saved and no audit entry.
 * ``POST /api/v1/api-keys``: ``name``, ``description``, ``scopes``.
 
 The check runs as the body is read: authentication still answers 401 first,
-and the safety route's superuser check (a dependency) still answers 403 first;
-the 403 and 404 the routes answer themselves now come after it, as every
-other body 422 there does. A valid surrogate pair (an emoji) is saved as
+the safety route's superuser check (a dependency) still answers 403 first, and
+a role that may not create or change experiments answers 403 first too (also
+a dependency); the 403 and 404 the routes answer themselves now come after it,
+as every other body 422 there does. A valid surrogate pair (an emoji) is saved as
 before.
 
 The bodies are sent as raw JSON text: a JSON client cannot encode ``\\ud800``,
@@ -915,27 +916,33 @@ def test_authentication_still_answers_401_first(client, fresh, db_session, devel
     assert _totals(fresh) == before
 
 
-def test_on_an_experiment_create_the_422_comes_before_the_403(client, fresh, viewer):
+def test_on_an_experiment_create_the_403_comes_before_the_422(client, fresh, viewer):
+    """The create's role check is a dependency, which runs before the body is
+    checked."""
     body = _with(EXPERIMENT_PLACES["name"])
+    refused = {"detail": "You don't have permission to create experiments"}
     before = _totals(fresh)
 
-    _assert_refused(_post_experiment(client, viewer, body, NUL), ("name",))
-    # A storable body is still the 403 it was.
-    assert _post_experiment(client, viewer, body, "").status_code == 403
+    response = _post_experiment(client, viewer, body, NUL)
+    assert response.status_code == 403, response.text
+    assert response.json() == refused
+    # A storable body is the same 403.
+    assert _post_experiment(client, viewer, body, "").json() == refused
     assert _totals(fresh) == before
 
 
-def test_on_an_experiment_update_the_422_comes_before_the_403(
+def test_on_an_experiment_update_the_403_comes_before_the_422(
     client, fresh, developer, viewer
 ):
     experiment_id = _create_experiment(client, developer)
+    refused = {"detail": "You don't have permission to update experiments"}
     before = _stored_experiment(fresh, experiment_id)
 
-    _assert_refused(
-        _put_experiment(client, viewer, experiment_id, NUL_NAME, NUL), ("name",)
-    )
-    assert _put_experiment(client, viewer, experiment_id, NUL_NAME, "").status_code == (
-        403
+    response = _put_experiment(client, viewer, experiment_id, NUL_NAME, NUL)
+    assert response.status_code == 403, response.text
+    assert response.json() == refused
+    assert _put_experiment(client, viewer, experiment_id, NUL_NAME, "").json() == (
+        refused
     )
     assert _stored_experiment(fresh, experiment_id) == before
 

@@ -124,7 +124,9 @@ def test_the_readme_and_the_page_give_the_box_reset_time():
 
 
 def test_the_readme_section_links_the_page():
-    assert f"](docs/{PAGE_PATH})" in _readme_section()
+    # The README links the published page, so the link works wherever the README is shown.
+    published = "https://docs.controlvar.com/" + PAGE_PATH.removesuffix(".md") + "/"
+    assert f"]({published})" in _readme_section()
 
 
 def test_every_github_link_on_the_page_names_a_file_in_this_tree():

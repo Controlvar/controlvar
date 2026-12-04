@@ -101,9 +101,11 @@ def _post_parsed(client: TestClient, cfg: SSOConfig, email: str):
 
 
 def test_an_unreadable_response_gets_the_fixed_message_with_the_request_id(
-    anonymous: TestClient, config: SSOConfig
+    anonymous: TestClient, config: SSOConfig, monkeypatch
 ):
     assert sso_service._SAML_AVAILABLE is True, "python3-saml is not importable"
+    # Without it the ACS answers 501 before it reads the response.
+    monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "https://sso.example.com")
     marker = "MARKERq7z"
     body = base64.b64encode(f"<{marker}></r>".encode()).decode()
 

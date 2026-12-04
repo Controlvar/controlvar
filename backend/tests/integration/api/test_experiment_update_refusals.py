@@ -295,11 +295,17 @@ def test_a_role_without_update_gets_403_before_any_state_check(
     assert _snapshot(fresh, experiment_id) == before
 
 
-def test_an_unknown_experiment_is_404_before_the_role(client, make_user):
-    response = _put(client, uuid.uuid4(), {"name": "x"}, make_user("viewer"))
+def test_the_role_is_checked_before_the_experiment_is_looked_up(client, make_user):
+    unknown = uuid.uuid4()
 
-    assert response.status_code == 404, response.text
-    assert response.json()["detail"] == "Experiment not found"
+    refused = _put(client, unknown, {"name": "x"}, make_user("viewer"))
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["detail"] == ROLE_REFUSAL
+
+    # The control: a role that may update gets the 404.
+    missing = _put(client, unknown, {"name": "x"}, make_user("developer"))
+    assert missing.status_code == 404, missing.text
+    assert missing.json()["detail"] == "Experiment not found"
 
 
 def test_the_route_documents_the_400():
