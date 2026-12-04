@@ -65,6 +65,14 @@ export interface VariantFormData {
    * variant is renamed, removed, added or made the control.
    */
   url?: string;
+  /**
+   * The variant as the experiment page read it, on a visual experiment only
+   * (#1545): its stored name and page changes. It lives on the row, so it
+   * moves with the row. A design save sends `visual_changes` for a row whose
+   * name differs from `stored.name`: the API keeps page changes by name, so a
+   * renamed variant would otherwise lose them. Absent on a new row.
+   */
+  stored?: { name: string; visual_changes: ExperimentVariant['visual_changes'] };
 }
 
 export interface MetricFormData {
@@ -732,14 +740,16 @@ export function configurationText(configuration: Record<string, unknown> | null 
   return configuration == null ? '' : JSON.stringify(configuration, null, 2);
 }
 
-function variantFromStored(variant: ExperimentVariant): VariantFormData {
-  return {
+function variantFromStored(variant: ExperimentVariant, visual: boolean): VariantFormData {
+  const row: VariantFormData = {
     name: variant.name,
     description: variant.description ?? '',
     traffic_allocation: variant.traffic_allocation,
     is_control: variant.is_control,
     configuration_text: configurationText(variant.configuration),
   };
+  if (visual) row.stored = { name: variant.name, visual_changes: variant.visual_changes ?? null };
+  return row;
 }
 
 function metricFromStored(metric: ExperimentMetric, holdsPlannedEffect: boolean): MetricFormData {
@@ -764,14 +774,16 @@ function metricFromStored(metric: ExperimentMetric, holdsPlannedEffect: boolean)
 /**
  * The form state the design edit starts from: the experiment's variants and
  * metrics as stored, in the order the API listed them. The first primary
- * metric's `expected_effect` becomes `designPlannedEffect`.
+ * metric's `expected_effect` becomes `designPlannedEffect`. On a visual
+ * experiment each row also keeps its stored name and page changes (`stored`).
  */
 export function formStateFromExperiment(experiment: Experiment): ExperimentFormState {
   const planned = experiment.metrics.findIndex((m) => m.is_primary);
+  const visual = experiment.visual_config != null;
   const state: ExperimentFormState = {
     ...createInitialFormState(),
     name: experiment.name,
-    variants: experiment.variants.map(variantFromStored),
+    variants: experiment.variants.map((v) => variantFromStored(v, visual)),
     metrics: experiment.metrics.map((m, i) => metricFromStored(m, i === planned)),
     balance: balanceStateFromStored(experiment.balance_within),
     balanceStored: experiment.balance_within ?? null,
@@ -784,7 +796,10 @@ export function formStateFromExperiment(experiment: Experiment): ExperimentFormS
  * The design edit's body: exactly `{variants, metrics}`, both complete.
  *
  * - A variant carries all five `VariantBase` fields. A blank description and
- *   no configuration are sent as null.
+ *   no configuration are sent as null. A variant of a visual experiment whose
+ *   name changed also carries `visual_changes` as the page read it, null
+ *   included (#1545); every other variant leaves it out, and the API keeps
+ *   the page changes stored for the variant of the same name.
  * - A metric carries what the editor shows, plus `carried` as it was read.
  *   `aggregation_method` and `minimum_sample_size` are left out when they
  *   have no value (the API refuses null there and stores its default); the
@@ -801,13 +816,15 @@ export function formStateFromExperiment(experiment: Experiment): ExperimentFormS
 export function buildDesignPayload(state: ExperimentFormState): ExperimentDesignUpdate {
   const variants = state.variants.map((v): DesignVariant => {
     const configuration = parseConfiguration(v.configuration_text);
-    return {
+    const variant: DesignVariant = {
       name: v.name.trim(),
       description: v.description === '' ? null : v.description,
       is_control: v.is_control,
       traffic_allocation: Number(v.traffic_allocation) || 0,
       configuration: configuration.ok && configuration.value !== undefined ? configuration.value : null,
     };
+    if (v.stored && variant.name !== v.stored.name) variant.visual_changes = v.stored.visual_changes ?? null;
+    return variant;
   });
   const metrics = state.metrics.map((m): DesignMetric => {
     const carried = m.carried;

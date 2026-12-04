@@ -64,3 +64,69 @@ export function describePick(pick: { tag: string; text: string; attributes: Reco
   const kind = kindOf(pick.tag, pick.attributes.type);
   return short ? `${kind} '${short}'` : kind;
 }
+
+// --- Page changes (the Changes step) ---
+
+export const CHANGES_HEADING = "Page changes";
+export const VARIANT_LABEL = "Variant";
+export const CONTROL_TEXT = "The control is your page as it is. Choose a variant to change it.";
+export const NO_CHANGES_TEXT = "No changes yet";
+
+export const EDIT_TEXT = "Edit text";
+export const REPLACE_IMAGE = "Replace image";
+export const CHANGE_LINK = "Change link";
+export const STYLE = "Style";
+export const HIDE = "Hide";
+export const ACTIONS_LABEL = "Change this element";
+
+/** Shown for a pick whose text holds other parts. */
+export const PARTS_TEXT =
+  "This contains other parts (a link, an icon). Changing its text would remove them. Pick the text inside it instead.";
+/** Shown for a pick that more than one element on the page matches. */
+export const NOT_UNIQUE_TEXT = "This element cannot be told apart from others on the page. Pick another.";
+
+export const TEXT_LABEL = "Text";
+/** Shown when editing text also changes the element's label for screen readers. */
+export const LABEL_PAIRED_TEXT = "Its label for screen readers changes to the same text.";
+export const IMAGE_ADDRESS_LABEL = "Image address";
+export const IMAGE_DESCRIPTION_LABEL = "Image description";
+export const DECORATIVE_LABEL = "Decorative image (no description)";
+export const DESCRIBE_IMAGE_TEXT = "Describe the image for people who cannot see it, or mark it as decorative.";
+export const LINK_ADDRESS_LABEL = "Link address";
+export const STYLE_LABELS = {
+  colour: "Colour",
+  background: "Background",
+  size: "Size",
+  weight: "Weight",
+  alignment: "Alignment",
+  spacing: "Spacing",
+} as const;
+/** The background behind the element is not a plain colour the panel can read. */
+export const BACKGROUND_UNKNOWN_TEXT = "The background colour could not be read, so the contrast is not checked.";
+
+export function contrastText(ratio: number): string {
+  return `Low contrast: ${(Math.floor(ratio * 10) / 10).toFixed(1)}:1. Text needs at least 4.5:1 (3:1 for large text) to be easy to read.`;
+}
+
+export const NOT_FOUND_TEXT = "Not found on this page. The page may have changed since this change was made.";
+export const NOT_SHOWN_TEXT = "The page did not show this change.";
+export const PICK_IT_AGAIN = "Pick it again";
+export const REMOVE = "Remove";
+
+export const UNDO = "Undo";
+export const REDO = "Redo";
+export const SEE_AS_VISITOR = "See it as a visitor";
+export const BACK_TO_EDITING = "Back to editing";
+
+export const SAVE = "Save";
+export const SAVED_TEXT = "All changes saved";
+export const SAVING_TEXT = "Saving…";
+/** A save that got no answer. Nothing is sent again by itself. */
+export const SAVE_FAILED_TEXT = "Not saved: Controlvar could not be reached. Your changes are still here; save again to try once more.";
+
+export const RUNS_HERE_TEXT = "Runs on this page";
+export const NOT_HERE_TEXT = "This page is not one of the experiment's pages, so visitors here would not see these changes.";
+
+/** Two minutes before the session's end. */
+export const ENDING_TEXT =
+  "Your editing session ends in 2 minutes. Saved changes are kept; to go on after that, open the editor again from the experiment's page.";

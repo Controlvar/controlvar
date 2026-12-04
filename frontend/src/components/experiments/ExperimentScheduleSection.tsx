@@ -4,6 +4,7 @@ import { demoRefusalMessage } from '@/utils/demoMode';
 import { ExperimentScheduleUpdate, ExperimentsService } from '@/services/experiments';
 import { Experiment } from '@/types/experiments';
 import { parseApiTimestamp } from '@/utils/apiTimestamp';
+import { isVisualExperiment } from '@/components/experiments/visualDraft';
 
 /**
  * Schedule a DRAFT experiment's start and end (#1454): two `datetime-local`
@@ -27,6 +28,11 @@ import { parseApiTimestamp } from '@/utils/apiTimestamp';
  * (null cancels a scheduled resume) and the end date is not touched. It is
  * refused before sending when it is in the past or less than an hour before a
  * stored end.
+ *
+ * A visual draft (#1545) starts only with Start, so it has no start picker:
+ * a plain line says so, and the end picker stays. A start date stored anyway
+ * (written outside the API) is shown with Remove only, which sends
+ * `{start_date: null}` on save.
  */
 
 export const SCHEDULE_HEADING = 'Schedule';
@@ -54,7 +60,13 @@ export const START_HELP =
   'It starts by itself at this time. A background check runs every 15 minutes by default, so it ' +
   'can start up to that much later. Until then it stays a draft, and Start still starts it at ' +
   'once. Start before the scheduled start moves the start to now. If it is not ready to start ' +
-  '(two variants, a control and a metric), it stays a draft until it is.';
+  '(two variants, a control, a metric and, for a visual test, page changes in a variant), it ' +
+  'stays a draft until it is.';
+
+/** A visual draft's start (#1545): in place of the start picker. */
+export const VISUAL_NO_START = 'Visual tests start when you click Start on this page, so they have no scheduled start.';
+/** A visual draft with a start date stored anyway: shown with Remove only. */
+export const VISUAL_STORED_START = 'This visual test has a start date. Visual tests start only with Start: remove the date.';
 export const END_HELP =
   'A running experiment completes by itself at this time. A paused one is not completed by its ' +
   'end date. A draft with only an end never starts on its own.';
@@ -261,6 +273,8 @@ const FIELD_HINT = 'mt-1 text-xs text-slate-600';
 
 export function ExperimentScheduleSection({ experiment, onSaved, onClose }: ExperimentScheduleSectionProps) {
   const paused = experiment.status === 'paused';
+  // A visual draft has no start picker (#1545).
+  const visual = !paused && experiment.status === 'draft' && isVisualExperiment(experiment);
   // What the pickers held when the form opened: a picker left as it was is
   // not sent.
   const [initial] = useState<ScheduleDraft>(() => scheduleDraftFrom(experiment));
@@ -268,17 +282,21 @@ export function ExperimentScheduleSection({ experiment, onSaved, onClose }: Expe
   const [problem, setProblem] = useState<ScheduleProblem | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  // Where focus goes after the next render: the start on opening, a refused
-  // field, or Save after a refused request.
-  const [focusOn, setFocusOn] = useState<ScheduleField | 'save' | null>('start');
+  // Where focus goes after the next render: the start on opening (a visual
+  // draft's Remove, or its end when it has no start date), a refused field,
+  // or Save after a refused request.
+  const [focusOn, setFocusOn] = useState<ScheduleField | 'remove-start' | 'save' | null>(() =>
+    visual ? (initial.start !== '' ? 'remove-start' : 'end') : 'start',
+  );
 
   const startInput = useRef<HTMLInputElement>(null);
   const endInput = useRef<HTMLInputElement>(null);
+  const removeStartButton = useRef<HTMLButtonElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (focusOn === null || saving) return;
-    ({ start: startInput, end: endInput, save: saveButton })[focusOn].current?.focus();
+    ({ start: startInput, end: endInput, 'remove-start': removeStartButton, save: saveButton })[focusOn].current?.focus();
     setFocusOn(null);
   }, [focusOn, saving]);
 
@@ -382,6 +400,44 @@ export function ExperimentScheduleSection({ experiment, onSaved, onClose }: Expe
     );
   };
 
+  // A visual draft's start (#1545): a line, or a date stored anyway with Remove only.
+  const visualStart = () => {
+    const stored = draft.start !== '' && experiment.start_date ? parseApiTimestamp(experiment.start_date) : null;
+    if (stored === null || Number.isNaN(stored.getTime())) {
+      return (
+        <p className="text-sm text-slate-700" data-testid="schedule-visual-no-start">
+          {VISUAL_NO_START}
+        </p>
+      );
+    }
+    return (
+      <div data-testid="schedule-visual-start">
+        <div className="flex flex-wrap items-center gap-2 text-sm text-slate-800">
+          <span data-testid="schedule-visual-start-date">
+            {START_LABEL}: {stored.toLocaleString()}
+          </span>
+          <button
+            ref={removeStartButton}
+            type="button"
+            onClick={() => {
+              change('start', '');
+              setFocusOn('end');
+            }}
+            disabled={saving}
+            className="px-2 py-1 text-sm text-blue-700 underline disabled:opacity-50"
+            data-testid="schedule-start-remove"
+          >
+            {REMOVE}
+            <span className="sr-only"> the start</span>
+          </button>
+        </div>
+        <p className={FIELD_HINT} data-testid="schedule-visual-stored-start">
+          {VISUAL_STORED_START}
+        </p>
+      </div>
+    );
+  };
+
   const alert = problem?.message ?? error;
 
   const form = (
@@ -395,7 +451,7 @@ export function ExperimentScheduleSection({ experiment, onSaved, onClose }: Expe
       <h2 id="schedule-heading" className="text-sm font-semibold text-slate-800">
         {paused ? RESUME_HEADING : SCHEDULE_HEADING}
       </h2>
-      {field('start')}
+      {visual ? visualStart() : field('start')}
       {!paused && field('end')}
       {alert && (
         <p

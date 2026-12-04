@@ -10,6 +10,38 @@ export type ExperimentType = 'a_b' | 'mv' | 'split_url' | 'bandit';
 export type MetricType = 'conversion' | 'revenue' | 'count' | 'duration' | 'custom';
 export type OptimizationType = 'fixed' | 'thompson_sampling' | 'ucb1' | 'epsilon_greedy';
 
+/**
+ * One page change (`SetText`, `SetAttribute`, `SetImage`, `Hide`, `SetStyle`
+ * in the OpenAPI snapshot), told apart by `op`. Every change names its
+ * element by `selector`; none stores a name for the element.
+ */
+export type VisualChange =
+  | { op: 'set_text'; selector: string; text: string }
+  | { op: 'set_attribute'; selector: string; name: 'alt' | 'title' | 'aria-label' | 'placeholder' | 'href'; value: string }
+  | { op: 'set_image'; selector: string; src: string; alt?: string | null }
+  | { op: 'hide'; selector: string }
+  | { op: 'set_style'; selector: string; styles: Record<string, string> };
+
+/** `VisualChanges`: a variant's page changes. */
+export interface VisualChanges {
+  version: number;
+  changes: VisualChange[];
+}
+
+/** `VisualPage`: `exact` is one page, `prefix` the page and every page below it. */
+export interface VisualPage {
+  match: 'exact' | 'prefix';
+  url: string;
+}
+
+/** `VisualConfig`: a visual experiment's pages, the editor's page and its goals. */
+export interface VisualConfig {
+  version: number;
+  editor_url: string;
+  pages: VisualPage[];
+  goals?: Record<string, unknown>[];
+}
+
 /** `VariantResponse` */
 export interface ExperimentVariant {
   id: string;
@@ -19,6 +51,11 @@ export interface ExperimentVariant {
   /** Percentage of traffic (0–100). */
   traffic_allocation: number;
   configuration?: Record<string, unknown> | null;
+  /**
+   * The variant's page changes (#1545), on a visual experiment only. The
+   * response types it as any object, so a reader checks its shape.
+   */
+  visual_changes?: VisualChanges | Record<string, unknown> | null;
   experiment_id?: string;
   created_at?: string;
   updated_at?: string;
@@ -106,6 +143,18 @@ export interface Experiment {
    * than the feature and does not answer the field at all.
    */
   balance_within?: BalanceWithin | null;
+  /**
+   * A visual experiment's settings (#1545): anything but null makes the
+   * experiment visual. The response types it as any object, so a reader
+   * checks its shape.
+   */
+  visual_config?: VisualConfig | Record<string, unknown> | null;
+  /**
+   * The version of a visual experiment's design that this answer shows (#1545);
+   * null without `visual_config`. Start sends it back, and the API refuses a
+   * start whose version is not the stored one.
+   */
+  design_etag?: string | null;
 }
 
 /** `VariantBase` (create payload) */
@@ -143,6 +192,13 @@ export interface DesignVariant {
   is_control: boolean;
   traffic_allocation: number;
   configuration: Record<string, unknown> | null;
+  /**
+   * Sent only for a variant of a visual experiment whose name the form
+   * changed (#1545), as the page read it, null included. Left out, the API
+   * keeps the page changes stored for the variant of the same name, so a
+   * renamed variant would lose its own.
+   */
+  visual_changes?: VisualChanges | Record<string, unknown> | null;
 }
 
 /**

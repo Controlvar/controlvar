@@ -16,6 +16,9 @@ and replace nothing:
 ``provision_user`` maps the groups this returns through ``role_mapping``, for
 a new user and for an existing one, so what this path accepts sets roles.
 
+The responses are addressed to the configuration's own entity ID and ACS URL,
+written out below as literals, not read from the code under test.
+
 The keys, certificates and signed responses are made when the tests run, by
 ``cryptography`` and the library's own signer; none is committed.
 """
@@ -35,6 +38,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 from fastapi import HTTPException
 
+from backend.app.core.config import settings as core_settings
 from modules.backend.app.models.sso_config import SSOConfig, SSOProviderType
 from modules.backend.app.services import sso_service
 
@@ -42,6 +46,19 @@ pytestmark = [pytest.mark.unit]
 
 SAML_NS = "urn:oasis:names:tc:SAML:2.0:assertion"
 SAMLP_NS = "urn:oasis:names:tc:SAML:2.0:protocol"
+
+#: The deployment's PUBLIC_BASE_URL, and the configuration these responses are
+#: addressed to: its entity ID and ACS URL, as its IdP registers them.
+PUBLIC_BASE_URL = "https://sso.example.com"
+CONFIG_ID = uuid.UUID("5b1d7c2e-8a4f-4e3b-9c6d-0f2a1b3c4d5e")
+SP_ENTITY_ID = (
+    "https://sso.example.com/api/v1/auth/sso/saml/"
+    "5b1d7c2e-8a4f-4e3b-9c6d-0f2a1b3c4d5e/metadata"
+)
+SP_ACS_URL = (
+    "https://sso.example.com/api/v1/auth/sso/saml/"
+    "5b1d7c2e-8a4f-4e3b-9c6d-0f2a1b3c4d5e/acs"
+)
 
 IDP_ENTITY_ID = "https://idp.example.com"
 ALICE = "alice@example.com"
@@ -91,6 +108,13 @@ def library() -> None:
     assert sso_service._SAML_AVAILABLE is True, "python3-saml is not importable"
 
 
+@pytest.fixture(autouse=True)
+def public_base_url(monkeypatch) -> str:
+    """The deployment's PUBLIC_BASE_URL, which the SAML values are built from."""
+    monkeypatch.setattr(core_settings, "PUBLIC_BASE_URL", PUBLIC_BASE_URL)
+    return PUBLIC_BASE_URL
+
+
 @pytest.fixture(scope="module")
 def idp_key(library) -> SigningKey:
     """The key of the IdP the configuration names; its certificate is configured."""
@@ -103,9 +127,9 @@ def other_key(library) -> SigningKey:
     return _new_signing_key("other.example.com")
 
 
-def _config(certificate: str) -> SSOConfig:
+def _config(certificate: str, config_id: uuid.UUID = CONFIG_ID) -> SSOConfig:
     return SSOConfig(
-        id=uuid.uuid4(),
+        id=config_id,
         org_name="Example",
         org_domain="example.com",
         provider_type=SSOProviderType.SAML,
@@ -122,7 +146,13 @@ def _instant(moment: datetime.datetime) -> str:
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _assertion(email: str, groups: List[str]) -> str:
+def _assertion(
+    email: str,
+    groups: List[str],
+    *,
+    audience: str = SP_ENTITY_ID,
+    recipient: str = SP_ACS_URL,
+) -> str:
     """An unsigned assertion, from the configured IdP, for this service provider."""
     now = datetime.datetime.now(datetime.timezone.utc)
     not_on_or_after = _instant(now + datetime.timedelta(minutes=5))
@@ -137,13 +167,13 @@ def _assertion(email: str, groups: List[str]) -> str:
         f"{email}</saml:NameID>"
         '<saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">'
         f'<saml:SubjectConfirmationData NotOnOrAfter="{not_on_or_after}"'
-        f' Recipient="{sso_service.settings.SAML_SP_ACS_URL}"/>'
+        f' Recipient="{recipient}"/>'
         "</saml:SubjectConfirmation>"
         "</saml:Subject>"
         f'<saml:Conditions NotBefore="{_instant(now - datetime.timedelta(minutes=1))}"'
         f' NotOnOrAfter="{not_on_or_after}">'
         "<saml:AudienceRestriction>"
-        f"<saml:Audience>{sso_service.settings.SAML_SP_ENTITY_ID}</saml:Audience>"
+        f"<saml:Audience>{audience}</saml:Audience>"
         "</saml:AudienceRestriction>"
         "</saml:Conditions>"
         f'<saml:AuthnStatement AuthnInstant="{_instant(now)}" SessionIndex="{assertion_id}">'
@@ -157,13 +187,13 @@ def _assertion(email: str, groups: List[str]) -> str:
     )
 
 
-def _response(*assertions: str) -> str:
+def _response(*assertions: str, destination: str = SP_ACS_URL) -> str:
     """A successful SAML response carrying *assertions*, in order."""
     now = _instant(datetime.datetime.now(datetime.timezone.utc))
     return (
         f'<samlp:Response xmlns:samlp="{SAMLP_NS}" xmlns:saml="{SAML_NS}"'
         f' ID="_{uuid.uuid4().hex}" Version="2.0" IssueInstant="{now}"'
-        f' Destination="{sso_service.settings.SAML_SP_ACS_URL}">'
+        f' Destination="{destination}">'
         f"<saml:Issuer>{IDP_ENTITY_ID}</saml:Issuer>"
         "<samlp:Status>"
         '<samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/>'

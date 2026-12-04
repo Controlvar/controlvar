@@ -4,13 +4,16 @@ Local evaluation starts from the ruleset, ``GET /api/v1/sdk/ruleset``: an SDK
 whose source never requests it can only send each evaluation to the server.
 This reads every SDK's source files (not its tests, examples or build output)
 and requires that the ruleset route appears in exactly ``sdk/js`` and
-``sdk/python``. Reads files only.
+``sdk/python``. It reads the flag relay's source (``relay/``) the same way:
+the relay is not an SDK, but a request for the ruleset there is local
+evaluation too, so it has to be listed here when it is added. Reads files
+only.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Tuple
 
 import pytest
 
@@ -18,6 +21,8 @@ pytestmark = [pytest.mark.unit]
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SDK = REPO_ROOT / "sdk"
+#: The flag relay: not in sdk/, read as if it were ``sdk/relay``.
+RELAY = REPO_ROOT / "relay"
 SOURCE = {
     ".ts",
     ".tsx",
@@ -59,10 +64,17 @@ NOT_SOURCE = {
 ROUTE = "/api/v1/sdk/ruleset"
 
 
+def source_files() -> List[Tuple[Path, Path]]:
+    """``(path, path relative to its root)`` for every file under sdk/ and
+    relay/: the first part of the relative path names the SDK, or the relay."""
+    return [(p, p.relative_to(SDK)) for p in sorted(SDK.rglob("*"))] + [
+        (p, p.relative_to(REPO_ROOT)) for p in sorted(RELAY.rglob("*"))
+    ]
+
+
 def sources_naming_the_ruleset() -> Dict[str, List[str]]:
     found: Dict[str, List[str]] = {}
-    for path in sorted(SDK.rglob("*")):
-        rel = path.relative_to(SDK)
+    for path, rel in source_files():
         if (
             not path.is_file()
             or path.suffix not in SOURCE
@@ -85,9 +97,9 @@ def test_only_the_javascript_and_python_sdks_request_the_ruleset():
 
 def test_the_scan_reads_every_sdk():
     scanned = {
-        p.relative_to(SDK).parts[0]
-        for p in SDK.rglob("*")
-        if p.is_file() and p.suffix in SOURCE
+        rel.parts[0]
+        for path, rel in source_files()
+        if path.is_file() and path.suffix in SOURCE
     }
     assert {
         "go",
@@ -101,4 +113,5 @@ def test_the_scan_reads_every_sdk():
         "android",
         "react",
         "edge",
+        "relay",
     } <= scanned

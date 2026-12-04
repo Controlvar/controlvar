@@ -37,8 +37,8 @@ makes a bump in one file fail the lint job until the other follows.
 The acceptance suites' pins (``tests/acceptance/requirements.txt``) are held
 the same way: every package they share with ``backend/requirements.txt`` or
 with ``backend/requirements/runtime.lock`` must name the same version there.
-So are API fuzzing's (``tests/fuzz/requirements.txt``), against
-``backend/requirements.txt``.
+So are API fuzzing's (``tests/fuzz/requirements.txt``) and the flag relay's
+(``relay/requirements.txt``), against ``backend/requirements.txt``.
 
 The modules pair is skipped when ``modules/`` is absent (a core checkout).
 
@@ -139,6 +139,15 @@ SUPERSETS = [
     # venv too, so they must name the venv's version.
     (
         ROOT / "tests" / "fuzz" / "constraints.txt",
+        ROOT / "backend" / "requirements.txt",
+        True,
+        False,
+    ),
+    # The flag relay (relay/requirements.txt) runs in an environment of its
+    # own; uvicorn and httpx, which the venv has too, name the venv's version.
+    # starlette is its alone (FastAPI brings it into the venv unpinned).
+    (
+        ROOT / "relay" / "requirements.txt",
         ROOT / "backend" / "requirements.txt",
         True,
         False,
