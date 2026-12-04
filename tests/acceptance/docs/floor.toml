@@ -188,6 +188,7 @@ routes = [
   "/api/v1/scheduler/health/{name}",
   "/api/v1/scheduler/notify/test",
   "/api/v1/scheduler/{name}/history",
+  "/api/v1/sdk/relay/keys",
   "/api/v1/sdk/ruleset",
   "/api/v1/segments",
   "/api/v1/segments/bulk-evaluate",

@@ -53,6 +53,7 @@ from backend.tests.unit.services import test_engine_fingerprint as engine_finger
 from backend.tests.unit.services import (
     test_lower_is_better_fingerprint as lower_is_better,
 )
+from backend.tests.unit.services import test_mean_views_engine_bump as mean_views
 from backend.tests.unit.services import test_results_correction_pins as correction_pins
 from backend.tests.unit.services import test_revenue_per_user_routing as revenue
 from backend.tests.unit.services import test_sufficient_stats_fingerprint as sufficient
@@ -101,6 +102,10 @@ PIN_TABLES: Dict[Tuple[str, str], Dict[str, Any]] = {
         "services/test_sufficient_stats_fingerprint.py",
         "PER_USER_MEAN_CASE_DIGESTS",
     ): sufficient.PER_USER_MEAN_CASE_DIGESTS,
+    (
+        "services/test_mean_views_engine_bump.py",
+        "MEAN_VIEW_PINS",
+    ): mean_views.MEAN_VIEW_PINS,
 }
 
 #: One digest per frozen version.  Append a line; never edit one.
@@ -140,10 +145,20 @@ FROZEN_DIGESTS: Dict[str, str] = {
     # 1.14.0 (#1934) changes only a metric with a conversion window, which no
     # pin table runs: its entries are 1.13.0's, so its digest is too.
     "1.14.0": "f70d95a6a5b050620e60eab6b30e9238f07be49b754679ae60cf73f6bb14b47d",
-    # 1.15.0 (#2383) changes only which metric an experiment with no primary
-    # metric, or several, is analysed on: its entries are 1.14.0's, so its
+    # 1.15.0 (#2214): a mean metric's sequential analysis compares means.  The
+    # eight tables before it carry 1.14.0's entries; MEAN_VIEW_PINS, whose
+    # first entry it is, pins the sequential view's new answer and the other
+    # five views' answers from before the mean views.
+    "1.15.0": "1902eebb2b3d5d3e10a3c3517bf4a50683bef405e33cebfe5287fe0418abf814",
+    # 1.16.0 (#2214): a mean metric's Bayesian analysis compares means.  The
+    # eight tables before MEAN_VIEW_PINS carry 1.15.0's entries; its entry
+    # pins the Bayesian view's new answer, and the other five views' 1.15.0
+    # answers.
+    "1.16.0": "34f5903b1141dd4e0744a71fc660a748aacc4e94a5de73d48b992ad7b4d5994d",
+    # 1.17.0 (#2383) changes only which metric an experiment with no primary
+    # metric, or several, is analysed on: its entries are 1.16.0's, so its
     # digest is too.
-    "1.15.0": "f70d95a6a5b050620e60eab6b30e9238f07be49b754679ae60cf73f6bb14b47d",
+    "1.17.0": "34f5903b1141dd4e0744a71fc660a748aacc4e94a5de73d48b992ad7b4d5994d",
 }
 
 
@@ -167,6 +182,8 @@ FROZEN_VERSIONS: Tuple[str, ...] = (
     "1.13.0",
     "1.14.0",
     "1.15.0",
+    "1.16.0",
+    "1.17.0",
 )
 
 

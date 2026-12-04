@@ -97,9 +97,15 @@ REVENUE_RESULTS_FINGERPRINTS: Dict[str, str] = {
     # 1.14.0 (#1934): a metric's conversion window; no fixture here has one,
     # so 1.13.0's entries.
     "1.14.0": "3e62a8db9f08b6de51a3da68ef189cdcc3f8660659be503770a3fc7081cb6673",
-    # 1.15.0 (#2383) changes only which metric an experiment with no
-    # primary metric, or several, is analysed on: 1.14.0's entries.
+    # 1.15.0: a revenue, count, duration or custom metric's sequential
+    # analysis compares means, which no fixture here runs: 1.14.0's entries.
     "1.15.0": "3e62a8db9f08b6de51a3da68ef189cdcc3f8660659be503770a3fc7081cb6673",
+    # 1.16.0: a revenue, count, duration or custom metric's Bayesian
+    # analysis compares means, which no fixture here runs: 1.15.0's entries.
+    "1.16.0": "3e62a8db9f08b6de51a3da68ef189cdcc3f8660659be503770a3fc7081cb6673",
+    # 1.17.0 (#2383) changes only which metric an experiment with no
+    # primary metric, or several, is analysed on: 1.16.0's entries.
+    "1.17.0": "3e62a8db9f08b6de51a3da68ef189cdcc3f8660659be503770a3fc7081cb6673",
 }
 
 

@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, defaultload, defer, joinedload
 
 from backend.app.core import balanced_blocks
-from backend.app.core.consistent_hash import bucket_of
+from backend.app.core.consistent_hash import bucket_of, in_coverage
 from backend.app.core.log_once import EVALUATION_NOTES
 from backend.app.core.rules_engine import SegmentMembershipUnavailable
 from backend.app.core.targeting_adapter import (
@@ -66,6 +66,8 @@ REASON_ASSIGNED = "assigned"
 REASON_HOLDOUT = "holdout"
 REASON_MUTUAL_EXCLUSION = "mutual_exclusion"
 REASON_TARGETING = "targeting"
+#: Outside the experiment's traffic coverage (#1932), checked last.
+REASON_COVERAGE = "coverage"
 
 #: Postgres SQLSTATE for a unique violation.
 _UNIQUE_VIOLATION = "23505"
@@ -193,10 +195,11 @@ class AssignmentService:
         Assign a user to an experiment variant.
 
         New users go through the eligibility checks (global holdout, mutual
-        exclusion group, targeting rules — in that order) before a variant is
-        chosen.  Ineligible users get no ``Assignment`` row and no exposure
-        event; the returned dict carries ``assigned=False``, the ``reason``
-        (``holdout`` | ``mutual_exclusion`` | ``targeting``) and the control
+        exclusion group, targeting rules, traffic coverage — in that order)
+        before a variant is chosen.  Ineligible users get no ``Assignment``
+        row and no exposure event; the returned dict carries
+        ``assigned=False``, the ``reason`` (``holdout`` |
+        ``mutual_exclusion`` | ``targeting`` | ``coverage``) and the control
         variant so callers can fall back to the default experience.  Existing
         (sticky) assignments always win and are returned unchanged even if the
         user would no longer be eligible.
@@ -271,7 +274,8 @@ class AssignmentService:
                 holdout, user_id, holdout_check[0]
             )
 
-        # Eligibility gate for new users: holdout -> mutual exclusion -> targeting
+        # Eligibility gate for new users: holdout -> mutual exclusion ->
+        # targeting -> coverage
         eligibility = self.check_eligibility(
             user_id,
             experiment,
@@ -457,7 +461,12 @@ class AssignmentService:
            of the group that is not completed or archived (reason
            ``mutual_exclusion``);
         3. targeting — the experiment has targeting rules and the user context
-           does not match them (reason ``targeting``).
+           does not match them (reason ``targeting``);
+        4. traffic coverage (#1932) — the user is outside the experiment's
+           ``coverage_percentage`` (:func:`consistent_hash.in_coverage`, under
+           its own namespace; at 100 nothing is hashed) (reason ``coverage``).
+           Last, so every earlier reason wins, and it runs before a variant or
+           a balanced block place is chosen.
 
         Sticky assignments are handled by ``assign_user`` before this runs.
         ``holdout_check`` is ``GlobalHoldoutService.is_user_in_holdout``'s
@@ -515,6 +524,18 @@ class AssignmentService:
                     "reason": REASON_TARGETING,
                     "detail": targeting.get("reason"),
                 }
+
+        # 4. Traffic coverage (#1932). Read from the row with no default: a
+        # missing column must fail, never enrol everyone.
+        coverage = experiment.coverage_percentage
+        if not in_coverage(user_id, experiment, coverage):
+            return {
+                "eligible": False,
+                "reason": REASON_COVERAGE,
+                "detail": (
+                    f"User is outside the experiment's traffic coverage ({coverage}%)"
+                ),
+            }
 
         return {"eligible": True, "reason": REASON_ASSIGNED, "detail": None}
 

@@ -23,6 +23,7 @@ import fs from 'fs';
 import path from 'path';
 import { canCreateRulesetKey } from '@/components/admin/api-keys/CreateApiKeyModal';
 import { readsAllAuditLogs } from '@/components/admin/audit/access';
+import { canChangeFlagSafetyConfig } from '@/components/admin/safety/access';
 import { canTestSchedulerWebhook, readsAllNotificationSettings } from '@/components/admin/notifications/access';
 import { canEditUsers } from '@/components/admin/users/access';
 import type { Role, UserMe } from '@/services/api';
@@ -43,6 +44,7 @@ interface PermissionTable {
   experiment_metadata_route: { role: Role[]; superuser: Role[] };
   notification_settings_route: { role: Role[]; superuser: Role[] };
   scheduler_webhook_test_route: { role: Role[]; superuser: Role[] };
+  flag_safety_config_route: { role: Role[]; superuser: Role[] };
   admin_user_edit_route: { role: Role[]; superuser: Role[] };
   grantable: Array<[string, string]>;
 }
@@ -378,6 +380,26 @@ describe("everyone's notification settings and the scheduler's test webhook (#22
     // Measured: the VIEWER superuser is refused, and the ADMIN who is not a superuser is accepted.
     expect(TABLE.notification_settings_route).toEqual({ role: ['ADMIN'], superuser: ['ADMIN'] });
     expect(TABLE.scheduler_webhook_test_route).toEqual({ role: [], superuser: TABLE.roles });
+  });
+});
+
+describe("a flag's safety configuration on its page", () => {
+  testsKeys('flag_safety_config_route');
+
+  // POST /safety/feature-flags/{id}/config depends on get_current_superuser;
+  // the table holds what it answered for each role, with and without the flag.
+  it.each(TABLE.roles)('canChangeFlagSafetyConfig answers as the route does for %s, with and without the flag', (role) => {
+    expect(canChangeFlagSafetyConfig({ role, is_superuser: false } as UserMe)).toBe(
+      TABLE.flag_safety_config_route.role.includes(role),
+    );
+    expect(canChangeFlagSafetyConfig({ role, is_superuser: true } as UserMe)).toBe(
+      TABLE.flag_safety_config_route.superuser.includes(role),
+    );
+  });
+
+  it('reads both lists from the table: a table that lost them would pass an empty loop', () => {
+    expect(TABLE.flag_safety_config_route).toEqual({ role: [], superuser: TABLE.roles });
+    expect(canChangeFlagSafetyConfig(null)).toBe(false);
   });
 });
 

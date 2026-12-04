@@ -78,8 +78,19 @@ class Release:
 #: (+0.25 s for ``modules_0006_saml_requests``, from 3.5 s). From a database
 #: already at
 #: ``t2011_flag_environments`` (an install from ``main``, which no release
-#: left) both of ``t2012_flag_split``'s blocks can wait, 2 s in all. A tuple of
-#: records, not a dict keyed by release:
+#: left) both of ``t2012_flag_split``'s blocks can wait, 2 s in all. 0.50.0's
+#: starts at 0.49.0's heads and runs ``t2013_flag_approvals``, which has two
+#: blocks of ``'500ms'``: one for the lock its policies table's foreign key
+#: takes on ``users``, one for the lock its requests table's takes on
+#: ``feature_flags``, 1 s in all; then ``t2014_flag_prerequisites``, which has
+#: one block of ``'500ms'``, for the lock its table's foreign keys take on
+#: ``feature_flags``, 0.5 s; then ``t1932_experiment_coverage``, which has
+#: one block of ``'1s'``, for ``experiments``, 1 s. 0.50.0's sum is 2.5 s. In
+#: that run ``t2013_flag_approvals`` already holds the lock on
+#: ``feature_flags``, so ``t2014_flag_prerequisites``' block waits for
+#: nothing; from a database already at ``t2013_flag_approvals`` (an install
+#: from ``main``) it can wait the whole 0.5 s. A tuple of records, not a dict
+#: keyed by release:
 #: ``test_engine_versions_frozen.py`` reads a dict keyed ``N.N.N`` as a table of
 #: stats-engine pins, and these are product releases.
 RELEASES: Tuple[Release, ...] = (
@@ -99,6 +110,18 @@ RELEASES: Tuple[Release, ...] = (
             "t2012_flag_split": 1,
             "t1934_metric_window": 0.5,
             "modules_0006_saml_requests": 0.25,
+        },
+    ),
+    # t2013: 500 ms on users, then 500 ms on feature_flags. t2014: 500 ms on
+    # feature_flags. t1932: 1 s on experiments, for the column and its check
+    # under one lock.
+    Release(
+        name="0.50.0",
+        start_heads=("t1934_metric_window", "modules_0006_saml_requests"),
+        declared={
+            "t2013_flag_approvals": 1,
+            "t2014_flag_prerequisites": 0.5,
+            "t1932_experiment_coverage": 1,
         },
     ),
 )
@@ -257,6 +280,43 @@ def test_0_49_0_starts_at_0_48_0s_released_heads_and_declares_three_and_three_qu
             for step in _script()._upgrade_revs("heads", entry.start_heads)
         ]
         assert order[0] == "modules_0006_saml_requests", order
+
+
+def test_0_50_0_starts_at_0_49_0s_heads_and_declares_two_and_a_half_seconds():
+    """0.49.0's walk now ends at 0.49.0's heads (``t1934_metric_window`` and,
+    where the modules branch exists, ``modules_0006_saml_requests``), and 0.50.0's
+    starts there. In both profiles 0.50.0's upgrade runs
+    ``t2013_flag_approvals``, which declares 1 s,
+    ``t2014_flag_prerequisites``, which declares 0.5 s, and
+    ``t1932_experiment_coverage``, which declares 1 s for its one block on
+    ``experiments``: 2.5 s, 1 s more than the 1.5 s before it, and 1.5 s of
+    the cap are left."""
+    entry = release("0.50.0")
+    assert entry.start_heads == ("t1934_metric_window", "modules_0006_saml_requests")
+    assert end_heads("0.49.0") == entry.start_heads
+    assert end_heads("0.50.0") is None
+    # The walk is sorted by id; the run applies them in the chain's order,
+    # the experiments block last.
+    assert walk(_script(), entry, end_heads("0.50.0")) == [
+        "t1932_experiment_coverage",
+        "t2013_flag_approvals",
+        "t2014_flag_prerequisites",
+    ]
+    known = _known(_script())
+    start = tuple(head for head in entry.start_heads if head in known)
+    order = [step.revision.revision for step in _script()._upgrade_revs("heads", start)]
+    assert order == [
+        "t2013_flag_approvals",
+        "t2014_flag_prerequisites",
+        "t1932_experiment_coverage",
+    ], order
+    assert entry.declared == {
+        "t2013_flag_approvals": 1,
+        "t2014_flag_prerequisites": 0.5,
+        "t1932_experiment_coverage": 1,
+    }
+    assert sum(entry.declared.values()) == 2.5
+    assert CAP_SECONDS - sum(entry.declared.values()) == 1.5
 
 
 def test_a_declared_bound_is_a_positive_number_or_zero():

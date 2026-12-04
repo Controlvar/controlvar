@@ -77,6 +77,8 @@ import {
 import type { SafetyCheckResponse } from '@/types/safety';
 import { PageTitle } from '@/components/PageTitle';
 import { formatSafetyMetricValue } from '@/components/admin/safety/SafetyStatusCard';
+import { FlagSafetyConfig } from '@/components/admin/safety/FlagSafetyConfig';
+import { canChangeFlagSafetyConfig } from '@/components/admin/safety/access';
 import { FlagToggle } from '@/components/feature-flags/FlagToggle';
 import {
   ARCHIVED_LABEL,
@@ -1122,6 +1124,7 @@ function FlagInEnvironment({
                 </p>
               </div>
             )}
+            <FlagSafetyConfig flagId={flag.id} canEdit={canChangeFlagSafetyConfig(auth?.user)} />
           </section>
         </div>
         )}

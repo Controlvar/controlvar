@@ -443,6 +443,19 @@ jobs:
       - name: Install backend dependencies
         run: pip install -r backend/requirements.txt
 
+      - name: Install module dependencies
+        run: pip install -r modules/requirements.txt
+
+      - name: The SSO libraries import
+        run: |
+          python -c '
+          from importlib import metadata
+          from modules.backend.app.services import sso_service
+          assert sso_service._SAML_AVAILABLE is True, "python3-saml does not import"
+          assert sso_service._AUTHLIB_AVAILABLE is True, "authlib does not import"
+          print("python3-saml", metadata.version("python3-saml"), "xmlsec", metadata.version("xmlsec"), "authlib", metadata.version("authlib"))
+          '
+
       - name: Install dashboard dependencies
         run: cd frontend && npm ci
 

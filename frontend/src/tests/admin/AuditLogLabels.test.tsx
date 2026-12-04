@@ -82,8 +82,14 @@ describe('audit action labels (#221)', () => {
     }
   });
 
+  it('labels a change to a user (#2427)', () => {
+    expect(actionTypes).toContain('user_update');
+    expect(actionLabel('user_update')).toBe('User changed');
+    expect(ACTIONS.user_update.group).toBe('Users and access');
+  });
+
   it('shows an unknown type as itself', () => {
-    expect(actionLabel('user_update')).toBe('user_update');
+    expect(actionLabel('not_an_action_type')).toBe('not_an_action_type');
   });
 });
 

@@ -28,6 +28,11 @@
   is exact; active, each is exactly a remote entry; every value each of them
   serves is the ``expected_value`` of exactly the stated number of cases; and
   the generator's value is the route's own function's.
+* **Prerequisites** (#2014). The 172 flags that require nothing, their entries
+  and their cases are pinned by digest, as they were before any flag required
+  another; what the flags that do add to the counts is exact, none of their
+  cases is answered locally, each is exactly a remote entry, and each answer
+  is the one read off the cases of the flags it requires.
 """
 
 from __future__ import annotations
@@ -54,12 +59,16 @@ pytestmark = pytest.mark.unit
 #: sdk/python/tests/test_evaluator.py. #1497 (F5) added the 12 value flags:
 #: 51 cases, 39 of them must_local. #2012 added the flags with a split or a
 #: rule's own value (MULTI_WAY_COUNTS below): 11, with 164 cases, 4 of them
-#: must_local.
-EXPECTED_COUNTS = {"flags": 172, "cases": 2406, "must_local": 1337}
+#: must_local. #2014 added the flags that require another flag
+#: (PREREQUISITE_COUNTS below): 16, with 160 cases, none of them must_local.
+EXPECTED_COUNTS = {"flags": 188, "cases": 2566, "must_local": 1337}
 
 #: What the flags with a split or a rule's own value add: only an inactive and
 #: an archived one are answered locally.
 MULTI_WAY_COUNTS = {"flags": 11, "cases": 164, "must_local": 4}
+
+#: What the flags that require another flag add: every one is a remote entry.
+PREREQUISITE_COUNTS = {"flags": 16, "cases": 160, "must_local": 0}
 
 #: The launch local-operator set (engine names).
 LAUNCH_LOCAL_OPERATORS = {
@@ -134,13 +143,16 @@ def test_the_counts_are_pinned(vectors):
 
 
 def without_split_or_rule_value(vectors: Dict[str, Any]) -> Dict[str, Any]:
-    """The part of the file about flags with neither a split nor a rule value:
-    their stored rows, their ruleset entries and their cases, in file order.
-    What the file was before any flag in it had either (#2012)."""
+    """The part of the file about flags with neither a split nor a rule value,
+    nor prerequisites (#2014): their stored rows, their ruleset entries and
+    their cases, in file order. What the file was before any flag in it had
+    either (#2012)."""
     stored = [
         flag
         for flag in vectors["stored_flags"]
-        if "split" not in flag and not rule_values(flag["targeting_rules"])
+        if "split" not in flag
+        and not rule_values(flag["targeting_rules"])
+        and "prerequisites" not in flag
     ]
     keys = {flag["key"] for flag in stored}
     return {
@@ -163,6 +175,33 @@ def test_the_flags_without_a_split_or_a_rule_value_are_what_they_were(vectors):
     text = json.dumps(part, separators=(",", ":"))
     digest = hashlib.sha256(text.encode("ascii")).hexdigest()
     assert digest == "81100959e800f9e25cab996892a66914d283340cd42f0a111a8849dd65b2c10c"
+
+
+def without_prerequisites(vectors: Dict[str, Any]) -> Dict[str, Any]:
+    """The part of the file about flags that require no other flag: their
+    stored rows, their ruleset entries and their cases, in file order. What the
+    file was before any flag in it required another (#2014)."""
+    stored = [flag for flag in vectors["stored_flags"] if "prerequisites" not in flag]
+    keys = {flag["key"] for flag in stored}
+    return {
+        "stored_flags": stored,
+        "entries": [e for e in vectors["ruleset"]["flags"] if e["key"] in keys],
+        "cases": [case for case in vectors["cases"] if case["flag"] in keys],
+    }
+
+
+@pytest.mark.regression
+def test_the_flags_without_prerequisites_are_what_they_were(vectors):
+    """As above, for the whole file before #2014: its 172 flags, their entries
+    and their 2406 cases, byte for byte. A flag that requires another changes
+    no other flag's stored row, entry or answer; an empty ``prerequisites`` on
+    a flag that has none would change this digest and the one above."""
+    part = without_prerequisites(vectors)
+    sizes = {name: len(items) for name, items in part.items()}
+    assert sizes == {"stored_flags": 172, "entries": 172, "cases": 2406}
+    text = json.dumps(part, separators=(",", ":"))
+    digest = hashlib.sha256(text.encode("ascii")).hexdigest()
+    assert digest == "22232e945336a094bb442fde5cf947234e924d898dec3fd5b642dbc6cecfc059"
 
 
 def test_the_local_operator_list_is_one_list(vectors):
@@ -411,8 +450,9 @@ def test_a_boolean_flag_entry_and_case_carry_no_value(vectors):
         for stored in vectors["stored_flags"]
         if "value_type" not in stored
     }
-    # The 12 value flags, and the 11 with a split or a rule's own value.
-    assert len(boolean) == EXPECTED_COUNTS["flags"] - 23
+    # The 12 value flags, the 11 with a split or a rule's own value, and the
+    # string flag that requires another flag.
+    assert len(boolean) == EXPECTED_COUNTS["flags"] - 24
     for entry in vectors["ruleset"]["flags"]:
         if entry["key"] in boolean:
             assert not set(entry) & VALUE_FIELDS, entry
@@ -508,7 +548,8 @@ def test_the_counts_move_by_exactly_what_the_multi_way_flags_add(vectors):
     }
     before = without_split_or_rule_value(vectors)["cases"]
     assert sum(1 for case in before if case["must_local"]) == 1333
-    assert len(before) + len(cases) == len(vectors["cases"])
+    after = PREREQUISITE_COUNTS["cases"]
+    assert len(before) + len(cases) + after == len(vectors["cases"])
 
 
 def test_a_flag_with_a_split_or_a_rule_value_is_remote_while_it_is_active(vectors):
@@ -579,6 +620,122 @@ def test_every_value_of_a_flag_with_a_split_or_a_rule_value_is_served(vectors):
         assert {_json(value) for value in values} <= set(found[stored["key"]])
     types = {stored["value_type"] for stored, _, _ in _valued(vectors, multi_way=True)}
     assert types == set(VALUED_TYPES)
+
+
+# ---------------------------------------------------------------------------
+# Prerequisites (#2014)
+# ---------------------------------------------------------------------------
+
+
+def _dependents(vectors):
+    """``(stored, entry, cases)`` for every flag that requires another."""
+    entries = {entry["key"]: entry for entry in vectors["ruleset"]["flags"]}
+    for stored in vectors["stored_flags"]:
+        if "prerequisites" not in stored:
+            continue
+        cases = [case for case in vectors["cases"] if case["flag"] == stored["key"]]
+        yield stored, entries[stored["key"]], cases
+
+
+@pytest.mark.regression
+def test_the_counts_move_by_exactly_what_the_flags_with_prerequisites_add(vectors):
+    """Each is active and exactly the remote entry; none of its cases is
+    answered locally; 100 of the 160 answer ``prerequisite``, and no other
+    case does; the cases that answer ``error`` are the 28 there were."""
+    added = list(_dependents(vectors))
+    cases = [case for _, _, flag_cases in added for case in flag_cases]
+    found = {
+        "flags": len(added),
+        "cases": len(cases),
+        "must_local": sum(1 for case in cases if case["must_local"]),
+    }
+    assert found == PREREQUISITE_COUNTS
+    for stored, entry, flag_cases in added:
+        assert stored["status"] == "ACTIVE", stored["key"]
+        assert entry == {"key": stored["key"], "active": True, "evaluation": "remote"}
+        assert flag_cases, f"{stored['key']} has no case"
+    reasons = [case["expected"]["reason"] for case in vectors["cases"]]
+    assert reasons.count("prerequisite") == 100
+    assert sum(1 for c in cases if c["expected"]["reason"] == "prerequisite") == 100
+    assert reasons.count("error") == 28
+
+
+def _met(requirement, answer, value) -> bool:
+    """The contract, from the file: ``is: on`` is met when the flag it names is
+    on for the user; a value only when it is on AND serves that value, compared
+    as PostgreSQL's ``jsonb`` compares (20 is 20.0; true is not 1)."""
+    if "is" in requirement:
+        return answer["enabled"] is True
+    return answer["enabled"] is True and flag_values.values_equal(
+        value, requirement["value"]
+    )
+
+
+def test_each_answer_is_the_one_read_off_the_flags_it_requires(vectors):
+    """For each case, each flag it requires is read from that flag's own case
+    for the same user and context: all met, the flag answers by its own
+    rollout and rules; one unmet, ``enabled: false``, ``reason:
+    "prerequisite"``, and the off value."""
+    by_case = {
+        (case["flag"], case["user_id"], json.dumps(case["context"])): case
+        for case in vectors["cases"]
+    }
+    unmet = 0
+    for flag, _, cases in _dependents(vectors):
+        for case in cases:
+            met = True
+            for requirement in flag["prerequisites"]:
+                required = by_case[
+                    (requirement["key"], case["user_id"], json.dumps(case["context"]))
+                ]
+                value = required.get("expected_value", required["expected"]["enabled"])
+                met = met and _met(requirement, required["expected"], value)
+            if not met:
+                unmet += 1
+                assert case["expected"] == {
+                    "enabled": False,
+                    "reason": "prerequisite",
+                }, case["id"]
+                if "expected_value" in case:
+                    assert case["expected_value"] == flag["off_value"], case["id"]
+            else:
+                assert case["expected"]["reason"] != "prerequisite", case["id"]
+    assert unmet == 100
+
+
+@pytest.mark.parametrize(
+    "flag, required, wanted, enabled",
+    [
+        # On for exactly the users split-string serves "blue" to.
+        ("prereq-value-split", "split-string", '"blue"', 7),
+        # 20.0 is 20.
+        ("prereq-value-number", "split-number", "20", 5),
+    ],
+)
+def test_a_value_requirement_is_met_for_exactly_the_users_served_it(
+    vectors, flag, required, wanted, enabled
+):
+    cases = [case for case in vectors["cases"] if case["flag"] == flag]
+    served = {
+        case["user_id"]
+        for case in vectors["cases"]
+        if case["flag"] == required and _json(case["expected_value"]) == wanted
+    }
+    on = {case["user_id"] for case in cases if case["expected"]["enabled"]}
+    assert on == served & {case["user_id"] for case in cases}
+    assert len(on) == enabled
+
+
+@pytest.mark.parametrize(
+    "flag", ["prereq-off-value-inactive", "prereq-off-value-archived"]
+)
+def test_the_off_value_meets_no_requirement(vectors, flag):
+    """The flag it requires serves its off value, the value required, to every
+    one of these users, and the flag is still off for each."""
+    cases = [case for case in vectors["cases"] if case["flag"] == flag]
+    assert cases
+    for case in cases:
+        assert case["expected"] == {"enabled": False, "reason": "prerequisite"}
 
 
 def test_the_generator_serves_with_the_routes_own_function():

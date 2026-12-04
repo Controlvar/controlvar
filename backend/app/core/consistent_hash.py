@@ -9,6 +9,11 @@ WHERE BUCKETING HAPPENS, and with what:
 
     uses this module (first 4 bytes LE of MD5("{user}:{key}"), / 2^32)
       assignment_service._hash_user_to_variant   key = experiment.key (UUID fallback), bucket_of
+      consistent_hash.in_coverage                key = "{experiment.key or experiment.id}:coverage",
+          bucket_of below the experiment's coverage_percentage (#1932); at 100
+          nothing is hashed. Its own namespace, so whether a user is enrolled
+          does not follow from their variant, and a higher percentage keeps
+          everyone a lower one enrolled.
       (endpoints/openfeature.py _evaluate_flag used it too; the module was removed, #241, #737)
 
     core/flag_values.percent_bucket (the FULL 128-bit digest, % 100), over
@@ -89,7 +94,7 @@ from __future__ import annotations
 
 import hashlib
 import struct
-from typing import Final
+from typing import Any, Final
 
 #: 2^32. The divisor the golden vectors specify.
 HASH_DIVISOR: Final[int] = 4294967296
@@ -127,3 +132,26 @@ def bucket_of(user_id: str, key: str) -> int:
     69
     """
     return int(hash_user(user_id, key) * BUCKET_COUNT)
+
+
+def in_coverage(user_id: str, experiment: Any, percentage: int) -> bool:
+    """Whether *user_id* is inside *experiment*'s traffic coverage (#1932).
+
+    *percentage* is the experiment's ``coverage_percentage``, a whole number
+    from 1 to 100, read by the caller from the row (never with a default: a
+    missing column fails loudly). At 100 every user is inside and nothing is
+    hashed. Below it, a user is inside when their bucket under
+    ``"{experiment.key or experiment.id}:coverage"`` is below *percentage*:
+    the namespace is written here and nowhere else. It is not the variant's
+    namespace, so who is enrolled is independent of which variant the hash
+    gives them, and raising the percentage only adds users.
+
+    >>> from types import SimpleNamespace
+    >>> checkout = SimpleNamespace(key="checkout-test", id=None)
+    >>> [in_coverage(u, checkout, 50) for u in ("user-123", "user-1")]
+    [True, False]
+    """
+    if percentage >= BUCKET_COUNT:
+        return True
+    namespace = f"{experiment.key or experiment.id}:coverage"
+    return bucket_of(user_id, namespace) < percentage

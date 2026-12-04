@@ -135,8 +135,9 @@ class _Query:
 
 
 class _Session:
-    """``query(Model)`` finds ``found[Model]``; ``commit`` raises
-    ``commit_error`` when there is one; everything else does nothing."""
+    """``query(Model)`` finds ``found[Model]``; ``execute`` finds no row (no
+    flag requires another, #2014); ``commit`` raises ``commit_error`` when
+    there is one; everything else does nothing."""
 
     def __init__(
         self,
@@ -148,6 +149,9 @@ class _Session:
 
     def query(self, model: Any, *args: Any, **kwargs: Any) -> _Query:
         return _Query(self.found.get(model))
+
+    def execute(self, *args: Any, **kwargs: Any) -> _Query:
+        return _Query()
 
     def commit(self) -> None:
         if self.commit_error is not None:

@@ -3,6 +3,7 @@ import { ResultsService } from '@/services/results';
 import { ExperimentsService } from '@/services/experiments';
 import {
   BalancedGroupsResponse,
+  BayesianResultsResponse,
   CorrectionMethod,
   ExperimentResultsResponse,
   DailyResultsResponse,
@@ -34,6 +35,7 @@ import { BalanceWithin } from '@/types/experiments';
 import {
   analysedAsMean,
   meanDescription,
+  meanLabelForType,
   rateDescription,
 } from '@/components/results/shared/resultFormat';
 import { SequentialTestingResponse } from '@/types/sequential';
@@ -82,10 +84,18 @@ interface ExperimentReading {
   /**
    * Whether a lower value is better for the primary metric, the one the
    * sequential analysis runs on. Undefined when the experiment could not be
-   * read, has no metric, or the metric is not a conversion (the analysis then
-   * compares the share of users who sent the event, not the metric's value).
+   * read, has no metric, or the metric is not a conversion (an older server's
+   * analysis then compares the share of users who sent the event, not the
+   * metric's value). A server that compares a mean says so in the analysis's
+   * `analysis`, and the tab reads `metricReadings` instead.
    */
   lowerIsBetter: boolean | undefined;
+  /**
+   * Each metric's type and direction by metric id, for the sequential
+   * analysis of a mean metric (`analysis: "mean"` names its `metric_id`).
+   * Empty when the experiment could not be read.
+   */
+  metricReadings: Record<string, MetricReading>;
   /**
    * Each metric's event name by metric id (a result's metric_id is the
    * metric's id), so a note can name the event. Empty when the experiment
@@ -124,6 +134,47 @@ function variantNamesOf(variants: { id?: string; name?: string }[] | undefined):
   return names;
 }
 
+/** A metric's type and whether a lower value is better. */
+interface MetricReading {
+  metricType: string;
+  lowerIsBetter: boolean;
+}
+
+/**
+ * Each metric's type and direction by its id. The API always sends
+ * `lower_is_better`; a missing value is its default, false.
+ */
+function metricReadingsOf(
+  metrics: { id?: string; metric_type?: string; lower_is_better?: boolean }[],
+): Record<string, MetricReading> {
+  const readings: Record<string, MetricReading> = {};
+  for (const m of metrics) {
+    if (typeof m.id === 'string' && typeof m.metric_type === 'string') {
+      readings[m.id] = { metricType: m.metric_type, lowerIsBetter: m.lower_is_better ?? false };
+    }
+  }
+  return readings;
+}
+
+/**
+ * What the Sequential tab says about the metric its analysis compared. For a
+ * mean (`analysis: "mean"`) that is the metric `metric_id` names: its
+ * direction, and its label ("revenue per user"), since the interval is then in
+ * the metric's unit. Otherwise the primary conversion's direction, as before.
+ */
+function sequentialMetricProps(
+  sequential: SequentialTestingResponse,
+  lowerIsBetter: boolean | undefined,
+  metricReadings: Record<string, MetricReading>,
+): { lowerIsBetter: boolean | undefined; meanLabel?: string } {
+  if (sequential.analysis !== 'mean') return { lowerIsBetter };
+  const reading = sequential.metric_id ? metricReadings[sequential.metric_id] : undefined;
+  return {
+    lowerIsBetter: reading?.lowerIsBetter,
+    meanLabel: meanLabelForType(reading?.metricType ?? ''),
+  };
+}
+
 /** Each metric's event name by its id; metrics without one are left out. */
 function eventNamesOf(metrics: { id?: string; event_name?: string }[]): Record<string, string> {
   const names: Record<string, string> = {};
@@ -156,11 +207,13 @@ async function readExperiment(experimentId: string): Promise<ExperimentReading> 
     // is the metric the results lead with. The API always sends
     // `lower_is_better`; a missing value is its default, false.
     //
-    // The analysis counts the users who sent the metric's event, whatever the
-    // metric_type, so its interval is a difference in the share of users. Only
-    // for a conversion metric is that share the metric itself; for a duration,
-    // count, revenue or custom metric a drop in it can mean the event stopped
-    // firing, so the direction is left unknown and the banner does not judge.
+    // An older server's analysis counts the users who sent the metric's
+    // event, whatever the metric_type, so its interval is a difference in the
+    // share of users. Only for a conversion metric is that share the metric
+    // itself; for a duration, count, revenue or custom metric a drop in it can
+    // mean the event stopped firing, so the direction is left unknown and the
+    // banner does not judge. A server that compares the metric's mean says
+    // `analysis: "mean"`, and the tab reads that metric in `metricReadings`.
     const metrics = experiment?.metrics ?? [];
     const sequentialMetric = metrics.find((m) => m.is_primary) ?? metrics[0];
     const lowerIsBetter =
@@ -168,6 +221,7 @@ async function readExperiment(experimentId: string): Promise<ExperimentReading> 
         ? (sequentialMetric.lower_is_better ?? false)
         : undefined;
     const eventNames = eventNamesOf(metrics);
+    const metricReadings = metricReadingsOf(metrics);
     const balance = experiment?.balance_within;
     const balanceWithin = balances(balance) ? balance : null;
     const cupedMethod = cupedMethodOf(experiment?.variance_reduction_config);
@@ -181,6 +235,7 @@ async function readExperiment(experimentId: string): Promise<ExperimentReading> 
         bayesianEnabled,
         sequentialEnabled,
         lowerIsBetter,
+        metricReadings,
         eventNames,
         balanceWithin,
         cupedMethod,
@@ -192,6 +247,7 @@ async function readExperiment(experimentId: string): Promise<ExperimentReading> 
       bayesianEnabled,
       sequentialEnabled,
       lowerIsBetter,
+      metricReadings,
       eventNames,
       balanceWithin,
       cupedMethod,
@@ -205,6 +261,7 @@ async function readExperiment(experimentId: string): Promise<ExperimentReading> 
     bayesianEnabled: undefined,
     sequentialEnabled: undefined,
     lowerIsBetter: undefined,
+    metricReadings: {},
     eventNames: {},
     balanceWithin: null,
     cupedMethod: null,
@@ -254,8 +311,9 @@ function primaryMetricHeading(metric: MetricResult): string {
 
 /**
  * In the Bayesian panel, under its heading, when the primary metric is
- * analysed as a mean: the Bayesian analysis stays on the share of users who
- * sent the metric's event.
+ * analysed as a mean and the Bayesian block does not say `analysis` (an older
+ * server): that analysis is of the share of users who sent the metric's
+ * event. The panel shows it only then.
  */
 function bayesianShareNote(metric: MetricResult, eventName?: string): React.ReactNode {
   return (
@@ -265,6 +323,21 @@ function bayesianShareNote(metric: MetricResult, eventName?: string): React.Reac
       {meanDescription(metric)}.
     </>
   );
+}
+
+/**
+ * What the Bayesian panel calls the mean it compares ("revenue per user"),
+ * when the analysis compares means (`analysis: "mean"`): the label of the
+ * metric `metric_id` names. Undefined otherwise, or when the results do not
+ * carry that metric (the panel then says "mean per user").
+ */
+function bayesianMeanLabel(
+  bayesian: BayesianResultsResponse | null | undefined,
+  metrics: MetricResult[],
+): string | undefined {
+  if (bayesian?.analysis !== 'mean' || !bayesian.metric_id) return undefined;
+  const metric = metrics.find((m) => m.metric_id === bayesian.metric_id);
+  return metric ? meanDescription(metric) : undefined;
 }
 
 /**
@@ -352,6 +425,7 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
   const plannedSampleRequest = useRef(0);
   const [sequential, setSequential] = useState<SequentialTestingResponse | null>(null);
   const [lowerIsBetter, setLowerIsBetter] = useState<boolean | undefined>(undefined);
+  const [metricReadings, setMetricReadings] = useState<Record<string, MetricReading>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>(initialTab ?? 'overview');
@@ -466,8 +540,10 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
       // an analysis that failed). When it is off, that route answers 404, and
       // asking it anyway logged a failed request on every results page (#919).
       // `readExperiment` never rejects, so this await is immediate.
-      const { sequentialEnabled, lowerIsBetter: lower } = await experimentRequest;
+      const { sequentialEnabled, lowerIsBetter: lower, metricReadings: readings } =
+        await experimentRequest;
       setLowerIsBetter(lower);
+      setMetricReadings(readings);
       if (r.sequential_testing) {
         setSequential(r.sequential_testing);
       } else if (sequentialEnabled === true) {
@@ -863,6 +939,7 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
                   ? bayesianShareNote(primaryMetric, eventNames[primaryMetric.metric_id])
                   : undefined
               }
+              meanLabel={bayesianMeanLabel(results.bayesian_results, results.metrics)}
             />
           </div>
         )}
@@ -933,7 +1010,7 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
             </h3>
             <SequentialMonitor
               data={sequential}
-              lowerIsBetter={lowerIsBetter}
+              {...sequentialMetricProps(sequential, lowerIsBetter, metricReadings)}
               srmWarning={results.srm?.warning === true}
             />
           </section>

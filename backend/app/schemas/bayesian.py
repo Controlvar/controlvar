@@ -1,7 +1,8 @@
 """Pydantic v2 schemas for Bayesian experimentation (EP-035)."""
 
 import enum
-from typing import List, Optional
+from typing import List, Literal, Optional
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -30,15 +31,19 @@ class BayesianConfig(BaseModel):
 
     Attributes:
         prior_family: Conjugate prior family (beta, normal, or gamma).
-        alpha: Alpha hyperparameter for the prior (must be > 0).
-        beta: Beta hyperparameter for the prior (must be > 0).
+        alpha: Alpha hyperparameter for the prior (must be > 0).  Read for a
+            conversion metric only.
+        beta: Beta hyperparameter for the prior (must be > 0).  Read for a
+            conversion metric only.
         loss_threshold: Expected loss the leading variant must be below for
             STOP_WINNER (must be > 0).  STOP_WINNER also needs that variant's
             probability to be best to be at least 0.975, a fixed threshold
-            that is not configurable (#242).
+            that is not configurable (#242).  For a conversion metric, a
+            difference in conversion rate; for a revenue, count, duration or
+            custom metric, a fraction of the control's mean (#2214).
         rope: Region of Practical Equivalence as [lower, upper]; if the
             posterior difference falls inside ROPE, the experiment is deemed
-            equivalent and stopped.
+            equivalent and stopped.  In the same unit as ``loss_threshold``.
         credible_level: Credible interval level in (0, 1), default 0.95;
             the interval is equal-tailed.
     """
@@ -49,20 +54,45 @@ class BayesianConfig(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
 
     prior_family: PriorFamily = PriorFamily.BETA
-    alpha: float = Field(1.0, gt=0, description="Prior alpha hyperparameter (> 0)")
-    beta: float = Field(1.0, gt=0, description="Prior beta hyperparameter (> 0)")
+    alpha: float = Field(
+        1.0,
+        gt=0,
+        description=(
+            "Prior alpha hyperparameter (> 0). Read for a conversion metric "
+            "only: a revenue, count, duration or custom metric's analysis does "
+            "not read it."
+        ),
+    )
+    beta: float = Field(
+        1.0,
+        gt=0,
+        description=(
+            "Prior beta hyperparameter (> 0). Read for a conversion metric "
+            "only: a revenue, count, duration or custom metric's analysis does "
+            "not read it."
+        ),
+    )
     loss_threshold: float = Field(
         0.001,
         gt=0,
         description=(
             "Expected loss the leading variant must be below for STOP_WINNER. "
             "STOP_WINNER also needs that variant's probability to be best to "
-            "be at least 0.975, a fixed threshold that is not configurable."
+            "be at least 0.975, a fixed threshold that is not configurable. "
+            "For a conversion metric, a difference in conversion rate; for a "
+            "revenue, count, duration or custom metric, a fraction of the "
+            "control's mean per user (the threshold is loss_threshold times "
+            "the absolute value of the control's mean)."
         ),
     )
     rope: Optional[List[float]] = Field(
         None,
-        description="Region of Practical Equivalence [lower, upper]",
+        description=(
+            "Region of Practical Equivalence [lower, upper]: for a conversion "
+            "metric, on the difference in conversion rate; for a revenue, "
+            "count, duration or custom metric, each bound is a fraction of the "
+            "control's mean per user (times its absolute value)."
+        ),
     )
     credible_level: float = Field(
         0.95,
@@ -84,21 +114,56 @@ class BayesianConfig(BaseModel):
 
 
 class BayesianPosteriorResult(BaseModel):
-    """Posterior distribution result for a Beta-Binomial model.
+    """A variant's posterior: Beta for a conversion metric's rate, Student-t
+    for a revenue, count, duration or custom metric's mean per user (#2214).
 
     Attributes:
-        alpha: Posterior alpha (alpha_prior + conversions).
-        beta: Posterior beta (beta_prior + non_conversions).
-        mean: Posterior mean = alpha / (alpha + beta).
+        family: ``beta`` or ``student_t``.
+        alpha: Posterior alpha (alpha_prior + conversions); None for Student-t.
+        beta: Posterior beta (beta_prior + non_conversions); None for
+            Student-t.
+        mean: Posterior mean: alpha / (alpha + beta), or the variant's mean
+            per assigned user.
         credible_interval_lower: Lower bound of the equal-tailed credible
             interval (the (1 - level) / 2 quantile of the posterior).
         credible_interval_upper: Upper bound (the 1 - (1 - level) / 2
             quantile).
     """
 
-    alpha: float
-    beta: float
-    mean: float
+    family: Literal["beta", "student_t"] = Field(
+        "beta",
+        description=(
+            "The posterior's distribution. 'beta' for a conversion metric: "
+            "a Beta over the conversion rate. 'student_t' for a revenue, "
+            "count, duration or custom metric: a Student-t over the mean per "
+            "assigned user, with N - k degrees of freedom (N the users of "
+            "every variant, k the variants) and scale sqrt(s2p / n), s2p the "
+            "per-user variance pooled over every variant and n the variant's "
+            "users; the stored alpha and beta are not read. Older servers "
+            "analysed every metric with a Beta and do not send this field."
+        ),
+    )
+    alpha: Optional[float] = Field(
+        ...,
+        description=(
+            "Posterior alpha (prior alpha + conversions). Null when family is "
+            "'student_t'."
+        ),
+    )
+    beta: Optional[float] = Field(
+        ...,
+        description=(
+            "Posterior beta (prior beta + users who did not convert). Null "
+            "when family is 'student_t'."
+        ),
+    )
+    mean: float = Field(
+        ...,
+        description=(
+            "Posterior mean: the conversion rate, or for family 'student_t' "
+            "the mean per assigned user, in the metric's unit."
+        ),
+    )
     credible_interval_lower: float
     credible_interval_upper: float
 
@@ -126,7 +191,11 @@ class BayesianResultsResponse(BaseModel):
 
     Attributes:
         is_enabled: Whether Bayesian analysis is enabled for this experiment.
+        metric_id: The metric analysed: the primary, else the first.
+        analysis: ``proportion`` (a conversion metric) or ``mean`` (#2214).
         decision: Stopping decision based on Bayesian stopping rules.
+        decision_reason: Why ``decision`` is ``CONTINUE`` whatever the data
+            show: ``control_mean_zero``, or None.
         variant_results: Per-variant Bayesian results.
         seed: Deterministic RNG seed used for the Monte Carlo draws
             (``blake2b(experiment_id | as_of day | n_samples)``); ``None``
@@ -139,7 +208,41 @@ class BayesianResultsResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     is_enabled: bool
+    metric_id: Optional[UUID] = Field(
+        None,
+        description=(
+            "The metric the analysis read: the experiment's primary metric, "
+            "else its first. Null when the analysis is not enabled or the "
+            "experiment has no metric."
+        ),
+    )
+    analysis: Literal["proportion", "mean"] = Field(
+        "proportion",
+        description=(
+            "How the variants are compared, as in the results' metrics. "
+            "'proportion' for a conversion metric: each variant's conversion "
+            "rate, with a Beta posterior. 'mean' for a revenue, count, "
+            "duration or custom metric: each variant's mean per assigned user "
+            "(0 for a user with no value), with a Student-t posterior whose "
+            "variance is pooled over every variant; the expected loss and the "
+            "credible interval are then in the metric's unit, and "
+            "loss_threshold and rope are fractions of the control's mean. "
+            "While a variant has fewer than 2 users, or no user's value "
+            "differs from their variant's mean, variant_results is empty and "
+            "decision is null. Older servers compared every metric as a "
+            "proportion and do not send this field."
+        ),
+    )
     decision: Optional[BayesianDecision] = None
+    decision_reason: Optional[Literal["control_mean_zero"]] = Field(
+        None,
+        description=(
+            "Why decision is CONTINUE whatever the data show. "
+            "control_mean_zero: analysis is 'mean' and the control's mean is "
+            "0, so loss_threshold and rope, fractions of it, are 0 and neither "
+            "stopping rule can fire. Null otherwise."
+        ),
+    )
     variant_results: List[BayesianVariantResult] = []
     seed: Optional[int] = Field(
         None,

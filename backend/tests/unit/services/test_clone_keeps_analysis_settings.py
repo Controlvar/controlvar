@@ -195,6 +195,17 @@ def test_a_clone_carries_the_split_url_config_as_its_own_copy():
     assert source.split_url_config["variants"][0]["url"] == "https://h.example/a"
 
 
+@pytest.mark.regression
+@pytest.mark.parametrize("percentage", [37, 100])
+def test_a_clone_keeps_the_traffic_coverage(percentage):
+    """#1932: a clone enrols the same share of its eligible users as its
+    source, below 100 as at it."""
+    clone = _clone(_source(coverage_percentage=percentage))
+
+    assert clone.coverage_percentage == percentage
+    assert clone.status == ExperimentStatus.DRAFT
+
+
 # Copied by ``clone_experiment`` outside ``CLONED_ANALYSIS_FIELDS``.
 COPIED_ELSEWHERE = {
     "name",  # as "Copy of <name>"
@@ -207,6 +218,8 @@ COPIED_ELSEWHERE = {
     # A clone of a visual experiment is a visual draft with the same pages
     # and goals (#1545); the route checks them first (clone_visual_problem).
     "visual_config",
+    # A clone enrols the same share of its eligible users (#1932).
+    "coverage_percentage",
 }
 
 # Not copied, each for a reason.
