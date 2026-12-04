@@ -3,6 +3,7 @@ import { SequentialTestingResponse } from '@/types/sequential';
 import { EarlyStoppingBanner } from './EarlyStoppingBanner';
 import { EvidenceRatioChart } from './EvidenceRatioChart';
 import { AnalysisNotice } from '@/components/results/shared/AnalysisNotice';
+import { formatAmount, formatSignedAmount } from '@/components/results/shared/resultFormat';
 
 interface SequentialMonitorProps {
   data: SequentialTestingResponse;
@@ -14,10 +15,28 @@ interface SequentialMonitorProps {
   lowerIsBetter?: boolean;
   /** The server's sample-ratio warning, passed to the stopping banner (#1737). */
   srmWarning?: boolean;
+  /**
+   * What the metric's mean is ("revenue per user"), when the analysis compares
+   * means (`analysis: "mean"`): the interval is then a difference in that
+   * value, shown as amounts.
+   */
+  meanLabel?: string;
 }
 
-export function SequentialMonitor({ data, lowerIsBetter, srmWarning }: SequentialMonitorProps) {
+/** An interval bound: a signed amount for a mean, else as it always was. */
+function bound(value: number, asMean: boolean): string {
+  return asMean ? formatSignedAmount(value) : value.toFixed(4);
+}
+
+export function SequentialMonitor({
+  data,
+  lowerIsBetter,
+  srmWarning,
+  meanLabel,
+}: SequentialMonitorProps) {
   const boundary = data.msprt_result?.boundary ?? 1 / 0.05; // default 20
+  const asMean = data.analysis === 'mean';
+  const meanName = meanLabel ?? 'mean per user';
 
   // `at_risk` is the top-level advisory flag; older responses carry only
   // `long_running_risk.is_at_risk`.
@@ -26,6 +45,13 @@ export function SequentialMonitor({ data, lowerIsBetter, srmWarning }: Sequentia
   return (
     <div data-testid="sequential-monitor" className="space-y-6">
       <AnalysisNotice status={data.analysis_status} notice={data.analysis_notice} />
+
+      {asMean && (
+        <p className="text-sm text-slate-600" data-testid="sequential-analysis-line">
+          Difference in {meanName}, treatment minus control, over every assigned user (0 for
+          a user with none).
+        </p>
+      )}
 
       {/* Stopping banner */}
       <EarlyStoppingBanner
@@ -55,25 +81,29 @@ export function SequentialMonitor({ data, lowerIsBetter, srmWarning }: Sequentia
           className="bg-slate-50 rounded-lg p-4"
         >
           <h4 className="text-sm font-semibold text-slate-700 mb-2">
-            Always-Valid Confidence Interval
+            {asMean
+              ? `Always-Valid Confidence Interval — difference in ${meanName}`
+              : 'Always-Valid Confidence Interval'}
           </h4>
           <div className="flex gap-8 text-sm">
             <div>
               <span className="text-slate-500">Lower: </span>
               <span className="font-mono font-medium" data-testid="ci-lower">
-                {data.confidence_sequence.lower.toFixed(4)}
+                {bound(data.confidence_sequence.lower, asMean)}
               </span>
             </div>
             <div>
               <span className="text-slate-500">Upper: </span>
               <span className="font-mono font-medium" data-testid="ci-upper">
-                {data.confidence_sequence.upper.toFixed(4)}
+                {bound(data.confidence_sequence.upper, asMean)}
               </span>
             </div>
             <div>
               <span className="text-slate-500">Width: </span>
               <span className="font-mono font-medium" data-testid="ci-width">
-                {data.confidence_sequence.width.toFixed(4)}
+                {asMean
+                  ? formatAmount(data.confidence_sequence.width)
+                  : data.confidence_sequence.width.toFixed(4)}
               </span>
             </div>
             <div>

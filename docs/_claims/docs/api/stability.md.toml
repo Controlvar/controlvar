@@ -1961,3 +1961,17 @@ by = [
     "test:modules/backend/tests/unit/api/test_sso_dashboard_routes_are_beta.py::test_the_saml_acs_is_beta",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "GET /api/v1/results/{experiment_id}/sequential, GET /api/v1/results/{experiment_id}, GET /api/v1/experiments/{experiment_id}/results | #2214 (engine 1.15.0) | The sequential analysis (/sequential, and sequential_testing in the results) of a revenue, count, duration or custom primary metric compares the metric's mean per assigned user, on the values the results read for it, where it compared the share of users who sent the metric's event: its lambda_ratio, can_stop, confidence_sequence and recommended_action change, and confidence_sequence is in the metric's unit and not clipped to [-1, 1]. For such a metric sequential_testing_config.tau_squared is a multiple of the per-user variance pooled over both arms. A conversion metric's numbers do not change. Additive: the analysis carries metric_id and analysis (proportion or mean). /results serves no answer cached before the upgrade. The OpenAPI document changes in those two fields, the tau_squared descriptions and the engine_version defaults. See Sequential testing."
+by = [
+    "test:backend/tests/unit/services/test_sequential_means.py::test_the_route_compares_the_means_of_a_revenue_metric",
+    "test:backend/tests/unit/services/test_sequential_means.py::test_a_conversion_metric_is_compared_as_a_proportion",
+    "test:backend/tests/unit/services/test_sequential_means.py::test_the_answer_is_the_same_in_any_unit",
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_sequential_analysis_of_a_mean_metric_compares_its_means",
+    "test:backend/tests/integration/api/test_unfiltered_results_pinned.py::test_the_sequential_keys_are_all_that_moved_from_1_14_0",
+    "test:backend/tests/integration/api/test_metric_window_open_users.py::test_an_answer_cached_by_the_engine_before_is_not_served",
+    "test:backend/tests/unit/services/test_engine_versions_frozen.py",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

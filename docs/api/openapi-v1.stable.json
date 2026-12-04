@@ -1467,7 +1467,7 @@
             "type": "string"
           },
           "engine_version": {
-            "default": "1.14.0",
+            "default": "1.15.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -1593,7 +1593,7 @@
             "type": "array"
           },
           "engine_version": {
-            "default": "1.14.0",
+            "default": "1.15.0",
             "description": "Statistics engine version that computed the current weights",
             "title": "Engine Version",
             "type": "string"
@@ -1979,7 +1979,7 @@
             ]
           },
           "engine_version": {
-            "default": "1.14.0",
+            "default": "1.15.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -3436,7 +3436,7 @@
             "title": "Covariate Lookback Days"
           },
           "engine_version": {
-            "default": "1.14.0",
+            "default": "1.15.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -14427,7 +14427,7 @@
           },
           "tau_squared": {
             "default": 0.001,
-            "description": "mSPRT mixing parameter.",
+            "description": "mSPRT mixing parameter. For a conversion metric, the variance of the mixing distribution of the difference in proportions; for a revenue, count, duration or custom metric, a multiple of the per-user variance (the mixing variance is tau_squared times the variance per user pooled over both arms).",
             "exclusiveMinimum": 0,
             "maximum": 1,
             "title": "Tau Squared",
@@ -14456,6 +14456,16 @@
             },
             "title": "Alpha Spending",
             "type": "array"
+          },
+          "analysis": {
+            "default": "proportion",
+            "description": "How the control and the treatment are compared, as in the results' metrics. 'proportion' for a conversion metric: the difference in the share of users who converted. 'mean' for a revenue, count, duration or custom metric: the difference in the mean per assigned user (0 for a user with no value), with the variance per user pooled over both arms; tau_squared is then a multiple of that variance. Older servers compared every metric as a proportion and do not send this field.",
+            "enum": [
+              "proportion",
+              "mean"
+            ],
+            "title": "Analysis",
+            "type": "string"
           },
           "analysis_notice": {
             "anyOf": [
@@ -14506,7 +14516,7 @@
                 "type": "null"
               }
             ],
-            "description": "Always-valid confidence interval."
+            "description": "Always-valid confidence interval on the difference, treatment minus control: in proportions, or in the metric's value per user when analysis is 'mean'. Null for a mean when either arm has fewer than 2 users or no user's value differs from its arm's mean."
           },
           "evidence_trajectory": {
             "description": "Evidence ratio over time for charting.",
@@ -14530,6 +14540,19 @@
           "method": {
             "$ref": "#/components/schemas/SequentialTestingMethod",
             "description": "Sequential testing method used. Always 'msprt': a stored 'always_valid' is an alias of it and is echoed as 'msprt'."
+          },
+          "metric_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The metric the analysis read: the experiment's primary metric, else its first. Null when the experiment has no metric.",
+            "title": "Metric Id"
           },
           "msprt_result": {
             "anyOf": [

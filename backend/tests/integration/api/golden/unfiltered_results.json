@@ -3,7 +3,7 @@
   "alias": {
    "bayesian_results": {
     "decision": "CONTINUE",
-    "engine_version": "1.14.0",
+    "engine_version": "1.15.0",
     "is_enabled": true,
     "n_samples": 100000,
     "seed": 8295670714556272865,
@@ -343,6 +343,7 @@
    "sample_size_adequate": false,
    "sequential_testing": {
     "alpha_spending": [],
+    "analysis": "proportion",
     "analysis_notice": "Beta: the stop/continue decision is mSPRT alone, at the significance level shown by the boundary (1/alpha). alpha_spending is always empty: the planned-looks (alpha-spending) table is not computed yet. https://github.com/Controlvar/controlvar/issues/232",
     "analysis_status": "beta",
     "at_risk": true,
@@ -368,6 +369,7 @@
      "risk_ratio": 0.5
     },
     "method": "msprt",
+    "metric_id": "19330000-0000-4000-8000-000000000021",
     "msprt_result": {
      "always_valid_p_value": 0.965875791,
      "boundary": 20.0,
@@ -406,7 +408,7 @@
   "breakdown_tier": {
    "bayesian_results": {
     "decision": "CONTINUE",
-    "engine_version": "1.14.0",
+    "engine_version": "1.15.0",
     "is_enabled": true,
     "n_samples": 100000,
     "seed": 8295670714556272865,
@@ -822,6 +824,7 @@
    "sample_size_adequate": false,
    "sequential_testing": {
     "alpha_spending": [],
+    "analysis": "proportion",
     "analysis_notice": "Beta: the stop/continue decision is mSPRT alone, at the significance level shown by the boundary (1/alpha). alpha_spending is always empty: the planned-looks (alpha-spending) table is not computed yet. https://github.com/Controlvar/controlvar/issues/232",
     "analysis_status": "beta",
     "at_risk": true,
@@ -847,6 +850,7 @@
      "risk_ratio": 0.5
     },
     "method": "msprt",
+    "metric_id": "19330000-0000-4000-8000-000000000021",
     "msprt_result": {
      "always_valid_p_value": 0.965875791,
      "boundary": 20.0,
@@ -885,7 +889,7 @@
   "cache_hit": {
    "bayesian_results": {
     "decision": "CONTINUE",
-    "engine_version": "1.14.0",
+    "engine_version": "1.15.0",
     "is_enabled": true,
     "n_samples": 100000,
     "seed": 8295670714556272865,
@@ -1225,6 +1229,7 @@
    "sample_size_adequate": false,
    "sequential_testing": {
     "alpha_spending": [],
+    "analysis": "proportion",
     "analysis_notice": "Beta: the stop/continue decision is mSPRT alone, at the significance level shown by the boundary (1/alpha). alpha_spending is always empty: the planned-looks (alpha-spending) table is not computed yet. https://github.com/Controlvar/controlvar/issues/232",
     "analysis_status": "beta",
     "at_risk": true,
@@ -1250,6 +1255,7 @@
      "risk_ratio": 0.5
     },
     "method": "msprt",
+    "metric_id": "19330000-0000-4000-8000-000000000021",
     "msprt_result": {
      "always_valid_p_value": 0.965875791,
      "boundary": 20.0,
@@ -1288,7 +1294,7 @@
   "computed": {
    "bayesian_results": {
     "decision": "CONTINUE",
-    "engine_version": "1.14.0",
+    "engine_version": "1.15.0",
     "is_enabled": true,
     "n_samples": 100000,
     "seed": 8295670714556272865,
@@ -1628,6 +1634,7 @@
    "sample_size_adequate": false,
    "sequential_testing": {
     "alpha_spending": [],
+    "analysis": "proportion",
     "analysis_notice": "Beta: the stop/continue decision is mSPRT alone, at the significance level shown by the boundary (1/alpha). alpha_spending is always empty: the planned-looks (alpha-spending) table is not computed yet. https://github.com/Controlvar/controlvar/issues/232",
     "analysis_status": "beta",
     "at_risk": true,
@@ -1653,6 +1660,7 @@
      "risk_ratio": 0.5
     },
     "method": "msprt",
+    "metric_id": "19330000-0000-4000-8000-000000000021",
     "msprt_result": {
      "always_valid_p_value": 0.965875791,
      "boundary": 20.0,
@@ -1690,7 +1698,7 @@
   },
   "snapshot_bayesian": {
    "decision": "CONTINUE",
-   "engine_version": "1.14.0",
+   "engine_version": "1.15.0",
    "is_enabled": true,
    "n_samples": 100000,
    "seed": 8295670714556272865,
@@ -1726,7 +1734,7 @@
   "snapshot_frequentist": {
    "bayesian_results": {
     "decision": "CONTINUE",
-    "engine_version": "1.14.0",
+    "engine_version": "1.15.0",
     "is_enabled": true,
     "n_samples": 100000,
     "seed": 8295670714556272865,
@@ -2066,6 +2074,7 @@
    "sample_size_adequate": false,
    "sequential_testing": {
     "alpha_spending": [],
+    "analysis": "proportion",
     "analysis_notice": "Beta: the stop/continue decision is mSPRT alone, at the significance level shown by the boundary (1/alpha). alpha_spending is always empty: the planned-looks (alpha-spending) table is not computed yet. https://github.com/Controlvar/controlvar/issues/232",
     "analysis_status": "beta",
     "at_risk": true,
@@ -2091,6 +2100,7 @@
      "risk_ratio": 0.5
     },
     "method": "msprt",
+    "metric_id": "19330000-0000-4000-8000-000000000021",
     "msprt_result": {
      "always_valid_p_value": 0.965875791,
      "boundary": 20.0,
@@ -2128,6 +2138,7 @@
   },
   "snapshot_sequential": {
    "alpha_spending": [],
+   "analysis": "proportion",
    "analysis_notice": "Beta: the stop/continue decision is mSPRT alone, at the significance level shown by the boundary (1/alpha). alpha_spending is always empty: the planned-looks (alpha-spending) table is not computed yet. https://github.com/Controlvar/controlvar/issues/232",
    "analysis_status": "beta",
    "at_risk": true,
@@ -2153,6 +2164,7 @@
     "risk_ratio": 0.5
    },
    "method": "msprt",
+   "metric_id": "19330000-0000-4000-8000-000000000021",
    "msprt_result": {
     "always_valid_p_value": 0.965875791,
     "boundary": 20.0,
@@ -2163,5 +2175,5 @@
    "recommended_action": "continue"
   }
  },
- "engine_version": "1.14.0"
+ "engine_version": "1.15.0"
 }

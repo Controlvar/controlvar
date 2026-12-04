@@ -934,6 +934,59 @@ describe('the sequential block (#919)', () => {
       expect(banner).toHaveAttribute('data-direction', 'unknown');
       expect(screen.getByTestId('action-label')).not.toHaveTextContent(/ready to stop/i);
     });
+
+    // #2214: a server that compares a mean metric's values says
+    // `analysis: "mean"` and names the metric; its interval is a difference in
+    // means, so the banner judges it by that metric's direction.
+    const meanStop = (lower: number, upper: number): SequentialTestingResponse => ({
+      ...stopBlock(lower, upper),
+      analysis: 'mean',
+      metric_id: 'm1',
+    });
+
+    it.each(['duration', 'count', 'revenue', 'custom'])(
+      'judges a %s metric by its direction when the analysis compares its means',
+      async (type) => {
+        const banner = await bannerFor(meanStop(-3.21, -0.52), [metric(true, true, type)]);
+        expect(banner).toHaveAttribute('data-direction', 'better');
+        expect(banner.className).toContain('bg-green-50');
+      }
+    );
+
+    it('calls a higher-is-better mean that fell significantly worse', async () => {
+      const banner = await bannerFor(meanStop(-3.21, -0.52), [metric(true, false, 'revenue')]);
+      expect(banner).toHaveAttribute('data-direction', 'worse');
+      expect(screen.getByTestId('action-label')).toHaveTextContent(/significantly worse/i);
+    });
+
+    it('reads the metric the analysis names, not the first one listed', async () => {
+      const banner = await bannerFor(meanStop(-3.21, -0.52), [
+        metric(false, false, 'revenue'),
+        metric(true, true, 'duration'),
+      ]);
+      expect(banner).toHaveAttribute('data-direction', 'better');
+    });
+
+    it('shows a mean analysis as amounts of the metric, with no percentage', async () => {
+      await bannerFor(meanStop(-3.21, -0.52), [metric(true, false, 'revenue')]);
+      expect(screen.getByTestId('sequential-analysis-line')).toHaveTextContent(
+        'Difference in revenue per user, treatment minus control, over every assigned user (0 for a user with none).'
+      );
+      expect(screen.getByTestId('confidence-sequence')).toHaveTextContent(
+        'Always-Valid Confidence Interval — difference in revenue per user'
+      );
+      expect(screen.getByTestId('ci-lower')).toHaveTextContent('−3.21');
+      expect(screen.getByTestId('ci-upper')).toHaveTextContent('−0.52');
+      expect(screen.getByTestId('ci-width')).toHaveTextContent('2.69');
+      expect(screen.getByTestId('sequential-monitor')).not.toHaveTextContent('%');
+    });
+
+    it('keeps an older answer without analysis as it was, and names no mean', async () => {
+      await bannerFor(stopBlock(-0.0427, -0.0173), [metric(true, false, 'revenue')]);
+      expect(screen.queryByTestId('sequential-analysis-line')).toBeNull();
+      expect(screen.getByTestId('ci-lower')).toHaveTextContent('-0.0427');
+      expect(screen.getByTestId('early-stopping-banner')).toHaveAttribute('data-direction', 'unknown');
+    });
   });
 
   // #1737: the sequential analysis runs on the same split as the rest of the

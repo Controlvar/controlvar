@@ -11,16 +11,17 @@ interface EarlyStoppingBannerProps {
   msprtResult: MSPRTResult | null;
   recommendedAction: RecommendedAction;
   /**
-   * The always-valid interval on the difference in rates (treatment minus
-   * control). Its sign, with `lowerIsBetter`, says whether a significant
-   * change is an improvement.
+   * The always-valid interval on the difference (treatment minus control), in
+   * rates or, for a mean analysis, in means. Its sign, with `lowerIsBetter`,
+   * says whether a significant change is an improvement.
    */
   confidenceSequence?: ConfidenceSequence | null;
   /**
    * Whether a lower value is the better one for the metric the analysis ran
-   * on (the primary metric). Undefined when the metric could not be read, or
-   * is not a conversion: the analysis then compares the share of users who
-   * sent the event, and the banner does not judge direction.
+   * on (the primary metric). Undefined when the metric could not be read, or,
+   * from an older server that does not say `analysis`, is not a conversion:
+   * that analysis compares the share of users who sent the event, and the
+   * banner does not judge direction.
    */
   lowerIsBetter?: boolean;
   /**

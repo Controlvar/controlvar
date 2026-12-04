@@ -392,10 +392,12 @@ class _SharedSession:
 def test_the_other_analyses_of_a_revenue_metric_stay_on_the_share_of_buyers(
     admin_client, db_session, mean_experiment
 ):
-    """The Bayesian and sequential analyses, CUPED, the sample-size plan, the
-    daily series and the Live tab of a metric analysed as a mean (a revenue,
-    count, duration or custom metric) read the users who sent its event, as
-    for a conversion: 3 of 10 in the control and 4 of 10 in the treatment."""
+    """The Bayesian analysis, CUPED, the sample-size plan, the daily series
+    and the Live tab of a metric analysed as a mean (a revenue, count,
+    duration or custom metric) read the users who sent its event, as for a
+    conversion: 3 of 10 in the control and 4 of 10 in the treatment.  The
+    sequential analysis reads its values:
+    ``test_the_sequential_analysis_of_a_mean_metric_compares_its_means``."""
     experiment = mean_experiment
     body = _results(admin_client, experiment)
     assert body["metrics"][0]["analysis"] == "mean"
@@ -439,18 +441,41 @@ def test_the_other_analyses_of_a_revenue_metric_stay_on_the_share_of_buyers(
         for v in live["variants"]
     } == {"control": (3, 0.3), "treatment": (4, 0.4)}
 
-    # The sequential analysis is the one the same experiment gets with the
-    # metric as a conversion.
+
+@pytest.mark.regression
+def test_the_sequential_analysis_of_a_mean_metric_compares_its_means(
+    admin_client, db_session, mean_experiment
+):
+    """The sequential analysis of a metric analysed as a mean compares its
+    mean per assigned user, as the metric's own row does: the middle of its
+    confidence sequence is the treatment's mean minus the control's, on every
+    assigned user, and it is not the analysis the same experiment gets with
+    the metric as a conversion (the share of buyers)."""
+    experiment = mean_experiment
+    body = _results(admin_client, experiment)
+    metric = body["metrics"][0]
+    means = {v["variant_name"]: v["mean"] for v in metric["variants"]}
     sequential = body["sequential_testing"]
     assert sequential is not None
+    cs = sequential["confidence_sequence"]
+    assert (cs["lower"] + cs["upper"]) / 2 == pytest.approx(
+        means["treatment"] - means["control"], rel=1e-9
+    )
+    assert cs["sample_size"] == 20
+    assert sequential["analysis"] == "mean"
+    assert sequential["metric_id"] == metric["metric_id"]
+    route = admin_client.get(f"/api/v1/results/{experiment.id}/sequential")
+    assert route.status_code == 200, route.text
+    assert route.json()["confidence_sequence"] == cs
+
     db_session.query(Metric).filter(Metric.experiment_id == experiment.id).update(
         {"metric_type": MetricType.CONVERSION}, synchronize_session=False
     )
     db_session.commit()
     as_conversion = _results(admin_client, experiment)
     assert as_conversion["metrics"][0]["analysis"] == "proportion"
-    for block in ("confidence_sequence", "msprt_result"):
-        assert sequential[block] == as_conversion["sequential_testing"][block]
+    assert as_conversion["sequential_testing"]["analysis"] == "proportion"
+    assert as_conversion["sequential_testing"]["confidence_sequence"] != cs
 
 
 #: Values that add nothing to their user's total; the user still bought.

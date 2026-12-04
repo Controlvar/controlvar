@@ -543,7 +543,13 @@ class SequentialTestingConfigInput(BaseModel):
         default=0.001,
         gt=0.0,
         le=1.0,
-        description="mSPRT mixing parameter.",
+        description=(
+            "mSPRT mixing parameter. For a conversion metric, the variance of "
+            "the mixing distribution of the difference in proportions; for a "
+            "revenue, count, duration or custom metric, a multiple of the "
+            "per-user variance (the mixing variance is tau_squared times the "
+            "variance per user pooled over both arms)."
+        ),
     )
     spending_function: str = Field(
         default="obrien_fleming",
