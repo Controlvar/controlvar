@@ -1229,6 +1229,45 @@ jobs:
           if-no-files-found: warn
           overwrite: true
 
+      # --- The visual editor's specs (tests/e2e/runtime/editor) again in
+      # Firefox and WebKit: frontend/playwright.editor.config.ts's two projects,
+      # each listed, run and checked as the page-runtime specs are above.
+      - name: Install Firefox and WebKit
+        run: |
+          cd frontend
+          for attempt in 1 2 3; do
+            npx playwright install --with-deps firefox webkit && break
+            [ "$attempt" -lt 3 ] || exit 1
+            echo "playwright install failed (try $attempt of 3); retrying in 10 s"
+            sleep 10
+          done
+
+      - name: Run the visual editor's specs in Firefox
+        env:
+          PLAYWRIGHT_API_URL: http://localhost:8000
+        run: |
+          set -euo pipefail
+          cd frontend
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/editor-firefox-list.json" \
+            npx playwright test -c playwright.editor.config.ts --project=editor-firefox --list --reporter=json
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/editor-firefox-run.json" \
+            npx playwright test -c playwright.editor.config.ts --project=editor-firefox --reporter=list,json
+          python3 ../scripts/check_page_runtime_run.py "$RUNNER_TEMP/editor-firefox-list.json" \
+            "$RUNNER_TEMP/editor-firefox-run.json" tests/e2e/runtime/editor --project editor-firefox
+
+      - name: Run the visual editor's specs in WebKit
+        env:
+          PLAYWRIGHT_API_URL: http://localhost:8000
+        run: |
+          set -euo pipefail
+          cd frontend
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/editor-webkit-list.json" \
+            npx playwright test -c playwright.editor.config.ts --project=editor-webkit --list --reporter=json
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/editor-webkit-run.json" \
+            npx playwright test -c playwright.editor.config.ts --project=editor-webkit --reporter=list,json
+          python3 ../scripts/check_page_runtime_run.py "$RUNNER_TEMP/editor-webkit-list.json" \
+            "$RUNNER_TEMP/editor-webkit-run.json" tests/e2e/runtime/editor --project editor-webkit
+
       # --- Two-step sign-in required for a role (#1812, U9 of PR 4). A second
       # API process on :8002 with LOCAL_AUTH_2FA_REQUIRED_ROLES=ANALYST, the
       # same database and SECRET_KEY, and ENVIRONMENT=test like the SSO API
