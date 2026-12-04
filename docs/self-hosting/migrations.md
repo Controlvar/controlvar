@@ -1371,9 +1371,11 @@ every approval request route, to the environment list and to every flag change
 it checks for approval, until the API is rolled back: a flag's update, delete
 and status changes, a create that turns the flag on, a bulk toggle, a change or
 promotion in an environment, and a rollout schedule's activation, manual
-advance and changes to it or its stages. Flag evaluation, flag reads, the
-ruleset, unarchiving a flag, a superuser's rollback and the other rollout
-schedule routes are still answered.
+advance and changes to it or its stages. Reading one flag, unarchiving a
+flag, a superuser's rollback and the other rollout schedule routes are still
+answered. Flag evaluation, flag lists and the ruleset are not:
+`t2014_flag_prerequisites` is undone before this revision, and they answer
+`500` once it is.
 Neither direction can be emitted as SQL (`--sql`). This revision's own
 `down_revision` is `t1934_metric_window`; from a release that carries no later
 revision, this undoes this revision alone:

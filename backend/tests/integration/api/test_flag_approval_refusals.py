@@ -1599,3 +1599,43 @@ def test_without_the_policy_table_the_rest_is_still_answered(
         _rename_back(db_session, renamed)
     # Answered as without approval: an active schedule's delete is its own 400.
     assert response.status_code < 500, (name, response.status_code, response.text)
+
+
+#: A run that drops the approval tables has dropped ``flag_prerequisites``
+#: first (``t2014_flag_prerequisites`` is undone before this revision, #2014),
+#: and these read it.
+READS_PREREQUISITES = {"evaluate", "flag list", "ruleset"}
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("name", sorted(STILL_ANSWERED))
+def test_without_the_prerequisites_table_too_only_what_reads_it_stops_answering(
+    client, db_session, people, name
+):
+    """With the three tables such a run drops gone, flag evaluation, the flag
+    list and the ruleset answer 500, and the rest is answered as before: what
+    the downgrade documents say the release still serving answers."""
+    world = World(db_session, people, RolloutScheduleStatus.ACTIVE)
+    method, url, body = STILL_ANSWERED[name]
+    body = body(world) if callable(body) else body
+    if name == "evaluate":
+        headers = world.key
+    elif name == "ruleset":
+        headers = world.ruleset
+    elif name == "rollback":
+        headers = auth(people["superuser"])
+    else:
+        headers = auth(people["developer"])
+    gone = (*_AWAY, "flag_prerequisites")
+    db_session.rollback()
+    for table in gone:
+        db_session.execute(text(f"ALTER TABLE {SCHEMA}.{table} RENAME TO {table}_away"))
+    db_session.commit()
+    try:
+        response = client.request(method, url(world), json=body, headers=headers)
+    finally:
+        _rename_back(db_session, gone)
+    if name in READS_PREREQUISITES:
+        assert response.status_code == 500, (name, response.status_code)
+    else:
+        assert response.status_code < 500, (name, response.status_code, response.text)

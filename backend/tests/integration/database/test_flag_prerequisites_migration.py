@@ -40,7 +40,8 @@ profile, and run the documented commands. Then:
    is, and an upgrade afterwards creates it empty; this release, still
    serving once it is dropped, answers 500 to every flag evaluation, flag
    list, bulk flags request and ruleset request, and the other flag routes as
-   before;
+   before; and after a downgrade below ``t2013_flag_approvals``, which undoes
+   this revision first, it answers those 500 too;
 9. offline (``--sql``), both directions refuse and emit no DDL;
 10. ``alembic heads`` names exactly this revision and the modules head;
 11. one run from 0.49.0's heads applies ``t2013_flag_approvals`` and this
@@ -953,6 +954,63 @@ def test_this_release_still_serving_after_the_downgrade_answers_500_to_flag_read
         "one flag": 200,
         "change the flag": 200,
         "turn it off": 200,
+    }
+
+
+@pytest.mark.regression
+def test_this_release_still_serving_below_t2013_answers_500_to_flag_reads_too(
+    test_db, scratch_schema, tmp_path
+):
+    """A downgrade below ``t2013_flag_approvals`` undoes this revision first,
+    in the same run, so once it has committed the release still serving
+    answers 500 to every flag evaluation, flag list, bulk flags request and
+    ruleset request as well; one flag is still read. What
+    ``t2013_flag_approvals``' downgrade documents say."""
+    tree = _at_this_revision(test_db, CORE, scratch_schema, tmp_path)
+    s = scratch_schema
+    flag_id = _insert_flag(test_db, s, "still-served")
+    user = _user(test_db, s)
+    _, key = _insert_key(test_db, s, user.id, "production", "sdk:ruleset")
+    signed_in = {"Authorization": f"Bearer {_token(user)}"}
+    flags_url = "/api/v1/feature-flags/"
+    requests = {
+        "evaluate": _evaluate("still-served", "u1", key),
+        "evaluate (POST)": [
+            "POST",
+            f"{flags_url}evaluate/still-served",
+            {"X-API-Key": key},
+            {"user_id": "u1"},
+        ],
+        "a user's flags": ["GET", f"{flags_url}user/u1", {"X-API-Key": key}, None],
+        "ruleset": _ruleset(key),
+        "the flags": ["GET", flags_url, signed_in, None],
+        "an unknown flag": _evaluate("no-such-flag", "u1", key),
+        "one flag": ["GET", flags_url + flag_id, signed_in, None],
+    }
+    before = dict(zip(requests, _answers(tree, s, tmp_path, list(requests.values()))))
+    assert {name: a[0] for name, a in before.items()} == {
+        **dict.fromkeys(requests, 200),
+        "an unknown flag": 404,
+    }
+    down = tree_profiles.alembic(tree, s, "downgrade", RELEASED_0_49_0_CORE_HEAD)
+    assert down.returncode == 0, down.stderr[-3000:]
+    first = down.stderr.index(f"Running downgrade {REVISION} -> {PREVIOUS_CORE_HEAD}")
+    assert first < down.stderr.index(
+        f"Running downgrade {PREVIOUS_CORE_HEAD} -> {RELEASED_0_49_0_CORE_HEAD}"
+    )
+    assert _rows(test_db, s) == RELEASED_0_49_0_ROWS[CORE]
+    assert not any(_all_tables(test_db, s).values())
+    after = dict(zip(requests, _answers(tree, s, tmp_path, list(requests.values()))))
+    measured = {name: answer[0] for name, answer in after.items()}
+    print(f"below {PREVIOUS_CORE_HEAD}: {measured}")
+    assert measured == {
+        "evaluate": 500,
+        "evaluate (POST)": 500,
+        "a user's flags": 500,
+        "ruleset": 500,
+        "the flags": 500,
+        "an unknown flag": 404,
+        "one flag": 200,
     }
 
 
