@@ -82,6 +82,7 @@ const KINDS_BEFORE: Record<string, RouteKind> = {
   "/experiments/new": "protected",
   "/feature-flags": "protected",
   "/feature-flags/[id]": "protected",
+  "/feature-flags/approvals": "protected",
   "/feature-flags/new": "protected",
   "/results": "protected",
   "/results/[id]": "protected",

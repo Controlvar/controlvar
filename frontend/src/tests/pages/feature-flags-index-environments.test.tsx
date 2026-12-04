@@ -79,9 +79,19 @@ function install(batch: Record<string, FlagEnvironmentSettings> = {}, flags = FL
   return api;
 }
 
+/** `GET /api/v1/environments` (#2013) with nothing requiring approval: every test here is an unprotected install. */
+const UNPROTECTED = ['production', 'staging', 'development'].map((key) => ({
+  key,
+  name: key[0].toUpperCase() + key.slice(1),
+  default: key === 'production',
+  requires_approval: false,
+  approver_role: 'ADMIN',
+}));
+
 function routes(batch: Record<string, FlagEnvironmentSettings>, flags: FeatureFlagListItem[]): Route[] {
   const live: Record<string, FlagEnvironmentSettings> = { ...batch };
   return [
+    { path: '/api/v1/environments', handler: () => UNPROTECTED },
     { path: '/api/v1/feature-flags', handler: () => ({ items: flags, total: flags.length, skip: 0, limit: 100 }) },
     {
       path: /^\/api\/v1\/environments\/(staging|development)\/feature-flag-settings$/,
@@ -127,6 +137,9 @@ function calls(): string[] {
   });
 }
 
+/** The approval policy the list reads first (#2013): not a flag's environment route. */
+const POLICY_READ = 'GET /api/v1/environments';
+
 function renderList(env?: string) {
   mockRouter = makeRouter({
     pathname: '/feature-flags',
@@ -161,12 +174,16 @@ it("mocks the environment routes in the API's own shapes", async () => {
   expect(shapeErrors('FlagEnvironmentSettings', answer)).toEqual([]);
 });
 
+it('answers the approval policy read as the API does, with nothing requiring approval', () => {
+  for (const entry of UNPROTECTED) expect(shapeErrors('FlagEnvironmentRead', entry)).toEqual([]);
+});
+
 describe('the flag list in Production', () => {
   it('lists the flags as before, with no environment route, and says what a change reaches', async () => {
     install();
     renderList();
     await screen.findByTestId('flags-table');
-    expect(calls()).toEqual(['GET /api/v1/feature-flags']);
+    expect(calls()).toEqual([POLICY_READ, 'GET /api/v1/feature-flags']);
     expect(screen.getByTestId('production-banner')).toHaveTextContent(PRODUCTION_BANNER);
     expect(screen.getByTestId('new-flag-btn')).toBeInTheDocument();
     expect(screen.getByTestId('flag-status-filter')).toBeInTheDocument();
@@ -179,10 +196,7 @@ describe('the flag list in Staging and Development', () => {
     install({ f1: setting('staging', { status: 'active', is_active: true, rollout_percentage: 30, configured: true, updated_at: '2026-11-20T09:00:00Z' }) });
     renderList('staging');
     await screen.findByTestId('flags-table');
-    expect(calls()).toEqual([
-      'GET /api/v1/feature-flags',
-      'GET /api/v1/environments/staging/feature-flag-settings?flag_id=f1&flag_id=f2',
-    ]);
+    expect(calls()).toEqual([POLICY_READ, 'GET /api/v1/feature-flags', 'GET /api/v1/environments/staging/feature-flag-settings?flag_id=f1&flag_id=f2']);
     expect(within(row('checkout_v2')).getByTestId('flag-status-pill')).toHaveTextContent('On');
     expect(row('checkout_v2')).toHaveTextContent('30%');
     // No setting in Staging: off, and the row says so.
@@ -389,11 +403,7 @@ describe('the flag list in Staging and Development', () => {
     fireEvent.click(within(row('dark_mode')).getByRole('switch', { name: 'Turn dark_mode on in Staging' }));
     await waitFor(() => expect(row('dark_mode')).toHaveTextContent('35%'));
     expect(within(row('dark_mode')).getByTestId('flag-status-pill')).toHaveTextContent('On');
-    expect(calls()).toEqual([
-      'GET /api/v1/feature-flags',
-      'GET /api/v1/environments/staging/feature-flag-settings?flag_id=f1&flag_id=f2',
-      'PUT /api/v1/feature-flags/f2/environments/staging',
-    ]);
+    expect(calls()).toEqual([POLICY_READ, 'GET /api/v1/feature-flags', 'GET /api/v1/environments/staging/feature-flag-settings?flag_id=f1&flag_id=f2', 'PUT /api/v1/feature-flags/f2/environments/staging']);
   });
 
   it('lists a flag the batch answer leaves out (deleted meanwhile) as off, and not configured', async () => {

@@ -68,6 +68,12 @@ export interface FlagPrerequisitesSectionProps {
   canEdit: boolean;
   /** Outside Production, to a user who could change them there. */
   changeInProduction: boolean;
+  /**
+   * While any environment requires approval (#2013), the API's refusal of a
+   * change to a flag's prerequisites: Add, Remove and Save then do nothing and
+   * show it as their reason. Null otherwise.
+   */
+  approvalRefusal?: string | null;
 }
 
 type Load =
@@ -95,8 +101,11 @@ export function FlagPrerequisitesSection({
   linkEnvironment,
   canEdit,
   changeInProduction,
+  approvalRefusal = null,
 }: FlagPrerequisitesSectionProps) {
   const base = useId();
+  const refused = approvalRefusal !== null;
+  const approvalReasonId = `${base}-approval-reason`;
   const headingId = `${base}-heading`;
   const limitId = `${base}-limit`;
   const notSavedId = `${base}-not-saved`;
@@ -215,7 +224,7 @@ export function FlagPrerequisitesSection({
   };
 
   const add = async () => {
-    if (!canEdit || load.state !== 'loaded' || saving || adding || atLimit || addLock.current) return;
+    if (!canEdit || refused || load.state !== 'loaded' || saving || adding || atLimit || addLock.current) return;
     if (flags === null) {
       addLock.current = true;
       setAdding(true);
@@ -239,7 +248,7 @@ export function FlagPrerequisitesSection({
   };
 
   const remove = (index: number) => {
-    if (saving) return;
+    if (saving || refused) return;
     const gone = rows[index];
     const after = rows[index + 1];
     changeRows(
@@ -250,7 +259,7 @@ export function FlagPrerequisitesSection({
   };
 
   const save = async () => {
-    if (!canEdit || load.state !== 'loaded' || !dirty || saving || saveLock.current) return;
+    if (!canEdit || refused || load.state !== 'loaded' || !dirty || saving || saveLock.current) return;
     setSaved(false);
     setSaveError(null);
     const missing = rows.filter((row) => !row.key);
@@ -473,7 +482,8 @@ export function FlagPrerequisitesSection({
                           type="button"
                           onClick={() => remove(index)}
                           aria-label={removeLabel(row.key, position)}
-                          aria-disabled={saving ? true : undefined}
+                          aria-disabled={saving || refused ? true : undefined}
+                          aria-describedby={refused ? approvalReasonId : undefined}
                           className="self-start sm:self-auto px-3 py-1.5 rounded-md text-sm font-medium text-slate-700 border border-slate-300 bg-white hover:bg-slate-50 aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
                           data-testid="flag-prerequisite-remove"
                         >
@@ -495,8 +505,8 @@ export function FlagPrerequisitesSection({
                 ref={addButton}
                 type="button"
                 onClick={() => void add()}
-                aria-disabled={atLimit || adding || saving ? true : undefined}
-                aria-describedby={atLimit ? limitId : undefined}
+                aria-disabled={atLimit || adding || saving || refused ? true : undefined}
+                aria-describedby={refused ? approvalReasonId : atLimit ? limitId : undefined}
                 className="px-3 py-1.5 rounded-md text-sm font-medium text-blue-700 border border-blue-300 bg-white hover:bg-blue-50 aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
                 data-testid="flag-prerequisites-add"
               >
@@ -535,14 +545,19 @@ export function FlagPrerequisitesSection({
               <button
                 type="button"
                 onClick={() => void save()}
-                aria-disabled={!dirty || saving ? true : undefined}
-                aria-describedby={dirty ? notSavedId : undefined}
+                aria-disabled={!dirty || saving || refused ? true : undefined}
+                aria-describedby={refused ? approvalReasonId : dirty ? notSavedId : undefined}
                 className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
                 data-testid="flag-prerequisites-save"
               >
                 {saving ? 'Saving...' : SAVE_PREREQUISITES}
               </button>
             </div>
+            {refused && (
+              <p id={approvalReasonId} className="text-sm text-slate-700" data-testid="flag-prerequisites-approval-reason">
+                {approvalRefusal}
+              </p>
+            )}
           </>
         ) : (
           <>

@@ -121,6 +121,8 @@ function check(value: unknown, schema: Schema, where: string, errors: string[]):
         if (props[name]) check(item, props[name], `${where}.${name}`, errors);
         else if (schema.additionalProperties && typeof schema.additionalProperties === 'object') {
           check(item, schema.additionalProperties as Schema, `${where}.${name}`, errors);
+        } else if (schema.additionalProperties === true) {
+          // `additionalProperties: true`: any other key, with any value (an approval request's `changes`).
         } else errors.push(`${where}: "${name}" is not a property of the schema`);
       }
       break;

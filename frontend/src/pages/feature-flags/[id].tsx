@@ -61,6 +61,20 @@ import {
   UpdateFlagEnvironmentRequest,
   isFlagOn,
 } from '@/services/featureFlags';
+import { ApprovalRequest, ApprovalRequestsService } from '@/services/approvalRequests';
+import { PendingApprovalBanner } from '@/components/feature-flags/PendingApprovalBanner';
+import {
+  EMERGENCY_OFF_NOTE,
+  ROLLOUT_REFUSED,
+  cancelledText,
+  flagLevelRefusalText,
+  nowRequiresApprovalText,
+  protectedEnvironments,
+  requestChangeText,
+  requestToggleText,
+  requiresApproval,
+  sentForApprovalText,
+} from '@/utils/flagApprovals';
 import { useFlagEnvironment } from '@/contexts/FlagEnvironmentContext';
 import {
   FLAG_ENVIRONMENT_LABELS,
@@ -99,7 +113,7 @@ import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useEffectivePermissions } from '@/contexts/EffectivePermissionsContext';
 import { useDemoMode } from '@/contexts/AuthConfigContext';
 import { DemoNote } from '@/components/DemoNote';
-import { DEMO_FLAGS_ACTION } from '@/utils/demoMode';
+import { DEMO_FLAGS_ACTION, demoRefusalMessage } from '@/utils/demoMode';
 import { FLAG_ROLE_NOTE, canChangeFeatureFlags, canDeleteFeatureFlags } from '@/utils/experimentPermissions';
 import { parseApiTimestamp } from '@/utils/apiTimestamp';
 import {
@@ -243,7 +257,7 @@ function FlagInEnvironment({
   onLoading: (loading: boolean) => void;
 }) {
   const router = useRouter();
-  const { reportShown, switchable } = useFlagEnvironment();
+  const { reportShown, switchable, policy, refreshPolicy } = useFlagEnvironment();
   const rawId = router.query.id;
   const id = typeof rawId === 'string' ? rawId : undefined;
   const auth = useOptionalAuth();
@@ -268,6 +282,27 @@ function FlagInEnvironment({
   const otherEnvironment: NonProductionEnvironment | null =
     environment && environment !== 'production' ? environment : null;
   const production = environment === 'production';
+  // Approvals (#2013), under the policy as last read. Where the environment on
+  // screen requires approval, a change goes to its environment route,
+  // Production included, and waits for an approver: nothing flips early and
+  // nothing is shown as saved. While any environment requires approval, the
+  // flag's values, archive and delete are refused (they apply everywhere);
+  // while Production does, so are a schedule's activate, resume and advance.
+  // A policy that was not read changes nothing here, and a held answer is
+  // shown as held wherever it comes from.
+  const approvalHere = requiresApproval(policy, environment);
+  const approvalEnvironments = protectedEnvironments(policy);
+  const flagLevelRefusal = approvalEnvironments.length > 0 ? flagLevelRefusalText(approvalEnvironments) : null;
+  const rolloutRefusal = requiresApproval(policy, 'production') ? ROLLOUT_REFUSED : null;
+  const [pendingRequest, setPendingRequest] = useState<ApprovalRequest | null>(null);
+  // Said in a polite status after a change was sent for approval, or a request cancelled.
+  const [approvalStatus, setApprovalStatus] = useState('');
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const waitingId = useId();
+  const requestToggleButton = useRef<HTMLButtonElement>(null);
+  // A request waits here: the request controls do nothing, and say why.
+  const requestBlocked = approvalHere && pendingRequest !== null && pendingRequest.status === 'pending';
 
   const [flag, setFlag] = useState<FeatureFlag | null>(null);
   // The flag's settings in `otherEnvironment`; null in Production.
@@ -552,16 +587,135 @@ function FlagInEnvironment({
     };
   }, [id, environment, loadSchedules, loadSafety, loadRules, loadValues, loadSplit]);
 
+  // A pending request for this flag where the environment on screen requires approval.
+  useEffect(() => {
+    if (!id || !environment || !approvalHere) {
+      setPendingRequest(null);
+      return;
+    }
+    let cancelled = false;
+    ApprovalRequestsService.list({ feature_flag_id: id, environment, limit: 1 }).then(
+      (res) => {
+        if (!cancelled) setPendingRequest(res.items?.[0] ?? null);
+      },
+      () => {
+        // Unknown: the request controls stay offered, and the API refuses a second request.
+        if (!cancelled) setPendingRequest(null);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [id, environment, approvalHere]);
+
+  /**
+   * A change was filed for approval and nothing was applied: say so, show the
+   * request, and put the form back to the values being served.
+   */
+  const showHeld = (request: ApprovalRequest) => {
+    if (!flag || !environment) return;
+    setPendingRequest(request);
+    setApprovalStatus(sentForApprovalText(environment));
+    const type = flagValueType(flag);
+    const served = envSettings ?? flag;
+    loadRules(envSettings ? (envSettings.targeting_rules ?? null) : storedRules(flag), type);
+    loadSplit(type, served);
+    setRolloutPercentage(served.rollout_percentage ?? 0);
+  };
+
+  /** What the environment route answered when it applied a change: the page shows it as served. */
+  const showApplied = (saved: FlagEnvironmentSettings) => {
+    if (otherEnvironment) {
+      setEnvSettings(saved);
+      return;
+    }
+    setFlag((current) =>
+      current
+        ? {
+            ...current,
+            status: saved.status,
+            is_active: saved.is_active,
+            rollout_percentage: saved.rollout_percentage,
+            targeting_rules: saved.targeting_rules,
+            rules: saved.targeting_rules,
+            ...('split' in saved ? { split: saved.split ?? null } : {}),
+          }
+        : current,
+    );
+  };
+
+  /**
+   * A stable route answered 403: read the policy again. When Production now
+   * requires approval, that is the reason, in the page's own words; the
+   * error's text never decides it.
+   */
+  const approvalNowRequired = async (err: unknown): Promise<string | null> => {
+    // A read-only demo's refusal is not about approval: it keeps today's handling.
+    if (!isApiError(err) || err.status !== 403 || demoRefusalMessage(err)) return null;
+    const fresh = await refreshPolicy();
+    return requiresApproval(fresh, 'production') ? nowRequiresApprovalText('production') : null;
+  };
+
+  /** On/off where approval is required: the environment's PUT, and no flip until it is approved. */
+  const requestToggle = async (next: boolean) => {
+    if (!flag || !environment) return;
+    setToggleError(null);
+    setApprovalStatus('');
+    setToggling(true);
+    try {
+      const change = await FeatureFlagsService.changeInEnvironment(flag.id, environment, { is_active: next });
+      if (change.held) {
+        showHeld(change.request);
+        return;
+      }
+      showApplied(change.settings);
+      setChangeCount((n) => n + 1);
+    } catch (err) {
+      setToggleError(err instanceof Error ? err.message : 'Failed to update the flag');
+    } finally {
+      setToggling(false);
+    }
+  };
+
+  /** Cancel the request waiting here; nothing was applied, so nothing else changes. */
+  const cancelRequest = async () => {
+    if (!pendingRequest || !environment || !flag) return;
+    setCancelling(true);
+    setCancelError(null);
+    try {
+      const answer = await ApprovalRequestsService.cancel(pendingRequest.id);
+      if (answer.status === 'pending') {
+        setPendingRequest(answer);
+      } else {
+        setPendingRequest(null);
+        setApprovalStatus(cancelledText(flag.key, environment));
+        // Cancel request is gone with the banner: focus goes to the control it unblocked.
+        setTimeout(() => requestToggleButton.current?.focus(), 0);
+      }
+    } catch (err) {
+      setCancelError(err instanceof Error ? err.message : 'Could not cancel the request.');
+    } finally {
+      setCancelling(false);
+    }
+  };
+
   /** On/off in Staging or Development: the environment's PUT, never the flag's enable or disable. */
   const handleEnvironmentToggle = async (next: boolean) => {
     if (!flag || !otherEnvironment || !envSettings) return;
     const previous = envSettings;
     setToggleError(null);
+    setApprovalStatus('');
     setToggling(true);
     setEnvSettings({ ...envSettings, is_active: next, status: next ? 'active' : 'inactive', configured: true });
     try {
-      // The PUT answers the setting as it now is.
-      setEnvSettings(await FeatureFlagsService.updateInEnvironment(flag.id, otherEnvironment, { is_active: next }));
+      // The PUT answers the setting as it now is, or the request it filed.
+      const change = await FeatureFlagsService.changeInEnvironment(flag.id, otherEnvironment, { is_active: next });
+      if (change.held) {
+        setEnvSettings(previous);
+        showHeld(change.request);
+        return;
+      }
+      setEnvSettings(change.settings);
       setChangeCount((n) => n + 1);
     } catch (err) {
       setEnvSettings(previous);
@@ -573,6 +727,10 @@ function FlagInEnvironment({
 
   const handleToggle = async (next: boolean) => {
     if (!flag) return;
+    if (approvalHere) {
+      await requestToggle(next);
+      return;
+    }
     if (otherEnvironment) {
       await handleEnvironmentToggle(next);
       return;
@@ -591,7 +749,9 @@ function FlagInEnvironment({
       setChangeCount((n) => n + 1);
     } catch (err) {
       setFlag(previous);
-      setToggleError(err instanceof Error ? err.message : 'Failed to update the flag');
+      setToggleError(
+        (await approvalNowRequired(err)) ?? (err instanceof Error ? err.message : 'Failed to update the flag'),
+      );
     } finally {
       setToggling(false);
     }
@@ -610,11 +770,12 @@ function FlagInEnvironment({
   };
 
   /**
-   * Save in Staging or Development: the rollout, and the rules and the split
-   * when they were changed, through the environment's PUT.
+   * Save in Staging or Development, or where approval is required (Production
+   * included): the rollout, and the rules and the split when they were
+   * changed, through the environment's PUT. Only serving fields go there.
    */
   const saveInEnvironment = async (
-    env: NonProductionEnvironment,
+    env: FlagEnvironment,
     targeting: Record<string, unknown> | undefined,
     split: SplitToSend,
   ) => {
@@ -625,9 +786,14 @@ function FlagInEnvironment({
     if (split.kind === 'send') body.split = split.split;
     setIsSaving(true);
     try {
-      // The PUT answers the setting as it now is.
-      const saved = await FeatureFlagsService.updateInEnvironment(flag.id, env, body);
-      setEnvSettings(saved);
+      // The PUT answers the setting as it now is, or the request it filed.
+      const change = await FeatureFlagsService.changeInEnvironment(flag.id, env, body);
+      if (change.held) {
+        showHeld(change.request);
+        return;
+      }
+      const saved = change.settings;
+      showApplied(saved);
       loadRules(saved.targeting_rules ?? null, type);
       loadSplit(type, saved);
       setRolloutPercentage(saved.rollout_percentage ?? 0);
@@ -654,6 +820,7 @@ function FlagInEnvironment({
     setSaveError(null);
     setTargetingError(null);
     setSaveSuccess(false);
+    setApprovalStatus('');
     setValueErrors({});
     clearSplitProblems();
 
@@ -662,8 +829,9 @@ function FlagInEnvironment({
     // has just changed. The type is never sent.
     const type = flagValueType(flag);
     let values: Partial<Record<ValueField, unknown>> = {};
-    // Values belong to the flag, so only Production's page edits them.
-    if (canChange && isValueFlagType(type) && !otherEnvironment) {
+    // Values belong to the flag, so only Production's page edits them, and not
+    // while any environment requires approval (they are shown, not edited).
+    if (canChange && isValueFlagType(type) && !otherEnvironment && !flagLevelRefusal) {
       const checked = checkEditedValues(type, valueTexts, initialTexts, storedValues);
       if (firstInvalid(checked.errors)) {
         showValueErrors(checked.errors);
@@ -711,9 +879,14 @@ function FlagInEnvironment({
     }
 
     // Staging and Development: the environment's PUT. Production: the flag's
-    // own PUT below, exactly as before environments.
+    // own PUT below, exactly as before environments, unless Production
+    // requires approval: then its environment PUT, which files the change.
     if (otherEnvironment) {
       await saveInEnvironment(otherEnvironment, targeting, split);
+      return;
+    }
+    if (approvalHere && environment) {
+      await saveInEnvironment(environment, targeting, split);
       return;
     }
 
@@ -750,6 +923,12 @@ function FlagInEnvironment({
       setTimeout(() => setSaveSuccess(false), 3000);
       setChangeCount((n) => n + 1);
     } catch (err) {
+      const nowRequired = await approvalNowRequired(err);
+      if (nowRequired) {
+        // Nothing was saved, and the edits stay for Request change.
+        setSaveError(nowRequired);
+        return;
+      }
       const refused = valueRefusals(err);
       if (refused) showValueErrors(refused.fields);
       const afterValues = refused ? refused.rest : err;
@@ -851,7 +1030,22 @@ function FlagInEnvironment({
           </Link>
         </div>
 
-        {showProductionBanner && <ProductionBanner />}
+        {showProductionBanner && <ProductionBanner approval={approvalHere} />}
+        {production && approvalHere && canChange && !demo && (
+          <p className="mb-4 text-sm text-slate-700" data-testid="approval-emergency-off">
+            {EMERGENCY_OFF_NOTE}
+          </p>
+        )}
+        {approvalHere && environment && pendingRequest && pendingRequest.status === 'pending' && (
+          <PendingApprovalBanner
+            request={pendingRequest}
+            environment={environment}
+            reasonId={waitingId}
+            onCancel={() => void cancelRequest()}
+            cancelling={cancelling}
+            cancelError={cancelError}
+          />
+        )}
 
         <div className="bg-white rounded-lg border border-slate-200 p-6 mb-6" data-testid="flag-header">
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
@@ -902,7 +1096,30 @@ function FlagInEnvironment({
 
             <div className="flex items-center gap-3 shrink-0">
               <span className="text-sm text-slate-600">{statusText}</span>
-              {canChange && !archived && (
+              {canChange && !archived && approvalHere && (
+                // Where approval is required the control asks for the change: it
+                // never flips, and while a request waits it does nothing and says why.
+                <button
+                  ref={requestToggleButton}
+                  type="button"
+                  onClick={async () => {
+                    if (requestBlocked || toggleLock.current) return;
+                    toggleLock.current = true;
+                    try {
+                      await handleToggle(!on);
+                    } finally {
+                      toggleLock.current = false;
+                    }
+                  }}
+                  aria-disabled={requestBlocked || toggling ? true : undefined}
+                  aria-describedby={requestBlocked ? waitingId : undefined}
+                  className="px-3 py-1.5 rounded-md text-sm font-medium bg-white text-slate-800 border border-slate-400 hover:bg-slate-50 aria-disabled:opacity-60 aria-disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  data-testid="flag-request-toggle"
+                >
+                  {requestToggleText(on)}
+                </button>
+              )}
+              {canChange && !archived && !approvalHere && (
                 <FlagToggle
                   on={on}
                   pending={toggling}
@@ -954,6 +1171,11 @@ function FlagInEnvironment({
               canChange={canChange}
               canDelete={canDelete}
               onChanged={handleStatusChange}
+              approvalRefusal={flagLevelRefusal}
+              recheckApproval={async () => {
+                const now = protectedEnvironments(await refreshPolicy());
+                return now.length > 0 ? flagLevelRefusalText(now) : null;
+              }}
             />
           )}
           {toggleError && (
@@ -1025,6 +1247,10 @@ function FlagInEnvironment({
                 canChange={canChange}
                 headingRef={scheduleHeading}
                 onChanged={(change) => afterRolloutChange(flag.id, change)}
+                approvalRefusal={rolloutRefusal}
+                recheckApproval={async () =>
+                  requiresApproval(await refreshPolicy(), 'production') ? ROLLOUT_REFUSED : null
+                }
               />
             )}
           </section>
@@ -1144,7 +1370,13 @@ function FlagInEnvironment({
                 </p>
                 <p className="text-sm text-slate-600">{TYPE_FIXED_ON_PAGE}</p>
               </div>
-              {canChange && isValueFlagType(valueType) && production ? (
+              {canChange && production && flagLevelRefusal && (
+                // While any environment requires approval the values are refused: shown, not edited.
+                <p className="text-sm text-slate-700" data-testid="flag-values-approval-reason">
+                  {flagLevelRefusal}
+                </p>
+              )}
+              {canChange && isValueFlagType(valueType) && production && !flagLevelRefusal ? (
                 <FlagValueFields
                   type={valueType}
                   texts={valueTexts}
@@ -1208,6 +1440,7 @@ function FlagInEnvironment({
               linkEnvironment={switchable ? environment : null}
               canEdit={production && canChange && !demo}
               changeInProduction={!production && canChange && !demo}
+              approvalRefusal={flagLevelRefusal}
             />
           )}
 
@@ -1412,6 +1645,17 @@ function FlagInEnvironment({
               Changes saved successfully.
             </div>
           )}
+          {/* A change sent for approval is said here, after the action, never as saved. On the
+              page from its first render where approval is required, so the sentence is announced. */}
+          {(approvalHere || approvalStatus !== '') && (
+            <p
+              role="status"
+              className={approvalStatus ? 'rounded-lg bg-amber-50 border border-amber-700 p-3 text-sm text-amber-950' : undefined}
+              data-testid="approval-status"
+            >
+              {approvalStatus}
+            </p>
+          )}
 
           {canChange && (
             <div className="flex justify-end">
@@ -1419,7 +1663,7 @@ function FlagInEnvironment({
                 type="button"
                 onClick={async () => {
                   // aria-disabled, not disabled: focus stays on the button while it saves.
-                  if (saveLock.current) return;
+                  if (saveLock.current || requestBlocked) return;
                   saveLock.current = true;
                   try {
                     await handleSave();
@@ -1427,11 +1671,16 @@ function FlagInEnvironment({
                     saveLock.current = false;
                   }
                 }}
-                aria-disabled={isSaving ? true : undefined}
+                aria-disabled={isSaving || requestBlocked ? true : undefined}
+                aria-describedby={requestBlocked ? waitingId : undefined}
                 className="px-6 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 aria-disabled:opacity-50 aria-disabled:cursor-not-allowed transition-colors"
                 data-testid="save-flag"
               >
-                {isSaving ? 'Saving...' : environmentLabel ? `Save changes in ${environmentLabel}` : 'Save Changes'}
+                {isSaving
+                  ? 'Saving...'
+                  : approvalHere && environment
+                    ? requestChangeText(environment)
+                    : environmentLabel ? `Save changes in ${environmentLabel}` : 'Save Changes'}
               </button>
             </div>
           )}

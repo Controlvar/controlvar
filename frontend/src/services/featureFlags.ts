@@ -2,6 +2,7 @@ import { TargetingRules } from '@/types/targeting';
 import type { FlagSafetyConfig, FlagSafetyConfigUpdate, SafetyCheckResponse } from '@/types/safety';
 import type { ValueFlagType } from '@/utils/flagValues';
 import type { FlagEnvironment, NonProductionEnvironment } from '@/utils/flagEnvironments';
+import type { ApprovalRequest } from '@/services/approvalRequests';
 import { apiFetch } from '@/services/api';
 
 export type FeatureFlagStatus = 'active' | 'inactive' | 'archived';
@@ -249,6 +250,61 @@ export interface UpdateFlagEnvironmentRequest {
   split?: FlagSplitEntry[] | null;
 }
 
+/**
+ * One entry of `GET /api/v1/environments` (beta): an environment and whether
+ * a change to what it serves waits for an approver (#2013).
+ */
+export interface EnvironmentInfo {
+  key: FlagEnvironment | string;
+  name: string;
+  default: boolean;
+  requires_approval: boolean;
+  /** Who approves there besides superusers: `ADMIN`, or `DEVELOPER` (developers and admins). */
+  approver_role: string;
+}
+
+/**
+ * A 202 from the environment's PUT or from a promotion (#2013): the
+ * environment requires approval, so the change was filed as an approval
+ * request and nothing was applied.
+ */
+export interface HeldChange {
+  approval_request: ApprovalRequest;
+}
+
+/** What a change sent to an environment's route did: applied (its settings), or held for approval. */
+export type EnvironmentChange =
+  | { held: false; settings: FlagEnvironmentSettings }
+  | { held: true; request: ApprovalRequest };
+
+/**
+ * Tell a held change from an applied one by the answer's body: `apiFetch`
+ * answers the body of any 2xx and never its status, and only a held change
+ * has `approval_request`.
+ */
+export function environmentChange(body: FlagEnvironmentSettings | HeldChange): EnvironmentChange {
+  if (body && typeof body === 'object' && 'approval_request' in body && body.approval_request) {
+    return { held: true, request: body.approval_request };
+  }
+  return { held: false, settings: body as FlagEnvironmentSettings };
+}
+
+/**
+ * Thrown by `updateInEnvironment` for a held answer, so a caller that expects
+ * settings never reads a waiting change as applied.
+ */
+export class HeldForApprovalError extends Error {
+  readonly request: ApprovalRequest;
+
+  constructor(request: ApprovalRequest) {
+    super('The change was sent for approval; nothing was applied.');
+    this.name = 'HeldForApprovalError';
+    this.request = request;
+    // As ApiError does: a transpiled subclass of Error otherwise fails `instanceof`.
+    Object.setPrototypeOf(this, HeldForApprovalError.prototype);
+  }
+}
+
 /** The batch route takes 1 to 100 `flag_id` parameters per request. */
 export const ENVIRONMENT_SETTINGS_BATCH = 100;
 
@@ -424,31 +480,59 @@ export const FeatureFlagsService = {
    * `PUT /feature-flags/{id}/environments/{environment}` (beta): change a
    * flag in Staging or Development, and answer its settings there as changed.
    * Production is never changed here: a Production change uses `update` and
-   * `setEnabled`, the stable routes.
+   * `setEnabled`, the stable routes, unless Production requires approval
+   * (`changeInEnvironment`). A held answer throws {@link HeldForApprovalError}.
    */
   async updateInEnvironment(
     id: string,
     environment: NonProductionEnvironment,
     data: UpdateFlagEnvironmentRequest,
   ): Promise<FlagEnvironmentSettings> {
-    return apiFetch<FlagEnvironmentSettings>(`${BASE}/${id}/environments/${environment}`, {
+    const change = await FeatureFlagsService.changeInEnvironment(id, environment, data);
+    if (change.held) throw new HeldForApprovalError(change.request);
+    return change.settings;
+  },
+
+  /**
+   * The same route for any environment, answered as applied or held. The
+   * flag's page sends a change here when the environment on screen is Staging
+   * or Development, or is Production and requires approval (#2013).
+   */
+  async changeInEnvironment(
+    id: string,
+    environment: FlagEnvironment,
+    data: UpdateFlagEnvironmentRequest,
+  ): Promise<EnvironmentChange> {
+    const body = await apiFetch<FlagEnvironmentSettings | HeldChange>(`${BASE}/${id}/environments/${environment}`, {
       method: 'PUT',
       json: data,
     });
+    return environmentChange(body);
   },
 
   /**
    * `POST /feature-flags/{id}/environments/{target}/promote` (beta): copy the
    * status, rollout percentage and targeting rules of the flag in `from`
-   * into `target`, and answer the flag's settings in `target` as copied.
+   * into `target`, and answer the flag's settings in `target` as copied, or,
+   * when `target` requires approval, the request it filed (nothing copied).
    * Nothing else is copied. Promotion into Production is this route too: the
    * API writes it through the same code as `PUT /feature-flags/{id}`.
    */
-  async promote(id: string, target: FlagEnvironment, from: FlagEnvironment): Promise<FlagEnvironmentSettings> {
-    return apiFetch<FlagEnvironmentSettings>(`${BASE}/${id}/environments/${target}/promote`, {
+  async promote(id: string, target: FlagEnvironment, from: FlagEnvironment): Promise<EnvironmentChange> {
+    const body = await apiFetch<FlagEnvironmentSettings | HeldChange>(`${BASE}/${id}/environments/${target}/promote`, {
       method: 'POST',
       json: { from },
     });
+    return environmentChange(body);
+  },
+
+  /**
+   * `GET /api/v1/environments` (beta): every environment, production first,
+   * with its approval setting. Read again each time it is asked for, never
+   * kept: the policy can change while a page is open.
+   */
+  async listEnvironments(): Promise<EnvironmentInfo[]> {
+    return apiFetch<EnvironmentInfo[]>(ENVIRONMENTS_BASE);
   },
 
   /**

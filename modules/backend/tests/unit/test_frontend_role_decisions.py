@@ -240,6 +240,11 @@ _WAREHOUSE = (
 )
 _SNOWFLAKE = "a Snowflake role name typed into the connection form, not a user's role"
 _COLUMN = "a warehouse source column's role (what the column holds), not a user's role"
+_FLAG_APPROVALS = "frontend/src/utils/flagApprovals.ts"
+_APPROVER = (
+    "an environment's approver role, read from GET /api/v1/environments, not a "
+    "user's role; it only words the approver refusal text"
+)
 
 #: (file, normalised line) -> (reads on that line, class, reason).
 SITES: Dict[Key, Tuple[int, str, str]] = {
@@ -513,11 +518,31 @@ SITES: Dict[Key, Tuple[int, str, str]] = {
         "modules/frontend/src/pages/workspaces/invites/[token].tsx",
         '<span className="font-medium">{invite.role}</span>.',
     ): (1, NOTHING, "names the workspace role an invitation gives"),
+    (
+        _FLAG_APPROVALS,
+        "const { key, requires_approval: requires, approver_role: role } "
+        "= entry as Record<string, unknown>;",
+    ): (1, NOTHING, _APPROVER),
+    (
+        _FLAG_APPROVALS,
+        "policies[key] = { requiresApproval: requires, "
+        "approverRole: typeof role === 'string' ? role : 'ADMIN' };",
+    ): (1, NOTHING, _APPROVER),
+    (
+        _FLAG_APPROVALS,
+        "const who = role === 'DEVELOPER' "
+        "? 'the DEVELOPER or ADMIN role' : 'the ADMIN role';",
+    ): (
+        1,
+        NOTHING,
+        "approverRefusalText words who may decide a request in an environment, "
+        "from that environment's approver role; the server decides",
+    ),
 }
 
 #: Reads per class, and in all: a classification that loses or gains one fails.
-EXPECTED_READS = {CONVERTED: 7, BASE: 20, NOTHING: 31}
-EXPECTED_TOTAL = 58
+EXPECTED_READS = {CONVERTED: 7, BASE: 20, NOTHING: 34}
+EXPECTED_TOTAL = 61
 
 
 # ---------------------------------------------------------------------------

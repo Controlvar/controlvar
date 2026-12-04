@@ -125,6 +125,18 @@ interface FlagManageSectionProps {
   /** `canDeleteFeatureFlags` (FEATURE_FLAG DELETE): the delete route checks exactly that. */
   canDelete: boolean;
   onChanged: (change: FlagStatusChange) => void;
+  /**
+   * While any environment requires approval (#2013), the API's refusal of an
+   * archive or a delete: both controls then do nothing and show it as their
+   * reason. Null otherwise.
+   */
+  approvalRefusal?: string | null;
+  /**
+   * After a refusal: read the approval policy again and answer the refusal it
+   * explains, or null when no environment requires approval. A refusal is
+   * explained by the policy read, never by its status alone.
+   */
+  recheckApproval?: () => Promise<string | null>;
 }
 
 const BUTTON =
@@ -154,8 +166,17 @@ const DANGER = `${BUTTON} bg-white text-red-700 border-red-300 hover:bg-red-50`;
  *   Cancel send nothing. After the 204 the page moves to the flag list, which
  *   says "Deleted {name}.".
  */
-export function FlagManageSection({ flag, canChange, canDelete, onChanged }: FlagManageSectionProps) {
+export function FlagManageSection({
+  flag,
+  canChange,
+  canDelete,
+  onChanged,
+  approvalRefusal = null,
+  recheckApproval,
+}: FlagManageSectionProps) {
   const router = useRouter();
+  const approvalReasonId = useId();
+  const refused = approvalRefusal !== null;
   const archived = isFlagArchived(flag);
   const [confirming, setConfirming] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -199,13 +220,21 @@ export function FlagManageSection({ flag, canChange, canDelete, onChanged }: Fla
     setDialogError(null);
   };
 
+  /** The approval refusal that explains a 403 (or a refused archive), read from the policy again. */
+  const approvalReason = async (err: unknown): Promise<string | null> => {
+    if (!recheckApproval) return null;
+    if (err !== null && !(isApiError(err) && err.status === 403)) return null;
+    return recheckApproval();
+  };
+
   const archive = async () => {
     setDialogError(null);
     setPending('archive');
     try {
       const answer = await FeatureFlagsService.archive(flag.id);
       if (answer.results?.[0]?.success !== true) {
-        setDialogError(ARCHIVE_REFUSED);
+        // The bulk toggle refuses inside a 200, so the policy says whether approval is why.
+        setDialogError((await approvalReason(null)) ?? ARCHIVE_REFUSED);
         return;
       }
       setConfirming(false);
@@ -213,7 +242,7 @@ export function FlagManageSection({ flag, canChange, canDelete, onChanged }: Fla
       announceAfterClose(archivedStatus(flag.name));
       setFocusAction(true);
     } catch (err) {
-      setDialogError(flagManageErrorCopy('archive', err));
+      setDialogError((await approvalReason(err)) ?? flagManageErrorCopy('archive', err));
     } finally {
       setPending(null);
     }
@@ -261,7 +290,7 @@ export function FlagManageSection({ flag, canChange, canDelete, onChanged }: Fla
     try {
       await FeatureFlagsService.delete(flag.id);
     } catch (err) {
-      setDeleteError(flagManageErrorCopy('delete', err));
+      setDeleteError((await approvalReason(err)) ?? flagManageErrorCopy('delete', err));
       setPending(null);
       return;
     }
@@ -292,9 +321,13 @@ export function FlagManageSection({ flag, canChange, canDelete, onChanged }: Fla
               <button
                 ref={actionButton}
                 type="button"
-                onClick={openArchive}
+                onClick={() => {
+                  if (!refused) openArchive();
+                }}
                 disabled={pending !== null}
-                className={DANGER}
+                aria-disabled={refused ? true : undefined}
+                aria-describedby={refused ? approvalReasonId : undefined}
+                className={`${DANGER} aria-disabled:opacity-50 aria-disabled:cursor-not-allowed`}
                 data-testid="flag-archive-button"
               >
                 Archive
@@ -307,9 +340,13 @@ export function FlagManageSection({ flag, canChange, canDelete, onChanged }: Fla
             <button
               ref={deleteButton}
               type="button"
-              onClick={openDelete}
+              onClick={() => {
+                if (!refused) openDelete();
+              }}
               disabled={pending !== null}
-              className={DANGER}
+              aria-disabled={refused ? true : undefined}
+              aria-describedby={refused ? approvalReasonId : undefined}
+              className={`${DANGER} aria-disabled:opacity-50 aria-disabled:cursor-not-allowed`}
               data-testid="flag-delete-button"
             >
               Delete
@@ -317,6 +354,12 @@ export function FlagManageSection({ flag, canChange, canDelete, onChanged }: Fla
           </div>
         )}
       </div>
+
+      {refused && (
+        <p id={approvalReasonId} className="mt-2 text-sm text-slate-700" data-testid="flag-manage-approval-reason">
+          {approvalRefusal}
+        </p>
+      )}
 
       {/* Always mounted, so a screen reader announces the change. */}
       <p

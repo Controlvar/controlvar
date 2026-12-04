@@ -12,15 +12,26 @@ import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useEffectivePermissions } from '@/contexts/EffectivePermissionsContext';
 import { useDemoMode } from '@/contexts/AuthConfigContext';
 import { DemoNote } from '@/components/DemoNote';
-import { DEMO_FLAGS_ACTION } from '@/utils/demoMode';
+import { DEMO_FLAGS_ACTION, demoRefusalMessage } from '@/utils/demoMode';
 import { FLAG_ROLE_NOTE, canChangeFeatureFlags, canCreateFeatureFlags } from '@/utils/experimentPermissions';
 import {
   FeatureFlagListItem,
   FeatureFlagStatus,
   FeatureFlagsService,
   FlagEnvironmentSettings,
+  HeldForApprovalError,
   isFlagOn,
 } from '@/services/featureFlags';
+import { ApprovalRequestsService } from '@/services/approvalRequests';
+import { isApiError } from '@/services/api';
+import {
+  APPROVAL_REQUIRED,
+  approvalRequestsLink,
+  nowRequiresApprovalText,
+  protectedEnvironments,
+  requiresApproval,
+  sentForApprovalText,
+} from '@/utils/flagApprovals';
 import { parseApiTimestamp } from '@/utils/apiTimestamp';
 import { flagValueType, isValueFlagType, typeLabel } from '@/utils/flagValues';
 import { SPLIT_BADGE } from '@/utils/flagSplit';
@@ -120,10 +131,37 @@ export default function FeatureFlagsPage() {
   // Production lists the flags as before. Staging and Development list the
   // same flags with their settings there (the batch route), and a switch
   // changes the setting through the environment's route.
-  const { environment, reportShown, switchable } = useFlagEnvironment();
+  const { environment, reportShown, switchable, policy, refreshPolicy } = useFlagEnvironment();
   const otherEnvironment: NonProductionEnvironment | null =
     environment && environment !== 'production' ? environment : null;
   const production = environment === 'production';
+  // Approvals (#2013), under the policy as last read: in an environment that
+  // requires approval a row has no switch, it says so and links to the flag's
+  // page, where a change is requested. While any environment requires
+  // approval the list links to the requests that wait.
+  const approvalHere = requiresApproval(policy, environment);
+  const anyApproval = protectedEnvironments(policy).length > 0;
+  const [pendingCount, setPendingCount] = useState<number | null>(null);
+  const [approvalStatus, setApprovalStatus] = useState('');
+
+  useEffect(() => {
+    if (!anyApproval) {
+      setPendingCount(null);
+      return;
+    }
+    let cancelled = false;
+    ApprovalRequestsService.list({ limit: 1 }).then(
+      (res) => {
+        if (!cancelled) setPendingCount(typeof res.total === 'number' ? res.total : null);
+      },
+      () => {
+        if (!cancelled) setPendingCount(null);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [anyApproval]);
   // Settings by flag id in `otherEnvironment`, and the environment the rows were loaded for.
   const [envSettings, setEnvSettings] = useState<Record<string, FlagEnvironmentSettings>>({});
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
@@ -241,6 +279,11 @@ export default function FeatureFlagsPage() {
     } catch (err) {
       if (!stillShown()) return;
       setEnvSettings((current) => ({ ...current, [flag.id]: previous }));
+      if (err instanceof HeldForApprovalError) {
+        // Sent for approval: nothing changed there, and it is said, not shown as an error.
+        setApprovalStatus(sentForApprovalText(env));
+        return;
+      }
       setToggleErrors((e) => ({
         ...e,
         [flag.id]:
@@ -297,10 +340,23 @@ export default function FeatureFlagsPage() {
         ),
       );
       if (shownEnvironment.current !== 'production') return;
+      // A read-only demo's refusal is said in the API's words, and is not
+      // about approval. Any other 403: read the policy again. When Production
+      // now requires approval that is the reason, in the dashboard's words,
+      // and the row becomes "Approval required"; the error's text never
+      // decides it.
+      const demo = demoRefusalMessage(err);
+      const nowRequired =
+        !demo && isApiError(err) && err.status === 403 && requiresApproval(await refreshPolicy(), 'production')
+          ? nowRequiresApprovalText('production')
+          : null;
+      if (shownEnvironment.current !== 'production') return;
       setToggleErrors((e) => ({
         ...e,
         [flag.id]:
-          err instanceof Error ? err.message : `Failed to turn ${next ? 'on' : 'off'} ${flag.key}`,
+          demo ??
+          nowRequired ??
+          (err instanceof Error ? err.message : `Failed to turn ${next ? 'on' : 'off'} ${flag.key}`),
       }));
     } finally {
       setToggling((t) => {
@@ -366,7 +422,29 @@ export default function FeatureFlagsPage() {
           )}
         </div>
 
-        {production && canChange && !demo && <ProductionBanner className="mb-6" />}
+        {production && canChange && !demo && <ProductionBanner className="mb-6" approval={approvalHere} />}
+
+        {anyApproval && (
+          <p className="mb-4 text-sm">
+            <Link
+              href="/feature-flags/approvals"
+              className="font-medium text-blue-700 underline hover:text-blue-900"
+              data-testid="approval-requests-link"
+            >
+              {approvalRequestsLink(pendingCount)}
+            </Link>
+          </p>
+        )}
+
+        {(anyApproval || approvalStatus !== '') && (
+          <p
+            role="status"
+            className={approvalStatus ? 'mb-4 rounded-lg bg-amber-50 border border-amber-700 p-3 text-sm text-amber-950' : undefined}
+            data-testid="flags-approval-status"
+          >
+            {approvalStatus}
+          </p>
+        )}
 
         {announcesDelete && (
           <p
@@ -665,6 +743,16 @@ export default function FeatureFlagsPage() {
                         <td className="px-4 py-3 text-right">
                           {archived ? (
                             <ArchivedFlagRowNote flagKey={flag.key} />
+                          ) : approvalHere ? (
+                            // No switch where approval is required: the change is requested on the flag's page.
+                            <Link
+                              href={inEnvironmentUrl(`/feature-flags/${flag.id}`, switchable ? environment : null)}
+                              aria-label={`${APPROVAL_REQUIRED}: open ${flag.key}`}
+                              className="text-sm font-medium text-blue-700 underline hover:text-blue-900"
+                              data-testid={`flag-approval-required-${flag.key}`}
+                            >
+                              {APPROVAL_REQUIRED}
+                            </Link>
                           ) : (
                             <FlagToggle
                               on={on}
