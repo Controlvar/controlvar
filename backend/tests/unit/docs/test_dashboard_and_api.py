@@ -69,9 +69,8 @@ WITNESSES: Dict[str, str] = {
     "Set a flag's targeting rules and rollout percentage": "flag-targeting-section",
     "See a flag's rollout schedule and its stages": "rollout-schedule-section",
     "Roll a feature flag back from the safety page": "rollback-button",
-    # #916: no screen writes a flag's safety config; the dashboard's only
-    # component for it (FlagSafetyConfig.tsx) is an unrendered stub, not a
-    # page any route reaches.
+    # #916: the flag page's safety section saves a flag's safety config
+    # (FlagSafetyConfig.tsx; a superuser saves, everyone else reads).
     "Set a feature flag's per-flag safety config (error-rate and latency "
     "thresholds, rollback percentage)": "safety-config-editor",
     "Invite users, change their role and whether they are active": "user-management-page",

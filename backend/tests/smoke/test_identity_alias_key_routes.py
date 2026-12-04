@@ -8,8 +8,8 @@ set of routes that take an API key, pinned against the application by
   answers a linked id as its person (``AssignmentService.assign_user`` or the
   tracking routes' ``_holder_at_receipt``, and D5's assignments list);
 * ``NOT_USER_SCOPED``: the route answers no user's assignment or event for an
-  experiment (the ruleset, flag evaluation counts, client errors, the visual
-  preview, the split URL routes table);
+  experiment (the ruleset, the flag relay's key list, flag evaluation counts,
+  client errors, the visual preview, the split URL routes table);
 * ``FLAGS_NOT_ALIASED``: flag evaluation, which stays ``md5(user_id:flag_key)``
   of the id sent;
 * ``LINKS``: the route that writes a link, ``POST /api/v1/tracking/alias``.
@@ -43,6 +43,7 @@ MODULE_RESOLVES = {("POST", "/api/v1/tracking/split-url/assign")}
 
 NOT_USER_SCOPED = {
     ("GET", "/api/v1/sdk/ruleset"),
+    ("GET", "/api/v1/sdk/relay/keys"),
     ("POST", "/api/v1/tracking/evaluations"),
     ("POST", "/api/v1/tracking/errors"),
     ("POST", "/api/v1/tracking/errors/batch"),
@@ -99,19 +100,19 @@ def test_the_classes_have_the_counts_of_this_profile():
     if _full_profile():
         assert counts == {
             "RESOLVES": 8,
+            "NOT_USER_SCOPED": 7,
+            "FLAGS_NOT_ALIASED": 3,
+            "LINKS": 1,
+        }
+        assert len(_key_routes()) == 19
+    else:
+        assert counts == {
+            "RESOLVES": 7,
             "NOT_USER_SCOPED": 6,
             "FLAGS_NOT_ALIASED": 3,
             "LINKS": 1,
         }
-        assert len(_key_routes()) == 18
-    else:
-        assert counts == {
-            "RESOLVES": 7,
-            "NOT_USER_SCOPED": 5,
-            "FLAGS_NOT_ALIASED": 3,
-            "LINKS": 1,
-        }
-        assert len(_key_routes()) == 16
+        assert len(_key_routes()) == 17
 
 
 def test_the_check_names_a_route_left_out():

@@ -119,6 +119,9 @@ _ROOTS = [
     ("tests/sdk-contract", ["-o", "addopts="]),
     ("sdk/python/tests", ["-o", "addopts="]),
     ("sdk/openfeature-python/tests", ["-o", "addopts="]),
+    # The flag relay's suite (sdk-unit-tests.yml's relay leg): the
+    # repository-root conftest.py, with only pytest and the relay's own pins.
+    ("relay/tests", ["-o", "addopts="]),
     # The docs-journey runner: its own pytest root (tests/acceptance/docs/
     # pytest.ini), loading backend/tests/no_real_aws.py from its conftest.
     ("tests/acceptance/docs", []),

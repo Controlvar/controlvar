@@ -61,6 +61,14 @@ class ActionType(str, Enum):
     # development, and copied from one environment into another.
     FEATURE_FLAG_ENVIRONMENT_UPDATE = "feature_flag_environment_update"
     FEATURE_FLAG_PROMOTE = "feature_flag_promote"
+    # Approval requests (#2013): a change filed for approval in an environment
+    # that requires it; approved (and applied), rejected, cancelled, or failed
+    # when it could not be applied as reviewed.
+    APPROVAL_REQUEST_CREATE = "approval_request_create"
+    APPROVAL_REQUEST_APPROVE = "approval_request_approve"
+    APPROVAL_REQUEST_REJECT = "approval_request_reject"
+    APPROVAL_REQUEST_CANCEL = "approval_request_cancel"
+    APPROVAL_REQUEST_FAIL = "approval_request_fail"
 
     # Experiment Actions
     EXPERIMENT_CREATE = "experiment_create"
@@ -242,6 +250,11 @@ class AuditLog(Base, BaseModel):
             ActionType.FEATURE_FLAG_DEACTIVATE: "deactivated",
             ActionType.FEATURE_FLAG_ENVIRONMENT_UPDATE: "updated in an environment",
             ActionType.FEATURE_FLAG_PROMOTE: "promoted",
+            ActionType.APPROVAL_REQUEST_CREATE: "requested approval for a change",
+            ActionType.APPROVAL_REQUEST_APPROVE: "approved a change",
+            ActionType.APPROVAL_REQUEST_REJECT: "rejected a change",
+            ActionType.APPROVAL_REQUEST_CANCEL: "cancelled a change request",
+            ActionType.APPROVAL_REQUEST_FAIL: "failed a change request",
             ActionType.EXPERIMENT_CREATE: "created",
             ActionType.EXPERIMENT_UPDATE: "updated",
             ActionType.EXPERIMENT_DELETE: "deleted",

@@ -891,6 +891,7 @@ describe('the page in each environment', () => {
     expect(screen.queryByTestId('production-banner')).toBeNull();
     expect(screen.queryByTestId('rollout-schedule-section')).toBeNull();
     expect(screen.queryByTestId('safety-section')).toBeNull();
+    expect(screen.queryByTestId('safety-config-editor')).toBeNull();
     expect(screen.queryByRole('button', { name: /archive/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /delete/i })).toBeNull();
     expect(screen.getByRole('heading', { name: 'Rollout in Staging' })).toBeInTheDocument();

@@ -56,9 +56,10 @@ pytestmark = [pytest.mark.unit]
 #: both: the bodies of a flag's environment PUT (FlagEnvironmentUpdate) and
 #: promotion (FlagPromotion). #1545's visual editor design save added 2 to
 #: both: its body (EditorDesignChange) and a variant's share in it
-#: (EditorSplitShare).
-CORE_MODEL_COUNT = 104
-FULL_MODEL_COUNT = 148
+#: (EditorSplitShare). #2013 added 2 to both: the bodies of an approval
+#: request's approve (ApprovalDecision) and reject (RejectionDecision).
+CORE_MODEL_COUNT = 106
+FULL_MODEL_COUNT = 150
 
 #: ``(model, field)`` pairs that a ``mode="before"`` field validator covers.
 #: #2011 added 2: FlagEnvironmentUpdate's is_active and rollout_percentage.
@@ -82,9 +83,10 @@ FULL_MODEL_COUNT = 148
 #: RolloutScheduleUpdate, and description and trigger_configuration on
 #: RolloutStageUpdate (4: their name had one). And 6 more to the full profile:
 #: name and description on CreateWorkspaceRequest and UpdateWorkspaceRequest
-#: (4), and description on CustomRoleCreate and CustomRoleUpdate (2).
-CORE_BEFORE_COUNT = 100
-FULL_BEFORE_COUNT = 107
+#: (4), and description on CustomRoleCreate and CustomRoleUpdate (2). #2013
+#: added 2 to both: the comment on ApprovalDecision and RejectionDecision.
+CORE_BEFORE_COUNT = 102
+FULL_BEFORE_COUNT = 109
 
 PROBES = ({}, [], False, None)
 

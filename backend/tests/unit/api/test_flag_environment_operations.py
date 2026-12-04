@@ -40,13 +40,14 @@ OPERATIONS = {
         "FlagEnvironmentSettings",
         None,
     ),
+    # #2013: 202 (held for approval) and 409 (a change already waits).
     ("put", ONE): (
-        {"200", "400", "401", "403", "404", "422", "500"},
+        {"200", "202", "400", "401", "403", "404", "409", "422", "500"},
         "FlagEnvironmentSettings",
         "FlagEnvironmentUpdate",
     ),
     ("post", PROMOTE): (
-        {"200", "401", "403", "404", "422", "500"},
+        {"200", "202", "401", "403", "404", "409", "422", "500"},
         "FlagEnvironmentSettings",
         "FlagPromotion",
     ),
@@ -166,7 +167,14 @@ def check_the_schemas(document: Dict[str, Any]) -> None:
         "environment",
         "settings",
     }
-    assert set(schemas["FlagEnvironmentRead"]["required"]) == {"key", "name", "default"}
+    assert set(schemas["FlagEnvironmentRead"]["required"]) == {
+        "key",
+        "name",
+        "default",
+        # #2013
+        "requires_approval",
+        "approver_role",
+    }
 
 
 # --- the served document --------------------------------------------------------

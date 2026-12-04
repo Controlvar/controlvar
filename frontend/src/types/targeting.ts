@@ -42,11 +42,19 @@ export interface TargetingRules {
   groups: TargetingRuleGroup[];
 }
 
+/** One value of an attribute whose values are a closed set: what is sent, and what is shown. */
+export interface AttributeValue {
+  value: string;
+  label: string;
+}
+
 export interface AttributeSuggestion {
   value: string;
   label: string;
   type: 'string' | 'number' | 'boolean' | 'array' | 'semver';
   examples?: string[];
+  /** The attribute's only values, when they are a closed set: the builder offers them as choices. */
+  values?: AttributeValue[];
 }
 
 /**
@@ -94,6 +102,67 @@ export const FORMER_SUGGESTIONS: AttributeSuggestion[] = [
  * builder.
  */
 export const FORMERLY_CUSTOM: readonly string[] = ['account_age_days', 'device_type', 'app_version'];
+
+/**
+ * The website details Controlvar's page script sends about a visitor (#1545),
+ * with the names and values the dashboard shows. They are offered only for a
+ * visual experiment: in the visual editor's "Who can join" step, and on a
+ * visual experiment's page. The app attributes above stay a separate list, so
+ * `device_type` (sent by an app) and `web_device` (sent by the page script)
+ * never read alike. tests/sdk-contract/visitor-attributes.json is the
+ * vocabulary; the panel's website-details.test.tsx holds this list equal to
+ * it. Every one is a text attribute.
+ */
+export const WEB_ATTRIBUTES: AttributeSuggestion[] = [
+  {
+    value: 'web_device',
+    label: 'Device type',
+    type: 'string',
+    values: [
+      { value: 'phone', label: 'Phone' },
+      { value: 'tablet', label: 'Tablet' },
+      { value: 'desktop', label: 'Desktop' },
+    ],
+  },
+  {
+    value: 'web_visitor',
+    label: 'New or returning',
+    type: 'string',
+    values: [
+      { value: 'new', label: 'New' },
+      { value: 'returning', label: 'Returning' },
+    ],
+  },
+  {
+    value: 'web_browser',
+    label: 'Browser',
+    type: 'string',
+    values: [
+      { value: 'chrome', label: 'Chrome' },
+      { value: 'edge', label: 'Edge' },
+      { value: 'firefox', label: 'Firefox' },
+      { value: 'safari', label: 'Safari' },
+      { value: 'samsung', label: 'Samsung Internet' },
+      { value: 'opera', label: 'Opera' },
+      { value: 'other', label: 'Other' },
+    ],
+  },
+  { value: 'web_utm_source', label: 'Campaign source', type: 'string' },
+  { value: 'web_utm_medium', label: 'Campaign medium', type: 'string' },
+  { value: 'web_utm_campaign', label: 'Campaign name', type: 'string' },
+  { value: 'web_referrer', label: 'Came from', type: 'string' },
+  { value: 'web_landing_path', label: 'Landing page', type: 'string' },
+  { value: 'web_language', label: 'Language', type: 'string' },
+];
+
+/** The three campaign details, which share one check on their values. */
+export const CAMPAIGN_ATTRIBUTES: readonly string[] = ['web_utm_source', 'web_utm_medium', 'web_utm_campaign'];
+
+/** How a website detail's condition reads: "Device type is Phone", where the other builders say "equals". */
+export const WEBSITE_OPERATOR_WORDS: Partial<Record<OperatorType, string>> = {
+  equals: 'is',
+  not_equals: 'is not',
+};
 
 export const OPERATORS_BY_TYPE: Record<string, OperatorType[]> = {
   string: ['equals', 'not_equals', 'contains', 'not_contains', 'starts_with', 'ends_with', 'regex', 'in', 'not_in', 'is_null', 'is_not_null'],

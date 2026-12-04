@@ -2848,6 +2848,14 @@ def test_a_published_sdks_target_is_never_held_at_job_level():
         assert rc.sdk_job_of(target) is None, target
 
 
+@pytest.mark.regression
+def test_a_relay_target_is_held_by_the_relay_job():
+    assert rc.sdk_job_of("test:relay/tests/test_import_boundary.py") == "relay"
+    assert rc.sdk_job_of("test:relay/tests/test_import_boundary.py::test_x") == "relay"
+    assert rc.sdk_job_of("test:relay/README.md") is None
+    assert "relay" in rc.SDK_JOBS
+
+
 def test_the_real_registrys_sdk_and_demo_targets_are_each_judged_by_a_suite():
     """Every target of this tree's registries in sdk/python, sdk/js or a demo
     app is matched against a suite's report, and every other SDK's is held by

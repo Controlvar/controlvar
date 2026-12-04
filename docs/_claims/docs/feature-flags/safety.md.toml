@@ -372,6 +372,46 @@ text = "Nothing is written until you POST:"
 by = ["test:backend/tests/integration/services/test_safety_service_coverage.py::TestAsyncFeatureFlagSafetyConfig::test_get_missing_config_returns_defaults_from_settings"]
 
 [[unit]]
+text = "In the Dashboard"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Open the flag's page and find the Safety check section (Production only: safety monitoring measures Production)."
+by = ["test:frontend/src/tests/pages/feature-flag-safety-config.test.tsx::a superuser saves it from the safety section in Production", "test:frontend/src/tests/pages/feature-flag-environments.test.tsx::Staging shows Staging's settings, the production-only line, and no schedule, safety or manage controls"]
+
+[[unit]]
+text = "Under the check, Safety configuration shows whether the monitor checks the flag, a row for each metric it reads (error_rate, error_count, total_evaluations and the latency metrics, each with its unit), and the rollback percentage."
+by = ["test:frontend/src/tests/admin/FlagSafetyConfig.test.tsx::a viewer reads: the same data, nothing to edit, the reason, and no save"]
+
+[[unit]]
+text = "A flag without a configuration of its own says it is checked against the global defaults, and shows those values; saving gives it its own."
+by = ["test:frontend/src/tests/admin/FlagSafetyConfig.test.tsx::a flag on the global defaults says so, and a flag with its own configuration does not", "test:frontend/src/tests/admin/FlagSafetyConfig.test.tsx::a flag on the global defaults sends every field on its first save"]
+
+[[unit]]
+text = "A superuser edits the thresholds and comparison of the checked metrics, the rollback percentage and the monitor switch, then chooses Save safety configuration."
+by = ["test:frontend/src/tests/admin/FlagSafetyConfig.test.tsx::a superuser saves: only the changed fields go, the answer is shown"]
+
+[[unit]]
+text = "Everyone else sees the same values read-only."
+by = ["test:frontend/src/tests/admin/FlagSafetyConfig.test.tsx::a viewer reads: the same data, nothing to edit, the reason, and no save"]
+
+[[unit]]
+text = "A value the API refuses is shown at its field."
+by = ["test:frontend/src/tests/admin/FlagSafetyConfig.test.tsx::a refused value is shown at its field and the edit is kept"]
+
+[[unit]]
+text = "A stored metric name the monitor does not read is shown as not measured and is kept when you save."
+by = ["test:frontend/src/tests/admin/FlagSafetyConfig.test.tsx::an unknown metric name is shown as not measured, kept on save, and never offered"]
+
+[[unit]]
+text = "error_rate is a fraction: 0.05 is 5%."
+by = ["exempt:advice"]
+
+[[unit]]
+text = "The API does the same, as follows."
+by = ["exempt:label"]
+
+[[unit]]
 text = "Create or Update a Flag's Configuration"
 by = ["exempt:label"]
 

@@ -21,14 +21,23 @@ not name one.
 
 The route is ``x-stability: beta``: its shape may still change. The document's
 ``schema`` integer is how a released SDK recognises a format it does not know.
+
+``GET /api/v1/sdk/relay/keys`` (beta, #2212): the API keys the server accepts
+now in the presented key's flag environment, each as the SHA-256 its row
+stores and its ``expires_at``, so that a flag relay can tell a key the server
+accepts from one it does not without asking the server for each request. The
+same scope, refusals, ``ETag`` and ``304`` as the ruleset. No name, owner,
+scope or id of a key is in it.
 """
 
 from __future__ import annotations
 
-from typing import Any, List, Literal, Optional
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, load_only
 from starlette.concurrency import run_in_threadpool
 
@@ -37,8 +46,16 @@ from backend.app.api.off_loop_route import OffLoopRoute
 from backend.app.api.sdk_scope import require_sdk_ruleset_key
 from backend.app.models.api_key import APIKey
 from backend.app.models.feature_flag import FeatureFlag
-from backend.app.services.flag_environment_reads import served_flags
-from backend.app.services.sdk_ruleset import build_ruleset, canonical_json
+from backend.app.models.user import User
+from backend.app.services.flag_environment_reads import (
+    flags_with_prerequisites,
+    served_flags,
+)
+from backend.app.services.sdk_ruleset import (
+    build_ruleset,
+    canonical_json,
+    ruleset_version,
+)
 
 router = APIRouter(route_class=OffLoopRoute)
 
@@ -166,6 +183,41 @@ class SdkRuleset(BaseModel):
     flags: List[SdkRulesetFlag]
 
 
+class SdkRelayKey(BaseModel):
+    """One API key the server accepts now."""
+
+    hash: str = Field(
+        ...,
+        description=(
+            "sha256 hex of the key, as the server stores it: "
+            "sha256(X-API-Key).hexdigest(). Never the key itself."
+        ),
+    )
+    expires_at: Optional[str] = Field(
+        None,
+        description=(
+            "When the key stops being accepted, in UTC (ISO 8601 ending in Z); "
+            "null for a key with no expiry"
+        ),
+    )
+
+
+class SdkRelayKeys(BaseModel):
+    """The API keys of one flag environment, for a flag relay."""
+
+    environment: str = Field(
+        ...,
+        description=(
+            "The flag environment of the presented key (production, staging or "
+            "development); every key listed belongs to it"
+        ),
+    )
+    version: str = Field(
+        ..., description="sha256 of the content; the same value as the ETag"
+    )
+    keys: List[SdkRelayKey] = Field(..., description="Sorted by hash")
+
+
 # ---------------------------------------------------------------------------
 # Route
 # ---------------------------------------------------------------------------
@@ -265,7 +317,12 @@ def _ruleset_response(request: Request, environment: str, db: Session) -> Respon
             )
             .all()
         )
-        ruleset = build_ruleset(served_flags(db, flags, environment))
+        # Which of them require another flag (#2014): one statement, before
+        # the side rows, whatever the number of flags.
+        with_prerequisites = flags_with_prerequisites(db)
+        ruleset = build_ruleset(
+            served_flags(db, flags, environment), with_prerequisites
+        )
         headers = {
             "ETag": f'"{ruleset["version"]}"',
             "Cache-Control": "private, no-cache",
@@ -274,6 +331,118 @@ def _ruleset_response(request: Request, environment: str, db: Session) -> Respon
             return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
         return Response(
             content=canonical_json(ruleset),
+            media_type="application/json",
+            headers=headers,
+        )
+    finally:
+        db.close()
+
+
+@router.get(
+    "/relay/keys",
+    # Documentation only: the route returns a Response, so this is never validated.
+    response_model=SdkRelayKeys,
+    summary="API keys a flag relay accepts (beta)",
+    response_description=(
+        "The hash and expiry of every API key the server accepts now in the "
+        "presented key's flag environment"
+    ),
+    responses={
+        status.HTTP_304_NOT_MODIFIED: {
+            "description": "If-None-Match names the current version; no body"
+        },
+        status.HTTP_401_UNAUTHORIZED: {"description": "Missing or invalid API key"},
+        status.HTTP_403_FORBIDDEN: {
+            "description": "The API key does not carry the sdk:ruleset scope"
+        },
+    },
+    openapi_extra={"x-stability": "beta"},
+)
+async def get_relay_keys(
+    request: Request,
+    db: Session = Depends(deps.get_db),
+    api_key: APIKey = Depends(require_sdk_ruleset_key),
+) -> Response:
+    """
+    The API keys the server accepts now in the presented key's flag
+    environment, for a flag relay that answers flag checks on the server's
+    behalf.
+
+    **Authentication**: an `X-API-Key` whose scopes include `sdk:ruleset`, as
+    for `GET /api/v1/sdk/ruleset`, with the same 401 and 403 answers.
+
+    Each entry is `{"hash", "expires_at"}`: the sha256 hex of a key, which is
+    what the server stores, and when it stops being accepted (UTC, or null).
+    A key is listed while the server accepts it on the flag routes: it is
+    active, not expired, and its owner exists and is active. Keys of other
+    environments are not listed. Nothing else about a key is: no name, owner,
+    scope or id. The server compares the sha256 of the `X-API-Key` it is sent
+    with what it stores, so a listed hash sent as a key is refused with 401.
+
+    **Caching**: the response carries `ETag`. Send it back in `If-None-Match`
+    and an unchanged list answers 304 with no body. The list changes when a
+    key is created, revoked, deleted or expires, or its owner is deactivated.
+    """
+    # The presented key's environment, before the close detaches its row.
+    environment = api_key.environment
+    db.close()
+    return await run_in_threadpool(_relay_keys_response, request, environment, db)
+
+
+def _utc_text(moment: Optional[datetime]) -> Optional[str]:
+    """*moment* (naive UTC, as ``api_keys.expires_at`` stores it) as ISO 8601
+    ending in ``Z``, with microseconds; ``None`` stays ``None``."""
+    if moment is None:
+        return None
+    return moment.isoformat(timespec="microseconds") + "Z"
+
+
+def relay_keys_document(db: Session, environment: str) -> Dict[str, Any]:
+    """The key list of *environment*, ``version`` included, read on *db*.
+
+    A key is listed when ``deps.get_api_key`` would accept it now: active, not
+    past ``expires_at`` (naive UTC, compared as ``APIKey.is_expired`` compares
+    it), and owned by a user who exists and is active. Each entry is the
+    stored hash and the expiry, nothing else.
+    """
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    rows = (
+        db.query(APIKey.key, APIKey.expires_at)
+        .join(User, User.id == APIKey.user_id)
+        .filter(
+            APIKey.environment == environment,
+            APIKey.is_active.is_(True),
+            or_(APIKey.expires_at.is_(None), APIKey.expires_at >= now),
+            User.is_active.is_(True),
+        )
+        .all()
+    )
+    keys = sorted(
+        (
+            {"hash": key, "expires_at": _utc_text(expires_at)}
+            for key, expires_at in rows
+        ),
+        key=lambda entry: entry["hash"],
+    )
+    content: Dict[str, Any] = {"environment": environment, "keys": keys}
+    return {**content, "version": ruleset_version(content)}
+
+
+def _relay_keys_response(request: Request, environment: str, db: Session) -> Response:
+    """The key list response for *request* in *environment*, read on *db*;
+    closes *db*."""
+    try:
+        document = relay_keys_document(db, environment)
+        headers = {
+            "ETag": f'"{document["version"]}"',
+            "Cache-Control": "private, no-cache",
+        }
+        if if_none_match_hits(
+            request.headers.get("if-none-match"), document["version"]
+        ):
+            return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+        return Response(
+            content=canonical_json(document),
             media_type="application/json",
             headers=headers,
         )

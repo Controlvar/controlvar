@@ -1,7 +1,7 @@
 {
   "info": {
     "title": "Controlvar",
-    "version": "0.48.0"
+    "version": "0.49.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -97,6 +97,36 @@
       "delete": {
         "operationId": "delete_api_key_api_v1_api_keys__key_id__delete",
         "summary": "Delete Api Key"
+      }
+    },
+    "/api/v1/approval-requests": {
+      "get": {
+        "operationId": "list_approval_requests_api_v1_approval_requests_get",
+        "summary": "List approval requests (beta)"
+      }
+    },
+    "/api/v1/approval-requests/{request_id}": {
+      "get": {
+        "operationId": "get_approval_request_api_v1_approval_requests__request_id__get",
+        "summary": "Get an approval request (beta)"
+      }
+    },
+    "/api/v1/approval-requests/{request_id}/approve": {
+      "post": {
+        "operationId": "approve_approval_request_api_v1_approval_requests__request_id__approve_post",
+        "summary": "Approve an approval request (beta)"
+      }
+    },
+    "/api/v1/approval-requests/{request_id}/cancel": {
+      "post": {
+        "operationId": "cancel_approval_request_api_v1_approval_requests__request_id__cancel_post",
+        "summary": "Cancel an approval request (beta)"
+      }
+    },
+    "/api/v1/approval-requests/{request_id}/reject": {
+      "post": {
+        "operationId": "reject_approval_request_api_v1_approval_requests__request_id__reject_post",
+        "summary": "Reject an approval request (beta)"
       }
     },
     "/api/v1/assignments/": {
@@ -1241,6 +1271,12 @@
       "get": {
         "operationId": "get_run_history_api_v1_scheduler__name__history_get",
         "summary": "Get Run History"
+      }
+    },
+    "/api/v1/sdk/relay/keys": {
+      "get": {
+        "operationId": "get_relay_keys_api_v1_sdk_relay_keys_get",
+        "summary": "API keys a flag relay accepts (beta)"
       }
     },
     "/api/v1/sdk/ruleset": {
