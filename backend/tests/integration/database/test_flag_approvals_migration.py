@@ -18,8 +18,9 @@ documented commands. Then:
    environment, the five statuses, ``decided_at`` set exactly when decided,
    the environments and approver roles; deleting a flag deletes its requests
    and deleting a user empties the references;
-4. the previous release's code (this tree without the revision and the
-   models) serves and writes on this schema: flags are created, changed,
+4. the previous release's code (this tree without the revision, the models
+   and the routes' reads and writes of them, ``approval_gate_path.py``)
+   serves and writes on this schema: flags are created, changed,
    evaluated and deleted, a flag with a pending request among them, and a
    user referenced by both tables is deleted;
 5. the statements each direction runs, captured online: each block between
@@ -55,6 +56,9 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from backend.tests.integration.database import lock_capture, tree_profiles
+from backend.tests.integration.database.approval_gate_path import (
+    without_the_approval_gate,
+)
 from backend.tests.integration.database.test_flag_environments_migration import (
     _captured,
     _columns,
@@ -506,8 +510,10 @@ def test_the_constraints_hold(built_by, test_db, scratch_schema, tmp_path):
 # 4. The previous release on this schema
 # ---------------------------------------------------------------------------
 def _without_the_approvals(tree: Path) -> None:
-    """Remove the revision and the models from the copy at *tree*: release
-    N-1, which names neither table."""
+    """Remove the revision, the models and the routes' reads and writes of
+    them (``approval_gate_path.py``) from the copy at *tree*: release N-1,
+    which names neither table."""
+    without_the_approval_gate(tree)
     app = tree / "backend" / "app"
     (revision_file,) = (app / "db" / "migrations" / "versions").glob(f"{REVISION}_*.py")
     revision_file.unlink()

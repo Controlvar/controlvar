@@ -29,3 +29,18 @@ def test_sso_exchange_is_beta(openapi):
     assert (
         openapi["paths"]["/api/v1/auth/sso/exchange"]["post"]["x-stability"] == "beta"
     )
+
+
+def test_the_saml_acs_is_beta(openapi):
+    """Its answer is still changing; the metadata and the configuration
+    routes stay stable."""
+    paths = openapi["paths"]
+    assert paths["/api/v1/auth/sso/saml/{config_id}/acs"]["post"]["x-stability"] == (
+        "beta"
+    )
+    for path, method in (
+        ("/api/v1/auth/sso/saml/{config_id}/metadata", "get"),
+        ("/api/v1/auth/sso/configs", "post"),
+        ("/api/v1/auth/sso/configs/{config_id}", "put"),
+    ):
+        assert "x-stability" not in paths[path][method], (method, path)

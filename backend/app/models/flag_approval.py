@@ -15,10 +15,13 @@
   At most one request per flag and environment is pending
   (``uq_flag_approval_request_pending``, a partial unique index).
 
-Nothing reads or writes these tables yet. Deleting a flag deletes its
-requests (``ON DELETE CASCADE``; no ORM relationship, so nothing loads them
-first); deleting a user keeps the rows and empties the reference
-(``ON DELETE SET NULL``), as ``audit_logs.user_id`` does.
+Every flag change route that a policy can refuse or hold reads the policy on
+each request (``backend/app/api/flag_approval_gate.py``); the environment PUT
+and a promotion file requests, and ``/approval-requests`` decides them. No
+route writes a policy row yet. Deleting a flag deletes its requests (``ON
+DELETE CASCADE``; no ORM relationship, so nothing loads them first); deleting
+a user keeps the rows and empties the reference (``ON DELETE SET NULL``), as
+``audit_logs.user_id`` does.
 
 Revision ``t2013_flag_approvals`` creates both tables with these names; the
 revision spells the same names and conditions as its own literals, because a

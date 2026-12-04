@@ -402,6 +402,19 @@
 # reaches GET /api/v1/results/{experiment_id}/sequential, so that entry is
 # dropped. The lists are 132 for superuser, 206 for viewer and 9 for sdk.
 
+# Then #2013 added approval requests for flag changes, five operations, listed
+# from the following reasoning before the pull request's own fuzz run.
+# GET /api/v1/approval-requests answers 200 to every account, so it needs no
+# entry. The other four name a request by id, and no environment requires
+# approval in the stack (nothing can turn it on yet), so no request is ever
+# filed: GET /api/v1/approval-requests/{request_id} and the approve, reject
+# and cancel POSTs answer 404 for every generated id, before any permission
+# check, and 422 for a body that fails validation. They are listed for the
+# superuser and viewer passes; none is an SDK route, so the sdk pass selects
+# none. As #1607 found, new operations change the ids reused by the operations
+# after them, which only a run can say. The lists are 136 for superuser, 210
+# for viewer and 9 for sdk.
+
 # --- superuser: the seeded demo administrator's bearer token ----------------
 
 [[unreached]]
@@ -683,6 +696,26 @@ reason = "Generated ids never name a stored row (404); the other requests fail v
 pass = "superuser"
 operation = "POST /api/v1/feature-flags/{flag_id}/environments/{target}/promote"
 reason = "Generated ids never name a stored row (404); the other requests fail validation (422)."
+
+[[unreached]]
+pass = "superuser"
+operation = "GET /api/v1/approval-requests/{request_id}"
+reason = "No environment requires approval in the stack, so no request is filed: every generated id names no stored request (404), and the other requests fail validation (422)."
+
+[[unreached]]
+pass = "superuser"
+operation = "POST /api/v1/approval-requests/{request_id}/approve"
+reason = "No environment requires approval in the stack, so no request is filed: every generated id names no stored request (404), and the other requests fail validation (422)."
+
+[[unreached]]
+pass = "superuser"
+operation = "POST /api/v1/approval-requests/{request_id}/cancel"
+reason = "No environment requires approval in the stack, so no request is filed: every generated id names no stored request (404), and the other requests fail validation (422)."
+
+[[unreached]]
+pass = "superuser"
+operation = "POST /api/v1/approval-requests/{request_id}/reject"
+reason = "No environment requires approval in the stack, so no request is filed: every generated id names no stored request (404), and the other requests fail validation (422)."
 
 [[unreached]]
 pass = "superuser"
@@ -1410,6 +1443,26 @@ reason = "Generated ids never name a stored row (404); the other requests fail v
 pass = "viewer"
 operation = "POST /api/v1/feature-flags/{flag_id}/environments/{target}/promote"
 reason = "Generated ids never name a stored row (404); the other requests fail validation (422)."
+
+[[unreached]]
+pass = "viewer"
+operation = "GET /api/v1/approval-requests/{request_id}"
+reason = "No environment requires approval in the stack, so no request is filed: every generated id names no stored request (404), and the other requests fail validation (422)."
+
+[[unreached]]
+pass = "viewer"
+operation = "POST /api/v1/approval-requests/{request_id}/approve"
+reason = "No environment requires approval in the stack, so no request is filed: every generated id names no stored request (404), and the other requests fail validation (422)."
+
+[[unreached]]
+pass = "viewer"
+operation = "POST /api/v1/approval-requests/{request_id}/cancel"
+reason = "No environment requires approval in the stack, so no request is filed: every generated id names no stored request (404), and the other requests fail validation (422)."
+
+[[unreached]]
+pass = "viewer"
+operation = "POST /api/v1/approval-requests/{request_id}/reject"
+reason = "No environment requires approval in the stack, so no request is filed: every generated id names no stored request (404), and the other requests fail validation (422)."
 
 [[unreached]]
 pass = "viewer"

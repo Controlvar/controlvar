@@ -9,9 +9,10 @@ STRICT; an SDK in neither is refused). It runs in two places:
   on the file it records, after that file is built and before it is
   recorded. ``maven-build`` does not: Central shows the POM, and the Java
   README is not packaged. A new ecosystem fails here until it is placed.
-* sdk-unit-tests.yml: each node and python leg (every npm and PyPI SDK a pull
-  request changes, and js, python and react on every pull request) packs
-  its SDK the way the release does and runs the gate with that SDK's rules,
+* sdk-unit-tests.yml: each node and python leg but the flag relay's (every
+  npm and PyPI SDK a pull request changes, and js, python and react on every
+  pull request) packs its SDK the way the release does and runs the gate with
+  that SDK's rules,
   so a README the release would refuse fails the pull request rather than a
   release tag. An SDK with no rules is named and not packed: the release
   refuses it.
@@ -312,14 +313,19 @@ def _linux_languages() -> Dict[str, str]:
 #: nothing (the `none` branch below). A second such leg fails the test below
 #: until it is added here.
 UNPUBLISHED_LEGS = {"visual"}
+#: The Linux legs that are no package at all, so the step does not run for
+#: them: the flag relay (relay/), whose leg runs its suite only.
+NOT_PACKAGES = {"relay"}
 
 
 def test_the_unit_tests_check_the_readme_of_every_npm_and_pypi_sdk() -> None:
-    """The step runs on every node and python leg, and those legs are exactly
-    the SDKs the release builds for npm and PyPI, plus the unpublished ones,
-    each unwired and without a README rule set."""
+    """The step runs on every node and python leg but the flag relay's, and
+    those legs are exactly the SDKs the release builds for npm and PyPI, plus
+    the unpublished ones, each unwired and without a README rule set."""
     step = _unit_step()
-    assert step.get("if") == "matrix.lang == 'node' || matrix.lang == 'python'"
+    assert step.get("if") == (
+        "(matrix.lang == 'node' || matrix.lang == 'python') && matrix.sdk != 'relay'"
+    )
     assert step.get("env") == {
         "SDK": "${{ matrix.sdk }}",
         "TOOLCHAIN": "${{ matrix.lang }}",
@@ -327,7 +333,7 @@ def test_the_unit_tests_check_the_readme_of_every_npm_and_pypi_sdk() -> None:
     assert "continue-on-error" not in step
     legs = {
         sdk for sdk, lang in _linux_languages().items() if lang in ("node", "python")
-    }
+    } - NOT_PACKAGES
     registry = {sdk for sdk, eco in ecosystems().items() if eco in ("npm", "pypi")}
     expected = registry | UNPUBLISHED_LEGS
     assert legs == expected, sorted(legs ^ expected)

@@ -6,9 +6,11 @@ file pins, from the source, what keeps a new or edited route from writing its
 entry after the change is committed again:
 
 * the flag routes (``feature_flags.py``), bulk toggle (``bulk_toggle.py``), a
-  flag's settings per environment (``flag_environments.py``) and the rollout
-  schedule routes (``rollout_schedules.py``) call none of the writers that
-  commit, or swallow a failure, on their own: ``record_after_commit``,
+  flag's settings per environment (``flag_environments.py``), the rollout
+  schedule routes (``rollout_schedules.py``) and approval requests
+  (``flag_approvals.py``, #2013: approving applies the change through
+  ``flag_environments._save``, so the writer count below does not move) call
+  none of the writers that commit, or swallow a failure, on their own: ``record_after_commit``,
   ``record_in_savepoint``, ``log_action``, ``log_toggle_operation`` and
   ``log_bulk_toggle``;
 * those files are exactly the modules of the routes that change a flag or its
@@ -39,8 +41,10 @@ import pytest
 
 from backend.app.main import app
 from backend.tests.smoke.test_flag_change_routes_guarded import (
+    APPROVER,
     CREATE_GATE,
     FLAG_RULE,
+    REQUESTER_OR_SUPERUSER,
     ROLLOUT_RULE,
     _mutating_routes,
 )
@@ -57,6 +61,7 @@ STRICT_FILES = (
     "bulk_toggle.py",
     "flag_environments.py",
     "rollout_schedules.py",
+    "flag_approvals.py",
 )
 #: The application trees searched for calls of the service's writers.
 TREES = (REPO_ROOT / "backend" / "app", REPO_ROOT / "modules" / "backend" / "app")
@@ -197,7 +202,7 @@ def service_writer_calls():
 #: The guards of a route that changes a flag or its rollout, as classified in
 #: ``test_flag_change_routes_guarded.py``. The superuser safety routes are not
 #: flag changes made through a service writer, and an evaluation changes nothing.
-CHANGE_GUARDS = (CREATE_GATE, FLAG_RULE, ROLLOUT_RULE)
+CHANGE_GUARDS = (CREATE_GATE, FLAG_RULE, ROLLOUT_RULE, APPROVER, REQUESTER_OR_SUPERUSER)
 
 
 def test_the_strict_files_are_the_modules_of_every_flag_change_route():

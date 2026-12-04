@@ -71,6 +71,12 @@ The contract (``schema`` 1, beta)::
     to the server, one request each and not cached, so a process that makes
     more than 100 of them a second from one address reaches the SDK rate limit
     (6000 a minute by default) and is answered 429.
+* An active flag that requires another flag (#2014) is
+  ``{"key", "active": true, "evaluation": "remote"}`` too, at the same cost:
+  no release evaluates a prerequisite, so every one asks the server, which
+  answers the flag with its prerequisites. Inactive and archived, it is the
+  entry it would be without them. A deployment where no flag requires another
+  serves exactly the bytes it served before.
 * A flag whose stored values cannot be served (a type this release does not
   know, or a value, split or rule value outside the value rules, which only a
   direct database write or a release with wider limits leaves:
@@ -105,7 +111,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Collection, Dict, Iterable, List, Optional
 
 from backend.app.core.flag_values import (
     BOOLEAN,
@@ -263,8 +269,11 @@ def value_fields(flag: FeatureFlag) -> Optional[Dict[str, Any]]:
     return {"value_type": value_type, "on_value": pair[0], "off_value": pair[1]}
 
 
-def build_flag_entry(flag: FeatureFlag) -> Dict[str, Any]:
-    """The ruleset entry for one flag."""
+def build_flag_entry(
+    flag: FeatureFlag, has_prerequisites: bool = False
+) -> Dict[str, Any]:
+    """The ruleset entry for one flag. *has_prerequisites*: the flag requires
+    another flag (#2014)."""
     remote = {"key": flag.key, "active": True, "evaluation": EVALUATION_REMOTE}
     values = value_fields(flag)
     if values is None:
@@ -275,6 +284,10 @@ def build_flag_entry(flag: FeatureFlag) -> Dict[str, Any]:
             inactive["value_type"] = values["value_type"]
             inactive["off_value"] = values["off_value"]
         return inactive
+    if has_prerequisites:
+        # No release evaluates a prerequisite; a local entry would have it
+        # answer the flag by its own rules alone.
+        return remote
     if has_split_or_rule_value(flag):
         # No release evaluates either itself; a local entry would have it
         # serve the on value in place of the split's or the rule's.
@@ -377,9 +390,15 @@ def ruleset_version(content: Dict[str, Any]) -> str:
     return hashlib.sha256(canonical_json(content).encode("ascii")).hexdigest()
 
 
-def build_ruleset(flags: Iterable[FeatureFlag]) -> Dict[str, Any]:
-    """The whole ruleset document for *flags*, ``version`` included."""
-    entries = sorted((build_flag_entry(flag) for flag in flags), key=lambda e: e["key"])
+def build_ruleset(
+    flags: Iterable[FeatureFlag], with_prerequisites: Collection[Any] = frozenset()
+) -> Dict[str, Any]:
+    """The whole ruleset document for *flags*, ``version`` included.
+    *with_prerequisites*: the ids of the flags that require another flag."""
+    entries = sorted(
+        (build_flag_entry(flag, flag.id in with_prerequisites) for flag in flags),
+        key=lambda e: e["key"],
+    )
     content: Dict[str, Any] = {
         "schema": RULESET_SCHEMA,
         "bucketing": BUCKETING,

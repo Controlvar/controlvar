@@ -5,10 +5,12 @@ this revision's downgrade drops a table, so nothing there holds a target that
 crosses it. This file holds what an operator reads instead: what the
 downgrade drops, that it refuses while any flag requires another and what to
 do then, in each of the three documents (for the workflow, inside its clause
-about this revision); its bound; and that every section about an earlier
-revision that names ``t2013_flag_approvals`` also says this one is undone
-before it (``t1932_experiment_coverage``, #1932, is undone first now). The
-behaviour is the one ``test_flag_prerequisites_migration.py`` measures.
+about this revision); its bound; what the release still serving answers once
+the downgrade has committed (every flag evaluation reads the table, #2014);
+and that every section about an earlier revision that names
+``t2013_flag_approvals`` also says this one is undone before it
+(``t1932_experiment_coverage``, #1932, is undone first now). The behaviour is
+the one ``test_flag_prerequisites_migration.py`` measures.
 """
 
 from __future__ import annotations
@@ -32,6 +34,16 @@ PREVIOUS = "t2013_flag_approvals"
 
 RUNBOOK_SECTION = "Rolling back past flag prerequisites"
 PAGE_SECTION = "`t2014_flag_prerequisites` adds the flags each flag requires"
+
+#: What the release still serving answers 500 to once the downgrade has
+#: committed: everything that reads the table.
+ANSWERED = (
+    "every flag evaluation (one flag or a user's flags), flag list and ruleset request"
+)
+SERVING = (
+    f"the release still serving answers `500` to {ANSWERED}, until the API is "
+    "rolled back"
+)
 
 
 def _flat(text: str) -> str:
@@ -61,6 +73,7 @@ def _section(path, heading: str) -> str:
         "waits at most 0.5 s for each lock it needs, on `feature_flags` and then "
         "on `flag_prerequisites`",
         "so flag reads wait until then",
+        f"Once the downgrade has committed, {SERVING}.",
     ],
 )
 def test_the_runbooks_section_says_what_an_operator_must_know(said):
@@ -86,6 +99,7 @@ def test_the_runbooks_section_says_what_an_operator_must_know(said):
         "on `flag_prerequisites`",
         f"This revision's own `down_revision` is `{PREVIOUS}`; from a release that "
         "carries no later revision, this undoes this revision alone:",
+        f"Once the downgrade has committed, {SERVING}.",
     ],
 )
 def test_the_migrations_pages_section_says_it_too(said):
@@ -142,9 +156,24 @@ def test_the_runbooks_target_bullet_says_it_for_this_revision():
         "Clear their prerequisites first while the release that stored them is "
         "still serving",
         "within 0.5 s on `feature_flags` or `flag_prerequisites`",
+        f"once it has committed, {SERVING}",
         f"a downgrade to `{PREVIOUS}` undoes it alone",
     ):
         assert said in clause, said
+
+
+def test_every_place_that_says_what_is_answered_says_all_of_it():
+    """The runbook says it twice: in its section, and in its clause about this
+    revision where it lists the targets for the workflow; the page once.
+    Cutting it from one place fails here."""
+    said = {
+        path.name: _flat(path.read_text(encoding="utf-8"))
+        for path in (ROLLBACK_RUNBOOK, MIGRATIONS_PAGE)
+    }
+    assert {name: text.count(SERVING) for name, text in said.items()} == {
+        "rollback-runbook.md": 2,
+        "migrations.md": 1,
+    }
 
 
 #: The sentence each earlier section carries, after the one about
@@ -218,6 +247,7 @@ def test_the_workflows_help_says_what_the_downgrade_drops_and_refuses():
     assert "refuses while any flag requires another flag" in clause, clause
     assert "it names up to ten of those flags and changes nothing" in clause, clause
     assert "at most 0.5 s for each lock it needs" in clause, clause
+    assert f"once it has committed, {SERVING}".replace("`", "") in clause, clause
     assert f"from a release that carries {PREVIOUS} it also undoes that" in description
     assert (
         f"from a release that carries {REVISION} also undoes that, dropping "

@@ -9,6 +9,15 @@ every section about an earlier revision that names ``t1934_metric_window``
 also says this one is undone before it (``t2014_flag_prerequisites``, #2014,
 is undone first now). The behaviour is the one
 ``test_flag_approvals_migration.py`` measures.
+
+And what the release still serving answers once the downgrade has committed
+(every route that reads the approval tables answers 500 until the API is
+rolled back), in each of the three documents, the runbook twice: the
+behaviour ``test_flag_approval_refusals.py`` and
+``test_flag_approval_requests.py`` measure with the tables gone. A run that
+undoes this revision has undone ``t2014_flag_prerequisites`` first, so the
+documents say flag evaluation, flag lists and the ruleset answer 500 as well:
+``test_flag_prerequisites_migration.py`` measures that run.
 """
 
 from __future__ import annotations
@@ -178,3 +187,81 @@ def test_the_workflows_help_says_what_the_downgrade_drops():
     assert "from a release that carries t1934_metric_window it also undoes that" in (
         description
     )
+
+
+#: What the release still serving answers once the downgrade has committed,
+#: as the sections say it.
+SERVING = (
+    "Once the downgrade has committed, the release still serving answers `500` to "
+    "every approval request route, to the environment list and to every flag "
+    "change it checks for approval, until the API is rolled back: a flag's update, "
+    "delete and status changes, a create that turns the flag on, a bulk toggle, a "
+    "change or promotion in an environment, and a rollout schedule's activation, "
+    "manual advance and changes to it or its stages.",
+    "Reading one flag, unarchiving a flag, a superuser's rollback and the other "
+    "rollout schedule routes are still answered.",
+    "Flag evaluation, flag lists and the ruleset are not: "
+    "`t2014_flag_prerequisites` is undone before this revision, and they answer "
+    "`500` once it is.",
+)
+#: The three it answers `500` to, however the sentence around them goes.
+ANSWERED = (
+    "every approval request route, to the environment list and to every flag "
+    "change it checks for approval"
+)
+#: As the workflow's target list says it, in the runbook and in the workflow.
+SHORT = (
+    "the release still serving answers `500` to every approval request route, to "
+    "the environment list and to every flag change it checks for approval",
+    "one flag is still read, but flag evaluation, flag lists and the ruleset "
+    "answer `500` too, because `t2014_flag_prerequisites` is undone first",
+)
+
+
+@pytest.mark.parametrize("said", SERVING)
+def test_the_runbooks_section_says_what_the_release_still_serving_answers(said):
+    assert said in _section(ROLLBACK_RUNBOOK, RUNBOOK_SECTION)
+
+
+@pytest.mark.parametrize("said", SERVING)
+def test_the_migrations_pages_section_says_what_the_release_still_serving_answers(
+    said,
+):
+    assert said in _section(MIGRATIONS_PAGE, PAGE_SECTION)
+
+
+def test_the_runbooks_target_bullet_says_what_the_release_still_serving_answers():
+    flat = _flat(ROLLBACK_RUNBOOK.read_text(encoding="utf-8"))
+    start = flat.index(f"From a release that carries `{REVISION}`, whose")
+    clause = flat[start : flat.index("From a release that carries `t2014", start)]
+    for said in SHORT:
+        assert said in clause, said
+
+
+def test_every_place_that_says_what_is_answered_says_it_once_each():
+    """The runbook says it twice, in its section and in the workflow's target
+    list; the migrations page once."""
+    said = {
+        path.name: _flat(path.read_text(encoding="utf-8"))
+        for path in (ROLLBACK_RUNBOOK, MIGRATIONS_PAGE)
+    }
+    assert {name: text.count(ANSWERED) for name, text in said.items()} == {
+        "rollback-runbook.md": 2,
+        "migrations.md": 1,
+    }
+
+
+@pytest.mark.skipif(
+    not DB_MIGRATE.is_file(), reason="this tree has no .github/workflows"
+)
+def test_the_workflows_help_says_what_the_release_still_serving_answers():
+    """In the target's description, inside the clause about this revision."""
+    workflow = yaml.safe_load(DB_MIGRATE.read_text(encoding="utf-8"))
+    # PyYAML reads the key ``on`` as the boolean True.
+    description = workflow[True]["workflow_dispatch"]["inputs"]["target"]["description"]
+    _, _, rest = description.partition(f"from a release that carries {REVISION} ")
+    clause, undone, _ = rest.partition("t1934_metric_window undoes it alone")
+    assert undone, "the clause about this revision is gone"
+    answers, still = (said.replace("`", "") for said in SHORT)
+    assert f"once it has committed, {answers}, until the API is rolled back" in clause
+    assert still in clause, clause

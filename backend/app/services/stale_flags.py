@@ -11,9 +11,10 @@ in this order:
     the installation recorded at least one flag evaluation since the cutoff
     (``evaluations_seen``), and none of this flag;
 ``on_for_everyone``
-    ACTIVE at 100% with no targeting rules and no split, and unchanged since
-    the cutoff. A flag with a split does not serve its on value, even when one
-    of its values has all the weight (#2012);
+    ACTIVE at 100% with no targeting rules, no split and no prerequisites, and
+    unchanged since the cutoff. A flag with a split does not serve its on
+    value, even when one of its values has all the weight (#2012); a flag that
+    requires another flag is off for the users that flag leaves out (#2014);
 ``off_for_everyone``
     INACTIVE (whatever its rules), or ACTIVE at 0% with no targeting rules, and
     unchanged since the cutoff.
@@ -43,6 +44,7 @@ from backend.app.core.targeting_adapter import normalise_targeting_rules
 from backend.app.models.feature_flag import FeatureFlag, flag_status_name
 from backend.app.models.metrics.metric import MetricType, RawMetric
 from backend.app.models.rollout_schedule import RolloutSchedule, RolloutScheduleStatus
+from backend.app.services.flag_environment_reads import flags_with_prerequisites
 from backend.app.services.flag_environment_service import flags_on_outside_production
 
 NOT_EVALUATED = "not_evaluated"
@@ -135,8 +137,11 @@ def candidate_ids(flags: Iterable[Any], *, now: datetime, days: int) -> List[UUI
     return [flag.id for flag in flags if _may_be_stale(flag, cutoff)]
 
 
-def _one_answer(flag: Any, cutoff: datetime) -> List[str]:
-    """``on_for_everyone`` or ``off_for_everyone``, or neither."""
+def _one_answer(
+    flag: Any, cutoff: datetime, has_prerequisites: bool = False
+) -> List[str]:
+    """``on_for_everyone`` or ``off_for_everyone``, or neither.
+    *has_prerequisites*: the flag requires another flag."""
     if naive_utc(flag.updated_at) > cutoff:
         return []
     status = flag_status_name(flag.status)
@@ -153,6 +158,8 @@ def _one_answer(flag: Any, cutoff: datetime) -> List[str]:
         return [OFF_FOR_EVERYONE]
     if flag.split is not None:
         return []
+    if has_prerequisites:
+        return []
     return [ON_FOR_EVERYONE]
 
 
@@ -165,13 +172,15 @@ def classify(
     evaluated_ids: Collection[UUID],
     active_schedule_ids: Collection[UUID],
     on_elsewhere_ids: Collection[UUID] = (),
+    with_prerequisites_ids: Collection[UUID] = (),
 ) -> Dict[UUID, List[str]]:
     """Each flag's id and its reasons, in ``REASONS`` order; ``[]`` when it is not stale.
 
     Pure: the database's answers come in as *evaluations_seen* (the
     installation recorded an evaluation since the cutoff), *evaluated_ids*
     (the flags it recorded one for), *active_schedule_ids* and
-    *on_elsewhere_ids* (the flags that are on in staging or development).
+    *on_elsewhere_ids* (the flags that are on in staging or development) and
+    *with_prerequisites_ids* (the flags that require another flag).
     """
     cutoff = cutoff_of(now, days)
     answer: Dict[UUID, List[str]] = {}
@@ -186,7 +195,7 @@ def classify(
         reasons = []
         if evaluations_seen and flag.id not in evaluated_ids:
             reasons.append(NOT_EVALUATED)
-        reasons.extend(_one_answer(flag, cutoff))
+        reasons.extend(_one_answer(flag, cutoff, flag.id in with_prerequisites_ids))
         answer[flag.id] = reasons
     return answer
 
@@ -260,9 +269,10 @@ def stale_reasons(
 ) -> Tuple[Dict[UUID, List[str]], bool]:
     """Each flag's reasons, and ``evaluations_seen``.
 
-    At most four statements, however many flags: the install-wide guard, and,
+    At most five statements, however many flags: the install-wide guard, and,
     of the flags that may be stale, the ACTIVE schedules, the ones on in
-    staging or development, and the evaluations of the rest.
+    staging or development, the ones that require another flag, and the
+    evaluations of the rest.
     """
     since = cutoff_of(now, days)
     evaluations_seen = any_evaluation_since(db, since)
@@ -270,6 +280,7 @@ def stale_reasons(
     scheduled = flags_with_an_active_schedule(db, candidates)
     on_elsewhere = flags_on_outside_production(db, candidates)
     exempt = scheduled | on_elsewhere
+    with_prerequisites = flags_with_prerequisites(db, candidates)
     remaining = [flag_id for flag_id in candidates if flag_id not in exempt]
     evaluated = evaluated_flag_ids(db, remaining, since) if evaluations_seen else set()
     reasons = classify(
@@ -280,5 +291,6 @@ def stale_reasons(
         evaluated_ids=evaluated,
         active_schedule_ids=scheduled,
         on_elsewhere_ids=on_elsewhere,
+        with_prerequisites_ids=with_prerequisites,
     )
     return reasons, evaluations_seen

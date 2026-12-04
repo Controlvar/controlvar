@@ -1377,8 +1377,10 @@ order under Docker Compose and Helm
 ([An Older Image Against a Newer Database](#an-older-image-against-a-newer-database)).
 Once the downgrade has committed, this release answers `500` to the experiment
 list, to reading, creating, changing, pausing or cloning an experiment, and to
-computing its results, until the API is rolled back. Assignment, event tracking, flag
-evaluation and the ruleset are still answered.
+computing its results, until the API is rolled back. Assignment and event tracking
+are still answered. Flag evaluation, flag lists and the ruleset are not:
+`t2014_flag_prerequisites` is undone before this revision, and they answer
+`500` once it is.
 `GET /api/v1/results/{experiment_id}` and
 `GET /api/v1/experiments/{experiment_id}/results` still serve an answer they
 cached before the downgrade until it expires (5 minutes for a running
@@ -1415,6 +1417,16 @@ needs, on `flag_approval_requests`, `feature_flags` and `users`, then on
 `flag_environment_policies`, and holds them until it commits, so flag reads
 and every read of `users` wait until then. A lock that cannot be taken within
 its bound, or a deadlock, stops it with nothing changed, and it is run again.
+Once the downgrade has committed, the release still serving answers `500` to
+every approval request route, to the environment list and to every flag change
+it checks for approval, until the API is rolled back: a flag's update, delete
+and status changes, a create that turns the flag on, a bulk toggle, a change or
+promotion in an environment, and a rollout schedule's activation, manual
+advance and changes to it or its stages. Reading one flag, unarchiving a
+flag, a superuser's rollback and the other rollout schedule routes are still
+answered. Flag evaluation, flag lists and the ruleset are not:
+`t2014_flag_prerequisites` is undone before this revision, and they answer
+`500` once it is.
 Neither direction can be emitted as SQL (`--sql`). This revision's own
 `down_revision` is `t1934_metric_window`; from a release that carries no later
 revision, this undoes this revision alone:
@@ -1457,7 +1469,10 @@ release it rolls back to would serve each such flag without its prerequisites,
 so while the table holds a row it refuses: it names up to ten of those flags
 and how many more there are, and changes nothing. Clear each one's
 prerequisites first, while the release that stored them is still serving, and
-run it again. An empty table is dropped. It waits at most 0.5 s for each lock
+run it again. An empty table is dropped. Once the downgrade has committed, the
+release still serving answers `500` to every flag evaluation (one flag or a
+user's flags), flag list and ruleset request, until the API is rolled back. It
+waits at most 0.5 s for each lock
 it needs, on `feature_flags` and then on `flag_prerequisites`, and holds them
 until it commits, so flag reads wait until then. A lock that cannot be taken
 within its bound, or a deadlock, stops it with nothing changed, and it is run

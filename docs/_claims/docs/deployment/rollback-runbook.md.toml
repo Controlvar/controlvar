@@ -741,8 +741,11 @@ text = "Once the downgrade has committed, the release still serving answers 500 
 by = ["test:backend/tests/integration/database/test_metric_window_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema"]
 
 [[unit]]
-text = "Assignment, event tracking, flag evaluation and the ruleset are still answered."
-by = ["test:backend/tests/integration/database/test_metric_window_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema"]
+text = "Assignment and event tracking are still answered."
+by = [
+    "test:backend/tests/integration/database/test_metric_window_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema",
+    "test:backend/tests/integration/database/test_metric_window_migration.py::test_this_release_from_its_heads_answers_500_to_flag_reads_below_this_revision",
+]
 
 [[unit]]
 text = "The downgrade waits at most 0.5 s for metrics, behind any session that has read it and not ended its transaction, a results request among them."
@@ -1910,8 +1913,11 @@ by = [
 ]
 
 [[unit]]
-text = "Until the API is rolled back, the release still serving answers 500 to the experiment list, to reading, creating, changing, pausing or cloning an experiment, and to computing its results; assignment, event tracking, flag evaluation and the ruleset are still answered (Rolling back past metric windows)."
-by = ["test:backend/tests/integration/database/test_metric_window_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema"]
+text = "Until the API is rolled back, the release still serving answers 500 to the experiment list, to reading, creating, changing, pausing or cloning an experiment, and to computing its results; assignment and event tracking are still answered, but flag evaluation, flag lists and the ruleset answer 500 too, because t2014_flag_prerequisites is undone first (Rolling back past metric windows)."
+by = [
+    "test:backend/tests/integration/database/test_metric_window_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema",
+    "test:backend/tests/integration/database/test_metric_window_migration.py::test_this_release_from_its_heads_answers_500_to_flag_reads_below_this_revision",
+]
 
 [[unit]]
 text = "Until the API is rolled back, a release that serves POST /api/v1/tracking/alias answers 500, for every id, to each tracking route that reads that table, among them POST /api/v1/tracking/assign for an active experiment, POST /api/v1/tracking/assign/batch, POST /api/v1/tracking/track with an experiment_key, POST /api/v1/tracking/events with an experiment_id, GET /api/v1/tracking/assignments/{user_id} and POST /api/v1/tracking/alias; POST /api/v1/tracking/batch reports each event that names an experiment in errors."
@@ -2406,6 +2412,29 @@ text = "It does not refuse, and nothing restores them: an upgrade afterwards cre
 by = ["test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_downgrade_drops_both_tables_and_nothing_else"]
 
 [[unit]]
+text = "Once the downgrade has committed, the release still serving answers 500 to every approval request route, to the environment list and to every flag change it checks for approval, until the API is rolled back: a flag's update, delete and status changes, a create that turns the flag on, a bulk toggle, a change or promotion in an environment, and a rollout schedule's activation, manual advance and changes to it or its stages."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_without_the_policy_table_a_flag_change_answers_500_and_changes_nothing",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_without_the_approval_tables_these_answer_500",
+]
+
+[[unit]]
+text = "Reading one flag, unarchiving a flag, a superuser's rollback and the other rollout schedule routes are still answered."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_without_the_policy_table_the_rest_is_still_answered",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_without_the_prerequisites_table_too_only_what_reads_it_stops_answering",
+]
+
+[[unit]]
+text = "Flag evaluation, flag lists and the ruleset are not: t2014_flag_prerequisites is undone before this revision, and they answer 500 once it is."
+count = 2
+by = [
+    "test:backend/tests/integration/database/test_metric_window_migration.py::test_this_release_from_its_heads_answers_500_to_flag_reads_below_this_revision",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_this_release_still_serving_below_t2013_answers_500_to_flag_reads_too",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_without_the_prerequisites_table_too_only_what_reads_it_stops_answering",
+]
+
+[[unit]]
 text = "The downgrade waits at most 0.5 s for each lock it needs: on flag_approval_requests, feature_flags and users to drop the first table, then on flag_environment_policies to drop the second."
 by = [
     "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_downgrade_holds_both_tables_and_both_tables_they_reference",
@@ -2435,6 +2464,15 @@ by = [
     "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
     "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_downgrade_drops_both_tables_and_nothing_else",
     "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_a_session_reading_the_flags_ends_the_downgrade_with_its_refusal",
+]
+
+[[unit]]
+text = "Until the API is rolled back, the release still serving answers 500 to every approval request route, to the environment list and to every flag change it checks for approval; one flag is still read, but flag evaluation, flag lists and the ruleset answer 500 too, because t2014_flag_prerequisites is undone first."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_without_the_policy_table_a_flag_change_answers_500_and_changes_nothing",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_without_the_approval_tables_these_answer_500",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_without_the_prerequisites_table_too_only_what_reads_it_stops_answering",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_this_release_still_serving_below_t2013_answers_500_to_flag_reads_too",
 ]
 
 [[unit]]
@@ -2486,6 +2524,13 @@ by = [
 ]
 
 [[unit]]
+text = "Once the downgrade has committed, the release still serving answers 500 to every flag evaluation (one flag or a user's flags), flag list and ruleset request, until the API is rolled back."
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_this_release_still_serving_after_the_downgrade_answers_500_to_flag_reads",
+    "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_prerequisites_that_cannot_be_read_answer_500_and_record_nothing",
+]
+
+[[unit]]
 text = "The downgrade waits at most 0.5 s for each lock it needs, on feature_flags and then on flag_prerequisites, behind any session that has read or written either and not ended its transaction."
 by = [
     "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_downgrade_holds_both_tables",
@@ -2516,8 +2561,9 @@ by = [
 ]
 
 [[unit]]
-text = "A lock it cannot take within 0.5 s on feature_flags or flag_prerequisites stops it with nothing changed (run it again); a downgrade to t2013_flag_approvals undoes it alone (Rolling back past flag prerequisites)."
+text = "A lock it cannot take within 0.5 s on feature_flags or flag_prerequisites stops it with nothing changed (run it again); once it has committed, the release still serving answers 500 to every flag evaluation (one flag or a user's flags), flag list and ruleset request, until the API is rolled back; a downgrade to t2013_flag_approvals undoes it alone (Rolling back past flag prerequisites)."
 by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_this_release_still_serving_after_the_downgrade_answers_500_to_flag_reads",
     "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
     "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_a_session_reading_the_flags_ends_the_downgrade_with_its_refusal",
     "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_an_empty_table_is_dropped_and_nothing_else",

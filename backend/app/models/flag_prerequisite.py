@@ -20,7 +20,9 @@ deleting a flag that another flag requires is refused by the database
 (``ON DELETE RESTRICT``), so it can never turn its dependents on. No ORM
 relationship: nothing loads the rows first.
 
-Nothing reads or writes this table yet. Revision
+Every flag evaluation reads this table, and so do the SDK ruleset and the
+stale-flag advice (``backend/app/services/flag_environment_reads.py``);
+nothing writes it yet. Revision
 ``t2014_flag_prerequisites`` creates it with these names; the revision spells
 the same names and conditions as its own literals, because a migration
 imports nothing from the application. Downgrading below it refuses while any
