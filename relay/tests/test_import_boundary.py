@@ -7,7 +7,8 @@ evaluator (``controlvar.evaluator``), and nothing from ``backend`` or
 ``modules``, which that environment does not have. A scan of the source also
 sees a module that no test imports. A call to ``__import__`` or
 ``importlib.import_module`` is refused outright, because the scan cannot tell
-what it loads.
+what it loads, and so is importing either by name or with ``import *`` from
+``importlib`` or ``builtins``.
 
 Reads files only, with the standard library and pytest: the relay leg of
 sdk-unit-tests.yml runs it with nothing else installed.
@@ -35,6 +36,8 @@ THIRD_PARTY = {"starlette", "uvicorn", "httpx"}
 EVALUATOR = "controlvar.evaluator"
 #: Calls that import a module named at run time.
 DYNAMIC = {"__import__", "import_module"}
+#: Modules whose ``import *`` would bring one of those in under its own name.
+STAR_HIDES = {"importlib", "builtins"}
 
 _PIN = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)==([0-9][A-Za-z0-9.+!-]*)")
 
@@ -64,7 +67,9 @@ def outside_the_boundary(source: str, filename: str = "<planted>") -> List[str]:
                 continue  # relative, so inside controlvar_relay
             module = node.module or ""
             for alias in node.names:
-                if alias.name in DYNAMIC:
+                if alias.name in DYNAMIC or (
+                    alias.name == "*" and module in STAR_HIDES
+                ):
                     problems.append(
                         f"{where}: from {module} import {alias.name}"
                         " imports what the scan cannot see"
@@ -129,6 +134,8 @@ def test_the_relay_imports_only_what_its_environment_has():
         "from importlib import import_module as load\nload('backend.app.main')",
         "from importlib import __import__ as load\nload('modules')",
         "from builtins import __import__ as load",
+        "from importlib import *",
+        "from builtins import *",
         "__import__('backend')",
     ],
 )

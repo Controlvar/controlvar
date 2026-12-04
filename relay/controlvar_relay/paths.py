@@ -1,0 +1,49 @@
+"""The SDK paths the flag relay forwards, and the one it refuses.
+
+Plain data with no imports: backend/tests/smoke/test_relay_path_inventory.py
+and the docs test read it with ``ast``. A request whose method and path match
+no row is answered 404, a listed path with another method included.
+
+``{name}`` is one path segment: the flag key or the user id. Every other
+segment matches only itself, byte for byte.
+"""
+
+FORWARD = "forward"
+REFUSE = "refuse"
+
+#: ``(method, path template, what the relay does)``.
+PATHS = (
+    ("POST", "/api/v1/tracking/assign", FORWARD),
+    ("POST", "/api/v1/tracking/assign/batch", FORWARD),
+    ("POST", "/api/v1/tracking/track", FORWARD),
+    ("POST", "/api/v1/tracking/events", FORWARD),
+    ("POST", "/api/v1/tracking/batch", FORWARD),
+    ("POST", "/api/v1/tracking/alias", FORWARD),
+    ("POST", "/api/v1/tracking/errors", FORWARD),
+    ("POST", "/api/v1/tracking/errors/batch", FORWARD),
+    ("POST", "/api/v1/tracking/evaluations", FORWARD),
+    ("POST", "/api/v1/tracking/visual", FORWARD),
+    ("POST", "/api/v1/tracking/visual/preview", FORWARD),
+    ("GET", "/api/v1/tracking/assignments/{user_id}", FORWARD),
+    ("GET", "/api/v1/feature-flags/evaluate/{flag_key}", FORWARD),
+    ("POST", "/api/v1/feature-flags/evaluate/{flag_key}", FORWARD),
+    ("GET", "/api/v1/feature-flags/user/{user_id}", FORWARD),
+    ("GET", "/api/v1/sdk/ruleset", FORWARD),
+    # The visual editor's one-time sign-in, from an editor link. The relay
+    # takes no part in it: a page opened with that link must send it to the
+    # server, so its script's data-api-url names the server, not the relay.
+    ("POST", "/api/v1/visual-editor/tickets/claim", REFUSE),
+)
+
+#: ``(method, path template, names)``: names a row's ``{name}`` segment may
+#: not take, compared after percent-decoding. The server's router takes such a
+#: path as another of its routes, one of the same shape registered first, so
+#: the relay answers it 404. backend/tests/smoke/test_relay_path_inventory.py
+#: finds these, and fails when one is missing or no longer needed.
+NOT_NAMES = (
+    (
+        "POST",
+        "/api/v1/feature-flags/evaluate/{flag_key}",
+        ("activate", "deactivate", "unarchive"),
+    ),
+)
