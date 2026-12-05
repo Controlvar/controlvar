@@ -179,6 +179,11 @@ link on:
 - `GET /api/v1/results/{experiment_id}/daily` puts each user's first conversion on the UTC day
   of its `timestamp`. A day before the experiment's first day counts on that first day, and a
   day after its last day on that last day.
+- For a revenue, count, duration or custom metric, the daily series also puts each event's value
+  (a count metric's event counts 1) on the UTC day of its `timestamp`, or on its user's day of
+  assignment if that is later, with the same first and last days. So each day's cumulative mean
+  is over the users assigned by then, from their events by then, and the last one is the mean
+  `GET /api/v1/results/{experiment_id}` reports.
 
 ## Bots
 
