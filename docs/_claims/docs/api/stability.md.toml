@@ -1210,7 +1210,7 @@ by = [
 ]
 
 [[unit]]
-text = "POST /api/v1/segments, PUT /api/v1/segments/{segment_id} | #2175 | A name, description or rules holding NUL (U+0000) or an unpaired surrogate anywhere (in the rules, in a key or a value, nested or not) answers 422 at [\"body\", \"name\"], [\"body\", \"description\"] or [\"body\", \"rules\"], one error for each such field, with the msg Value error, name must not contain NUL or unpaired surrogate characters (or description, rules); nothing is saved and no audit entry is made. Where another check refused such a body first, as for a surrogate in a name, in a create's description or in a pattern, or for the character in a condition's attribute or operator, a logical operator, a semantic version or an unknown key, it answered that check's 422 and now answers this one; otherwise an update's name or description answered 404, and the rest 500, because the database cannot store such text. The message does not repeat the value sent. Authentication still answers 401 first; the 422 now comes before the 403 for a role that may not create or change segments and the 404 for an unknown segment, as every other body 422 on these operations does. A valid surrogate pair, such as an emoji, is saved as before, and every other body answers as before. POST /api/v1/segments/{segment_id}/preview takes the same body but saves nothing, and answers such a body as before. The OpenAPI document does not change."
+text = "POST /api/v1/segments, PUT /api/v1/segments/{segment_id} | #2175 | A name, description or rules holding NUL (U+0000) or an unpaired surrogate anywhere (in the rules, in a key or a value, nested or not) answers 422 at [\"body\", \"name\"], [\"body\", \"description\"] or [\"body\", \"rules\"], one error for each such field, with the msg Value error, name must not contain NUL or unpaired surrogate characters (or description, rules); nothing is saved and no audit entry is made. Where another check refused such a body first, as for a surrogate in a name, in a create's description or in a pattern, or for the character in a condition's attribute or operator, a logical operator, a semantic version or an unknown key, it answered that check's 422 and now answers this one; otherwise an update's name or description answered 404, and the rest 500, because the database cannot store such text. The message does not repeat the value sent. Authentication still answers 401 first; the 422 now comes before the 403 for a role that may not create or change segments (until 0.51.0; see that row) and the 404 for an unknown segment, as every other body 422 on these operations does. A valid surrogate pair, such as an emoji, is saved as before, and every other body answers as before. POST /api/v1/segments/{segment_id}/preview takes the same body but saves nothing, and answers such a body as before. The OpenAPI document does not change."
 by = [
     "test:backend/tests/integration/api/test_segment_text_refused.py::test_a_create_refuses_the_character_in_the_name_or_description",
     "test:backend/tests/integration/api/test_segment_text_refused.py::test_a_create_refuses_the_character_in_the_rules",
@@ -1222,8 +1222,8 @@ by = [
     "test:backend/tests/unit/schemas/test_segment_text_refused.py::test_each_field_is_refused_at_its_place_and_nothing_else_is_read",
     "test:backend/tests/integration/api/test_segment_text_refused.py::test_rules_another_check_refused_now_get_this_answer",
     "test:backend/tests/integration/api/test_segment_text_refused.py::test_authentication_still_answers_401_first",
-    "test:backend/tests/integration/api/test_segment_text_refused.py::test_on_a_create_the_422_comes_before_the_403",
-    "test:backend/tests/integration/api/test_segment_text_refused.py::test_on_an_update_the_422_comes_before_the_403",
+    "test:backend/tests/integration/api/test_segment_text_refused.py::test_on_a_create_the_403_comes_before_the_422",
+    "test:backend/tests/integration/api/test_segment_text_refused.py::test_on_an_update_the_403_comes_before_the_422",
     "test:backend/tests/integration/api/test_segment_text_refused.py::test_on_an_update_the_422_comes_before_the_404",
     "test:backend/tests/integration/api/test_segment_text_refused.py::test_an_emoji_is_still_saved_as_sent",
     "test:backend/tests/integration/api/test_segment_text_refused.py::test_a_segment_as_read_still_puts_back",
@@ -2030,3 +2030,17 @@ by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_d
 [[unit]]
 text = "GET/PUT /api/v1/feature-flags/{flag_id}/prerequisites (beta) | #2014 | Two new beta operations: the flags a flag requires, and the keys of the flags that require it (Flag prerequisites)."
 by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_a_list_is_stored_sorted_and_read_back", "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot"]
+
+[[unit]]
+text = "POST /api/v1/segments, PUT /api/v1/segments/{segment_id} | 0.51.0 | A caller whose role, custom role or direct grant does not give the permission the operation needs answers 403 before its body and path are checked, as POST /api/v1/experiments/ and PUT /api/v1/experiments/{experiment_id} do, with the sentence it answered before; it used to answer 422 first. An unknown segment still answers 403 to such a caller and 404 to one the operation admits. A body that is not JSON still answers 422 before anything else; otherwise authentication answers 401 first. Who is admitted does not change, and an admitted caller's answers do not change. The OpenAPI document does not change."
+by = [
+    "test:backend/tests/integration/api/test_segment_change_answer_order.py::test_a_role_that_may_not_save_a_segment_gets_403_before_404_and_422",
+    "test:backend/tests/integration/api/test_segment_change_answer_order.py::test_a_body_that_is_not_json_answers_422_first_and_then_authentication_401",
+    "test:backend/tests/integration/api/test_segment_text_refused.py::test_on_a_create_the_403_comes_before_the_422",
+    "test:backend/tests/integration/api/test_segment_text_refused.py::test_on_an_update_the_403_comes_before_the_422",
+    "test:modules/backend/tests/integration/rbac/test_rbac_enforcement_routes.py::test_a_grant_of_experiment_create_or_update_admits_the_segment_save",
+    "test:backend/tests/smoke/test_segment_change_routes_guarded.py::test_each_segment_role_dependency_asks_its_own_action",
+    "test:backend/tests/smoke/test_flag_change_routes_guarded.py::test_a_segment_save_is_role_gated_and_the_preview_is_not",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
