@@ -432,6 +432,19 @@
 # one operation unreached and not listed in each of the two passes (#2450). The
 # lists are 139 for superuser, 213 for viewer and 9 for sdk.
 
+# Then #2419 moved the fuzzer to schemathesis 4.34.4 and hypothesis 6.170.26.
+# At this seed the coverage phase of POST /api/v1/warehouse/analysis/connections
+# sends one request, a Snowflake connection (503, known-5xx config), where
+# 4.33.1 sent 380 with that one last and saved five Redshift connections, so the
+# superuser pass no longer reaches the GET, PUT and DELETE of one. The ids
+# Schemathesis reuses changed too: the superuser pass no longer sends a
+# DELETE /api/v1/rollout-schedules/{schedule_id} that names a paused schedule
+# (204), and neither bearer pass sends a GET /api/v1/results/{experiment_id}/sequential
+# that names an experiment with sequential testing on (200). Read from
+# fuzz_check's evaluation of local runs of both passes at this seed: on 95e64bc3
+# with the old and the new pins, and on e591ab51, whose counts equal fuzz.yml
+# run 47496834384's. The lists are 144 for superuser, 214 for viewer and 9 for sdk.
+
 # --- superuser: the seeded demo administrator's bearer token ----------------
 
 [[unreached]]
@@ -751,6 +764,11 @@ reason = "The stored id this pass sends is its own account's, which the reset re
 
 [[unreached]]
 pass = "superuser"
+operation = "GET /api/v1/results/{experiment_id}/sequential"
+reason = "Only an experiment with sequential testing enabled answers 200, and no request names one: every stored id sent names an experiment without it (404), an id that names no stored row answers 404, and the other requests fail validation (422)."
+
+[[unreached]]
+pass = "superuser"
 operation = "GET /api/v1/results/{experiment_id}/segments/{segment_id}"
 reason = "No request names a stored ID-list segment: an id that names no stored row answers 404, and the other requests fail validation (422)."
 
@@ -758,6 +776,11 @@ reason = "No request names a stored ID-list segment: an id that names no stored 
 pass = "superuser"
 operation = "POST /api/v1/rollout-schedules/"
 reason = "The handler refuses the generated values (400); ids that name no stored row answer 404 and invalid requests answer 422."
+
+[[unreached]]
+pass = "superuser"
+operation = "DELETE /api/v1/rollout-schedules/{schedule_id}"
+reason = "No request names a schedule that can be deleted: the stored schedule's id is sent only while it is active (400), the other ids name no stored schedule (404; one is a user's id), and the other requests fail validation (422)."
 
 [[unreached]]
 pass = "superuser"
@@ -973,6 +996,21 @@ reason = "Generated ids never name a stored row (404); the other requests fail v
 pass = "superuser"
 operation = "POST /api/v1/etl/partitions/add"
 reason = "Generated ids never name a stored row (404); the other requests fail validation (422)."
+
+[[unreached]]
+pass = "superuser"
+operation = "GET /api/v1/warehouse/analysis/connections/{connection_id}"
+reason = "No connection is stored: the create's coverage phase sends one request, a Snowflake connection that answers 503 without WAREHOUSE_CREDENTIALS_KEYS, and no Redshift case, so every id sent names no stored row (404) and the other requests fail validation (422)."
+
+[[unreached]]
+pass = "superuser"
+operation = "PUT /api/v1/warehouse/analysis/connections/{connection_id}"
+reason = "No connection is stored: the create's coverage phase sends one request, a Snowflake connection that answers 503 without WAREHOUSE_CREDENTIALS_KEYS, and no Redshift case, so every id sent names no stored row (404) and the other requests fail validation (422)."
+
+[[unreached]]
+pass = "superuser"
+operation = "DELETE /api/v1/warehouse/analysis/connections/{connection_id}"
+reason = "No connection is stored: the create's coverage phase sends one request, a Snowflake connection that answers 503 without WAREHOUSE_CREDENTIALS_KEYS, and no Redshift case, so every id sent names no stored row (404) and the other requests fail validation (422)."
 
 [[unreached]]
 pass = "superuser"
@@ -1550,6 +1588,11 @@ reason = "The VIEWER role may not use it, so the role check answers 403."
 pass = "viewer"
 operation = "POST /api/v1/results/{experiment_id}/invalidate-cache"
 reason = "The VIEWER role may not use it, so the role check answers 403."
+
+[[unreached]]
+pass = "viewer"
+operation = "GET /api/v1/results/{experiment_id}/sequential"
+reason = "Only an experiment with sequential testing enabled answers 200, and the seed's one is never sent: every stored id sent names an experiment without it (404), an id that names no stored row answers 404, and the other requests fail validation (422)."
 
 [[unreached]]
 pass = "viewer"
