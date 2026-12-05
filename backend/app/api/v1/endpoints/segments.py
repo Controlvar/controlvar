@@ -99,6 +99,41 @@ def _require_permission(user: User, action: Action) -> None:
         )
 
 
+async def require_segment_create(
+    current_user: User = Depends(deps.get_current_active_user),
+) -> User:
+    """
+    Admit a caller who may create segments: a superuser, or a role, custom
+    role or grant holding CREATE on experiments.
+
+    A route dependency of ``POST /segments``, so a caller it refuses gets 403
+    before the body is checked. The route checks the same again.
+
+    Raises:
+        HTTPException 403: If the caller does not hold CREATE on experiments
+    """
+    _require_permission(current_user, Action.CREATE)
+    return current_user
+
+
+async def require_segment_update(
+    current_user: User = Depends(deps.get_current_active_user),
+) -> User:
+    """
+    Admit a caller who may change segments: a superuser, or a role, custom
+    role or grant holding UPDATE on experiments.
+
+    A route dependency of ``PUT /segments/{segment_id}``, so a caller it
+    refuses gets 403 before the path, the body and the segment are checked.
+    The route checks the same again.
+
+    Raises:
+        HTTPException 403: If the caller does not hold UPDATE on experiments
+    """
+    _require_permission(current_user, Action.UPDATE)
+    return current_user
+
+
 # ---------------------------------------------------------------------------
 # List segments
 # ---------------------------------------------------------------------------
@@ -157,6 +192,7 @@ def create_segment(
     data: SegmentCreateBody,
     db: Session = Depends(deps.get_db),
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(require_segment_create),
 ) -> SegmentResponse:
     """Create a new audience segment."""
     _require_permission(current_user, Action.CREATE)
@@ -298,6 +334,7 @@ def update_segment(
     data: SegmentUpdateBody,
     db: Session = Depends(deps.get_db),
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(require_segment_update),
 ) -> SegmentResponse:
     """Update an existing segment."""
     _require_permission(current_user, Action.UPDATE)

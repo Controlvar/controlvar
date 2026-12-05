@@ -16,7 +16,9 @@ experiment create and update, also carry a role dependency, so a role that
 may not make the change is refused before the path and the body are checked;
 the routes keep their own check after it. Every mutating route whose body is
 one of those operations' models must carry one of the four gates
-(``test_each_body_of_a_gated_change_is_gated``).
+(``test_each_body_of_a_gated_change_is_gated``),
+and every route that saves a segment's model its segment dependency
+(``test_a_segment_save_is_role_gated_and_the_preview_is_not``).
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ from fastapi.routing import APIRoute
 from backend.app.api import deps
 from backend.app.api.v1.endpoints import experiments as experiment_routes
 from backend.app.api.v1.endpoints import flag_approvals
+from backend.app.api.v1.endpoints import segments as segment_routes
 from backend.app.api.v1.endpoints.flag_prerequisites import FlagPrerequisitesUpdate
 from backend.app.main import app
 from backend.app.schemas.experiment import ExperimentCreate, ExperimentUpdate
@@ -247,13 +250,15 @@ GATES = {
     deps.require_experiment_create,
     deps.require_experiment_update,
 }
-#: The segment models: the routes that take one check the role in the handler.
-HANDLER_GATED_BODIES = {SegmentCreate, SegmentUpdate}
-HANDLER_GATED = {
-    ("POST", "/api/v1/segments"),
-    ("PUT", "/api/v1/segments/{segment_id}"),
-    ("POST", "/api/v1/segments/{segment_id}/preview"),
+#: The segment models. The two routes that save one carry a role dependency;
+#: the preview takes the create's model, saves nothing, and checks the role in
+#: the handler.
+SEGMENT_BODIES = {SegmentCreate, SegmentUpdate}
+SEGMENT_SAVE_GATES = {
+    ("POST", "/api/v1/segments"): segment_routes.require_segment_create,
+    ("PUT", "/api/v1/segments/{segment_id}"): segment_routes.require_segment_update,
 }
+HANDLER_GATED = {("POST", "/api/v1/segments/{segment_id}/preview")}
 
 
 def _all_mutating_routes(application):
@@ -332,5 +337,11 @@ def test_each_body_of_a_gated_change_is_gated():
     assert ungated == []
 
 
-def test_the_segment_bodies_are_checked_in_the_handler():
-    assert set(_routes_taking(HANDLER_GATED_BODIES)) == HANDLER_GATED
+def test_a_segment_save_is_role_gated_and_the_preview_is_not():
+    routes = _routes_taking(SEGMENT_BODIES)
+    assert set(routes) == set(SEGMENT_SAVE_GATES) | HANDLER_GATED
+    for key, gate in SEGMENT_SAVE_GATES.items():
+        assert gate in set(_dependency_calls(routes[key].dependant)), key
+    for key in HANDLER_GATED:
+        calls = set(_dependency_calls(routes[key].dependant))
+        assert not calls & set(SEGMENT_SAVE_GATES.values()), key

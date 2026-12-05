@@ -12,12 +12,12 @@ saved and no audit entry.
 
 The check runs as the body is read and before the model reads it, so a body
 another check refused first (the rules check for an attribute or an operator,
-the string check for a surrogate in a name) now gets this message. The
-permission check and the lookup are the route's own, after the body is read:
-authentication still answers 401 first, and the 422 comes before the 403 and
-the 404, as every other body 422 on these routes does. A valid surrogate pair
-(an emoji) is stored as before. The preview takes the create's body but
-stores nothing, and answers such a body as before.
+the string check for a surrogate in a name) now gets this message.
+Authentication still answers 401 first, and a role that may not create or
+change segments answers 403 first (both are dependencies); on an update the
+422 comes before the 404 the route answers itself, as every other body 422
+there does. A valid surrogate pair (an emoji) is stored as before. The preview
+takes the create's body but stores nothing, and answers such a body as before.
 
 The bodies are sent as raw JSON text: a JSON client cannot encode ``\\ud800``,
 and sending the escapes is what a client on the wire does.
@@ -555,6 +555,7 @@ def test_the_preview_still_answers_such_a_body_as_before(
 NUL_NAME = {"name": _with_text("name")}
 NUL_RULES = {"rules": RULE_PLACES["value"]}
 NUL = CHARACTERS["nul"]
+REFUSED = {"detail": "Not enough permissions to perform this action on segments"}
 
 
 def test_authentication_still_answers_401_first(client, db_session, developer):
@@ -570,26 +571,35 @@ def test_authentication_still_answers_401_first(client, db_session, developer):
         assert MARK not in response.text
 
 
-def test_on_a_create_the_422_comes_before_the_403(client, fresh, viewer):
+def test_on_a_create_the_403_comes_before_the_422(client, fresh, viewer):
+    """The create's role check is a dependency, which runs before the body is
+    checked."""
     before = _totals(fresh)
 
-    _assert_refused(
-        _create(client, viewer, _create_body("rules", **NUL_NAME), NUL), "name"
-    )
-    # A storable body is still the 403 it was.
+    refused = _create(client, viewer, _create_body("rules", **NUL_NAME), NUL)
+    assert refused.status_code == 403, refused.text
+    assert refused.json() == REFUSED
+    assert MARK not in refused.text
+    # A storable body is the same 403.
     storable = _create(client, viewer, _create_body("rules", **NUL_NAME), "")
     assert storable.status_code == 403, storable.text
+    assert storable.json() == REFUSED
     assert _totals(fresh) == before
 
 
-def test_on_an_update_the_422_comes_before_the_403(
+def test_on_an_update_the_403_comes_before_the_422(
     client, fresh, db_session, developer, viewer
 ):
+    """The update's role check is a dependency, which runs before the body is
+    checked."""
     segment = _segment(db_session, developer)
     before = _stored(fresh, segment.id)
 
-    _assert_refused(_update(client, viewer, segment.id, NUL_RULES, NUL), "rules")
-    assert _update(client, viewer, segment.id, NUL_RULES, "").status_code == 403
+    refused = _update(client, viewer, segment.id, NUL_RULES, NUL)
+    assert refused.status_code == 403, refused.text
+    assert refused.json() == REFUSED
+    assert MARK not in refused.text
+    assert _update(client, viewer, segment.id, NUL_RULES, "").json() == REFUSED
     assert _stored(fresh, segment.id) == before
 
 
