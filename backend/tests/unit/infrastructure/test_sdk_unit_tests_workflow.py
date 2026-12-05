@@ -256,8 +256,9 @@ def test_every_sdk_directory_runs_somewhere():
 
 def test_the_flag_relay_runs_its_suite_with_only_its_own_dependencies():
     """relay/ is not an SDK and not a package, but its suite runs here like
-    one: with relay/requirements.txt and the Python SDK built from this tree
-    installed and nothing else, so an import outside them fails. It runs when
+    one: with relay/requirements.lock (hashed, what its image installs) and
+    the Python SDK built from this tree installed, then pytest, and nothing
+    else, so an import outside them fails. It runs when
     the relay changes and when what it is built on does: the Python SDK (its
     evaluator), the vectors, and the server code that makes and serves the
     ruleset."""
@@ -285,7 +286,9 @@ def test_the_flag_relay_runs_its_suite_with_only_its_own_dependencies():
         if line.strip() and not line.strip().startswith("#")
     ]
     assert commands == [
-        "pip install -r relay/requirements.txt ./sdk/python pytest",
+        "pip install --require-hashes -r relay/requirements.lock",
+        "pip install --no-deps ./sdk/python",
+        "pip install pytest",
         'python -m pytest relay/tests -q -o addopts=""',
     ], commands
 

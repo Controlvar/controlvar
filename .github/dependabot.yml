@@ -64,10 +64,11 @@ updates:
     # with no pull request ever having been offered.
     labels: ["dependencies", "github-actions"]
 
-  # The four images built from this repository (the API image installs the
-  # lock, so a base-image bump and a Python bump are separate pull requests).
+  # The five images built from this repository (the API and flag relay images
+  # install their locks, so a base-image bump and a Python bump are separate
+  # pull requests).
   - package-ecosystem: "docker"
-    directories: ["/backend", "/frontend", "/demo/shoplab", "/demo/streampulse"]
+    directories: ["/backend", "/frontend", "/demo/shoplab", "/demo/streampulse", "/relay"]
     commit-message:
       prefix: "chore(deps)"
     schedule:
@@ -114,7 +115,10 @@ updates:
   #
   # `/relay` (the flag relay's requirements.txt) is here too: it pins uvicorn
   # and httpx at backend/requirements.txt's versions, and the same lock check
-  # fails when they differ. starlette, its own pin, is updated here too.
+  # fails when they differ. Its starlette pin is runtime.lock's version (the
+  # one FastAPI resolves) and its lock is resolved under runtime.lock, so a
+  # starlette bump there alone cannot resolve; it is ignored below and moves
+  # by hand when runtime.lock's does.
   - package-ecosystem: "pip"
     directories: ["/backend", "/infrastructure/cdk", "/tests/acceptance", "/relay"]
     commit-message:
@@ -149,6 +153,9 @@ updates:
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
       - dependency-name: "fastapi"  # held until after launch (D58)
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # Pinned only in relay/requirements.txt, at runtime.lock's version: see
+      # `/relay` above. A bump of it alone would stay red.
+      - dependency-name: "starlette"
     labels: ["dependencies", "python", "infrastructure"]
     groups:
       patch-and-minor:

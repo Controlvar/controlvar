@@ -511,6 +511,42 @@ def test_an_answer_one_byte_over_the_cap_is_502_and_read_no_further(
     assert len(upstream.requests) == 1
 
 
+def test_small_pieces_then_a_large_one_are_passed_on_in_order(relay, upstream, call):
+    """Pieces under 64 KiB are gathered as they come; a piece of 64 KiB or
+    more goes after what was gathered before it, never ahead of it."""
+    small = [bytes([n]) * 100 for n in (1, 2, 3)]
+    large = bytes(range(256)) * 512
+    tail = b"\xfe" * 10
+    assert len(large) >= 65536 > 300
+    upstream.reply = lambda request: httpx.Response(
+        200, stream=Counted([*small, large, tail])
+    )
+    answer = call(relay(), "GET", b"/api/v1/sdk/ruleset")
+    assert (answer.status, answer.body) == (200, b"".join([*small, large, tail]))
+
+
+def test_a_compressed_answer_in_two_raw_chunks_is_passed_on_byte_for_byte(
+    relay, upstream, call
+):
+    """The first raw chunk inflates to less than 64 KiB (gathered), the second
+    to pieces of 64 KiB and more: the decoded body keeps the order sent."""
+    varied = b"".join(
+        zlib.crc32(n.to_bytes(4, "big")).to_bytes(4, "big") for n in range(400)
+    )
+    document = varied + bytes(300_000) + varied
+    packed = gzip.compress(document, mtime=0)
+    split = 600
+    first = zlib.decompressobj(zlib.MAX_WBITS | 16).decompress(packed[:split])
+    assert 0 < len(first) < 65536, len(first)
+    upstream.reply = lambda request: httpx.Response(
+        200,
+        stream=Counted([packed[:split], packed[split:]]),
+        headers={"Content-Encoding": "gzip"},
+    )
+    answer = call(relay(), "GET", b"/api/v1/sdk/ruleset")
+    assert (answer.status, answer.body) == (200, document)
+
+
 def test_a_compressed_answer_that_inflates_past_the_cap_is_stopped(
     relay, upstream, call
 ):

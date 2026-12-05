@@ -187,20 +187,26 @@ def _release_images() -> Dict[ImageKey, str]:
 
 
 class TestEveryPublishedImageIsScanned:
-    """release.yml publishes four images, and the Trivy gate scanned two (#77).
+    """release.yml builds five images (the flag relay's among them, published
+    only while RELAY_PUBLISH is 'true'), and the Trivy gate once scanned two
+    of the four it then had (#77).
 
     The set of images is read from release.yml's own build steps rather than
-    typed here, so a fifth published image fails these tests until the scan
-    builds and scans it too.
+    typed here, so a sixth image fails these tests until the scan builds and
+    scans it too.
     """
 
     def test_the_release_reader_finds_the_published_images(self):
         """A positive control: if release.yml changes shape so that the reader
         finds nothing, the comparison below would pass vacuously."""
         images = _release_images()
-        assert len(images) == 4, images
+        assert len(images) == 5, images
         files = {key[0] for key in images}
-        assert files == {"backend/Dockerfile", "frontend/Dockerfile"}, images
+        assert files == {
+            "backend/Dockerfile",
+            "frontend/Dockerfile",
+            "relay/Dockerfile",
+        }, images
 
     @pytest.mark.regression
     def test_the_scan_builds_every_image_release_publishes(self):
@@ -233,7 +239,7 @@ class TestEveryPublishedImageIsScanned:
 
     def test_the_image_scans_block(self):
         """One policy for every image: HIGH/CRITICAL with a fix fails, and a
-        credential in any one of the four fails the step."""
+        credential in any one of the five fails the step."""
         (vuln,) = _commands_of(_workflow(), "image-vuln")
         assert vuln.tail == ["||", "failed=1"], vuln.tail
         (secret,) = _commands_of(_workflow(), "image-secret")
@@ -525,7 +531,8 @@ BACKEND_SCAN = (
 #: The end of the credential loop's tag list, which the advisory loop
 #: does not share.
 SECRET_LOOP_END = (
-    "experimently-web:scan-core experimently-web:scan-full; do\n"
+    "experimently-web:scan-core experimently-web:scan-full \\\n"
+    "                       controlvar-relay:scan; do\n"
     "            n=$((n + 1))"
 )
 
@@ -615,7 +622,7 @@ class TestTrivyIsThePinnedBinary:
             ),
             (
                 # One tag dropped from the credential loop only: the
-                # advisory loop still names all four.
+                # advisory loop still names all five.
                 SECRET_LOOP_END,
                 SECRET_LOOP_END.replace(" experimently-web:scan-full", ""),
                 "shape",
