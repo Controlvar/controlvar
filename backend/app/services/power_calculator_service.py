@@ -245,6 +245,40 @@ def compute_power(
     return float(norm.cdf(z_power))
 
 
+def compute_power_means(
+    n_per_group: int,
+    delta: float,
+    std: float,
+    alpha: float,
+    two_tailed: bool,
+) -> float:
+    """
+    Power of the test ``PowerCalculatorService._sample_size_means`` plans, at
+    ``n_per_group``: a difference ``delta`` between two means whose per-user
+    standard deviation is ``std``.
+
+    The exact inverse of that formula. Solving it for ``z_power`` gives::
+
+        z_power = sqrt(n) * |delta| / (std * sqrt(2)) - z_alpha
+
+    and the power is ``Phi(z_power)``. So for the ``n`` that
+    ``_sample_size_means`` returns at a target power, the power here is at
+    least that target, and at ``n - 1`` it is below it. The results page's
+    Sample Size tab uses it for the achieved power of a mean's plan.
+
+    Returns 0.0 for ``n_per_group <= 0``.
+    """
+    if n_per_group <= 0:
+        return 0.0
+    if delta == 0:
+        raise ValueError("delta cannot be zero")
+    if std <= 0:
+        raise ValueError("std must be > 0")
+    z_alpha = norm.ppf(1 - alpha / (2 if two_tailed else 1))
+    z_power = math.sqrt(n_per_group) * abs(delta) / (std * math.sqrt(2)) - z_alpha
+    return float(norm.cdf(z_power))
+
+
 # ---------------------------------------------------------------------------
 # PowerCalculatorService
 # ---------------------------------------------------------------------------

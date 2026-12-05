@@ -73,7 +73,8 @@ export class ResultsService {
    * out is decided by the server (the observed control rate, the effect saved
    * with the experiment as its primary metric's `expected_effect`, or a 5%
    * relative MDE when none is saved, 80% power, and the experiment's own
-   * confidence level and correction).
+   * confidence level and correction). A mean metric's baseline is sent as
+   * `baseline_mean` and `baseline_std_dev` together.
    */
   static async getSampleSize(
     experimentId: string,
@@ -82,6 +83,8 @@ export class ResultsService {
     return apiFetch<SampleSizeResult>(`/api/v1/results/${experimentId}/sample-size`, {
       query: {
         baseline_conversion_rate: overrides?.baseline_conversion_rate,
+        baseline_mean: overrides?.baseline_mean,
+        baseline_std_dev: overrides?.baseline_std_dev,
         mde: overrides?.mde,
         power_target: overrides?.power_target,
         confidence_level: overrides?.confidence_level,

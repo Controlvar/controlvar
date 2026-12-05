@@ -85,7 +85,9 @@ INVENTORY: Dict[str, str] = {
     "backend/app/services/analysis_service.py::AnalysisService._assignment_count": READS,
     "backend/app/services/analysis_service.py::AnalysisService._bayesian_observations": READS,
     "backend/app/services/analysis_service.py::AnalysisService._experiment_totals": READS,
-    "backend/app/services/analysis_service.py::AnalysisService.get_daily_results": READS,
+    "backend/app/services/analysis_service.py::AnalysisService._daily_entries": READS,
+    # The daily series of a mean metric: its users assigned per day.
+    "backend/app/services/mean_arms.py::_daily_assignments": READS,
     # assign_user's helpers: the stored-row lookup, and the sticky answer
     # (named here by its ``Assignment`` annotation; it reads through
     # get_assignment).

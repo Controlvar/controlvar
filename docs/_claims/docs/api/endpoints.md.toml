@@ -3742,8 +3742,11 @@ text = "See Statistical Power Analysis for the method."
 by = ["exempt:navigation"]
 
 [[unit]]
-text = "Returns the users each variant needs to detect a relative lift of mde over the baseline on the primary metric (a two-sided two-proportion test), the smallest variant's users so far, the power they give at that MDE, and every input used with where it came from."
-by = ["test:backend/tests/integration/api/test_results_sample_size_api.py::test_plans_from_the_observed_control_rate_and_counts_the_smallest_arm"]
+text = "Returns the users each variant needs to detect a relative lift of mde over the baseline on the primary metric (a two-sided two-proportion test; for a revenue, count, duration or custom metric a two-sided z-test on the mean per assigned user), the smallest variant's users so far, the power they give at that MDE, and every input used with where it came from."
+by = [
+    "test:backend/tests/integration/api/test_results_sample_size_api.py::test_plans_from_the_observed_control_rate_and_counts_the_smallest_arm",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_mean_metric_is_planned_on_its_mean_and_spread_per_user",
+]
 
 [[unit]]
 text = "Query params (all optional; send only what you want to change):"
@@ -3754,8 +3757,34 @@ text = "Parameter | Default | Range"
 by = ["exempt:label"]
 
 [[unit]]
-text = "baseline_conversion_rate | the control variant's observed rate so far | above 0, below 1"
-by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot"]
+text = "baseline_conversion_rate | the control variant's observed rate so far | above 0, below 1; not for a revenue, count, duration or custom metric"
+by = [
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_conversion_rate_on_a_mean_metric_answers_422",
+]
+
+[[unit]]
+text = "baseline_mean | the control's mean per assigned user so far, users with none counted as 0 | any finite number but 0; a revenue, count, duration or custom metric only, with baseline_std_dev"
+by = [
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_mean_metric_is_planned_on_its_mean_and_spread_per_user",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_sent_baseline_mean_and_standard_deviation_are_planned_from",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_negative_baseline_mean_plans_a_change_of_its_size",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_one_of_the_two_alone_answers_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_the_two_on_a_metric_that_is_not_a_mean_answer_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_conversion_rate_on_a_mean_metric_answers_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_baseline_mean_of_zero_answers_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_sent_baseline_with_no_finite_size_answers_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_value_that_is_not_a_finite_number_answers_422",
+]
+
+[[unit]]
+text = "baseline_std_dev | the control's standard deviation per assigned user so far | above 0; with baseline_mean"
+by = [
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_standard_deviation_that_is_not_above_zero_answers_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_one_of_the_two_alone_answers_422",
+]
 
 [[unit]]
 text = "mde | the primary metric's expected_effect when it is above 0 and below 1, else 0.05 (relative: 12% → 12.6%) | above 0, below 1"
@@ -3778,23 +3807,42 @@ text = "correction_method | the experiment's stored correction_method | none, bo
 by = ["test:backend/tests/integration/api/test_results_sample_size_api.py::test_a_correction_plans_each_comparison_at_alpha_over_k_minus_1"]
 
 [[unit]]
-text = "Response (SampleSizeResult): required_sample_size_per_variant, current_sample_size_per_variant (the smallest variant), is_adequate, achieved_power, baseline_rate, baseline_source (observed or request), baseline_users, mde, mde_source (request, experiment or default), mde_absolute, confidence_level, alpha (per comparison), comparisons, correction_method, power_target, metric_id, metric_name, metric_type, analysed_as (always conversion today), guide_only_reasons (why a fixed sample size is only a guide here: adaptive_allocation, unequal_allocation, sequential_testing, bayesian) and unavailable_reason."
-by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot"]
+text = "Response (SampleSizeResult): required_sample_size_per_variant, current_sample_size_per_variant (the smallest variant), is_adequate, achieved_power, baseline_rate, baseline_source (observed or request), baseline_users, mde, mde_source (request, experiment or default), mde_absolute, confidence_level, alpha (per comparison), comparisons, correction_method, power_target, metric_id, metric_name, metric_type, analysed_as (conversion, or mean for a revenue, count, duration or custom metric, whose baseline is baseline_mean and baseline_std_dev and whose baseline_rate is null), guide_only_reasons (why a fixed sample size is only a guide here: adaptive_allocation, unequal_allocation, sequential_testing, bayesian) and unavailable_reason."
+by = [
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_mean_metric_is_planned_on_its_mean_and_spread_per_user",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_conversion_metric_is_still_planned_as_a_conversion",
+]
 
 [[unit]]
 text = "days_to_significance and projected_completion_date are always null."
 by = ["test:backend/tests/integration/api/test_results_sample_size_api.py::test_the_days_to_significance_and_the_completion_date_are_always_null"]
 
 [[unit]]
-text = "With nothing to plan from, the answer is still 200: required_sample_size_per_variant, achieved_power and baseline_rate are null, and unavailable_reason is one of no_metric, no_control_data, no_control_conversions, rate_at_boundary (every control user converted), effect_out_of_range (the observed rate raised by mde reaches 100%) or effect_too_small (the observed rate raised by mde changes too little for the size to be a finite number)."
-by = ["test:backend/tests/integration/api/test_results_sample_size_api.py::test_no_assignments_answers_200_with_nulls"]
+text = "With nothing to plan from, the answer is still 200: required_sample_size_per_variant, achieved_power and baseline_rate are null, and unavailable_reason is one of no_metric, no_control_data, no_control_conversions, rate_at_boundary (every control user converted), effect_out_of_range (the observed rate raised by mde reaches 100%), effect_too_small (the observed baseline raised by mde changes too little for the size to be a finite number), control_mean_zero (a mean whose control mean so far is 0) or control_std_dev_zero (a mean whose control values so far do not vary, or only one control user so far)."
+by = [
+    "test:backend/tests/integration/api/test_results_sample_size_api.py::test_no_assignments_answers_200_with_nulls",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_control_mean_of_zero_gives_control_mean_zero",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_control_whose_values_do_not_vary_gives_control_std_dev_zero",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_one_control_user_gives_control_std_dev_zero",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_an_observed_baseline_too_small_for_a_size_gives_effect_too_small",
+]
 
 [[unit]]
-text = "A baseline_conversion_rate that mde raises to 100% or more answers 422, and so does one that mde changes too little for the size to be a finite number; an unknown experiment answers 404, whatever the other parameters."
+text = "A baseline_conversion_rate that mde raises to 100% or more answers 422, and so does one that mde changes too little for the size to be a finite number; so do baseline_mean or baseline_std_dev sent alone, either of them for a metric that is not a mean, baseline_conversion_rate for one that is, a baseline_mean of 0, two that give no finite size, and a value that is not a finite number."
 by = [
     "test:backend/tests/integration/api/test_results_sample_size_api.py::test_a_requested_baseline_the_effect_raises_past_100_percent_is_refused",
-    "test:backend/tests/integration/api/test_planned_sample_effect.py::test_an_unknown_experiment_with_a_bad_baseline_is_404",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_one_of_the_two_alone_answers_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_the_two_on_a_metric_that_is_not_a_mean_answer_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_conversion_rate_on_a_mean_metric_answers_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_baseline_mean_of_zero_answers_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_sent_baseline_with_no_finite_size_answers_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_value_that_is_not_a_finite_number_answers_422",
 ]
+
+[[unit]]
+text = "An unknown experiment answers 404, whatever the other parameters."
+by = ["test:backend/tests/integration/api/test_planned_sample_effect.py::test_an_unknown_experiment_with_a_bad_baseline_is_404"]
 
 [[unit]]
 text = "CUPED Variance Reduction"
