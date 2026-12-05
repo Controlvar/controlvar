@@ -995,6 +995,48 @@ archived or inactive, or whose rules are not valid; a clone answers 409 when a
 segment it would balance within cannot be used. See
 [Balance the split within groups](../guides/balance-within-groups.md).
 
+### Traffic coverage (beta)
+
+`coverage_percentage`, sent on create or on a `PUT`, is the share of eligible users
+the experiment enrols: a whole number from 1 to 100, and 100 when a create leaves it out.
+A new user who passes the global holdout, the experiment's mutual exclusion group and its
+targeting rules is enrolled only when a hash of their id and the experiment's `key` falls
+inside it; anyone else gets 200 OK with the control variant, `assigned: false` and
+`reason: "coverage"`, and nothing is recorded for them. A user who already has an
+assignment keeps it. Every experiment response carries it, and a clone copies it.
+
+Any other value answers 422 at `["body", "coverage_percentage"]`, and nothing is created or
+changed:
+
+- `0`: `Coverage must be at least 1. To stop enrolling users, pause the experiment.`
+- `101`, `10.5`, `10.0`, `"10"`, `true`, and `null` on create: `Coverage must be a whole
+  number from 1 to 100.`
+- `null` on a `PUT`: `coverage_percentage cannot be null`.
+
+Who may change it is every role that may update experiments, a superuser no more than the
+others:
+
+| Status | A `PUT` with `coverage_percentage` |
+|---|---|
+| `draft` | Any value, with any other fields |
+| `active`, `paused` | Only on its own, and not lower than the stored value; an equal value is accepted |
+| `completed`, `archived` | Refused |
+
+Each refusal is a 400:
+
+- lower than the stored value: `coverage_percentage can only be raised once the experiment
+  has started; it is 50. People already in the experiment keep their variant, so a lower
+  value would take nobody out. Pause or complete the experiment to stop enrolling.`
+- with another field, `status` included: `While the experiment is active, coverage_percentage
+  can be changed only on its own; send it without other fields.`
+- completed or archived: `coverage_percentage can be changed only while the experiment is
+  draft, active or paused; it is completed.`
+
+Each names the stored value or status. Raising it enrols more users and moves nobody:
+everyone already in keeps their variant, and each user it adds gets the variant the split
+gives them at 100. The rule is checked again on the experiment as stored when the change is
+written, so a start, a completion or another raise that lands first decides the answer.
+
 ### Unarchive Experiment (beta)
 - **Endpoint**: `POST /api/v1/experiments/{experiment_id}/unarchive`
 - **Description**: Move an archived experiment that has a `start_date`, and an
@@ -1227,9 +1269,10 @@ their public `key`, except `POST /api/v1/tracking/events`, which takes ids. They
   route new users by the current `BanditState` weights. Every call for an enrolled user records a view
   event (the user saw the experiment): the first call and every later sticky call alike.
 - **Eligibility**: a new user is first checked against the global holdout, the experiment's mutual
-  exclusion group and its targeting rules (evaluated against `context`). An ineligible user still gets
-  200 OK with the control variant, `assigned: false` and `reason` set to `holdout`, `mutual_exclusion` or
-  `targeting`; nothing is recorded for them. A user who already has an assignment keeps it.
+  exclusion group, its targeting rules (evaluated against `context`) and, last, its
+  [traffic coverage](#traffic-coverage-beta). An ineligible user still gets
+  200 OK with the control variant, `assigned: false` and `reason` set to `holdout`, `mutual_exclusion`,
+  `targeting` or `coverage`; nothing is recorded for them. A user who already has an assignment keeps it.
 - **An experiment that is not ACTIVE**: a draft, or a paused, completed or archived experiment, answers
   every user, enrolled or not, with 200 OK, its control variant, `assigned: false` and `reason` set to
   its status: `draft`, `paused`, `completed` or `archived`. Nothing is recorded. Users who were
@@ -1255,7 +1298,7 @@ their public `key`, except `POST /api/v1/tracking/events`, which takes ids. They
   }
   ```
   `assigned` is `false` when the user was not enrolled; `reason` is `assigned`, `holdout`,
-  `mutual_exclusion` or `targeting`, or the status of an experiment that is not ACTIVE.
+  `mutual_exclusion`, `targeting` or `coverage`, or the status of an experiment that is not ACTIVE.
 - **Errors**: 404 when no experiment has that key (`No experiment has the key 'checkout'.`), or for a
   draft with no control variant; 422 when `context` is over a [limit](#targeting-context-limits)
 
@@ -1264,8 +1307,8 @@ their public `key`, except `POST /api/v1/tracking/events`, which takes ids. They
 - **Description**: Assign up to 1,000 users to an ACTIVE experiment in one request. Each user gets
   what `POST /api/v1/tracking/assign` would give them, with the bandit weights read at the start of
   the request: the same eligibility checks for a new user (global holdout, mutual exclusion group,
-  targeting rules against that user's `context`) and the same sticky answer for a user already
-  assigned. Users are processed in the order sent, and each new assignment is saved on its own.
+  targeting rules against that user's `context`, traffic coverage) and the same sticky answer for
+  a user already assigned. Users are processed in the order sent, and each new assignment is saved on its own.
   Only assignments are recorded: the user's first `POST /api/v1/tracking/assign` (from an SDK, when
   they actually see the experiment) records the view. Assigned users count in the experiment's
   results from the moment they are assigned, and for a bandit experiment they count as pulls.
@@ -1294,15 +1337,17 @@ their public `key`, except `POST /api/v1/tracking/events`, which takes ids. They
       {"user_id": "cust-001", "variant_id": "c41f9e10-2b7a-4d8e-9f01-3a5b6c7d8e9f", "assigned": true, "reason": "assigned"},
       {"user_id": "cust-002", "variant_id": "7b0a1a2e-4c3d-4f5e-8a9b-0c1d2e3f4a5b", "assigned": false, "reason": "holdout"}
     ],
-    "counts": {"assigned": 1, "holdout": 1, "mutual_exclusion": 0, "targeting": 0}
+    "counts": {"assigned": 1, "holdout": 1, "mutual_exclusion": 0, "targeting": 0, "coverage": 0}
   }
   ```
   `assignments` is in request order, one entry per user. `assigned: false` means the user was not
   enrolled and nothing was recorded for them; `variant_id` is then the control, the experience to
   show them, and `reason` says why: `holdout` (the user is in the global holdout),
   `mutual_exclusion` (the user is enrolled in, or hashed to, another experiment of the same mutual
-  exclusion group) or `targeting` (the user's `context` does not match the experiment's targeting
-  rules). `counts` always has all four keys.
+  exclusion group), `targeting` (the user's `context` does not match the experiment's targeting
+  rules) or `coverage` (the user is outside the experiment's
+  [traffic coverage](#traffic-coverage-beta)). `counts` always has all five keys, and they add up
+  to the number of users sent.
 - **Errors**: see the table below. A 409 or a 500 may follow partial assignment: the users before the
   failure are assigned. Send the same request again; that is safe, because assignments are sticky.
   Any other 4xx assigns nobody.
@@ -1965,8 +2010,8 @@ once the experiment is started again.
 
 Every field of `PUT /api/v1/experiments/{experiment_id}` is optional: a field
 left out keeps its value. `name`, `status`, `experiment_type`,
-`sequential_testing_enabled`, `optimization_type`, `correction_method` and
-`confidence_level` cannot be set to `null`;
+`sequential_testing_enabled`, `optimization_type`, `correction_method`,
+`confidence_level` and `coverage_percentage` cannot be set to `null`;
 such a request is refused with 422, nothing is changed, and the message names
 the field, for example `name cannot be null`. `name` is at most 100
 characters, as on create. Other fields, such as `description`, may still be
@@ -1976,7 +2021,10 @@ A refusal because of the experiment's state is a 400 whose detail names the
 state; a 403 means the caller's role may not update experiments, and is
 decided before the state is looked at. Outside `draft`, only a superuser may
 change an experiment's other fields (`Cannot update experiments in active
-status`), and `variants`, `metrics`, `correction_method`, `confidence_level`,
+status`), apart from `targeting_rules` on a `paused` experiment and
+`coverage_percentage` on an `active` or `paused` one, each sent on its own by any
+role that may update experiments ([Traffic coverage](#traffic-coverage-beta)),
+and `variants`, `metrics`, `correction_method`, `confidence_level`,
 `balance_within`, `variance_reduction_config`, `sequential_testing_enabled`,
 `sequential_testing_config`, `bayesian_enabled` and `bayesian_config` cannot be
 changed by anyone, even to the value already stored (`Cannot update variants

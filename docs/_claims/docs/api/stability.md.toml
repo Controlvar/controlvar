@@ -2030,3 +2030,18 @@ by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_d
 [[unit]]
 text = "GET/PUT /api/v1/feature-flags/{flag_id}/prerequisites (beta) | #2014 | Two new beta operations: the flags a flag requires, and the keys of the flags that require it (Flag prerequisites)."
 by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_a_list_is_stored_sorted_and_read_back", "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot"]
+
+[[unit]]
+text = "POST /api/v1/experiments/, GET /api/v1/experiments/, GET/PUT /api/v1/experiments/{experiment_id}, PUT /api/v1/experiments/{experiment_id}/schedule, POST /api/v1/experiments/{experiment_id}/start, POST /api/v1/experiments/{experiment_id}/pause, POST /api/v1/experiments/{experiment_id}/complete, POST /api/v1/experiments/{experiment_id}/archive, POST /api/v1/experiments/{experiment_id}/clone, GET /api/v1/experiments/{experiment_id}/split-url/preview, POST /api/v1/tracking/assign | #1932 | Additive. The experiment schemas gain coverage_percentage (beta), the share of eligible users the experiment enrols: a whole number from 1 to 100, and 100 when a create leaves it out (Traffic coverage). Every response carries it, and a clone copies it. Any other value answers 422 at [\"body\", \"coverage_percentage\"]. A PUT may change it on a draft, and on an active or paused experiment only on its own and never lower; otherwise it answers 400. A new user outside it gets the control with assigned: false and the new reason coverage. Every experiment that existed before has 100 and enrols as before. The OpenAPI document changes in ExperimentCreate, ExperimentUpdate, ExperimentResponse and ExperimentDetailResponse, which gain the property, and in the descriptions of the update, of the assign route and its reason, and of the split URL preview, in both snapshots. Of the beta routes, POST /api/v1/tracking/assign/batch gains the count coverage, and it and the visual and split URL assign routes describe the new reason."
+by = [
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_37_reads_back_from_every_answer_and_the_audit_records_old_and_new",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_create_refuses_a_value_outside_1_to_100",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_an_update_refuses_a_value_outside_1_to_100",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_running_experiment_refuses_a_lower_value",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_running_experiment_refuses_it_with_another_field",
+    "test:backend/tests/integration/api/test_experiment_coverage_assignment.py::test_outside_coverage_is_the_control_with_reason_coverage_and_nothing_recorded",
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_an_earlier_database_gains_the_column_and_the_check_and_old_rows_read_100",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+    "test:backend/tests/integration/api/test_tracking_assign_batch.py::TestCounts::test_the_counts_add_up_to_the_users_sent_for_every_reason",
+    "test:modules/backend/tests/integration/split_url/test_split_url_assign_contract.py::test_coverage_follows_targeting_in_the_reasons_and_the_description",
+]

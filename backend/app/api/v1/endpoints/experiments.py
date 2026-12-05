@@ -144,6 +144,13 @@ TARGETING_EDITABLE_STATUSES = frozenset(
     {ExperimentStatus.DRAFT, ExperimentStatus.PAUSED}
 )
 
+#: The states in which ``PUT /experiments/{id}`` accepts ``coverage_percentage``
+#: (#1932). ACTIVE and PAUSED only when it is the one field sent, and never
+#: lower than the stored value; see ``_refuse_coverage_change``.
+COVERAGE_EDITABLE_STATUSES = frozenset(
+    {ExperimentStatus.DRAFT, ExperimentStatus.ACTIVE, ExperimentStatus.PAUSED}
+)
+
 #: What ``PUT /experiments/{id}`` refuses to change once the experiment has left
 #: DRAFT, for every role, a superuser included: on presence, so the stored
 #: value or null sent back is refused too, with "Cannot update <field> for
@@ -541,8 +548,8 @@ def _end_transaction_on_refusal(db: Session) -> None:
         )
 
 
-#: How long PUT /{experiment_id} with visual_config, and PUT
-#: /{experiment_id}/schedule with a start date, wait for another transaction's
+#: How long PUT /{experiment_id} with visual_config or coverage_percentage, and
+#: PUT /{experiment_id}/schedule with a start date, wait for another transaction's
 #: hold on the experiment's row (``_read_row_for_update``) before they give up
 #: with a database error (a 500). The bound and the pattern are users.py's
 #: (``SUPERUSER_LOCK_TIMEOUT``): these handlers run on the API's event loop, so
@@ -587,6 +594,52 @@ def _refuse_fields_fixed_after_draft(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Cannot update {field} for experiments in {experiment.status.value} status",
             )
+
+
+def _refuse_coverage_change(experiment: Experiment, coverage: int, alone: bool) -> None:
+    """400 when *experiment*, as read, may not take traffic coverage
+    *coverage* (#1932). *alone* is whether ``coverage_percentage`` is the one
+    field the client sent. For every role, a superuser included:
+
+    * DRAFT: any value, with any other fields;
+    * ACTIVE or PAUSED: only alone, and not lower than the stored value (an
+      equal value is accepted): people already in keep their variant, so a
+      lower value would take nobody out;
+    * COMPLETED or ARCHIVED: refused.
+
+    The route runs it on the row it first read, before the role guard, and
+    again on the row read for update, so a start, completion or raise
+    committed in between decides the answer."""
+    state = experiment.status.value
+    if experiment.status not in COVERAGE_EDITABLE_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "coverage_percentage can be changed only while the experiment "
+                f"is draft, active or paused; it is {state}."
+            ),
+        )
+    if experiment.status == ExperimentStatus.DRAFT:
+        return
+    if not alone:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"While the experiment is {state}, coverage_percentage can be "
+                "changed only on its own; send it without other fields."
+            ),
+        )
+    if coverage < experiment.coverage_percentage:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "coverage_percentage can only be raised once the experiment has "
+                f"started; it is {experiment.coverage_percentage}. People "
+                "already in the experiment keep their variant, so a lower value "
+                "would take nobody out. Pause or complete the experiment to "
+                "stop enrolling."
+            ),
+        )
 
 
 def _visual_refusal(loc: List[Any], message: str, error_type: str) -> HTTPException:
@@ -1155,6 +1208,14 @@ async def update_experiment(
       when the value equals the stored one; pause the experiment first.
       People already assigned keep their variant; the new rules apply to
       people not yet in the experiment once it is resumed.
+    - Traffic coverage (`coverage_percentage`, beta), for every role that may
+      update, a superuser no more than the others: on a DRAFT, any value
+      with other fields; on an ACTIVE or PAUSED experiment it must be the
+      only field in the request and may only be raised (an equal value is
+      accepted); on a COMPLETED or ARCHIVED experiment it is refused. People
+      already in the experiment keep their variant. The rule is checked again
+      on the experiment as stored when the change is written, so a start,
+      completion or raise that lands first is not overwritten.
 
     `status` is not changed by an update, for any role including superusers.
     A `status` equal to the current one is accepted and changes nothing, so an
@@ -1175,10 +1236,13 @@ async def update_experiment(
             experiments. This is checked before the experiment's state.
         HTTPException 400: If the experiment's state does not allow the change
             (the detail names the state): any change to a non-DRAFT experiment
-            by a non-superuser, other than targeting alone on a PAUSED one;
+            by a non-superuser, other than targeting alone on a PAUSED one or
+            `coverage_percentage` alone on an ACTIVE or PAUSED one;
             targeting outside DRAFT or PAUSED; targeting with other fields on
-            a PAUSED experiment; variants, metrics, `balance_within` or an
-            analysis setting outside DRAFT
+            a PAUSED experiment; `coverage_percentage` on a COMPLETED or
+            ARCHIVED experiment, with other fields on an ACTIVE or PAUSED
+            one, or lower than the stored value there; variants, metrics,
+            `balance_within` or an analysis setting outside DRAFT
         HTTPException 404: If the experiment doesn't exist
         HTTPException 422: If `targeting_rules` is not a valid rule set,
             `status` differs from the experiment's current status, the
@@ -1224,8 +1288,9 @@ async def _apply_experiment_update(
     ``visual editor session <8 hex>``); nothing else.
     """
     try:
-        # Get experiment. A request that sends visual_config reads the row
-        # again, for update, once the role and state checks below have passed.
+        # Get experiment. A request that sends visual_config or
+        # coverage_percentage reads the row again, for update, once the role
+        # and state checks below have passed.
         experiment = db.query(Experiment).filter(Experiment.id == experiment_id).first()
         if not experiment:
             raise HTTPException(
@@ -1268,11 +1333,28 @@ async def _apply_experiment_update(
             fields_sent == {"targeting_rules"}
         )
 
+        # Traffic coverage by state (#1932), for every role including the
+        # superuser, and before the guard below, so a role that may raise it
+        # on a running experiment hears this rule rather than that guard's.
+        # Keyed on the fields SENT, exactly, as targeting's is: alone means
+        # the request names no other field, ``status`` included.
+        sends_coverage = "coverage_percentage" in fields_sent
+        coverage_alone = fields_sent == {"coverage_percentage"}
+        if sends_coverage:
+            _refuse_coverage_change(
+                experiment, experiment_in.coverage_percentage, coverage_alone
+            )
+        running_coverage_only = coverage_alone and experiment.status in (
+            COVERAGE_EDITABLE_STATUSES
+        )
+
         # Prevent updates to non-draft experiments unless user is superuser;
-        # a PAUSED experiment's targeting, sent on its own, is the exception.
+        # a PAUSED experiment's targeting, sent on its own, and an ACTIVE or
+        # PAUSED experiment's coverage, sent on its own, are the exceptions.
         if (
             experiment.status != ExperimentStatus.DRAFT
             and not paused_targeting_only
+            and not running_coverage_only
             and not current_user.is_superuser
         ):
             raise HTTPException(
@@ -1329,7 +1411,13 @@ async def _apply_experiment_update(
         # read here is a draft or the request is refused: visual_config is
         # fixed outside draft. No await may come between this read and the
         # commit; a refusal rolls back at once (the except below).
-        if "visual_config" in fields_sent:
+        # A request that sends coverage_percentage reads it the same way and
+        # runs the WHOLE coverage rule again on that row (#1932): status,
+        # alone, not lower. Re-checking only FIXED_AFTER_DRAFT would let a
+        # stale raise store a value below one committed since, a draft's value
+        # land on an experiment /start has just started, and a completed
+        # experiment's coverage change.
+        if "visual_config" in fields_sent or sends_coverage:
             experiment = _read_row_for_update(db, experiment_id)
             if not experiment:
                 raise HTTPException(
@@ -1337,6 +1425,10 @@ async def _apply_experiment_update(
                     detail="Experiment not found",
                 )
             _refuse_fields_fixed_after_draft(experiment, update_data)
+            if sends_coverage:
+                _refuse_coverage_change(
+                    experiment, experiment_in.coverage_percentage, coverage_alone
+                )
 
         # A visual draft keeps its visual settings, a dated draft cannot
         # become visual, and the design that results follows the visual rules
@@ -3093,8 +3185,8 @@ async def preview_split_url_assignment(
     their stored variant if they have one, else the variant a new visitor with
     that id would get (the bandit weights for a bandit experiment, else the
     traffic allocation). It checks no eligibility rule: a visitor the global
-    holdout, mutual exclusion or targeting would keep out is served the
-    control page by POST /api/v1/tracking/split-url/assign instead.
+    holdout, mutual exclusion, targeting or traffic coverage would keep out is
+    served the control page by POST /api/v1/tracking/split-url/assign instead.
 
     For ADMIN and DEVELOPER users (and superusers). A deployment without split
     URL testing (the core profile) answers 501.

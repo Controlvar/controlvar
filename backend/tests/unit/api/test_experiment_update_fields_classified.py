@@ -44,7 +44,8 @@ FIXED = frozenset(
 )
 
 #: Changeable outside draft (by a superuser; targeting by any role that may
-#: update, while paused), and why that is allowed.
+#: update, while paused; coverage by any role that may update, alone and only
+#: upward, while active or paused), and why that is allowed.
 EDITABLE = {
     "name": "describes the experiment; no analysis reads it",
     "description": "describes the experiment; no analysis reads it",
@@ -63,6 +64,11 @@ EDITABLE = {
     ),
     "split_url_config": (
         "out of scope of #848 (#1560): where each variant's visitors are sent"
+    ),
+    "coverage_percentage": (
+        "decides how many more eligible people may enter (#1932), only upward "
+        "once started: people already assigned keep their variant, and each "
+        "new one gets the variant the split gives at full coverage"
     ),
 }
 

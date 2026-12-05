@@ -1,7 +1,9 @@
 """Traffic coverage at assignment, on PostgreSQL (#1932).
 
-No request sets ``coverage_percentage`` yet, so each test writes it on the row,
-as a later change's update will. Expected values come from an oracle written
+Most tests write ``coverage_percentage`` on the row; the raise is also made
+through ``PUT /api/v1/experiments/{id}`` by a DEVELOPER, as a user makes it
+(``test_experiment_coverage_changes.py`` holds who may change it and when).
+Expected values come from an oracle written
 with ``hashlib`` from the draw's description (``test_coverage_draw.py``), never
 from the function under test. At 10, 37, 50 and 100 (100 carries no weight of
 its own):
@@ -541,6 +543,67 @@ def test_a_raise_from_10_to_37_adds_users_and_moves_nobody(db_session, world, we
         control = sum(1 for u in cohort if ids[str(at_37[u][1])] == names[0])
         z = _z(control, len(cohort), weights[0] / 100)
         print(f"{weights} {label}: {len(cohort)} users, z {z:+.2f}")
+        assert abs(z) < 6, (label, z)
+
+
+def _variant_rows(db_session, experiment) -> List[Tuple]:
+    db_session.commit()
+    return sorted(
+        tuple(row)
+        for row in db_session.execute(
+            text("SELECT * FROM variants WHERE experiment_id = :e"),
+            {"e": str(experiment.id)},
+        )
+    )
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("weights", [(50, 50), (70, 30)], ids=["50-50", "70-30"])
+def test_a_developers_put_raising_10_to_37_adds_users_and_moves_nobody(
+    db_session, world, developer_client, weights
+):
+    """The same raise, made the way a user makes it: a DEVELOPER's
+    ``PUT /api/v1/experiments/{id}`` sending 37 on its own while the
+    experiment is ACTIVE. It answers 37, writes no variant row, and (a) to
+    (d) hold as above."""
+    key = f"coverage-put-{weights[0]}-{weights[1]}"
+    experiment = _fixed_experiment(db_session, world, key, weights)
+    users = [world.id(f"put{weights[0]}") for _ in range(RAISE_USERS)]
+    names = [v.name for v in experiment.variants]
+    ids = {str(v.id): v.name for v in experiment.variants}
+    variants = _variant_rows(db_session, experiment)
+
+    _cover(db_session, experiment, 10)
+    _assign_all(db_session, experiment, users)
+    at_10 = _stored_rows(db_session, experiment)
+    response = developer_client.put(
+        f"/api/v1/experiments/{experiment.id}", json={"coverage_percentage": 37}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["coverage_percentage"] == 37
+    db_session.refresh(experiment)
+    answers = _assign_all(db_session, experiment, users)
+    at_37 = _stored_rows(db_session, experiment)
+
+    assert _variant_rows(db_session, experiment) == variants
+    # (a) no stored row changed
+    assert {u: at_37[u] for u in at_10} == at_10
+    # (b) the enrolled set is the oracle's
+    first = {u for u in users if oracle_in(u, key, 10)}
+    enrolled = {u for u in users if oracle_in(u, key, 37)}
+    assert set(at_10) == first
+    assert set(at_37) == enrolled
+    assert {u for u, a in answers.items() if a["assigned"]} == enrolled
+    # (c) every enrolled user's variant is the hash's at full coverage
+    for user_id in enrolled:
+        assert (
+            ids[str(at_37[user_id][1])] == names[oracle_variant(user_id, key, weights)]
+        ), user_id
+    # (d) each cohort splits as the weights say
+    for label, cohort in (("first", first), ("added", enrolled - first)):
+        control = sum(1 for u in cohort if ids[str(at_37[u][1])] == names[0])
+        z = _z(control, len(cohort), weights[0] / 100)
+        print(f"PUT {weights} {label}: {len(cohort)} users, z {z:+.2f}")
         assert abs(z) < 6, (label, z)
 
 

@@ -1761,6 +1761,8 @@ class ExperimentService:
             # #580: the stored analysis settings (see Issue #197 above).
             "correction_method": experiment.correction_method,
             "confidence_level": experiment.confidence_level,
+            # #1932: the stored traffic coverage (see Issue #197 above).
+            "coverage_percentage": experiment.coverage_percentage,
         }
 
         # Add variants if loaded

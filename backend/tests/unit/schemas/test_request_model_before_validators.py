@@ -87,8 +87,10 @@ FULL_MODEL_COUNT = 152
 #: name and description on CreateWorkspaceRequest and UpdateWorkspaceRequest
 #: (4), and description on CustomRoleCreate and CustomRoleUpdate (2). #2013
 #: added 2 to both: the comment on ApprovalDecision and RejectionDecision.
-CORE_BEFORE_COUNT = 102
-FULL_BEFORE_COUNT = 109
+#: #1932 added 2 to both: coverage_percentage on ExperimentCreate and
+#: ExperimentUpdate (the update's also refuses null).
+CORE_BEFORE_COUNT = 104
+FULL_BEFORE_COUNT = 111
 
 PROBES = ({}, [], False, None)
 

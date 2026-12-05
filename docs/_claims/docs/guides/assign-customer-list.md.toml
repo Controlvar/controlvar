@@ -90,8 +90,11 @@ text = "This sends three customers, two in the US and one in Germany, and saves 
 by = ["docex:docs/guides/assign-customer-list.md#\"assigned\":2"]
 
 [[unit]]
-text = "It prints {\"assigned\":2,\"holdout\":0,\"mutual_exclusion\":0,\"targeting\":1}."
-by = ["docex:docs/guides/assign-customer-list.md#\"assigned\":2"]
+text = "It prints {\"assigned\":2,\"holdout\":0,\"mutual_exclusion\":0,\"targeting\":1,\"coverage\":0}."
+by = [
+    "docex:docs/guides/assign-customer-list.md#\"assigned\":2",
+    "test:backend/tests/integration/api/test_tracking_assign_batch.py::TestCounts::test_counts_has_all_five_keys_when_four_of_them_are_zero",
+]
 
 [[unit]]
 text = "The response also has assignments, one entry per user in the order sent, and variants, each variant's name and configuration by id."
@@ -127,6 +130,13 @@ by = [
 [[unit]]
 text = "targeting | The user's context does not match the experiment's targeting rules | Send the attributes your rules use in each user's context"
 by = ["docex:docs/guides/assign-customer-list.md#cust-003"]
+
+[[unit]]
+text = "coverage | The user is outside the experiment's traffic coverage, the share of eligible users it enrols | Nothing: show the control"
+by = [
+    "test:backend/tests/integration/api/test_experiment_coverage_assignment.py::test_outside_coverage_is_the_control_with_reason_coverage_and_nothing_recorded",
+    "test:backend/tests/integration/api/test_tracking_assign_batch.py::TestCounts::test_the_counts_add_up_to_the_users_sent_for_every_reason",
+]
 
 [[unit]]
 text = "Join variants to your list"

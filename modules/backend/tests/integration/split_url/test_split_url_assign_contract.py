@@ -28,7 +28,10 @@ from modules.backend.app.api.v1.endpoints.experiments_split_url import (
     NOT_SPLIT_URL_DETAIL,
     SPLIT_URL_CONFIG_NOT_VALID_DETAIL,
 )
-from modules.backend.app.api.v1.endpoints.split_url_routing import REASONS
+from modules.backend.app.api.v1.endpoints.split_url_routing import (
+    REASONS,
+    SplitUrlAssignResponse,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.requires_db]
 
@@ -216,12 +219,28 @@ def test_the_reasons_are_tracking_assigns_and_two_more():
     """V31: the set the route answers from: every reason /tracking/assign
     describes, and not_entry and bot."""
     described = VariantAssignmentResponse.model_fields["reason"].description
-    theirs = {"assigned", "holdout", "mutual_exclusion", "targeting"} | {
+    theirs = {"assigned", "holdout", "mutual_exclusion", "targeting", "coverage"} | {
         status.value for status in ExperimentStatus if status != ExperimentStatus.ACTIVE
     }
     assert all(f" {reason}" in f" {described}" for reason in theirs)
     assert set(REASONS) == theirs | {"not_entry", "bot"}
-    assert len(REASONS) == len(set(REASONS)) == 10
+    assert len(REASONS) == len(set(REASONS)) == 11
+
+
+def test_coverage_follows_targeting_in_the_reasons_and_the_description():
+    """The order assignment checks them in: holdout, mutual exclusion,
+    targeting, then traffic coverage (#1932), then the statuses."""
+    described = SplitUrlAssignResponse.model_fields["reason"].description
+    assert REASONS[:5] == (
+        "assigned",
+        "holdout",
+        "mutual_exclusion",
+        "targeting",
+        "coverage",
+    )
+    assert described.startswith(
+        "assigned | holdout | mutual_exclusion | targeting | coverage, "
+    )
 
 
 @pytest.mark.parametrize(
