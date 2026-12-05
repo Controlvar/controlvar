@@ -451,10 +451,6 @@ by = [
 ]
 
 [[unit]]
-text = "Nothing reads or writes the table yet."
-by = ["test:modules/backend/tests/unit/db/test_saml_requests_revision.py::test_nothing_reads_or_writes_the_table_yet"]
-
-[[unit]]
 text = "It has no foreign key, so creating it locks no existing table, and it bounds its one wait at 0.25 s."
 by = [
     "test:backend/tests/integration/database/test_modules_0006_transitions.py::test_the_upgrade_locks_no_table_that_existed_before_it",
@@ -3515,3 +3511,10 @@ by = ["exempt:advice"]
 [[unit]]
 text = "A flag delete and both prerequisites routes answer 500 then too."
 by = ["test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_this_release_still_serving_after_the_downgrade_answers_500_to_flag_reads"]
+
+[[unit]]
+text = "The SAML sign-in reads and writes it."
+by = [
+    "test:modules/backend/tests/unit/db/test_saml_requests_revision.py::test_only_the_saml_sign_in_reads_or_writes_the_table",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in_start.py::test_the_start_is_stored_with_ten_minutes_by_the_database_clock",
+]

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import base64
 import uuid
+from types import SimpleNamespace
 from typing import Any, Dict
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -27,8 +28,13 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from backend.app.core.config import settings as core_settings
 from backend.app.models.user import User, UserRole
 from modules.backend.app.models.sso_config import SSOConfig, SSOProviderType
+from modules.backend.tests.integration.sso import fake_saml_idp
+
+#: The dashboard origin a SAML sign-in starts from and returns to.
+SAML_DASHBOARD = "https://dash.example.com"
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -749,61 +755,50 @@ class TestSAMLMetadata:
 @pytest.mark.integration
 @pytest.mark.requires_db
 class TestSAMLACS:
-    def test_valid_saml_response_issues_token(self, admin_client: TestClient):
-        payload = _saml_config_payload()
-        created = _create_config(admin_client, payload)
+    """The ACS through the routes, with a response the fake IdP signs: it
+    answers 303 to the dashboard, and the code exchanges for the session."""
 
-        saml_b64 = _make_saml_response_b64(f"newuser@{payload['org_domain']}")
+    @pytest.fixture
+    def sign_in(self, admin_client: TestClient, public_base_url, monkeypatch):
+        monkeypatch.setattr(core_settings, "DASHBOARD_ORIGINS", [SAML_DASHBOARD])
+        key = fake_saml_idp.new_signing_key()
 
-        # Mock parse_saml_response to bypass actual SAML validation
-        with patch(
-            "modules.backend.app.services.sso_service.parse_saml_response",
-            return_value={
-                "email": f"newuser@{payload['org_domain']}",
-                "name_id": f"newuser@{payload['org_domain']}",
-                "groups": [],
-                "attributes": {},
-                "first_name": "New",
-                "last_name": "User",
-            },
-        ):
-            resp = admin_client.post(
-                f"{BASE}/saml/{created['id']}/acs",
-                data={"SAMLResponse": saml_b64},
+        def _run(local: str):
+            payload = _saml_config_payload(
+                entity_id=fake_saml_idp.IDP_ENTITY_ID,
+                x509_certificate=key.certificate_pem,
             )
-        assert resp.status_code == 200, resp.text
-        data = resp.json()
-        assert "access_token" in data
-
-    def test_acs_returns_user_email(self, admin_client: TestClient):
-        payload = _saml_config_payload()
-        created = _create_config(admin_client, payload)
-        saml_b64 = _make_saml_response_b64(f"acs_user@{payload['org_domain']}")
-
-        with patch(
-            "modules.backend.app.services.sso_service.parse_saml_response",
-            return_value={
-                "email": f"acs_user@{payload['org_domain']}",
-                "name_id": f"acs_user@{payload['org_domain']}",
-                "groups": [],
-                "attributes": {},
-                "first_name": None,
-                "last_name": None,
-            },
-        ):
-            resp = admin_client.post(
-                f"{BASE}/saml/{created['id']}/acs",
-                data={"SAMLResponse": saml_b64},
+            created = _create_config(admin_client, payload)
+            config = SimpleNamespace(id=created["id"], org_domain=payload["org_domain"])
+            email = f"{local}@{payload['org_domain']}"
+            answer = fake_saml_idp.sign_in(
+                admin_client, config, key, email, return_to=SAML_DASHBOARD
             )
-        assert resp.status_code == 200
-        assert resp.json()["email"] == f"acs_user@{payload['org_domain']}"
+            return email, answer
 
-    def test_acs_missing_saml_response_returns_400(self, admin_client: TestClient):
+        return _run
+
+    def test_valid_saml_response_issues_token(self, admin_client: TestClient, sign_in):
+        _, answer = sign_in("newuser")
+        exchanged = fake_saml_idp.exchange(admin_client, answer)
+        assert exchanged.status_code == 200, exchanged.text
+        assert "access_token" in exchanged.json()
+
+    def test_acs_returns_user_email(self, admin_client: TestClient, sign_in):
+        email, answer = sign_in("acs_user")
+        exchanged = fake_saml_idp.exchange(admin_client, answer)
+        assert exchanged.json()["user"]["email"] == email
+
+    def test_acs_missing_saml_response_is_refused(
+        self, admin_client: TestClient, public_base_url
+    ):
         payload = _saml_config_payload()
         created = _create_config(admin_client, payload)
 
-        resp = admin_client.post(f"{BASE}/saml/{created['id']}/acs", data={})
-        assert resp.status_code == 400
+        resp = admin_client.post(
+            f"{BASE}/saml/{created['id']}/acs", data={}, follow_redirects=False
+        )
+        assert fake_saml_idp.sso_error_of(resp) == "sso_failed"
 
     def test_acs_nonexistent_config_returns_404(self, admin_client: TestClient):
         fake_id = str(uuid.uuid4())
@@ -823,27 +818,11 @@ class TestSAMLACS:
         )
         assert resp.status_code == 400
 
-    def test_acs_response_contains_token_type(self, admin_client: TestClient):
-        payload = _saml_config_payload()
-        created = _create_config(admin_client, payload)
-        saml_b64 = _make_saml_response_b64(f"tokentype@{payload['org_domain']}")
-
-        with patch(
-            "modules.backend.app.services.sso_service.parse_saml_response",
-            return_value={
-                "email": f"tokentype@{payload['org_domain']}",
-                "name_id": f"tokentype@{payload['org_domain']}",
-                "groups": [],
-                "attributes": {},
-                "first_name": None,
-                "last_name": None,
-            },
-        ):
-            resp = admin_client.post(
-                f"{BASE}/saml/{created['id']}/acs",
-                data={"SAMLResponse": saml_b64},
-            )
-        assert resp.json()["token_type"] == "bearer"
+    def test_acs_response_contains_token_type(self, admin_client: TestClient, sign_in):
+        _, answer = sign_in("tokentype")
+        assert fake_saml_idp.exchange(admin_client, answer).json()["token_type"] == (
+            "bearer"
+        )
 
 
 @pytest.mark.integration
@@ -852,8 +831,8 @@ class TestSAMLACS:
 class TestSAMLWithoutTheLibrary:
     """POST /saml/{id}/acs is unauthenticated by design (it *is* the login),
     so whatever validates the assertion is the only thing standing between a
-    stranger and a session.  When python3-saml is not installed that is the
-    stub parser, which validates nothing."""
+    stranger and a session.  When python3-saml is not installed nothing can,
+    and the ACS answers 501 in every environment."""
 
     @pytest.fixture
     def no_saml_library(self):
@@ -894,27 +873,29 @@ class TestSAMLWithoutTheLibrary:
         assert "access_token" not in resp.text
         assert "python3-saml" in resp.json()["detail"]
 
-    def test_the_same_request_is_served_in_the_test_environment(
+    @pytest.mark.regression
+    @pytest.mark.parametrize("env", ["development", "test"])
+    def test_the_same_request_is_refused_in_development_and_test(
         self,
         admin_client: TestClient,
         admin_user: User,
         no_saml_library,
         environment,
+        env,
     ):
-        """The other half of the gate: the stub is still the development
-        convenience it was written to be, so the suite and a local `make dev`
-        keep working without the optional dependency."""
+        """No environment reads a response without python3-saml: the ACS
+        answers 501 in development and test too."""
         payload = _saml_config_payload()
         created = _create_config(admin_client, payload)
-        environment("test")
+        environment(env)
         # The admin's own mailbox name, at the configuration's domain.
         email = f"{admin_user.email.split('@')[0]}@{payload['org_domain']}"
         resp = admin_client.post(
             f"{BASE}/saml/{created['id']}/acs",
             data={"SAMLResponse": _make_saml_response_b64(email)},
         )
-        assert resp.status_code == 200, resp.text
-        assert resp.json()["email"] == email
+        assert resp.status_code == 501, resp.text
+        assert "python3-saml" in resp.json()["detail"]
 
     @pytest.mark.parametrize("env", ["staging", "production"])
     def test_metadata_answers_501_outside_development(
@@ -1141,15 +1122,7 @@ class TestDeactivatedSAMLProvider:
         self._deactivate(admin_client, created["id"])
 
         with patch(
-            "modules.backend.app.services.sso_service.parse_saml_response",
-            return_value={
-                "email": "intruder@acme.com",
-                "name_id": "intruder@acme.com",
-                "groups": [],
-                "attributes": {},
-                "first_name": None,
-                "last_name": None,
-            },
+            "modules.backend.app.services.sso_service.verify_saml_response"
         ) as parse:
             resp = admin_client.post(
                 f"{BASE}/saml/{created['id']}/acs",

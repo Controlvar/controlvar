@@ -1,4 +1,4 @@
-"""OIDC sign-in through the ``sso`` module asks for no two-step code (#1812).
+"""SSO sign-in (OIDC and SAML) through the ``sso`` module asks for no two-step code (#1812).
 
 Two-step sign-in is the second step of the local *password* sign-in
 (``POST /api/v1/auth/login`` answers ``mfa_required``, then
@@ -93,6 +93,15 @@ def test_the_dashboards_sso_exchange_issues_the_token_without_a_code(two_step_on
 
     assert decode_local_token(result.access_token)["sub"] == str(account.id)
     assert two_step_on == []
+
+
+def test_a_saml_sign_in_ends_at_the_same_exchange():
+    """The SAML ACS mints no token: it hands the dashboard a code, which
+    ``_exchange_session`` (above) exchanges without asking for one."""
+    acs = inspect.getsource(sso.saml_acs)
+    assert "sso_service.issue_handoff_code(" in acs
+    assert "create_local_access_token" not in acs
+    assert "mfa" not in acs.lower()
 
 
 def test_the_sso_module_reads_no_two_step_state():
