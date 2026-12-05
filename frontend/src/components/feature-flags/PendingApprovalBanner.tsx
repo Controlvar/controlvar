@@ -9,11 +9,11 @@ import {
 } from '@/utils/flagApprovals';
 
 /**
- * What a request changes, one line per setting: its value before, then after.
- * Rules and splits are named, never shown. Text only: nothing in a request is
- * rendered as markup.
+ * What a request changes, one line per setting: its value before, then after,
+ * from the summary the API answers. Rules and splits are named, never shown.
+ * Text only: nothing in a request is rendered as markup.
  */
-export function ChangeSummary({ request }: { request: Pick<ApprovalRequest, 'changes' | 'base'> }) {
+export function ChangeSummary({ request }: { request: Pick<ApprovalRequest, 'summary'> }) {
   const rows = changeRows(request);
   if (rows.length === 0) return <span data-testid="approval-change-none">No setting changes</span>;
   return (
