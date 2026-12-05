@@ -385,8 +385,8 @@ def test_it_waits_until_the_primary_task_set_runs_every_desired_task(
 def test_the_result_is_posted_to_deployments_whether_it_succeeded_or_failed():
     notify = _step(ROLLBACK, "Notify rollback result")
     assert notify["if"] == "always() && env.SLACK_ON == 'true'"
-    assert notify["with"]["channel-id"] == "#deployments"
-    message = notify["with"]["slack-message"]
+    assert notify["with"]["payload"].startswith('channel: "#deployments"\n')
+    message = notify["with"]["payload"]
     assert "steps.summary.outputs.slack" in message
     assert "outcome unknown" in message
 

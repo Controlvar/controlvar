@@ -192,17 +192,18 @@ jobs:
 
       - name: Notify rollback started
         if: env.SLACK_ON == 'true'
-        uses: slackapi/slack-github-action@v1.26.0
+        uses: slackapi/slack-github-action@v4.1.0
+        # The payload is parsed as YAML, so the whole message is one JSON
+        # string (toJSON): the reason cannot end it or add a key. The
+        # template is a JSON literal so its line breaks are \n.
         with:
-          channel-id: '#deployments'
-          slack-message: |
-            *${{ inputs.environment }} ROLLBACK initiated* (warning)
-            Reason: ${{ inputs.reason }}
-            Rolling back to: `${{ steps.shown.outputs.target }}`
-            Dashboard: `${{ steps.shown.outputs.dashboard || 'left as it is' }}`
-            Triggered by: ${{ github.actor }}
-        env:
-          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          method: chat.postMessage
+          token: ${{ secrets.SLACK_BOT_TOKEN }}
+          # Without it v4 returns success on a rejected token.
+          errors: true
+          payload: |
+            channel: "#deployments"
+            text: ${{ toJSON(format(fromJSON('"*{0} ROLLBACK initiated* (warning)\nReason: {1}\nRolling back to: `{2}`\nDashboard: `{3}`\nTriggered by: {4}\n"'), inputs.environment, inputs.reason, steps.shown.outputs.target, steps.shown.outputs.dashboard || 'left as it is', github.actor)) }}
         continue-on-error: true
 
       # ECS refuses a task-definition change through UpdateService on a
@@ -1289,16 +1290,14 @@ jobs:
       # job had been dead for minutes.
       - name: Notify rollback result
         if: always() && env.SLACK_ON == 'true'
-        uses: slackapi/slack-github-action@v1.26.0
+        uses: slackapi/slack-github-action@v4.1.0
         with:
-          channel-id: '#deployments'
-          slack-message: |
-            *Rollback of ${{ steps.summary.outputs.slack || format('{0}: outcome unknown ({1}); see the run', inputs.environment, job.status) }}*
-            Task definition: `${{ steps.shown.outputs.target || 'not read' }}`
-            Triggered by: ${{ github.actor }}
-            Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        env:
-          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          method: chat.postMessage
+          token: ${{ secrets.SLACK_BOT_TOKEN }}
+          errors: true
+          payload: |
+            channel: "#deployments"
+            text: ${{ toJSON(format(fromJSON('"*Rollback of {0}*\nTask definition: `{1}`\nTriggered by: {2}\nRun: {3}/{4}/actions/runs/{5}\n"'), steps.summary.outputs.slack || format('{0}: outcome unknown ({1}); see the run', inputs.environment, job.status), steps.shown.outputs.target || 'not read', github.actor, github.server_url, github.repository, github.run_id)) }}
         continue-on-error: true
 
       # One line, once per run, only when there is no token to post with: a
