@@ -1012,3 +1012,236 @@ def test_the_release_checks_the_image_it_scanned_with_the_same_script():
         "--relay" in labels["run"]
         and labels["env"]["SCAN_IMAGE"] == load_build["with"]["tags"]
     )
+
+
+# --------------------------------------------------------------------------
+# The smoke's check of the image's settings, run here on written inspect
+# documents: no Docker. The Python base image sets GPG_KEY itself; the check
+# is of what the relay's build adds to the base image's settings or changes.
+# --------------------------------------------------------------------------
+
+BASE_LAYERS = ["sha256:" + c * 64 for c in "abcd"]
+BASE_ENV = [
+    "PATH=/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "LANG=C.UTF-8",
+    "GPG_KEY=" + "A0" * 20,
+    "PYTHON_VERSION=3.11.14",
+    "PYTHON_SHA256=" + "0" * 64,
+]
+RELAY_ENV = [
+    "PATH=/opt/venv/bin:" + BASE_ENV[0].split("=", 1)[1],
+    *BASE_ENV[1:],
+    "PYTHONUNBUFFERED=1",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "PYTHONSAFEPATH=1",
+    "PYTHONPATH=/app",
+    "RELAY_LISTEN=0.0.0.0:8081",
+    f"RELAY_DATA_DIR={DATA_DIR}",
+]
+
+
+def smoke_python(tag: str) -> str:
+    """The Python the smoke script runs between ``<<'tag'`` and ``tag``."""
+    (found,) = re.findall(
+        rf"<<'{tag}'\n(.*?)\n{tag}\n", SMOKE.read_text(encoding="utf-8"), re.S
+    )
+    return found
+
+
+def base_inspect(env: Optional[List[str]] = None) -> Dict[str, Any]:
+    return {
+        "Os": "linux",
+        "Architecture": "amd64",
+        "Config": {"Env": BASE_ENV if env is None else env, "Cmd": ["python3"]},
+        "RootFS": {"Type": "layers", "Layers": list(BASE_LAYERS)},
+    }
+
+
+def relay_inspect(env: Optional[List[str]] = None) -> Dict[str, Any]:
+    return {
+        "Os": "linux",
+        "Architecture": "amd64",
+        "Config": {
+            "User": f"{RELAY_UID}:{RELAY_UID}",
+            "Entrypoint": ["python", "-m", "controlvar_relay"],
+            "Cmd": None,
+            "ExposedPorts": {"8081/tcp": {}},
+            "Env": RELAY_ENV if env is None else env,
+            "Healthcheck": {"Test": ["CMD", "python", "-c", "open('/health/live')"]},
+        },
+        "RootFS": {
+            "Type": "layers",
+            "Layers": [*BASE_LAYERS, "sha256:" + "e" * 64, "sha256:" + "f" * 64],
+        },
+    }
+
+
+def config_check(
+    tmp_path: Path, image: Dict[str, Any], base: Dict[str, Any]
+) -> "subprocess.CompletedProcess[str]":
+    (tmp_path / "inspect.json").write_text(json.dumps([image]), encoding="utf-8")
+    (tmp_path / "base.json").write_text(json.dumps([base]), encoding="utf-8")
+    return subprocess.run(
+        [
+            sys.executable,
+            "-",
+            str(tmp_path / "inspect.json"),
+            RELAY_UID,
+            str(tmp_path / "base.json"),
+            "python:3.11-slim",
+        ],
+        input=smoke_python("CONFIG_PY"),
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytest.mark.regression
+def test_the_settings_check_passes_the_base_images_own_gpg_key(tmp_path):
+    """Docker Smoke's first run of the check refused the image for GPG_KEY,
+    which the Python base image sets and relay/Dockerfile does not."""
+    result = config_check(tmp_path, relay_inspect(), base_inspect())
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "none names a key" in result.stdout, result.stdout
+    assert "the base image's own: ['GPG_KEY']" in result.stdout, result.stdout
+    assert "RELAY_LISTEN" in result.stdout and "LANG" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        "RELAY_API_KEY=x",
+        "RELAY_TOKEN=x",
+        "CONTROLVAR_SERVER_KEY=x",
+        "client_secret=x",
+        "DbPassword=x",
+        "RELAY_API_KEY=",
+        # The base image's own name, with another value: the build's now.
+        "GPG_KEY=0000",
+    ],
+)
+def test_the_settings_check_refuses_a_key_the_relays_build_sets(tmp_path, setting):
+    name = setting.split("=", 1)[0]
+    env = [item for item in RELAY_ENV if item.split("=", 1)[0] != name] + [setting]
+    result = config_check(tmp_path, relay_inspect(env), base_inspect())
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert result.stdout.splitlines() == [
+        f"::error::the relay's build sets ['{name}']: a key arrives only at run time"
+    ]
+
+
+def test_the_settings_check_takes_no_key_name_on_trust(tmp_path):
+    """GPG_KEY passes only because the base image inspected sets the same
+    value: against a base image without it, it is the build's and refused."""
+    without = [item for item in BASE_ENV if not item.startswith("GPG_KEY=")]
+    result = config_check(tmp_path, relay_inspect(), base_inspect(without))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "the relay's build sets ['GPG_KEY']" in result.stdout, result.stdout
+    # And the script names it in its header only: no list of names let through.
+    lines = SMOKE.read_text(encoding="utf-8").splitlines()
+    assert [n for n in lines if "GPG_KEY" in n and not n.startswith("#")] == []
+
+
+@pytest.mark.parametrize(
+    "layers",
+    [
+        # Another image altogether, the same image under the base's name, the
+        # base with a layer of its own changed, and one with no layers read.
+        ["sha256:" + "9" * 64],
+        [*BASE_LAYERS, "sha256:" + "e" * 64, "sha256:" + "f" * 64],
+        [*BASE_LAYERS[:3], "sha256:" + "9" * 64],
+        [],
+    ],
+)
+def test_the_settings_check_fails_when_the_image_is_not_built_on_the_base(
+    tmp_path, layers
+):
+    """Without this the comparison would pass whatever it was handed as the
+    base image: the image itself has every setting the image has."""
+    base = base_inspect(RELAY_ENV + ["RELAY_API_KEY=x"])
+    base["RootFS"]["Layers"] = layers
+    image = relay_inspect(RELAY_ENV + ["RELAY_API_KEY=x"])
+    result = config_check(tmp_path, image, base)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "is not built on python:3.11-slim as pulled now" in result.stdout
+
+
+def base_name(
+    tmp_path: Path, dockerfile: str, image: Optional[Dict[str, Any]] = None
+) -> "subprocess.CompletedProcess[str]":
+    (tmp_path / "Dockerfile").write_text(dockerfile, encoding="utf-8")
+    (tmp_path / "inspect.json").write_text(
+        json.dumps([relay_inspect() if image is None else image]), encoding="utf-8"
+    )
+    return subprocess.run(
+        [
+            sys.executable,
+            "-",
+            str(tmp_path / "Dockerfile"),
+            str(tmp_path / "inspect.json"),
+        ],
+        input=smoke_python("BASE_PY"),
+        capture_output=True,
+        text=True,
+    )
+
+
+def from_lines(steps: List[str]) -> List[str]:
+    return [line for line in steps if line.upper().startswith("FROM ")]
+
+
+def test_the_smoke_reads_the_base_image_from_the_dockerfile_and_pulls_it(tmp_path):
+    text = DOCKERFILE.read_text(encoding="utf-8")
+    result = base_name(tmp_path, text)
+    assert result.returncode == 0, result.stderr
+    steps = instructions(text)
+    version = setting_names_and_values(
+        steps[: steps.index(from_lines(steps)[0])], "ARG"
+    )
+    last = from_lines(steps)[-1].split()[1]
+    assert last == "python:${PYTHON_VERSION}-slim", last
+    wanted = last.replace("${PYTHON_VERSION}", version["PYTHON_VERSION"])
+    assert result.stdout == f"{wanted} linux/amd64\n", result.stdout
+    arm = dict(relay_inspect(), Architecture="arm64", Variant="v8")
+    assert base_name(tmp_path, text, arm).stdout == f"{wanted} linux/arm64/v8\n"
+    # The script takes the name from that output and from nowhere else, pulls
+    # it for the image's platform, and hands the check what it pulled.
+    smoke = SMOKE.read_text(encoding="utf-8")
+    before, after = smoke.split("\nBASE_PY\n", 1)
+    assert 'python3 - relay/Dockerfile "$work/inspect.json" >"$work/base.txt"' in before
+    assert after.splitlines()[:3] == [
+        'read -r BASE PLATFORM <"$work/base.txt"',
+        'docker pull --quiet --platform "$PLATFORM" "$BASE" >/dev/null',
+        'docker image inspect "$BASE" >"$work/base.json"',
+    ], after.splitlines()[:3]
+    assert smoke.count("read -r BASE PLATFORM") == 1
+    assert re.findall(r"^\s*(?:export\s+)?(?:BASE|PLATFORM)=", smoke, re.M) == []
+    assert "${BASE:" not in smoke and "${BASE-" not in smoke
+    # No workflow builds the relay on another Python than the Dockerfile's
+    # default: the name read here is the one every build used.
+    for workflow in (PR_GATE, RELEASE):
+        for job in load(workflow)["jobs"].values():
+            for step in job.get("steps", []):
+                if step.get("with", {}).get("file") == "relay/Dockerfile":
+                    assert "PYTHON_VERSION" not in str(step["with"].get("build-args"))
+
+
+@pytest.mark.parametrize(
+    "dockerfile, why",
+    [
+        ("ARG V=3\nFROM python:${V} AS builder\nFROM builder\n", "'builder'"),
+        ("FROM python:3 AS a\nFROM a AS runtime\n", "'a'"),
+        ("FROM python:${PYTHON_VERSION}-slim AS runtime\n", "['PYTHON_VERSION']"),
+        ("FROM a AS b\nARG V=3\nFROM python:$V\n", "['V']"),
+        ("FROM --platform=linux/amd64 python:3 AS runtime\n", "--platform"),
+        ("FROM scratch\n", "'scratch'"),
+        ("RUN true\n", "no FROM line"),
+    ],
+)
+def test_the_smoke_stops_on_a_base_image_it_cannot_name(tmp_path, dockerfile, why):
+    result = base_name(tmp_path, dockerfile)
+    assert result.returncode == 1 and result.stdout == "", result.stdout
+    assert result.stderr.startswith(
+        "::error::relay/Dockerfile's base image cannot be read: "
+    )
+    assert why in result.stderr, result.stderr
