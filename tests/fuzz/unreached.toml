@@ -425,6 +425,13 @@
 # change the ids reused by the operations after them, which only a run can
 # say. The lists are 138 for superuser, 212 for viewer and 9 for sdk.
 
+# Then #2392 added GET /api/v1/sdk/relay/keys, which takes an API key with the
+# sdk:ruleset scope, as GET /api/v1/sdk/ruleset does: the superuser and viewer
+# passes send a bearer token (401) and reach it in neither, and the sdk pass
+# reaches it. It was missed when #2392 merged, and the scheduled run reported
+# one operation unreached and not listed in each of the two passes (#2450). The
+# lists are 139 for superuser, 213 for viewer and 9 for sdk.
+
 # --- superuser: the seeded demo administrator's bearer token ----------------
 
 [[unreached]]
@@ -925,6 +932,11 @@ reason = "The handler refuses the generated values (400); invalid requests answe
 [[unreached]]
 pass = "superuser"
 operation = "GET /api/v1/sdk/ruleset"
+reason = "An SDK route: it takes an API key, and this pass sends a bearer token (401). The sdk pass fuzzes it."
+
+[[unreached]]
+pass = "superuser"
+operation = "GET /api/v1/sdk/relay/keys"
 reason = "An SDK route: it takes an API key, and this pass sends a bearer token (401). The sdk pass fuzzes it."
 
 [[unreached]]
@@ -1847,6 +1859,11 @@ reason = "The handler refuses the generated values (400); invalid requests answe
 [[unreached]]
 pass = "viewer"
 operation = "GET /api/v1/sdk/ruleset"
+reason = "An SDK route: it takes an API key, and this pass sends a bearer token (401). The sdk pass fuzzes it."
+
+[[unreached]]
+pass = "viewer"
+operation = "GET /api/v1/sdk/relay/keys"
 reason = "An SDK route: it takes an API key, and this pass sends a bearer token (401). The sdk pass fuzzes it."
 
 [[unreached]]
