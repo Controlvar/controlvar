@@ -42,6 +42,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from fastapi import HTTPException, status
 from sqlalchemy import bindparam, text
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Session, load_only
 
@@ -415,11 +416,16 @@ def _summary_sql() -> str:
         )
         columns.append(f"{side(stored)} AS {name}_before")
         columns.append(f"{side(sent)} AS {name}_after")
+    # The table's schema is POSTGRES_SCHEMA (the environment), so it is quoted
+    # through the dialect, as the ORM and db/bootstrap.py quote it.
+    table = postgresql.dialect().identifier_preparer.format_table(
+        FlagApprovalRequest.__table__
+    )
     return (
-        "SELECT "
+        "SELECT "  # nosec B608 - SUMMARISED's fixed text and the dialect-quoted table; ids are bound
         + ",\n  ".join(columns)
-        + "\nFROM (SELECT id, changes #> '{}' AS c, base #> '{}' AS b FROM "
-        + FlagApprovalRequest.__table__.fullname
+        + "\nFROM (SELECT id, changes #> '{}' AS c, base #> '{}' AS b FROM "  # nosec B608 - the table name is quoted through the dialect; ids are bound
+        + table
         + " WHERE id IN :ids OFFSET 0) AS r"
     )
 
