@@ -11,6 +11,9 @@ preview links:
   live editor credential of the experiment, whoever holds it, so the editor is
   open in one place at a time; each editor session that ends writes a
   ``visual_editor_session_closed`` entry, by the caller.
+* ``GET /api/v1/experiments/visual/page-origins`` answers, for each origin it
+  is sent, whether the editor can open a page there, by the rule opening the
+  editor applies (``visual_origin_problem``).
 
 What the link does next is in ``visual_editor.py`` and
 ``backend/app/services/visual_editor.py``.
@@ -19,9 +22,20 @@ What the link does next is in ``visual_editor.py`` and
 from __future__ import annotations
 
 import secrets
+from typing import Annotated, List
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Path,
+    Query,
+    Request,
+    Response,
+    status,
+)
+from pydantic import StringConstraints
 from sqlalchemy.orm import Session
 
 from backend.app.api import deps
@@ -32,16 +46,49 @@ from backend.app.core.security import hash_api_key
 from backend.app.models.experiment import Experiment, ExperimentStatus
 from backend.app.models.user import User
 from backend.app.models.visual_token import EDITOR_TICKET, REOPENED, VisualToken
-from backend.app.schemas.visual_editor import EditorLinkOpened
+from backend.app.schemas.visual_editor import (
+    MAX_ORIGINS_PER_CHECK,
+    EditorLinkOpened,
+    VisualPageOrigin,
+    VisualPageOrigins,
+)
 from backend.app.services import visual_editor
 from backend.app.services.audit_service import AuditActor
 from backend.app.services.visual import is_visual
 from backend.app.services.visual_origins import (
+    EVERY_SITE_ALLOWED,
+    NO_DASHBOARD_ORIGIN,
+    PAGE_ON_DASHBOARD,
     editor_link_origin_refusal,
     visual_origin_problem,
 )
 
 router = APIRouter(route_class=OffLoopRoute)
+
+#: The two refusals that do not depend on the origin, and the state each is.
+SERVER_STATES = {
+    NO_DASHBOARD_ORIGIN: "no_dashboard_origin",
+    EVERY_SITE_ALLOWED: "every_site_allowed",
+}
+
+
+async def require_experiment_change(
+    current_user: User = Depends(deps.get_current_active_user),
+) -> User:
+    """
+    Admit a caller who may change experiments, by the rule opening the
+    editor applies: a superuser, or a role, custom role or grant holding READ
+    and UPDATE on experiments.
+
+    A route dependency, so it runs before the request's own values are
+    validated. ``get_experiment_change_access`` never reads its experiment
+    argument, so None is passed.
+
+    Raises:
+        HTTPException 403: If the caller may not change experiments
+    """
+    deps.get_experiment_change_access(None, current_user)
+    return current_user
 
 
 @router.post(
@@ -169,3 +216,81 @@ def open_visual_editor(
         open_url=f"{editor_url}#{visual_editor.EDITOR_FRAGMENT}={ticket}",
         expires_at=expires_at,
     )
+
+
+@router.get(
+    "/visual/page-origins",
+    response_model=VisualPageOrigins,
+    summary="Check page origins for the visual editor (beta)",
+    response_description="An answer for each origin sent, or the server's state",
+    openapi_extra={"x-stability": "beta"},
+    dependencies=[Depends(require_experiment_change)],
+    responses={
+        401: {"description": "No sign-in, or one that is not valid"},
+        403: {"description": "The caller may not change experiments"},
+        422: {
+            "description": (
+                f"No origin was sent, more than {MAX_ORIGINS_PER_CHECK}, or a "
+                "value that is empty or longer than 300 characters"
+            )
+        },
+    },
+)
+def check_visual_page_origins(
+    response: Response,
+    origin: List[
+        Annotated[str, StringConstraints(min_length=1, max_length=300)]
+    ] = Query(
+        ...,
+        min_length=1,
+        max_length=MAX_ORIGINS_PER_CHECK,
+        description=(
+            "An origin to check, such as `https://shop.example.com`; repeat the "
+            f"parameter for each, up to {MAX_ORIGINS_PER_CHECK}. A URL is read "
+            "as its origin, as an experiment's editor page is."
+        ),
+    ),
+) -> VisualPageOrigins:
+    """
+    Whether the visual editor can open a page on each origin sent, by the
+    rule opening the editor applies to an experiment's editor page.
+
+    Admits a caller who may change experiments (READ and UPDATE), with a
+    sign-in only, never an API key. Refused, in this order: 401 with no
+    sign-in or one that is not valid; 400 for an inactive account; 403 for a
+    caller who may not change experiments; 422 for no `origin`, more than
+    11, or a value that is empty or longer than 300 characters.
+
+    Each value is read as an editor page's URL is: its origin, normalised
+    (`HTTPS://Shop.Example.com:443/cart` is `https://shop.example.com`). It is
+    answered as sent, once for each time it is sent, in the order sent:
+    allowed; `dashboard_origin` when it is the dashboard's own address; or
+    `not_allowed` when this server does not accept requests from it
+    (CORS_ORIGINS) or it is not an origin at all. `state` is `ok` then.
+
+    Two states of the server answer for every origin instead, with `origins`
+    empty: `no_dashboard_origin` when the server does not know the
+    dashboard's address (DASHBOARD_ORIGINS or PUBLIC_BASE_URL), and
+    `every_site_allowed` when CORS_ORIGINS is `*`. Sent with
+    `Cache-Control: no-store`.
+    """
+    response.headers["Cache-Control"] = "no-store"
+    answers: List[VisualPageOrigin] = []
+    for value in origin:
+        problem = visual_origin_problem({"editor_url": value, "pages": []})
+        if problem in SERVER_STATES:
+            return VisualPageOrigins(
+                state=SERVER_STATES[problem], detail=problem, origins=[]
+            )
+        if problem is None:
+            reason = None
+        elif problem == PAGE_ON_DASHBOARD:
+            reason = "dashboard_origin"
+        else:
+            reason = "not_allowed"
+        answers.append(
+            VisualPageOrigin(
+                origin=value, allowed=problem is None, reason=reason, detail=problem
+            )
+        )
+    return VisualPageOrigins(state="ok", detail=None, origins=answers)
