@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import Annotated, Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -17,7 +17,7 @@ from pydantic_core import PydanticCustomError
 from backend.app.schemas.experiment import MetricBase, MetricResponse, VariantBase
 from backend.app.schemas.segment import SEGMENT_KIND_DESCRIPTION, SegmentKind
 from backend.app.schemas.storable_text import StorableTextModel
-from backend.app.schemas.visual import VisualGoal
+from backend.app.schemas.visual import MAX_PAGES, VisualGoal
 
 #: A variant's share of the traffic, with the bounds an experiment update
 #: puts on it (``VariantBase.traffic_allocation``'s own).
@@ -50,6 +50,66 @@ class EditorLinkOpened(BaseModel):
         ),
     )
     expires_at: datetime = Field(..., description="When the link stops working.")
+
+
+#: How many origins one page-origins check answers for: a visual experiment's
+#: editor page and each of its pages, so one experiment always fits one call.
+MAX_ORIGINS_PER_CHECK = MAX_PAGES + 1
+
+
+class VisualPageOrigin(BaseModel):
+    """The answer for one origin that was sent."""
+
+    origin: str = Field(..., description="The value, as it was sent.")
+    allowed: bool = Field(
+        ...,
+        description=(
+            "Whether the visual editor can open a page there: true when this "
+            "server accepts requests from that site and it is not the "
+            "dashboard's own address."
+        ),
+    )
+    reason: Optional[Literal["dashboard_origin", "not_allowed"]] = Field(
+        ...,
+        description=(
+            "Null when allowed. `dashboard_origin`: it is the dashboard's own "
+            "address. `not_allowed`: this server does not accept requests from "
+            "it (CORS_ORIGINS), or the value is not an origin."
+        ),
+    )
+    detail: Optional[str] = Field(
+        ...,
+        description=(
+            "Null when allowed; otherwise the text opening the editor would "
+            "be refused with, which says what to change."
+        ),
+    )
+
+
+class VisualPageOrigins(BaseModel):
+    """Whether the visual editor can open pages on the origins sent."""
+
+    state: Literal["ok", "no_dashboard_origin", "every_site_allowed"] = Field(
+        ...,
+        description=(
+            "`ok`: each origin sent is answered in `origins`. "
+            "`no_dashboard_origin`: the server does not know the dashboard's "
+            "address (DASHBOARD_ORIGINS or PUBLIC_BASE_URL), so the editor "
+            "opens on no site. `every_site_allowed`: CORS_ORIGINS is `*`, so "
+            "the editor is off. In those two states `origins` is empty."
+        ),
+    )
+    detail: Optional[str] = Field(
+        ...,
+        description=(
+            "Null when `state` is `ok`; otherwise what the server's operator "
+            "has to change."
+        ),
+    )
+    origins: List[VisualPageOrigin] = Field(
+        ...,
+        description="One answer for each value sent, in the order sent.",
+    )
 
 
 class TicketClaim(StorableTextModel):

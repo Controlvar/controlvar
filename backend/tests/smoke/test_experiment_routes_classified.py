@@ -96,6 +96,8 @@ CORE_ROUTES = {
     ("DELETE", f"{E}/{{experiment_id}}/visual/preview-links"): CHANGE_UPDATE,
     # visual_editor_tickets.py (#1545): opening the visual editor
     ("POST", f"{E}/{{experiment_id}}/visual/editor-tickets"): CHANGE_UPDATE,
+    # visual_editor_tickets.py (#1545): the page-origins check
+    ("GET", f"{E}/visual/page-origins"): ROLE_ONLY,
     # results.py and post_stratification.py
     ("GET", R): READ,
     ("GET", f"{R}/daily"): READ,
@@ -169,8 +171,8 @@ EXPORT_AND_INTERACTION_ROUTES = {
 }
 EXPORT_AND_INTERACTION_PREFIXES = ("/api/v1/export/", "/api/v1/interactions/")
 
-CORE_COUNT = 55  # 53 HTTP + 1 WebSocket selected, and the explicit entry
-FULL_COUNT = 60
+CORE_COUNT = 56  # 54 HTTP + 1 WebSocket selected, and the explicit entry
+FULL_COUNT = 61
 
 
 def _full_profile() -> bool:

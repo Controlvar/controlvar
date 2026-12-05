@@ -2423,6 +2423,7 @@ def test_the_editor_routes_are_exactly_these():
         ("POST", "/api/v1/experiments/{experiment_id}/visual/preview-links"),
         ("DELETE", "/api/v1/experiments/{experiment_id}/visual/preview-links"),
         ("POST", "/api/v1/experiments/{experiment_id}/visual/editor-tickets"),
+        ("GET", "/api/v1/experiments/visual/page-origins"),
     }
     words = ("renew", "audience", "preview")
     stray = [p for m, p in editor for w in words if w in p]
