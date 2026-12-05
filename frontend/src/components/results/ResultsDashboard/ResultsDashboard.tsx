@@ -42,6 +42,7 @@ import { SequentialTestingResponse } from '@/types/sequential';
 import { ExperimentSummary } from './ExperimentSummary';
 import { SrmNotice } from './SrmNotice';
 import { ConversionWindowNotices } from './ConversionWindowNotice';
+import { ResultsRefresh } from './ResultsRefresh';
 import { BayesianPanel } from '@/components/results/Bayesian/BayesianPanel';
 import { SampleSizeMeter } from './SampleSizeMeter';
 import { ConversionChart } from '@/components/results/Visualizations/ConversionChart';
@@ -562,8 +563,9 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
     }
   }, [experimentId, fetchSampleSize]);
 
-  // Issue #28: Fetch breakdown when dimension changes
-  const fetchBreakdown = useCallback(async (dim: string | null) => {
+  // Issue #28: Fetch breakdown when dimension changes. `fresh` (Refresh
+  // results) computes a key's breakdown now instead of taking the cached one.
+  const fetchBreakdown = useCallback(async (dim: string | null, fresh = false) => {
     const request = ++breakdownRequest.current;
     if (!dim) {
       setBreakdown(null);
@@ -582,10 +584,10 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
         setBalancedGroups(b);
         setBreakdown(null);
       } else {
-        const r = await ResultsService.getResults(
-          experimentId,
-          stored ? { breakdown: dim, ...stored } : { breakdown: dim }
-        );
+        const query = stored ? { breakdown: dim, ...stored } : { breakdown: dim };
+        const r = fresh
+          ? await ResultsService.getResults(experimentId, query, { fresh: true })
+          : await ResultsService.getResults(experimentId, query);
         if (request !== breakdownRequest.current) return;
         setBreakdown(r.breakdown ?? null);
         setBalancedGroups(null);
@@ -666,6 +668,93 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
     [fetchSegment],
   );
 
+  // Refresh results (ResultsRefresh). Every panel that shows the experiment's
+  // data is asked again at once. The results and Trends stay on screen until
+  // the new ones arrive; a chosen segment, a breakdown and the CUPED tab show
+  // their own loading state while they are asked again:
+  // - the results (summary card, sample ratio and window lines, Overview,
+  //   Bayesian panel) are computed now, with the stored settings the page
+  //   already read: a refresh does not read the experiment again, so settings
+  //   changed since the page loaded need a reload;
+  // - the Sequential tab takes the new results' block or, when they carry
+  //   none and the page showed one, its own route's answer again;
+  // - the Trends series is asked again;
+  // - a breakdown by a key is computed now, and the balanced groups are asked
+  //   again, both through the breakdown's request counter;
+  // - a chosen segment's results are asked again;
+  // - the Sample Size tab is asked again with what was typed on it, and the
+  //   Planned sample card with nothing typed;
+  // - the CUPED tab is asked again once it has been opened.
+  // Only the latest refresh or page load may write the results.
+  const refreshRequest = useRef(0);
+  useEffect(() => {
+    if (loading) refreshRequest.current += 1;
+  }, [loading]);
+
+  const refreshPlannedSample = useCallback(async () => {
+    const request = ++plannedSampleRequest.current;
+    try {
+      const s = await ResultsService.getSampleSize(experimentId);
+      if (request === plannedSampleRequest.current) setPlannedSample(s);
+    } catch {
+      if (request === plannedSampleRequest.current) setPlannedSample(null);
+    }
+  }, [experimentId]);
+
+  const refreshCuped = cuped.state.status !== 'idle' ? cuped.retry : null;
+
+  const refresh = useCallback(async () => {
+    const request = ++refreshRequest.current;
+    if (selectedBreakdown) void fetchBreakdown(selectedBreakdown, true);
+    if (segmentId) void fetchSegment(segmentId);
+    void fetchSampleSize(sampleSizeOverrides);
+    if (Object.keys(sampleSizeOverrides).length > 0) void refreshPlannedSample();
+    if (refreshCuped) void refreshCuped();
+    let r: ExperimentResultsResponse;
+    let d: DailyResultsResponse;
+    try {
+      [r, d] = await Promise.all([
+        stored
+          ? ResultsService.getResults(experimentId, stored, { fresh: true })
+          : ResultsService.getResults(experimentId, undefined, { fresh: true }),
+        ResultsService.getDailyResults(experimentId),
+      ]);
+    } catch (e) {
+      if (request !== refreshRequest.current) return;
+      // As on a page load, no access or no experiment replaces the page.
+      if (e instanceof ApiError && (e.status === 403 || e.status === 404)) {
+        setError(resultsErrorMessage(e));
+        return;
+      }
+      throw e;
+    }
+    if (request !== refreshRequest.current) return;
+    setResults(r);
+    setDaily(d);
+    if (r.sequential_testing) {
+      setSequential(r.sequential_testing);
+    } else if (sequential) {
+      try {
+        const s = await ResultsService.getSequentialResults(experimentId);
+        if (request === refreshRequest.current) setSequential(s);
+      } catch {
+        if (request === refreshRequest.current) setSequential(null);
+      }
+    }
+  }, [
+    experimentId,
+    stored,
+    sequential,
+    selectedBreakdown,
+    fetchBreakdown,
+    segmentId,
+    fetchSegment,
+    sampleSizeOverrides,
+    fetchSampleSize,
+    refreshPlannedSample,
+    refreshCuped,
+  ]);
+
   // The request-state buttons unmount; focus goes to the picker, never the page.
   const focusPicker = () => document.getElementById(PICKER_ID)?.focus();
 
@@ -744,6 +833,8 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
 
   return (
     <div className="space-y-6" data-testid="results-dashboard">
+      <ResultsRefresh computedAt={results.computed_at} onRefresh={refresh} />
+
       <div className="space-y-2">
         <ResultsSegmentPicker
           value={segmentId}
