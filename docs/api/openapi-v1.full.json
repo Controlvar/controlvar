@@ -17563,6 +17563,18 @@
             "title": "Schema",
             "type": "integer"
           },
+          "split_bucketing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Schema 2 only: the split's bucketing function. md5-mod100-split-v1 is int(md5(user_id + ':' + flag_key + ':split'), 16) % 100",
+            "title": "Split Bucketing"
+          },
           "version": {
             "description": "sha256 of the content; the same value as the ETag",
             "title": "Version",
@@ -17613,6 +17625,16 @@
           "rollout_percentage": {
             "title": "Rollout Percentage",
             "type": "integer"
+          },
+          "value": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Schema 2 only: the value this rule serves the users it is on for, in place of the split's or the on value. Present only on a rule that has one.",
+            "title": "Value"
           }
         },
         "required": [
@@ -17679,6 +17701,21 @@
             "description": "What a user the flag is on for gets: a user who matches a rule and falls inside its percentage, or matches no rule and falls inside rollout_percentage. Of value_type; on local entries only.",
             "title": "On Value"
           },
+          "prerequisites": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SdkRulesetPrerequisite"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Schema 2 only: the flags this flag requires, sorted by key, each evaluated for the same user and context before the rules. The first one unmet answers enabled false, the off value and reason prerequisite. Present only on a local entry of a flag that has any.",
+            "title": "Prerequisites"
+          },
           "rollout_percentage": {
             "anyOf": [
               {
@@ -17703,6 +17740,21 @@
               }
             ],
             "title": "Rules"
+          },
+          "split": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SdkRulesetSplitEntry"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Schema 2 only: what the users the flag is on for get when no rule with a value of its own matched them, by split_bucketing, the entries taking the buckets in order. Present only on a local entry of a flag that has one.",
+            "title": "Split"
           },
           "value_type": {
             "anyOf": [
@@ -17759,6 +17811,43 @@
         "title": "SdkRulesetGroup",
         "type": "object"
       },
+      "SdkRulesetPrerequisite": {
+        "description": "Schema 2: one flag this flag requires, ``{\"key\", \"is\": \"on\"}`` or\n``{\"key\", \"value\"}``.",
+        "properties": {
+          "is": {
+            "anyOf": [
+              {
+                "const": "on",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Met when the flag named is on for the user",
+            "title": "Is"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Met when the flag named is on for the user and serves this value, compared as JSON values (3 equals 3.0; true is not 1)",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "SdkRulesetPrerequisite",
+        "type": "object"
+      },
       "SdkRulesetRule": {
         "description": "A targeting rule, in the order the server tries them.",
         "properties": {
@@ -17772,6 +17861,16 @@
           "rollout_percentage": {
             "title": "Rollout Percentage",
             "type": "integer"
+          },
+          "value": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Schema 2 only: the value this rule serves the users it is on for, in place of the split's or the on value. Present only on a rule that has one.",
+            "title": "Value"
           }
         },
         "required": [
@@ -17780,6 +17879,25 @@
           "match"
         ],
         "title": "SdkRulesetRule",
+        "type": "object"
+      },
+      "SdkRulesetSplitEntry": {
+        "description": "Schema 2: one value of a split and its share of the buckets.",
+        "properties": {
+          "value": {
+            "title": "Value"
+          },
+          "weight": {
+            "description": "A whole number from 0 to 100; the weights add up to 100",
+            "title": "Weight",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "value",
+          "weight"
+        ],
+        "title": "SdkRulesetSplitEntry",
         "type": "object"
       },
       "SegmentBreakdown": {
@@ -38034,8 +38152,28 @@
     },
     "/api/v1/sdk/ruleset": {
       "get": {
-        "description": "Every feature flag in the deployment, for a server-side SDK that evaluates\nflags locally.\n\n**Authentication**: an `X-API-Key` whose scopes include `sdk:ruleset`. A\nvalid key without it gets 403. The ruleset contains the values written in\ntargeting rules, and the values string, number and json flags serve: keep\nsuch a key on a server.\n\n**Caching**: the response carries `ETag`. Send it back in `If-None-Match`\nand an unchanged ruleset answers 304 with no body.\n\nA flag the SDK may evaluate itself is `\"evaluation\": \"local\"` and carries\nits rollout percentage and rules; `\"remote\"` means ask\n`GET /api/v1/feature-flags/evaluate/{key}`; an inactive flag is\n`{\"key\", \"active\": false}`. A string, number or json flag also carries\n`value_type` and its two values: `on_value` and `off_value` on a local\nentry, `off_value` on an inactive one. A remote entry carries no value.\nA flag whose stored values cannot be served is a remote entry whatever its\nstatus, so switching it off reaches a local SDK only when its cached\nanswer from the server expires (up to 300 s by default in the 0.1.1 and\n0.2.0 SDKs); `getAllFlags` always asks the server.",
+        "description": "Every feature flag in the deployment, for a server-side SDK that evaluates\nflags locally.\n\n**Authentication**: an `X-API-Key` whose scopes include `sdk:ruleset`. A\nvalid key without it gets 403. The ruleset contains the values written in\ntargeting rules, and the values string, number and json flags serve: keep\nsuch a key on a server.\n\n**Caching**: the response carries `ETag`. Send it back in `If-None-Match`\nand an unchanged ruleset answers 304 with no body.\n\nA flag the SDK may evaluate itself is `\"evaluation\": \"local\"` and carries\nits rollout percentage and rules; `\"remote\"` means ask\n`GET /api/v1/feature-flags/evaluate/{key}`; an inactive flag is\n`{\"key\", \"active\": false}`. A string, number or json flag also carries\n`value_type` and its two values: `on_value` and `off_value` on a local\nentry, `off_value` on an inactive one. A remote entry carries no value.\nA flag whose stored values cannot be served is a remote entry whatever its\nstatus, so switching it off reaches a local SDK only when its cached\nanswer from the server expires (up to 300 s by default in the 0.1.1 and\n0.2.0 SDKs); `getAllFlags` always asks the server.\n\n**`schema`** (beta): none, or `schema=1`, serves the format above.\n`schema=2` serves the second format: a split flag, a flag whose rules\nhave values of their own and a flag that requires other flags are local\nentries there, carrying `split`, each rule's `value` and `prerequisites`,\nand the document carries `split_bucketing`. The published SDKs ask for\nschema 1 and evaluate nothing locally from schema 2. Any other value, or\nthe parameter given twice, answers 422\n`{\"detail\": \"The ruleset schema must be 1 or 2.\"}`.",
         "operationId": "get_ruleset_api_v1_sdk_ruleset_get",
+        "parameters": [
+          {
+            "description": "The document's format: 1, the default, or 2 (beta), in which split flags, rules' own values and prerequisites are local entries. Any other value, or the parameter given twice, answers 422.",
+            "in": "query",
+            "name": "schema",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The document's format: 1, the default, or 2 (beta), in which split flags, rules' own values and prerequisites are local entries. Any other value, or the parameter given twice, answers 422.",
+              "title": "Schema"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -38055,6 +38193,9 @@
           },
           "403": {
             "description": "The API key does not carry the sdk:ruleset scope"
+          },
+          "422": {
+            "description": "schema is not exactly one 1 or one 2: {\"detail\": \"The ruleset schema must be 1 or 2.\"}"
           }
         },
         "security": [
