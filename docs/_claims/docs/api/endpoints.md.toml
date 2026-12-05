@@ -1940,20 +1940,25 @@ text = "Every call for an enrolled user records a view event (the user saw the e
 by = ["test:backend/tests/integration/api/test_tracking_assign_batch.py::TestResend::test_a_later_single_call_returns_the_same_variant_and_records_the_view"]
 
 [[unit]]
-text = "Eligibility: a new user is first checked against the global holdout, the experiment's mutual exclusion group and its targeting rules (evaluated against context)."
-by = ["test:backend/tests/integration/api/test_tracking_api.py::TestAssignEligibility::test_reason_order_is_holdout_then_mutual_exclusion_then_targeting"]
+text = "Eligibility: a new user is first checked against the global holdout, the experiment's mutual exclusion group, its targeting rules (evaluated against context) and, last, its traffic coverage."
+by = [
+    "test:backend/tests/integration/api/test_tracking_api.py::TestAssignEligibility::test_reason_order_is_holdout_then_mutual_exclusion_then_targeting",
+    "test:backend/tests/unit/services/test_coverage_draw.py::test_every_earlier_reason_wins_over_coverage",
+]
 
 [[unit]]
-text = "An ineligible user still gets 200 OK with the control variant, assigned: false and reason set to holdout, mutual_exclusion or targeting; nothing is recorded for them."
+text = "An ineligible user still gets 200 OK with the control variant, assigned: false and reason set to holdout, mutual_exclusion, targeting or coverage; nothing is recorded for them."
 by = [
     "test:backend/tests/integration/api/test_tracking_api.py::TestAssignEligibility::test_holdout_users_get_control_and_are_not_recorded",
     "test:backend/tests/integration/api/test_tracking_api.py::TestAssignEligibility::test_mutual_exclusion_assigns_each_user_to_exactly_one_experiment",
     "test:backend/tests/integration/api/test_tracking_api.py::TestAssignEligibility::test_dashboard_shaped_targeting_rules_gate_new_users",
+    "test:backend/tests/integration/api/test_experiment_coverage_assignment.py::test_outside_coverage_is_the_control_with_reason_coverage_and_nothing_recorded",
 ]
 
 [[unit]]
 text = "A user who already has an assignment keeps it."
 by = ["test:backend/tests/integration/api/test_tracking_api.py::TestAssignEligibility::test_sticky_assignment_bypasses_all_eligibility_checks"]
+count = 2
 
 [[unit]]
 text = "An experiment that is not ACTIVE: a draft, or a paused, completed or archived experiment, answers every user, enrolled or not, with 200 OK, its control variant, assigned: false and reason set to its status: draft, paused, completed or archived."
@@ -1979,10 +1984,11 @@ by = [
 ]
 
 [[unit]]
-text = "assigned is false when the user was not enrolled; reason is assigned, holdout, mutual_exclusion or targeting, or the status of an experiment that is not ACTIVE."
+text = "assigned is false when the user was not enrolled; reason is assigned, holdout, mutual_exclusion, targeting or coverage, or the status of an experiment that is not ACTIVE."
 by = [
     "test:backend/tests/integration/api/test_tracking_api.py::TestAssignEligibility::test_reason_order_is_holdout_then_mutual_exclusion_then_targeting",
     "test:backend/tests/integration/api/test_tracking_assign_not_running.py::test_each_status_answers_an_enrolled_and_a_new_user",
+    "test:backend/tests/integration/api/test_experiment_coverage_assignment.py::test_outside_coverage_is_the_control_with_reason_coverage_and_nothing_recorded",
 ]
 
 [[unit]]
@@ -2006,7 +2012,7 @@ text = "Description: Assign up to 1,000 users to an ACTIVE experiment in one req
 by = ["test:backend/tests/integration/api/test_tracking_assign_batch.py::TestRefusals::test_1000_users_are_accepted"]
 
 [[unit]]
-text = "Each user gets what POST /api/v1/tracking/assign would give them, with the bandit weights read at the start of the request: the same eligibility checks for a new user (global holdout, mutual exclusion group, targeting rules against that user's context) and the same sticky answer for a user already assigned."
+text = "Each user gets what POST /api/v1/tracking/assign would give them, with the bandit weights read at the start of the request: the same eligibility checks for a new user (global holdout, mutual exclusion group, targeting rules against that user's context, traffic coverage) and the same sticky answer for a user already assigned."
 by = ["test:backend/tests/integration/api/test_tracking_assign_batch.py::TestParity::test_each_user_gets_what_a_single_call_gives"]
 
 [[unit]]
@@ -2058,12 +2064,15 @@ text = "assignments is in request order, one entry per user."
 by = ["test:backend/tests/integration/api/test_tracking_assign_batch.py::TestParity::test_the_order_of_the_list_changes_no_answer"]
 
 [[unit]]
-text = "assigned: false means the user was not enrolled and nothing was recorded for them; variant_id is then the control, the experience to show them, and reason says why: holdout (the user is in the global holdout), mutual_exclusion (the user is enrolled in, or hashed to, another experiment of the same mutual exclusion group) or targeting (the user's context does not match the experiment's targeting rules)."
+text = "assigned: false means the user was not enrolled and nothing was recorded for them; variant_id is then the control, the experience to show them, and reason says why: holdout (the user is in the global holdout), mutual_exclusion (the user is enrolled in, or hashed to, another experiment of the same mutual exclusion group), targeting (the user's context does not match the experiment's targeting rules) or coverage (the user is outside the experiment's traffic coverage)."
 by = ["test:backend/tests/integration/api/test_tracking_assign_batch.py::TestParity::test_each_user_gets_what_a_single_call_gives"]
 
 [[unit]]
-text = "counts always has all four keys."
-by = ["test:backend/tests/integration/api/test_tracking_assign_batch.py::TestCounts::test_counts_has_all_four_keys_when_three_of_them_are_zero"]
+text = "counts always has all five keys, and they add up to the number of users sent."
+by = [
+    "test:backend/tests/integration/api/test_tracking_assign_batch.py::TestCounts::test_counts_has_all_five_keys_when_four_of_them_are_zero",
+    "test:backend/tests/integration/api/test_tracking_assign_batch.py::TestCounts::test_the_counts_add_up_to_the_users_sent_for_every_reason",
+]
 
 [[unit]]
 text = "Errors: see the table below."
@@ -3349,8 +3358,11 @@ text = "Every field of PUT /api/v1/experiments/{experiment_id} is optional: a fi
 by = ["test:backend/tests/integration/api/test_experiment_update_required_fields.py::test_omitting_required_fields_is_still_accepted"]
 
 [[unit]]
-text = "name, status, experiment_type, sequential_testing_enabled, optimization_type, correction_method and confidence_level cannot be set to null; such a request is refused with 422, nothing is changed, and the message names the field, for example name cannot be null."
-by = ["test:backend/tests/integration/api/test_experiment_update_required_fields.py::test_null_required_field_is_refused"]
+text = "name, status, experiment_type, sequential_testing_enabled, optimization_type, correction_method, confidence_level and coverage_percentage cannot be set to null; such a request is refused with 422, nothing is changed, and the message names the field, for example name cannot be null."
+by = [
+    "test:backend/tests/integration/api/test_experiment_update_required_fields.py::test_null_required_field_is_refused",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_an_update_refuses_a_value_outside_1_to_100",
+]
 
 [[unit]]
 text = "name is at most 100 characters, as on create."
@@ -3365,7 +3377,7 @@ text = "A refusal because of the experiment's state is a 400 whose detail names 
 by = ["test:backend/tests/integration/api/test_experiment_update_refusals.py::test_a_role_without_update_gets_403_before_any_state_check"]
 
 [[unit]]
-text = "Outside draft, only a superuser may change an experiment's other fields (Cannot update experiments in active status), and variants, metrics, correction_method, confidence_level, balance_within, variance_reduction_config, sequential_testing_enabled, sequential_testing_config, bayesian_enabled and bayesian_config cannot be changed by anyone, even to the value already stored (Cannot update variants for experiments in active status); a request that includes several is refused naming the first of them in that order."
+text = "Outside draft, only a superuser may change an experiment's other fields (Cannot update experiments in active status), apart from targeting_rules on a paused experiment and coverage_percentage on an active or paused one, each sent on its own by any role that may update experiments (Traffic coverage), and variants, metrics, correction_method, confidence_level, balance_within, variance_reduction_config, sequential_testing_enabled, sequential_testing_config, bayesian_enabled and bayesian_config cannot be changed by anyone, even to the value already stored (Cannot update variants for experiments in active status); a request that includes several is refused naming the first of them in that order."
 by = [
     "test:backend/tests/integration/api/test_experiment_targeting_by_state.py::test_superuser_still_changes_other_fields_when_not_draft",
     "test:backend/tests/integration/api/test_experiment_update_refusals.py::test_a_state_refusal_answers_400_with_its_detail",
@@ -3376,6 +3388,9 @@ by = [
     "test:backend/tests/integration/api/test_experiment_analysis_settings_fixed.py::test_a_body_naming_every_fixed_field_is_refused_naming_each_in_the_routes_order",
     "test:backend/tests/integration/api/test_experiment_analysis_settings_fixed.py::test_balance_within_with_an_analysis_setting_is_refused_naming_balance_within",
     "test:backend/tests/unit/api/test_experiment_update_fields_classified.py::test_the_fixed_fields_are_exactly_the_routes_list",
+    "test:backend/tests/integration/api/test_experiment_targeting_by_state.py::test_targeting_change_by_state_and_role",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_running_experiment_takes_a_raise_sent_alone_and_nothing_else_changes",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_body_without_it_is_answered_as_before",
 ]
 
 [[unit]]
@@ -3430,6 +3445,156 @@ by = [
 [[unit]]
 text = "See Balance the split within groups."
 by = ["exempt:navigation"]
+
+[[unit]]
+text = "Traffic coverage (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "coverage_percentage, sent on create or on a PUT, is the share of eligible users the experiment enrols: a whole number from 1 to 100, and 100 when a create leaves it out."
+by = [
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_create_without_it_stores_100",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_draft_takes_any_value_with_other_fields",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_37_reads_back_from_every_answer_and_the_audit_records_old_and_new",
+]
+
+[[unit]]
+text = "A new user who passes the global holdout, the experiment's mutual exclusion group and its targeting rules is enrolled only when a hash of their id and the experiment's key falls inside it; anyone else gets 200 OK with the control variant, assigned: false and reason: \"coverage\", and nothing is recorded for them."
+by = [
+    "test:backend/tests/integration/api/test_experiment_coverage_assignment.py::test_outside_coverage_is_the_control_with_reason_coverage_and_nothing_recorded",
+    "test:backend/tests/unit/services/test_coverage_draw.py::test_every_earlier_reason_wins_over_coverage",
+    "test:backend/tests/unit/services/test_coverage_draw.py::test_a_million_ids_are_admitted_exactly_as_the_oracle_says",
+]
+
+[[unit]]
+text = "Every experiment response carries it, and a clone copies it."
+by = ["test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_37_reads_back_from_every_answer_and_the_audit_records_old_and_new"]
+
+[[unit]]
+text = "Any other value answers 422 at [\"body\", \"coverage_percentage\"], and nothing is created or changed:"
+by = [
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_create_refuses_a_value_outside_1_to_100",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_an_update_refuses_a_value_outside_1_to_100",
+]
+
+[[unit]]
+text = "0: Coverage must be at least 1."
+by = [
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_create_refuses_a_value_outside_1_to_100",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_an_update_refuses_a_value_outside_1_to_100",
+    "test:backend/tests/unit/schemas/test_experiment_coverage_field.py::test_zero_says_to_pause_instead",
+]
+
+[[unit]]
+text = "To stop enrolling users, pause the experiment."
+by = [
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_create_refuses_a_value_outside_1_to_100",
+    "test:backend/tests/unit/schemas/test_experiment_coverage_field.py::test_zero_says_to_pause_instead",
+]
+
+[[unit]]
+text = "101, 10.5, 10.0, \"10\", true, and null on create: Coverage must be a whole number from 1 to 100."
+by = [
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_create_refuses_a_value_outside_1_to_100",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_an_update_refuses_a_value_outside_1_to_100",
+    "test:backend/tests/unit/schemas/test_experiment_coverage_field.py::test_a_create_refuses_every_other_value_in_the_fields_words",
+]
+
+[[unit]]
+text = "null on a PUT: coverage_percentage cannot be null."
+by = [
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_an_update_refuses_a_value_outside_1_to_100",
+    "test:backend/tests/unit/schemas/test_experiment_coverage_field.py::test_null_is_int_type_on_a_create_and_null_not_allowed_on_an_update",
+]
+
+[[unit]]
+text = "Who may change it is every role that may update experiments, a superuser no more than the others:"
+by = [
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_running_experiment_takes_a_raise_sent_alone_and_nothing_else_changes",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_running_experiment_refuses_it_with_another_field",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_role_without_update_gets_403",
+]
+
+[[unit]]
+text = "Status | A PUT with coverage_percentage"
+by = ["exempt:label"]
+
+[[unit]]
+text = "draft | Any value, with any other fields"
+by = ["test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_draft_takes_any_value_with_other_fields"]
+
+[[unit]]
+text = "active, paused | Only on its own, and not lower than the stored value; an equal value is accepted"
+by = [
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_running_experiment_takes_a_raise_sent_alone_and_nothing_else_changes",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_running_experiment_refuses_a_lower_value",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_running_experiment_refuses_it_with_another_field",
+]
+
+[[unit]]
+text = "completed, archived | Refused"
+by = ["test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_an_ended_experiment_refuses_it"]
+
+[[unit]]
+text = "Each refusal is a 400:"
+by = [
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_running_experiment_refuses_a_lower_value",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_running_experiment_refuses_it_with_another_field",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_an_ended_experiment_refuses_it",
+]
+
+[[unit]]
+text = "lower than the stored value: coverage_percentage can only be raised once the experiment has started; it is 50."
+by = [
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_running_experiment_refuses_a_lower_value",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_stale_raise_does_not_store_a_value_below_one_committed_since",
+]
+
+[[unit]]
+text = "People already in the experiment keep their variant, so a lower value would take nobody out."
+by = [
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_running_experiment_refuses_a_lower_value",
+    "test:backend/tests/integration/api/test_experiment_coverage_assignment.py::test_a_stored_assignment_wins_first_whatever_the_coverage",
+]
+
+[[unit]]
+text = "Pause or complete the experiment to stop enrolling."
+by = ["test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_running_experiment_refuses_a_lower_value"]
+
+[[unit]]
+text = "with another field, status included: While the experiment is active, coverage_percentage can be changed only on its own; send it without other fields."
+by = ["test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_running_experiment_refuses_it_with_another_field"]
+
+[[unit]]
+text = "completed or archived: coverage_percentage can be changed only while the experiment is draft, active or paused; it is completed."
+by = [
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_an_ended_experiment_refuses_it",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_raise_does_not_change_an_experiment_just_completed",
+]
+
+[[unit]]
+text = "Each names the stored value or status."
+by = [
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_running_experiment_refuses_a_lower_value",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_running_experiment_refuses_it_with_another_field",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_an_ended_experiment_refuses_it",
+]
+
+[[unit]]
+text = "Raising it enrols more users and moves nobody: everyone already in keeps their variant, and each user it adds gets the variant the split gives them at 100."
+by = [
+    "test:backend/tests/integration/api/test_experiment_coverage_assignment.py::test_a_developers_put_raising_10_to_37_adds_users_and_moves_nobody",
+    "test:backend/tests/integration/api/test_experiment_coverage_assignment.py::test_a_raise_from_10_to_37_adds_users_and_moves_nobody",
+]
+
+[[unit]]
+text = "The rule is checked again on the experiment as stored when the change is written, so a start, a completion or another raise that lands first decides the answer."
+by = [
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_stale_raise_does_not_store_a_value_below_one_committed_since",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_drafts_value_does_not_land_on_an_experiment_just_started",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_raise_does_not_change_an_experiment_just_completed",
+    "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_drafts_change_with_another_field_does_not_land_once_started",
+]
 
 [[unit]]
 text = "Unarchive Experiment (beta)"

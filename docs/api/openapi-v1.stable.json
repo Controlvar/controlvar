@@ -1753,7 +1753,7 @@
             "type": "boolean"
           },
           "reason": {
-            "description": "assigned | holdout | mutual_exclusion | targeting",
+            "description": "assigned | holdout | mutual_exclusion | targeting | coverage",
             "title": "Reason",
             "type": "string"
           },
@@ -1782,6 +1782,11 @@
           "assigned": {
             "default": 0,
             "title": "Assigned",
+            "type": "integer"
+          },
+          "coverage": {
+            "default": 0,
+            "title": "Coverage",
             "type": "integer"
           },
           "holdout": {
@@ -5170,6 +5175,14 @@
             "default": "benjamini_hochberg",
             "description": "Multiple-comparison correction the results apply across the treatments of each metric: none, bonferroni or benjamini_hochberg (default). A request to the results may name another for that request only. Locked once the experiment leaves draft."
           },
+          "coverage_percentage": {
+            "default": 100,
+            "description": "Beta. Traffic coverage: the share of eligible users the experiment enrols, a whole number from 1 to 100 (default 100). A new user who passes the global holdout, the exclusion group and the targeting rules is enrolled when a hash of their id and the experiment's key falls inside it; anyone else gets the control with `assigned: false` and reason `coverage`, and nothing is recorded for them. Raising it enrols more users and moves nobody already in.",
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Coverage Percentage",
+            "type": "integer"
+          },
           "description": {
             "anyOf": [
               {
@@ -5453,6 +5466,12 @@
             "$ref": "#/components/schemas/CorrectionMethod",
             "default": "benjamini_hochberg",
             "description": "Multiple-comparison correction the results apply across the treatments of each metric: none, bonferroni or benjamini_hochberg (default). A request to the results may name another for that request only. Locked once the experiment leaves draft."
+          },
+          "coverage_percentage": {
+            "default": 100,
+            "description": "Beta. Traffic coverage: the share of eligible users the experiment enrols, a whole number from 1 to 100 (default 100). A new user who passes the global holdout, the exclusion group and the targeting rules is enrolled when a hash of their id and the experiment's key falls inside it; anyone else gets the control with `assigned: false` and reason `coverage`, and nothing is recorded for them. Raising it enrols more users and moves nobody already in.",
+            "title": "Coverage Percentage",
+            "type": "integer"
           },
           "created_at": {
             "format": "date-time",
@@ -5836,6 +5855,12 @@
             "$ref": "#/components/schemas/CorrectionMethod",
             "default": "benjamini_hochberg",
             "description": "Multiple-comparison correction the results apply across the treatments of each metric: none, bonferroni or benjamini_hochberg (default). A request to the results may name another for that request only. Locked once the experiment leaves draft."
+          },
+          "coverage_percentage": {
+            "default": 100,
+            "description": "Beta. Traffic coverage: the share of eligible users the experiment enrols, a whole number from 1 to 100 (default 100). A new user who passes the global holdout, the exclusion group and the targeting rules is enrolled when a hash of their id and the experiment's key falls inside it; anyone else gets the control with `assigned: false` and reason `coverage`, and nothing is recorded for them. Raising it enrols more users and moves nobody already in.",
+            "title": "Coverage Percentage",
+            "type": "integer"
           },
           "created_at": {
             "format": "date-time",
@@ -6360,7 +6385,7 @@
         "type": "string"
       },
       "ExperimentUpdate": {
-        "description": "Model for updating an experiment.\n\nEvery field is optional: a field left out is not changed. `name`,\n`status`, `experiment_type`, `sequential_testing_enabled`,\n`optimization_type`, `correction_method` and `confidence_level` cannot be\nset to null; a request that does is refused with 422.",
+        "description": "Model for updating an experiment.\n\nEvery field is optional: a field left out is not changed. `name`,\n`status`, `experiment_type`, `sequential_testing_enabled`,\n`optimization_type`, `correction_method`, `confidence_level` and\n`coverage_percentage` cannot be set to null; a request that does is\nrefused with 422.",
         "example": {
           "description": "Testing different button colors with updated hypothesis",
           "hypothesis": "Changing the button color to dark blue will increase conversion rates",
@@ -6417,6 +6442,13 @@
           "correction_method": {
             "$ref": "#/components/schemas/CorrectionMethod",
             "description": "Multiple-comparison correction the results apply across the treatments of each metric: none, bonferroni or benjamini_hochberg (default). A request to the results may name another for that request only. Locked once the experiment leaves draft. Changeable only while the experiment is a draft; cannot be null."
+          },
+          "coverage_percentage": {
+            "description": "Beta. Traffic coverage: the share of eligible users the experiment enrols, a whole number from 1 to 100 (default 100). A new user who passes the global holdout, the exclusion group and the targeting rules is enrolled when a hash of their id and the experiment's key falls inside it; anyone else gets the control with `assigned: false` and reason `coverage`, and nothing is recorded for them. Raising it enrols more users and moves nobody already in. On a draft it may change with other fields. On an active or paused experiment it may only be raised (an equal value is accepted), and only when it is the one field sent. It cannot change once the experiment is completed or archived, and cannot be null.",
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Coverage Percentage",
+            "type": "integer"
           },
           "description": {
             "anyOf": [
@@ -16009,7 +16041,7 @@
         "type": "string"
       },
       "VariantAssignmentResponse": {
-        "description": "Response for POST /tracking/assign: the variant a user was assigned to.\n\nUsers that are not eligible (global holdout, mutual exclusion group or\ntargeting rules), and every user of an experiment that is not ACTIVE,\nstill get HTTP 200 with the experiment's control variant so SDKs render\nthe default experience; ``assigned`` is ``False`` and ``reason`` says\nwhy.  No assignment and no view event is recorded for them.",
+        "description": "Response for POST /tracking/assign: the variant a user was assigned to.\n\nUsers that are not eligible (global holdout, mutual exclusion group,\ntargeting rules or traffic coverage), and every user of an experiment that\nis not ACTIVE, still get HTTP 200 with the experiment's control variant so\nSDKs render the default experience; ``assigned`` is ``False`` and\n``reason`` says why.  No assignment and no view event is recorded for them.",
         "example": {
           "assigned": false,
           "configuration": {
@@ -16052,7 +16084,7 @@
           },
           "reason": {
             "default": "assigned",
-            "description": "assigned | holdout | mutual_exclusion | targeting, or the status of an experiment that is not ACTIVE: draft | paused | completed | archived",
+            "description": "assigned | holdout | mutual_exclusion | targeting | coverage, or the status of an experiment that is not ACTIVE: draft | paused | completed | archived",
             "title": "Reason",
             "type": "string"
           },
@@ -16934,7 +16966,7 @@
             "title": "Goals"
           },
           "reason": {
-            "description": "As POST /api/v1/tracking/assign answers it: assigned, holdout, mutual_exclusion or targeting.",
+            "description": "As POST /api/v1/tracking/assign answers it: assigned, holdout, mutual_exclusion, targeting or coverage.",
             "title": "Reason",
             "type": "string"
           },
@@ -21979,7 +22011,7 @@
         ]
       },
       "put": {
-        "description": "Update experiment.\n\nThis endpoint allows users to update an existing experiment.\nThe caller's role must hold UPDATE on experiments; who created the\nexperiment is not considered.\n\nFields that can be updated:\n- Basic properties: name, description, hypothesis\n- Variants: if experiment is in DRAFT status\n- Metrics: if experiment is in DRAFT status\n- `balance_within`: if experiment is in DRAFT status, for every role\n  including superusers\n- Analysis settings (`correction_method`, `confidence_level`,\n  `variance_reduction_config`, `sequential_testing_enabled`,\n  `sequential_testing_config`, `bayesian_enabled`, `bayesian_config`):\n  if experiment is in DRAFT status, for every role including superusers.\n  Outside DRAFT a request that includes one is refused, even when the\n  value equals the stored one or is null. To change one on a running\n  experiment, clone it (`POST /api/v1/experiments/{id}/clone`, a draft\n  copy) and set it on the copy.\n- Targeting (`targeting_rules`): while the experiment is DRAFT or PAUSED,\n  for every role including superusers. On a PAUSED experiment it must be\n  the only field in the request. On an ACTIVE, COMPLETED or ARCHIVED\n  experiment a request that includes `targeting_rules` is refused, even\n  when the value equals the stored one; pause the experiment first.\n  People already assigned keep their variant; the new rules apply to\n  people not yet in the experiment once it is resumed.\n\n`status` is not changed by an update, for any role including superusers.\nA `status` equal to the current one is accepted and changes nothing, so an\nexperiment fetched with GET can be sent back. Any other value is refused\nwith 422; status changes through `POST /api/v1/experiments/{id}/start`,\n`/pause`, `/complete` or `/archive`. `status` still counts as a field\nsent, so on a PAUSED experiment `targeting_rules` must be sent without it.\n\n`schedule` is not applied here: a request that contains it, with any\nvalue including null, is refused with 422. Schedule an experiment with\n`PUT /api/v1/experiments/{experiment_id}/schedule`.\n\nReturns:\n    ExperimentResponse: The updated experiment\n\nRaises:\n    HTTPException 403: If the caller's role does not hold UPDATE on\n        experiments. This is checked before the experiment's state.\n    HTTPException 400: If the experiment's state does not allow the change\n        (the detail names the state): any change to a non-DRAFT experiment\n        by a non-superuser, other than targeting alone on a PAUSED one;\n        targeting outside DRAFT or PAUSED; targeting with other fields on\n        a PAUSED experiment; variants, metrics, `balance_within` or an\n        analysis setting outside DRAFT\n    HTTPException 404: If the experiment doesn't exist\n    HTTPException 422: If `targeting_rules` is not a valid rule set,\n        `status` differs from the experiment's current status, the\n        request contains `schedule`, `metrics` is an empty list or repeats\n        a metric name, or a request sending `variants`,\n        `split_url_config` or `experiment_type` would leave a split URL\n        experiment whose `split_url_config` does not match its variants.\n        An empty or repeating `metrics` is refused before the\n        experiment's existence or its state is checked.\n        Also (#1545): `visual_config: null` on a visual draft, and\n        `visual_config` on a draft with a scheduled start, at\n        `[\"body\", \"visual_config\"]`; and, at the field the rule is about,\n        a result in which page changes sit on the control or on an\n        experiment without `visual_config`, a goal's event_name is no\n        metric's, or a split URL experiment has `visual_config`.\n\nA variant sent without `visual_changes` keeps the page changes stored\nfor the variant of the same name; `visual_changes: null` removes them.",
+        "description": "Update experiment.\n\nThis endpoint allows users to update an existing experiment.\nThe caller's role must hold UPDATE on experiments; who created the\nexperiment is not considered.\n\nFields that can be updated:\n- Basic properties: name, description, hypothesis\n- Variants: if experiment is in DRAFT status\n- Metrics: if experiment is in DRAFT status\n- `balance_within`: if experiment is in DRAFT status, for every role\n  including superusers\n- Analysis settings (`correction_method`, `confidence_level`,\n  `variance_reduction_config`, `sequential_testing_enabled`,\n  `sequential_testing_config`, `bayesian_enabled`, `bayesian_config`):\n  if experiment is in DRAFT status, for every role including superusers.\n  Outside DRAFT a request that includes one is refused, even when the\n  value equals the stored one or is null. To change one on a running\n  experiment, clone it (`POST /api/v1/experiments/{id}/clone`, a draft\n  copy) and set it on the copy.\n- Targeting (`targeting_rules`): while the experiment is DRAFT or PAUSED,\n  for every role including superusers. On a PAUSED experiment it must be\n  the only field in the request. On an ACTIVE, COMPLETED or ARCHIVED\n  experiment a request that includes `targeting_rules` is refused, even\n  when the value equals the stored one; pause the experiment first.\n  People already assigned keep their variant; the new rules apply to\n  people not yet in the experiment once it is resumed.\n- Traffic coverage (`coverage_percentage`, beta), for every role that may\n  update, a superuser no more than the others: on a DRAFT, any value\n  with other fields; on an ACTIVE or PAUSED experiment it must be the\n  only field in the request and may only be raised (an equal value is\n  accepted); on a COMPLETED or ARCHIVED experiment it is refused. People\n  already in the experiment keep their variant. The rule is checked again\n  on the experiment as stored when the change is written, so a start,\n  completion or raise that lands first is not overwritten.\n\n`status` is not changed by an update, for any role including superusers.\nA `status` equal to the current one is accepted and changes nothing, so an\nexperiment fetched with GET can be sent back. Any other value is refused\nwith 422; status changes through `POST /api/v1/experiments/{id}/start`,\n`/pause`, `/complete` or `/archive`. `status` still counts as a field\nsent, so on a PAUSED experiment `targeting_rules` must be sent without it.\n\n`schedule` is not applied here: a request that contains it, with any\nvalue including null, is refused with 422. Schedule an experiment with\n`PUT /api/v1/experiments/{experiment_id}/schedule`.\n\nReturns:\n    ExperimentResponse: The updated experiment\n\nRaises:\n    HTTPException 403: If the caller's role does not hold UPDATE on\n        experiments. This is checked before the experiment's state.\n    HTTPException 400: If the experiment's state does not allow the change\n        (the detail names the state): any change to a non-DRAFT experiment\n        by a non-superuser, other than targeting alone on a PAUSED one or\n        `coverage_percentage` alone on an ACTIVE or PAUSED one;\n        targeting outside DRAFT or PAUSED; targeting with other fields on\n        a PAUSED experiment; `coverage_percentage` on a COMPLETED or\n        ARCHIVED experiment, with other fields on an ACTIVE or PAUSED\n        one, or lower than the stored value there; variants, metrics,\n        `balance_within` or an analysis setting outside DRAFT\n    HTTPException 404: If the experiment doesn't exist\n    HTTPException 422: If `targeting_rules` is not a valid rule set,\n        `status` differs from the experiment's current status, the\n        request contains `schedule`, `metrics` is an empty list or repeats\n        a metric name, or a request sending `variants`,\n        `split_url_config` or `experiment_type` would leave a split URL\n        experiment whose `split_url_config` does not match its variants.\n        An empty or repeating `metrics` is refused before the\n        experiment's existence or its state is checked.\n        Also (#1545): `visual_config: null` on a visual draft, and\n        `visual_config` on a draft with a scheduled start, at\n        `[\"body\", \"visual_config\"]`; and, at the field the rule is about,\n        a result in which page changes sit on the control or on an\n        experiment without `visual_config`, a goal's event_name is no\n        metric's, or a split URL experiment has `visual_config`.\n\nA variant sent without `visual_changes` keeps the page changes stored\nfor the variant of the same name; `visual_changes: null` removes them.",
         "operationId": "update_experiment_api_v1_experiments__experiment_id__put",
         "parameters": [
           {
@@ -23018,7 +23050,7 @@
     },
     "/api/v1/experiments/{experiment_id}/split-url/preview": {
       "get": {
-        "description": "Returns the URL that visitor id gets now, without recording anything:\ntheir stored variant if they have one, else the variant a new visitor with\nthat id would get (the bandit weights for a bandit experiment, else the\ntraffic allocation). It checks no eligibility rule: a visitor the global\nholdout, mutual exclusion or targeting would keep out is served the\ncontrol page by POST /api/v1/tracking/split-url/assign instead.\n\nFor ADMIN and DEVELOPER users (and superusers). A deployment without split\nURL testing (the core profile) answers 501.",
+        "description": "Returns the URL that visitor id gets now, without recording anything:\ntheir stored variant if they have one, else the variant a new visitor with\nthat id would get (the bandit weights for a bandit experiment, else the\ntraffic allocation). It checks no eligibility rule: a visitor the global\nholdout, mutual exclusion, targeting or traffic coverage would keep out is\nserved the control page by POST /api/v1/tracking/split-url/assign instead.\n\nFor ADMIN and DEVELOPER users (and superusers). A deployment without split\nURL testing (the core profile) answers 501.",
         "operationId": "preview_split_url_assignment_api_v1_experiments__experiment_id__split_url_preview_get",
         "parameters": [
           {
@@ -31410,7 +31442,7 @@
     },
     "/api/v1/tracking/assign": {
       "post": {
-        "description": "Assign a user to an experiment variant.\n\nThis endpoint assigns a user to a variant of the specified experiment.\nIt handles consistent assignment for returning users.\n\nThe assignment is deterministic based on:\n- User ID\n- Experiment ID\n- Targeting rules\n- Traffic allocation percentages\n\nFor an experiment that balances within groups, a new user's variant also\ndepends on the users of their group assigned before them.\n\nThis means that the same user will always get the same variant assignment\nfor a specific experiment, including across experiments in the same mutual\nexclusion group: a user enrolled in one experiment of a group is not\nenrolled in another, even as experiments in the group are activated,\npaused or resumed.\n\nNew users are first checked for eligibility: the global holdout, the\nexperiment's mutual exclusion group and its targeting rules (evaluated\nagainst ``context``; top-level keys also answer ``user.<key>`` /\n``device.<key>`` / ``app.<key>``).  Ineligible users receive HTTP 200 with\nthe control variant, ``assigned: false`` and ``reason`` set to\n``holdout`` | ``mutual_exclusion`` | ``targeting``; nothing is recorded\nfor them.  Existing assignments are always returned as-is.\n\nAn experiment that is not ACTIVE (a draft, or paused, completed or\narchived) answers every user, enrolled or not, with HTTP 200, its control\nvariant, ``assigned: false`` and ``reason`` set to its status: ``draft``\n| ``paused`` | ``completed`` | ``archived``.  Nothing is recorded, and\nusers who were assigned keep their assignment, so a resumed experiment\ngives them their variant again.  A draft with no control variant answers\n404.\n\n**Authentication**: Requires a valid API key in the X-API-Key header.\n\nReturns:\n    VariantAssignmentResponse: The variant assignment with configuration\n    details plus ``assigned`` / ``reason``\n\nRaises:\n    HTTPException 401: If the API key is invalid\n    HTTPException 404: If no experiment has the key, or a draft has no\n        control variant\n    HTTPException 500: If there's an error during assignment",
+        "description": "Assign a user to an experiment variant.\n\nThis endpoint assigns a user to a variant of the specified experiment.\nIt handles consistent assignment for returning users.\n\nThe assignment is deterministic based on:\n- User ID\n- Experiment ID\n- Targeting rules\n- Traffic allocation percentages\n\nFor an experiment that balances within groups, a new user's variant also\ndepends on the users of their group assigned before them.\n\nThis means that the same user will always get the same variant assignment\nfor a specific experiment, including across experiments in the same mutual\nexclusion group: a user enrolled in one experiment of a group is not\nenrolled in another, even as experiments in the group are activated,\npaused or resumed.\n\nNew users are first checked for eligibility: the global holdout, the\nexperiment's mutual exclusion group, its targeting rules (evaluated\nagainst ``context``; top-level keys also answer ``user.<key>`` /\n``device.<key>`` / ``app.<key>``) and, last, its traffic coverage (beta;\n``coverage_percentage``, a hash of the user id and the experiment's key).\nIneligible users receive HTTP 200 with the control variant,\n``assigned: false`` and ``reason`` set to ``holdout`` |\n``mutual_exclusion`` | ``targeting`` | ``coverage``; nothing is recorded\nfor them.  Existing assignments are always returned as-is.\n\nAn experiment that is not ACTIVE (a draft, or paused, completed or\narchived) answers every user, enrolled or not, with HTTP 200, its control\nvariant, ``assigned: false`` and ``reason`` set to its status: ``draft``\n| ``paused`` | ``completed`` | ``archived``.  Nothing is recorded, and\nusers who were assigned keep their assignment, so a resumed experiment\ngives them their variant again.  A draft with no control variant answers\n404.\n\n**Authentication**: Requires a valid API key in the X-API-Key header.\n\nReturns:\n    VariantAssignmentResponse: The variant assignment with configuration\n    details plus ``assigned`` / ``reason``\n\nRaises:\n    HTTPException 401: If the API key is invalid\n    HTTPException 404: If no experiment has the key, or a draft has no\n        control variant\n    HTTPException 500: If there's an error during assignment",
         "operationId": "assign_user_to_experiment_api_v1_tracking_assign_post",
         "requestBody": {
           "content": {
@@ -31458,7 +31490,7 @@
     },
     "/api/v1/tracking/assign/batch": {
       "post": {
-        "description": "Assign up to 1,000 users to an ACTIVE experiment in one request.\n\nEach user gets what ``POST /api/v1/tracking/assign`` would give them, with\nthe bandit weights read at the start of the request: the same eligibility\nchecks for a new user (global holdout, mutual exclusion group, targeting\nrules against that user's ``context``) and the same sticky answer for a\nuser already assigned. Users are processed in request order and each new\nassignment is committed on its own, as N single calls would be. For an\nexperiment that balances within groups, the same list sent in another\norder can split differently; each user keeps the variant they got.\n\nOnly assignments are recorded, never a view event: the user's first\n``POST /api/v1/tracking/assign`` records that they saw the experiment.\n\n**Authentication**: an API key with the ``sdk:ruleset`` scope, whose owner\ncan change feature flags and experiments: ADMIN, DEVELOPER, a superuser, or\nin the full profile anyone whose custom roles or direct grants give\n``feature_flag (update)`` and ``experiment (update)``. A key whose owner can\nchange feature flags but not experiments is refused with 403 before anyone\nis assigned.\n\nAn ``async def`` route that runs the batch in a worker thread, so a batch\ndoes not hold the event loop while it works through its users.",
+        "description": "Assign up to 1,000 users to an ACTIVE experiment in one request.\n\nEach user gets what ``POST /api/v1/tracking/assign`` would give them, with\nthe bandit weights read at the start of the request: the same eligibility\nchecks for a new user (global holdout, mutual exclusion group, targeting\nrules against that user's ``context``, traffic coverage) and the same\nsticky answer for a user already assigned. ``counts`` has a key for each\nof the five ``reason`` values a user of an ACTIVE experiment can get. Users are processed in request order and each new\nassignment is committed on its own, as N single calls would be. For an\nexperiment that balances within groups, the same list sent in another\norder can split differently; each user keeps the variant they got.\n\nOnly assignments are recorded, never a view event: the user's first\n``POST /api/v1/tracking/assign`` records that they saw the experiment.\n\n**Authentication**: an API key with the ``sdk:ruleset`` scope, whose owner\ncan change feature flags and experiments: ADMIN, DEVELOPER, a superuser, or\nin the full profile anyone whose custom roles or direct grants give\n``feature_flag (update)`` and ``experiment (update)``. A key whose owner can\nchange feature flags but not experiments is refused with 403 before anyone\nis assigned.\n\nAn ``async def`` route that runs the batch in a worker thread, so a batch\ndoes not hold the event loop while it works through its users.",
         "operationId": "assign_users_to_experiment_batch_api_v1_tracking_assign_batch_post",
         "requestBody": {
           "content": {

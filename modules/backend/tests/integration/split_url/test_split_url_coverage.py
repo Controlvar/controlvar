@@ -4,7 +4,8 @@ A crawler never reaches ``/tracking/assign``: the assign route answers it from
 its own branch, with the variant a new visitor would get and nothing recorded.
 That branch checks the experiment's traffic coverage itself, so a crawler
 outside it is served the control page, as a person outside it is, and keeps the
-``bot`` reason. The check sits in the route, not in
+``bot`` reason. A person outside it gets the reason ``coverage``, which the
+reference integration reports as not enrolled. The check sits in the route, not in
 ``split_url_service.new_visitor_variant``, which the preview shares: the
 preview checks no rule, coverage included. At weights 0/100 every new visitor
 the weights choose is sent to the treatment, so the control can only come from
@@ -21,11 +22,14 @@ from typing import Dict
 
 import pytest
 
+from modules.backend.app.api.v1.endpoints.split_url_routing import REASONS
+from modules.backend.tests.integration.split_url.controlvar_split_url import SplitUrl
 from modules.backend.tests.integration.split_url.test_split_url_assign_e2e import (
     exposures,
     rows,
     visit,
 )
+from modules.backend.tests.integration.split_url.transport import client_transport
 
 pytestmark = [pytest.mark.integration, pytest.mark.requires_db]
 
@@ -105,6 +109,33 @@ def test_a_person_and_a_crawler_outside_coverage_both_get_the_control(
         assert (crawler["action"], crawler["variant_name"]) == ("serve", "Control")
         assert (person["action"], person["variant_name"]) == ("serve", "Control")
         assert (person["reason"], person["assigned"]) == ("coverage", False)
+
+
+@pytest.mark.regression
+def test_a_person_outside_coverage_is_reported_as_not_enrolled_by_the_integration(
+    admin_client, split_experiment, db_session
+):
+    """``coverage`` is one of the route's reasons, and the reference
+    integration, run against the route as a site runs it, serves a person
+    outside coverage the page with ``X-Split-URL: not-enrolled``, as it does
+    one the holdout keeps out; a person inside is sent to the variant."""
+    _covered(db_session, split_experiment, 10)
+    outside = [u for u in IDS if not oracle_in(u, KEY, 10)][:10]
+    inside = [u for u in IDS if oracle_in(u, KEY, 10)][:3]
+    split_url = SplitUrl("http://api", "key", http=client_transport(admin_client))
+
+    assert "coverage" in REASONS
+    for user_id in outside:
+        answer = split_url.answer(
+            "GET", "e.com", "/checkout", "", f"controlvar_uid={user_id}"
+        )
+        assert (answer.outcome, answer.status) == ("not-enrolled", None), user_id
+        assert ("X-Split-URL", "not-enrolled") in answer.headers
+    for user_id in inside:
+        answer = split_url.answer(
+            "GET", "e.com", "/checkout", "", f"controlvar_uid={user_id}"
+        )
+        assert (answer.outcome, answer.status) == ("redirected", 302), user_id
 
 
 @pytest.mark.regression

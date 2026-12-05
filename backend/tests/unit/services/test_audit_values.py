@@ -106,6 +106,24 @@ def test_an_update_records_changed_values_and_names_only_fields():
     assert "secret" not in json.dumps([old, new])
 
 
+@pytest.mark.regression
+def test_an_experiments_coverage_change_is_recorded_as_values():
+    """#1932: a change of traffic coverage records the old and new values,
+    and a create records the coverage it was made with. The snapshot reads a
+    field the row lacks as null, so without the field in the list these
+    entries would say nothing about coverage."""
+    row = SimpleNamespace(key="k", name="n", status=ExperimentStatus.ACTIVE)
+    row.coverage_percentage = 37
+    before = audit_snapshot(EntityType.EXPERIMENT, row)
+    row.coverage_percentage = 50
+
+    old, new = audit_changes(before, audit_snapshot(EntityType.EXPERIMENT, row))
+
+    assert (old, new) == ({"coverage_percentage": 37}, {"coverage_percentage": 50})
+    assert audit_identity(before)["coverage_percentage"] == 37
+    assert "coverage_percentage" in AUDIT_VALUE_FIELDS[EntityType.EXPERIMENT]
+
+
 #: The feature-flag columns no audit entry records, each with its reason.
 #: B8 (#1497): every column is a value field, a name-only field or listed
 #: here, so a new column cannot be left unclassified.

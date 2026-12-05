@@ -29,7 +29,10 @@ from backend.app.core.targeting_adapter import (
     TargetingRulesError,
     validate_experiment_targeting,
 )
-from backend.app.models.experiment import MAX_CONVERSION_WINDOW_HOURS
+from backend.app.models.experiment import (
+    MAX_CONVERSION_WINDOW_HOURS,
+    MAX_COVERAGE_PERCENTAGE,
+)
 from backend.app.schemas.balance_within import BalanceWithin
 from backend.app.schemas.bandit import OptimizationType
 from backend.app.schemas.bayesian import BayesianConfig
@@ -596,6 +599,53 @@ VISUAL_CONFIG_DESCRIPTION = (
     "design_etag. Stored and returned; nothing applies it to a page yet."
 )
 
+#: The smallest traffic coverage (#1932). The largest is the model's
+#: ``MAX_COVERAGE_PERCENTAGE``, 100, which enrols every eligible user.
+MIN_COVERAGE_PERCENTAGE = 1
+
+#: ``coverage_percentage`` on a create, an update and the response (#1932).
+COVERAGE_DESCRIPTION = (
+    "Beta. Traffic coverage: the share of eligible users the experiment "
+    "enrols, a whole number from 1 to 100 (default 100). A new user who "
+    "passes the global holdout, the exclusion group and the targeting rules "
+    "is enrolled when a hash of their id and the experiment's key falls "
+    "inside it; anyone else gets the control with `assigned: false` and "
+    "reason `coverage`, and nothing is recorded for them. Raising it enrols "
+    "more users and moves nobody already in."
+)
+#: Ends the update's description of ``coverage_percentage``: when it may change.
+COVERAGE_CHANGE_RULE = (
+    " On a draft it may change with other fields. On an active or paused "
+    "experiment it may only be raised (an equal value is accepted), and only "
+    "when it is the one field sent. It cannot change once the experiment is "
+    "completed or archived, and cannot be null."
+)
+#: The 422 message for a coverage that is not a whole number from 1 to 100.
+COVERAGE_ERROR = "Coverage must be a whole number from 1 to 100."
+#: The 422 message for a coverage below 1.
+COVERAGE_BELOW_ONE_ERROR = (
+    "Coverage must be at least 1. To stop enrolling users, pause the experiment."
+)
+
+
+def checked_coverage(value: Any) -> Any:
+    """Refuse a ``coverage_percentage`` that is not a whole number from 1 to
+    100, in the field's own words (#1932). Called from a ``mode="before"``
+    validator, so it sees the raw value: 10.0, "10", true and null are
+    refused as ``int_type``, never read as 10 or 1, and so is NaN given to
+    the model directly. Over HTTP a NaN never gets here: the application's
+    check of every JSON body (``finite_json``) refuses it first, as
+    ``finite_number`` at the same place. A value below 1 is
+    ``greater_than_equal`` and one above 100 ``less_than_equal``. Nothing in
+    a message comes from the value."""
+    if type(value) is not int:  # bool is an int subclass, and is refused
+        raise PydanticCustomError("int_type", COVERAGE_ERROR)
+    if value < MIN_COVERAGE_PERCENTAGE:
+        raise PydanticCustomError("greater_than_equal", COVERAGE_BELOW_ONE_ERROR)
+    if value > MAX_COVERAGE_PERCENTAGE:
+        raise PydanticCustomError("less_than_equal", COVERAGE_ERROR)
+    return value
+
 
 class ExperimentCreate(ExperimentBase):
     """Model for creating a new experiment."""
@@ -683,6 +733,14 @@ class ExperimentCreate(ExperimentBase):
         description=CONFIDENCE_LEVEL_DESCRIPTION,
     )
 
+    # #1932: not Optional, so null is refused as a value of the wrong type.
+    coverage_percentage: StrictInt = Field(
+        default=MAX_COVERAGE_PERCENTAGE,
+        ge=MIN_COVERAGE_PERCENTAGE,
+        le=MAX_COVERAGE_PERCENTAGE,
+        description=COVERAGE_DESCRIPTION,
+    )
+
     model_config = ConfigDict(
         json_schema_extra={
             "example": {
@@ -762,6 +820,13 @@ class ExperimentCreate(ExperimentBase):
         from the first one's dump, and the value is returned unchanged.
         """
         return _checked_targeting_rules(value)
+
+    @field_validator("coverage_percentage", mode="before")
+    @classmethod
+    def refuse_coverage_outside_1_to_100(cls, value: Any) -> Any:
+        """A coverage that is not a whole number from 1 to 100 answers 422 at
+        the field, in its own words (#1932); null included."""
+        return checked_coverage(value)
 
     @field_validator("metrics")
     @classmethod
@@ -870,6 +935,7 @@ NOT_NULL_UPDATE_FIELDS = (
     "optimization_type",
     "correction_method",
     "confidence_level",
+    "coverage_percentage",
 )
 
 
@@ -890,8 +956,9 @@ class ExperimentUpdate(BaseModel):
 
     Every field is optional: a field left out is not changed. `name`,
     `status`, `experiment_type`, `sequential_testing_enabled`,
-    `optimization_type`, `correction_method` and `confidence_level` cannot be
-    set to null; a request that does is refused with 422.
+    `optimization_type`, `correction_method`, `confidence_level` and
+    `coverage_percentage` cannot be set to null; a request that does is
+    refused with 422.
     """
 
     # The NOT_NULL_UPDATE_FIELDS default to None only to mean "not sent":
@@ -1026,6 +1093,15 @@ class ExperimentUpdate(BaseModel):
         + " Changeable only while the experiment is a draft; cannot be null.",
     )
 
+    # #1932: who may change it and when is the update route's rule
+    # (``_refuse_coverage_change``); the schema holds the value to 1-100.
+    coverage_percentage: StrictInt = Field(
+        default=None,
+        ge=MIN_COVERAGE_PERCENTAGE,
+        le=MAX_COVERAGE_PERCENTAGE,
+        description=COVERAGE_DESCRIPTION + COVERAGE_CHANGE_RULE,
+    )
+
     model_config = ConfigDict(
         json_schema_extra={
             "example": {
@@ -1046,6 +1122,15 @@ class ExperimentUpdate(BaseModel):
                 "null_not_allowed", f"{info.field_name} cannot be null"
             )
         return value
+
+    @field_validator("coverage_percentage", mode="before")
+    @classmethod
+    def refuse_coverage_outside_1_to_100(cls, value: Any) -> Any:
+        """As on a create (#1932); null is left to ``refuse_null``, so it is
+        ``null_not_allowed`` whichever of the two runs first."""
+        if value is None:
+            return value
+        return checked_coverage(value)
 
     @field_validator("schedule", mode="before")
     @classmethod
@@ -1257,6 +1342,14 @@ class ExperimentResponse(BaseModel):
     )
     confidence_level: float = Field(
         default=0.95, description=CONFIDENCE_LEVEL_DESCRIPTION
+    )
+
+    # #1932: the default is what every row read before the field existed
+    # holds (the migration's server default), so a detail cached by an
+    # earlier release still reads. _experiment_to_dict copies the stored
+    # value, never this default.
+    coverage_percentage: int = Field(
+        default=MAX_COVERAGE_PERCENTAGE, description=COVERAGE_DESCRIPTION
     )
 
     model_config = ConfigDict(from_attributes=True)

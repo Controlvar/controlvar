@@ -374,11 +374,11 @@ class AssignmentRequest(StorableTextModel):
 class VariantAssignmentResponse(BaseModel):
     """Response for POST /tracking/assign: the variant a user was assigned to.
 
-    Users that are not eligible (global holdout, mutual exclusion group or
-    targeting rules), and every user of an experiment that is not ACTIVE,
-    still get HTTP 200 with the experiment's control variant so SDKs render
-    the default experience; ``assigned`` is ``False`` and ``reason`` says
-    why.  No assignment and no view event is recorded for them.
+    Users that are not eligible (global holdout, mutual exclusion group,
+    targeting rules or traffic coverage), and every user of an experiment that
+    is not ACTIVE, still get HTTP 200 with the experiment's control variant so
+    SDKs render the default experience; ``assigned`` is ``False`` and
+    ``reason`` says why.  No assignment and no view event is recorded for them.
     """
 
     experiment_key: str
@@ -394,9 +394,9 @@ class VariantAssignmentResponse(BaseModel):
     reason: str = Field(
         "assigned",
         description=(
-            "assigned | holdout | mutual_exclusion | targeting, or the status "
-            "of an experiment that is not ACTIVE: draft | paused | completed "
-            "| archived"
+            "assigned | holdout | mutual_exclusion | targeting | coverage, or "
+            "the status of an experiment that is not ACTIVE: draft | paused | "
+            "completed | archived"
         ),
     )
 
@@ -533,7 +533,7 @@ class BatchAssignment(BaseModel):
         ..., description="False when the user was not enrolled; nothing was recorded"
     )
     reason: str = Field(
-        ..., description="assigned | holdout | mutual_exclusion | targeting"
+        ..., description="assigned | holdout | mutual_exclusion | targeting | coverage"
     )
 
 
@@ -544,6 +544,7 @@ class BatchAssignmentCounts(BaseModel):
     holdout: int = 0
     mutual_exclusion: int = 0
     targeting: int = 0
+    coverage: int = 0
 
 
 class AssignmentBatchResponse(BaseModel):

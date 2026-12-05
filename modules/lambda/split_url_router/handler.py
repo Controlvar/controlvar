@@ -55,7 +55,7 @@ MAX_MAX_AGE = 300
 MAX_QUERY_LENGTH = 8192
 MAX_USER_AGENT_LENGTH = 1024
 MAX_USER_ID_LENGTH = 255
-NOT_ENROLLED = {"holdout", "mutual_exclusion", "targeting", "not_entry"}
+NOT_ENROLLED = {"holdout", "mutual_exclusion", "targeting", "coverage", "not_entry"}
 #: Every X-Split-URL value. A redirect carries it itself; the other four
 #: reach viewer response through the internal header.
 OUTCOMES = ("redirected", "served", "not-enrolled", "skipped", "failed")

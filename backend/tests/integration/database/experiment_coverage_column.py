@@ -1,14 +1,24 @@
-"""What traffic coverage's column adds to the code (#1932), for the tests that
-copy this tree and take it out to stand for a release without it.
+"""What traffic coverage adds to the code (#1932), for the tests that copy this
+tree and take it out to stand for a release without it.
 
-``t1932_experiment_coverage``'s file, in ``Experiment`` the column and its
-check, and each statement that reads it: the eligibility check, the clone's
-keyword, the design etag's loop and the split URL crawler branch's check.
-Without them the copy names the column in no statement and enrols every
-eligible user, as the release before them did: its inserts store the server
-default, 100. ``consistent_hash.in_coverage`` stays: nothing in the copy calls
-it. Each pattern is a whole statement and is found exactly once; if one is not
-found, the test that uses this says so rather than testing the wrong tree.
+Removed: ``t1932_experiment_coverage``'s file; in ``Experiment`` the column and
+its check; the eligibility check, the clone's keyword, the design etag's loop
+and the split URL crawler branch's check, which read it; and the field on
+``ExperimentCreate`` with its validator, the field on ``ExperimentResponse``,
+and its entry in ``_experiment_to_dict``, so a create sends nothing for it and
+no answer carries it. The copy's model has no attribute for the column, so no
+SQL statement the copy issues names it, and it enrols every eligible user, as
+the release before them did: its inserts store the server default, 100.
+
+What stays: ``ExperimentUpdate``'s field, its validator and its entry in
+``NOT_NULL_UPDATE_FIELDS``, and the update route's rule, which reads the
+stored value only when a request sends the field (no test sends it to the
+copy); ``audit_service``'s field name, read with a default of None;
+``DESIGN_EXPERIMENT_FIELDS_UNLESS``, whose loop is removed;
+``consistent_hash.in_coverage``, which nothing in the copy calls; and
+comments, docstrings and messages. Each pattern is a whole statement and is
+found exactly once; if one is not found, the test that uses this says so
+rather than testing the wrong tree.
 """
 
 from __future__ import annotations
@@ -54,6 +64,42 @@ COLUMN = {
                 r"(?m)^            # #1932: a clone enrols the same share of its "
                 r"eligible users\.\n"
                 r"^            coverage_percentage=experiment\.coverage_percentage,\n"
+            ),
+            "",
+        ),
+        (
+            re.compile(
+                r"(?m)^            # #1932: the stored traffic coverage \(see Issue #197 "
+                r"above\)\.\n"
+                r'^            "coverage_percentage": experiment\.coverage_percentage,\n'
+            ),
+            "",
+        ),
+    ),
+    ("backend", "app", "schemas", "experiment.py"): (
+        (
+            re.compile(
+                r"(?ms)^    # #1932: not Optional, so null is refused as a value of "
+                r"the wrong type\.\n"
+                r"^    coverage_percentage: StrictInt = Field\(\n.*?^    \)\n\n"
+            ),
+            "",
+        ),
+        (
+            re.compile(
+                r'(?ms)^    @field_validator\("coverage_percentage", mode="before"\)\n'
+                r"^    @classmethod\n"
+                r"^    def refuse_coverage_outside_1_to_100\(cls, value: Any\) -> Any:\n"
+                r'^        """A coverage that is not a whole number from 1 to 100 '
+                r"answers 422 at\n.*?^        return checked_coverage\(value\)\n\n"
+            ),
+            "",
+        ),
+        (
+            re.compile(
+                r"(?ms)^    # #1932: the default is what every row read before the "
+                r"field existed\n.*?"
+                r"^    coverage_percentage: int = Field\(\n.*?^    \)\n\n"
             ),
             "",
         ),

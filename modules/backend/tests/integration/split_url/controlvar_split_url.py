@@ -22,7 +22,7 @@ COOKIE_MAX_AGE_DAYS = 30
 ROUTES_TIMEOUT = 1.0
 ASSIGN_TIMEOUT = 1.5
 SKIP_SECONDS = 30
-NOT_ENROLLED = {"holdout", "mutual_exclusion", "targeting", "not_entry"}
+NOT_ENROLLED = {"holdout", "mutual_exclusion", "targeting", "coverage", "not_entry"}
 MAX_QUERY_LENGTH = 8192
 MAX_USER_AGENT_LENGTH = 1024
 # A 4xx about one request: logged, and the next visitor is still asked about.

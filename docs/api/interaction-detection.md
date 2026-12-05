@@ -183,8 +183,8 @@ ONBOARDING=$(jq -n '{experiment_key: "onboarding-flow", users: [range(1; 1001) |
 
 for r in "$PRICING" "$ONBOARDING"; do jq -c .counts <<<"$r"; done
 ```
-<!-- expect: {"assigned":1000,"holdout":0,"mutual_exclusion":0,"targeting":0} -->
-<!-- expect: {"assigned":1000,"holdout":0,"mutual_exclusion":0,"targeting":0} -->
+<!-- expect: {"assigned":1000,"holdout":0,"mutual_exclusion":0,"targeting":0,"coverage":0} -->
+<!-- expect: {"assigned":1000,"holdout":0,"mutual_exclusion":0,"targeting":0,"coverage":0} -->
 
 It prints `"assigned":1000` for each experiment. Now plant an interaction: annual-first
 pricing lifts signups only for visitors who did not get the checklist, and the checklist
