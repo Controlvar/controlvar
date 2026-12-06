@@ -433,10 +433,14 @@
 # lists are 139 for superuser, 213 for viewer and 9 for sdk.
 
 # Then #2419 moved the fuzzer to schemathesis 4.34.4 and hypothesis 6.170.26.
-# At this seed the coverage phase of POST /api/v1/warehouse/analysis/connections
-# sends one request, a Snowflake connection (503, known-5xx config), where
-# 4.33.1 sent 380 with that one last and saved five Redshift connections, so the
-# superuser pass no longer reaches the GET, PUT and DELETE of one. The ids
+# Since 4.34.0 the coverage phase sends an operation's unmodified valid request
+# first, and Schemathesis stops sending an operation's cases at its first
+# failing check unless it runs with --continue-on-failure, a flag the run did
+# not carry yet. So at this seed the coverage phase of
+# POST /api/v1/warehouse/analysis/connections sent one request, a Snowflake
+# connection (503, known-5xx config), where 4.33.1 sent 380 with that one last
+# and saved five Redshift connections, and the superuser pass no longer
+# reached the GET, PUT and DELETE of one. The ids
 # Schemathesis reuses changed too: the superuser pass no longer sends a
 # DELETE /api/v1/rollout-schedules/{schedule_id} that names a paused schedule
 # (204), and neither bearer pass sends a GET /api/v1/results/{experiment_id}/sequential
@@ -444,6 +448,19 @@
 # fuzz_check's evaluation of local runs of both passes at this seed: on 95e64bc3
 # with the old and the new pins, and on e591ab51, whose counts equal fuzz.yml
 # run 47496834384's. The lists are 144 for superuser, 214 for viewer and 9 for sdk.
+
+# Then the run gained --continue-on-failure (the Schemathesis command of
+# _platform.yml's fuzz arm and scripts/fuzz_local.sh), so an operation's cases
+# go on being sent after a failing check. The coverage phase of
+# POST /api/v1/warehouse/analysis/connections sends its other cases after the
+# Snowflake connection's 503, and saves Redshift connections again, so the
+# superuser pass reaches the GET, PUT and DELETE of one and their three
+# entries are gone. The viewer may not create one (403), so the viewer list
+# does not change, and #2419's rollout schedule and sequential entries above
+# stay. Read from fuzz_check's evaluation of local runs of both bearer passes
+# at this seed on e591ab51, with the 4.34.4 pins and the flag. The sdk pass
+# was not run with the flag; it lists no known 5xx, and its list is unchanged.
+# The lists are 141 for superuser, 214 for viewer and 9 for sdk.
 
 # --- superuser: the seeded demo administrator's bearer token ----------------
 
@@ -996,21 +1013,6 @@ reason = "Generated ids never name a stored row (404); the other requests fail v
 pass = "superuser"
 operation = "POST /api/v1/etl/partitions/add"
 reason = "Generated ids never name a stored row (404); the other requests fail validation (422)."
-
-[[unreached]]
-pass = "superuser"
-operation = "GET /api/v1/warehouse/analysis/connections/{connection_id}"
-reason = "No connection is stored: the create's coverage phase sends one request, a Snowflake connection that answers 503 without WAREHOUSE_CREDENTIALS_KEYS, and no Redshift case, so every id sent names no stored row (404) and the other requests fail validation (422)."
-
-[[unreached]]
-pass = "superuser"
-operation = "PUT /api/v1/warehouse/analysis/connections/{connection_id}"
-reason = "No connection is stored: the create's coverage phase sends one request, a Snowflake connection that answers 503 without WAREHOUSE_CREDENTIALS_KEYS, and no Redshift case, so every id sent names no stored row (404) and the other requests fail validation (422)."
-
-[[unreached]]
-pass = "superuser"
-operation = "DELETE /api/v1/warehouse/analysis/connections/{connection_id}"
-reason = "No connection is stored: the create's coverage phase sends one request, a Snowflake connection that answers 503 without WAREHOUSE_CREDENTIALS_KEYS, and no Redshift case, so every id sent names no stored row (404) and the other requests fail validation (422)."
 
 [[unreached]]
 pass = "superuser"
