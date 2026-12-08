@@ -312,7 +312,7 @@ modules_0005_redshift: refusing to downgrade: 1 warehouse connection(s) are Amaz
 ### `modules_0006_saml_requests` adds the table for SAML sign-ins in progress
 
 This revision adds the table `sso_saml_requests` and its index, and changes no
-other table. Nothing reads or writes the table yet. It has no foreign key, so
+other table. The SAML sign-in reads and writes it. It has no foreign key, so
 creating it locks no existing table, and it bounds its one wait at 0.25 s.
 
 Downgrading this revision (to `modules_0005_redshift`) drops the table on

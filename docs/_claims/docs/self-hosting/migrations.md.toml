@@ -451,10 +451,6 @@ by = [
 ]
 
 [[unit]]
-text = "Nothing reads or writes the table yet."
-by = ["test:modules/backend/tests/unit/db/test_saml_requests_revision.py::test_nothing_reads_or_writes_the_table_yet"]
-
-[[unit]]
 text = "It has no foreign key, so creating it locks no existing table, and it bounds its one wait at 0.25 s."
 by = [
     "test:backend/tests/integration/database/test_modules_0006_transitions.py::test_the_upgrade_locks_no_table_that_existed_before_it",
@@ -3651,4 +3647,11 @@ text = "From a release that carries t2218_guardrails, that revision's waits come
 by = [
     "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
     "test:backend/tests/integration/database/test_guardrails_migration.py::test_a_session_reading_a_table_the_downgrade_locks_ends_it_with_its_refusal",
+]
+
+[[unit]]
+text = "The SAML sign-in reads and writes it."
+by = [
+    "test:modules/backend/tests/unit/db/test_saml_requests_revision.py::test_only_the_saml_sign_in_reads_or_writes_the_table",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in_start.py::test_the_start_is_stored_with_ten_minutes_by_the_database_clock",
 ]

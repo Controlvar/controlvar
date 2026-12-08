@@ -12,6 +12,7 @@ database shows the failure this pins.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from typing import Any, Dict, Iterator
 from unittest.mock import AsyncMock, patch
@@ -29,6 +30,7 @@ from backend.app.main import app
 from backend.app.models.user import User, UserRole
 from modules.backend.app.models.sso_config import SSOConfig, SSOProviderType
 from modules.backend.app.services import sso_service
+from modules.backend.tests.integration.sso import fake_saml_idp
 
 pytestmark = [pytest.mark.integration, pytest.mark.requires_db]
 
@@ -335,17 +337,24 @@ def anonymous(db_session: Session, monkeypatch) -> Iterator[TestClient]:
         app.dependency_overrides.update(saved)
 
 
-def _saml_acs(client: TestClient, cfg: SSOConfig, email: str, **names):
-    parsed = {
-        "email": email,
-        "name_id": email,
-        "groups": [],
-        "attributes": {},
-        "first_name": names.get("first_name"),
-        "last_name": names.get("last_name"),
+def _saml_acs(
+    client: TestClient, db: Session, domain: str, email: str, monkeypatch, **names
+):
+    """A whole SAML sign-in, the fake IdP's response naming *names*."""
+    monkeypatch.setattr(core_settings, "PUBLIC_BASE_URL", "https://api-662.example.com")
+    key = fake_saml_idp.new_signing_key()
+    cfg = _config(db, domain)
+    cfg.entity_id = fake_saml_idp.IDP_ENTITY_ID
+    cfg.x509_certificate = key.certificate_pem
+    db.commit()
+    attributes = {
+        attribute: [names[name]]
+        for name, attribute in (("first_name", "firstName"), ("last_name", "lastName"))
+        if name in names
     }
-    with patch.object(sso_service, "parse_saml_response", return_value=parsed):
-        return client.post(f"{BASE}/saml/{cfg.id}/acs", data={"SAMLResponse": "eA=="})
+    return fake_saml_idp.sign_in(
+        client, cfg, key, email, return_to=DASH, attributes=attributes
+    )
 
 
 def _oidc_callback(
@@ -396,30 +405,38 @@ def _sso_error_of(resp) -> str:
 
 @pytest.mark.regression
 def test_the_saml_acs_refuses_a_101_character_email_with_the_detail(
-    anonymous: TestClient, db_session: Session
+    anonymous: TestClient, db_session: Session, monkeypatch, caplog
 ):
+    """The browser is told `sso_email`; the detail is in the log."""
     domain = _domain()
-    cfg = _config(db_session, domain)
     email = _email_of_length(domain, 101)
 
-    resp = _saml_acs(anonymous, cfg, email)
+    with caplog.at_level(logging.WARNING):
+        resp = _saml_acs(anonymous, db_session, domain, email, monkeypatch)
 
-    assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == EMAIL_TOO_LONG_TEXT
+    assert fake_saml_idp.sso_error_of(resp) == "sso_email"
+    assert EMAIL_TOO_LONG_TEXT in caplog.text
     assert _count(db_session, email) == 0
 
 
 @pytest.mark.regression
 def test_the_saml_acs_signs_in_with_long_names_shortened(
-    anonymous: TestClient, db_session: Session
+    anonymous: TestClient, db_session: Session, monkeypatch
 ):
     domain = _domain()
-    cfg = _config(db_session, domain)
     email = f"saml-names@{domain}"
 
-    resp = _saml_acs(anonymous, cfg, email, first_name="F" * 101, last_name="L" * 300)
+    resp = _saml_acs(
+        anonymous,
+        db_session,
+        domain,
+        email,
+        monkeypatch,
+        first_name="F" * 101,
+        last_name="L" * 300,
+    )
 
-    assert resp.status_code == 200, resp.text
+    assert fake_saml_idp.sso_error_of(resp) is None, resp.headers["location"]
     stored = _stored(db_session, email)
     assert (stored.first_name, stored.last_name) == ("F" * 100, "L" * 100)
 

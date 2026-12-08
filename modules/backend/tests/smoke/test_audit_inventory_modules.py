@@ -73,7 +73,9 @@ INVENTORY = {
     # The sign-in. An account created or a role changed on the way writes its
     # own entry (provision_user, in the non-route inventory).
     ("POST", f"{V1}/auth/sso/exchange"): Audited(A.USER_LOGIN),
-    ("POST", f"{V1}/auth/sso/saml/{{config_id}}/acs"): Audited(A.USER_LOGIN),
+    ("POST", f"{V1}/auth/sso/saml/{{config_id}}/acs"): NotAudited(
+        "hands the dashboard a code; the sign-in is recorded at POST /exchange"
+    ),
     # --- custom roles (rbac) ------------------------------------------------
     # Defining a role, assigning one and granting directly are each recorded
     # (#891); test_audit_module_events.py pins each entry.
@@ -163,7 +165,7 @@ def test_the_inventory_is_exact():
     )
     assert len(INVENTORY) == 50
     audited = [k for k, e in INVENTORY.items() if isinstance(e, Audited)]
-    assert len(audited) == 10
+    assert len(audited) == 9
 
 
 @pytest.mark.parametrize("key", sorted(INVENTORY), ids=lambda k: f"{k[0]} {k[1]}")

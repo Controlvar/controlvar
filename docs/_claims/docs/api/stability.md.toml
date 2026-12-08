@@ -2073,3 +2073,14 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "POST /api/v1/auth/sso/saml/{config_id}/acs (full profile) | #123 (sign-in) | The ACS answers 303 to the dashboard, to /sso/complete#code=... for a response it accepts and to /login?sso_error=...&provider=saml for one it refuses, where it answered 200 with a JSON token that no route accepted; SAMLLoginResponse leaves the components. It accepts a response only to a sign-in started with GET /api/v1/auth/sso/login, and only once: a sign-in started from the identity provider is refused (sso_unsolicited). Without python3-saml it answers 501 in every environment, development and test included. The OpenAPI document changes in the ACS's responses, the description of GET /api/v1/auth/sso/login and the SSO tag's description. See SSO."
+by = [
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_signed_response_becomes_a_session",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_response_started_from_the_identity_provider_is_refused",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_the_same_response_posted_twice_is_refused_the_second_time",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_without_the_library_the_acs_answers_501_in_every_environment",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_refusal_before_the_row_is_known_goes_to_the_primary_origin",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

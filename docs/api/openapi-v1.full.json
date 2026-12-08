@@ -16744,40 +16744,6 @@
         "title": "RuntimeResponse",
         "type": "object"
       },
-      "SAMLLoginResponse": {
-        "description": "Response after a successful SAML ACS callback.",
-        "properties": {
-          "access_token": {
-            "title": "Access Token",
-            "type": "string"
-          },
-          "email": {
-            "title": "Email",
-            "type": "string"
-          },
-          "role": {
-            "title": "Role",
-            "type": "string"
-          },
-          "token_type": {
-            "default": "bearer",
-            "title": "Token Type",
-            "type": "string"
-          },
-          "user_id": {
-            "title": "User Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "access_token",
-          "user_id",
-          "email",
-          "role"
-        ],
-        "title": "SAMLLoginResponse",
-        "type": "object"
-      },
       "SRMResult": {
         "description": "Sample-ratio-mismatch check of assignment counts vs. traffic allocation.\n\nA Pearson chi-square goodness-of-fit test of the observed per-variant\nassignment counts against the counts implied by each variant's\n``traffic_allocation``.  ``warning`` is ``True`` when ``p_value`` is below\n0.001, in which case the randomisation is suspect and the per-metric\nresults should not be trusted.\n\nOnly reported for experiments with a fixed allocation.  A multi-armed\nbandit reallocates traffic deliberately (from ``BanditState`` weights,\nwhich are never written back to ``traffic_allocation``), so the whole\nblock is ``null`` there rather than a permanent false alarm.\n\nCaveat: an allocation edited while the experiment was running is still\ntested against its *current* split, so the counts accumulated under the\nold split can trip the warning.",
         "properties": {
@@ -26046,7 +26012,7 @@
     },
     "/api/v1/auth/sso/login": {
       "get": {
-        "description": "Start a dashboard sign-in: find the domain's OIDC config, go to its provider.\n\nEvery parameter is required. A missing or malformed one is a 400 JSON\nanswer, never a redirect and never an unbound login.",
+        "description": "Start a dashboard sign-in: find the domain's configuration, go to its provider.\n\nAn OIDC configuration starts an OIDC sign-in; a SAML one sends the browser\nto its identity provider with an AuthnRequest. Every parameter is\nrequired. A missing or malformed one is a 400 JSON answer, never a\nredirect and never an unbound login.",
         "operationId": "sso_login_api_v1_auth_sso_login_get",
         "parameters": [
           {
@@ -26284,7 +26250,7 @@
     },
     "/api/v1/auth/sso/saml/{config_id}/acs": {
       "post": {
-        "description": "Receive and process a SAML assertion from the IdP.\n\nOn success, provisions/updates the user and returns a JWT.",
+        "description": "Finish a SAML sign-in started from the dashboard.\n\nThe identity provider posts its response here. A response that the\nconfiguration's identity provider signed, for this configuration, in\nanswer to a sign-in started with `GET /api/v1/auth/sso/login` and not used\nbefore, answers 303 to the dashboard's `/sso/complete#code=...`, which\nexchanges the code at `POST /api/v1/auth/sso/exchange`. Any other answers\n303 to the dashboard's `/login?sso_error=...`; a sign-in started from the\nidentity provider is refused. 404 for an unknown or inactive\nconfiguration, 400 for one that is not SAML, 501 without python3-saml or\nPUBLIC_BASE_URL.",
         "operationId": "saml_acs_api_v1_auth_sso_saml__config_id__acs_post",
         "parameters": [
           {
@@ -26308,15 +26274,11 @@
           }
         },
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SAMLLoginResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
+          "303": {
+            "description": "To the dashboard's /sso/complete#code=... to finish the sign-in, or to its /login?sso_error=... when the response is refused"
+          },
+          "400": {
+            "description": "Refused, when no dashboard origin is configured to send the browser to (JSON)"
           },
           "422": {
             "content": {
@@ -42874,7 +42836,7 @@
       "name": "Integrations"
     },
     {
-      "description": "OIDC single sign-on with just-in-time provisioning. SAML 2.0 sign-in is not available yet.",
+      "description": "OIDC and SAML 2.0 single sign-on with just-in-time provisioning. SAML sign-in starts from the dashboard.",
       "name": "SSO"
     },
     {

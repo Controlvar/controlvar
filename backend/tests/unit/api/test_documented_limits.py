@@ -557,6 +557,10 @@ AGE_DELETIONS = {
     "backend/app/services/event_service.py::purge_old_events",
     "backend/app/services/sdk_evaluation_service.py::_prune",
 }
+#: The modules' one, when they are present, named by its function only (a core
+#: test names no module file): the SAML sign-in's own requests, deleted an hour
+#: after they expire.
+MODULE_AGE_DELETIONS = {"record_saml_request"}
 
 
 def _deletes_by_age(tree):
@@ -591,7 +595,14 @@ def test_only_analysis_history_and_evaluation_counters_are_deleted_by_age():
         for rel, text in _app_sources()
         for name in _deletes_by_age(ast.parse(text))
     }
-    assert found == AGE_DELETIONS
+    core = {site for site in found if site.startswith("backend/")}
+    module_functions = {site.rsplit("::", 1)[1] for site in found - core}
+    # A core tree has no modules/, and so none of their deletions.
+    modules = (ROOT / "modules" / "backend" / "app").is_dir()
+    assert (core, module_functions) == (
+        AGE_DELETIONS,
+        MODULE_AGE_DELETIONS if modules else set(),
+    )
 
 
 # ---------------------------------------------------------------------------

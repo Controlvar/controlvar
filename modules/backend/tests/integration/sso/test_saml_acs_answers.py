@@ -1,10 +1,11 @@
 """What the SAML ACS answers, through the HTTP route (#123).
 
-* a response it cannot read: 400 with a fixed message and the request id the
+* a response it cannot read: 303 to the dashboard's
+  ``/login?sso_error=sso_failed&provider=saml``, with the request id the
   response's ``X-Request-ID`` carries;
-* an assertion for a deactivated account: 400 "Inactive user", as the OIDC
-  sign-in answers, and no token;
-* the token a successful ACS returns is not a session yet.
+* an assertion for a deactivated account: ``sso_inactive``, as the OIDC
+  sign-in answers, and no code;
+* an active account: 303 to the dashboard's ``/sso/complete#code=``.
 
 Against Postgres; authentication is real (only the database is overridden).
 """
@@ -14,7 +15,7 @@ from __future__ import annotations
 import base64
 import uuid
 from typing import Iterator
-from unittest.mock import patch
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from fastapi.testclient import TestClient
@@ -28,10 +29,18 @@ from backend.app.main import app
 from backend.app.models.user import User, UserRole
 from modules.backend.app.models.sso_config import SSOConfig, SSOProviderType
 from modules.backend.app.services import sso_service
+from modules.backend.tests.integration.sso import fake_saml_idp
 
 pytestmark = [pytest.mark.integration, pytest.mark.requires_db, pytest.mark.regression]
 
 BASE = "/api/v1/auth/sso"
+DASH = "https://dash.example.com"
+
+
+@pytest.fixture(scope="module")
+def key() -> fake_saml_idp.SigningKey:
+    assert sso_service._SAML_AVAILABLE is True, "python3-saml is not importable"
+    return fake_saml_idp.new_signing_key()
 
 
 @pytest.fixture
@@ -40,14 +49,17 @@ def domain() -> str:
 
 
 @pytest.fixture
-def config(db_session: Session, domain: str) -> SSOConfig:
+def config(db_session: Session, domain: str, key, monkeypatch) -> SSOConfig:
+    # Without PUBLIC_BASE_URL the ACS answers 501 before it reads anything.
+    monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "https://sso.example.com")
+    monkeypatch.setattr(settings, "DASHBOARD_ORIGINS", [DASH])
     cfg = SSOConfig(
         org_name="ACS Org",
         org_domain=domain,
         provider_type=SSOProviderType.SAML,
-        entity_id="https://idp.example.com",
+        entity_id=fake_saml_idp.IDP_ENTITY_ID,
         sso_url="https://idp.example.com/sso",
-        x509_certificate="MIIC...cert",
+        x509_certificate=key.certificate_pem,
         role_mapping={},
         is_enforced=False,
         is_active=True,
@@ -83,45 +95,33 @@ def anonymous(db_session: Session) -> Iterator[TestClient]:
         app.dependency_overrides.update(saved)
 
 
-def _post_parsed(client: TestClient, cfg: SSOConfig, email: str):
-    """POST to the ACS with the parse mocked to have accepted *email*."""
-    parsed = {
-        "email": email,
-        "name_id": email,
-        "groups": [],
-        "attributes": {},
-        "first_name": None,
-        "last_name": None,
-    }
-    with patch(
-        "modules.backend.app.services.sso_service.parse_saml_response",
-        return_value=parsed,
-    ):
-        return client.post(f"{BASE}/saml/{cfg.id}/acs", data={"SAMLResponse": "eA=="})
-
-
 def test_an_unreadable_response_gets_the_fixed_message_with_the_request_id(
-    anonymous: TestClient, config: SSOConfig, monkeypatch
+    anonymous: TestClient, config: SSOConfig
 ):
-    assert sso_service._SAML_AVAILABLE is True, "python3-saml is not importable"
-    # Without it the ACS answers 501 before it reads the response.
-    monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "https://sso.example.com")
     marker = "MARKERq7z"
     body = base64.b64encode(f"<{marker}></r>".encode()).decode()
 
-    resp = anonymous.post(f"{BASE}/saml/{config.id}/acs", data={"SAMLResponse": body})
+    resp = anonymous.post(
+        f"{BASE}/saml/{config.id}/acs",
+        data={"SAMLResponse": body},
+        follow_redirects=False,
+    )
 
-    assert resp.status_code == 400, resp.text
-    request_id = resp.headers["x-request-id"]
-    # Spelled out: this is the text the browser shows, and docs/auth/sso.md
-    # quotes it.
-    assert resp.json() == {
-        "detail": f"Failed to parse SAML response (request ID: {request_id})"
+    assert resp.status_code == 303, resp.text
+    location = resp.headers["location"]
+    assert location.startswith(f"{DASH}/login?"), location
+    # Spelled out: this is what the dashboard shows, and docs/auth/sso.md
+    # quotes the code.
+    assert {k: v[0] for k, v in parse_qs(urlparse(location).query).items()} == {
+        "sso_error": "sso_failed",
+        "provider": "saml",
+        "request_id": resp.headers["x-request-id"],
     }
+    assert marker not in location
 
 
 def test_a_deactivated_account_is_refused_like_the_oidc_sign_in(
-    anonymous: TestClient, db_session: Session, config: SSOConfig, domain: str
+    anonymous: TestClient, db_session: Session, config: SSOConfig, domain, key
 ):
     email = f"former-{uuid.uuid4().hex[:6]}@{domain}"
     db_session.add(
@@ -135,41 +135,17 @@ def test_a_deactivated_account_is_refused_like_the_oidc_sign_in(
     )
     db_session.commit()
 
-    resp = _post_parsed(anonymous, config, email)
+    resp = fake_saml_idp.sign_in(anonymous, config, key, email, return_to=DASH)
 
-    assert resp.status_code == 400, resp.text
-    assert resp.json() == {"detail": "Inactive user"}
+    assert fake_saml_idp.sso_error_of(resp) == "sso_inactive"
+    assert "#code=" not in resp.headers["location"]
 
 
-def test_an_active_account_still_gets_the_acs_response(
-    anonymous: TestClient, config: SSOConfig, domain: str
+def test_an_active_account_gets_the_hand_off(
+    anonymous: TestClient, config: SSOConfig, domain, key
 ):
     """The positive control for the refusal above."""
-    resp = _post_parsed(anonymous, config, f"active-{uuid.uuid4().hex[:6]}@{domain}")
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["access_token"]
-
-
-def test_the_token_the_acs_returns_is_not_a_session(
-    anonymous: TestClient, config: SSOConfig, domain: str, monkeypatch
-):
-    """The ACS token must not authenticate anything yet.
-
-    If this fails, the ACS token has been made usable. SAML sessions need the
-    SAML request-binding work first; land that change together with it, and
-    remove this test in the same diff.
-    """
-    monkeypatch.setattr(settings, "AUTH_PROVIDER", "local")
-    resp = _post_parsed(anonymous, config, f"judy-{uuid.uuid4().hex[:6]}@{domain}")
-    assert resp.status_code == 200, resp.text
-
-    me = anonymous.get(
-        "/api/v1/users/me",
-        headers={"Authorization": f"Bearer {resp.json()['access_token']}"},
-    )
-
-    assert me.status_code == 401, (
-        "The SAML ACS token was accepted by /api/v1/users/me. SAML sessions need "
-        "the SAML request-binding work first; see the docstring of this test. "
-        f"Got {me.status_code}: {me.text}"
-    )
+    email = f"active-{uuid.uuid4().hex[:6]}@{domain}"
+    resp = fake_saml_idp.sign_in(anonymous, config, key, email, return_to=DASH)
+    assert resp.status_code == 303, resp.text
+    assert resp.headers["location"].startswith(f"{DASH}/sso/complete#code=")
