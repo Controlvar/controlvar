@@ -8,7 +8,7 @@ import {
   SampleSizeResult,
   SampleSizeUnavailableReason,
 } from '@/types/results';
-import { meanLabelForType } from '@/components/results/shared/resultFormat';
+import { formatAmount, meanLabelForType } from '@/components/results/shared/resultFormat';
 
 /**
  * The Sample Size tab (#666): the plan, every input it was calculated from and
@@ -16,6 +16,12 @@ import { meanLabelForType } from '@/components/results/shared/resultFormat';
  *
  * The inputs can be changed and recalculated. Nothing is saved, and nothing is
  * written to the URL: the server decides every input the user has not changed.
+ *
+ * A plan for a revenue, count, duration or custom metric (`analysed_as:
+ * "mean"`) is for its mean per user: its inputs are the baseline mean and the
+ * standard deviation per user, in the metric's own units. A plan without that
+ * (a conversion metric, or a server older than the mean plan) keeps the
+ * conversion rate's inputs and text.
  */
 interface SampleSizeMeterProps {
   data: SampleSizeResult;
@@ -36,11 +42,12 @@ interface SampleSizeMeterProps {
 }
 
 /**
- * What a plan for a metric that is not a conversion is for. A revenue, count,
- * duration or custom metric's results are its mean per user ("revenue per
- * user", "events per user", ...), but its plan, like every plan, is for the
- * share of users who send its event. Only when the results analysed such a
- * metric as that share (a server older than #439) does the note say so.
+ * What a conversion plan for a metric that is not a conversion is for: a
+ * server older than the mean plan planned a revenue, count, duration or custom
+ * metric, whose results are its mean per user ("revenue per user", "events per
+ * user", ...), for the share of users who send its event. Only when the
+ * results analysed such a metric as that share (a server older than #439)
+ * does the note say so. A mean plan (`analysed_as: "mean"`) shows no note.
  */
 function metricTypeNote(
   metricName: string | null,
@@ -89,6 +96,28 @@ const UNAVAILABLE_TEXT: Record<SampleSizeUnavailableReason, string> = {
     'The control rate so far raised by this effect reaches 100% or more. Lower the effect, or enter the rate you expect.',
   effect_too_small:
     'The control rate so far raised by this effect changes too little to estimate a sample size. Raise the effect, or enter the rate you expect.',
+  control_mean_zero:
+    "The control's mean so far is 0, so no effect can be relative to it. Enter the mean and standard deviation you expect.",
+  control_std_dev_zero:
+    "The control's values so far do not vary, or there is only one control user so far, so there is no spread to plan from. Enter the mean and standard deviation you expect.",
+};
+
+/** A mean plan's own text where a reason's conversion text speaks of a rate. */
+const MEAN_UNAVAILABLE_TEXT: Partial<Record<SampleSizeUnavailableReason, string>> = {
+  no_control_data: 'Not enough control data yet — enter the mean and standard deviation you expect.',
+  effect_too_small:
+    "The control's mean so far raised by this effect changes too little to estimate a sample size. Raise the effect, or enter the mean you expect.",
+};
+
+function unavailableText(reason: SampleSizeUnavailableReason, asMean: boolean): string {
+  return (asMean && MEAN_UNAVAILABLE_TEXT[reason]) || UNAVAILABLE_TEXT[reason];
+}
+
+/** What a mean plan's inputs refuse before anything is sent. */
+export const MEAN_PROBLEMS = {
+  pair: "Enter both the baseline and the standard deviation, or neither to use the control's so far.",
+  mean: 'Enter a baseline that is a number other than 0.',
+  stdDev: 'Enter a standard deviation above 0.',
 };
 
 const GUIDE_ONLY_TEXT: Record<SampleSizeGuideOnlyReason, string> = {
@@ -116,6 +145,18 @@ function readPercent(text: string): number | null {
   if (trimmed === '') return null;
   const value = Number(trimmed);
   return Number.isFinite(value) ? value / 100 : null;
+}
+
+/** An amount as typed into a field: six significant digits. */
+function asAmountField(value: number | null | undefined): string {
+  return value == null ? '' : String(Number(value.toPrecision(6)));
+}
+
+function readAmount(text: string): number | null {
+  const trimmed = text.trim();
+  if (trimmed === '') return null;
+  const value = Number(trimmed);
+  return Number.isFinite(value) ? value : null;
 }
 
 function sameNumber(a: number, b: number): boolean {
@@ -154,8 +195,15 @@ export function SampleSizeMeter({
   const significance = Number((1 - confidence_level).toFixed(4));
   const ids = useId();
   const id = (name: string) => `${ids}-${name}`;
+  // A mean's plan: its inputs are the mean and the spread per user.
+  const asMean = data.analysed_as === 'mean';
+  const meanLabel = meanLabelForType(metric_type ?? '');
+  const baselineMean = data.baseline_mean ?? null;
+  const baselineStdDev = data.baseline_std_dev ?? null;
 
   const [baselineText, setBaselineText] = useState(asField(baseline_rate));
+  const [meanText, setMeanText] = useState(asAmountField(baselineMean));
+  const [stdDevText, setStdDevText] = useState(asAmountField(baselineStdDev));
   const [mdeText, setMdeText] = useState(asField(mde));
   const [power, setPower] = useState(power_target);
   const [sig, setSig] = useState(significance);
@@ -165,15 +213,29 @@ export function SampleSizeMeter({
   // A new answer resets the form to the inputs it was calculated from.
   useEffect(() => {
     setBaselineText(asField(baseline_rate));
+    setMeanText(asAmountField(baselineMean));
+    setStdDevText(asAmountField(baselineStdDev));
     setMdeText(asField(mde));
     setPower(power_target);
     setSig(Number((1 - confidence_level).toFixed(4)));
     setCorrection(correction_method);
     setProblem(null);
-  }, [baseline_rate, mde, power_target, confidence_level, correction_method]);
+  }, [
+    baseline_rate,
+    baselineMean,
+    baselineStdDev,
+    mde,
+    power_target,
+    confidence_level,
+    correction_method,
+  ]);
 
+  const meanEdited =
+    meanText.trim() !== asAmountField(baselineMean) ||
+    stdDevText.trim() !== asAmountField(baselineStdDev);
   const stale =
     baselineText.trim() !== asField(baseline_rate) ||
+    (asMean && meanEdited) ||
     mdeText.trim() !== asField(mde) ||
     !sameNumber(power, power_target) ||
     !sameNumber(sig, significance) ||
@@ -186,17 +248,42 @@ export function SampleSizeMeter({
 
     // A field counts as the user's once its text differs from what the
     // server answered, or once it was the user's before.
-    const baselineEdited = baselineText.trim() !== asField(baseline_rate);
-    const baselineValue = readPercent(baselineText);
-    if (baselineText.trim() === '') {
-      delete next.baseline_conversion_rate;
-    } else if (baselineValue === null || baselineValue < 0.0001 || baselineValue > 0.9999) {
-      setProblem(ESTIMATE_PROBLEMS.baseline);
-      return;
-    } else if (baselineEdited || baseline_source === 'request') {
-      next.baseline_conversion_rate = baselineEdited
-        ? baselineValue
-        : (overrides.baseline_conversion_rate ?? baselineValue);
+    if (asMean) {
+      // The mean and its spread are sent together, or neither.
+      const meanValue = readAmount(meanText);
+      const stdDevValue = readAmount(stdDevText);
+      if (meanText.trim() === '' && stdDevText.trim() === '') {
+        delete next.baseline_mean;
+        delete next.baseline_std_dev;
+      } else if (meanText.trim() === '' || stdDevText.trim() === '') {
+        setProblem(MEAN_PROBLEMS.pair);
+        return;
+      } else if (meanValue === null || meanValue === 0) {
+        setProblem(MEAN_PROBLEMS.mean);
+        return;
+      } else if (stdDevValue === null || stdDevValue <= 0) {
+        setProblem(MEAN_PROBLEMS.stdDev);
+        return;
+      } else if (meanEdited) {
+        next.baseline_mean = meanValue;
+        next.baseline_std_dev = stdDevValue;
+      } else if (baseline_source === 'request') {
+        next.baseline_mean = overrides.baseline_mean ?? meanValue;
+        next.baseline_std_dev = overrides.baseline_std_dev ?? stdDevValue;
+      }
+    } else {
+      const baselineEdited = baselineText.trim() !== asField(baseline_rate);
+      const baselineValue = readPercent(baselineText);
+      if (baselineText.trim() === '') {
+        delete next.baseline_conversion_rate;
+      } else if (baselineValue === null || baselineValue < 0.0001 || baselineValue > 0.9999) {
+        setProblem(ESTIMATE_PROBLEMS.baseline);
+        return;
+      } else if (baselineEdited || baseline_source === 'request') {
+        next.baseline_conversion_rate = baselineEdited
+          ? baselineValue
+          : (overrides.baseline_conversion_rate ?? baselineValue);
+      }
     }
 
     const mdeEdited = mdeText.trim() !== asField(mde);
@@ -235,16 +322,29 @@ export function SampleSizeMeter({
     if (!onRecalculate) return;
     const next = { ...overrides };
     delete next.baseline_conversion_rate;
+    delete next.baseline_mean;
+    delete next.baseline_std_dev;
     setProblem(null);
     onRecalculate(next);
   }
 
-  const baselineSource =
-    baseline_source === 'observed'
+  const baselineSource = asMean
+    ? baseline_source === 'observed'
+      ? `Observed in control so far: ${formatAmount(baselineMean ?? 0)} per user, standard deviation ${formatAmount(baselineStdDev ?? 0)}, over ${(baseline_users ?? 0).toLocaleString()} users (users with none count as 0). It can be up to five minutes newer than the mean on the Overview.`
+      : baseline_source === 'request'
+        ? 'Entered by you.'
+        : unavailableText(unavailable_reason ?? 'no_control_data', true)
+    : baseline_source === 'observed'
       ? `Observed in control so far: ${pct(baseline_rate ?? 0)} (${(baseline_users ?? 0).toLocaleString()} users). It can be up to five minutes newer than the rate on the Overview.`
       : baseline_source === 'request'
         ? 'Entered by you.'
         : UNAVAILABLE_TEXT[unavailable_reason ?? 'no_control_data'];
+  // What the MDE means in the plan's own units.
+  const mdeExample = asMean
+    ? baselineMean !== null
+      ? `5% means ${formatAmount(baselineMean)} → ${formatAmount(baselineMean + 0.05 * Math.abs(baselineMean))}.`
+      : '5% means 12.40 → 13.02.'
+    : '5% means 12% → 12.6%, not 17%.';
   const entered = (key: keyof SampleSizeOverrides) =>
     overrides[key] !== undefined ? 'Entered by you.' : 'Default.';
   // The confidence level and the correction come from the experiment's stored
@@ -296,34 +396,88 @@ export function SampleSizeMeter({
           </p>
         </div>
 
-        <div>
-          <label htmlFor={id('baseline')} className="block text-sm font-medium text-slate-700">
-            Baseline conversion rate (%)
-          </label>
-          <input
-            id={id('baseline')}
-            type="text"
-            inputMode="decimal"
-            value={baselineText}
-            onChange={(e) => setBaselineText(e.target.value)}
-            readOnly={readOnly}
-            aria-describedby={id('baseline-source')}
-            className="mt-1 w-32 rounded border border-slate-300 px-2 py-1 text-sm"
-            data-testid="sample-size-baseline-input"
-          />
-          <p id={id('baseline-source')} className="text-xs text-slate-600" data-testid="sample-size-baseline-source">
-            {baselineSource}
-          </p>
-          {baseline_source === 'request' && onRecalculate && (
-            <button
-              type="button"
-              onClick={resetToObservedRate}
-              className="text-xs text-blue-700 underline hover:text-blue-900"
-            >
-              Use the observed rate
-            </button>
-          )}
-        </div>
+        {asMean ? (
+          <div>
+            <div className="flex flex-wrap gap-4">
+              <div>
+                <label htmlFor={id('mean')} className="block text-sm font-medium text-slate-700">
+                  Baseline {meanLabel}
+                </label>
+                <input
+                  id={id('mean')}
+                  type="text"
+                  inputMode="decimal"
+                  value={meanText}
+                  onChange={(e) => setMeanText(e.target.value)}
+                  readOnly={readOnly}
+                  aria-describedby={id('baseline-source')}
+                  className="mt-1 w-32 rounded border border-slate-300 px-2 py-1 text-sm"
+                  data-testid="sample-size-mean-input"
+                />
+              </div>
+              <div>
+                <label htmlFor={id('std-dev')} className="block text-sm font-medium text-slate-700">
+                  Standard deviation per user
+                </label>
+                <input
+                  id={id('std-dev')}
+                  type="text"
+                  inputMode="decimal"
+                  value={stdDevText}
+                  onChange={(e) => setStdDevText(e.target.value)}
+                  readOnly={readOnly}
+                  aria-describedby={`${id('std-dev-help')} ${id('baseline-source')}`}
+                  className="mt-1 w-32 rounded border border-slate-300 px-2 py-1 text-sm"
+                  data-testid="sample-size-std-dev-input"
+                />
+                <p id={id('std-dev-help')} className="text-xs text-slate-600">
+                  In the metric&apos;s units, above 0.
+                </p>
+              </div>
+            </div>
+            <p id={id('baseline-source')} className="text-xs text-slate-600" data-testid="sample-size-baseline-source">
+              {baselineSource}
+            </p>
+            {baseline_source === 'request' && onRecalculate && (
+              <button
+                type="button"
+                onClick={resetToObservedRate}
+                className="text-xs text-blue-700 underline hover:text-blue-900"
+              >
+                Use the control&apos;s values so far
+              </button>
+            )}
+          </div>
+        ) : (
+          <div>
+            <label htmlFor={id('baseline')} className="block text-sm font-medium text-slate-700">
+              Baseline conversion rate (%)
+            </label>
+            <input
+              id={id('baseline')}
+              type="text"
+              inputMode="decimal"
+              value={baselineText}
+              onChange={(e) => setBaselineText(e.target.value)}
+              readOnly={readOnly}
+              aria-describedby={id('baseline-source')}
+              className="mt-1 w-32 rounded border border-slate-300 px-2 py-1 text-sm"
+              data-testid="sample-size-baseline-input"
+            />
+            <p id={id('baseline-source')} className="text-xs text-slate-600" data-testid="sample-size-baseline-source">
+              {baselineSource}
+            </p>
+            {baseline_source === 'request' && onRecalculate && (
+              <button
+                type="button"
+                onClick={resetToObservedRate}
+                className="text-xs text-blue-700 underline hover:text-blue-900"
+              >
+                Use the observed rate
+              </button>
+            )}
+          </div>
+        )}
 
         <div>
           <label htmlFor={id('mde')} className="block text-sm font-medium text-slate-700">
@@ -341,7 +495,7 @@ export function SampleSizeMeter({
             data-testid="sample-size-mde-input"
           />
           <p id={id('mde-source')} className="text-xs text-slate-600" data-testid="sample-size-mde-source">
-            {mdeSource} 5% means 12% → 12.6%, not 17%.
+            {mdeSource} {mdeExample}
           </p>
         </div>
 
@@ -432,12 +586,14 @@ export function SampleSizeMeter({
         </div>
 
         <p className="text-xs text-slate-600" data-testid="sample-size-metric">
-          {metric_name
-            ? `Planned for ${metric_name}, analysed as a conversion rate (a two-proportion test).`
-            : 'Planned for a conversion rate (a two-proportion test).'}
+          {asMean
+            ? `Planned for ${metric_name ?? 'this metric'}, analysed as ${meanLabel} (a two-sample test of means).`
+            : metric_name
+              ? `Planned for ${metric_name}, analysed as a conversion rate (a two-proportion test).`
+              : 'Planned for a conversion rate (a two-proportion test).'}
           {' '}Variants: {variants} (from this experiment).
         </p>
-        {metric_type && metric_type !== 'conversion' && (
+        {!asMean && metric_type && metric_type !== 'conversion' && (
           <p className="text-xs text-amber-800" data-testid="sample-size-metric-type-note">
             {metricTypeNote(metric_name, metric_type, eventName, resultsAnalysis)}
           </p>
@@ -477,7 +633,7 @@ export function SampleSizeMeter({
 
         {required === null ? (
           <p className="text-sm text-slate-700" data-testid="sample-size-unavailable">
-            {UNAVAILABLE_TEXT[unavailable_reason ?? 'no_control_data']}
+            {unavailableText(unavailable_reason ?? 'no_control_data', asMean)}
           </p>
         ) : (
           <>

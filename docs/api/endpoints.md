@@ -2103,14 +2103,17 @@ See [Statistical Power Analysis](../statistics/power-analysis.md#during-the-expe
 GET /api/v1/results/{experiment_id}/sample-size
 ```
 Returns the users each variant needs to detect a relative lift of `mde` over the baseline on the
-primary metric (a two-sided two-proportion test), the smallest variant's users so far, the power
+primary metric (a two-sided two-proportion test; for a revenue, count, duration or custom metric a
+two-sided z-test on the mean per assigned user), the smallest variant's users so far, the power
 they give at that MDE, and every input used with where it came from.
 
 **Query params** (all optional; send only what you want to change):
 
 | Parameter | Default | Range |
 |---|---|---|
-| `baseline_conversion_rate` | the control variant's observed rate so far | above 0, below 1 |
+| `baseline_conversion_rate` | the control variant's observed rate so far | above 0, below 1; not for a revenue, count, duration or custom metric |
+| `baseline_mean` | the control's mean per assigned user so far, users with none counted as 0 | any finite number but 0; a revenue, count, duration or custom metric only, with `baseline_std_dev` |
+| `baseline_std_dev` | the control's standard deviation per assigned user so far | above 0; with `baseline_mean` |
 | `mde` | the primary metric's `expected_effect` when it is above 0 and below 1, else `0.05` (relative: 12% → 12.6%) | above 0, below 1 |
 | `confidence_level` | the experiment's stored `confidence_level` | 0.80 to 0.99 |
 | `power_target` | `0.80` | 0.50 to 0.99 |
@@ -2121,18 +2124,26 @@ they give at that MDE, and every input used with where it came from.
 (`observed` or `request`), `baseline_users`, `mde`, `mde_source` (`request`, `experiment` or
 `default`), `mde_absolute`, `confidence_level`, `alpha`
 (per comparison), `comparisons`, `correction_method`, `power_target`, `metric_id`, `metric_name`,
-`metric_type`, `analysed_as` (always `conversion` today), `guide_only_reasons` (why a fixed sample
+`metric_type`, `analysed_as` (`conversion`, or `mean` for a revenue, count, duration or custom
+metric, whose baseline is `baseline_mean` and `baseline_std_dev` and whose `baseline_rate` is
+`null`), `guide_only_reasons` (why a fixed sample
 size is only a guide here: `adaptive_allocation`, `unequal_allocation`, `sequential_testing`,
 `bayesian`) and `unavailable_reason`. `days_to_significance` and `projected_completion_date` are always `null`.
 
 With nothing to plan from, the answer is still **200**: `required_sample_size_per_variant`,
 `achieved_power` and `baseline_rate` are `null`, and `unavailable_reason` is one of
 `no_metric`, `no_control_data`, `no_control_conversions`, `rate_at_boundary` (every control user
-converted), `effect_out_of_range` (the observed rate raised by `mde` reaches 100%) or
-`effect_too_small` (the observed rate raised by `mde` changes too little for the size to be a
-finite number). A `baseline_conversion_rate` that `mde` raises to 100% or more answers **422**,
-and so does one that `mde` changes too little for the size to be a finite number; an unknown
-experiment answers **404**, whatever the other parameters.
+converted), `effect_out_of_range` (the observed rate raised by `mde` reaches 100%),
+`effect_too_small` (the observed baseline raised by `mde` changes too little for the size to be a
+finite number), `control_mean_zero` (a mean whose control mean so far is 0) or
+`control_std_dev_zero` (a mean whose control values so far do not vary, or only one control
+user so far). A
+`baseline_conversion_rate` that `mde` raises to 100% or more answers **422**, and so does one that
+`mde` changes too little for the size to be a finite number; so do `baseline_mean` or
+`baseline_std_dev` sent alone, either of them for a metric that is not a mean,
+`baseline_conversion_rate` for one that is, a `baseline_mean` of 0, two that give no finite size,
+and a value that is not a finite number. An unknown experiment answers **404**, whatever the other
+parameters.
 
 ---
 
