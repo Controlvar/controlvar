@@ -1,36 +1,40 @@
 title = "Controlvar gitleaks config"
 
 # A config that defines no rules and does not extend the defaults scans with
-# NO RULES -- which is what this file did from the day it was added (EP-018)
-# until 2026-09-13. Every CI run, every core_build.sh secrets step and every
-# local scan that loaded it found nothing because it could not find anything.
-# Tamper-test any change here: plant an AWS key in a scratch commit and make
-# sure the scan reports it -- but NOT the documentation one. `gitleaks` 8.30
-# does not flag `AKIAIOSFODNN7EXAMPLE` /
-# `wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY`, because the default rules
-# allowlist AWS's own published examples. Probing with those and seeing "no
-# leaks found" reads exactly like the rule-less config this file was written to
-# fix. Use a random `AKIA` + 16 chars instead; verified 2026-09-19 that such a
-# key is reported in `backend/app/`, is allowlisted under `backend/tests/`, and
-# is NOT reported once `useDefault` is false -- which is what proves the
-# `[extend]` block below is doing the work.
+# no rules, and every scan that loads it then reports nothing. `[extend]`
+# below is what gives this file its rules.
+#
+# Tamper-test any change here in a scratch copy, never in a commit: plant a
+# generated key and make sure the scan reports it. Do not probe with the key
+# pair AWS publishes in its documentation: the default rules allowlist it, so
+# a clean result for it reads exactly like a config with no rules. Use `AKIA`
+# plus 16 random characters from A-Z and 2-7 instead. Measured 2026-12-01 with
+# the scanner at 8.30.1: such a key is reported under `backend/app/`, under
+# `backend/tests/` and under `frontend/src/tests/`, in a tree scan and in a
+# staged-diff scan. A config that holds a title and nothing else reports none
+# of the three. With `useDefault` false, or with `disabledRules` naming the
+# generic rule, the scanner refuses to load this file, because table 2 names
+# that rule. With `disabledRules` naming the AWS rule the file loads and the
+# key under `backend/tests/` is not reported; the test named below refuses
+# the key.
+#
+# Test files are scanned with the same rules as the rest of the tree: nothing
+# in this file names a path. A finding is dropped when either table below
+# matches it. `backend/tests/unit/scripts/test_secret_scan_config.py` pins the
+# keys each table may have.
+#
+# The scan runs in three places in CI and each loads this file. Release Gate
+# and Secret Detection read it from the checkout and scan every commit on
+# every fetched ref, so a value on any pushed branch counts.
+# `scripts/core_build.sh`'s secrets step reads it over the tree of each
+# profile.
 [extend]
 useDefault = true
 
-[allowlist]
+[[allowlists]]
 description = "test fixtures and reviewed placeholder values"
-paths = [
-  'backend/tests/',
-  'modules/backend/tests/',
-  'frontend/src/tests/',
-  'modules/frontend/src/tests/',
-  'sdk/[^/]+/tests?/',
-  'demo/[^/]+/src/__tests__/',
-]
 # Every value here is a visibly fake placeholder the default rules match in
-# this tree or its history. The CI jobs run gitleaks with NO path allowlist
-# over all history (security-scan.yml, release-gate.yml, pr-qa-gate.yml);
-# this config is the local convenience, not the gate.
+# this tree or its history.
 stopwords = [
   "your_access_token", "your_api_key", "your-api-key", "YOUR_API_KEY",
   "your_admin_token", "your-api-key-here", "expired_token",
@@ -44,4 +48,82 @@ stopwords = [
   # RFC 6455 section 1.3's published sample Sec-WebSocket-Key (base64 of
   # "the sample nonce"), used by docs/websocket-streaming.md's handshake.
   "dGhlIHNhbXBsZSBub25jZQ==",
+]
+
+[[allowlists]]
+description = "known made-up values in test files"
+# One entry per made-up value in a test file that the generic rule matches.
+# An entry is the whole value, escaped and anchored at both ends, and counts
+# for the generic rule only. Measured 2026-12-01: an entry allows its exact
+# value, in every path. That value plus 6 characters, the value with its case
+# swapped and the value inside a key another rule matches are all reported.
+#
+# The comment above an entry names each file that holds the value.
+#
+# A new made-up value that a rule matches is renamed. One that must stay is
+# listed here by its own pull request, merged before the branch that adds the
+# value is pushed.
+targetRules = ["generic-api-key"]
+regexTarget = "secret"
+regexes = [
+  # backend/tests/installer_sweeps/test_fake_aws.py
+  '''^EC_prime256v1$''',
+  # backend/tests/integration/api/test_audit_route_events.py
+  '''^Ae221-Passw0rd$''',
+  # backend/tests/integration/api/test_audit_route_events.py
+  # backend/tests/integration/api/test_own_password_change.py
+  '''^Wrong-Passw0rd$''',
+  # backend/tests/integration/api/test_local_signin_email_case.py
+  '''^Signin-Passw0rd-611$''',
+  # backend/tests/integration/api/test_own_access_put.py
+  '''^An0ther-Passw0rd$''',
+  # backend/tests/unit/api/test_cognito_unavailable.py
+  '''^api_key_header=None$''',
+  # backend/tests/unit/chart/test_chart_render.py
+  '''^us-west-2_abcDEF123$''',
+  # backend/tests/unit/core/test_environment_explicit.py
+  '''^a-Long-unique-passphrase-9$''',
+  # backend/tests/unit/core/test_password_stamp.py
+  '''^8ccd7d692e524857140f76e3f8c7d93e29353d3c73efc6e3e7b072a0012cf3f2$''',
+  # backend/tests/unit/core/test_password_stamp.py
+  '''^GZuVi_u0vEzb7a-WxBY4xA$''',
+  # backend/tests/unit/docs/test_docs_journey_recordings.py
+  '''^eptk_Planted0Key9xyz$''',
+  # backend/tests/unit/docs/test_flag_environments_downgrade_docs.py
+  '''^t2011_flag_environments\.$''',
+  # backend/tests/unit/ground_truth/test_ledger.py
+  '''^sk-live-abcdef123456$''',
+  # backend/tests/unit/middleware/test_unhandled_error_cors.py
+  '''^SECRET-DETAIL-7f3a$''',
+  # backend/tests/unit/scripts/test_chart_kind_previous_fallback.py
+  # backend/tests/unit/scripts/test_chart_kind_previous_public.py
+  '''^c3R1YjpzdHVi$''',
+  # backend/tests/unit/scripts/test_run_mcp_contract.py
+  '''^mcp_flag_ab12cd34$''',
+  # backend/tests/unit/scripts/test_run_mcp_contract.py
+  '''^mcp_flag_ab12cd34_v2$''',
+  # backend/tests/unit/scripts/test_run_mcp_contract.py
+  '''^mcp_us_ab12cd34$''',
+  # backend/tests/unit/security/test_security_hardening.py
+  '''^sk-test-abc123def456$''',
+  # backend/tests/unit/services/test_balanced_allocation.py
+  '''^0123456789abcdef$''',
+  # backend/tests/unit/showcase/test_showcase_design_end.py
+  '''^delivery_promise_2$''',
+  # backend/tests/unit/showcase/test_showcase_design_in_depth.py
+  '''^c9ce71ce9b54fbb2415a8eac9202141892a075a4df94c9f53ea2f4a509d07a9e$''',
+  # backend/tests/unit/showcase/test_showcase_plan_and_team.py
+  '''^Qm4tRw7xKp2vHs9e$''',
+  # backend/tests/unit/showcase/test_showcase_plan_and_team.py
+  '''^Zx8cVb3nMq6wEr2t$''',
+  # modules/backend/tests/integration/api/test_routes_database_off_the_event_loop.py
+  # modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py
+  # modules/frontend/src/tests/components/SsoSignIn.test.tsx
+  # modules/frontend/src/tests/pages/sso-complete.test.tsx
+  # modules/frontend/src/tests/services/sso.test.ts
+  '''^AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8$''',
+  # modules/backend/tests/unit/warehouse/test_bigquery.py
+  '''^bq\._PKCS8_BEGIN$''',
+  # modules/frontend/src/tests/warehouse/fixtures.ts
+  '''^SENTINEL-PRIVATE-KEY-7f3a9c$''',
 ]
