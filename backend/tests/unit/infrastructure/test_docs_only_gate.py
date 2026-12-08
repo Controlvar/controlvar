@@ -179,8 +179,9 @@ DOCS_TESTS = (
     "backend/tests/unit/scripts/test_doc_examples.py",
     # docs/self-hosting/kubernetes.md against chart_kind.sh; stdlib only.
     "backend/tests/unit/scripts/test_guide_blocks.py",
-    # Includes test_dashboard_and_api.py, which reads frontend/src as well as
-    # docs/: a docs-only change to its table must still meet the dashboard.
+    # Includes test_dashboard_and_api.py, which reads frontend/src (and, in the
+    # full profile, modules/frontend/src) as well as docs/: a docs-only change
+    # to its table must still meet the dashboard.
     "backend/tests/unit/docs/",
     "backend/tests/smoke/test_openapi_snapshot.py",
     "backend/tests/smoke/test_version_sources.py",
