@@ -201,8 +201,8 @@ updates:
   # scripts/check_fuzz_install.sh), but no check on it runs the fuzzer. The
   # Fuzz Gate check (fuzz-gate.yml) is red on one until fuzz.yml has been
   # dispatched on its branch (`gh workflow run fuzz.yml --ref <branch>`) and
-  # is green on all three passes at the branch's head commit; re-run the
-  # check then, and merge. A list moved: rebuild it with `make fuzz` in the
+  # is green on all three passes at the branch's head commit; the check
+  # re-runs itself then. A list moved: rebuild it with `make fuzz` in the
   # same pull request, and dispatch again. The install failed `pip check`:
   # pin the new dependency in constraints.txt. pytest, PyYAML and requests are pinned in
   # backend/requirements.txt as well and move with the `/backend` entry above

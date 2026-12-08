@@ -10,7 +10,7 @@ name: Fuzz Gate
 # The fuzz run is not started here: it takes about 75 minutes and holds three
 # jobs, and it is dispatched by hand on the pull request's branch
 # (`gh workflow run fuzz.yml --ref <branch>`). This check reads its result
-# when it runs, so after the fuzz run is green this check is re-run by hand.
+# when it runs, and fuzz-gate-rerun.yml re-runs it when a fuzz run finishes.
 # CONTRIBUTING.md, "Changing the API fuzzer", says the same to a contributor.
 #
 # Its shape is pinned by backend/tests/unit/scripts/test_fuzz_gate.py:
