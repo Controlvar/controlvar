@@ -3,9 +3,9 @@ Datasets and an in-memory database for the tests of the mean-metric views.
 
 A revenue, count, duration or custom metric is analysed by ``/results`` as
 its mean per assigned user, from the values ``mean_arms.prepare_mean_arms``
-reads, and so are the sequential and the Bayesian analyses.  The other
-results views (sample size, daily, live and the breakdown) still read the
-share of users who sent the event.
+reads, and so are the sequential and the Bayesian analyses, the sample-size
+plan and the daily series.  The other results views (live and the
+breakdown) still read the share of users who sent the event.
 The tests that move each view onto the mean, and the test that no view moves
 without an engine bump (``test_mean_views_engine_bump.py``), share what is
 here:
@@ -29,7 +29,8 @@ here:
   answers the statements the six views make on the dataset, and ``install``
   replaces the readers that do not go through the session (the converting
   users, the first conversion times, each user's value and event count, the
-  breakdown's rows).  ``run_view`` runs one view as its route runs it.
+  daily series' assignments and values by day, the breakdown's rows).
+  ``run_view`` runs one view as its route runs it.
 
 A statement the session does not know, and a reader asked about another
 experiment, variant or metric, is recorded in ``ViewsSession.unexpected``
@@ -53,7 +54,7 @@ from backend.app.api.v1.endpoints import results as results_module
 from backend.app.models.assignment import Assignment
 from backend.app.models.experiment import Experiment, MetricType, Variant
 from backend.app.services import analysis_service as analysis_module
-from backend.app.services import event_matching
+from backend.app.services import event_matching, mean_arms
 from backend.app.services.analysis_service import AnalysisService
 from backend.app.services.event_matching import MetricEvents
 from backend.app.services.results_streaming_service import ResultsStreamingService
@@ -420,6 +421,27 @@ def install(session: ViewsSession, monkeypatch: pytest.MonkeyPatch) -> None:
     def event_counts(_self, experiment_id, variant_id, events):
         return [1.0 for _ in _buyers(session, experiment_id, variant_id, events)]
 
+    def _day(moment, first, count):
+        return min(max((moment.date() - first).days, 0), count - 1)
+
+    def daily_assignments(_db, experiment_id, first, count):
+        if str(experiment_id) != EXPERIMENT_ID:
+            session.record(f"daily assignments of {experiment_id}")
+            return {}
+        out: Dict[str, List[int]] = {}
+        for user in SHARE_IS_NOT_THE_MEAN:
+            days = out.setdefault(user.variant_id, [0] * count)
+            days[_day(user.assigned_at, first, count)] += 1
+        return out
+
+    def daily_values(_db, experiment_id, variant_id, _metric, events, first, count):
+        by_day: List[List[float]] = [[] for _ in range(count)]
+        for user in _buyers(session, experiment_id, variant_id, events):
+            # A buyer buys an hour after being assigned.
+            bought = user.assigned_at + timedelta(hours=1)
+            by_day[_day(bought, first, count)].append(float(user.value))
+        return by_day
+
     def rows(_db, experiment_id, dimension, metrics, *, value_source=None):
         metrics = list(metrics)
         if (
@@ -454,12 +476,36 @@ def install(session: ViewsSession, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(analysis_module, "first_conversion_times", first_times)
     monkeypatch.setattr(AnalysisService, "value_totals", value_totals)
     monkeypatch.setattr(AnalysisService, "event_counts", event_counts)
+    monkeypatch.setattr(mean_arms, "_daily_assignments", daily_assignments)
+    monkeypatch.setattr(mean_arms, "_daily_values", daily_values)
     monkeypatch.setattr(results_module, "segment_rows", rows)
 
 
 # ---------------------------------------------------------------------------
 # The six views
 # ---------------------------------------------------------------------------
+
+
+def sample_size_plan(session: ViewsSession, **params: Any) -> Any:
+    """``GET /results/{id}/sample-size`` on ``session``'s experiment, as the
+    route computes it.  Every query parameter is passed: called directly, a
+    parameter left out would be its ``Query(...)`` object, not its default.
+    ``params`` replaces the defaults below."""
+    query: Dict[str, Any] = {
+        "baseline_conversion_rate": None,
+        "baseline_mean": None,
+        "baseline_std_dev": None,
+        "mde": None,
+        "confidence_level": None,
+        "power_target": 0.80,
+        "correction_method": None,
+    }
+    unknown = set(params) - set(query)
+    assert not unknown, f"not a parameter of the route: {sorted(unknown)}"
+    query.update(params)
+    return results_module.get_sample_size_status(
+        session.experiment.id, **query, db=session, current_user=None
+    )
 
 
 def run_view(view: str, monkeypatch: pytest.MonkeyPatch) -> Any:
@@ -485,16 +531,7 @@ def run_view(view: str, monkeypatch: pytest.MonkeyPatch) -> Any:
         )
         output.pop("engine_version")
     elif view == "sample_size":
-        output = results_module.get_sample_size_status(
-            exp.id,
-            baseline_conversion_rate=None,
-            mde=None,
-            confidence_level=None,
-            power_target=0.80,
-            correction_method=None,
-            db=session,
-            current_user=None,
-        ).model_dump(mode="json")
+        output = sample_size_plan(session).model_dump(mode="json")
     elif view == "daily":
         output = results_module.get_experiment_daily_results(
             exp.id,

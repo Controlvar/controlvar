@@ -2,6 +2,7 @@
 import json
 import logging
 import math
+import threading
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 from uuid import UUID
@@ -39,7 +40,7 @@ from backend.app.services.event_matching import (
     windowed,
     windowed_users,
 )
-from backend.app.services.mean_arms import prepare_mean_arms
+from backend.app.services.mean_arms import prepare_daily_mean_arms, prepare_mean_arms
 from backend.app.services.segment_breakdown import segment_rows
 from backend.app.services.srm_service import (
     recommendation_under_srm,
@@ -61,6 +62,34 @@ logger = logging.getLogger(__name__)
 
 #: Monte Carlo samples per variant for the Bayesian block of the results API.
 BAYESIAN_N_SAMPLES: int = DEFAULT_N_SAMPLES
+
+#: One daily series of a revenue, count, duration or custom metric per API
+#: process at a time, as for segment results (``segment_results.COMPUTE_SLOT``).
+DAILY_MEAN_SLOT = threading.BoundedSemaphore(1)
+
+#: The 503 ``detail`` while ``DAILY_MEAN_SLOT`` is taken.
+DAILY_MEAN_BUSY = (
+    "Another daily series of a revenue, count, duration or custom metric is "
+    "being computed. Try again shortly."
+)
+
+#: The ``Retry-After`` header of that 503, in seconds.  The contract is the
+#: 503 and the presence of the header; neither this value nor the detail's
+#: text is promised.
+DAILY_MEAN_RETRY_AFTER_SECONDS = 5
+
+#: The 503's description in the OpenAPI document: when it is answered, not
+#: its detail.
+DAILY_MEAN_BUSY_RESPONSE = (
+    "Another daily series of a revenue, count, duration or custom metric is "
+    "being computed in the same API process. Retry after the Retry-After "
+    "header."
+)
+
+
+class DailyMeanBusy(Exception):
+    """``get_daily_results`` found ``DAILY_MEAN_SLOT`` taken: the routes answer
+    503 with ``Retry-After``, never 500 and never cached."""
 
 
 def _naive(moment: Optional[datetime]) -> Optional[datetime]:
@@ -806,16 +835,45 @@ class AnalysisService:
         self,
         experiment_id: Union[str, UUID],
         metric_id: Optional[Union[str, UUID]] = None,
+        first_metric_only: bool = False,
     ) -> List[Dict[str, Any]]:
         """
         Get daily results for an experiment or specific metric.
 
+        One entry per day from the start date to the end date (or today), each
+        with one entry per metric, in the order the results list them, and in
+        it one per variant: ``assignments`` (users assigned that day),
+        ``conversions`` (users whose first conversion falls on it) and
+        ``conversion_rate`` (the one over the other, in percent; 0 with no
+        assignments).  Each metric carries ``analysis``, as ``/results``
+        names it.  A revenue, count, duration or custom metric
+        (``analysis`` ``"mean"``) also carries, per variant, ``mean`` and
+        ``cumulative_mean`` from its values per user
+        (``mean_arms.prepare_daily_mean_arms``): ``cumulative_mean`` is the
+        total of the values of the users assigned by that day, from their
+        events by that day, over those users, so the last day's is the mean
+        ``/results`` reports; ``mean`` is the day's increase in that total
+        over the day's assignments (0 with none).  For such a metric an
+        assignment before the first day counts on the first day and one
+        after the last on the last.
+
+        At most one call that computes a mean metric runs per process at a
+        time (``DAILY_MEAN_SLOT``); another raises ``DailyMeanBusy``.
+
         Args:
             experiment_id: ID of the experiment
             metric_id: Optional ID of the metric to filter by
+            first_metric_only: compute only the first metric (the primary,
+                or ``metric_id``'s), which is all ``GET /results/{id}/daily``
+                answers for
 
         Returns:
             List of daily result dictionaries
+
+        Raises:
+            ValueError: no such experiment.
+            DailyMeanBusy: a mean metric is to be computed and another call
+                holds ``DAILY_MEAN_SLOT``.
         """
         # Get experiment with variants and metrics
         experiment = (
@@ -856,10 +914,40 @@ class AnalysisService:
             for m in self._ordered_metrics(experiment)
             if not metric_id or str(m.id) == str(metric_id)
         ]
+        if first_metric_only:
+            metrics = metrics[:1]
 
         if not metrics or not dates:
             return []
 
+        means = [m for m in metrics if metric_type_name(m) in MEAN_METRIC_TYPES]
+        if not means:
+            return self._daily_entries(experiment, metrics, dates, {})
+        # Taken before anything is read; raised outside any failure mapping by
+        # the routes (a 503 with Retry-After).
+        if not DAILY_MEAN_SLOT.acquire(blocking=False):
+            raise DailyMeanBusy()
+        try:
+            daily_means = {
+                str(metric.id): {
+                    str(arm.variant.id): arm
+                    for arm in prepare_daily_mean_arms(self, experiment, metric, dates)
+                }
+                for metric in means
+            }
+            return self._daily_entries(experiment, metrics, dates, daily_means)
+        finally:
+            DAILY_MEAN_SLOT.release()
+
+    def _daily_entries(
+        self,
+        experiment: Experiment,
+        metrics: List[Metric],
+        dates: List[str],
+        daily_means: Dict[str, Dict[str, Any]],
+    ) -> List[Dict[str, Any]]:
+        """``get_daily_results``' entries; ``daily_means`` holds each mean
+        metric's ``DailyMeanArm`` per variant, by metric and variant id."""
         # Get daily assignments (can be optimized with a single query)
         daily_assignments = {}
         for date in dates:
@@ -907,13 +995,15 @@ class AnalysisService:
 
         # Get daily conversions by metric and variant
         results = []
-        for date in dates:
+        for day, date in enumerate(dates):
             date_results = {"date": date, "metrics": []}
 
             for metric in metrics:
+                arms = daily_means.get(str(metric.id))
                 metric_result = {
                     "metric_id": str(metric.id),
                     "metric_name": metric.name,
+                    "analysis": "proportion" if arms is None else "mean",
                     "variants": [],
                 }
 
@@ -922,6 +1012,14 @@ class AnalysisService:
                     conversions = first_conversion_days[
                         (str(metric.id), str(variant.id))
                     ].count(date)
+
+                    if arms is not None:
+                        metric_result["variants"].append(
+                            self._daily_mean_entry(
+                                variant, arms[str(variant.id)], day, conversions
+                            )
+                        )
+                        continue
 
                     # Calculate conversion rate
                     assignments = daily_assignments[date][str(variant.id)]
@@ -943,6 +1041,30 @@ class AnalysisService:
             results.append(date_results)
 
         return results
+
+    @staticmethod
+    def _daily_mean_entry(
+        variant: Any, arm: Any, day: int, conversions: int
+    ) -> Dict[str, Any]:
+        """One variant's day of a mean metric's series, from its
+        ``DailyMeanArm`` (``get_daily_results`` defines each number)."""
+        assignments = arm.assigned[day]
+        assigned_so_far = sum(arm.assigned[: day + 1])
+        increase = arm.totals[day] - (arm.totals[day - 1] if day else 0.0)
+        return {
+            "variant_id": str(variant.id),
+            "variant_name": variant.name,
+            "is_control": variant.is_control,
+            "assignments": assignments,
+            "conversions": conversions,
+            "conversion_rate": (
+                (conversions / assignments) * 100 if assignments > 0 else 0
+            ),
+            "mean": increase / assignments if assignments > 0 else 0.0,
+            "cumulative_mean": (
+                arm.totals[day] / assigned_so_far if assigned_so_far > 0 else 0.0
+            ),
+        }
 
     def _find_best_variant(
         self,

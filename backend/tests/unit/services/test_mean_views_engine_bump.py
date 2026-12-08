@@ -4,8 +4,9 @@ No results view's answer on a mean metric moves without an engine bump.
 Six views read a metric beside ``/results`` itself: sequential, Bayesian,
 sample size, daily, live and the breakdown.  Each read the share of users
 who sent a mean metric's event, and each is to read the metric's values per
-user instead, one change at a time (the sequential and the Bayesian views
-have).  Each such change moves that view's numbers, so it bumps
+user instead, one change at a time (the sequential and the Bayesian views,
+the sample-size plan and the daily series have).  Each such change moves
+that view's numbers, so it bumps
 ``ENGINE_VERSION``.
 
 This test runs each view on ``mean_metrics_harness.SHARE_IS_NOT_THE_MEAN`` (a
@@ -95,6 +96,20 @@ MEAN_VIEW_PINS: Dict[str, Dict[str, str]] = {
         "bayesian": "49c566d972845a671a04e89b1e119a20351c2814e4c537ee41ff646d91e8aaee",
         "sample_size": "b8a9abd1209ceb876e4d2c08d426c599b0f4d7506aa45b4318604d299836e745",
         "daily": "970e795476740dbeb266dc48896ccdeda31447325af3949b55fcda79dd15d71d",
+        "live": "478190aac00a035a6a96f733eef37074ebdc0bdf76f4d11bc81904b25b7dbadd",
+        "breakdown": "24c44e68cc1ca8d45120ae0ca4ca61217e2e6e007485f8564c6543438e9f8d13",
+    },
+    # 1.18.0 (#2214): the sample-size plan is for the mean, from the
+    # control's 5.0 per user with standard deviation 15.33 over its 2,000
+    # users: 59,054 per variant for 5.0 -> 5.25.  The daily series is the
+    # mean per user by day, its last cumulative points 5.0 and 6.5.  The
+    # sequential and Bayesian views keep 1.17.0's answers; live and the
+    # breakdown still read the share of users.
+    "1.18.0": {
+        "sequential": "7786cb95e26feb5998d62b1be3d2ca65e77c0595627c8d5003c0066fc1510d84",
+        "bayesian": "49c566d972845a671a04e89b1e119a20351c2814e4c537ee41ff646d91e8aaee",
+        "sample_size": "bff91c58cd130aab4be72b0d1857f38c5aa0311174d77498768b8973ba6776c8",
+        "daily": "e8c00dc762d3cc24f1d65925c84bb4f70c106a09d965e2f5eb4cb40f40ec4858",
         "live": "478190aac00a035a6a96f733eef37074ebdc0bdf76f4d11bc81904b25b7dbadd",
         "breakdown": "24c44e68cc1ca8d45120ae0ca4ca61217e2e6e007485f8564c6543438e9f8d13",
     },

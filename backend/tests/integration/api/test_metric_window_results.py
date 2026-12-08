@@ -359,11 +359,13 @@ def test_every_view_counts_the_window_for_a_revenue_primary(
     zoned, client, admin_user, worlds
 ):
     """The same rows with a revenue primary (``mw.REVENUE_IN_A_DAY``).
-    ``/results``, ``/sequential`` and the Bayesian analysis read its values
-    per user inside the window (``mw.REVENUE_MEANS``).  Every other view here
-    still reads the share of users who sent the event, so it counts the same
-    7 of 12 and 4 of 11 as for a conversion primary; a view that moves to the
-    mean changes its own line to ``mw.REVENUE_MEANS``."""
+    ``/results``, ``/sequential``, the Bayesian analysis, the sample-size plan
+    and both daily series read its values per user inside the window
+    (``mw.REVENUE_MEANS``; the plan's baseline is the control's 70 / 12 with
+    the standard deviation of seven 10s and five 0s).  The breakdown and the
+    live stream still read the share of users who sent the event, so they
+    count the same 7 of 12 and 4 of 11 as for a conversion primary; a view
+    that moves to the mean changes its own line to ``mw.REVENUE_MEANS``."""
     world = _build(zoned, admin_user, worlds, metrics=[mw.REVENUE_IN_A_DAY])
     exp = world.experiment
     base = f"/api/v1/results/{exp.id}"
@@ -383,11 +385,26 @@ def test_every_view_counts_the_window_for_a_revenue_primary(
     assert difference == pytest.approx(
         mw.REVENUE_MEANS["treatment"] - mw.REVENUE_MEANS["control"], rel=1e-12
     )
-    assert _cumulative_counts(_get(client, f"{base}/daily")) == EXPECTED
+    daily = _get(client, f"{base}/daily")
+    assert daily["analysis"] == "mean"
+    assert _cumulative_counts(daily) == EXPECTED
+    assert {
+        s["variant_name"]: (pytest.approx(s["cumulative"][-1]["mean"], rel=1e-12),)
+        for s in daily["series"]
+    } == means
+    by_day = _get(client, f"/api/v1/experiments/{exp.id}/daily-results")
+    (last,) = by_day[-1]["metrics"]
+    assert last["analysis"] == "mean"
+    assert {
+        v["variant_name"]: (pytest.approx(v["cumulative_mean"], rel=1e-12),)
+        for v in last["variants"]
+    } == means
     sample_size = _get(client, f"{base}/sample-size")
-    assert (sample_size["baseline_users"], sample_size["baseline_rate"]) == (
-        12,
-        pytest.approx(7 / 12),
+    assert sample_size["analysed_as"] == "mean"
+    assert (sample_size["baseline_users"], sample_size["baseline_rate"]) == (12, None)
+    assert sample_size["baseline_mean"] == pytest.approx(70 / 12, rel=1e-12)
+    assert sample_size["baseline_std_dev"] == pytest.approx(
+        ((700 - 70**2 / 12) / 11) ** 0.5, rel=1e-12
     )
     assert _streaming_counts(zoned, exp) == EXPECTED
 
