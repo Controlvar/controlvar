@@ -855,6 +855,14 @@ text = "Which events count, and which do not, is on How events count."
 by = ["exempt:navigation"]
 
 [[unit]]
+text = "Refresh results computes the results on screen again from the data stored now, and the line beside it shows when they were computed."
+by = [
+    "test:frontend/src/tests/components/ResultsDashboard.refresh.test.tsx::a page load sends no use_cache, and the button computes the results now with the stored settings",
+    "test:frontend/src/tests/components/ResultsDashboard.refresh.test.tsx::the computed-at line has seconds: two refreshes 30 s apart show different times",
+    "test:backend/tests/unit/api/test_results_fresh_read.py::test_a_fresh_read_computes_now_and_the_next_plain_read_serves_it",
+]
+
+[[unit]]
 text = "Experiment Summary Card"
 by = ["exempt:label"]
 

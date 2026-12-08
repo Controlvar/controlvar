@@ -279,6 +279,9 @@ To follow one result from a visitor's click to this page on the demo stack, see 
 
 Which events count, and which do not, is on [How events count](how-events-count.md).
 
+**Refresh results** computes the results on screen again from the data stored now, and the line
+beside it shows when they were computed.
+
 #### Experiment Summary Card
 
 Shows at a glance:

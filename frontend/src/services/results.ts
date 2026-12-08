@@ -22,16 +22,29 @@ export interface ResultsQuery {
   confidence_level?: number;
 }
 
+/** How `getResults` asks. */
+export interface ResultsRequestOptions {
+  /**
+   * Compute the results now (`use_cache=false`) instead of taking the API's
+   * cached answer, which the computation then replaces. Only the results
+   * page's Refresh results button sends it; a page load never does.
+   */
+  fresh?: boolean;
+}
+
 export class ResultsService {
   static async getResults(
     experimentId: string,
-    params?: ResultsQuery
+    params?: ResultsQuery,
+    options?: ResultsRequestOptions
   ): Promise<ExperimentResultsResponse> {
     return apiFetch<ExperimentResultsResponse>(`/api/v1/results/${experimentId}`, {
       query: {
         breakdown: params?.breakdown || undefined,
         correction_method: params?.correction_method,
         confidence_level: params?.confidence_level,
+        // Undefined is not sent: a page load sends no use_cache at all.
+        use_cache: options?.fresh ? false : undefined,
       },
       timeoutMs: LONG_REQUEST_TIMEOUT_MS,
     });
