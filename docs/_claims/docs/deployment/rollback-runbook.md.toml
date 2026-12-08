@@ -2629,3 +2629,33 @@ by = [
     "test:backend/tests/integration/database/test_guardrails_migration.py::test_the_downgrade_drops_every_guardrail_and_nothing_of_metrics_or_schedules",
     "test:backend/tests/integration/database/test_guardrails_migration.py::test_a_session_reading_a_table_the_downgrade_locks_ends_it_with_its_refusal",
 ]
+
+[[unit]]
+text = "From a release that carries t2217_alert_hooks (its own down_revision is t2218_guardrails), it also includes t2217_alert_hooks's, which drops alert_hooks, every alert hook (Rolling back past alert hooks)."
+by = [
+    "test:backend/tests/unit/db/test_alert_hooks_revision.py::test_it_extends_t2218_guardrails_and_fits_the_version_table",
+    "test:backend/tests/integration/database/test_alert_hooks_migration.py::test_the_downgrade_drops_every_hook_and_no_other_table",
+]
+
+[[unit]]
+text = "From a release that carries t2217_alert_hooks, its downgrade runs before this one, in the same run (Rolling back past alert hooks)."
+by = ["test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch"]
+
+[[unit]]
+text = "Rolling back past alert hooks"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Downgrading below t2217_alert_hooks drops the table alert_hooks and every alert hook in it, and no other table."
+by = ["test:backend/tests/integration/database/test_alert_hooks_migration.py::test_the_downgrade_drops_every_hook_and_no_other_table"]
+
+[[unit]]
+text = "It does not refuse, and nothing restores the hooks: an upgrade afterwards creates the table empty."
+by = ["test:backend/tests/integration/database/test_alert_hooks_migration.py::test_the_downgrade_drops_every_hook_and_no_other_table"]
+
+[[unit]]
+text = "From a release that carries t2217_alert_hooks, whose down_revision is t2218_guardrails, every core target in this list undoes t2217_alert_hooks before all of these, t2218_guardrails included, which drops the table alert_hooks, every alert hook (nothing restores them: an upgrade afterwards creates the table empty), and does not refuse; a downgrade to t2218_guardrails undoes it alone (Rolling back past alert hooks)."
+by = [
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+    "test:backend/tests/integration/database/test_alert_hooks_migration.py::test_the_downgrade_drops_every_hook_and_no_other_table",
+]

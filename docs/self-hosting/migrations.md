@@ -91,7 +91,8 @@ docker compose exec api python -m alembic -c backend/app/db/alembic.ini history
 Output, for example:
 
 ```text
-t1932_experiment_coverage -> t2218_guardrails (head), Guardrails: the table of harm thresholds on experiment metrics and rollout schedules
+t2218_guardrails -> t2217_alert_hooks (head), Alert hooks: the table through which an outside alert rolls flags back
+t1932_experiment_coverage -> t2218_guardrails, Guardrails: the table of harm thresholds on experiment metrics and rollout schedules
 t2014_flag_prerequisites -> t1932_experiment_coverage, Experiment coverage: the share of eligible users each experiment enrols
 t2013_flag_approvals -> t2014_flag_prerequisites, Flag prerequisites: the flags each flag requires
 t1934_metric_window -> t2013_flag_approvals, Flag approvals: each environment's approval setting, and the approval requests
@@ -127,7 +128,7 @@ docker compose exec api python -m alembic -c backend/app/db/alembic.ini current
 Output, for a full install (a core install prints the first line only):
 
 ```text
-t2218_guardrails (head)
+t2217_alert_hooks (head)
 modules_0006_saml_requests (head)
 ```
 
@@ -517,9 +518,13 @@ Past `t1932_experiment_coverage` it also runs that revision's downgrade,
 which drops `experiments.coverage_percentage`: every experiment's traffic
 coverage (see [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
 
-Past `t2218_guardrails` it first runs that revision's downgrade, which drops
+Past `t2218_guardrails` it also runs that revision's downgrade, which drops
 the table `guardrails`: every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+
+Past `t2217_alert_hooks` it first runs that revision's downgrade, which drops
+the table `alert_hooks`: every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
 
 ### `d29a479daafe` records who each global holdout covers
 
@@ -640,9 +645,12 @@ From a release that carries `t1932_experiment_coverage`, it also runs that
 revision's downgrade, which drops `experiments.coverage_percentage`, every
 experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
-From a release that carries `t2218_guardrails`, it first runs that
+From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it first runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
 
 ### `4c2c09a2b3e8` keeps rollback records without a safety configuration
 
@@ -747,9 +755,12 @@ From a release that carries `t1932_experiment_coverage`, it also runs that
 revision's downgrade, which drops `experiments.coverage_percentage`, every
 experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
-From a release that carries `t2218_guardrails`, it first runs that
+From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it first runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
 
 ### `85dd4796bb8b` stores an event sent again with its event_id once
 
@@ -851,9 +862,12 @@ From a release that carries `t1932_experiment_coverage`, it also runs that
 revision's downgrade, which drops `experiments.coverage_percentage`, every
 experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
-From a release that carries `t2218_guardrails`, it first runs that
+From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it first runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
 
 On Helm, run the same command in an API pod with `kubectl exec`. Once the
 database is at the previous release's heads, start the previous release. The
@@ -941,9 +955,12 @@ From a release that carries `t1932_experiment_coverage`, it also runs that
 revision's downgrade, which drops `experiments.coverage_percentage`, every
 experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
-From a release that carries `t2218_guardrails`, it first runs that
+From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it first runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
 
 On Helm, run the same command in an API pod with `kubectl exec`. The upgrade
 cannot be emitted as SQL (`--sql`).
@@ -1007,9 +1024,12 @@ From a release that carries `t1932_experiment_coverage`, it also runs that
 revision's downgrade, which drops `experiments.coverage_percentage`, every
 experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
-From a release that carries `t2218_guardrails`, it first runs that
+From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it first runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1067,9 +1087,12 @@ From a release that carries `t1932_experiment_coverage`, it also runs that
 revision's downgrade, which drops `experiments.coverage_percentage`, every
 experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
-From a release that carries `t2218_guardrails`, it first runs that
+From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it first runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1137,9 +1160,12 @@ From a release that carries `t1932_experiment_coverage`, it also runs that
 revision's downgrade, which drops `experiments.coverage_percentage`, every
 experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
-From a release that carries `t2218_guardrails`, it first runs that
+From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it first runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1238,9 +1264,12 @@ From a release that carries `t1932_experiment_coverage`, it also runs that
 revision's downgrade, which drops `experiments.coverage_percentage`, every
 experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
-From a release that carries `t2218_guardrails`, it first runs that
+From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it first runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1324,9 +1353,12 @@ From a release that carries `t1932_experiment_coverage`, it also runs that
 revision's downgrade, which drops `experiments.coverage_percentage`, every
 experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
-From a release that carries `t2218_guardrails`, it first runs that
+From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it first runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
 
 A downgrade that also undoes `t2011_flag_environments` is one run. It holds
 `feature_flags` while it waits for `api_keys`, and an SDK request reads
@@ -1398,9 +1430,12 @@ From a release that carries `t1932_experiment_coverage`, it also runs that
 revision's downgrade, which drops `experiments.coverage_percentage`, every
 experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
-From a release that carries `t2218_guardrails`, it first runs that
+From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it first runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
 
 A downgrade that also undoes `t2012_flag_split` is one run: while that revision
 refuses, nothing of either is changed, and the windows stay.
@@ -1478,9 +1513,12 @@ From a release that carries `t1932_experiment_coverage`, it also runs that
 revision's downgrade, which drops `experiments.coverage_percentage`, every
 experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
-From a release that carries `t2218_guardrails`, it first runs that
+From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it first runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1535,9 +1573,12 @@ experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
 When the downgrade of `t2014_flag_prerequisites` refuses, nothing of either
 revision is changed, and every experiment keeps its coverage.
-From a release that carries `t2218_guardrails`, it first runs that
+From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it first runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1590,9 +1631,12 @@ can be emitted as SQL (`--sql`). This revision's own `down_revision` is
 this undoes this revision alone, and drops every experiment's coverage:
 `docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2014_flag_prerequisites`.
 
-From a release that carries `t2218_guardrails`, it first runs that
+From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it first runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
 
 A downgrade that also undoes an earlier revision is one run. It takes
 `experiments` first and holds it until it commits, so assignment, event
@@ -1658,8 +1702,37 @@ then on `rollout_schedules`), then at most 0.5 s for each lock it needs to
 drop the table (on `guardrails`, then on `metrics`); a lock that cannot be
 taken within its bound, or a deadlock, stops it with nothing changed, and it
 is run again. Neither direction can be emitted as SQL (`--sql`). This
-revision's own `down_revision` is `t1932_experiment_coverage`, and
+revision's own `down_revision` is `t1932_experiment_coverage`, and, from a
+release that carries no later revision,
 `docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t1932_experiment_coverage`
+undoes this revision alone.
+From a release that carries `t2217_alert_hooks`, it first runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+
+On Helm, run the same command in an API pod with `kubectl exec`.
+
+### `t2217_alert_hooks` adds the alert hooks table
+
+This revision adds the table `alert_hooks`, one row per alert hook: its name,
+which is unique, its environment (`production`, `staging` or `development`;
+`production` unless set), the flags it covers, the percentage it rolls them
+back to (0 to 100; 0 unless set), whether it is active, and what it last
+received. The table is empty after the upgrade, and nothing reads or writes
+it yet.
+
+This upgrade takes no lock on an existing table: the table references none.
+Its one wait, behind another session that is creating a table of the same
+name or dropping the schema and has not committed, is bounded at 250 ms; if
+the lock cannot be taken in time, the upgrade stops with nothing applied, and
+is simply run again.
+
+**The downgrade drops the table.** `t2217_alert_hooks`'s downgrade drops
+`alert_hooks` and every alert hook in it, and no other table. It does not
+refuse, and nothing restores the hooks: an upgrade afterwards creates the
+table empty. Neither direction can be emitted as SQL (`--sql`). This
+revision's own `down_revision` is `t2218_guardrails`, and
+`docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2218_guardrails`
 undoes this revision alone.
 
 On Helm, run the same command in an API pod with `kubectl exec`.

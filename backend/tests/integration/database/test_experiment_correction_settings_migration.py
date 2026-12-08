@@ -60,9 +60,10 @@ PREVIOUS_CORE_HEAD = "1ab99332f0ba"
 #: ``flag_environment_policies`` and ``flag_approval_requests``,
 #: ``t2014_flag_prerequisites`` (#2014), whose downgrade drops
 #: ``flag_prerequisites``, ``t1932_experiment_coverage`` (#1932), whose
-#: downgrade drops one column and no table, and ``t2218_guardrails``
-#: (#2218), whose downgrade drops ``guardrails``.
-CORE_HEAD = "t2218_guardrails"
+#: downgrade drops one column and no table, ``t2218_guardrails``
+#: (#2218), whose downgrade drops ``guardrails``, and ``t2217_alert_hooks``
+#: (#2217), whose downgrade drops ``alert_hooks``.
+CORE_HEAD = "t2217_alert_hooks"
 #: Tables that a later core revision's downgrade drops: a downgrade from the
 #: head to this test's target unapplies those revisions too.  ``d29a479daafe``
 #: (#445) drops ``holdout_population``; ``37dcb2969766`` (#440) drops
@@ -86,6 +87,7 @@ LATER_DOWNGRADE_TABLES = {
     "flag_approval_requests",
     "flag_prerequisites",
     "guardrails",
+    "alert_hooks",
 }
 #: And the check on ``experiments`` that ``t1932_experiment_coverage`` (#1932)
 #: drops with its column.

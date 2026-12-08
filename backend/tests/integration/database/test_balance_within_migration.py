@@ -43,7 +43,8 @@ pytestmark = [pytest.mark.integration]
 #: This revision, and the core revision it extends: ``7b6b4b4fe246`` (#1528).
 REVISION = "c448_balance_within"
 PREVIOUS_CORE_HEAD = "7b6b4b4fe246"
-#: The core head of this tree: ``t2218_guardrails`` (#2218), whose downgrade
+#: The core head of this tree: ``t2217_alert_hooks`` (#2217), whose downgrade
+#: drops ``alert_hooks``, after ``t2218_guardrails`` (#2218), whose downgrade
 #: drops ``guardrails``, after ``t1932_experiment_coverage`` (#1932), whose
 #: downgrade drops ``experiments.coverage_percentage``, after
 #: ``t2014_flag_prerequisites`` (#2014), whose
@@ -60,12 +61,13 @@ PREVIOUS_CORE_HEAD = "7b6b4b4fe246"
 #: drops ``user_totp``, after ``4955571d232c`` (#1545), the revision after this
 #: one, whose downgrade drops ``visual_tokens``, ``experiments.visual_config``
 #: and ``variants.visual_changes``.
-CORE_HEAD = "t2218_guardrails"
+CORE_HEAD = "t2217_alert_hooks"
 #: What a later core revision's downgrade drops: a downgrade from the head to
 #: this test's target unapplies ``4955571d232c``, ``t1812_user_totp``,
 #: ``t449_identity_aliases``, ``t2011_flag_environments``,
 #: ``t2012_flag_split``, ``t1934_metric_window``, ``t2013_flag_approvals``,
-#: ``t1932_experiment_coverage`` and ``t2218_guardrails`` too.
+#: ``t1932_experiment_coverage``, ``t2218_guardrails`` and
+#: ``t2217_alert_hooks`` too.
 LATER_DOWNGRADE_TABLES = {
     "visual_tokens",
     "user_totp",
@@ -75,6 +77,7 @@ LATER_DOWNGRADE_TABLES = {
     "flag_approval_requests",
     "flag_prerequisites",
     "guardrails",
+    "alert_hooks",
 }
 LATER_DOWNGRADE_EXPERIMENT_COLUMNS = {"visual_config", "coverage_percentage"}
 #: The modules branch's head in this tree, recorded on both sides of every

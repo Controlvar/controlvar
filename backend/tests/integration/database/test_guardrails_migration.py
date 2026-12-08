@@ -111,7 +111,7 @@ REVISION = "t2218_guardrails"
 #: this line.
 PARENT = "t1932_experiment_coverage"
 #: The core head of this tree.
-CORE_HEAD = "t2218_guardrails"
+CORE_HEAD = "t2217_alert_hooks"
 MODULES_HEAD = "modules_0006_saml_requests"
 #: 0.51.0's entry in the lock map: its start heads, the previous release's,
 #: and the revisions one run of it applies.
@@ -353,10 +353,14 @@ def _to_start(engine, profile, schema, start) -> None:
     """Turn a bootstrapped *schema* into what *start* left."""
     if start == FROM_RELEASE:
         # 0.51.0's run applies these; each one's objects must go here.
-        assert set(RELEASE.declared) == {REVISION}, (
+        assert set(RELEASE.declared) == {REVISION, "t2217_alert_hooks"}, (
             f"0.51.0's run now applies {sorted(RELEASE.declared)}: drop what "
             "each of them adds, here, before the start is stamped"
         )
+        # ``t2217_alert_hooks``' table (#2217), which the same run adds.
+        with engine.begin() as conn:
+            conn.execute(text(f'DROP TABLE IF EXISTS "{schema}".alert_hooks'))
+        assert _definition(engine, schema, "alert_hooks") is None
     _without_the_table(engine, schema)
     _stamp(engine, schema, _start_rows(profile, start))
     assert _definition(engine, schema) is None
@@ -483,9 +487,16 @@ def test_an_earlier_database_gains_the_table_and_no_data(
     _seed_parents(test_db, scratch_schema)
     before = _parents(test_db, scratch_schema)
     _report(profile, f"{start}, before", test_db, scratch_schema)
+    # 0.51.0's start has neither table of its run: the upgrade below creates
+    # ``alert_hooks`` (#2217) too, rather than finding it built.
+    later = start == FROM_RELEASE
+    if later:
+        assert _definition(test_db, scratch_schema, "alert_hooks") is None
 
     upgrade = _upgrade(tree, scratch_schema)
     _ok(upgrade)
+    if later:
+        assert _definition(test_db, scratch_schema, "alert_hooks") is not None
     print(f"[{profile}/{start}] upgrade stderr tail:\n{upgrade.stderr[-1500:]}")
     _report(profile, f"{start}, after upgrade heads", test_db, scratch_schema)
     assert f"Running upgrade {PARENT} -> {REVISION}" in upgrade.stderr
