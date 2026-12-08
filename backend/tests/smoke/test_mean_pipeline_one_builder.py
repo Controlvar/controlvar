@@ -163,6 +163,8 @@ NAMES = frozenset(HOMES)
 NOT_WHOLE_FILE = frozenset(
     {"prepared_for_tests", "_mean_msprt", "_mean_posteriors", "_analyze_mean_sums"}
 )
+#: The statistics' own helpers: an entry admits one only in its home's file.
+OWN_MODULE_ONLY = frozenset({"_mean_msprt", "_mean_posteriors", "_analyze_mean_sums"})
 
 Pairs = FrozenSet[Tuple[str, str]]
 
@@ -195,6 +197,8 @@ ALLOWED: Dict[str, Pairs] = {
     _RB + "_BatchedAnalysisService.value_totals": _a("value_totals"),
     _S + "segment_results.py::_metric_result": _a("per_user_mean_metric_result"),
     _SQ + "SequentialTestingService.run_mean_sequential_analysis": _a("_mean_msprt"),
+    _SQ + "SequentialTestingService.compare_mean_arms": _a("_mean_msprt"),
+    _SQ + "SequentialTestingService.compare_conversion_arms": _a("_mean_msprt"),
     _BS + "_analyze_mean_sums": _a("_mean_posteriors"),
     _BS + "BayesianService.analyze_means": _a("_analyze_mean_sums"),
     # The interval fixtures are computed from values in hand.
@@ -211,15 +215,17 @@ CHECKED: Dict[str, Tuple[str, bool]] = {
         False,
     ),
     _SQ + "SequentialTestingService.run_mean_sequential_analysis": ("prepared", True),
+    _SQ + "SequentialTestingService.compare_mean_arms": ("prepared", False),
     _BS + "BayesianService.analyze_means": ("prepared", False),
     _S + "mean_arms.py::control_mean_and_std_dev": ("prepared", False),
+    _S + "guardrail_check.py::check_mean_arms": ("prepared", False),
 }
 
 #: What the scan sees at this base with no entry at all: sites per rule, and
 #: ``PreparedMeanArms`` named in an admitted form outside ``mean_arms.py``
-#: (``"forms"``: four imports, three annotations, three ``isinstance``).
+#: (``"forms"``: five imports, five annotations, five ``isinstance``).
 #: Rule (b)'s eighth site is the daily series' read in ``mean_arms.py``.
-RAW_COUNTS = {A: 45, B: 8, C: 0, D: 0, "forms": 10}
+RAW_COUNTS = {A: 47, B: 8, C: 0, D: 0, "forms": 15}
 
 
 class Site(NamedTuple):
@@ -711,7 +717,8 @@ def stale_allowed(
 def table_shape(allowed: Mapping[str, Pairs], roots: Tuple[str, ...]) -> List[str]:
     """What an ``ALLOWED`` table may hold: listed names, Event.value or rule
     (c); no rule (d); ``*`` only for ``mean_arms.py``, and never for the test
-    constructor or the statistics' own helpers; keys under ``roots``."""
+    constructor or the statistics' own helpers; a statistic's own helper only
+    in its home's file; keys under ``roots``."""
     problems = []
     for key, pairs in sorted(allowed.items()):
         path, qualname = key.split("::", 1)
@@ -729,6 +736,10 @@ def table_shape(allowed: Mapping[str, Pairs], roots: Tuple[str, ...]) -> List[st
                 problems.append(f"{key}: ({rule}, {name}) is not an admissible pair")
             if qualname == "*" and name in NOT_WHOLE_FILE:
                 problems.append(f"{key}: {name} is never admitted by a whole file")
+            if name in OWN_MODULE_ONLY:
+                home = HOMES[name].split("::", 1)[0]
+                if path != home:
+                    problems.append(f"{key}: {name} is admitted only in {home}")
     return problems
 
 
@@ -906,6 +917,17 @@ def test_the_tables_keep_their_shape():
     for key in HOMES.values():
         assert key.split("::", 1)[0].startswith(tuple(f"{r}/" for r in ROOTS)), key
     assert table_shape(ALLOWED, ROOTS) == []
+
+
+def test_a_statistics_own_helper_is_admitted_only_in_its_module():
+    assert OWN_MODULE_ONLY <= NOT_WHOLE_FILE
+    for name in sorted(OWN_MODULE_ONLY):
+        home = HOMES[name].split("::", 1)[0]
+        assert table_shape({f"{home}::f": _a(name)}, ROOTS) == [], name
+        key = _S + "plant.py::f"
+        assert table_shape({key: _a(name)}, ROOTS) == [
+            f"{key}: {name} is admitted only in {home}"
+        ], name
 
 
 def test_each_statistic_on_the_arms_refuses_other_types():

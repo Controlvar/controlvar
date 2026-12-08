@@ -38,6 +38,7 @@ EXPECTED = {
     "test_golden_interval_coverage.py": 4,
     "test_golden_planted_lift.py": 3,
     "test_golden_srm.py": 4,
+    "test_guardrail_battery.py": 9,
     "test_multiple_comparison_reference.py": 21,
     "test_permutation_test.py": 46,
     "test_sequential_confidence_sequence.py": 20,

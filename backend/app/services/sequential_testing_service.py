@@ -21,14 +21,18 @@ A conversion metric is compared as a difference in proportions
 compared as a difference in means per assigned user
 (``run_mean_sequential_analysis``), on the values ``mean_arms.prepare_mean_arms``
 read: see ``_mean_msprt`` for the variance and the mixing variance.
+``compare_mean_arms`` and ``compare_conversion_arms`` compare every treatment
+arm with the control by the same statistic, a conversion's users read as 0 or
+1 (``guardrail_check`` reads them).
 """
 
 import logging
 import math
+import numbers
 import sys
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 from backend.app.services.mean_arms import (
     MeanArmSums,
@@ -36,6 +40,7 @@ from backend.app.services.mean_arms import (
     mean_arm_sums,
     squared_deviations,
 )
+from backend.app.services.sufficient_stats_analysis import BinomialVariant
 
 logger = logging.getLogger(__name__)
 
@@ -149,6 +154,25 @@ class SequentialAnalysis:
         if self.long_running_risk is None:
             return None
         return self.long_running_risk.is_at_risk
+
+
+class ArmComparison(NamedTuple):
+    """One treatment arm compared with the control, as
+    ``SequentialTestingService.compare_mean_arms`` and
+    ``compare_conversion_arms`` give it.
+
+    ``variant`` is the treatment's variant; ``control`` and ``treatment`` are
+    each arm's ``(n, sum of values, sum of squared values)``; ``interval`` is
+    the confidence sequence of the difference in means, treatment minus
+    control, that ``_mean_msprt`` gives for the two arms, or None when it
+    gives none (an arm with fewer than 2 users, or every user's value equal
+    to their arm's mean in both arms).
+    """
+
+    variant: Any
+    control: MeanArmSums
+    treatment: MeanArmSums
+    interval: Optional[ConfidenceSequence]
 
 
 # ---------------------------------------------------------------------------
@@ -604,6 +628,107 @@ class SequentialTestingService:
             expected_days=config.get("expected_days", 14),
             required_sample_size=config.get("required_sample_size", 10000),
         )
+
+    def compare_mean_arms(
+        self,
+        prepared: PreparedMeanArms,
+        *,
+        tau_squared: float,
+        alpha: float,
+    ) -> Tuple[ArmComparison, ...]:
+        """Compare each treatment arm of a mean metric with the control.
+
+        ``prepared`` is the ``PreparedMeanArms`` that
+        ``mean_arms.prepare_mean_arms`` read.  The control is its arm whose
+        variant ``is_control``; every other arm is compared with it, in the
+        order of ``prepared.arms``.  Each arm is read as ``mean_arm_sums(n,
+        values)``, and each comparison's interval is the one ``_mean_msprt``
+        gives for the two arms (``tau_squared`` is a multiple of the pooled
+        per-user variance, as there).
+
+        Raises:
+            TypeError: ``prepared`` is not a ``PreparedMeanArms``: per-user
+                values are read by ``prepare_mean_arms`` and nowhere else.
+            ValueError: no arm, or more than one, is the control.
+        """
+        if not isinstance(prepared, PreparedMeanArms):
+            raise TypeError(
+                "compare_mean_arms takes the PreparedMeanArms that "
+                "mean_arms.prepare_mean_arms returns, not "
+                f"{type(prepared).__name__}"
+            )
+        controls = [arm for arm in prepared.arms if arm[0].is_control]
+        if len(controls) != 1:
+            raise ValueError(
+                f"exactly one variant must be the control, not {len(controls)}"
+            )
+        control_sums = mean_arm_sums(controls[0][1], controls[0][3])
+        comparisons = []
+        for arm in prepared.arms:
+            if arm[0].is_control:
+                continue
+            treatment_sums = mean_arm_sums(arm[1], arm[3])
+            _, interval = _mean_msprt(
+                control_sums, treatment_sums, tau_squared=tau_squared, alpha=alpha
+            )
+            comparisons.append(
+                ArmComparison(arm[0], control_sums, treatment_sums, interval)
+            )
+        return tuple(comparisons)
+
+    def compare_conversion_arms(
+        self,
+        arms: Sequence[Tuple[BinomialVariant, int, int]],
+        *,
+        tau_squared: float,
+        alpha: float,
+    ) -> Tuple[ArmComparison, ...]:
+        """Compare each treatment arm of a conversion metric with the control,
+        as a difference in means of per-user values that are each 0 or 1.
+
+        Each arm is ``(variant, users, converted)``: its assigned users and how
+        many of them converted.  A user's value is 1 if they converted and 0
+        if not, so an arm's sums are ``(users, converted, converted)``.  The
+        control is the arm whose variant ``is_control``; every other arm is
+        compared with it, in the order given, with the interval
+        ``_mean_msprt`` gives for the two arms, as ``compare_mean_arms`` does.
+
+        Raises:
+            ValueError: a count is a bool, is not an integer, or is negative;
+                ``converted`` is above ``users``; or not exactly one arm is the
+                control.
+        """
+        summed = []
+        for variant, users, converted in arms:
+            for name, count in (("users", users), ("converted", converted)):
+                if isinstance(count, bool) or not isinstance(count, numbers.Integral):
+                    raise ValueError(
+                        f"{name} must be an integer, not {type(count).__name__}"
+                    )
+                if count < 0:
+                    raise ValueError(f"{name} must not be negative, not {count}")
+            if converted > users:
+                raise ValueError(
+                    f"converted ({converted}) must not be above users ({users})"
+                )
+            summed.append((variant, (int(users), float(converted), float(converted))))
+        controls = [sums for variant, sums in summed if variant.is_control]
+        if len(controls) != 1:
+            raise ValueError(
+                f"exactly one variant must be the control, not {len(controls)}"
+            )
+        control_sums = controls[0]
+        comparisons = []
+        for variant, treatment_sums in summed:
+            if variant.is_control:
+                continue
+            _, interval = _mean_msprt(
+                control_sums, treatment_sums, tau_squared=tau_squared, alpha=alpha
+            )
+            comparisons.append(
+                ArmComparison(variant, control_sums, treatment_sums, interval)
+            )
+        return tuple(comparisons)
 
     def _analysis(
         self,
