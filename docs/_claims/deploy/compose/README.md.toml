@@ -871,7 +871,7 @@ by = ["exempt:instruction"]
 text = "Sign in and create an API key in the environment the relay serves, with the sdk:ruleset scope; its owner must be able to change feature flags."
 by = [
     "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_without_the_scope_the_relays_key_is_refused_403",
-    "test:relay/tests/test_polls.py::test_each_poll_sends_the_relays_key_its_host_and_no_query",
+    "test:relay/tests/test_polls.py::test_each_poll_sends_the_relays_key_its_host_and_the_ruleset_asks_for_schema_2",
 ]
 
 [[unit]]

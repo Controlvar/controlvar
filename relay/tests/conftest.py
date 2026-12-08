@@ -14,8 +14,11 @@ answer, so a test controls exactly the bytes a client sends.
 
 ``Documents`` is the server's side of the relay's polls: a key list and a
 ruleset (tests/sdk-contract/ruleset-vectors.json's by default), served with
-their ETags and a 304 to a matching ``If-None-Match``. ``FakeClock`` is the
-time the relay reads, moved by hand.
+their ETags and a 304 to a matching ``If-None-Match``. By default it answers
+the ruleset poll's ``?schema=2`` with that schema 1 ruleset, as a server older
+than 0.51.0 does; with ``ruleset_2`` set, it answers exactly ``?schema=2``
+with that document, as a newer server does, and any other query with
+``ruleset``. ``FakeClock`` is the time the relay reads, moved by hand.
 
 In the backend's environment the Python SDK is not installed: run these with
 sdk/python on ``PYTHONPATH``. The relay leg installs it from the same tree.
@@ -42,6 +45,7 @@ PEER = "203.0.113.7"
 SERVER_KEY = "relay-own-key-0001"
 CLIENT_KEY = "client-key-1"
 VECTORS_FILE = RELAY.parent / "tests" / "sdk-contract" / "ruleset-vectors.json"
+VECTORS_2_FILE = RELAY.parent / "tests" / "sdk-contract" / "ruleset-vectors-2.json"
 KEYS_PATH = "/api/v1/sdk/relay/keys"
 RULESET_PATH = "/api/v1/sdk/ruleset"
 EVALUATIONS_PATH = "/api/v1/tracking/evaluations"
@@ -49,6 +53,10 @@ EVALUATIONS_PATH = "/api/v1/tracking/evaluations"
 
 def vectors() -> Dict[str, Any]:
     return json.loads(VECTORS_FILE.read_text(encoding="utf-8"))
+
+
+def vectors_2() -> Dict[str, Any]:
+    return json.loads(VECTORS_2_FILE.read_text(encoding="utf-8"))
 
 
 def key_hash(key: str) -> str:
@@ -81,6 +89,8 @@ class Documents:
     ) -> None:
         self.keys = keys if keys is not None else keys_document(CLIENT_KEY)
         self.ruleset = ruleset if ruleset is not None else vectors()["ruleset"]
+        #: The answer to exactly ``?schema=2``, when set.
+        self.ruleset_2: Optional[Dict[str, Any]] = None
         #: The reports the server received, parsed.
         self.reports: List[Dict[str, Any]] = []
         #: Answers for any other request (an evaluate the relay forwards).
@@ -92,6 +102,12 @@ class Documents:
         path = request.url.path
         if request.method == "GET" and path in (KEYS_PATH, RULESET_PATH):
             document = self.keys if path == KEYS_PATH else self.ruleset
+            if (
+                path == RULESET_PATH
+                and self.ruleset_2 is not None
+                and request.url.query == b"schema=2"
+            ):
+                document = self.ruleset_2
             etag = f'"{document["version"]}"'
             if request.headers.get("if-none-match") == etag:
                 return _response(304, None, {"ETag": etag})
@@ -233,6 +249,7 @@ def tools() -> Any:
         keys_document=keys_document,
         key_hash=key_hash,
         vectors=vectors,
+        vectors_2=vectors_2,
         environ=environ,
         run=run,
         request=asgi_request,

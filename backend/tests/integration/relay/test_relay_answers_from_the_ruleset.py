@@ -239,11 +239,17 @@ def entries(relay: RelayApp) -> Dict[str, Dict[str, Any]]:
 
 
 def test_the_evaluator_the_relay_uses_is_this_trees():
+    """Both schemas: schema 1 through ``evaluate_locally``, schema 2 through
+    the same evaluator's public names."""
     import controlvar.evaluator
+    from controlvar_relay import schema2 as relay_schema2
 
     origin = Path(controlvar.evaluator.__file__).resolve()
     assert origin == (REPO / "sdk" / "python" / "controlvar" / "evaluator.py").resolve()
     assert relay_answers.evaluate_locally is controlvar.evaluator.evaluate_locally
+    for name in ("evaluate_group", "flatten_context", "in_rollout", "entry_value_type"):
+        assert getattr(relay_schema2, name) is getattr(controlvar.evaluator, name), name
+    assert relay_schema2.index_schema_1 is controlvar.evaluator.index_ruleset
 
 
 @pytest.mark.parametrize("environment", ["production", "staging"])

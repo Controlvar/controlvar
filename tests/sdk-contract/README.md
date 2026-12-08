@@ -101,6 +101,11 @@ four links, 21 prerequisites, a missing or remote prerequisite and a boolean fla
 are remote. `ruleset-vectors.json` does not change with it. No SDK reads it:
 `test_sdk_ruleset_vectors_2.py` runs a reference evaluator of schema 2 over it, and
 `test_published_ruleset_schema_2.py` checks that every published release refuses it by its format.
+The flag relay (`relay/`) is the one reader of schema 2: `relay/tests/test_schema_2.py` sends
+every case through the relay and requires each `must_local` case answered without the server,
+with the file's answer and value, and every other case forwarded once.
+`backend/tests/smoke/test_ruleset_vectors_readers.py` pins the files that name it and fails for
+any package under `sdk/` or `relay/` that declares schema 2 without a test that reads it.
 
 ## Value vectors (typed getters, #1810)
 
