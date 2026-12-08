@@ -70,7 +70,7 @@ PREVIOUS_CORE_HEAD = "t1812_user_totp"
 #: the revision after this one, whose downgrade drops
 #: ``flag_environment_settings`` and ``api_keys.environment``.
 CORE_HEAD = "t2213_metric_library"
-MODULES_HEAD = "modules_0006_saml_requests"
+MODULES_HEAD = "modules_0007_sso_client_secret"
 #: Tables a later core revision's downgrade drops: a downgrade from the head to
 #: this test's target unapplies ``t2011_flag_environments``,
 #: ``t2012_flag_split``, ``t1934_metric_window``, ``t2013_flag_approvals``,

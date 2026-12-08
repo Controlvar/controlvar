@@ -151,7 +151,7 @@ RELEASED_CORE_HEAD = "t449_identity_aliases"
 #: ``t1934_metric_window`` (#1934), the revision after this one, whose
 #: downgrade drops ``metrics.conversion_window_hours``.
 CORE_HEAD = "t2213_metric_library"
-MODULES_HEAD = "modules_0006_saml_requests"
+MODULES_HEAD = "modules_0007_sso_client_secret"
 
 PREVIOUS_ROWS = {
     CORE: {PREVIOUS_CORE_HEAD},

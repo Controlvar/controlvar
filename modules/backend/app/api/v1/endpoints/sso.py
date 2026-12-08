@@ -56,6 +56,7 @@ from backend.app.models.audit_log import ActionType, EntityType
 from backend.app.models.user import User, UserRole
 from backend.app.schemas.auth import UserMe
 from backend.app.services.audit_service import AuditService
+from modules.backend.app.core.sso_secret import stored_secret
 from modules.backend.app.models.sso_config import SSOConfig, SSOProviderType
 from modules.backend.app.services import sso_service
 
@@ -234,9 +235,21 @@ class _ConfigValues:
     provider_type: SSOProviderType
     entity_id: Optional[str]
     sso_url: Optional[str]
-    client_secret: Optional[str] = field(repr=False)
+    #: The row's two client-secret columns as stored, opened only by
+    #: :attr:`client_secret`: a configuration whose secret cannot be opened
+    #: is still found by its domain, and only its token exchange fails.
+    client_secret_plaintext: Optional[str] = field(repr=False)
+    client_secret_ciphertext: Optional[str] = field(repr=False)
     role_mapping: Any
     is_active: bool
+
+    @property
+    def client_secret(self) -> Optional[str]:
+        """The client secret, opened on each read; ``SSOSecretUnreadable``
+        when it cannot be opened with the current ``SECRET_KEY``."""
+        return stored_secret(
+            self.client_secret_plaintext, self.client_secret_ciphertext
+        )
 
     @classmethod
     def of(cls, row: SSOConfig) -> "_ConfigValues":
@@ -246,7 +259,8 @@ class _ConfigValues:
             provider_type=row.provider_type,
             entity_id=row.entity_id,
             sso_url=row.sso_url,
-            client_secret=row.client_secret,
+            client_secret_plaintext=row.client_secret_plaintext,
+            client_secret_ciphertext=row.client_secret_ciphertext,
             role_mapping=copy.deepcopy(row.role_mapping),
             is_active=row.is_active,
         )

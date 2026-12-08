@@ -204,6 +204,8 @@ ADMIN_TOKEN=$(curl -s -X POST https://app.example.com/api/v1/auth/login \
 
 `org_domain` is stored normalised: surrounding spaces and a leading `@` removed, lower-cased, so `" @Acme.COM"` is stored as `acme.com`. There is one configuration per domain: creating a second configuration for a domain, or changing a configuration's `org_domain` to another configuration's, is refused with 409 `An SSO configuration already exists for this domain`, whatever the case or spacing of either. An `org_domain` that is empty once normalised is refused with 400 `org_domain is required`.
 
+`client_secret` is stored encrypted, with a key derived from `SECRET_KEY`. It can be at most 1024 characters: a longer one is refused with 400 `client_secret is longer than 1024 characters`. After `SECRET_KEY` changes, enter each OIDC configuration's client secret again: until then its sign-ins end with `sso_failed`.
+
 A configuration written by an earlier release keeps its `org_domain` as it was typed until an update sets `org_domain`; sign-in already compares it normalised.
 
 ### SAML Configuration

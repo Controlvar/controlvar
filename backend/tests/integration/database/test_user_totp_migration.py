@@ -65,7 +65,7 @@ LATER_DOWNGRADE_TABLES = {
     "alert_hooks",
     "library_metrics",
 }
-MODULES_HEAD = "modules_0006_saml_requests"
+MODULES_HEAD = "modules_0007_sso_client_secret"
 
 PREVIOUS_ROWS = {
     CORE: {PREVIOUS_CORE_HEAD},

@@ -323,25 +323,33 @@ NAMED_DOWNGRADES = {
     ],
     # docs/deployment/rollback-runbook.md, Step 2, and the operator page's
     # Rolling Back: the modules branch, back to a named revision (#1386, #891,
-    # #826, #123).  The help text's modules_0001_rbac "also undoes every later
+    # #826, #123, and the OIDC client secret column).  The help text's modules_0001_rbac "also undoes every later
     # modules revision": the last entry.
-    "modules_0005_redshift": ["modules_0006_saml_requests"],
+    "modules_0006_saml_requests": ["modules_0007_sso_client_secret"],
+    "modules_0005_redshift": [
+        "modules_0007_sso_client_secret",
+        "modules_0006_saml_requests",
+    ],
     "modules_0004_rbac_activation": [
+        "modules_0007_sso_client_secret",
         "modules_0006_saml_requests",
         "modules_0005_redshift",
     ],
     "modules_0003_lower_is_better": [
+        "modules_0007_sso_client_secret",
         "modules_0006_saml_requests",
         "modules_0005_redshift",
         "modules_0004_rbac_activation",
     ],
     "modules_0002_warehouse_analysis": [
+        "modules_0007_sso_client_secret",
         "modules_0006_saml_requests",
         "modules_0005_redshift",
         "modules_0004_rbac_activation",
         "modules_0003_lower_is_better",
     ],
     "modules_0001_rbac": [
+        "modules_0007_sso_client_secret",
         "modules_0006_saml_requests",
         "modules_0005_redshift",
         "modules_0004_rbac_activation",
@@ -482,10 +490,11 @@ def test_the_branch_point_also_unapplies_the_modules_branch():
     the modules branch"."""
     plan = _downgrade_plan(_script(), BRANCH_POINT)
     # The twenty-six core revisions above it (through t2213_metric_library,
-    # #2213) and the modules branch's six (through
-    # modules_0006_saml_requests, #123).
-    assert len(plan) == 32, plan
+    # #2213) and the modules branch's seven (through
+    # modules_0007_sso_client_secret).
+    assert len(plan) == 33, plan
     assert [r for r in plan if r.startswith(MODULES_PREFIX)] == [
+        "modules_0007_sso_client_secret",
         "modules_0006_saml_requests",
         "modules_0005_redshift",
         "modules_0004_rbac_activation",

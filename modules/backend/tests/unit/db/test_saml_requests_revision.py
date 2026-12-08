@@ -1,8 +1,8 @@
 """``modules_0006_saml_requests``, read without a database (#123).
 
 * Its id fits ``alembic_version.version_num`` (32 characters), its
-  ``down_revision`` is the literal ``modules_0005_redshift``, and it is the
-  modules branch's head.
+  ``down_revision`` is the literal ``modules_0005_redshift``, and the
+  modules branch's head, ``modules_0007_sso_client_secret``, extends it.
 * The migration creates the model's columns with the model's types,
   nullability and server defaults, the model's primary key and index, and no
   foreign key; it marks the primary key with its COMMENT only when it creates
@@ -56,10 +56,14 @@ def test_it_extends_modules_0005_redshift_and_fits_the_version_table():
     assert len(revision.revision) <= 32
 
 
-def test_it_is_the_modules_branch_head():
-    heads = set(_script().get_heads())
-    assert REVISION in heads
+def test_the_modules_branch_head_extends_it():
+    script = _script()
+    heads = set(script.get_heads())
+    assert REVISION not in heads
     assert len(heads) == 2, heads
+    head = script.get_revision("modules_0007_sso_client_secret")
+    assert head.revision in heads
+    assert head.down_revision == REVISION
 
 
 class _Recorder:

@@ -54,6 +54,10 @@ from backend.app.services.audit_service import (
     audit_snapshot,
     role_value,
 )
+from modules.backend.app.core.sso_secret import (
+    MAX_CLIENT_SECRET_LENGTH,
+    SSOSecretUnreadable,
+)
 from modules.backend.app.models.sso_config import SSOConfig
 from modules.backend.app.models.sso_saml_request import SSOSAMLRequest
 
@@ -410,6 +414,82 @@ def refuse_incomplete_active_saml(values: Dict[str, Any]) -> None:
         )
 
 
+#: The 400 for a ``client_secret`` longer than the configuration stores, on
+#: create and on update, before anything is written.
+CLIENT_SECRET_TOO_LONG_DETAIL = (
+    f"client_secret is longer than {MAX_CLIENT_SECRET_LENGTH} characters"
+)
+
+
+def refuse_long_client_secret(client_secret: Any) -> None:
+    """400 when *client_secret* is a string over ``MAX_CLIENT_SECRET_LENGTH``
+    characters; exactly that many is accepted."""
+    if isinstance(client_secret, str) and len(client_secret) > MAX_CLIENT_SECRET_LENGTH:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=CLIENT_SECRET_TOO_LONG_DETAIL,
+        )
+
+
+#: The 400 for a ``client_secret`` with a U+0000 in it, which no text column
+#: holds: on create and on update, before anything is written.
+CLIENT_SECRET_UNSTORABLE_DETAIL = (
+    "client_secret holds a character that cannot be stored (U+0000)"
+)
+
+
+#: The 400 for a ``client_secret`` with an unpaired surrogate (U+D800-U+DFFF)
+#: in it: ``json.loads`` makes one from ``"\\ud800"``, and it has no UTF-8
+#: form, so it can be neither encrypted nor stored.
+CLIENT_SECRET_SURROGATE_DETAIL = (
+    "client_secret holds a character that cannot be stored (an unpaired surrogate)"
+)
+_UNPAIRED_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def refuse_unstorable_client_secret(client_secret: Any) -> None:
+    """400 when *client_secret* is a string with a U+0000 or an unpaired
+    surrogate in it."""
+    if not isinstance(client_secret, str):
+        return
+    if "\x00" in client_secret:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=CLIENT_SECRET_UNSTORABLE_DETAIL,
+        )
+    if _UNPAIRED_SURROGATE.search(client_secret):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=CLIENT_SECRET_SURROGATE_DETAIL,
+        )
+
+
+#: The 400 of a token exchange whose configuration's client secret cannot be
+#: opened with this deployment's ``SECRET_KEY``: fixed text. The log line
+#: names the configuration; neither carries any part of the stored value.
+CLIENT_SECRET_UNREADABLE_DETAIL = (
+    "This SSO configuration's client secret must be entered again"
+)
+
+
+def _refuse_unreadable_client_secret(config: SSOConfig) -> None:
+    """``sso_failed`` and one log line when *config*'s client secret cannot
+    be opened; nothing when it can, or when there is none."""
+    try:
+        config.client_secret
+    except SSOSecretUnreadable:
+        logger.error(
+            "SSO configuration %s: its stored client secret cannot be opened "
+            "with this SECRET_KEY; re-enter the client secret",
+            getattr(config, "id", None),
+        )
+        raise SSORefusal(
+            status.HTTP_400_BAD_REQUEST,
+            CLIENT_SECRET_UNREADABLE_DETAIL,
+            SSO_FAILED,
+        ) from None
+
+
 def _stored_domain_normalised() -> Any:
     """``SSOConfig.org_domain`` normalised in SQL, as :func:`normalise_domain` does.
 
@@ -443,6 +523,10 @@ def create_sso_config(db: Session, config_data: Dict[str, Any]) -> SSOConfig:
         HTTPException 400 if the provider builds its endpoints from
         ``sso_url``, or is SAML, and it is not https
         (:func:`refuse_non_https_sso_url`).
+        HTTPException 400 if ``client_secret`` is longer than the
+        configuration stores (:func:`refuse_long_client_secret`) or has a
+        U+0000 or an unpaired surrogate in it
+        (:func:`refuse_unstorable_client_secret`).
         HTTPException 409 if another configuration's ``org_domain``
         normalises to the same domain.
         HTTPException 400 if it is an active SAML configuration without one
@@ -457,6 +541,8 @@ def create_sso_config(db: Session, config_data: Dict[str, Any]) -> SSOConfig:
     refuse_non_https_sso_url(
         config_data.get("provider_type"), config_data.get("sso_url")
     )
+    refuse_long_client_secret(config_data.get("client_secret"))
+    refuse_unstorable_client_secret(config_data.get("client_secret"))
 
     _refuse_taken_domain(db, org_domain)
     refuse_incomplete_active_saml(config_data)
@@ -497,6 +583,10 @@ def update_sso_config(
         and the result is a provider that builds its endpoints from an
         ``sso_url`` that is not https, or a SAML configuration whose
         ``sso_url`` is not https (:func:`refuse_non_https_sso_url`).
+        HTTPException 400 if a given ``client_secret`` is longer than the
+        configuration stores (:func:`refuse_long_client_secret`) or has a
+        U+0000 or an unpaired surrogate in it
+        (:func:`refuse_unstorable_client_secret`).
         HTTPException 409 if a given ``org_domain`` normalises to another
         configuration's.
         HTTPException 400 if the result is an active SAML configuration
@@ -519,6 +609,8 @@ def update_sso_config(
             data.get("provider_type", sso_config.provider_type),
             data.get("sso_url", sso_config.sso_url),
         )
+    refuse_long_client_secret(data.get("client_secret"))
+    refuse_unstorable_client_secret(data.get("client_secret"))
 
     # Checked even when the normalised value equals this row's own: two
     # legacy rows may differ only in case, and writing one's normalised form
@@ -542,6 +634,13 @@ def update_sso_config(
 
     for key, value in data.items():
         setattr(sso_config, key, value)
+
+    # A value in the ``client_secret`` column itself was saved by the previous
+    # release while both were serving: store it as this release does. (An
+    # update that sent ``client_secret`` has emptied that column already.)
+    earlier = getattr(sso_config, "client_secret_plaintext", None)
+    if isinstance(earlier, str):
+        sso_config.client_secret = earlier
 
     db.commit()
     db.refresh(sso_config)
@@ -1456,6 +1555,7 @@ async def exchange_oidc_code(
         )
 
     token_url = _provider_endpoint(config, meta, "token_endpoint")
+    _refuse_unreadable_client_secret(config)
 
     token_params = {
         "grant_type": "authorization_code",

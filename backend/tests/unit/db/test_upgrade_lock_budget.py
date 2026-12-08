@@ -97,8 +97,10 @@ class Release:
 #: ``'250ms'``, for the creation of its own table, 0.25 s; then
 #: ``t2213_metric_library``, which has two blocks: ``'250ms'`` for creating
 #: its table (a wait behind a concurrent creation of the same table), then
-#: ``'500ms'`` for ``metrics``, 0.75 s in all. 0.51.0's sum is 2.0 s. A tuple
-#: of records, not a dict keyed by release:
+#: ``'500ms'`` for ``metrics``, 0.75 s in all; and, where the modules branch
+#: exists, ``modules_0007_sso_client_secret``, whose one block of ``'500ms'``
+#: bounds the lock it takes on ``sso_configs``, 0.5 s. 0.51.0's sum is 2.5 s
+#: (2.0 s in a core tree). A tuple of records, not a dict keyed by release:
 #: ``test_engine_versions_frozen.py`` reads a dict keyed ``N.N.N`` as a table of
 #: stats-engine pins, and these are product releases.
 RELEASES: Tuple[Release, ...] = (
@@ -136,6 +138,7 @@ RELEASES: Tuple[Release, ...] = (
     # references it), then 500 ms on rollout_schedules (adding the foreign key
     # that references it). t2217: 250 ms on the creation of its own table.
     # t2213: 250 ms on the creation of library_metrics, then 500 ms on metrics.
+    # modules_0007: 500 ms on sso_configs.
     Release(
         name="0.51.0",
         start_heads=("t1932_experiment_coverage", "modules_0006_saml_requests"),
@@ -143,6 +146,7 @@ RELEASES: Tuple[Release, ...] = (
             "t2218_guardrails": 1,
             "t2217_alert_hooks": 0.25,
             "t2213_metric_library": 0.75,
+            "modules_0007_sso_client_secret": 0.5,
         },
     ),
 )
@@ -345,7 +349,7 @@ def test_0_50_0_starts_at_0_49_0s_heads_and_declares_two_and_a_half_seconds():
     assert CAP_SECONDS - sum(entry.declared.values()) == 1.5
 
 
-def test_0_51_0_runs_t2218_t2217_then_t2213_and_declares_two_seconds():
+def test_0_51_0_runs_t2218_t2217_then_t2213_and_in_a_full_tree_modules_0007_first_and_declares_two_and_a_half_seconds():
     """0.50.0's walk now ends at 0.50.0's heads (``t1932_experiment_coverage``
     and, where the modules branch exists, ``modules_0006_saml_requests``), and
     0.51.0's starts there. In both profiles 0.51.0's upgrade runs
@@ -354,8 +358,12 @@ def test_0_51_0_runs_t2218_t2217_then_t2213_and_declares_two_seconds():
     ``t2217_alert_hooks``, which declares 0.25 s for its one block of 250 ms,
     on the creation of its own table; and then ``t2213_metric_library``,
     which declares 0.75 s: 250 ms on the creation of its own table, then
-    500 ms on ``metrics``. That is 2.0 s, and 2.0 s of the cap are left. A
-    core tree runs these three and no other."""
+    500 ms on ``metrics``. Where the modules branch exists it also runs
+    ``modules_0007_sso_client_secret``, which declares 0.5 s: its one block
+    of 500 ms, on ``sso_configs``. That is 2.5 s, and 1.5 s of the cap are
+    left; a core tree runs the three core revisions and no other, 2.0 s.
+    alembic applies the modules branch's revision before the core chain's
+    (the revision's docstring says so)."""
     entry = release("0.51.0")
     assert entry.start_heads == (
         "t1932_experiment_coverage",
@@ -363,27 +371,52 @@ def test_0_51_0_runs_t2218_t2217_then_t2213_and_declares_two_seconds():
     )
     assert end_heads("0.50.0") == entry.start_heads
     assert end_heads("0.51.0") is None
-    # The walk is sorted by id; the run applies them in the chain's order.
-    assert walk(_script(), entry, end_heads("0.51.0")) == [
+    full = (REPO_ROOT / "modules").is_dir()
+    # The walk is sorted by id, and is the declared revisions this profile
+    # has; the run applies them in another order.
+    walked = walk(_script(), entry, end_heads("0.51.0"))
+    assert walked == sorted(
+        revision
+        for revision in entry.declared
+        if full or not revision.startswith("modules_")
+    )
+    core_walk = [
         "t2213_metric_library",
         "t2217_alert_hooks",
         "t2218_guardrails",
     ]
+    assert walked == (
+        ["modules_0007_sso_client_secret", *core_walk] if full else core_walk
+    )
     known = _known(_script())
     start = tuple(head for head in entry.start_heads if head in known)
+    # The order alembic applies them in, written out: not the walk's.
     order = [step.revision.revision for step in _script()._upgrade_revs("heads", start)]
-    assert order == [
+    applied = [
         "t2218_guardrails",
         "t2217_alert_hooks",
         "t2213_metric_library",
-    ], order
+    ]
+    if full:
+        applied = ["modules_0007_sso_client_secret", *applied]
+    assert order == applied, order
     assert entry.declared == {
         "t2218_guardrails": 1,
         "t2217_alert_hooks": 0.25,
         "t2213_metric_library": 0.75,
+        "modules_0007_sso_client_secret": 0.5,
     }
-    assert sum(entry.declared.values()) == 2.0
-    assert CAP_SECONDS - sum(entry.declared.values()) == 2.0
+    assert sum(entry.declared.values()) == 2.5
+    assert CAP_SECONDS - sum(entry.declared.values()) == 1.5
+    if full:
+        replay = [
+            step.revision.revision
+            for step in _script()._upgrade_revs("heads", release("0.49.0").start_heads)
+        ]
+        assert replay[:2] == [
+            "modules_0006_saml_requests",
+            "modules_0007_sso_client_secret",
+        ], replay
 
 
 def test_a_declared_bound_is_a_positive_number_or_zero():

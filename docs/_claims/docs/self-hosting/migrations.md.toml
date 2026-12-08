@@ -253,6 +253,14 @@ text = "The modules branch, back to a named revision:"
 by = ["exempt:label"]
 
 [[unit]]
+text = "downgrade modules_0006_saml_requests unapplies modules_0007_sso_client_secret only, which puts each OIDC client secret back into sso_configs.client_secret and drops the column sso_configs.client_secret_ciphertext; it refuses while any of those secrets cannot be opened with the deployment's SECRET_KEY."
+by = [
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_puts_every_secret_back_and_drops_the_column",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_refuses_and_changes_nothing_while_one_secret_cannot_be_opened",
+]
+
+[[unit]]
 text = "downgrade modules_0004_rbac_activation also unapplies modules_0005_redshift, which puts back the previous release's constraints on warehouse_connections and changes no row; it refuses while any Amazon Redshift connection is stored."
 by = [
     "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
@@ -261,7 +269,7 @@ by = [
 ]
 
 [[unit]]
-text = "downgrade modules_0005_redshift unapplies modules_0006_saml_requests only, which drops the table sso_saml_requests, the SAML sign-ins in progress, and changes no other table."
+text = "downgrade modules_0005_redshift also unapplies modules_0006_saml_requests, which drops the table sso_saml_requests, the SAML sign-ins in progress, and changes no other table."
 by = [
     "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
     "test:backend/tests/integration/database/test_modules_0006_transitions.py::test_downgrade_drops_the_table_and_nothing_else",
@@ -311,12 +319,13 @@ by = [
 ]
 
 [[unit]]
-text = "modules_0004_rbac_activation drops its two columns on every database in the same way, modules_0005_redshift puts back its three constraints on every database, and modules_0006_saml_requests drops its table on every database."
+text = "modules_0004_rbac_activation drops its two columns on every database in the same way, modules_0005_redshift puts back its three constraints on every database, modules_0006_saml_requests drops its table on every database, and modules_0007_sso_client_secret puts the client secrets back and drops its column on every database."
 by = [
     "test:backend/tests/integration/database/test_profile_migrations.py::test_downgrade_keeps_the_tables_the_bootstrap_created",
     "test:backend/tests/integration/database/test_modules_0004_transitions.py::test_downgrade_drops_both_columns_and_keeps_every_row",
     "test:backend/tests/integration/database/test_modules_0005_transitions.py::test_downgrade_narrows_the_constraints_and_keeps_every_row",
     "test:backend/tests/integration/database/test_modules_0006_transitions.py::test_downgrade_drops_the_table_and_nothing_else",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_puts_every_secret_back_and_drops_the_column",
 ]
 
 [[unit]]
@@ -334,13 +343,14 @@ by = [
 ]
 
 [[unit]]
-text = "Downgrading it cannot bring those rows back: downgrade modules_0001_rbac first unapplies modules_0006_saml_requests, which drops the table of SAML sign-ins in progress, modules_0005_redshift, which refuses while any Amazon Redshift connection is stored, modules_0004_rbac_activation, which drops the activation-time column of custom role assignments and direct grants, with any activation time stored in it, and modules_0003_lower_is_better, which drops each metric source's lower-is-better setting, then drops the three tables this revision created and puts back an empty table of the earlier shape."
+text = "Downgrading it cannot bring those rows back: downgrade modules_0001_rbac first unapplies modules_0007_sso_client_secret, which puts each OIDC client secret back and drops the column that held it encrypted, modules_0006_saml_requests, which drops the table of SAML sign-ins in progress, modules_0005_redshift, which refuses while any Amazon Redshift connection is stored, modules_0004_rbac_activation, which drops the activation-time column of custom role assignments and direct grants, with any activation time stored in it, and modules_0003_lower_is_better, which drops each metric source's lower-is-better setting, then drops the three tables this revision created and puts back an empty table of the earlier shape."
 by = [
     "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
     "test:backend/tests/integration/database/test_modules_0002_transitions.py::test_modules_0002_downgrade_restores_the_earlier_shape",
     "test:backend/tests/integration/database/test_profile_migrations.py::test_downgrade_keeps_the_tables_the_bootstrap_created",
     "test:backend/tests/integration/database/test_modules_0005_transitions.py::test_downgrade_refuses_while_a_redshift_connection_is_stored",
     "test:backend/tests/integration/database/test_modules_0006_transitions.py::test_downgrade_drops_the_table_and_nothing_else",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_puts_every_secret_back_and_drops_the_column",
 ]
 
 [[unit]]
@@ -468,6 +478,90 @@ by = [
 [[unit]]
 text = "An upgrade afterwards creates the table empty."
 by = ["test:backend/tests/integration/database/test_modules_0006_transitions.py::test_downgrade_drops_the_table_and_nothing_else"]
+
+[[unit]]
+text = "From a release that carries modules_0007_sso_client_secret, a downgrade to modules_0005_redshift first unapplies that revision too."
+by = ["test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch"]
+
+[[unit]]
+text = "modules_0007_sso_client_secret stores OIDC client secrets encrypted"
+by = ["test:backend/tests/integration/database/test_modules_0007_transitions.py::test_a_database_at_the_previous_release_has_every_secret_encrypted"]
+
+[[unit]]
+text = "This revision adds the column sso_configs.client_secret_ciphertext and moves every stored OIDC client secret into it, encrypted with a key derived from SECRET_KEY; sso_configs.client_secret is then empty on every row."
+by = [
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_a_database_at_the_previous_release_has_every_secret_encrypted",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_the_migrated_table_is_what_a_fresh_full_bootstrap_builds",
+]
+
+[[unit]]
+text = "No other table changes, and a configuration without a client secret is not touched."
+by = [
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_a_database_at_the_previous_release_has_every_secret_encrypted",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_the_upgrade_locks_sso_configs_and_the_version_table_only",
+]
+
+[[unit]]
+text = "It waits at most 0.5 s for its lock on sso_configs, and a lock it cannot take stops the upgrade with nothing applied: run the upgrade again."
+by = [
+    "test:modules/backend/tests/unit/db/test_sso_client_secret_revision.py::test_the_bound_is_half_a_second_set_first_and_reset_last",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_a_session_holding_sso_configs_ends_the_upgrade_with_the_refusal",
+    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_51_0_runs_t2218_t2217_then_t2213_and_in_a_full_tree_modules_0007_first_and_declares_two_and_a_half_seconds",
+]
+
+[[unit]]
+text = "Run it with the deployment's SECRET_KEY."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "A client secret encrypted under another key cannot be opened by the API: that configuration's OIDC sign-ins end with sso_failed until its client secret is entered again (Configuration Fields)."
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_client_secret_storage.py::test_an_unreadable_secret_fails_only_the_token_exchange_with_one_log_line",
+    "test:modules/backend/tests/unit/db/test_sso_client_secret_revision.py::test_the_revision_and_the_helper_open_each_others_tokens",
+]
+
+[[unit]]
+text = "While the previous release is still serving, between this upgrade and the end of the traffic shift, its OIDC sign-ins end with sso_failed: it reads sso_configs.client_secret, which is now empty."
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_client_secret_storage.py::test_a_reader_of_the_earlier_column_alone_ends_its_oidc_sign_in_sso_failed",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_a_database_at_the_previous_release_has_every_secret_encrypted",
+]
+
+[[unit]]
+text = "Password and SAML sign-in are not affected."
+by = [
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_a_database_at_the_previous_release_has_every_secret_encrypted",
+    "test:modules/backend/tests/integration/api/test_sso_client_secret_storage.py::test_a_saml_configuration_signs_in_whatever_its_token_column_holds",
+]
+
+[[unit]]
+text = "A client secret saved through the previous release in that time is kept: this release reads it in preference to the encrypted one, and stores it encrypted the next time it saves that configuration."
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_client_secret_storage.py::test_a_value_the_previous_release_wrote_is_the_one_read_until_the_next_save",
+    "test:modules/backend/tests/unit/core/test_sso_secret.py::test_an_earlier_value_wins_and_the_token_is_not_opened",
+]
+
+[[unit]]
+text = "Downgrading modules_0007_sso_client_secret (downgrade modules_0006_saml_requests) puts each client secret back into sso_configs.client_secret and drops the column sso_configs.client_secret_ciphertext, on every database; a configuration whose client_secret already holds a value keeps that value."
+by = [
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_puts_every_secret_back_and_drops_the_column",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_keeps_a_value_the_previous_release_wrote_after_the_upgrade",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_never_opens_the_token_beside_a_value_in_the_earlier_column",
+]
+
+[[unit]]
+text = "It needs the same SECRET_KEY: while any client secret it would put back cannot be opened, it refuses, names those configurations, says to enter their client secrets again through the API, and changes nothing."
+by = [
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_refuses_and_changes_nothing_while_one_secret_cannot_be_opened",
+    "test:modules/backend/tests/unit/db/test_sso_client_secret_revision.py::test_the_downgrade_refuses_and_runs_nothing_while_one_secret_cannot_be_put_back",
+]
+
+[[unit]]
+text = "The previous release starts on the downgraded database, and an upgrade afterwards encrypts the client secrets again."
+by = [
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_the_previous_release_refuses_the_database_until_it_is_downgraded",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_puts_every_secret_back_and_drops_the_column",
+]
 
 [[unit]]
 text = "Like an Amazon Athena connection, it stores no secret and has the external ID generated when it is saved; unlike one, it has no per-query byte cap."
@@ -2856,6 +2950,21 @@ by = [
 ]
 
 [[unit]]
+text = "modules_0007_sso_client_secret is not backward-compatible for OIDC sign-in: against the upgraded schema the previous release's OIDC sign-ins end with sso_failed, and its password and SAML sign-ins are not affected."
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_client_secret_storage.py::test_a_reader_of_the_earlier_column_alone_ends_its_oidc_sign_in_sso_failed",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_a_database_at_the_previous_release_has_every_secret_encrypted",
+    "test:modules/backend/tests/integration/api/test_sso_client_secret_storage.py::test_a_saml_configuration_signs_in_whatever_its_token_column_holds",
+]
+
+[[unit]]
+text = "Undoing it puts the client secrets back and drops the column that held them encrypted; it refuses while any of them cannot be opened with the deployment's SECRET_KEY."
+by = [
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_puts_every_secret_back_and_drops_the_column",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_refuses_and_changes_nothing_while_one_secret_cannot_be_opened",
+]
+
+[[unit]]
 text = "modules_0004_rbac_activation is backward-compatible for a rollback too, and undoing it drops the activation-time column of custom role assignments and direct grants, with any activation time stored in it; an upgrade afterwards adds the column empty."
 by = [
     "test:backend/tests/integration/database/test_modules_0004_transitions.py::test_the_previous_release_still_writes_and_its_rows_have_no_activation_time",
@@ -3085,7 +3194,7 @@ text = "CI runs this page's exec blocks as written against the Quick Start stack
 by = ["mechanism:migration-pages-environments"]
 
 [[unit]]
-text = "The modules branch has six revisions: modules_0001_rbac, then modules_0002_warehouse_analysis, then modules_0003_lower_is_better, then modules_0004_rbac_activation, then modules_0005_redshift, then modules_0006_saml_requests."
+text = "The modules branch has seven revisions: modules_0001_rbac, then modules_0002_warehouse_analysis, then modules_0003_lower_is_better, then modules_0004_rbac_activation, then modules_0005_redshift, then modules_0006_saml_requests, then modules_0007_sso_client_secret."
 by = [
     "mechanism:alembic-plan-branch",
     "mechanism:alembic-plan-unapply",
@@ -3096,7 +3205,7 @@ text = "Name the modules revision to end at rather than counting back: a relativ
 by = ["mechanism:alembic-plan-relative-downgrade"]
 
 [[unit]]
-text = "modules@-6 unapplies all six, newest first."
+text = "modules@-7 unapplies all seven, newest first."
 by = ["mechanism:alembic-plan-unapply"]
 
 [[unit]]
@@ -3600,7 +3709,7 @@ by = [
     "test:backend/tests/integration/database/test_guardrails_migration.py::test_the_upgrade_runs_exactly_its_statements",
     "test:backend/tests/integration/database/test_guardrails_migration.py::test_a_session_writing_or_analyzing_a_table_ends_the_upgrade_with_its_refusal",
     "test:backend/tests/unit/db/test_guardrails_revision.py::test_the_two_bounds_are_half_a_second_each_and_the_declared_second",
-    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_51_0_runs_t2218_t2217_then_t2213_and_declares_two_seconds",
+    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_51_0_runs_t2218_t2217_then_t2213_and_in_a_full_tree_modules_0007_first_and_declares_two_and_a_half_seconds",
 ]
 
 [[unit]]
@@ -3711,7 +3820,7 @@ by = [
     "test:backend/tests/integration/database/test_alert_hooks_migration.py::test_a_concurrent_creation_of_the_table_ends_the_upgrade_with_the_refusal",
     "test:backend/tests/unit/db/test_alert_hooks_revision.py::test_the_bound_is_a_quarter_second_and_the_calls_run_in_order",
     "test:backend/tests/unit/db/test_alert_hooks_revision.py::test_a_lock_timeout_refuses_with_the_rerun_message",
-    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_51_0_runs_t2218_t2217_then_t2213_and_declares_two_seconds",
+    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_51_0_runs_t2218_t2217_then_t2213_and_in_a_full_tree_modules_0007_first_and_declares_two_and_a_half_seconds",
 ]
 
 [[unit]]
@@ -3796,7 +3905,7 @@ by = ["test:backend/tests/integration/database/test_metric_library_migration.py:
 text = "This upgrade waits at most 0.25 s to create the table, then at most 0.5 s for the lock it needs on metrics, behind any session that has read that table and not ended its transaction, a results request among them: 0.75 s in all."
 by = [
     "test:backend/tests/unit/db/test_metric_library_revision.py::test_the_bounds_sum_to_the_declared_three_quarters_of_a_second",
-    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_51_0_runs_t2218_t2217_then_t2213_and_declares_two_seconds",
+    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_51_0_runs_t2218_t2217_then_t2213_and_in_a_full_tree_modules_0007_first_and_declares_two_and_a_half_seconds",
     "test:backend/tests/integration/database/test_metric_library_migration.py::test_a_session_reading_metrics_ends_the_upgrade_with_the_refusal",
     "test:backend/tests/integration/database/test_metric_library_migration.py::test_a_session_creating_the_same_table_ends_the_upgrade_at_the_tables_bound",
 ]

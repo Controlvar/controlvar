@@ -29,8 +29,8 @@ ENV_PY = REPO_ROOT / "backend" / "app" / "db" / "migrations" / "env.py"
 
 #: The core chain's head (#2213).
 CORE_HEAD = "t2213_metric_library"
-#: The modules branch's head (#123).
-MODULES_HEAD = "modules_0006_saml_requests"
+#: The modules branch's head.
+MODULES_HEAD = "modules_0007_sso_client_secret"
 #: The revision 1ab99332f0ba's re-run recipe downgrades to, and what lies past it.
 EVENTS_UTC = "1ab99332f0ba"
 BEFORE_EVENTS_UTC = "a89544fb1075"
@@ -136,8 +136,9 @@ def test_history_marks_the_newest_revision_of_each_branch_and_labels_the_modules
     if FULL:
         # modules_0001_rbac, modules_0002_warehouse_analysis,
         # modules_0003_lower_is_better, modules_0004_rbac_activation,
-        # modules_0005_redshift and modules_0006_saml_requests.
-        assert len(labelled) == 6, labelled
+        # modules_0005_redshift, modules_0006_saml_requests and
+        # modules_0007_sso_client_secret.
+        assert len(labelled) == 7, labelled
         assert all(" -> modules_" in line for line in labelled), labelled
     else:
         assert labelled == []

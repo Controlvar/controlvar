@@ -120,7 +120,7 @@ RELEASED_0_49_0_CORE_HEAD = "t1934_metric_window"
 RELEASED_0_48_0_CORE_HEAD = "t449_identity_aliases"
 #: The core head of this tree.
 CORE_HEAD = "t2213_metric_library"
-MODULES_HEAD = "modules_0006_saml_requests"
+MODULES_HEAD = "modules_0007_sso_client_secret"
 
 #: The revision below this one: where this revision's own upgrade starts, and
 #: where the downgrade that undoes it alone ends.

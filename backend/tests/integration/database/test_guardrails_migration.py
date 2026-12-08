@@ -112,10 +112,15 @@ REVISION = "t2218_guardrails"
 PARENT = "t1932_experiment_coverage"
 #: The core head of this tree.
 CORE_HEAD = "t2213_metric_library"
-MODULES_HEAD = "modules_0006_saml_requests"
+MODULES_HEAD = "modules_0007_sso_client_secret"
 #: 0.51.0's entry in the lock map: its start heads, the previous release's,
 #: and the revisions one run of it applies.
 RELEASE = release("0.51.0")
+#: The modules revision 0.51.0's run also applies in a full tree, and the
+#: column it adds to a module table.
+SSO_SECRET_REVISION = "modules_0007_sso_client_secret"
+SSO_TABLE = "sso_configs"
+SSO_SECRET_COLUMN = "client_secret_ciphertext"
 
 PARENT_ROWS = {CORE: {PARENT}, FULL: {PARENT, MODULES_HEAD}}
 ROWS = {CORE: {CORE_HEAD}, FULL: {CORE_HEAD, MODULES_HEAD}}
@@ -373,6 +378,13 @@ def _start_rows(profile: str, start: str) -> set:
     return set(RELEASE.start_heads)
 
 
+def _has_sso_secret_column(engine, schema: str) -> bool:
+    """Whether ``sso_configs`` has ``modules_0007_sso_client_secret``'s column."""
+    return any(
+        row[0] == SSO_SECRET_COLUMN for row in _columns(engine, schema, SSO_TABLE)
+    )
+
+
 def _to_start(engine, profile, schema, start) -> None:
     """Turn a bootstrapped *schema* into what *start* left."""
     if start == FROM_RELEASE:
@@ -381,6 +393,7 @@ def _to_start(engine, profile, schema, start) -> None:
             REVISION,
             "t2217_alert_hooks",
             "t2213_metric_library",
+            SSO_SECRET_REVISION,
         }, (
             f"0.51.0's run now applies {sorted(RELEASE.declared)}: drop what "
             "each of them adds, here, before the start is stamped"
@@ -403,6 +416,16 @@ def _to_start(engine, profile, schema, start) -> None:
         assert LATER_METRICS_COLUMN not in {
             column[0] for column in _columns(engine, schema, METRICS)
         }
+        if profile == FULL:
+            # A core tree has neither the modules revision nor its table.
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        f'ALTER TABLE "{schema}".{SSO_TABLE} '
+                        f"DROP COLUMN IF EXISTS {SSO_SECRET_COLUMN}"
+                    )
+                )
+            assert not _has_sso_secret_column(engine, schema)
     _without_the_table(engine, schema)
     _stamp(engine, schema, _start_rows(profile, start))
     assert _definition(engine, schema) is None
@@ -543,6 +566,9 @@ def test_an_earlier_database_gains_the_table_and_no_data(
     _report(profile, f"{start}, after upgrade heads", test_db, scratch_schema)
     assert f"Running upgrade {PARENT} -> {REVISION}" in upgrade.stderr
     assert _rows(test_db, scratch_schema) == ROWS[profile]
+    if profile == FULL:
+        # The run's modules revision adds it back where the start dropped it.
+        assert _has_sso_secret_column(test_db, scratch_schema)
     assert _definition(test_db, scratch_schema) == EXPECTED
     assert _guardrails(test_db, scratch_schema) == {}
     if later:
@@ -729,7 +755,11 @@ def test_the_upgrade_runs_exactly_its_statements(
     captured = _captured(tree, scratch_schema, tmp_path, "upgrade", REVISION)
     for statement in captured:
         print(f"[{profile}/{start}] captured: {statement[:300]}")
-    assert _rows(test_db, scratch_schema) == REVISION_ROWS[profile]
+    # The start's own modules row: an upgrade to this revision moves the core
+    # row only.
+    assert _rows(test_db, scratch_schema) == (
+        _start_rows(profile, start) - {PARENT} | {REVISION}
+    )
     remaining = _set_aside(captured)
     added = _added(scratch_schema)
     for statement in remaining:
@@ -742,7 +772,7 @@ def test_the_upgrade_runs_exactly_its_statements(
     creates = [s for s in remaining if s.startswith(f"CREATE TABLE {scratch_schema}.")]
     assert [s.count("REFERENCES") for s in creates] == [1], creates
     assert remaining[-len(added) :] == added, remaining
-    if _start_rows(profile, start) == PARENT_ROWS[profile]:
+    if PARENT in _start_rows(profile, start):
         assert remaining == added, remaining
     # Adjacent among everything captured, not only among what is left.
     first = captured.index(added[1])

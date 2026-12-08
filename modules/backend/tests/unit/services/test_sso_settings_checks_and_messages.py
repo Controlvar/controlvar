@@ -188,7 +188,8 @@ async def test_the_api_sign_in_compares_org_domain_exactly(monkeypatch):
             provider_type=SSOProviderType.OKTA,
             entity_id=None,
             sso_url=None,
-            client_secret=None,
+            client_secret_plaintext=None,
+            client_secret_ciphertext=None,
             role_mapping={},
             is_active=True,
         )
