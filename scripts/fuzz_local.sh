@@ -153,12 +153,17 @@ filters=()
 while IFS= read -r arg; do filters+=("$arg"); done < "$work/filters.txt"
 
 echo "make fuzz: fuzzing the $pass pass (seed $fuzz_seed); this takes a while"
+# The workflow's command, flag for flag. --continue-on-failure: Schemathesis
+# otherwise stops sending an operation's cases at its first failing check, and
+# since 4.34.0 the coverage phase sends the unmodified valid request first, so
+# an operation whose valid request answers 5xx would get that one coverage
+# request and none of the others. With it the rest are sent.
 set +e
 (
   cd "$work" &&
     "$work/venv/bin/schemathesis" run "$api/api/v1/openapi.json" \
       --checks not_a_server_error --phases examples,coverage,fuzzing \
-      --max-examples 5 --workers 1 --rate-limit 4/s \
+      --max-examples 5 --workers 1 --rate-limit 4/s --continue-on-failure \
       --seed "$fuzz_seed" --generation-deterministic \
       --report ndjson --report-dir "$work/report" \
       "${filters[@]}" "${auth[@]}"
