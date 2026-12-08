@@ -41,6 +41,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.regression]
 #: Tables of the core profile that hold no app user's id, and why.
 KEPT_CORE: Dict[str, str] = {
     "aggregated_metrics": "flag metrics per period: counts, no id",
+    "alert_hooks": "outside alert configuration: the flags it covers",
     "analysis_snapshots": "an experiment's computed results per day: aggregates",
     "api_keys": "API keys; user_id is the dashboard account that made one",
     "audit_events_v2": "the compliance trail of dashboard actions; never deleted",

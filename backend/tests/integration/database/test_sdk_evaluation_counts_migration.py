@@ -37,6 +37,7 @@ pytestmark = [pytest.mark.integration]
 REVISION = "8fd44fb483a2"
 PREVIOUS_CORE_HEAD = "b8c9d0e1f2a3"
 #: The core head of this tree: ``upgrade heads`` runs on past this revision to
+#: ``t2217_alert_hooks`` (alert hooks),
 #: ``t2218_guardrails`` (guardrails),
 #: ``t1932_experiment_coverage`` (experiment coverage),
 #: ``t2014_flag_prerequisites`` (flag prerequisites),
@@ -56,7 +57,7 @@ PREVIOUS_CORE_HEAD = "b8c9d0e1f2a3"
 #: stage started) and ``c448_balance_within`` (balance the split within
 #: groups); a database built by ``create_all`` already carries what they
 #: build, so they add nothing here.
-CORE_HEAD = "t2218_guardrails"
+CORE_HEAD = "t2217_alert_hooks"
 #: Tables that a later core revision's downgrade drops: a downgrade from the
 #: head to this test's target unapplies those revisions too.  ``d29a479daafe``
 #: (#445) drops ``holdout_population``; ``37dcb2969766`` (#440) drops
@@ -80,6 +81,7 @@ LATER_DOWNGRADE_TABLES = {
     "flag_approval_requests",
     "flag_prerequisites",
     "guardrails",
+    "alert_hooks",
 }
 #: The modules revision the previous full release (0.10.0) recorded, and the
 #: branch's head in this tree.  This tree also carries

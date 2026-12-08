@@ -27,8 +27,8 @@ ALEMBIC_INI = REPO_ROOT / "backend" / "app" / "db" / "alembic.ini"
 CORE_VERSIONS = REPO_ROOT / "backend" / "app" / "db" / "migrations" / "versions"
 ENV_PY = REPO_ROOT / "backend" / "app" / "db" / "migrations" / "env.py"
 
-#: The core chain's head (#2218).
-CORE_HEAD = "t2218_guardrails"
+#: The core chain's head (#2217).
+CORE_HEAD = "t2217_alert_hooks"
 #: The modules branch's head (#123).
 MODULES_HEAD = "modules_0006_saml_requests"
 #: The revision 1ab99332f0ba's re-run recipe downgrades to, and what lies past it.
@@ -218,9 +218,11 @@ def test_past_1ab99332f0ba_its_rerun_downgrade_also_undoes_the_later_revisions()
     # And traffic coverage's (#1932), which drops
     # experiments.coverage_percentage.
     assert "t1932_experiment_coverage" in from_head
-    # And the guardrails table's (#2218), which drops guardrails, first of
+    # And the guardrails table's (#2218), which drops guardrails.
+    assert "t2218_guardrails" in from_head
+    # And the alert hooks table's (#2217), which drops alert_hooks, first of
     # all.
-    assert from_head[0] == "t2218_guardrails", from_head
+    assert from_head[0] == "t2217_alert_hooks", from_head
 
 
 def _bootstrap_url(env: dict[str, str]) -> str:

@@ -92,9 +92,9 @@ PARENT = "a89544fb1075"
 #: ``t1812_user_totp`` (#1812), ``t449_identity_aliases`` (#449) and
 #: ``t2011_flag_environments`` (#2011), ``t2012_flag_split`` (#2012),
 #: ``t1934_metric_window`` (#1934), ``t2013_flag_approvals`` (#2013),
-#: ``t2014_flag_prerequisites`` (#2014) and ``t1932_experiment_coverage``
-#: (#1932): ``t2218_guardrails`` (#2218).
-CORE_HEAD = "t2218_guardrails"
+#: ``t2014_flag_prerequisites`` (#2014), ``t1932_experiment_coverage``
+#: (#1932) and ``t2218_guardrails`` (#2218): ``t2217_alert_hooks`` (#2217).
+CORE_HEAD = "t2217_alert_hooks"
 #: The core head of the previous release (0.16.2), with ``d12cbd384bbe`` and
 #: ``a89544fb1075`` pending in front of this revision.
 RELEASED = "271f03a31742"
