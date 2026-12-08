@@ -90,8 +90,8 @@ MODULE_TAGS: list[dict[str, str]] = [
     {
         "name": "SSO",
         "description": (
-            "OIDC single sign-on with just-in-time provisioning. "
-            "SAML 2.0 sign-in is not available yet."
+            "OIDC and SAML 2.0 single sign-on with just-in-time provisioning. "
+            "SAML sign-in starts from the dashboard."
         ),
     },
     {

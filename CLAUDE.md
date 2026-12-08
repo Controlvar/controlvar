@@ -1300,7 +1300,7 @@ make format
 #   check_legacy_name.py               the former name only where
 #                                      scripts/legacy_name_keep.toml keeps it
 #   eslint + tsc                       frontend/
-#   hadolint                           the four Dockerfiles
+#   hadolint                           the five Dockerfiles
 #   actionlint                         .github/workflows
 make lint
 

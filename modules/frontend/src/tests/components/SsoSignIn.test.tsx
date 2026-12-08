@@ -114,6 +114,30 @@ describe('Sign in with SSO', () => {
     );
   });
 
+  it('shows a SAML refusal in the alert with the form open, naming no provider', async () => {
+    window.history.replaceState(null, '', '/login?sso_error=sso_unsolicited&provider=saml');
+    mockQuery = { sso_error: 'sso_unsolicited', provider: 'saml' };
+    renderLogin(['sso']);
+    expect(await screen.findByTestId('login-error')).toHaveTextContent(
+      "This sign-in was started from your identity provider's portal. Start it here: choose Sign in with SSO and enter your work email.",
+    );
+    expect(screen.getByTestId('sso-form')).toBeInTheDocument();
+    expect(window.location.pathname + window.location.search).toBe('/login');
+    await waitFor(() => expect(screen.getByTestId('sso-email')).toHaveFocus());
+  });
+
+  it('answers an old link to sso_saml_only with a start-again message', async () => {
+    window.sessionStorage.setItem(
+      SSO_STORAGE_KEY,
+      JSON.stringify({ secret: 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8', next: '/x', domain: 'acme.com' }),
+    );
+    mockQuery = { sso_error: 'sso_saml_only' };
+    renderLogin(['sso']);
+    expect(await screen.findByTestId('login-error')).toHaveTextContent(
+      'Single sign-on for acme.com could not start. Start again, or ask your administrator.',
+    );
+  });
+
   it('uses C1b copy for the exchange 429', async () => {
     mockQuery = { sso_error: 'sso_rate_limited' };
     renderLogin(['sso']);

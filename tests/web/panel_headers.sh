@@ -1,18 +1,31 @@
 #!/usr/bin/env bash
-# tests/web/panel_headers.sh -- the visual editor's panel page (#1545) as the
-# dashboard image serves it, read with curl from the host.
+# tests/web/panel_headers.sh -- the visual editor's panel page and its two
+# script files (#1545) as the dashboard image serves them, read with curl from
+# the host.
 #
-#   bash tests/web/panel_headers.sh [base-url]     (default http://localhost:3000)
+#   bash tests/web/panel_headers.sh [base-url [reference-dir]]
+#                                   (default http://localhost:3000)
 #
 # Run by the Docker Smoke job (pr-qa-gate.yml) against the dashboard of the
 # compose stack it starts. The image build writes the hash of the panel page's
 # one inline script into the panel location's policy (frontend/scripts/
 # panel-csp.mjs); this reads what nginx sends for the page it serves.
 #
+# The two script files are compared with a reference built from this
+# checkout's sdk/visual, never read from the image: without reference-dir,
+# this builds it in a throwaway node:<NODE_VERSION>-alpine container
+# (NODE_VERSION from frontend/Dockerfile's ARG), from a copy of sdk/visual
+# streamed in and the two built files streamed out (`npm ci`, `npm run
+# build`), so nothing in the checkout changes. reference-dir names a
+# directory that already holds controlvar-visual.js and
+# controlvar-visual-editor.js, built the same way.
+#
 # It refuses before comparing anything when a piece is missing or doubled: a
-# page, a header, the hash or the inline script missing; an empty header,
-# hash or script; two policies, two hashes or two inline scripts. Then every
-# comparison runs and reports, and the script fails at the end if any did.
+# page, a file, a header, the hash, the inline script or a reference file
+# missing; an empty header, hash, script or reference file; two policies, two
+# hashes, two inline scripts, or two of a script file's Content-Type,
+# X-Content-Type-Options or Cache-Control. Then every comparison runs and
+# reports, and the script fails at the end if any did.
 #
 # What a pass means:
 #   - GET /visual-editor/panel answers 200 with the exported panel page, known
@@ -25,15 +38,49 @@
 #   - it carries X-Content-Type-Options, Referrer-Policy and
 #     Permissions-Policy exactly as /login does, and no X-Frame-Options;
 #   - /login and a dynamic route (/results/abc) carry the server-level policy,
-#     under which no other page may frame them ('none').
+#     under which no other page may frame them ('none');
+#   - GET /controlvar-visual.js and GET /controlvar-visual-editor.js each
+#     answer 200 with one Content-Type whose type is text/javascript or
+#     application/javascript, X-Content-Type-Options exactly as /login has it,
+#     `Cache-Control: no-cache`, and the same bytes as the reference's file of
+#     that name (both sha256 printed).
 set -euo pipefail
 
 BASE="${1:-http://localhost:3000}"
 BASE="${BASE%/}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NGINX_CONF="$HERE/../../frontend/nginx.conf"
+DOCKERFILE="$HERE/../../frontend/Dockerfile"
+SDK_VISUAL="$HERE/../../sdk/visual"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+
+refuse() {
+    echo "::error::panel headers: refused before any comparison: $1"
+    exit 1
+}
+
+# The reference: the two script files, built from this checkout's sdk/visual
+# in a container of the image builder's node, unless a directory is given.
+REFERENCE="${2:-}"
+if [ -z "$REFERENCE" ]; then
+    node_version="$(sed -n 's/^ARG NODE_VERSION=\([^[:space:]]*\)[[:space:]]*$/\1/p' "$DOCKERFILE")"
+    case "$node_version" in
+        "" | *[!0-9A-Za-z._-]*) refuse "frontend/Dockerfile has no single ARG NODE_VERSION=<version>: '$node_version'" ;;
+    esac
+    REFERENCE="$WORK/reference"
+    mkdir -p "$REFERENCE"
+    echo "== the reference: sdk/visual built in node:${node_version}-alpine"
+    if ! tar -C "$SDK_VISUAL" --exclude=node_modules --exclude=dist -cf - . \
+        | docker run --rm -i "node:${node_version}-alpine" sh -euc '
+            mkdir /tmp/visual && cd /tmp/visual && tar -xf -
+            npm ci --no-audit --no-fund >&2
+            npm run build >&2
+            tar -C dist -cf - controlvar-visual.js controlvar-visual-editor.js' \
+        | tar -C "$REFERENCE" -xf -; then
+        refuse "the reference build of sdk/visual in node:${node_version}-alpine failed"
+    fi
+fi
 
 # <name> <path>: the status, the headers and the body of one GET, to files.
 fetch() {
@@ -46,8 +93,10 @@ fetch() {
 fetch panel /visual-editor/panel
 fetch login /login
 fetch dynamic /results/abc
+fetch script /controlvar-visual.js
+fetch editor /controlvar-visual-editor.js
 
-python3 -I - "$WORK" "$NGINX_CONF" <<'PY'
+python3 -I - "$WORK" "$NGINX_CONF" "$REFERENCE" <<'PY'
 import base64
 import hashlib
 import html.parser
@@ -55,9 +104,12 @@ import re
 import sys
 from pathlib import Path
 
-work, nginx_conf = Path(sys.argv[1]), Path(sys.argv[2])
+work, nginx_conf, reference = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
 PLACEHOLDER = "@PANEL_SCRIPT_HASH@"
 READDED = ("X-Content-Type-Options", "Referrer-Policy", "Permissions-Policy")
+#: The visual editor's two script files: (fetched as, served path).
+SCRIPT_FILES = (("script", "/controlvar-visual.js"), ("editor", "/controlvar-visual-editor.js"))
+JS_CONTENT_TYPES = {"text/javascript", "application/javascript"}
 # The script types a browser runs; any other type is data.
 JS_TYPES = {
     "", "text/javascript", "application/javascript", "module", "text/ecmascript",
@@ -193,10 +245,36 @@ match = re.fullmatch(r'\s*add_header Content-Security-Policy "([^"]+)" always;\s
 if not match:
     refuse(f"{nginx_conf}'s {PLACEHOLDER} line is not a Content-Security-Policy: {templates[0].strip()}")
 
+script_files = []
+for name, path in SCRIPT_FILES:
+    headers, _ = response(name, path)
+    served = (work / f"{name}.body").read_bytes()
+    expected_file = reference / path.lstrip("/")
+    if not expected_file.is_file():
+        refuse(f"the reference has no {expected_file.name} (in {reference})")
+    expected_bytes = expected_file.read_bytes()
+    if not expected_bytes:
+        refuse(f"the reference's {expected_file.name} is empty")
+    script_files.append(
+        (
+            path,
+            one(headers, "Content-Type", path),
+            one(headers, "X-Content-Type-Options", path),
+            one(headers, "Cache-Control", path),
+            hashlib.sha256(served).hexdigest(),
+            hashlib.sha256(expected_bytes).hexdigest(),
+        )
+    )
+
 print(f"== GET /visual-editor/panel: 200, the exported panel page")
 print(f"   Content-Security-Policy: {panel_policy}")
 print(f"   the policy's hash:                 {header_hash}")
 print(f"   the served inline script's hash:   {page_hash}")
+for path, content_type, nosniff, cache_control, served_sha, expected_sha in script_files:
+    print(f"== GET {path}: 200")
+    print(f"   Content-Type: {content_type}; X-Content-Type-Options: {nosniff}; Cache-Control: {cache_control}")
+    print(f"   sha256 served:    {served_sha}")
+    print(f"   sha256 reference: {expected_sha}")
 
 # ---- Compared ---------------------------------------------------------------
 failures = []
@@ -219,6 +297,19 @@ for path, policy in (("/login", login_policy), ("/results/abc", dynamic_policy))
         failures.append(f"{path}: frame-ancestors is {rule!r}, not 'none'")
 if dynamic_policy != login_policy:
     failures.append(f"/results/abc's policy != /login's:\n  {dynamic_policy}\n  {login_policy}")
+for path, content_type, nosniff, cache_control, served_sha, expected_sha in script_files:
+    media_type = content_type.split(";", 1)[0].strip().lower()
+    if media_type not in JS_CONTENT_TYPES:
+        failures.append(f"{path}: Content-Type {content_type!r} is not JavaScript")
+    if nosniff != server_headers["X-Content-Type-Options"]:
+        failures.append(
+            f"{path}: X-Content-Type-Options {nosniff!r}, /login sends "
+            f"{server_headers['X-Content-Type-Options']!r}"
+        )
+    if cache_control != "no-cache":
+        failures.append(f"{path}: Cache-Control {cache_control!r}, not 'no-cache'")
+    if served_sha != expected_sha:
+        failures.append(f"{path}: the served bytes (sha256 {served_sha}) != the reference's ({expected_sha})")
 
 for failure in failures:
     print(f"::error::{failure}")
@@ -227,4 +318,6 @@ if failures:
     sys.exit(1)
 print("panel headers: one policy with the served page's hash, the server-level headers, "
       "no X-Frame-Options; /login and /results/abc unchanged")
+print("panel headers: both script files served as JavaScript, with nosniff and "
+      "Cache-Control: no-cache, byte for byte the reference build")
 PY

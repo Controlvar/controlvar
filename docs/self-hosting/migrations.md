@@ -91,7 +91,8 @@ docker compose exec api python -m alembic -c backend/app/db/alembic.ini history
 Output, for example:
 
 ```text
-t2014_flag_prerequisites -> t1932_experiment_coverage (head), Experiment coverage: the share of eligible users each experiment enrols
+t1932_experiment_coverage -> t2218_guardrails (head), Guardrails: the table of harm thresholds on experiment metrics and rollout schedules
+t2014_flag_prerequisites -> t1932_experiment_coverage, Experiment coverage: the share of eligible users each experiment enrols
 t2013_flag_approvals -> t2014_flag_prerequisites, Flag prerequisites: the flags each flag requires
 t1934_metric_window -> t2013_flag_approvals, Flag approvals: each environment's approval setting, and the approval requests
 t2012_flag_split -> t1934_metric_window, Metric window: a nullable conversion window, in hours, on each metric
@@ -126,7 +127,7 @@ docker compose exec api python -m alembic -c backend/app/db/alembic.ini current
 Output, for a full install (a core install prints the first line only):
 
 ```text
-t1932_experiment_coverage (head)
+t2218_guardrails (head)
 modules_0006_saml_requests (head)
 ```
 
@@ -311,7 +312,7 @@ modules_0005_redshift: refusing to downgrade: 1 warehouse connection(s) are Amaz
 ### `modules_0006_saml_requests` adds the table for SAML sign-ins in progress
 
 This revision adds the table `sso_saml_requests` and its index, and changes no
-other table. Nothing reads or writes the table yet. It has no foreign key, so
+other table. The SAML sign-in reads and writes it. It has no foreign key, so
 creating it locks no existing table, and it bounds its one wait at 0.25 s.
 
 Downgrading this revision (to `modules_0005_redshift`) drops the table on
@@ -512,9 +513,13 @@ flag requires another flag**: that downgrade refuses, names those flags,
 and changes nothing (see
 [`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
 
-Past `t1932_experiment_coverage` it first runs that revision's downgrade,
+Past `t1932_experiment_coverage` it also runs that revision's downgrade,
 which drops `experiments.coverage_percentage`: every experiment's traffic
 coverage (see [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+
+Past `t2218_guardrails` it first runs that revision's downgrade, which drops
+the table `guardrails`: every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
 
 ### `d29a479daafe` records who each global holdout covers
 
@@ -631,10 +636,13 @@ From a release that carries `t2014_flag_prerequisites`, it also runs that
 revision's downgrade, which drops `flag_prerequisites`, every flag's
 prerequisites, and refuses while any flag requires another flag (see
 [`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
-From a release that carries `t1932_experiment_coverage`, it first runs that
+From a release that carries `t1932_experiment_coverage`, it also runs that
 revision's downgrade, which drops `experiments.coverage_percentage`, every
 experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+From a release that carries `t2218_guardrails`, it first runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
 
 ### `4c2c09a2b3e8` keeps rollback records without a safety configuration
 
@@ -735,10 +743,13 @@ From a release that carries `t2014_flag_prerequisites`, it also runs that
 revision's downgrade, which drops `flag_prerequisites`, every flag's
 prerequisites, and refuses while any flag requires another flag (see
 [`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
-From a release that carries `t1932_experiment_coverage`, it first runs that
+From a release that carries `t1932_experiment_coverage`, it also runs that
 revision's downgrade, which drops `experiments.coverage_percentage`, every
 experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+From a release that carries `t2218_guardrails`, it first runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
 
 ### `85dd4796bb8b` stores an event sent again with its event_id once
 
@@ -836,10 +847,13 @@ From a release that carries `t2014_flag_prerequisites`, it also runs that
 revision's downgrade, which drops `flag_prerequisites`, every flag's
 prerequisites, and refuses while any flag requires another flag (see
 [`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
-From a release that carries `t1932_experiment_coverage`, it first runs that
+From a release that carries `t1932_experiment_coverage`, it also runs that
 revision's downgrade, which drops `experiments.coverage_percentage`, every
 experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+From a release that carries `t2218_guardrails`, it first runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
 
 On Helm, run the same command in an API pod with `kubectl exec`. Once the
 database is at the previous release's heads, start the previous release. The
@@ -923,10 +937,13 @@ From a release that carries `t2014_flag_prerequisites`, it also runs that
 revision's downgrade, which drops `flag_prerequisites`, every flag's
 prerequisites, and refuses while any flag requires another flag (see
 [`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
-From a release that carries `t1932_experiment_coverage`, it first runs that
+From a release that carries `t1932_experiment_coverage`, it also runs that
 revision's downgrade, which drops `experiments.coverage_percentage`, every
 experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+From a release that carries `t2218_guardrails`, it first runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
 
 On Helm, run the same command in an API pod with `kubectl exec`. The upgrade
 cannot be emitted as SQL (`--sql`).
@@ -986,10 +1003,13 @@ From a release that carries `t2014_flag_prerequisites`, it also runs that
 revision's downgrade, which drops `flag_prerequisites`, every flag's
 prerequisites, and refuses while any flag requires another flag (see
 [`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
-From a release that carries `t1932_experiment_coverage`, it first runs that
+From a release that carries `t1932_experiment_coverage`, it also runs that
 revision's downgrade, which drops `experiments.coverage_percentage`, every
 experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+From a release that carries `t2218_guardrails`, it first runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1043,10 +1063,13 @@ From a release that carries `t2014_flag_prerequisites`, it also runs that
 revision's downgrade, which drops `flag_prerequisites`, every flag's
 prerequisites, and refuses while any flag requires another flag (see
 [`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
-From a release that carries `t1932_experiment_coverage`, it first runs that
+From a release that carries `t1932_experiment_coverage`, it also runs that
 revision's downgrade, which drops `experiments.coverage_percentage`, every
 experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+From a release that carries `t2218_guardrails`, it first runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1110,10 +1133,13 @@ From a release that carries `t2014_flag_prerequisites`, it also runs that
 revision's downgrade, which drops `flag_prerequisites`, every flag's
 prerequisites, and refuses while any flag requires another flag (see
 [`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
-From a release that carries `t1932_experiment_coverage`, it first runs that
+From a release that carries `t1932_experiment_coverage`, it also runs that
 revision's downgrade, which drops `experiments.coverage_percentage`, every
 experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+From a release that carries `t2218_guardrails`, it first runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1208,10 +1234,13 @@ From a release that carries `t2014_flag_prerequisites`, it also runs that
 revision's downgrade, which drops `flag_prerequisites`, every flag's
 prerequisites, and refuses while any flag requires another flag (see
 [`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
-From a release that carries `t1932_experiment_coverage`, it first runs that
+From a release that carries `t1932_experiment_coverage`, it also runs that
 revision's downgrade, which drops `experiments.coverage_percentage`, every
 experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+From a release that carries `t2218_guardrails`, it first runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1291,10 +1320,13 @@ From a release that carries `t2014_flag_prerequisites`, it also runs that
 revision's downgrade, which drops `flag_prerequisites`, every flag's
 prerequisites, and refuses while any flag requires another flag (see
 [`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
-From a release that carries `t1932_experiment_coverage`, it first runs that
+From a release that carries `t1932_experiment_coverage`, it also runs that
 revision's downgrade, which drops `experiments.coverage_percentage`, every
 experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+From a release that carries `t2218_guardrails`, it first runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
 
 A downgrade that also undoes `t2011_flag_environments` is one run. It holds
 `feature_flags` while it waits for `api_keys`, and an SDK request reads
@@ -1362,10 +1394,13 @@ From a release that carries `t2014_flag_prerequisites`, it also runs that
 revision's downgrade, which drops `flag_prerequisites`, every flag's
 prerequisites, and refuses while any flag requires another flag (see
 [`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
-From a release that carries `t1932_experiment_coverage`, it first runs that
+From a release that carries `t1932_experiment_coverage`, it also runs that
 revision's downgrade, which drops `experiments.coverage_percentage`, every
 experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+From a release that carries `t2218_guardrails`, it first runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
 
 A downgrade that also undoes `t2012_flag_split` is one run: while that revision
 refuses, nothing of either is changed, and the windows stay.
@@ -1439,10 +1474,13 @@ From a release that carries `t2014_flag_prerequisites`, it also runs that
 revision's downgrade, which drops `flag_prerequisites`, every flag's
 prerequisites, and refuses while any flag requires another flag (see
 [`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
-From a release that carries `t1932_experiment_coverage`, it first runs that
+From a release that carries `t1932_experiment_coverage`, it also runs that
 revision's downgrade, which drops `experiments.coverage_percentage`, every
 experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+From a release that carries `t2218_guardrails`, it first runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1491,12 +1529,15 @@ revision, this undoes this revision alone:
 docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2013_flag_approvals
 ```
 
-From a release that carries `t1932_experiment_coverage`, it first runs that
+From a release that carries `t1932_experiment_coverage`, it also runs that
 revision's downgrade, which drops `experiments.coverage_percentage`, every
 experiment's traffic coverage (see
 [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
 When the downgrade of `t2014_flag_prerequisites` refuses, nothing of either
 revision is changed, and every experiment keeps its coverage.
+From a release that carries `t2218_guardrails`, it first runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1545,9 +1586,13 @@ upgrade afterwards adds the column at 100 on every experiment. It waits at most
 1 s for `experiments`; a lock that cannot be taken within its bound, or a
 deadlock, stops it with nothing changed, and it is run again. Neither direction
 can be emitted as SQL (`--sql`). This revision's own `down_revision` is
-`t2014_flag_prerequisites`; this undoes this revision alone, and drops every
-experiment's coverage:
+`t2014_flag_prerequisites`; from a release that carries no later revision,
+this undoes this revision alone, and drops every experiment's coverage:
 `docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2014_flag_prerequisites`.
+
+From a release that carries `t2218_guardrails`, it first runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
 
 A downgrade that also undoes an earlier revision is one run. It takes
 `experiments` first and holds it until it commits, so assignment, event
@@ -1556,7 +1601,8 @@ through every later wait of the run. To 0.49.0's heads that is about
 3.5 seconds at the longest: 1 second for `experiments`, then 0.5 seconds for
 each of `feature_flags` and `flag_prerequisites`, then 0.5 seconds for each of
 `flag_approval_requests`, `users` and `flag_environment_policies`. An SDK whose
-timeout is shorter serves its default experience meanwhile.
+timeout is shorter serves its default experience meanwhile. From a release
+that carries `t2218_guardrails`, that revision's waits come before these.
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1570,6 +1616,53 @@ changing, pausing or cloning an experiment, and computing its results. Flag
 evaluation and the ruleset are still answered. After a downgrade that also
 undoes `t2014_flag_prerequisites`, one to 0.49.0's heads among them, they
 answer `500` too. Start the previous release straight after the downgrade.
+
+### `t2218_guardrails` adds the guardrails table
+
+This revision adds the table `guardrails`, one row per guardrail: a harm
+threshold on one experiment metric (at most one per metric) or on one rollout
+schedule, never both and never neither. A schedule's guardrail names its own
+metric (name, event name, metric type and whether lower is better). Each row
+holds the threshold (`max_harm_percent`), the action (`alert` unless set), the
+minimum number of users (1000 unless set), and the last check: its state
+(`not_measured` unless set), its reason (`not_checked_yet` unless set), when it
+ran, the rollout stage it measured, its reading, the last alert sent, and when
+the guardrail acted and with what result. The table is empty after the
+upgrade, and nothing reads or writes it yet.
+
+The previous release, 0.50.0, runs against this schema unchanged: it never
+reads or writes the table. Deleting an experiment, a metric (a draft's `PUT`
+replaces its metrics), a rollout schedule or a flag deletes its guardrails
+with it.
+
+This upgrade waits for two locks, each with its own bound: at most 0.5 s for
+the lock that creating the table takes on `metrics`, then at most 0.5 s for
+the lock that adding its foreign key takes on `rollout_schedules`. Both are
+SHARE ROW EXCLUSIVE, which a session writing to that table, or a vacuum,
+analyze or schema change of it, holds up. Once taken, both are held until the
+whole upgrade commits: until then creating an experiment, changing a draft's
+metrics, deleting an experiment or a flag, and every write to a rollout
+schedule (the scheduler's included) wait; reads, assignment, tracking and flag
+evaluation go on. A lock that cannot be taken within its
+bound, or a deadlock, stops the upgrade with nothing applied, no other
+revision of the same run included, and it is simply run again.
+
+**The downgrade drops every guardrail.** `t2218_guardrails`'s downgrade drops
+the table `guardrails` and every guardrail in it; every metric, schedule and
+other row stays. It does not refuse over data, and nothing restores the
+guardrails: an upgrade afterwards creates the table empty. It takes ACCESS
+EXCLUSIVE on `rollout_schedules`, to drop the foreign key to it, then on
+`metrics`, to drop the table, and holds both until it commits. It waits at
+most 0.5 s for each lock it needs to drop the foreign key (on `guardrails`,
+then on `rollout_schedules`), then at most 0.5 s for each lock it needs to
+drop the table (on `guardrails`, then on `metrics`); a lock that cannot be
+taken within its bound, or a deadlock, stops it with nothing changed, and it
+is run again. Neither direction can be emitted as SQL (`--sql`). This
+revision's own `down_revision` is `t1932_experiment_coverage`, and
+`docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t1932_experiment_coverage`
+undoes this revision alone.
+
+On Helm, run the same command in an API pod with `kubectl exec`.
 
 Roll back to a specific revision:
 

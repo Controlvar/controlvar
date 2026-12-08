@@ -2030,3 +2030,57 @@ by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_d
 [[unit]]
 text = "GET/PUT /api/v1/feature-flags/{flag_id}/prerequisites (beta) | #2014 | Two new beta operations: the flags a flag requires, and the keys of the flags that require it (Flag prerequisites)."
 by = ["test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_a_list_is_stored_sorted_and_read_back", "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot"]
+
+[[unit]]
+text = "GET /api/v1/results/{experiment_id}/sample-size, GET /api/v1/results/{experiment_id}/daily, GET /api/v1/experiments/{experiment_id}/daily-results | #2214 (engine 1.18.0) | The sample-size plan of a revenue, count, duration or custom primary metric is a two-sided z-test on the metric's mean per assigned user, where it planned the share of users who sent the metric's event: the baseline is the control's mean and standard deviation per assigned user so far, users with none counted as 0, on the values the results read for it, or baseline_mean and baseline_std_dev when both are sent, and the difference planned for is mde times the baseline mean's size. A control mean of 0 gives unavailable_reason control_mean_zero, and a control whose values do not vary, or only one control user so far, control_std_dev_zero. One of baseline_mean and baseline_std_dev sent without the other, either of them for a metric that is not a mean, a baseline_mean of 0, or a value that is not a finite number answers 422 with a fixed sentence. The daily series of such a metric is its mean per assigned user by day, where it was the share of users who sent the event: in cumulative, the total of the values of the users assigned by that day, from their events by that day, over those users, so the last point is the mean the results report; in values, the day's increase in that total over the users assigned that day. A conversion metric's numbers do not change. Not additive: for such a metric analysed_as is mean, where the schema promised the constant conversion; its baseline_rate is null and its mde_absolute is in the metric's units; baseline_conversion_rate sent for it answers 422, where it was planned as the share; /daily gives its metric_id when none was sent, where it gave null; a control with no buyers so far gives unavailable_reason control_mean_zero, where it gave no_control_conversions; for such a metric an assignment before the first day counts on the first day and one after the last on the last, so /daily-results' assignments and conversion_rate, and /daily's sample_size, can move on those days, and within one /daily-results day a conversion metric's assignments can differ from such a metric's; under a date range /daily's cumulative points, their sample_size and conversions included, count from the experiment's start; and both daily routes can answer 503 with Retry-After while another daily series of such a metric is being computed in the same API process (one at a time, as for segment results), which is not cached. Additive: the sample-size answer carries baseline_mean and baseline_std_dev, both daily routes carry analysis (proportion or mean), and /daily-results carries mean and cumulative_mean for each variant of such a metric. /results serves no answer cached before the upgrade. The OpenAPI document changes in the two parameters, in analysed_as, unavailable_reason and the two new fields of the sample-size answer, in the descriptions of its fields that now also describe a mean, in analysis and the descriptions of the daily answer, in the 503 of both daily routes and in the engine_version defaults. See Statistical Power Analysis."
+by = [
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_mean_metric_is_planned_on_its_mean_and_spread_per_user",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_conversion_metric_is_still_planned_as_a_conversion",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_control_mean_of_zero_gives_control_mean_zero",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_control_whose_values_do_not_vary_gives_control_std_dev_zero",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_one_control_user_gives_control_std_dev_zero",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_one_of_the_two_alone_answers_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_the_two_on_a_metric_that_is_not_a_mean_answer_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_conversion_rate_on_a_mean_metric_answers_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_baseline_mean_of_zero_answers_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_sent_baseline_with_no_finite_size_answers_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_value_that_is_not_a_finite_number_answers_422",
+    "test:backend/tests/unit/api/test_daily_series_of_a_mean.py::test_the_series_is_the_mean_per_user_by_day",
+    "test:backend/tests/unit/api/test_daily_series_of_a_mean.py::test_the_experiment_route_carries_the_same_means",
+    "test:backend/tests/unit/api/test_daily_series_of_a_mean.py::test_a_conversion_metric_keeps_its_series_and_names_its_analysis",
+    "test:backend/tests/unit/api/test_daily_series_of_a_mean.py::test_a_busy_slot_answers_503_with_retry_after",
+    "test:backend/tests/unit/api/test_daily_series_of_a_mean.py::test_the_slot_is_free_again_after_each_computation",
+    "test:backend/tests/integration/api/test_daily_mean_series.py::test_the_daily_series_of_a_revenue_metric_is_its_mean_by_day",
+    "test:backend/tests/integration/api/test_daily_mean_series.py::test_an_assignment_outside_the_days_counts_on_the_nearest_one",
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_sample_size_and_daily_series_of_a_mean_metric_read_its_values",
+    "test:backend/tests/integration/api/test_metric_window_results.py::test_every_view_counts_the_window_for_a_revenue_primary",
+    "test:backend/tests/integration/api/test_unfiltered_results_pinned.py::test_only_the_engine_version_moved_from_1_17_0",
+    "test:backend/tests/integration/api/test_metric_window_open_users.py::test_an_answer_cached_by_the_engine_before_is_not_served",
+    "test:backend/tests/unit/services/test_engine_versions_frozen.py",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
+
+[[unit]]
+text = "GET /api/v1/sdk/ruleset (beta) | #2212 | A new query parameter, schema (beta). With none, or schema=1, the answer is schema 1, byte for byte the answer and ETag it was before. schema=2 answers schema 2, in which a split flag, a flag whose rules have values of their own and a flag that requires other flags are local entries carrying split, each rule's value and prerequisites, and the document carries split_bucketing; each format has its own ETag. Any other value, or the parameter given twice, answers 422 with The ruleset schema must be 1 or 2. The OpenAPI document gains the parameter, the 422 answer, the optional fields and two schemas, SdkRulesetSplitEntry and SdkRulesetPrerequisite."
+by = [
+    "test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestSchemaOneUnchanged::test_no_parameter_and_schema_1_serve_what_schema_1_served",
+    "test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestTheSchemaParameter::test_each_value_through_the_real_key_check",
+    "test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestTheSchemaParameter::test_an_etag_answers_304_only_for_its_own_format",
+    "test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestVectors2ThroughTheRoutes::test_the_served_schema_2_entries_are_the_vectors_entries",
+    "test:backend/tests/unit/api/test_sdk_ruleset_schema_parameter.py::test_each_value_gets_its_format_or_the_one_refusal",
+    "test:backend/tests/unit/api/test_sdk_ruleset_schema_parameter.py::test_the_parameter_is_declared_as_optional_text",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
+
+[[unit]]
+text = "POST /api/v1/auth/sso/saml/{config_id}/acs (full profile) | #123 (sign-in) | The ACS answers 303 to the dashboard, to /sso/complete#code=... for a response it accepts and to /login?sso_error=...&provider=saml for one it refuses, where it answered 200 with a JSON token that no route accepted; SAMLLoginResponse leaves the components. It accepts a response only to a sign-in started with GET /api/v1/auth/sso/login, and only once: a sign-in started from the identity provider is refused (sso_unsolicited). Without python3-saml it answers 501 in every environment, development and test included. The OpenAPI document changes in the ACS's responses, the description of GET /api/v1/auth/sso/login and the SSO tag's description. See SSO."
+by = [
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_signed_response_becomes_a_session",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_response_started_from_the_identity_provider_is_refused",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_the_same_response_posted_twice_is_refused_the_second_time",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_without_the_library_the_acs_answers_501_in_every_environment",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_refusal_before_the_row_is_known_goes_to_the_primary_origin",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

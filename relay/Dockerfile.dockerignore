@@ -1,0 +1,13 @@
+# The build context of relay/Dockerfile. BuildKit reads this file, the one
+# beside that Dockerfile, in place of the repository's .dockerignore, so it
+# is an allow-list: everything is left out except exactly what relay/Dockerfile
+# copies (backend/tests/unit/infrastructure/test_relay_image.py holds the
+# `!` lines equal to its COPY sources).
+*
+!relay/requirements.lock
+!relay/controlvar_relay
+!sdk/python/controlvar
+!sdk/python/LICENSE
+# Byte code a local run left beside the sources is not part of the image.
+**/__pycache__
+**/*.pyc

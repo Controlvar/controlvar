@@ -576,6 +576,21 @@ text = "A day before the experiment's first day counts on that first day, and a 
 by = ["test:backend/tests/integration/api/test_converting_users_consistency.py::test_daily_series_ends_at_the_results_count_when_users_convert_outside_the_window"]
 
 [[unit]]
+text = "For a revenue, count, duration or custom metric, the daily series also puts each event's value (a count metric's event counts 1) on the UTC day of its timestamp, or on its user's day of assignment if that is later, with the same first and last days."
+by = [
+    "test:backend/tests/integration/api/test_daily_mean_series.py::test_the_daily_series_of_a_revenue_metric_is_its_mean_by_day",
+    "test:backend/tests/unit/api/test_daily_series_of_a_mean.py::test_the_series_is_the_mean_per_user_by_day",
+]
+
+[[unit]]
+text = "So each day's cumulative mean is over the users assigned by then, from their events by then, and the last one is the mean GET /api/v1/results/{experiment_id} reports."
+by = [
+    "test:backend/tests/integration/api/test_daily_mean_series.py::test_the_daily_series_of_a_revenue_metric_is_its_mean_by_day",
+    "test:backend/tests/unit/api/test_daily_series_of_a_mean.py::test_the_series_is_the_mean_per_user_by_day",
+    "test:backend/tests/integration/api/test_metric_window_results.py::test_every_view_counts_the_window_for_a_revenue_primary",
+]
+
+[[unit]]
 text = "Bots"
 by = ["exempt:label"]
 

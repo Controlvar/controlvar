@@ -241,10 +241,6 @@ text = "Create, expire and delete keys; the sdk:ruleset scope for local evaluati
 by = ["mechanism:docs-hub"]
 
 [[unit]]
-text = "Full profile: sign in through Okta, Google or GitHub (OIDC). SAML 2.0 sign-in is not available yet; use OIDC."
-by = ["mechanism:docs-hub"]
-
-[[unit]]
 text = "Full profile: PHI encryption (Fernet), a 6-year retention marker on PHI audit records, BAA records and the data-residency configuration."
 by = ["mechanism:docs-hub"]
 
@@ -322,4 +318,8 @@ by = ["mechanism:docs-hub"]
 
 [[unit]]
 text = "Create a workspace, add your team to it, and connect an SDK"
+by = ["mechanism:docs-hub"]
+
+[[unit]]
+text = "Full profile: sign in through a SAML 2.0 identity provider, or through Okta, Google or GitHub (OIDC)."
 by = ["mechanism:docs-hub"]

@@ -217,13 +217,15 @@ CHECKED: Dict[str, Tuple[str, bool]] = {
     _SQ + "SequentialTestingService.run_mean_sequential_analysis": ("prepared", True),
     _SQ + "SequentialTestingService.compare_mean_arms": ("prepared", False),
     _BS + "BayesianService.analyze_means": ("prepared", False),
+    _S + "mean_arms.py::control_mean_and_std_dev": ("prepared", False),
     _S + "guardrail_check.py::check_mean_arms": ("prepared", False),
 }
 
 #: What the scan sees at this base with no entry at all: sites per rule, and
 #: ``PreparedMeanArms`` named in an admitted form outside ``mean_arms.py``
 #: (``"forms"``: five imports, five annotations, five ``isinstance``).
-RAW_COUNTS = {A: 47, B: 7, C: 0, D: 0, "forms": 15}
+#: Rule (b)'s eighth site is the daily series' read in ``mean_arms.py``.
+RAW_COUNTS = {A: 47, B: 8, C: 0, D: 0, "forms": 15}
 
 
 class Site(NamedTuple):

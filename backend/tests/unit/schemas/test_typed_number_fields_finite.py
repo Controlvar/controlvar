@@ -437,7 +437,7 @@ COUNTS = {
         "strict": 0,
         "fields by class": 47,
         "classes": 24,
-        "query parameters": 21,
+        "query parameters": 23,
         "query operations": 8,
     },
     "full": {
@@ -447,7 +447,7 @@ COUNTS = {
         "strict": 3,
         "fields by class": 50,
         "classes": 27,
-        "query parameters": 21,
+        "query parameters": 23,
         "query operations": 8,
     },
 }

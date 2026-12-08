@@ -25,7 +25,6 @@ from backend.app.models.feature_flag import FeatureFlag
 from backend.app.schemas.auth import LoginRequest
 from backend.app.schemas.experiment import ExperimentCreate
 from backend.app.schemas.feature_flag import FeatureFlagCreate, FeatureFlagUpdate
-from backend.app.schemas.results import SampleSizeResult
 from backend.app.schemas.tracking import AssignmentRequest
 from backend.app.services.audit_service import (
     AUDIT_NAME_ONLY_FIELDS,
@@ -216,12 +215,6 @@ def test_variant_weights_under_100_are_refused_with_the_documented_message():
 
 def test_the_experiment_has_no_traffic_allocation_of_its_own():
     assert "traffic_allocation" not in Experiment.__table__.columns
-
-
-def test_every_metric_is_planned_as_a_conversion():
-    field = SampleSizeResult.model_fields["analysed_as"]
-    assert field.default == "conversion"
-    assert field.annotation.__args__ == ("conversion",)
 
 
 def test_the_alias_route_is_the_one_call_that_links_two_user_ids(routes):
@@ -564,6 +557,10 @@ AGE_DELETIONS = {
     "backend/app/services/event_service.py::purge_old_events",
     "backend/app/services/sdk_evaluation_service.py::_prune",
 }
+#: The modules' one, when they are present, named by its function only (a core
+#: test names no module file): the SAML sign-in's own requests, deleted an hour
+#: after they expire.
+MODULE_AGE_DELETIONS = {"record_saml_request"}
 
 
 def _deletes_by_age(tree):
@@ -598,7 +595,14 @@ def test_only_analysis_history_and_evaluation_counters_are_deleted_by_age():
         for rel, text in _app_sources()
         for name in _deletes_by_age(ast.parse(text))
     }
-    assert found == AGE_DELETIONS
+    core = {site for site in found if site.startswith("backend/")}
+    module_functions = {site.rsplit("::", 1)[1] for site in found - core}
+    # A core tree has no modules/, and so none of their deletions.
+    modules = (ROOT / "modules" / "backend" / "app").is_dir()
+    assert (core, module_functions) == (
+        AGE_DELETIONS,
+        MODULE_AGE_DELETIONS if modules else set(),
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -429,6 +429,8 @@ describe('windowNotice, by status', () => {
     expect(computedAtText(COMPUTED_AT)).toBe('24 Nov 2026, 23:40 UTC');
     // A time with no zone is UTC, as the API means it.
     expect(computedAtText('2026-11-05T09:05:00')).toBe('5 Nov 2026, 09:05 UTC');
+    // The results page's computed-at line asks for seconds; the sentence above does not.
+    expect(computedAtText('2026-11-05T09:05:07Z', { seconds: true })).toBe('5 Nov 2026, 09:05:07 UTC');
   });
 
   it('a draft reads as an active experiment', () => {

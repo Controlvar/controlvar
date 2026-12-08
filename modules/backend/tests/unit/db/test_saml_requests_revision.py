@@ -246,19 +246,21 @@ def test_offline_mode_is_refused(monkeypatch, direction, refusal):
 
 
 #: The application files that may name the table or its model: the model, the
-#: revision, the model's registration and the core list of module tables.
+#: revision, the model's registration, the core list of module tables, and the
+#: SAML sign-in, the one reader and writer.
 NAMING_FILES = {
     "modules/backend/app/models/sso_saml_request.py",
     "modules/backend/app/db/migrations/versions/modules_0006_saml_requests.py",
     "modules/backend/app/register.py",
     "backend/app/db/autogenerate_filters.py",
+    "modules/backend/app/services/sso_service.py",
 }
 
 
-def test_nothing_reads_or_writes_the_table_yet():
-    """The migrations page says nothing reads or writes the table yet. The
-    change that first does adds its file to :data:`NAMING_FILES` and changes
-    that sentence."""
+def test_only_the_saml_sign_in_reads_or_writes_the_table():
+    """The migrations page says the SAML sign-in is what reads and writes the
+    table. A change that adds another reader adds its file to
+    :data:`NAMING_FILES` and says so there."""
     named = set()
     for package in ("backend/app", "modules/backend/app"):
         for path in sorted((REPO_ROOT / package).rglob("*.py")):

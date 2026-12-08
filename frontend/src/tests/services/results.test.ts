@@ -114,6 +114,33 @@ describe('ResultsService.getResults analysis settings', () => {
   });
 });
 
+// Refresh results: `fresh` asks the API to compute now; nothing else sends use_cache.
+describe('ResultsService.getResults fresh', () => {
+  it('sends use_cache=false with fresh, beside the settings and a breakdown', async () => {
+    mockOk({});
+    await ResultsService.getResults(
+      'abc',
+      { breakdown: 'country', correction_method: 'none', confidence_level: 0.92 },
+      { fresh: true },
+    );
+    const url = new URL(mockFetch.mock.calls[0][0] as string);
+    expect(url.searchParams.get('use_cache')).toBe('false');
+    expect(url.searchParams.get('breakdown')).toBe('country');
+    expect(url.searchParams.get('correction_method')).toBe('none');
+    expect(url.searchParams.get('confidence_level')).toBe('0.92');
+  });
+
+  it.each([
+    ['no options', undefined],
+    ['fresh: false', { fresh: false }],
+  ])('sends no use_cache with %s', async (_label, options) => {
+    mockOk({});
+    await ResultsService.getResults('abc', { breakdown: 'country' }, options);
+    const url = new URL(mockFetch.mock.calls[0][0] as string);
+    expect(url.searchParams.has('use_cache')).toBe(false);
+  });
+});
+
 describe('ResultsService.getDailyResults', () => {
   it('calls the correct URL', async () => {
     mockOk({ experiment_id: 'abc', series: [] });

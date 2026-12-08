@@ -159,6 +159,11 @@ FROZEN_DIGESTS: Dict[str, str] = {
     # metric, or several, is analysed on: its entries are 1.16.0's, so its
     # digest is too.
     "1.17.0": "34f5903b1141dd4e0744a71fc660a748aacc4e94a5de73d48b992ad7b4d5994d",
+    # 1.18.0 (#2214): a mean metric's sample-size plan and daily series read
+    # its values.  The eight tables before MEAN_VIEW_PINS carry 1.17.0's
+    # entries; its entry pins those two views' new answers, and the other
+    # four views' 1.17.0 answers.
+    "1.18.0": "e6d26db759ebf22ded22785b4716bc2893eeaefee6af17e0a604fcfef31bbd9e",
 }
 
 
@@ -184,6 +189,7 @@ FROZEN_VERSIONS: Tuple[str, ...] = (
     "1.15.0",
     "1.16.0",
     "1.17.0",
+    "1.18.0",
 )
 
 

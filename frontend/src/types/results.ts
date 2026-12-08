@@ -359,6 +359,13 @@ export interface VariantTimeSeries {
 export interface DailyResultsResponse {
   experiment_id: string;
   metric_id: string | null;
+  /**
+   * How the series' metric is read: `mean` (a revenue, count, duration or
+   * custom metric, whose points are means per assigned user) or `proportion`
+   * (conversion rates). A server older than the field does not send it; the
+   * chart then shows rates, as before.
+   */
+  analysis?: MetricAnalysis;
   series: VariantTimeSeries[];
 }
 
@@ -369,7 +376,9 @@ export type SampleSizeUnavailableReason =
   | 'no_control_conversions'
   | 'rate_at_boundary'
   | 'effect_out_of_range'
-  | 'effect_too_small';
+  | 'effect_too_small'
+  | 'control_mean_zero'
+  | 'control_std_dev_zero';
 
 /** Why a fixed sample size is only a guide for this experiment. */
 export type SampleSizeGuideOnlyReason =
@@ -409,7 +418,16 @@ export interface SampleSizeResult {
   metric_id: string | null;
   metric_name: string | null;
   metric_type: string | null;
-  analysed_as: 'conversion';
+  /**
+   * `mean` for a revenue, count, duration or custom metric: the plan is for
+   * its mean per assigned user, from `baseline_mean` and `baseline_std_dev`.
+   * `conversion` otherwise, and from every server older than that plan.
+   */
+  analysed_as: 'conversion' | 'mean';
+  /** A mean's baseline per assigned user; null for a conversion plan. Absent from an older server. */
+  baseline_mean?: number | null;
+  /** The standard deviation per assigned user of a mean's baseline; null for a conversion plan. */
+  baseline_std_dev?: number | null;
   /** Per comparison, after any correction. */
   alpha: number;
   comparisons: number;
@@ -422,6 +440,9 @@ export interface SampleSizeResult {
 /** What the user changed on the Sample Size tab; nothing is saved. */
 export interface SampleSizeOverrides {
   baseline_conversion_rate?: number;
+  /** A mean's baseline: sent together with `baseline_std_dev`. */
+  baseline_mean?: number;
+  baseline_std_dev?: number;
   mde?: number;
   power_target?: number;
   confidence_level?: number;

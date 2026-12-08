@@ -62,6 +62,7 @@ KEPT_CORE: Dict[str, str] = {
     ),
     "flag_prerequisites": "configuration: which flags each flag requires",
     "global_holdouts": "holdout configuration",
+    "guardrails": "guardrail definitions and their last check: counts, no user id",
     "llm_experiments": "LLM experiment configuration",
     "llm_variants": "LLM experiment configuration",
     "metrics": "an experiment's metric definitions",

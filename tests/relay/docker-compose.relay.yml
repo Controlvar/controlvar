@@ -1,0 +1,27 @@
+# tests/relay/docker-compose.relay.yml -- the flag relay beside the api, on
+# the compose network.
+#
+# An override for the repository's docker-compose.yml, used by the Docker
+# Smoke job (.github/workflows/pr-qa-gate.yml) through tests/relay/smoke.sh:
+#
+#   docker compose -f docker-compose.yml -f tests/relay/docker-compose.relay.yml \
+#     up -d --wait --no-build relay
+#
+# The image is the one the job built (RELAY_IMAGE, controlvar-relay:ci by
+# default). Its key comes from RELAY_SMOKE_SERVER_KEY in the environment of
+# the command that starts it, never from a file; when it is empty the relay
+# refuses to start. Every other setting is the image's own, except a shorter
+# refresh interval, so a stopped server is noticed within seconds.
+#
+# NOT FOR A DEVELOPMENT STACK: tests/relay/smoke.sh refuses to run it unless
+# CI=true or CONTROLVAR_RELAY_SMOKE=1 (it stops and restarts the api).
+
+services:
+  relay:
+    image: ${RELAY_IMAGE:-controlvar-relay:ci}
+    environment:
+      CONTROLVAR_API_URL: http://api:8000
+      CONTROLVAR_SERVER_KEY: ${RELAY_SMOKE_SERVER_KEY:-}
+      RELAY_REFRESH_INTERVAL_SECONDS: "5"
+    ports:
+      - "127.0.0.1:${RELAY_HOST_PORT:-8081}:8081"
