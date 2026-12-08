@@ -10,6 +10,61 @@ longer applies and release-please can generate this file directly. Until it
 does, entries below 0.2.2 are hand-written and the links in them are the
 reason why.
 
+## [0.50.0](https://github.com/Controlvar/controlvar/compare/v0.49.0...v0.50.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* **sso:** `SAML_SP_ENTITY_ID` and `SAML_SP_ACS_URL` are removed. A deployment that still sets either starts, logs a warning naming it, and ignores its value. Each SAML configuration's entity ID is `{PUBLIC_BASE_URL}/api/v1/auth/sso/saml/{config_id}/metadata` and its ACS URL `{PUBLIC_BASE_URL}/api/v1/auth/sso/saml/{config_id}/acs`: register both with its identity provider. Without `PUBLIC_BASE_URL`, the metadata and the ACS answer 501.
+
+### Features
+
+* **api:** GET /api/v1/sdk/relay/keys (beta), the key list a flag relay checks client keys against ([#2392](https://github.com/Controlvar/controlvar/issues/2392)) ([531dfe5](https://github.com/Controlvar/controlvar/commit/531dfe51f1b7601a32980fd8ac7ff7564b979d0e))
+* **dashboard:** a visual draft's page changes, and Start with a confirm (not offered yet) ([#2390](https://github.com/Controlvar/controlvar/issues/2390)) ([204a940](https://github.com/Controlvar/controlvar/commit/204a9407c031f90e9a11d3f7c948206bc0736ce3))
+* **dashboard:** edit a page visually and save it as a variant (not offered yet) ([#2394](https://github.com/Controlvar/controlvar/issues/2394)) ([d1810e0](https://github.com/Controlvar/controlvar/commit/d1810e09bd73e148cc85c06a3f5320c254154023))
+* **dashboard:** set a feature flag's safety configuration on its page ([#2396](https://github.com/Controlvar/controlvar/issues/2396)) ([162b203](https://github.com/Controlvar/controlvar/commit/162b203255f1b66b565e05edcacef331d262273c))
+* **dashboard:** set a flag's prerequisites on its page ([#2459](https://github.com/Controlvar/controlvar/issues/2459)) ([adb0681](https://github.com/Controlvar/controlvar/commit/adb0681b4cefac5f55638c65f9d5a6499145a5a8))
+* **dashboard:** set a visual experiment's audience, split and goals on the page (not offered yet) ([#2401](https://github.com/Controlvar/controlvar/issues/2401)) ([448db80](https://github.com/Controlvar/controlvar/commit/448db80250b804c42c89af40c04687296d9bf7b4))
+* **dashboard:** show flag changes that wait for approval, and an approval requests page (cannot be turned on yet) ([#2460](https://github.com/Controlvar/controlvar/issues/2460)) ([6632e85](https://github.com/Controlvar/controlvar/commit/6632e85250c46a72a0fadd60ff87355e246fe65b))
+* **experiments:** store each experiment's traffic coverage and check it at assignment (100 for every experiment for now) ([#2448](https://github.com/Controlvar/controlvar/issues/2448)) ([1fbaf62](https://github.com/Controlvar/controlvar/commit/1fbaf629d2cba8f75314ae4481f9f254bd98fd64))
+* **flags:** evaluate a flag's prerequisites (none can be set yet) ([#2400](https://github.com/Controlvar/controlvar/issues/2400)) ([7e46f98](https://github.com/Controlvar/controlvar/commit/7e46f989915cbef3d8008fe90f2df8fc1c6d1814))
+* **flags:** hold or refuse flag changes where an environment requires approval (cannot be turned on yet) ([#2404](https://github.com/Controlvar/controlvar/issues/2404)) ([2d69daf](https://github.com/Controlvar/controlvar/commit/2d69daf983d2b7015540f141cbb2759264390993))
+* **flags:** set a flag's prerequisites through the API (beta) ([#2456](https://github.com/Controlvar/controlvar/issues/2456)) ([173c456](https://github.com/Controlvar/controlvar/commit/173c4562f5830bd8f1abb3041128f1c1337db9b7))
+* **flags:** store flag approval settings and requests (schema only) ([#2386](https://github.com/Controlvar/controlvar/issues/2386)) ([204536b](https://github.com/Controlvar/controlvar/commit/204536b4eee599a88ab68bb608477b9460b766d0))
+* **flags:** store the flags each flag requires (schema only) ([#2391](https://github.com/Controlvar/controlvar/issues/2391)) ([5c0b585](https://github.com/Controlvar/controlvar/commit/5c0b5857dbad52b8e72ece63861eb7edde6ce99f))
+* **relay:** a flag relay (beta) that forwards SDK requests to the server, run from source ([#2411](https://github.com/Controlvar/controlvar/issues/2411)) ([66c3d36](https://github.com/Controlvar/controlvar/commit/66c3d360dbc12a64ac2ea3209c14f22c2194c341))
+* **relay:** the flag relay answers flag checks from the server's ruleset, also while the server is down ([#2458](https://github.com/Controlvar/controlvar/issues/2458)) ([d416f41](https://github.com/Controlvar/controlvar/commit/d416f41fa7f01397991b60b7d2ef9875edaccd19))
+* **results:** the Bayesian analysis of a revenue, count, duration or custom metric compares its means ([#2399](https://github.com/Controlvar/controlvar/issues/2399)) ([fb2d3fb](https://github.com/Controlvar/controlvar/commit/fb2d3fbcd48d486f1991754cda05851cadde8ddc))
+* **results:** the sequential analysis of a revenue, count, duration or custom metric compares its means ([#2393](https://github.com/Controlvar/controlvar/issues/2393)) ([5189702](https://github.com/Controlvar/controlvar/commit/51897028ae0f91f15bff4655744409d615a9eb17))
+* **scripts:** load a generated history plan into a development database ([#2409](https://github.com/Controlvar/controlvar/issues/2409)) ([c1ab0d7](https://github.com/Controlvar/controlvar/commit/c1ab0d7115ff41678eae9c4a1f220f5ad1a99f09))
+* **sso:** each SAML configuration gets its own service provider entity ID and ACS URL ([#2402](https://github.com/Controlvar/controlvar/issues/2402)) ([b71a741](https://github.com/Controlvar/controlvar/commit/b71a741acb1feb2da95e3fdb31918bfd1388e0af))
+
+
+### Bug Fixes
+
+* **api:** a role that may not change flags or experiments gets 403 first, as flag create does ([#2435](https://github.com/Controlvar/controlvar/issues/2435)) ([ed2b4b2](https://github.com/Controlvar/controlvar/commit/ed2b4b2ff4547edddc597113866017eb023284b8))
+* **audit:** changing a user's name, email, username or password writes an audit entry ([#2432](https://github.com/Controlvar/controlvar/issues/2432)) ([47bb45a](https://github.com/Controlvar/controlvar/commit/47bb45afeac31e0e67c6d0eba246d09344aa2474))
+* **experiments:** a clone and a design save keep the CUPED covariate on its metric ([#2455](https://github.com/Controlvar/controlvar/issues/2455)) ([5e55aa2](https://github.com/Controlvar/controlvar/commit/5e55aa2ac0e61764cd754846fb7a96e7ed41af1e))
+* **results:** with no primary metric, every analysis reads the metric the results list first ([#2403](https://github.com/Controlvar/controlvar/issues/2403)) ([1ff2689](https://github.com/Controlvar/controlvar/commit/1ff2689efe3ae4f5bb68c6500fde0b3bcd4906d8))
+* **safety:** a rollback re-reads the flag before it decides ([#2454](https://github.com/Controlvar/controlvar/issues/2454)) ([4a5a12d](https://github.com/Controlvar/controlvar/commit/4a5a12d22be8a52b0fc67f356e5122f3629c969e))
+* **targeting:** experiment rules hold at most 1,000 groups and conditions, as flag rules do ([#2433](https://github.com/Controlvar/controlvar/issues/2433)) ([33260e3](https://github.com/Controlvar/controlvar/commit/33260e37530d8cf1b37b54ba6f1678f0d29ebc4f))
+* **targeting:** flag and experiment rules hold at most 10 regex conditions, as segments do ([#2429](https://github.com/Controlvar/controlvar/issues/2429)) ([da7f9f9](https://github.com/Controlvar/controlvar/commit/da7f9f9abece16f76750a5578f4858c3fe563eab))
+
+
+### Dependencies
+
+* **backend:** bump semver to 3.2.0 ([#2428](https://github.com/Controlvar/controlvar/issues/2428)) ([7e73012](https://github.com/Controlvar/controlvar/commit/7e73012902b1921749b77894bcaaf6767f1529d9))
+* **sdk:** bump fast-xml-parser to 5.12.0 in the React Native SDK's dev tree ([#2443](https://github.com/Controlvar/controlvar/issues/2443)) ([ee94ef5](https://github.com/Controlvar/controlvar/commit/ee94ef5b8de40112998c8b440a59205b274d9017))
+* **sdk:** bump minimatch to 11.0.1 in the visual SDK's dev tree ([#2412](https://github.com/Controlvar/controlvar/issues/2412)) ([d7e845f](https://github.com/Controlvar/controlvar/commit/d7e845fa387585a96f9db810e9a91df64d41eb31))
+
+
+### Documentation
+
+* **api:** say how an exclusion group picks each user's experiment ([#2408](https://github.com/Controlvar/controlvar/issues/2408)) ([7e6e674](https://github.com/Controlvar/controlvar/commit/7e6e67497a309cb684a9e4e061fc73c8e5200b94))
+* **auth:** the dashboard signs in with Cognito through the Hosted UI (beta) ([#2452](https://github.com/Controlvar/controlvar/issues/2452)) ([cd41442](https://github.com/Controlvar/controlvar/commit/cd41442df640be8642829531abd5bbfcf9daecd3))
+* **ci:** fuzz.yml notes that the explicit seed applies under deterministic mode ([#2442](https://github.com/Controlvar/controlvar/issues/2442)) ([cdc17ff](https://github.com/Controlvar/controlvar/commit/cdc17ffb5e95de0680598eb03a7174bf0e36f59d))
+* list the prerequisite reason everywhere the evaluate reasons are listed ([#2457](https://github.com/Controlvar/controlvar/issues/2457)) ([578bd8d](https://github.com/Controlvar/controlvar/commit/578bd8d570eb75fa1906a96e2fc6ae30f609c658))
+
 ## [0.49.0](https://github.com/Controlvar/controlvar/compare/v0.48.0...v0.49.0) (2026-11-30)
 
 
