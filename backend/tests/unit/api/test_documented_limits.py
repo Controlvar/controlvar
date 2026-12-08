@@ -25,7 +25,6 @@ from backend.app.models.feature_flag import FeatureFlag
 from backend.app.schemas.auth import LoginRequest
 from backend.app.schemas.experiment import ExperimentCreate
 from backend.app.schemas.feature_flag import FeatureFlagCreate, FeatureFlagUpdate
-from backend.app.schemas.results import SampleSizeResult
 from backend.app.schemas.tracking import AssignmentRequest
 from backend.app.services.audit_service import (
     AUDIT_NAME_ONLY_FIELDS,
@@ -216,12 +215,6 @@ def test_variant_weights_under_100_are_refused_with_the_documented_message():
 
 def test_the_experiment_has_no_traffic_allocation_of_its_own():
     assert "traffic_allocation" not in Experiment.__table__.columns
-
-
-def test_every_metric_is_planned_as_a_conversion():
-    field = SampleSizeResult.model_fields["analysed_as"]
-    assert field.default == "conversion"
-    assert field.annotation.__args__ == ("conversion",)
 
 
 def test_the_alias_route_is_the_one_call_that_links_two_user_ids(routes):

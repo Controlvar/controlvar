@@ -178,6 +178,25 @@ PINNED: Dict[str, Dict[str, str]] = {
             "21ad39134fb66e495c29d4cc6efd2b25ad41899b017023d98b9a1c05b0eba5fd"
         ),
     },
+    # #2214: a mean metric's sample-size plan and daily series, which no
+    # document here holds, read its values; engine_version is 1.18.0. With it
+    # set back, every document is 1.17.0's:
+    # test_only_the_engine_version_moved_from_1_17_0.
+    "1.18.0": {
+        "computed": "1139215b16ce6db3933650b0fec0c406789e3407399df07e6556708390b272e8",
+        "cache_hit": "1139215b16ce6db3933650b0fec0c406789e3407399df07e6556708390b272e8",
+        "alias": "1139215b16ce6db3933650b0fec0c406789e3407399df07e6556708390b272e8",
+        "breakdown_tier": "8ef382b482ba023560468bb429bffdc961c43923a916279c33f86e7afe69d3bd",
+        "snapshot_frequentist": (
+            "1139215b16ce6db3933650b0fec0c406789e3407399df07e6556708390b272e8"
+        ),
+        "snapshot_bayesian": (
+            "01cf2081b8bb698661a9a7bb50df4d2251d0b80a34bd8f87b3ba389e77c7c79a"
+        ),
+        "snapshot_sequential": (
+            "21ad39134fb66e495c29d4cc6efd2b25ad41899b017023d98b9a1c05b0eba5fd"
+        ),
+    },
 }
 
 #: The keys 1.14.0 added (#1934): on each metric, and on each of its variants.
@@ -681,12 +700,36 @@ def without_the_bayesian_keys(document: Any) -> Tuple[Any, Tuple[int, int, int]]
     return stripped, (touched["bayesian"], touched["posteriors"], touched["versions"])
 
 
+def test_only_the_engine_version_moved_from_1_17_0():
+    """Byte for byte (#2214): every pinned document of this engine, with its
+    engine version set back, has 1.17.0's digest. 1.18.0 changes a mean
+    metric's sample-size plan and daily series, which no document here
+    holds."""
+    assert ENGINE_VERSION == "1.18.0"
+    golden = _golden()["documents"]
+    counts = {}
+    for name, document in golden.items():
+        stripped, counts[name] = with_the_engine_version_set_back(document, "1.17.0")
+        assert digest(stripped) == PINNED["1.17.0"][name], name
+    # The Bayesian block's engine version, in every document but the
+    # sequential snapshot.
+    assert counts == {
+        "computed": 1,
+        "cache_hit": 1,
+        "alias": 1,
+        "breakdown_tier": 1,
+        "snapshot_frequentist": 1,
+        "snapshot_bayesian": 1,
+        "snapshot_sequential": 0,
+    }
+
+
 def test_the_bayesian_keys_are_all_that_moved_from_1_15_0():
     """Byte for byte (#2214): every pinned document of this engine, without
     exactly the Bayesian keys and the posteriors' family, and with its engine
     version set back, has 1.15.0's digest. The fixture's primary is a
     conversion, so no number of its Bayesian analysis moved."""
-    assert ENGINE_VERSION == "1.17.0"
+    assert ENGINE_VERSION == "1.18.0"
     golden = _golden()["documents"]
     counts = {}
     for name, document in golden.items():
@@ -711,7 +754,7 @@ def test_the_sequential_keys_are_all_that_moved_from_1_14_0():
     the Bayesian keys 1.16.0 added and exactly the two sequential keys, and
     with its engine version set back, has 1.14.0's digest. The fixture's
     primary is a conversion, so no number of its sequential analysis moved."""
-    assert ENGINE_VERSION == "1.17.0"
+    assert ENGINE_VERSION == "1.18.0"
     golden = _golden()["documents"]
     counts = {}
     for name, document in golden.items():
@@ -739,7 +782,7 @@ def test_the_window_keys_are_all_that_moved_from_1_13_0():
     exactly the two window keys, and with its engine version set back, has
     1.13.0's digest, so the pins above are main's answers with nothing else
     moved."""
-    assert ENGINE_VERSION == "1.17.0"
+    assert ENGINE_VERSION == "1.18.0"
     golden = _golden()["documents"]
     counts = {}
     for name, document in golden.items():
@@ -791,7 +834,7 @@ def test_one_primary_moves_only_the_engine_version():
     several, is analysed on. This one has exactly one primary, so every
     pinned document of this engine, with its engine version set back to
     1.16.0, has 1.16.0's digest: nothing else moved."""
-    assert ENGINE_VERSION == "1.17.0"
+    assert ENGINE_VERSION == "1.18.0"
     golden = _golden()["documents"]
     counts = {}
     for name, document in golden.items():

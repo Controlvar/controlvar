@@ -228,9 +228,12 @@ PREREQUISITE_WRITES = "backend/app/services/flag_prerequisite_writes.py"
 #: called that; the two vector generators build a transient row of their own
 #: corpus, never saved. Approvals (#2013) name it among the fields an entry
 #: names only, and compare it, never write it: an approval applies a request
-#: through ``_save``.
+#: through ``_save``. A request's summary names it as one of the settings the
+#: database summarises, and its schema has a field of that name; neither
+#: writes it.
 EXPECTED: Dict[str, Dict[str, List[str]]] = {
-    GATE: {MODULE: ["string"]},
+    GATE: {MODULE: ["string", "string"]},
+    "backend/app/schemas/flag_approval.py": {MODULE: ["name assigned"]},
     "backend/app/core/balanced_blocks.py": {"balance_problem": ["keyword argument"]},
     VALUES: {
         "_split_of": ["string"],

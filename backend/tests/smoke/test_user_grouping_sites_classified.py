@@ -71,7 +71,7 @@ INVENTORY: Dict[str, str] = {
     _A + "value_totals": RESOLVED_AT_WRITE,
     _A + "_assignment_count": PER_ROW,
     _A + "_experiment_totals": PER_ROW,
-    _A + "get_daily_results": PER_ROW,
+    _A + "_daily_entries": PER_ROW,
     _A + "_bayesian_observations": PER_ROW,
     # assign_user's helpers, each called with the holder or an id never
     # linked. _stored_assignment is also the split URL preview's read of the
@@ -112,6 +112,7 @@ INVENTORY: Dict[str, str] = {
     "._compute_variant_results": PER_ROW,
     "backend/app/services/segment_breakdown.py::user_values": RESOLVED_AT_WRITE,
     "backend/app/services/mean_arms.py::_member_values": RESOLVED_AT_WRITE,
+    "backend/app/services/mean_arms.py::_daily_assignments": PER_ROW,
     "backend/app/services/segment_results.py::experiment_users": PER_ROW,
     "backend/app/services/srm_service.py::compute_srm_for_experiment": PER_ROW,
     # BY_HAND below.
@@ -128,7 +129,7 @@ BY_HAND = {
 
 #: Per class, at this base, in both profiles (modules/backend/app has none).
 COUNTS = {
-    PER_ROW: 19,
+    PER_ROW: 20,
     RESOLVED_AT_WRITE: 10,
     RESOLVED_IN_CODE: 9,
     NOT_ROUTED: 3,

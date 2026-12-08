@@ -118,6 +118,14 @@ import numpy as np
 #: database returned.  The minimum sample size behind the recommendation is
 #: that metric's too: with no primary its own ``minimum_sample_size``, where
 #: it was 100.  An experiment with exactly one primary gives 1.16.0's numbers.
+#: 1.18.0 (#2214): the sample-size plan (``/sample-size``) of a revenue,
+#: count, duration or custom metric is a two-sample z-test on the mean per
+#: assigned user, from the control's mean and standard deviation over the
+#: values ``/results`` reads (or ``baseline_mean`` and ``baseline_std_dev``),
+#: with ``analysed_as`` ``mean``; its daily series (``/daily`` and
+#: ``/daily-results``) gives the mean per assigned user by day from those
+#: values, instead of the share of users who sent the event, and carries
+#: ``analysis``.  A conversion metric gives 1.17.0's numbers.
 #:
 #: The rule: an engine-changing PR bumps ``ENGINE_VERSION`` to the next minor
 #: and appends it to ``RELEASED_ENGINE_VERSIONS`` ("frozen on main", in
@@ -129,7 +137,7 @@ import numpy as np
 #: path stamping ``engine_version`` returns, caches or persists: results and
 #: its snapshots, Bayesian, CUPED, sequential, and the bandit's state, history
 #: and status.  A revert of an engine-changing PR bumps again.
-ENGINE_VERSION: str = "1.17.0"
+ENGINE_VERSION: str = "1.18.0"
 
 #: Mask that keeps the derived seed inside the signed 64-bit range.
 _SEED_MASK = (1 << 63) - 1
