@@ -27,24 +27,34 @@ statistic and the fixture generator in ``backend/scripts``.  It is not for a
 results path, which reads its values with ``prepare_mean_arms``.
 
 ``mean_arm_sums`` and ``squared_deviations`` are the arm sums every mean
-statistic built on them reads (the sequential analysis and the Bayesian
-analysis): one definition, so one rule about rounding.
+statistic built on them reads (the sequential analysis, the Bayesian analysis
+and the sample-size plan's baseline, ``control_mean_and_std_dev``): one
+definition, so one rule about rounding.
+
+``prepare_daily_mean_arms`` reads the same values day by day, for the daily
+series: each arm's users assigned on each day, and the total of the values of
+the users assigned by each day from their events by that day.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any, List, Mapping, Optional, Sequence, Set, Tuple
+from datetime import date, datetime, timedelta
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
-from sqlalchemy import func
+from sqlalchemy import String, cast, func
 from sqlalchemy.orm import Session
 
+from backend.app.models.assignment import Assignment
 from backend.app.models.event import Event
 from backend.app.models.experiment import Metric
 from backend.app.schemas.tracking import VALUE_BOUND
 from backend.app.services.event_matching import (
+    WINDOW_EVENT_BATCH,
     MetricEvents,
+    _assignment_starts,
+    _event_instant,
     metric_event_filter,
     metric_events,
     windowed,
@@ -110,6 +120,39 @@ def squared_deviations(n: int, total: float, squares: float) -> float:
     if deviations <= WITHIN_ROUNDING * squares:
         return 0.0
     return deviations
+
+
+def control_mean_and_std_dev(prepared: PreparedMeanArms) -> Tuple[int, float, float]:
+    """The control's users, mean per assigned user and per-user standard
+    deviation, from the arms ``prepare_mean_arms`` read: what the sample-size
+    plan of a mean metric starts from.
+
+    Every user assigned to the control is one unit and a user with no value
+    is 0, as in ``/results``; the users are ``n``, or more if more users have
+    a value (as ``per_user_mean_metric_result`` counts them).  The standard
+    deviation is ddof 1, from ``mean_arm_sums`` and ``squared_deviations``, so
+    it is 0 when the values are the same to within rounding and with fewer
+    than 2 users.  With no user the mean is 0.0.
+
+    Raises:
+        TypeError: ``prepared`` is not a ``PreparedMeanArms``.
+        ValueError: no arm is the control's.
+    """
+    if not isinstance(prepared, PreparedMeanArms):
+        raise TypeError(
+            "control_mean_and_std_dev takes the PreparedMeanArms that "
+            f"prepare_mean_arms reads, not {type(prepared).__name__}"
+        )
+    control = next((arm for arm in prepared.arms if arm[0].is_control), None)
+    if control is None:
+        raise ValueError("No variant is the control")
+    _, n, _, values = control
+    n, total, squares = mean_arm_sums(max(n, len(values)), values)
+    if n == 0:
+        return 0, 0.0, 0.0
+    deviations = squared_deviations(n, total, squares)
+    std_dev = math.sqrt(deviations / (n - 1)) if n >= 2 else 0.0
+    return n, total / n, std_dev
 
 
 def prepare_mean_arms(
@@ -195,6 +238,171 @@ def prepared_for_tests(
     values with ``prepare_mean_arms``.
     """
     return PreparedMeanArms(arms=tuple(variants), window_hours=window_hours)
+
+
+@dataclass(frozen=True)
+class DailyMeanArm:
+    """One arm of a mean metric day by day, as ``prepare_daily_mean_arms``
+    read it: ``assigned[d]`` users were assigned to ``variant`` on day ``d``,
+    and ``totals[d]`` is the total of the values of the users assigned by day
+    ``d``, from their events by day ``d``."""
+
+    variant: BinomialVariant
+    assigned: Tuple[int, ...]
+    totals: Tuple[float, ...]
+
+
+def prepare_daily_mean_arms(
+    reader: Any, experiment: Any, metric: Any, days: Sequence[str]
+) -> Tuple[DailyMeanArm, ...]:
+    """Each arm's values of a mean metric day by day, for the daily series.
+
+    The values are those ``prepare_mean_arms`` reads, placed on days: a count
+    metric's events count 1 each, any other mean type's add their value when
+    ``abs(value) <= VALUE_BOUND``; an event counts only when it is tagged with
+    the variant its sender is assigned to, and with a conversion window only
+    inside it (the rule of ``windowed_users``).  An event is placed on the
+    UTC day it happened, or on its sender's day of assignment if that is
+    later, so a user's values count from the day they are assigned.  A day
+    before ``days[0]`` counts as ``days[0]`` and one after the last as the
+    last, and so does an assignment's, so the last day holds every assigned
+    user and every value: the last total over the users assigned is the
+    mean ``/results`` reports (to the last digits of a sum of inexact
+    values).  Without a window, an event whose time cannot be read is placed
+    on the last day; with one, it is not counted, as there.
+
+    Args:
+        reader: the service whose session (``reader.db``) is read.
+        experiment: the experiment; its ``id`` and ``variants`` are read.
+        metric: the metric, of a type in ``MEAN_METRIC_TYPES``.
+        days: the series' days, ``YYYY-MM-DD``, consecutive and in order.
+
+    Returns:
+        One ``DailyMeanArm`` per variant, in the order of
+        ``experiment.variants``.
+
+    Raises:
+        TypeError: the metric is not a mean metric.
+        ValueError: no day is given.
+    """
+    if metric_type_name(metric) not in MEAN_METRIC_TYPES:
+        raise TypeError(
+            f"a {metric_type_name(metric)} metric is not analysed as a mean; "
+            f"prepare_daily_mean_arms reads {', '.join(MEAN_METRIC_TYPES)} metrics"
+        )
+    if not days:
+        raise ValueError("the daily series needs at least one day")
+    first = date.fromisoformat(days[0])
+    count = len(days)
+    events = metric_events(metric)
+    assigned = _daily_assignments(reader.db, experiment.id, first, count)
+    arms: List[DailyMeanArm] = []
+    for variant in experiment.variants:
+        by_day = _daily_values(
+            reader.db, experiment.id, variant.id, metric, events, first, count
+        )
+        day_totals = [mean_arm_sums(len(values), values)[1] for values in by_day]
+        arms.append(
+            DailyMeanArm(
+                variant=BinomialVariant(variant.id, variant.name, variant.is_control),
+                assigned=tuple(assigned.get(str(variant.id), [0] * count)),
+                totals=tuple(math.fsum(day_totals[: day + 1]) for day in range(count)),
+            )
+        )
+    return tuple(arms)
+
+
+def _day_index(moment: Optional[Any], first: date, count: int) -> int:
+    """The series' day of a date or naive UTC time, clamped into it; None is
+    the first day."""
+    if moment is None:
+        return 0
+    day = moment.date() if isinstance(moment, datetime) else moment
+    return min(max((day - first).days, 0), count - 1)
+
+
+def _daily_assignments(
+    db: Session, experiment_id: Any, first: date, count: int
+) -> Dict[str, List[int]]:
+    """``variant_id -> users assigned on each of the series' days``, the days
+    of ``assignments.created_at`` (naive UTC) clamped into the series. One
+    aggregate statement."""
+    day = func.date(Assignment.created_at)
+    rows = (
+        db.query(Assignment.variant_id, day, func.count(Assignment.id))
+        .filter(Assignment.experiment_id == experiment_id)
+        .group_by(Assignment.variant_id, day)
+        .all()
+    )
+    out: Dict[str, List[int]] = {}
+    for variant_id, assigned_on, users in rows:
+        days = out.setdefault(str(variant_id), [0] * count)
+        days[_day_index(assigned_on, first, count)] += int(users)
+    return out
+
+
+def _daily_values(
+    db: Session,
+    experiment_id: Any,
+    variant_id: Any,
+    metric: Any,
+    events: Optional[MetricEvents],
+    first: date,
+    count: int,
+) -> List[List[float]]:
+    """The values of ``variant_id``'s assigned users placed on the series'
+    days (``prepare_daily_mean_arms``): one list per day.
+
+    The metric's events are read from ``events`` alone, as
+    ``windowed_users`` reads them: the ids of their senders, then those
+    senders' assignments by the unique index, then the events,
+    ``WINDOW_EVENT_BATCH`` rows at a time."""
+    criteria = [
+        Event.experiment_id == experiment_id,
+        Event.variant_id == variant_id,
+        metric_event_filter(events),
+    ]
+    senders = [
+        str(user_id)
+        for (user_id,) in db.query(Event.user_id).filter(*criteria).distinct()
+    ]
+    starts = _assignment_starts(db, experiment_id, senders)
+    del senders
+    window = timedelta(hours=events.window_hours) if windowed(events) else None
+    counts_events = metric_type_name(metric) in EVENT_COUNT_METRIC_TYPES
+    by_day: List[List[float]] = [[] for _ in range(count)]
+    rows = (
+        db.query(
+            Event.user_id, cast(Event.variant_id, String), Event.created_at, Event.value
+        )
+        .filter(*criteria)
+        .execution_options(yield_per=WINDOW_EVENT_BATCH)
+    )
+    for user_id, tagged, created_at, value in rows:
+        start = starts.get(str(user_id))
+        if start is None:
+            continue
+        _, assigned_variant, assigned_at = start
+        if tagged != assigned_variant:
+            continue
+        try:
+            happened: Optional[datetime] = _event_instant(created_at)
+        except (TypeError, ValueError):
+            happened = None
+        if window is not None and (
+            happened is None
+            or not assigned_at.replace(microsecond=0) <= happened < assigned_at + window
+        ):
+            continue
+        if counts_events:
+            amount = 1.0
+        elif value is not None and abs(value) <= VALUE_BOUND:
+            amount = float(value)
+        else:
+            continue
+        day = count - 1 if happened is None else _day_index(happened, first, count)
+        by_day[max(day, _day_index(assigned_at, first, count))].append(amount)
+    return by_day
 
 
 def _read(
