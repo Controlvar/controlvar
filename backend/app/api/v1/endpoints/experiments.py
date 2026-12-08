@@ -90,7 +90,13 @@ from backend.app.schemas.split_url_config import (
 )
 from backend.app.schemas.storable_text import storable_text_param
 from backend.app.schemas.visual import VISUAL_CONFIG_ERROR, visual_write_problem
-from backend.app.services.analysis_service import AnalysisService
+from backend.app.services.analysis_service import (
+    DAILY_MEAN_BUSY,
+    DAILY_MEAN_BUSY_RESPONSE,
+    DAILY_MEAN_RETRY_AFTER_SECONDS,
+    AnalysisService,
+    DailyMeanBusy,
+)
 from backend.app.services.audit_log_service import AuditLogService
 from backend.app.services.audit_service import (
     AuditService,
@@ -2514,6 +2520,7 @@ async def clone_experiment(
     response_model=List[Dict[str, Any]],
     summary="Get daily experiment results",
     response_description="Returns the experiment results by day",
+    responses={503: {"description": DAILY_MEAN_BUSY_RESPONSE}},
 )
 async def get_daily_experiment_results(
     experiment_id: UUID = Path(
@@ -2537,12 +2544,21 @@ async def get_daily_experiment_results(
     This is useful for visualizing how the experiment is performing over time
     and identifying any temporal patterns or anomalies.
 
+    Each metric carries ``analysis``, as ``GET /results`` names it. For a
+    revenue, count, duration or custom metric (``analysis`` ``"mean"``) each
+    variant also carries ``mean`` and ``cumulative_mean``, read from the
+    values per user as ``GET /results/{id}/daily`` defines its points. Such
+    a metric is computed by one request at a time per API process; another
+    answers 503 with ``Retry-After``, which is not cached.
+
     Returns:
         List[Dict[str, Any]]: List of daily result objects
 
     Raises:
         HTTPException 400: If the experiment has no data or is in DRAFT status
         HTTPException 403: If the caller's role does not hold READ on experiments
+        HTTPException 503: While another daily series of a mean metric is
+            being computed in this process
     """
     try:
         # The lookup, the 404, 403 and DRAFT checks and the analysis run in the
@@ -2564,6 +2580,14 @@ async def get_daily_experiment_results(
         try:
             results = await run_in_threadpool(
                 _daily_results, experiment_id, metric_id, db
+            )
+        except DailyMeanBusy:
+            # A busy slot is a 503 with Retry-After, never a 500, logs no
+            # traceback, and is raised before the cache is written.
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=DAILY_MEAN_BUSY,
+                headers={"Retry-After": str(DAILY_MEAN_RETRY_AFTER_SECONDS)},
             )
         except ValueError as e:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))

@@ -1283,8 +1283,12 @@ text = "Trend Chart"
 by = ["exempt:label"]
 
 [[unit]]
-text = "Shows conversion rate over time for each variant."
-by = ["test:frontend/src/tests/components/TrendChart.test.tsx"]
+text = "Shows the primary metric over time for each variant: its conversion rate, or for a revenue, count, duration or custom metric its mean per user, in the metric's own units and headed by what it is (\"Daily Trends — revenue per user\")."
+by = [
+    "test:frontend/src/tests/components/TrendChart.test.tsx",
+    "test:frontend/src/tests/components/ResultsDashboard.trends.test.tsx::is headed by what a mean is per user",
+    "test:frontend/src/tests/components/TrendChart.mean.test.tsx::reads a point as an amount on the axis and in the tooltip, never a percentage (C1)",
+]
 
 [[unit]]
 text = "Two modes:"
@@ -1297,6 +1301,20 @@ by = ["test:frontend/src/tests/components/TrendChart.test.tsx"]
 [[unit]]
 text = "Daily: Day-by-day rate (useful for detecting novelty effects or day-of-week patterns)"
 by = ["test:frontend/src/tests/components/TrendChart.test.tsx::switches to daily view when clicking Daily"]
+
+[[unit]]
+text = "For a mean, the chart's caption says the same as this: Cumulative is the revenue per user (or events, duration or value per user) of the users assigned so far, from their events so far, users with none counted as 0; its last point is the mean on the Overview."
+by = [
+    "test:frontend/src/tests/components/TrendChart.mean.test.tsx::defines Cumulative and Daily under the chart",
+    "test:backend/tests/integration/api/test_daily_mean_series.py::test_the_daily_series_of_a_revenue_metric_is_its_mean_by_day",
+]
+
+[[unit]]
+text = "Daily is the day's increase in their total, over the users assigned that day."
+by = [
+    "test:frontend/src/tests/components/TrendChart.mean.test.tsx::defines Cumulative and Daily under the chart",
+    "test:backend/tests/integration/api/test_daily_mean_series.py::test_the_daily_series_of_a_revenue_metric_is_its_mean_by_day",
+]
 
 [[unit]]
 text = "Sample Size"
@@ -1320,6 +1338,21 @@ by = [
 [[unit]]
 text = "Baseline conversion rate: the rate observed in the control variant on the primary metric so far (\"Observed in control so far: 11.8% (2,140 users)\"), or the rate you typed (\"Entered by you\")."
 by = ["test:frontend/src/tests/components/SampleSizeMeter.test.tsx"]
+
+[[unit]]
+text = "For a revenue, count, duration or custom metric, Baseline revenue per user (or events, duration or value per user) and Standard deviation per user in its place: the control's mean and standard deviation per user so far, users with none counted as 0 (\"Observed in control so far: 12.40 per user, standard deviation 58.20, over 4,812 users\"), or the two you typed."
+by = [
+    "test:frontend/src/tests/components/SampleSizeMeter.mean.test.tsx::asks for the baseline per user and the standard deviation, each with its label",
+    "test:frontend/src/tests/components/SampleSizeMeter.mean.test.tsx::says what the plan was calculated from, in the metric’s units (C1: no percentage)",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_mean_metric_is_planned_on_its_mean_and_spread_per_user",
+]
+
+[[unit]]
+text = "Enter both, or neither."
+by = [
+    "test:frontend/src/tests/components/SampleSizeMeter.mean.test.tsx::refuses %s in the alert region, and sends nothing",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_one_of_the_two_alone_answers_422",
+]
 
 [[unit]]
 text = "Minimum detectable effect: the effect saved with the experiment (\"Set when this experiment was created\"), or 5% relative when none was saved (\"Default — no effect was saved with this experiment\"), unless you change it."
@@ -1376,15 +1409,20 @@ text = "no users have been assigned yet, or there is no rate to plan from (no co
 by = ["test:frontend/src/tests/components/SampleSizeMeter.test.tsx"]
 
 [[unit]]
-text = "the metric is not a conversion: the plan is for a conversion rate whatever the metric's type, so a revenue, count, duration or custom metric's plan is for the share of users who send its event."
+text = "the metric is not a conversion: a revenue, count, duration or custom metric's plan is for its mean per user, as its results are: \"5% means 12.40 → 13.02\"."
 by = [
-    "test:frontend/src/tests/components/SampleSizeMeter.test.tsx",
-    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_other_analyses_of_a_revenue_metric_stay_on_the_share_of_buyers",
+    "test:frontend/src/tests/components/SampleSizeMeter.mean.test.tsx::says what the plan was calculated from, in the metric’s units (C1: no percentage)",
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_sample_size_and_daily_series_of_a_mean_metric_read_its_values",
 ]
 
 [[unit]]
-text = "The Power Calculator plans conversion rates only too, and the tab says so;"
-by = ["test:frontend/src/tests/components/SampleSizeMeter.test.tsx"]
+text = "With no mean to plan from (the control's mean so far is 0, or its values do not vary, or there is only one control user so far) the tab says so: type the values you expect;"
+by = [
+    "test:frontend/src/tests/components/SampleSizeMeter.mean.test.tsx::says why there is no plan: %s",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_control_mean_of_zero_gives_control_mean_zero",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_control_whose_values_do_not_vary_gives_control_std_dev_zero",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_one_control_user_gives_control_std_dev_zero",
+]
 
 [[unit]]
 text = "a fixed sample size is a guide only: a bandit, an uneven split, sequential testing or Bayesian analysis."

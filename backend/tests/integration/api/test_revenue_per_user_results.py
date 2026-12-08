@@ -392,13 +392,14 @@ class _SharedSession:
 def test_the_other_analyses_of_a_revenue_metric_stay_on_the_share_of_buyers(
     admin_client, db_session, mean_experiment
 ):
-    """CUPED, the sample-size plan, the daily series and the Live tab of a
-    metric analysed as a mean (a revenue, count, duration or custom metric)
-    read the users who sent its event, as for a conversion: 3 of 10 in the
-    control and 4 of 10 in the treatment.  The sequential and Bayesian
-    analyses read its values:
-    ``test_the_sequential_analysis_of_a_mean_metric_compares_its_means`` and
-    ``test_the_bayesian_analysis_of_a_mean_metric_compares_its_means``."""
+    """CUPED does not analyse a metric analysed as a mean (a revenue, count,
+    duration or custom metric), and its Live tab reads the users who sent its
+    event, as for a conversion: 3 of 10 in the control and 4 of 10 in the
+    treatment.  The sequential and Bayesian analyses, the sample-size plan and
+    the daily series read its values:
+    ``test_the_sequential_analysis_of_a_mean_metric_compares_its_means``,
+    ``test_the_bayesian_analysis_of_a_mean_metric_compares_its_means`` and
+    ``test_the_sample_size_and_daily_series_of_a_mean_metric_read_its_values``."""
     experiment = mean_experiment
     body = _results(admin_client, experiment)
     assert body["metrics"][0]["analysis"] == "mean"
@@ -409,18 +410,6 @@ def test_the_other_analyses_of_a_revenue_metric_stay_on_the_share_of_buyers(
         "not_a_proportion_metric"
     }
 
-    plan = admin_client.get(f"/api/v1/results/{experiment.id}/sample-size")
-    assert plan.status_code == 200, plan.text
-    assert plan.json()["analysed_as"] == "conversion"
-
-    daily = admin_client.get(f"/api/v1/results/{experiment.id}/daily")
-    assert daily.status_code == 200, daily.text
-    buyers = {
-        series["variant_name"]: sum(point["conversions"] for point in series["values"])
-        for series in daily.json()["series"]
-    }
-    assert buyers == {"control": 3, "treatment": 4}
-
     # The Live tab's snapshot (GET /ws/experiments/{id}/results) is the share
     # of users who sent the event too.
     service = ResultsStreamingService(lambda: _SharedSession(db_session))
@@ -430,6 +419,46 @@ def test_the_other_analyses_of_a_revenue_metric_stay_on_the_share_of_buyers(
         v["name"]: (v["conversion_count"], v["conversion_rate"])
         for v in live["variants"]
     } == {"control": (3, 0.3), "treatment": (4, 0.4)}
+
+
+@pytest.mark.regression
+def test_the_sample_size_and_daily_series_of_a_mean_metric_read_its_values(
+    admin_client, mean_experiment
+):
+    """The sample-size plan of a metric analysed as a mean is for its mean
+    per assigned user, from the control's mean and standard deviation over
+    every assigned user (20 and 35.5 among 10 users; for a count, 1, 1 and
+    1), and the last points of its daily series are the means ``/results``
+    reports.  The daily ``conversions`` still count the users who sent its
+    event, 3 and 4."""
+    experiment = mean_experiment
+    body = _results(admin_client, experiment)
+    metric = body["metrics"][0]
+    means = {v["variant_name"]: v["mean"] for v in metric["variants"]}
+    control_values, _ = PER_USER[metric["metric_type"]]
+
+    plan = admin_client.get(f"/api/v1/results/{experiment.id}/sample-size")
+    assert plan.status_code == 200, plan.text
+    plan = plan.json()
+    assert plan["analysed_as"] == "mean"
+    assert (plan["baseline_users"], plan["baseline_rate"]) == (USERS, None)
+    assert plan["baseline_mean"] == pytest.approx(control_values.mean(), rel=1e-12)
+    assert plan["baseline_std_dev"] == pytest.approx(
+        control_values.std(ddof=1), rel=1e-12
+    )
+    assert plan["baseline_mean"] == pytest.approx(means["control"], rel=1e-12)
+
+    daily = admin_client.get(f"/api/v1/results/{experiment.id}/daily")
+    assert daily.status_code == 200, daily.text
+    daily = daily.json()
+    assert daily["analysis"] == "mean"
+    last = {s["variant_name"]: s["cumulative"][-1]["mean"] for s in daily["series"]}
+    assert last == pytest.approx(means, rel=1e-12)
+    buyers = {
+        series["variant_name"]: sum(point["conversions"] for point in series["values"])
+        for series in daily["series"]
+    }
+    assert buyers == {"control": 3, "treatment": 4}
 
 
 @pytest.mark.regression

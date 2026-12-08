@@ -14,12 +14,14 @@ back in a session of the test's own:
 * it is recorded with the change, by the approver, naming the request;
 * turning approval off leaves a waiting request decidable;
 * who sees whose name;
-* the list, and the environments' fields.
+* the list, and the environments' fields;
+* a list item's summary of the change, and one request's settings.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from unittest.mock import MagicMock, patch
 
@@ -48,6 +50,8 @@ from backend.app.models.metrics.metric import ErrorLog, MetricType, RawMetric
 from backend.app.models.safety import FeatureFlagSafetyConfig, SafetySettings
 from backend.app.models.segment import Segment, SegmentKind, SegmentStatus
 from backend.app.models.user import User, UserRole
+from backend.app.schemas.flag_approval import MAX_COMMENT
+from backend.app.services.flag_environment_service import SETTING_FIELDS
 from backend.tests.integration.api.test_flag_approval_refusals import (
     APPROVAL_REQUESTS as REQUESTS,
 )
@@ -1183,6 +1187,371 @@ def test_the_environments_say_whether_they_require_approval(client, db_session, 
         False,
         "DEVELOPER",
     )
+
+
+# --- a list item's summary, and one request's settings ------------------------------
+
+#: A string every value of :func:`_long_rules` carries.
+MARKER = "fa2013q-marker"
+
+#: Every setting unchanged.
+UNCHANGED = dict.fromkeys(SETTING_FIELDS)
+
+
+def _long_rules(at_least=256 * 1024, tag="sent"):
+    """Targeting rules at least *at_least* characters long as JSON, every
+    value carrying :data:`MARKER` (and *tag*, so two such rule sets differ)."""
+    values = [f"{MARKER}-{tag}-{i:06d}@example.com" for i in range(at_least // 30 + 1)]
+    made = {
+        "logical_operator": "AND",
+        "groups": [
+            {
+                "logical_operator": "OR",
+                # At most 1000 values in one condition.
+                "conditions": [
+                    {
+                        "attribute": "email",
+                        "operator": "in",
+                        "value": values[i : i + 1000],
+                    }
+                    for i in range(0, len(values), 1000)
+                ],
+            }
+        ],
+    }
+    assert len(json.dumps(made)) >= at_least
+    return made
+
+
+def _summary(**changed):
+    """The summary of a change to each of *changed*, given as (before, after)."""
+    return {
+        **UNCHANGED,
+        **{
+            name: {"before": before, "after": after}
+            for name, (before, after) in changed.items()
+        },
+    }
+
+
+def _listed(client, user, flag_id, status="pending"):
+    """The list's answer holding *flag_id*'s one request, and that item."""
+    response = client.get(
+        REQUESTS,
+        params={"feature_flag_id": str(flag_id), "status": status},
+        headers=auth(user),
+    )
+    assert response.status_code == 200, response.text
+    (item,) = response.json()["items"]
+    return response, item
+
+
+def _one(client, user, request_id):
+    response = client.get(f"{REQUESTS}/{request_id}", headers=auth(user))
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _changed(summary):
+    return {name for name, change in summary.items() if change is not None}
+
+
+def _same_as_one_read(client, user, item):
+    """*item*'s summary is the one-request read's, and names exactly the
+    settings ``changed_fields`` finds in that read's ``changes`` and ``base``."""
+    one = _one(client, user, item["id"])
+    assert item["summary"] == one["summary"], item["id"]
+    assert _changed(item["summary"]) == set(
+        gate.changed_fields(one["changes"], one["base"], SETTING_FIELDS)
+    ), item["id"]
+    return one
+
+
+def test_a_list_item_carries_a_summary_and_one_request_its_settings(
+    client, db_session, fresh, people
+):
+    requester = people["requester"]
+    flag = make_flag(db_session, PREFIX, requester, ACTIVE, 10)
+    protect(db_session, "production")
+    long_rules = _long_rules()
+    held = _held(
+        _put(client, requester, flag.id, "production", {"targeting_rules": long_rules})
+    )
+    expected = _summary(targeting_rules=("none", "set"))
+    assert held["summary"] == expected
+    listed, item = _listed(client, people["viewer"], flag.id)
+    assert "changes" not in item and "base" not in item, sorted(item)
+    assert item["summary"] == expected
+    assert MARKER not in listed.text
+    assert len(listed.content) < 16384, len(listed.content)
+    one = _same_as_one_read(client, people["viewer"], item)
+    assert one["changes"] == {"targeting_rules": long_rules}
+    assert one["base"] == _request(fresh, held["id"]).base
+    assert (held["changes"], held["base"]) == (one["changes"], one["base"])
+
+
+#: name -> (the flag's production settings, the change, the summary)
+SUMMARY_CELLS = {
+    "rules none to set": (
+        {},
+        {"targeting_rules": rules("NZ")},
+        _summary(targeting_rules=("none", "set")),
+    ),
+    "rules set to none": (
+        {"targeting_rules": rules()},
+        {"targeting_rules": None},
+        _summary(targeting_rules=("set", "none")),
+    ),
+    "rules {} are set": (
+        {},
+        {"targeting_rules": {}},
+        _summary(targeting_rules=("none", "set")),
+    ),
+    "rules with no groups are none": (
+        {"targeting_rules": rules()},
+        {"targeting_rules": {"logical_operator": "AND", "groups": []}},
+        _summary(targeting_rules=("set", "none")),
+    ),
+    "an empty list is none": (
+        {"targeting_rules": rules()},
+        {"targeting_rules": []},
+        _summary(targeting_rules=("set", "none")),
+    ),
+    "split set to set": (
+        {"split": SPLIT},
+        {"split": OTHER_SPLIT},
+        _summary(split=("set", "set")),
+    ),
+    "split none to set": ({}, {"split": SPLIT}, _summary(split=("none", "set"))),
+    "rollout": ({}, {"rollout_percentage": 20}, _summary(rollout_percentage=(10, 20))),
+    "on to off": ({}, {"is_active": False}, _summary(is_active=(True, False))),
+    "a setting sent as it is": (
+        {},
+        {"rollout_percentage": 10, "is_active": False},
+        _summary(is_active=(True, False)),
+    ),
+    # A change as approval judges one: 1 and 1.0 are different JSON text.
+    "a rule value 1 sent as 1.0": (
+        {"targeting_rules": _rules_with(1)},
+        {"targeting_rules": _rules_with(1.0)},
+        _summary(targeting_rules=("set", "set")),
+    ),
+}
+
+
+@pytest.mark.parametrize("cell", list(SUMMARY_CELLS))
+def test_a_summary_says_what_each_setting_becomes(client, db_session, people, cell):
+    stored, change, expected = SUMMARY_CELLS[cell]
+    requester = people["requester"]
+    flag = make_flag(
+        db_session,
+        PREFIX,
+        requester,
+        ACTIVE,
+        10,
+        stored.get("targeting_rules"),
+        value_type="string",
+        on_value="on",
+        off_value="off",
+        split=stored.get("split"),
+    )
+    file_request(db_session, flag, "production", change, requester)
+    _, item = _listed(client, people["admin"], flag.id)
+    assert item["summary"] == expected
+    _same_as_one_read(client, people["admin"], item)
+
+
+def test_a_promotion_summarises_only_the_settings_it_changes(
+    client, db_session, people
+):
+    requester = people["requester"]
+    flag = _string_flag(db_session, requester, rollout=10, split=SPLIT)
+    configure(
+        db_session,
+        flag,
+        "staging",
+        is_active=True,
+        rollout_percentage=30,
+        targeting_rules=rules("NZ"),
+        split=SPLIT,
+    )
+    protect(db_session, "production")
+    held = _held(_promote(client, requester, flag.id, "staging", "production"))
+    assert set(held["changes"]) == set(SETTING_FIELDS)
+    expected = _summary(rollout_percentage=(10, 30), targeting_rules=("set", "set"))
+    assert held["summary"] == expected
+    _, item = _listed(client, people["admin"], flag.id)
+    assert item["summary"] == expected
+    _same_as_one_read(client, people["admin"], item)
+
+
+def test_each_item_of_one_list_summarises_its_own_request(client, db_session, people):
+    requester = people["requester"]
+    protect(db_session, "production")
+    changes = [
+        {"rollout_percentage": 20},
+        {"is_active": False},
+        {"targeting_rules": rules("NZ")},
+        # The percentage sent as it is: not in the summary.
+        {"rollout_percentage": 10, "is_active": False, "targeting_rules": rules("NZ")},
+    ]
+    flags = [make_flag(db_session, PREFIX, requester, ACTIVE, 10) for _ in changes]
+    for flag, change in zip(flags, changes):
+        _held(_put(client, requester, flag.id, "production", change))
+    response = client.get(
+        REQUESTS,
+        params={"environment": "production", "limit": 100},
+        headers=auth(people["admin"]),
+    )
+    assert response.status_code == 200, response.text
+    ids = {str(flag.id) for flag in flags}
+    items = [i for i in response.json()["items"] if i["feature_flag_id"] in ids]
+    assert len(items) == len(changes)
+    assert len({json.dumps(i["summary"], sort_keys=True) for i in items}) == len(items)
+    for item in items:
+        _same_as_one_read(client, people["admin"], item)
+
+
+@pytest.mark.parametrize("environment", ["production", "staging"])
+def test_the_list_never_fetches_a_requests_settings(
+    client, db_session, test_db, people, environment
+):
+    """Fetched by the database driver, not only left out of the answer: every
+    row the list's statements return is read here before the route reads it.
+    The environment already has long rules, so ``base`` holds them as
+    ``changes`` holds the ones sent; production's are the flag row's own."""
+    requester = people["requester"]
+    stored = _long_rules(tag="stored")
+    if environment == "production":
+        flag = make_flag(db_session, PREFIX, requester, ACTIVE, 10, stored)
+    else:
+        flag = make_flag(db_session, PREFIX, requester, ACTIVE, 10)
+        configure(
+            db_session, flag, "staging", rollout_percentage=10, targeting_rules=stored
+        )
+    protect(db_session, environment)
+    _held(
+        _put(
+            client, requester, flag.id, environment, {"targeting_rules": _long_rules()}
+        )
+    )
+    fetched = []
+
+    def fetch(conn, cursor, statement, parameters, context, executemany):
+        if cursor.description is None:
+            return
+        rows = cursor.fetchall()
+        if rows:  # psycopg2 refuses to scroll an empty result
+            cursor.scroll(0, mode="absolute")
+        fetched.extend(repr(row) for row in rows)
+
+    sa_event.listen(test_db, "after_cursor_execute", fetch)
+    try:
+        listed, item = _listed(client, people["viewer"], flag.id)
+    finally:
+        sa_event.remove(test_db, "after_cursor_execute", fetch)
+    assert item["summary"] == _summary(targeting_rules=("set", "set"))
+    assert fetched
+    assert [row[:80] for row in fetched if MARKER in row] == []
+    assert sum(len(row) for row in fetched) < 64 * 1024
+
+
+#: name -> (the stored change, the stored ``rollout_percentage``, the summary)
+ODD_VALUES = {
+    "rollout 20.5": (
+        '{"rollout_percentage": 20.5}',
+        "10",
+        _summary(rollout_percentage=(10, None)),
+    ),
+    "rollout 1e30": (
+        '{"rollout_percentage": 1e30}',
+        "10",
+        _summary(rollout_percentage=(10, None)),
+    ),
+    "rollout as text": (
+        '{"rollout_percentage": "20"}',
+        "10",
+        _summary(rollout_percentage=(10, None)),
+    ),
+    "stored rollout 20.5": (
+        '{"rollout_percentage": 30}',
+        "20.5",
+        _summary(rollout_percentage=(None, 30)),
+    ),
+    "on as text": ('{"is_active": "yes"}', "10", _summary(is_active=(True, None))),
+}
+
+
+def test_a_stored_value_of_the_wrong_type_is_summarised_as_null(
+    client, db_session, people
+):
+    """Rows written by SQL, not by the API: the list still answers, with
+    those values null."""
+    requester = people["requester"]
+    made = {}
+    for name, (change, rollout, _) in ODD_VALUES.items():
+        flag = make_flag(db_session, PREFIX, requester, ACTIVE, 10)
+        made[name] = flag
+        db_session.execute(
+            text(
+                f"INSERT INTO {SCHEMA}.flag_approval_requests (id, feature_flag_id, "
+                "environment, changes, base, status, requested_by, created_at, "
+                "updated_at) VALUES (:id, :flag, 'production', CAST(:changes AS "
+                "jsonb), CAST(:base AS jsonb), 'pending', :requester, now(), now())"
+            ),
+            {
+                "id": str(uuid.uuid4()),
+                "flag": str(flag.id),
+                "changes": change,
+                "base": '{"is_active": true, "rollout_percentage": '
+                + rollout
+                + ', "targeting_rules": null, "split": null}',
+                "requester": str(requester.id),
+            },
+        )
+    db_session.commit()
+    response = client.get(
+        REQUESTS,
+        params={"environment": "production", "limit": 100},
+        headers=auth(people["admin"]),
+    )
+    assert response.status_code == 200, response.text
+    by_flag = {item["feature_flag_id"]: item for item in response.json()["items"]}
+    for name, (_, _, expected) in ODD_VALUES.items():
+        item = by_flag[str(made[name].id)]
+        assert item["summary"] == expected, name
+        assert _one(client, people["admin"], item["id"])["summary"] == expected, name
+
+
+def test_a_list_item_is_bounded_with_the_longest_text_it_can_hold(
+    client, db_session, people
+):
+    """The longest flag key, two of the longest emails and the longest
+    comment, each character one that JSON writes as six bytes."""
+    requester, admin = people["requester"], people["admin"]
+    for user in (requester, admin):
+        user.email = (f"{PREFIX}_{uuid.uuid4().hex[:8]}_" + "x" * 100)[:85] + (
+            "@approvals.test"
+        )
+    flag = make_flag(db_session, PREFIX, requester, ACTIVE, 10)
+    flag.key = (flag.key + "-" + "k" * 100)[:100]
+    db_session.commit()
+    protect(db_session, "production")
+    held = _held(
+        _put(client, requester, flag.id, "production", {"rollout_percentage": 20})
+    )
+    comment = "\u0001" * MAX_COMMENT
+    assert _reject(client, admin, held["id"], comment).status_code == 200
+    listed, item = _listed(client, admin, flag.id, status="rejected")
+    assert item["decision_comment"] == comment
+    assert [
+        len(item[f]) for f in ("flag_key", "requested_by_email", "decided_by_email")
+    ] == [
+        100,
+        100,
+        100,
+    ]
+    assert len(listed.content) < 16384, len(listed.content)
 
 
 # --- without the tables -----------------------------------------------------------

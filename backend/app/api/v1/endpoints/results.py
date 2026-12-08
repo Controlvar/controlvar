@@ -55,7 +55,13 @@ from backend.app.schemas.variance_reduction import (
     VarianceReductionMethod,
 )
 from backend.app.services import segment_results as segment_results_service
-from backend.app.services.analysis_service import AnalysisService
+from backend.app.services.analysis_service import (
+    DAILY_MEAN_BUSY,
+    DAILY_MEAN_BUSY_RESPONSE,
+    DAILY_MEAN_RETRY_AFTER_SECONDS,
+    AnalysisService,
+    DailyMeanBusy,
+)
 from backend.app.services.analysis_settings import resolve_analysis_settings
 from backend.app.services.analysis_snapshot_service import record_snapshot
 from backend.app.services.balanced_groups_estimate import (
@@ -75,12 +81,18 @@ from backend.app.services.event_matching import (
     covariate_user_ids,
     metric_events,
 )
-from backend.app.services.mean_arms import PreparedMeanArms, prepare_mean_arms
+from backend.app.services.mean_arms import (
+    PreparedMeanArms,
+    control_mean_and_std_dev,
+    prepare_mean_arms,
+)
 from backend.app.services.power_calculator_service import (
     SAMPLE_SIZE_NOT_FINITE_MESSAGE,
     TREATMENT_RATE_CEILING_MESSAGE,
+    PowerCalculatorService,
     SampleSizeNotFiniteError,
     compute_power,
+    compute_power_means,
     sample_size_two_proportions,
 )
 from backend.app.services.segment_breakdown import (
@@ -633,7 +645,21 @@ def _record_results_snapshots(db: Session, response: ExperimentResultsResponse) 
 # ---------------------------------------------------------------------------
 
 
-@router.get("/{experiment_id}/daily", response_model=DailyResultsResponse)
+def daily_mean_busy() -> HTTPException:
+    """The 503 the daily routes answer while another process-local daily
+    series of a mean metric is being computed."""
+    return HTTPException(
+        status_code=503,
+        detail=DAILY_MEAN_BUSY,
+        headers={"Retry-After": str(DAILY_MEAN_RETRY_AFTER_SECONDS)},
+    )
+
+
+@router.get(
+    "/{experiment_id}/daily",
+    response_model=DailyResultsResponse,
+    responses={503: {"description": DAILY_MEAN_BUSY_RESPONSE}},
+)
 def get_experiment_daily_results(
     experiment_id: UUID,
     metric_id: Optional[UUID] = Query(default=None),
@@ -647,14 +673,26 @@ def get_experiment_daily_results(
 
     Returns both a raw daily view and a running cumulative view per variant,
     suitable for rendering trend charts.  Optionally filter to a single metric
-    and/or a date range.
+    and/or a date range.  The series is for ``metric_id``, or without it the
+    primary metric (the first ``GET /results`` lists); ``analysis`` in the
+    response says how it is read.  For a revenue, count,
+    duration or custom metric (``analysis`` ``"mean"``) each point's ``mean``
+    is read from the values per user (see ``DailyDataPoint.mean``), and the
+    date range only chooses the days shown: ``cumulative`` still counts from
+    the experiment's start.  Such a series is computed by one request at a
+    time per API process; another answers 503 with ``Retry-After``.
     """
     try:
         service = AnalysisService(db)
         daily_data: List[Dict] = service.get_daily_results(
             experiment_id,
             metric_id=metric_id,
+            first_metric_only=True,
         )
+    except DailyMeanBusy:
+        # Raised outside the failure mapping below: a busy slot is a 503 with
+        # Retry-After, never a 500, and logs no traceback.
+        raise daily_mean_busy()
     except ValueError:
         raise HTTPException(status_code=404, detail="Experiment not found")
     except Exception as exc:
@@ -691,6 +729,20 @@ def get_experiment_daily_results(
     #
     # We need to invert this into per-variant VariantTimeSeries objects,
     # each containing a list of daily data points plus cumulative totals.
+
+    # The metric answered for: the first the service lists (it lists only
+    # that one). A mean's series names it in metric_id; a conversion's keeps
+    # the request's, as before.
+    answered = next(
+        (day["metrics"][0] for day in daily_data if day.get("metrics")), None
+    )
+    if answered is not None and answered.get("analysis") == "mean":
+        return DailyResultsResponse(
+            experiment_id=experiment_id,
+            metric_id=UUID(answered["metric_id"]),
+            analysis="mean",
+            series=_mean_daily_series(daily_data, start_date, end_date),
+        )
 
     # Collect per-variant daily points.  Key = variant_id (str).
     variant_daily: Dict[str, List[Dict]] = {}  # variant_id -> list of daily dicts
@@ -785,6 +837,65 @@ def get_experiment_daily_results(
     )
 
 
+def _mean_daily_series(
+    daily_data: List[Dict], start_date: Optional[str], end_date: Optional[str]
+) -> List[VariantTimeSeries]:
+    """A mean metric's ``VariantTimeSeries`` from ``get_daily_results``'
+    entries: ``values`` are each day's ``mean`` with its assignments and
+    conversions, ``cumulative`` its ``cumulative_mean`` with the users assigned
+    and converted so far.  The running counts start at the first day whatever
+    the date range, which only chooses the days shown."""
+    values: Dict[str, List[DailyDataPoint]] = {}
+    cumulative: Dict[str, List[DailyDataPoint]] = {}
+    meta: Dict[str, Dict] = {}
+    so_far: Dict[str, Tuple[int, int]] = {}
+    for day_entry in sorted(daily_data, key=lambda d: d.get("date", "")):
+        date_str = day_entry.get("date", "")
+        metrics_list = day_entry.get("metrics", [])
+        if not metrics_list:
+            continue
+        for v in metrics_list[0].get("variants", []):
+            vid = str(v["variant_id"])
+            assigned, converted = so_far.get(vid, (0, 0))
+            assigned += v.get("assignments", 0)
+            converted += v.get("conversions") or 0
+            so_far[vid] = (assigned, converted)
+            if (start_date and date_str < start_date) or (
+                end_date and date_str > end_date
+            ):
+                continue
+            if vid not in meta:
+                meta[vid] = v
+                values[vid] = []
+                cumulative[vid] = []
+            values[vid].append(
+                DailyDataPoint(
+                    date=date_str,
+                    sample_size=v.get("assignments", 0),
+                    conversions=v.get("conversions"),
+                    mean=v["mean"],
+                )
+            )
+            cumulative[vid].append(
+                DailyDataPoint(
+                    date=date_str,
+                    sample_size=assigned,
+                    conversions=converted,
+                    mean=v["cumulative_mean"],
+                )
+            )
+    return [
+        VariantTimeSeries(
+            variant_id=UUID(vid),
+            variant_name=meta[vid].get("variant_name", ""),
+            is_control=meta[vid].get("is_control", False),
+            values=values[vid],
+            cumulative=cumulative[vid],
+        )
+        for vid in meta
+    ]
+
+
 # ---------------------------------------------------------------------------
 # Endpoint 3 — GET /{experiment_id}/sample-size
 # ---------------------------------------------------------------------------
@@ -793,6 +904,29 @@ def get_experiment_daily_results(
 #: The relative MDE planned for when neither the request nor the experiment
 #: names one.
 DEFAULT_SAMPLE_SIZE_MDE = 0.05
+
+# The 422s of the sample-size plan's baseline parameters. Fixed text: none
+# repeats a submitted value or names an id.
+MEAN_BASELINE_PAIR_MESSAGE = (
+    "Send baseline_mean and baseline_std_dev together, or neither."
+)
+MEAN_BASELINE_NEEDS_MEAN_METRIC_MESSAGE = (
+    "baseline_mean and baseline_std_dev plan a revenue, count, duration or "
+    "custom primary metric, and this experiment's primary metric is not one. "
+    "To plan a conversion rate, send baseline_conversion_rate."
+)
+CONVERSION_BASELINE_ON_A_MEAN_MESSAGE = (
+    "baseline_conversion_rate plans a conversion primary metric, and this "
+    "experiment's primary metric is a revenue, count, duration or custom "
+    "metric. Send baseline_mean and baseline_std_dev instead."
+)
+MEAN_BASELINE_ZERO_MESSAGE = (
+    "baseline_mean cannot be 0: the minimum detectable effect is relative to it."
+)
+MEAN_SAMPLE_SIZE_NOT_FINITE_MESSAGE = (
+    "This baseline mean and standard deviation with this effect do not give a "
+    "finite sample size. Raise the effect, or check the baseline."
+)
 
 
 def _planned_effect(metric: Optional[Metric]) -> Optional[float]:
@@ -850,7 +984,29 @@ def get_sample_size_status(
         allow_inf_nan=False,
         description=(
             "Baseline conversion rate to plan from. Omit it to use the rate "
-            "observed in the control variant on the primary metric so far."
+            "observed in the control variant on the primary metric so far. "
+            "On a revenue, count, duration or custom primary metric it answers "
+            "422."
+        ),
+    ),
+    baseline_mean: Optional[float] = Query(
+        default=None,
+        allow_inf_nan=False,
+        description=(
+            "For a revenue, count, duration or custom primary metric: the "
+            "mean per assigned user to plan from, in the metric's own units, "
+            "users with none counted as 0. Any finite number but 0. Send it "
+            "with baseline_std_dev, or neither to use the control's so far."
+        ),
+    ),
+    baseline_std_dev: Optional[float] = Query(
+        default=None,
+        gt=0.0,
+        allow_inf_nan=False,
+        description=(
+            "For a revenue, count, duration or custom primary metric: the "
+            "standard deviation of the value per assigned user to plan from, "
+            "in the metric's own units. Above 0. Send it with baseline_mean."
         ),
     ),
     mde: Optional[float] = Query(
@@ -898,22 +1054,40 @@ def get_sample_size_status(
     """
     The planned sample size for an experiment, and how far it has got.
 
-    Plans a two-sided two-proportion test on the primary metric: the users
-    each variant needs to detect a relative lift of ``mde`` over the baseline
-    at ``confidence_level`` with ``power_target`` power.  The MDE is ``mde``
+    Plans a two-sided test on the primary metric: the users each variant
+    needs to detect a relative lift of ``mde`` over the baseline at
+    ``confidence_level`` with ``power_target`` power.  The MDE is ``mde``
     when sent, otherwise the primary metric's saved ``expected_effect`` when
     it is above 0 and below 1, otherwise 0.05 (``mde_source`` says which).
-    The baseline is ``baseline_conversion_rate`` when sent, otherwise the
-    control variant's conversion rate so far -- counted the way the results
-    count it, but not read from the results cache, so for up to its five
-    minutes it can be newer than the rate the results show.
+
+    For a conversion metric (``analysed_as`` ``conversion``) the test is a
+    two-proportion test, and the baseline is ``baseline_conversion_rate``
+    when sent, otherwise the control variant's conversion rate so far --
+    counted the way the results count it, but not read from the results
+    cache, so for up to its five minutes it can be newer than the rate the
+    results show.  A sent baseline that the MDE raises to 100% or more
+    answers 422, and so does one too close to its treatment rate for the size
+    to be a finite number; an observed rate in that position gives
+    ``effect_too_small``.
+
+    For a revenue, count, duration or custom metric (``analysed_as``
+    ``mean``) the test is a two-sample z-test on the mean per assigned user,
+    for a difference of ``mde`` times the baseline mean's size.  The baseline
+    is ``baseline_mean`` and ``baseline_std_dev`` when sent, otherwise the
+    control's mean and standard deviation per assigned user so far, users
+    with no value counted as 0, read as ``/results`` reads them.  A control
+    mean of 0 gives ``control_mean_zero``, a control whose values do not vary,
+    or only one control user so far, ``control_std_dev_zero``.
+
+    Sending one of ``baseline_mean`` and ``baseline_std_dev`` without the
+    other, either of them for a metric that is not a mean,
+    ``baseline_conversion_rate`` for one that is, or a ``baseline_mean`` of
+    0, answers 422 with a fixed sentence; so does a value that is not a
+    finite number.
 
     Progress is the smallest variant's assignments.  Nothing is saved.
     With no data to plan from the answer is 200 with
     ``required_sample_size_per_variant: null`` and ``unavailable_reason``.
-    A sent baseline that the MDE raises to 100% or more answers 422, and so
-    does one too close to its treatment rate for the size to be a finite
-    number; an observed rate in that position gives ``effect_too_small``.
     """
     experiment = (
         db.query(Experiment)
@@ -930,6 +1104,22 @@ def get_sample_size_status(
     try:
         metrics = AnalysisService._ordered_metrics(experiment)
         metric = metrics[0] if metrics else None
+        # A revenue, count, duration or custom metric is planned as a mean, as
+        # the results analyse it.
+        is_mean = metric is not None and metric_type_name(metric) in MEAN_METRIC_TYPES
+
+        if (baseline_mean is None) != (baseline_std_dev is None):
+            raise HTTPException(status_code=422, detail=MEAN_BASELINE_PAIR_MESSAGE)
+        if baseline_mean is not None and not is_mean:
+            raise HTTPException(
+                status_code=422, detail=MEAN_BASELINE_NEEDS_MEAN_METRIC_MESSAGE
+            )
+        if baseline_conversion_rate is not None and is_mean:
+            raise HTTPException(
+                status_code=422, detail=CONVERSION_BASELINE_ON_A_MEAN_MESSAGE
+            )
+        if baseline_mean == 0:
+            raise HTTPException(status_code=422, detail=MEAN_BASELINE_ZERO_MESSAGE)
 
         # The MDE: the request's, else the one saved with the experiment on the
         # metric planned on, else the default.
@@ -981,8 +1171,40 @@ def get_sample_size_status(
         baseline_source: Optional[str] = None
         baseline_users: Optional[int] = None
         reason: Optional[str] = None
+        # A mean's baseline: its mean and standard deviation per user.
+        mean_baseline: Optional[Tuple[float, float]] = None
 
-        if baseline_conversion_rate is not None:
+        if is_mean:
+            if baseline_mean is not None:
+                mean_baseline = (baseline_mean, baseline_std_dev)
+                baseline_source = "request"
+            elif control is None or per_variant.get(str(control.id), 0) == 0:
+                reason = "no_control_data"
+            else:
+                control_row = {
+                    "variant_id": control.id,
+                    "variant_name": control.name,
+                    "is_control": True,
+                    "sample_size": per_variant[str(control.id)],
+                    "conversions": count_converting_users(
+                        db, experiment.id, control.id, metric_events(metric)
+                    ),
+                }
+                baseline_users, control_mean, control_std_dev = (
+                    control_mean_and_std_dev(
+                        prepare_mean_arms(
+                            AnalysisService(db), experiment, metric, [control_row]
+                        )
+                    )
+                )
+                if control_mean == 0:
+                    reason = "control_mean_zero"
+                elif control_std_dev == 0:
+                    reason = "control_std_dev_zero"
+                else:
+                    mean_baseline = (control_mean, control_std_dev)
+                    baseline_source = "observed"
+        elif baseline_conversion_rate is not None:
             baseline = baseline_conversion_rate
             baseline_source = "request"
         elif metric is None:
@@ -1006,6 +1228,29 @@ def get_sample_size_status(
 
         required: Optional[int] = None
         achieved_power: Optional[float] = None
+        if mean_baseline is not None and reason is None:
+            planned_mean, planned_std_dev = mean_baseline
+            difference = mde * abs(planned_mean)
+            try:
+                # Only the difference of the two means is read, so 0 and
+                # ``difference`` plan exactly that difference.
+                required = PowerCalculatorService._sample_size_means(
+                    0.0, difference, planned_std_dev, alpha, power_target, True
+                )
+            except (ValueError, ArithmeticError):
+                # The difference, or its square, underflows to 0, or the size
+                # is not a finite number above 0. A sent baseline is the
+                # caller's input (422); an observed one is not, so it is a
+                # reason (200).
+                if baseline_source == "request":
+                    raise HTTPException(
+                        status_code=422, detail=MEAN_SAMPLE_SIZE_NOT_FINITE_MESSAGE
+                    )
+                reason = "effect_too_small"
+            else:
+                achieved_power = compute_power_means(
+                    current, difference, planned_std_dev, alpha, two_tailed=True
+                )
         if baseline is not None and reason is None:
             treatment = baseline * (1.0 + mde)
             try:
@@ -1046,11 +1291,19 @@ def get_sample_size_status(
             metric_id=metric.id if metric else None,
             metric_name=metric.name if metric else None,
             metric_type=str(metric_type).lower() if metric_type else None,
-            analysed_as="conversion",
+            analysed_as="mean" if is_mean else "conversion",
+            baseline_mean=mean_baseline[0] if mean_baseline else None,
+            baseline_std_dev=mean_baseline[1] if mean_baseline else None,
             alpha=alpha,
             comparisons=comparisons,
             correction_method=correction_method,
-            mde_absolute=baseline * mde if baseline is not None else None,
+            mde_absolute=(
+                mde * abs(mean_baseline[0])
+                if mean_baseline
+                else baseline * mde
+                if baseline is not None
+                else None
+            ),
             unavailable_reason=reason,
             guide_only_reasons=_guide_only_reasons(experiment),
         )
