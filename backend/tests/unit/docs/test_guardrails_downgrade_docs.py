@@ -75,6 +75,7 @@ def test_the_page_names_the_target_that_undoes_this_revision_alone():
     }
     assert "t1932_experiment_coverage" in named, sorted(named)
     assert unapplied(_script(), "t1932_experiment_coverage") == [
+        "t2213_metric_library",
         "t2217_alert_hooks",
         REVISION,
     ]

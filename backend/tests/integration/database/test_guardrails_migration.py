@@ -111,7 +111,7 @@ REVISION = "t2218_guardrails"
 #: this line.
 PARENT = "t1932_experiment_coverage"
 #: The core head of this tree.
-CORE_HEAD = "t2217_alert_hooks"
+CORE_HEAD = "t2213_metric_library"
 MODULES_HEAD = "modules_0006_saml_requests"
 #: 0.51.0's entry in the lock map: its start heads, the previous release's,
 #: and the revisions one run of it applies.
@@ -279,12 +279,36 @@ def _guardrails(engine, schema: str) -> dict[str, str]:
     return {guardrail: json.dumps(row, sort_keys=True) for guardrail, row in rows}
 
 
-def _parents(engine, schema: str) -> tuple:
-    """What the guardrails hang from, unchanged by this revision."""
+#: The column of ``metrics`` that ``t2213_metric_library`` (#2213) adds, after
+#: this revision, in the same 0.51.0 run.
+LATER_METRICS_COLUMN = "library_metric_id"
+
+
+def _parents(engine, schema: str, apart_from: str = "") -> tuple:
+    """What the guardrails hang from, unchanged by this revision. *apart_from*
+    names one column of ``metrics`` to leave out: of the table's definition
+    and of every row."""
+    metrics = _definition(engine, schema, METRICS)
+    rows = _stored(engine, schema, METRICS)
+    if apart_from:
+        columns, constraints, indexes = metrics
+        metrics = (
+            [column for column in columns if column[0] != apart_from],
+            constraints,
+            indexes,
+        )
+        rows = sorted(
+            json.dumps(
+                {k: v for k, v in json.loads(row).items() if k != apart_from},
+                sort_keys=True,
+                default=str,
+            )
+            for row in rows
+        )
     return (
-        _definition(engine, schema, METRICS),
+        metrics,
         _definition(engine, schema, SCHEDULES),
-        _stored(engine, schema, METRICS),
+        rows,
         _stored(engine, schema, SCHEDULES),
     )
 
@@ -353,7 +377,11 @@ def _to_start(engine, profile, schema, start) -> None:
     """Turn a bootstrapped *schema* into what *start* left."""
     if start == FROM_RELEASE:
         # 0.51.0's run applies these; each one's objects must go here.
-        assert set(RELEASE.declared) == {REVISION, "t2217_alert_hooks"}, (
+        assert set(RELEASE.declared) == {
+            REVISION,
+            "t2217_alert_hooks",
+            "t2213_metric_library",
+        }, (
             f"0.51.0's run now applies {sorted(RELEASE.declared)}: drop what "
             "each of them adds, here, before the start is stamped"
         )
@@ -361,6 +389,20 @@ def _to_start(engine, profile, schema, start) -> None:
         with engine.begin() as conn:
             conn.execute(text(f'DROP TABLE IF EXISTS "{schema}".alert_hooks'))
         assert _definition(engine, schema, "alert_hooks") is None
+        # ``t2213_metric_library``'s column and table (#2213), which the same
+        # run adds last.
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    f'ALTER TABLE "{schema}".{METRICS} '
+                    f"DROP COLUMN IF EXISTS {LATER_METRICS_COLUMN}"
+                )
+            )
+            conn.execute(text(f'DROP TABLE IF EXISTS "{schema}".library_metrics'))
+        assert _definition(engine, schema, "library_metrics") is None
+        assert LATER_METRICS_COLUMN not in {
+            column[0] for column in _columns(engine, schema, METRICS)
+        }
     _without_the_table(engine, schema)
     _stamp(engine, schema, _start_rows(profile, start))
     assert _definition(engine, schema) is None
@@ -503,7 +545,25 @@ def test_an_earlier_database_gains_the_table_and_no_data(
     assert _rows(test_db, scratch_schema) == ROWS[profile]
     assert _definition(test_db, scratch_schema) == EXPECTED
     assert _guardrails(test_db, scratch_schema) == {}
-    assert _parents(test_db, scratch_schema) == before
+    if later:
+        # From 0.51.0's start the same run goes on to add
+        # ``metrics.library_metric_id`` (#2213): that column, NULL on every
+        # row, is the only difference.
+        assert LATER_METRICS_COLUMN in {
+            column[0] for column in _columns(test_db, scratch_schema, METRICS)
+        }
+        with test_db.connect() as conn:
+            linked = conn.execute(
+                text(
+                    f'SELECT count(*) FROM "{scratch_schema}".{METRICS} '
+                    f"WHERE {LATER_METRICS_COLUMN} IS NOT NULL"
+                )
+            ).scalar()
+        assert linked == 0
+        apart = _parents(test_db, scratch_schema, apart_from=LATER_METRICS_COLUMN)
+        assert apart == before
+    else:
+        assert _parents(test_db, scratch_schema) == before
 
     generated = tree_profiles.autogenerate(
         tree, scratch_schema, tmp_path, head=tree_profiles.CORE_HEAD

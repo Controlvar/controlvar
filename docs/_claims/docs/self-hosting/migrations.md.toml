@@ -1261,7 +1261,7 @@ by = [
 
 [[unit]]
 text = "On Helm, run the same command in an API pod with kubectl exec."
-count = 13
+count = 14
 by = ["test:backend/tests/unit/infrastructure/test_upgrade_on_start.py::test_an_api_pod_runs_the_commands_the_compose_api_container_runs"]
 
 [[unit]]
@@ -1679,7 +1679,7 @@ by = [
 
 [[unit]]
 text = "Downgrading the database first, with this release still running, is the only order under Docker Compose and Helm (An Older Image Against a Newer Database)."
-count = 4
+count = 5
 by = [
     "test:backend/tests/integration/database/test_newer_database_rollback.py::test_an_older_release_refuses_a_database_a_newer_release_migrated",
     "test:backend/tests/integration/database/test_newer_database_rollback.py::test_after_the_newer_release_downgrades_the_database_the_older_one_starts",
@@ -1706,7 +1706,7 @@ by = [
 
 [[unit]]
 text = "Start the previous release straight after the downgrade."
-count = 4
+count = 5
 by = ["exempt:instruction"]
 
 [[unit]]
@@ -1927,7 +1927,7 @@ by = [
 
 [[unit]]
 text = "Neither direction can be emitted as SQL (--sql)."
-count = 6
+count = 7
 by = [
     "test:backend/tests/integration/database/test_alert_hooks_migration.py::test_the_upgrade_and_the_downgrade_refuse_offline_mode",
     "test:backend/tests/unit/db/test_alert_hooks_revision.py::test_offline_mode_is_refused",
@@ -1941,6 +1941,8 @@ by = [
     "test:backend/tests/unit/db/test_flag_approvals_revision.py::test_offline_mode_is_refused",
     "test:backend/tests/integration/database/test_metric_window_migration.py::test_offline_mode_is_refused_in_both_directions_and_emits_nothing",
     "test:backend/tests/unit/db/test_metric_window_revision.py::test_offline_mode_is_refused",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_offline_mode_is_refused_in_both_directions_and_emits_nothing",
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_offline_mode_is_refused",
 ]
 
 [[unit]]
@@ -1984,7 +1986,11 @@ by = ["test:backend/tests/integration/database/test_metric_window_migration.py::
 
 [[unit]]
 text = "Once the downgrade has committed, this release answers 500 to the experiment list, to reading, creating, changing, pausing or cloning an experiment, and to computing its results, until the API is rolled back."
-by = ["test:backend/tests/integration/database/test_metric_window_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema"]
+count = 2
+by = [
+    "test:backend/tests/integration/database/test_metric_window_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema",
+]
 
 [[unit]]
 text = "Assignment, event tracking, flag evaluation, flag lists and the ruleset answer 500 too: t1932_experiment_coverage and t2014_flag_prerequisites are undone before this revision."
@@ -3246,11 +3252,13 @@ by = ["test:backend/tests/integration/database/test_modules_0004_transitions.py"
 
 [[unit]]
 text = "GET /api/v1/results/{experiment_id} and GET /api/v1/experiments/{experiment_id}/results still serve an answer they cached before the downgrade until it expires (5 minutes for a running experiment, 24 hours otherwise), and with CACHE_ENABLED on (it is off by default) so does the experiment's daily-results, for an hour."
+count = 2
 by = [
     "test:backend/tests/integration/database/test_metric_window_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema",
     "test:backend/tests/unit/api/test_results_stored_settings.py::test_results_are_kept_300_seconds_while_running_and_86400_otherwise",
     "test:backend/tests/unit/api/test_experiment_cache_scope.py::test_an_entry_is_kept_for_an_hour",
     "test:backend/tests/unit/api/test_experiment_cache_scope.py::test_the_cache_is_off_by_default",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema",
 ]
 
 [[unit]]
@@ -3592,7 +3600,7 @@ by = [
     "test:backend/tests/integration/database/test_guardrails_migration.py::test_the_upgrade_runs_exactly_its_statements",
     "test:backend/tests/integration/database/test_guardrails_migration.py::test_a_session_writing_or_analyzing_a_table_ends_the_upgrade_with_its_refusal",
     "test:backend/tests/unit/db/test_guardrails_revision.py::test_the_two_bounds_are_half_a_second_each_and_the_declared_second",
-    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_51_0_runs_t2218_then_t2217_and_declares_one_and_a_quarter_seconds",
+    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_51_0_runs_t2218_t2217_then_t2213_and_declares_two_seconds",
 ]
 
 [[unit]]
@@ -3603,11 +3611,12 @@ by = [
 ]
 
 [[unit]]
-text = "Once taken, both are held until the whole upgrade commits: until then creating an experiment, changing a draft's metrics, deleting an experiment or a flag, and every write to a rollout schedule (the scheduler's included) wait; reads, assignment, tracking and flag evaluation go on."
+text = "Once taken, both are held until the whole upgrade commits: until then creating an experiment, changing a draft's metrics, deleting an experiment or a flag, and every write to a rollout schedule (the scheduler's included) wait; reads, assignment, tracking and flag evaluation go on; in an upgrade that also runs t2213_metric_library, a read of metrics can wait up to 0.5 s."
 by = [
     "test:backend/tests/integration/database/test_guardrails_migration.py::test_while_the_run_is_held_reads_go_on_and_writes_wait_until_it_commits",
     "test:backend/tests/integration/database/test_guardrails_migration.py::test_the_upgrade_holds_exactly_metrics_and_rollout_schedules_in_share_row_exclusive",
     "test:backend/tests/integration/database/test_guardrails_migration.py::test_the_upgrade_commits_beside_readers_of_both_tables_and_the_sdk_tables",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_a_new_read_of_metrics_waits_with_the_run_and_is_answered_once_it_ends",
 ]
 
 [[unit]]
@@ -3662,14 +3671,14 @@ by = [
 ]
 
 [[unit]]
-text = "Past t2217_alert_hooks it first runs that revision's downgrade, which drops the table alert_hooks: every alert hook (see t2217_alert_hooks)."
+text = "Past t2217_alert_hooks it also runs that revision's downgrade, which drops the table alert_hooks: every alert hook (see t2217_alert_hooks)."
 by = [
     "test:backend/tests/unit/db/test_alembic_commands.py::test_past_1ab99332f0ba_its_rerun_downgrade_also_undoes_the_later_revisions",
     "test:backend/tests/integration/database/test_alert_hooks_migration.py::test_the_downgrade_drops_every_hook_and_no_other_table",
 ]
 
 [[unit]]
-text = "From a release that carries t2217_alert_hooks, it first runs that revision's downgrade, which drops alert_hooks, every alert hook (see t2217_alert_hooks)."
+text = "From a release that carries t2217_alert_hooks, it also runs that revision's downgrade, which drops alert_hooks, every alert hook (see t2217_alert_hooks)."
 count = 14
 by = [
     "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
@@ -3702,7 +3711,7 @@ by = [
     "test:backend/tests/integration/database/test_alert_hooks_migration.py::test_a_concurrent_creation_of_the_table_ends_the_upgrade_with_the_refusal",
     "test:backend/tests/unit/db/test_alert_hooks_revision.py::test_the_bound_is_a_quarter_second_and_the_calls_run_in_order",
     "test:backend/tests/unit/db/test_alert_hooks_revision.py::test_a_lock_timeout_refuses_with_the_rerun_message",
-    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_51_0_runs_t2218_then_t2217_and_declares_one_and_a_quarter_seconds",
+    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_51_0_runs_t2218_t2217_then_t2213_and_declares_two_seconds",
 ]
 
 [[unit]]
@@ -3721,8 +3730,133 @@ text = "It does not refuse, and nothing restores the hooks: an upgrade afterward
 by = ["test:backend/tests/integration/database/test_alert_hooks_migration.py::test_the_downgrade_drops_every_hook_and_no_other_table"]
 
 [[unit]]
-text = "This revision's own down_revision is t2218_guardrails, and docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2218_guardrails undoes this revision alone."
+text = "This revision's own down_revision is t2218_guardrails, and, from a release that carries no later revision, docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2218_guardrails undoes this revision alone."
 by = [
     "test:backend/tests/unit/db/test_alert_hooks_revision.py::test_it_extends_t2218_guardrails_and_fits_the_version_table",
     "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
 ]
+
+[[unit]]
+text = "Past t2213_metric_library it first runs that revision's downgrade, which drops metrics.library_metric_id and the table library_metrics: every metric's link to a library metric and every library metric (see t2213_metric_library)."
+by = [
+    "test:backend/tests/unit/db/test_alembic_commands.py::test_past_1ab99332f0ba_its_rerun_downgrade_also_undoes_the_later_revisions",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_the_downgrade_drops_the_column_and_the_table_and_nothing_else",
+]
+
+[[unit]]
+text = "From a release that carries t2213_metric_library, it first runs that revision's downgrade, which drops metrics.library_metric_id and library_metrics, every metric's link to a library metric and every library metric (see t2213_metric_library)."
+count = 15
+by = [
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_the_downgrade_drops_the_column_and_the_table_and_nothing_else",
+]
+
+[[unit]]
+text = "From a release that carries t2213_metric_library, that revision's waits come before those."
+by = [
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_a_session_reading_a_table_the_downgrade_locks_ends_it_with_its_refusal",
+]
+
+[[unit]]
+text = "t2213_metric_library adds the metric library"
+by = ["test:backend/tests/integration/database/test_metric_library_migration.py::test_an_earlier_database_gains_the_table_and_the_column_and_no_data"]
+
+[[unit]]
+text = "This revision adds the table library_metrics, where a metric is defined once to be copied into experiments, with the checks check_library_metric_type and check_library_metric_conversion_window and the unique index uq_library_metrics_active_name, and the column library_metric_id (uuid) to metrics, which records the library metric a metric was copied from."
+by = [
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_an_earlier_database_gains_the_table_and_the_column_and_no_data",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_an_upgraded_database_and_a_bootstrapped_one_have_the_same_library_and_metrics",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_the_checks_and_the_name_index_hold",
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_the_migration_creates_the_models_table",
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_the_migration_creates_the_models_two_indexes",
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_the_migration_adds_the_models_column",
+]
+
+[[unit]]
+text = "The table references no other table, and the column has no foreign key, no index and no default."
+by = [
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_the_migration_creates_the_models_table",
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_the_migration_adds_the_models_column",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_the_upgrade_holds_exactly_metrics_in_access_exclusive",
+]
+
+[[unit]]
+text = "Nothing reads or writes either yet: after the upgrade the table is empty and every metric's link is empty."
+by = [
+    "test:backend/tests/unit/services/test_metric_library_has_no_reader.py::test_only_the_models_the_etag_list_and_the_revision_name_the_library",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_an_earlier_database_gains_the_table_and_the_column_and_no_data",
+]
+
+[[unit]]
+text = "The previous release, 0.50.0, runs against this schema unchanged: it names neither the table nor the column, and a metric it creates has no link."
+by = ["test:backend/tests/integration/database/test_metric_library_migration.py::test_the_previous_release_writes_and_reads_metrics_on_this_schema"]
+
+[[unit]]
+text = "This upgrade waits at most 0.25 s to create the table, then at most 0.5 s for the lock it needs on metrics, behind any session that has read that table and not ended its transaction, a results request among them: 0.75 s in all."
+by = [
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_the_bounds_sum_to_the_declared_three_quarters_of_a_second",
+    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_51_0_runs_t2218_t2217_then_t2213_and_declares_two_seconds",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_a_session_reading_metrics_ends_the_upgrade_with_the_refusal",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_a_session_creating_the_same_table_ends_the_upgrade_at_the_tables_bound",
+]
+
+[[unit]]
+text = "Readers of metrics may wait up to 0.5 s while it waits for that lock."
+by = ["test:backend/tests/integration/database/test_metric_library_migration.py::test_a_new_read_of_metrics_waits_with_the_run_and_is_answered_once_it_ends"]
+
+[[unit]]
+text = "A session that holds metrics for longer stops the whole 0.51.0 upgrade, every revision of it, with nothing applied: run it again."
+by = [
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_a_session_reading_metrics_ends_the_upgrade_with_the_refusal",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_a_new_read_of_metrics_waits_with_the_run_and_is_answered_once_it_ends",
+]
+
+[[unit]]
+text = "A deadlock stops it the same way."
+by = [
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_a_deadlock_ends_the_upgrade_with_the_refusal_and_applies_nothing",
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_a_lock_timeout_or_a_deadlock_refuses_with_that_blocks_text",
+]
+
+[[unit]]
+text = "The downgrade drops the library and every link."
+by = ["test:backend/tests/integration/database/test_metric_library_migration.py::test_the_downgrade_drops_the_column_and_the_table_and_nothing_else"]
+
+[[unit]]
+text = "t2213_metric_library's downgrade drops metrics.library_metric_id, every metric's link to a library metric, then the table library_metrics, every library metric."
+by = [
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_the_downgrade_drops_the_column_and_the_table_and_nothing_else",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_the_downgrade_runs_exactly_its_statements",
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_the_downgrade_drops_the_column_then_the_table_by_name",
+]
+
+[[unit]]
+text = "Every metric stays."
+by = ["test:backend/tests/integration/database/test_metric_library_migration.py::test_the_downgrade_drops_the_column_and_the_table_and_nothing_else"]
+
+[[unit]]
+text = "It does not refuse, and nothing restores them: an upgrade afterwards creates the table empty and adds the column empty."
+by = [
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_the_downgrade_drops_the_column_and_the_table_and_nothing_else",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_an_earlier_database_gains_the_table_and_the_column_and_no_data",
+]
+
+[[unit]]
+text = "It waits at most 0.5 s for metrics, then at most 0.25 s for library_metrics; a lock that cannot be taken within its bound, or a deadlock, stops it with nothing changed, and it is run again."
+by = [
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_a_session_reading_a_table_the_downgrade_locks_ends_it_with_its_refusal",
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_each_bound_lives_in_one_constant",
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_a_lock_timeout_or_a_deadlock_refuses_with_that_blocks_text",
+]
+
+[[unit]]
+text = "This revision's own down_revision is t2217_alert_hooks, so docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2217_alert_hooks undoes this revision alone."
+by = [
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_it_extends_its_parent_and_fits_the_version_table",
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+]
+
+[[unit]]
+text = "Assignment, event tracking, flag evaluation and the ruleset are still answered."
+by = ["test:backend/tests/integration/database/test_metric_library_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema"]

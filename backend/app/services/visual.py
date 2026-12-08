@@ -285,10 +285,11 @@ DESIGN_METRIC_COLUMNS = (
     "event_value_path",
     "lower_is_better",
 )
-#: Metric columns hashed only when set: the conversion window (#1934). Left
-#: out when null, so a design whose metrics have no window has the etag it had
-#: before the window was hashed.
-DESIGN_METRIC_COLUMNS_WHEN_SET = ("conversion_window_hours",)
+#: Metric columns hashed only when set: the conversion window (#1934) and the
+#: library metric a metric was copied from (#2213), which nothing writes yet.
+#: Left out when null, so a design whose metrics have neither has the etag it
+#: had before they were hashed.
+DESIGN_METRIC_COLUMNS_WHEN_SET = ("conversion_window_hours", "library_metric_id")
 #: The row columns that are not part of a design, for the classification test.
 NOT_DESIGN_ROW_COLUMNS = frozenset({"id", "experiment_id", "created_at", "updated_at"})
 

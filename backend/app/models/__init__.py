@@ -114,6 +114,7 @@ CORE_MODEL_MODULES = (
     "guardrail",
     "holdout_population",
     "identity_alias",
+    "library_metric",
     "llm_experiment",
     "metrics.metric",
     "mutual_exclusion_group",

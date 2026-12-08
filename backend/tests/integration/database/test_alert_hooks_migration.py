@@ -61,8 +61,8 @@ pytestmark = [pytest.mark.integration]
 #: This revision, and the core revision it extends.
 REVISION = "t2217_alert_hooks"
 PREVIOUS_CORE_HEAD = "t2218_guardrails"
-#: The core head of this tree: this revision.
-CORE_HEAD = "t2217_alert_hooks"
+#: The core head of this tree.
+CORE_HEAD = "t2213_metric_library"
 MODULES_HEAD = "modules_0006_saml_requests"
 
 PREVIOUS_ROWS = {
@@ -286,6 +286,16 @@ def _to_previous_heads(test_db, profile, schema) -> None:
         conn.execute(text(f'DROP TABLE IF EXISTS "{schema}".{TABLE}'))
     _stamp(test_db, schema, PREVIOUS_ROWS[profile])
     assert TABLE not in _tables(test_db, schema)
+
+
+def _at_this_revision(test_db, profile, schema, tmp_path):
+    """A schema whose ``alembic_version`` is this revision's, named: a
+    downgrade from here runs this revision's downgrade first, whatever later
+    revision the tree's head is."""
+    tree = _bootstrapped(profile, schema, tmp_path)
+    _stamp(test_db, schema, REVISION_ROWS[profile])
+    assert _definition(test_db, schema) == EXPECTED
+    return tree
 
 
 def _at_previous_heads(test_db, profile, schema, tmp_path):
@@ -828,7 +838,7 @@ def test_the_defaults_and_the_constraints_hold(test_db, scratch_schema, tmp_path
 def test_the_downgrade_drops_every_hook_and_no_other_table(
     profile, test_db, scratch_schema, tmp_path
 ):
-    tree = _bootstrapped(profile, scratch_schema, tmp_path)
+    tree = _at_this_revision(test_db, profile, scratch_schema, tmp_path)
     _insert_assignment_and_event(test_db, scratch_schema, "known-user")
     with test_db.begin() as conn:
         _insert_hook(conn, scratch_schema, "kept-until-the-downgrade")
