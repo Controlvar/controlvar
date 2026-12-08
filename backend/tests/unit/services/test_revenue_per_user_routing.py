@@ -106,6 +106,10 @@ REVENUE_RESULTS_FINGERPRINTS: Dict[str, str] = {
     # 1.17.0 (#2383) changes only which metric an experiment with no
     # primary metric, or several, is analysed on: 1.16.0's entries.
     "1.17.0": "3e62a8db9f08b6de51a3da68ef189cdcc3f8660659be503770a3fc7081cb6673",
+    # 1.18.0: a revenue, count, duration or custom metric's sample-size
+    # plan and daily series read its values, which no fixture here runs:
+    # 1.17.0's entries.
+    "1.18.0": "3e62a8db9f08b6de51a3da68ef189cdcc3f8660659be503770a3fc7081cb6673",
 }
 
 

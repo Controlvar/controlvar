@@ -279,6 +279,27 @@ export const BREAKDOWN_FAILED =
 export const RESULTS_SERVER_ERROR =
   'The server could not compute the results. Try again; if it keeps failing, check the API logs.';
 
+/** The Trends tab's text when the daily series could not be loaded. */
+export const DAILY_LOAD_FAILED =
+  'The daily series could not be loaded. The other tabs are not affected.';
+export const DAILY_BUSY =
+  'Another daily series is being computed on the server. Try again in a few seconds.';
+
+/**
+ * The daily series, or why it could not be loaded: its failure is the Trends
+ * tab's, never the page's.
+ */
+async function loadDaily(
+  experimentId: string,
+): Promise<{ daily: DailyResultsResponse | null; error: string | null }> {
+  try {
+    return { daily: await ResultsService.getDailyResults(experimentId), error: null };
+  } catch (e) {
+    const busy = e instanceof ApiError && e.status === 503;
+    return { daily: null, error: busy ? DAILY_BUSY : DAILY_LOAD_FAILED };
+  }
+}
+
 /**
  * Fixed copy for a failed results load. The server's text is never shown: a
  * 5xx body can carry a stack trace, and a 4xx detail can be out of date. An
@@ -339,6 +360,22 @@ function bayesianMeanLabel(
   if (bayesian?.analysis !== 'mean' || !bayesian.metric_id) return undefined;
   const metric = metrics.find((m) => m.metric_id === bayesian.metric_id);
   return metric ? meanDescription(metric) : undefined;
+}
+
+/**
+ * What the Trends chart's points are per user ("revenue per user"), when the
+ * daily series reads a mean (`analysis: "mean"`): the label of the metric
+ * `metric_id` names, or "mean per user" when the results do not carry it.
+ * Undefined for a series of rates, and from a server that does not say
+ * `analysis`: the tab then keeps its rate heading.
+ */
+function trendMeanLabel(
+  daily: DailyResultsResponse | null,
+  metrics: MetricResult[],
+): string | undefined {
+  if (daily?.analysis !== 'mean') return undefined;
+  const metric = metrics.find((m) => m.metric_id === daily.metric_id);
+  return metric ? meanDescription(metric) : 'mean per user';
 }
 
 /**
@@ -408,6 +445,9 @@ function LoadingSkeleton() {
 export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardProps) {
   const [results, setResults] = useState<ExperimentResultsResponse | null>(null);
   const [daily, setDaily] = useState<DailyResultsResponse | null>(null);
+  // A daily series that could not be loaded fails its own tab, not the page:
+  // a mean's series is computed one at a time and answers 503 while busy.
+  const [dailyError, setDailyError] = useState<string | null>(null);
   // The sample size loads on its own, outside the page's Promise.all (#666):
   // when it fails, the Sample Size tab says so and the rest of the page renders.
   const [sampleSize, setSampleSize] = useState<SampleSizeResult | null>(null);
@@ -528,12 +568,10 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
           ? ResultsService.getResults(experimentId, settings)
           : ResultsService.getResults(experimentId);
       });
-      const [r, d] = await Promise.all([
-        resultsRequest,
-        ResultsService.getDailyResults(experimentId),
-      ]);
+      const [r, d] = await Promise.all([resultsRequest, loadDaily(experimentId)]);
       setResults(r);
-      setDaily(d);
+      setDaily(d.daily);
+      setDailyError(d.error);
 
       // The results carry the sequential block whenever sequential testing is
       // on. The dedicated route is asked only when the experiment says it is
@@ -782,6 +820,7 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
 
   const primaryMetric = results.metrics.find((m) => m.is_primary) ?? results.metrics[0];
   const primaryAsMean = primaryMetric ? analysedAsMean(primaryMetric) : false;
+  const dailyMeanLabel = trendMeanLabel(daily, results.metrics);
   // What the Breakdowns tab shows for the choice: a balanced experiment's
   // balanced groups, or a breakdown by a key.
   const showsBalanced = selectedBreakdown === BALANCED_BREAKDOWN;
@@ -1039,9 +1078,31 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
           <section aria-label="Trends over time">
             {allUsersNote}
             <h3 className="text-base font-semibold text-slate-800 mb-4">
-              Daily Trends
+              {dailyMeanLabel ? `Daily Trends — ${dailyMeanLabel}` : 'Daily Trends'}
             </h3>
-            <TrendChart series={daily?.series ?? []} />
+            {dailyError ? (
+              <div className="space-y-3 text-sm" data-testid="trend-error" role="alert">
+                <p className="text-red-700 font-medium">{dailyError}</p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void loadDaily(experimentId).then((d) => {
+                      setDaily(d.daily);
+                      setDailyError(d.error);
+                    })
+                  }
+                  className="px-3 py-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+                >
+                  Try again
+                </button>
+              </div>
+            ) : (
+              <TrendChart
+                series={daily?.series ?? []}
+                analysis={daily?.analysis}
+                meanLabel={dailyMeanLabel}
+              />
+            )}
           </section>
         )}
 

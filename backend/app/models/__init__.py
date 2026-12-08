@@ -110,6 +110,7 @@ CORE_MODEL_MODULES = (
     "flag_approval",
     "flag_prerequisite",
     "global_holdout",
+    "guardrail",
     "holdout_population",
     "identity_alias",
     "llm_experiment",

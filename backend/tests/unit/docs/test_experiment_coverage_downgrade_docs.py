@@ -6,7 +6,8 @@ calls ``drop_column``). This file holds the rest of what an operator reads:
 what the release still serving answers once the downgrade has committed, in
 each of the three documents (for the workflow, inside its clause about this
 revision), that nothing restores the values, the bound, and that the sections
-about the revisions below it say this one is undone first. The answers are the
+about the revisions below it say this one is undone before them
+(``t2218_guardrails``, #2218, is undone first now). The answers are the
 ones
 ``test_experiment_coverage_migration.py::test_this_release_answers_500_where_it_reads_an_experiment_on_the_downgraded_schema``
 measures. The undo command is given inline on the page, not in a block of its
@@ -172,10 +173,10 @@ def test_the_page_gives_the_undo_command_inline_and_says_what_it_drops():
         for s in _markdown_sections(MIGRATIONS_PAGE.read_text(encoding="utf-8"))
         if s.startswith(f"### {PAGE_SECTION}\n")
     ]
-    # The page's general commands follow under the same heading.
-    own, general, _ = raw.partition("Roll back to a specific revision:")
-    assert general, "the general commands moved"
-    assert "```" not in own
+    # The page's general commands follow ``t2218_guardrails``' section now
+    # (#2218), which comes after this one.
+    assert "Roll back to a specific revision:" not in raw
+    assert "```" not in raw
 
 
 EDGE_CLIENT = MIGRATIONS_PAGE.parents[2] / "sdk" / "edge" / "src" / "client.ts"
@@ -241,17 +242,18 @@ def test_the_sections_below_it_say_what_this_revision_adds_to_the_outage(path, h
     assert TOO in section
 
 
-#: The sentence each section about an earlier revision carries: this
-#: revision's downgrade is the first of the run.
+#: The sentence each section about an earlier revision carries. This
+#: revision's downgrade is not the first of the run any more:
+#: ``t2218_guardrails``' (#2218) is.
 FROM_THIS_RELEASE = (
-    f"From a release that carries `{REVISION}`, it first runs that revision's "
+    f"From a release that carries `{REVISION}`, it also runs that revision's "
     "downgrade, which drops `experiments.coverage_percentage`, every "
     "experiment's traffic coverage"
 )
 FROM_T2014 = "From a release that carries `t2014_flag_prerequisites`, it also runs that"
 
 
-def test_every_section_about_an_earlier_revision_says_this_one_is_undone_first():
+def test_every_section_about_an_earlier_revision_says_this_one_is_undone_too():
     """The eleven sections that name ``t2014_flag_prerequisites``' downgrade,
     ``t2013_flag_approvals``' own section among them, and
     ``t2014_flag_prerequisites``' own: twelve in all. Deleting the sentence
@@ -267,13 +269,15 @@ def test_every_section_about_an_earlier_revision_says_this_one_is_undone_first()
         assert section.index(FROM_T2014) < section.index(FROM_THIS_RELEASE)
     flat = " ".join(MIGRATIONS_PAGE.read_text(encoding="utf-8").split())
     assert flat.count(FROM_THIS_RELEASE) == 12
+    assert f"From a release that carries `{REVISION}`, it first runs" not in flat
     assert FROM_THIS_RELEASE in _section(
         MIGRATIONS_PAGE, "`t2014_flag_prerequisites` adds the flags each flag requires"
     )
     assert (
-        f"Past `{REVISION}` it first runs that revision's downgrade, which drops "
+        f"Past `{REVISION}` it also runs that revision's downgrade, which drops "
         "`experiments.coverage_percentage`"
     ) in flat
+    assert f"Past `{REVISION}` it first runs" not in flat
 
 
 def test_the_runbooks_flag_prerequisites_section_says_this_one_runs_first():
@@ -304,7 +308,7 @@ def test_the_workflows_help_says_what_the_release_still_serving_answers():
     _, _, rest = description.partition(f"from a release that carries {REVISION} ")
     clause, undone, _ = rest.partition("t2014_flag_prerequisites undoes it alone")
     assert undone, "the clause about this revision is gone"
-    assert "it first undoes that too" in clause, clause
+    assert "it also undoes that" in clause, clause
     assert "drops experiments.coverage_percentage" in clause, clause
     assert "does not refuse" in clause, clause
     assert "at most 1 s for experiments" in clause, clause

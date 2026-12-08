@@ -55,7 +55,8 @@ pytestmark = [pytest.mark.integration]
 #: This revision, and the core revision it extends.
 REVISION = "85dd4796bb8b"
 PREVIOUS_CORE_HEAD = "607c51a59bf5"
-#: The core head of this tree: ``t1932_experiment_coverage`` (#1932), whose
+#: The core head of this tree: ``t2218_guardrails`` (#2218), whose downgrade
+#: drops ``guardrails``, after ``t1932_experiment_coverage`` (#1932), whose
 #: downgrade drops ``experiments.coverage_percentage``, after
 #: ``t2014_flag_prerequisites`` (#2014), whose
 #: downgrade drops ``flag_prerequisites``, after ``t2013_flag_approvals``
@@ -68,7 +69,7 @@ PREVIOUS_CORE_HEAD = "607c51a59bf5"
 #: ``4955571d232c`` (#1545), ``c448_balance_within`` (#448) and
 #: ``7b6b4b4fe246`` (#1528), the revision after this one, whose downgrade drops
 #: ``rollout_stages.started_at`` and no table.
-CORE_HEAD = "t1932_experiment_coverage"
+CORE_HEAD = "t2218_guardrails"
 #: Tables a later core revision's downgrade drops: a downgrade from the head to
 #: this test's target unapplies those revisions too. ``c448_balance_within``
 #: (#448) drops ``balance_group_counters``; ``4955571d232c`` (#1545) drops
@@ -86,6 +87,7 @@ LATER_DOWNGRADE_TABLES = {
     "flag_environment_policies",
     "flag_approval_requests",
     "flag_prerequisites",
+    "guardrails",
 }
 MODULES_HEAD = "modules_0006_saml_requests"
 
