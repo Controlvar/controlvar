@@ -36,13 +36,17 @@ function sent(index = 0): { url: string; method: string; body: unknown } {
   return { url, method: init.method ?? 'GET', body: init.body === undefined ? undefined : JSON.parse(String(init.body)) };
 }
 
-function request(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
+/** An answer about one request: its summary, and the settings it sets and was made against. */
+type RequestRead = ApprovalRequest & { changes: Record<string, unknown>; base: Record<string, unknown> };
+
+function request(overrides: Partial<RequestRead> = {}): RequestRead {
   return {
     id: ID,
     feature_flag_id: '0b9e4c1a-2f3d-4e5f-8a9b-0c1d2e3f4a5b',
     flag_key: 'checkout_v2',
     environment: 'production',
     source_environment: null,
+    summary: { is_active: null, rollout_percentage: { before: 25, after: 60 }, targeting_rules: null, split: null },
     changes: { rollout_percentage: 60 },
     base: { is_active: true, rollout_percentage: 25, targeting_rules: null, split: null },
     status: 'pending',

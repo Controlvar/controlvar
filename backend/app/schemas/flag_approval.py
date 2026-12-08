@@ -3,6 +3,10 @@
 An approval request is a change to one flag's settings in one environment
 that requires approval for flag changes; it waits for an approver
 (``backend.app.api.v1.endpoints.flag_approvals``).
+
+Every answer about a request carries a summary of its change (``summary``);
+a list item carries only that, and every answer about one request also
+carries the settings themselves (``changes`` and ``base``).
 """
 
 from __future__ import annotations
@@ -25,9 +29,75 @@ ApprovalRequestStatus = Literal["pending", "applied", "failed", "rejected", "can
 #: The most characters a decision's comment may have.
 MAX_COMMENT = 2000
 
+#: Targeting rules or a split, as a summary names them: ``none`` (null, an
+#: empty list, or rules whose ``groups`` is an empty list) or ``set``
+#: (anything else). Never their content.
+Presence = Literal["none", "set"]
 
-class FlagApprovalRequestRead(BaseModel):
-    """One approval request, as the caller may see it."""
+
+class FlagApprovalSwitchChange(BaseModel):
+    """On or off, before and after the change."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+    before: Optional[bool] = Field(
+        ..., description="Null when the stored value is not true or false."
+    )
+    after: Optional[bool] = Field(
+        ..., description="Null when the stored value is not true or false."
+    )
+
+
+class FlagApprovalPercentageChange(BaseModel):
+    """The rollout percentage, before and after the change."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+    before: Optional[int] = Field(
+        ...,
+        ge=0,
+        le=100,
+        description="Null when the stored value is not a whole number from 0 to 100.",
+    )
+    after: Optional[int] = Field(
+        ...,
+        ge=0,
+        le=100,
+        description="Null when the stored value is not a whole number from 0 to 100.",
+    )
+
+
+class FlagApprovalPresenceChange(BaseModel):
+    """Whether there are targeting rules, or a split, before and after."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+    before: Presence
+    after: Presence
+
+
+class FlagApprovalChangeSummary(BaseModel):
+    """What a request changes, setting by setting.
+
+    A setting is null unless the request sends it with a value other than the
+    one the environment had when the request was made.
+    """
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+    is_active: Optional[FlagApprovalSwitchChange] = Field(...)
+    rollout_percentage: Optional[FlagApprovalPercentageChange] = Field(...)
+    targeting_rules: Optional[FlagApprovalPresenceChange] = Field(
+        ..., description="`none` or `set` on each side; the rules are not shown."
+    )
+    split: Optional[FlagApprovalPresenceChange] = Field(
+        ..., description="`none` or `set` on each side; the split is not shown."
+    )
+
+
+class FlagApprovalRequestItem(BaseModel):
+    """One approval request in a list, as the caller may see it: its change
+    as a summary."""
 
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
@@ -40,18 +110,11 @@ class FlagApprovalRequestRead(BaseModel):
     source_environment: Optional[FlagEnvironmentName] = Field(
         None, description="The environment a promotion copies from; null otherwise."
     )
-    changes: Dict[str, Any] = Field(
+    summary: FlagApprovalChangeSummary = Field(
         ...,
         description=(
-            "The settings the change sets: `is_active`, `rollout_percentage`, "
-            "`targeting_rules` and `split`, those sent (all four for a promotion)."
-        ),
-    )
-    base: Dict[str, Any] = Field(
-        ...,
-        description=(
-            "The environment's four settings when the change was requested. It is "
-            "applied only while the environment still has them."
+            "What the change does to each of the four settings, against the "
+            "environment's settings when it was requested."
         ),
     )
     status: ApprovalRequestStatus
@@ -92,10 +155,30 @@ class FlagApprovalRequestRead(BaseModel):
     can_cancel: bool = Field(..., description="Whether the caller may cancel it now.")
 
 
+class FlagApprovalRequestRead(FlagApprovalRequestItem):
+    """One approval request, as the caller may see it, with the settings it
+    sets and the settings it was made against."""
+
+    changes: Dict[str, Any] = Field(
+        ...,
+        description=(
+            "The settings the change sets: `is_active`, `rollout_percentage`, "
+            "`targeting_rules` and `split`, those sent (all four for a promotion)."
+        ),
+    )
+    base: Dict[str, Any] = Field(
+        ...,
+        description=(
+            "The environment's four settings when the change was requested. It is "
+            "applied only while the environment still has them."
+        ),
+    )
+
+
 class FlagApprovalRequestList(BaseModel):
     """A page of approval requests, newest first."""
 
-    items: List[FlagApprovalRequestRead]
+    items: List[FlagApprovalRequestItem]
     total: int = Field(..., description="How many requests match the filters.")
     limit: int
 

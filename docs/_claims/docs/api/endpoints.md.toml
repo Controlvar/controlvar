@@ -1897,6 +1897,103 @@ text = "Archiving a flag with bulk toggle turns it off in staging and developmen
 by = ["test:backend/tests/integration/api/test_flag_environments_api.py::test_bulk_archive_turns_the_flag_off_everywhere_and_names_where"]
 
 [[unit]]
+text = "The flag ruleset's second format (beta)"
+by = [
+    "test:backend/tests/unit/api/test_sdk_ruleset_schema_parameter.py::test_the_parameter_is_declared_as_optional_text",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
+
+[[unit]]
+text = "Endpoint: GET /api/v1/sdk/ruleset?schema=2"
+by = ["test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestTheSchemaParameter::test_each_value_through_the_real_key_check"]
+
+[[unit]]
+text = "Description: The ruleset a server-side SDK evaluates flags from (Local evaluation) has two formats."
+by = [
+    "test:backend/tests/unit/api/test_sdk_ruleset_schema_parameter.py::test_the_table_covers_both_formats_and_the_refusal",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_the_two_formats_of_the_same_flags_never_share_a_version",
+]
+
+[[unit]]
+text = "With no schema, or schema=1, the route answers schema 1, the format the SDKs read, exactly as before the parameter."
+by = [
+    "test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestSchemaOneUnchanged::test_no_parameter_and_schema_1_serve_what_schema_1_served",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_schema_1_is_the_document_it_was",
+    "test:backend/tests/unit/api/test_sdk_ruleset_schema_parameter.py::test_each_value_gets_its_format_or_the_one_refusal",
+]
+
+[[unit]]
+text = "With schema=2 it answers schema 2, in which a string, number or json flag with a split or with a rule's own value, and a flag that requires other flags, are local entries rather than remote ones."
+by = [
+    "test:backend/tests/unit/services/test_sdk_ruleset_vectors_2.py::test_the_flags_schema_2_makes_local_are_these",
+    "test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestVectors2ThroughTheRoutes::test_the_served_schema_2_entries_are_the_vectors_entries",
+]
+
+[[unit]]
+text = "Headers: X-API-Key: {api_key}, a key with the sdk:ruleset scope: the keys that get schema 1 get schema 2, and no others."
+by = [
+    "test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestTheSchemaParameter::test_no_key_or_an_unknown_key_is_401_first",
+    "test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestTheSchemaParameter::test_a_key_without_the_scope_is_403_first",
+    "test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestStagingKey::test_a_staging_keys_schema_2_entries_answer_as_staging_does",
+]
+
+[[unit]]
+text = "Schema 2 adds: split_bucketing (md5-mod100-split-v1) to the document, and to a local entry split (each value and its whole-number weight, in stored order), a value on each rule and default_rule that has one of its own, and prerequisites (each {\"key\", \"is\": \"on\"} or {\"key\", \"value\"}, sorted by key)."
+by = [
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_the_header_names_both_bucketing_functions",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_a_split_flag_is_local_with_its_split_in_stored_order",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_a_weight_is_written_as_a_whole_number",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_a_rule_value_is_found_by_the_rules_id_not_its_place",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_a_flag_that_requires_others_is_local_with_them_sorted_by_key",
+]
+
+[[unit]]
+text = "Each is there only when the flag has one."
+by = [
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_a_field_is_there_only_when_the_flag_has_one",
+    "test:backend/tests/unit/services/test_sdk_ruleset_vectors_2.py::test_each_field_is_there_only_when_the_flag_has_one",
+]
+
+[[unit]]
+text = "A flag that requires others stays remote when one of them, directly or through another, is remote or missing, when a boolean flag is required by value, when its prerequisites form a cycle, a chain of more than 3 links or reach more than 20 flags, or when it has a requirement it cannot read."
+by = [
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_a_requirement_a_local_sdk_cannot_answer_as_the_server_is_remote",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_a_remote_prerequisite_makes_every_flag_above_it_remote",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_a_flag_that_is_not_in_the_document_is_remote",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_a_boolean_flag_required_by_value_is_left_to_the_server",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_a_cycle_is_remote",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_a_chain_longer_than_the_limit_is_remote",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_more_flags_reached_than_the_limit_is_remote",
+]
+
+[[unit]]
+text = "ETag: each format has its own, and one format's never answers 304 to the other's request"
+by = [
+    "test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestTheSchemaParameter::test_an_etag_answers_304_only_for_its_own_format",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_the_two_formats_of_the_same_flags_never_share_a_version",
+]
+
+[[unit]]
+text = "Errors: anything but exactly one 1 or one 2 (3, 02, 2.0, an empty value, or schema given twice, even with the same value) answers 422 with {\"detail\": \"The ruleset schema must be 1 or 2.\"}, after the key's 401 or 403."
+by = [
+    "test:backend/tests/unit/api/test_sdk_ruleset_schema_parameter.py::test_each_value_gets_its_format_or_the_one_refusal",
+    "test:backend/tests/unit/api/test_sdk_ruleset_schema_parameter.py::test_no_key_is_401_before_the_parameter_is_read",
+    "test:backend/tests/unit/api/test_sdk_ruleset_schema_parameter.py::test_a_key_without_the_scope_is_403_before_the_parameter_is_read",
+    "test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestTheSchemaParameter::test_each_value_through_the_real_key_check",
+]
+
+[[unit]]
+text = "Schema=2 is another parameter: it is ignored, and the answer is schema 1."
+by = ["test:backend/tests/unit/api/test_sdk_ruleset_schema_parameter.py::test_each_value_gets_its_format_or_the_one_refusal"]
+
+[[unit]]
+text = "The published SDKs ask for schema 1, and each one refuses a schema 2 document by its format."
+by = [
+    "test:tests/sdk-contract/test_published_ruleset_schema_2.py::test_every_published_release_refuses_the_schema_2_vectors",
+    "test:sdk/python/tests/test_local.py::test_an_unknown_format_discards_and_defers",
+]
+
+[[unit]]
 text = "Tracking Endpoints"
 by = ["exempt:label"]
 
