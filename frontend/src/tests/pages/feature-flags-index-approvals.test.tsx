@@ -82,7 +82,10 @@ function policy(protectedEnvironments: string[]) {
   }));
 }
 
-function held(environment: string): { approval_request: ApprovalRequest } {
+/** A 202: the request it filed, whole (its summary and its settings). */
+function held(environment: string): {
+  approval_request: ApprovalRequest & { changes: Record<string, unknown>; base: Record<string, unknown> };
+} {
   return {
     approval_request: {
       id: '9d0c8b7a-6f5e-4d3c-8b2a-190807060504',
@@ -90,6 +93,7 @@ function held(environment: string): { approval_request: ApprovalRequest } {
       flag_key: 'dark_mode',
       environment,
       source_environment: null,
+      summary: { is_active: { before: false, after: true }, rollout_percentage: null, targeting_rules: null, split: null },
       changes: { is_active: true },
       base: { is_active: false, rollout_percentage: 0, targeting_rules: null, split: null },
       status: 'pending',

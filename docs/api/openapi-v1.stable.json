@@ -7564,12 +7564,303 @@
         "title": "FeatureFlagUpdate",
         "type": "object"
       },
+      "FlagApprovalChangeSummary": {
+        "description": "What a request changes, setting by setting.\n\nA setting is null unless the request sends it with a value other than the\none the environment had when the request was made.",
+        "properties": {
+          "is_active": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlagApprovalSwitchChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rollout_percentage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlagApprovalPercentageChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "split": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlagApprovalPresenceChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`none` or `set` on each side; the split is not shown."
+          },
+          "targeting_rules": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlagApprovalPresenceChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`none` or `set` on each side; the rules are not shown."
+          }
+        },
+        "required": [
+          "is_active",
+          "rollout_percentage",
+          "targeting_rules",
+          "split"
+        ],
+        "title": "FlagApprovalChangeSummary",
+        "type": "object"
+      },
+      "FlagApprovalPercentageChange": {
+        "description": "The rollout percentage, before and after the change.",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the stored value is not a whole number from 0 to 100.",
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the stored value is not a whole number from 0 to 100.",
+            "title": "Before"
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "FlagApprovalPercentageChange",
+        "type": "object"
+      },
+      "FlagApprovalPresenceChange": {
+        "description": "Whether there are targeting rules, or a split, before and after.",
+        "properties": {
+          "after": {
+            "enum": [
+              "none",
+              "set"
+            ],
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "enum": [
+              "none",
+              "set"
+            ],
+            "title": "Before",
+            "type": "string"
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "FlagApprovalPresenceChange",
+        "type": "object"
+      },
+      "FlagApprovalRequestItem": {
+        "description": "One approval request in a list, as the caller may see it: its change\nas a summary.",
+        "properties": {
+          "can_approve": {
+            "description": "Whether the caller may approve or reject it now.",
+            "title": "Can Approve",
+            "type": "boolean"
+          },
+          "can_cancel": {
+            "description": "Whether the caller may cancel it now.",
+            "title": "Can Cancel",
+            "type": "boolean"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who approved, rejected or cancelled it, or whose approval failed. Null while pending, and when the caller may not see it: shown to that user and to whoever may read every audit entry.",
+            "title": "Decided By"
+          },
+          "decided_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The decider's email, under the same rule.",
+            "title": "Decided By Email"
+          },
+          "decision_comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The approver's comment, the reason for a rejection, or the server's fixed sentence for a failure.",
+            "title": "Decision Comment"
+          },
+          "environment": {
+            "description": "The environment the change is for.",
+            "enum": [
+              "production",
+              "staging",
+              "development"
+            ],
+            "title": "Environment",
+            "type": "string"
+          },
+          "feature_flag_id": {
+            "format": "uuid",
+            "title": "Feature Flag Id",
+            "type": "string"
+          },
+          "flag_key": {
+            "title": "Flag Key",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who requested it. Null when the caller may not see it: shown to the requester, to whoever may read every audit entry, and to whoever may approve in this environment.",
+            "title": "Requested By"
+          },
+          "requested_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The requester's email, under the same rule.",
+            "title": "Requested By Email"
+          },
+          "source_environment": {
+            "anyOf": [
+              {
+                "enum": [
+                  "production",
+                  "staging",
+                  "development"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The environment a promotion copies from; null otherwise.",
+            "title": "Source Environment"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "applied",
+              "failed",
+              "rejected",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/FlagApprovalChangeSummary",
+            "description": "What the change does to each of the four settings, against the environment's settings when it was requested."
+          }
+        },
+        "required": [
+          "id",
+          "feature_flag_id",
+          "flag_key",
+          "environment",
+          "source_environment",
+          "summary",
+          "status",
+          "requested_by",
+          "requested_by_email",
+          "requested_at",
+          "decided_by",
+          "decided_by_email",
+          "decided_at",
+          "decision_comment",
+          "can_approve",
+          "can_cancel"
+        ],
+        "title": "FlagApprovalRequestItem",
+        "type": "object"
+      },
       "FlagApprovalRequestList": {
         "description": "A page of approval requests, newest first.",
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/FlagApprovalRequestRead"
+              "$ref": "#/components/schemas/FlagApprovalRequestItem"
             },
             "title": "Items",
             "type": "array"
@@ -7593,7 +7884,7 @@
         "type": "object"
       },
       "FlagApprovalRequestRead": {
-        "description": "One approval request, as the caller may see it.",
+        "description": "One approval request, as the caller may see it, with the settings it\nsets and the settings it was made against.",
         "properties": {
           "base": {
             "additionalProperties": true,
@@ -7747,6 +8038,10 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/FlagApprovalChangeSummary",
+            "description": "What the change does to each of the four settings, against the environment's settings when it was requested."
           }
         },
         "required": [
@@ -7755,8 +8050,7 @@
           "flag_key",
           "environment",
           "source_environment",
-          "changes",
-          "base",
+          "summary",
           "status",
           "requested_by",
           "requested_by_email",
@@ -7766,9 +8060,46 @@
           "decided_at",
           "decision_comment",
           "can_approve",
-          "can_cancel"
+          "can_cancel",
+          "changes",
+          "base"
         ],
         "title": "FlagApprovalRequestRead",
+        "type": "object"
+      },
+      "FlagApprovalSwitchChange": {
+        "description": "On or off, before and after the change.",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the stored value is not true or false.",
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the stored value is not true or false.",
+            "title": "Before"
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "FlagApprovalSwitchChange",
         "type": "object"
       },
       "FlagChangeHistoryResponse": {
@@ -18642,7 +18973,7 @@
     },
     "/api/v1/approval-requests": {
       "get": {
-        "description": "List approval requests (beta), newest first.\n\n`status` defaults to `pending`. `total` counts every request that matches\nthe filters; the page holds the newest `limit` of them. Any signed-in user may list them; who requested and who\ndecided a request is shown to that user, to whoever may read every audit\nentry, and (the requester) to whoever may approve in that environment, and\nis null for everyone else. `can_approve` and `can_cancel` say what the\ncaller may do with each.",
+        "description": "List approval requests (beta), newest first.\n\n`status` defaults to `pending`. `total` counts every request that matches\nthe filters; the page holds the newest `limit` of them. Any signed-in user may list them; who requested and who\ndecided a request is shown to that user, to whoever may read every audit\nentry, and (the requester) to whoever may approve in that environment, and\nis null for everyone else. `can_approve` and `can_cancel` say what the\ncaller may do with each.\n\nEach item carries a summary of its change (`summary`), not the settings\nthemselves: reading one request answers its `changes` and `base`.",
         "operationId": "list_approval_requests_api_v1_approval_requests_get",
         "parameters": [
           {
@@ -18760,7 +19091,7 @@
     },
     "/api/v1/approval-requests/{request_id}": {
       "get": {
-        "description": "Get one approval request (beta), as the list shows it.",
+        "description": "Get one approval request (beta): what the list shows of it, and the\nsettings its change sets (`changes`) and was made against (`base`).",
         "operationId": "get_approval_request_api_v1_approval_requests__request_id__get",
         "parameters": [
           {
