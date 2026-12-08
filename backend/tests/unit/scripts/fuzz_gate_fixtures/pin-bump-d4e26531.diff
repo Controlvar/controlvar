@@ -1,0 +1,230 @@
+diff --git a/.github/workflows/_platform.yml b/.github/workflows/_platform.yml
+index 08f1f9f4..385a589f 100644
+--- a/.github/workflows/_platform.yml
++++ b/.github/workflows/_platform.yml
+@@ -105 +105 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+diff --git a/.github/workflows/codeql.yml b/.github/workflows/codeql.yml
+index 0a550348..7f54e64b 100644
+--- a/.github/workflows/codeql.yml
++++ b/.github/workflows/codeql.yml
+@@ -64 +64 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+diff --git a/.github/workflows/cognito-integration-tests.yml b/.github/workflows/cognito-integration-tests.yml
+index 25532d0f..0eb6a55e 100644
+--- a/.github/workflows/cognito-integration-tests.yml
++++ b/.github/workflows/cognito-integration-tests.yml
+@@ -17 +17 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+diff --git a/.github/workflows/db-migrate.yml b/.github/workflows/db-migrate.yml
+index f6550681..063f6d71 100644
+--- a/.github/workflows/db-migrate.yml
++++ b/.github/workflows/db-migrate.yml
+@@ -34 +34 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+diff --git a/.github/workflows/dependabot-lock.yml b/.github/workflows/dependabot-lock.yml
+index 14bfd77f..33cc2cf4 100644
+--- a/.github/workflows/dependabot-lock.yml
++++ b/.github/workflows/dependabot-lock.yml
+@@ -60 +60 @@ jobs:
+-        uses: actions/checkout@v4
++        uses: actions/checkout@v7
+diff --git a/.github/workflows/deploy-dev.yml b/.github/workflows/deploy-dev.yml
+index 47908c30..c1d0e3cd 100644
+--- a/.github/workflows/deploy-dev.yml
++++ b/.github/workflows/deploy-dev.yml
+@@ -23 +23 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+diff --git a/.github/workflows/docs.yml b/.github/workflows/docs.yml
+index 4e736c27..470127f1 100644
+--- a/.github/workflows/docs.yml
++++ b/.github/workflows/docs.yml
+@@ -32 +32 @@ jobs:
+-      - uses: actions/checkout@v6
++      - uses: actions/checkout@v7
+diff --git a/.github/workflows/infrastructure-tests.yml b/.github/workflows/infrastructure-tests.yml
+index d5d83db0..6b1a378d 100644
+--- a/.github/workflows/infrastructure-tests.yml
++++ b/.github/workflows/infrastructure-tests.yml
+@@ -30 +30 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+diff --git a/.github/workflows/integration-tests.yml b/.github/workflows/integration-tests.yml
+index 8c2c7b76..316d09fb 100644
+--- a/.github/workflows/integration-tests.yml
++++ b/.github/workflows/integration-tests.yml
+@@ -40 +40 @@ jobs:
+-        uses: actions/checkout@v4
++        uses: actions/checkout@v7
+diff --git a/.github/workflows/lint.yml b/.github/workflows/lint.yml
+index 2095e12f..dfee445b 100644
+--- a/.github/workflows/lint.yml
++++ b/.github/workflows/lint.yml
+@@ -41 +41 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+diff --git a/.github/workflows/nightly-qa.yml b/.github/workflows/nightly-qa.yml
+index 4e1d3040..f496bdd0 100644
+--- a/.github/workflows/nightly-qa.yml
++++ b/.github/workflows/nightly-qa.yml
+@@ -47 +47 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -96 +96 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -143 +143 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -179 +179 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -205 +205 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -242 +242 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+diff --git a/.github/workflows/performance-tests.yml b/.github/workflows/performance-tests.yml
+index 31212ca2..d54eddbb 100644
+--- a/.github/workflows/performance-tests.yml
++++ b/.github/workflows/performance-tests.yml
+@@ -91 +91 @@ jobs:
+-        uses: actions/checkout@v4
++        uses: actions/checkout@v7
+diff --git a/.github/workflows/pr-qa-gate.yml b/.github/workflows/pr-qa-gate.yml
+index 3ac2e6cb..413cb5db 100644
+--- a/.github/workflows/pr-qa-gate.yml
++++ b/.github/workflows/pr-qa-gate.yml
+@@ -30 +30 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -84 +84 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -148 +148 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -205 +205 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -232 +232 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -287 +287 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -375 +375 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -485 +485 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -587 +587 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+diff --git a/.github/workflows/regression-guard.yml b/.github/workflows/regression-guard.yml
+index 07d73e73..2b6ad330 100644
+--- a/.github/workflows/regression-guard.yml
++++ b/.github/workflows/regression-guard.yml
+@@ -30 +30 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+diff --git a/.github/workflows/release-gate.yml b/.github/workflows/release-gate.yml
+index 3bde4f43..0c6dab7c 100644
+--- a/.github/workflows/release-gate.yml
++++ b/.github/workflows/release-gate.yml
+@@ -17 +17 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -46 +46 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -73 +73 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
+index c377df76..b7abf7a9 100644
+--- a/.github/workflows/release.yml
++++ b/.github/workflows/release.yml
+@@ -116 +116 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -172 +172 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -320 +320 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+diff --git a/.github/workflows/sdk-release.yml b/.github/workflows/sdk-release.yml
+index 1d9ced18..07cfd0d9 100644
+--- a/.github/workflows/sdk-release.yml
++++ b/.github/workflows/sdk-release.yml
+@@ -69 +69 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -139 +139 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -209 +209 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -253 +253 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+diff --git a/.github/workflows/sdk-unit-tests.yml b/.github/workflows/sdk-unit-tests.yml
+index bd4932fc..1b0fd685 100644
+--- a/.github/workflows/sdk-unit-tests.yml
++++ b/.github/workflows/sdk-unit-tests.yml
+@@ -61 +61 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -194 +194 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -306 +306 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -322 +322 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -338 +338 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -377 +377 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+diff --git a/.github/workflows/security-scan.yml b/.github/workflows/security-scan.yml
+index 2f3d13ce..d28ba872 100644
+--- a/.github/workflows/security-scan.yml
++++ b/.github/workflows/security-scan.yml
+@@ -16 +16 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -66 +66 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -139 +139 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -178 +178 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -191 +191 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+@@ -358 +358 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7
+diff --git a/.github/workflows/third-party-licenses.yml b/.github/workflows/third-party-licenses.yml
+index 6054532f..dd5acc18 100644
+--- a/.github/workflows/third-party-licenses.yml
++++ b/.github/workflows/third-party-licenses.yml
+@@ -48 +48 @@ jobs:
+-      - uses: actions/checkout@v4
++      - uses: actions/checkout@v7

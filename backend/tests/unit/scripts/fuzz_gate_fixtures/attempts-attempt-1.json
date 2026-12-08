@@ -1,0 +1,24 @@
+{
+ "conclusion": "failure",
+ "created_at": "2026-11-01T20:57:53Z",
+ "display_title": "API fuzzing",
+ "event": "workflow_dispatch",
+ "head_branch": "fix/list-status-filters-955",
+ "head_repository": {
+  "full_name": "Controlvar/controlvar"
+ },
+ "head_sha": "ab7d75f083443a377f6c7730a27e237fd1446cf3",
+ "html_url": "https://github.com/Controlvar/controlvar/actions/runs/41349510973",
+ "id": 41349510973,
+ "name": "API fuzzing",
+ "path": ".github/workflows/fuzz.yml",
+ "repository": {
+  "full_name": "Controlvar/controlvar"
+ },
+ "run_attempt": 1,
+ "run_number": 59,
+ "run_started_at": "2026-11-01T20:57:53Z",
+ "status": "completed",
+ "updated_at": "2026-11-01T21:55:44Z",
+ "workflow_id": 376467985
+}

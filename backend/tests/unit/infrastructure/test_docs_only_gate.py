@@ -325,6 +325,14 @@ NOT_DOCS_TESTS = {
     # Builds its own base and head trees in tmp_path with pages such as
     # "docs/a.md" for scripts/removed_units.py; opens no file under docs/.
     "backend/tests/unit/scripts/test_removed_units.py": "fixture strings only",
+    # Hands scripts/fuzz_gate.py diff TEXTS that name pages such as
+    # "docs/guides/user-guide.md", and commits pages such as "docs/page.md"
+    # to a repository of its own in tmp_path; opens no file under docs/. It
+    # reads a section of CONTRIBUTING.md, which is never docs-only
+    # (scripts/classify_changes.py), so a change to it runs this test.
+    "backend/tests/unit/scripts/test_fuzz_gate.py": (
+        "fixture strings only; a CONTRIBUTING.md section"
+    ),
     # Names made-up pages such as "docs/a.md" in its fixtures; it reads the
     # registries only to compare scripts/rc_evidence.py's reading of them with
     # scripts/doc_claims.py's own, and test_doc_claims.py (DOCS_TESTS) holds
