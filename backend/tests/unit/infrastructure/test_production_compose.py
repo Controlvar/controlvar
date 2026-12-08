@@ -71,6 +71,14 @@ def services(compose) -> Dict[str, Any]:
     return compose["services"]
 
 
+@pytest.fixture(scope="module")
+def default_services(services) -> Dict[str, Any]:
+    """The services a default install starts: those in no Compose profile.
+    The flag relay, under the `relay` profile, has its own tests
+    (test_relay_compose.py)."""
+    return {name: svc for name, svc in services.items() if not svc.get("profiles")}
+
+
 #: The volumes, and the database user, of every install made before the
 #: project was renamed: compose names a volume `<project>_<key>`, and Postgres
 #: applies the user only when it initialises an empty volume.
@@ -92,6 +100,7 @@ def test_compose_upgrade_keeps_the_postgres_volume(compose):
         if isinstance(spec, dict) and spec.get("name")
         else f"{compose['name']}_{key}"
         for key, spec in compose["volumes"].items()
+        if key in ("postgres_data", "redis_data")
     }
     assert volumes == VOLUMES_BEFORE_THE_RENAME
     for service in ("postgres", "api"):
@@ -102,8 +111,8 @@ def test_compose_upgrade_keeps_the_postgres_volume(compose):
 
 
 class TestShape:
-    def test_exactly_the_four_services(self, services):
-        assert set(services) == {"postgres", "redis", "api", "web"}
+    def test_exactly_the_four_services(self, default_services):
+        assert set(default_services) == {"postgres", "redis", "api", "web"}
 
     def test_nothing_is_built(self, services):
         built = sorted(name for name, svc in services.items() if "build" in svc)
@@ -120,8 +129,12 @@ class TestShape:
         command = services["redis"]["command"]
         assert command[command.index("--appendonly") + 1] == "yes"
 
-    def test_only_the_dashboard_publishes_a_port_on_loopback_by_default(self, services):
-        published = sorted(name for name, svc in services.items() if "ports" in svc)
+    def test_only_the_dashboard_publishes_a_port_on_loopback_by_default(
+        self, services, default_services
+    ):
+        published = sorted(
+            name for name, svc in default_services.items() if "ports" in svc
+        )
         assert published == ["web"], published
         assert services["web"]["ports"] == [
             "${HTTP_BIND:-127.0.0.1}:${HTTP_PORT:-8080}:8080"
@@ -140,7 +153,7 @@ class TestShape:
         assert compose["name"] == "experimently-selfhost"
 
     def test_the_named_volumes_are_declared(self, compose):
-        assert set(compose["volumes"]) == {"postgres_data", "redis_data"}
+        assert set(compose["volumes"]) == {"postgres_data", "redis_data", "relay_data"}
 
 
 RELEASE = REPO_ROOT / ".github" / "workflows" / "release.yml"
@@ -178,8 +191,10 @@ class TestPlatform:
             built[service] = listed[0]
         return built
 
-    def test_exactly_api_and_web_name_a_platform(self, services):
-        pinned = sorted(name for name, svc in services.items() if "platform" in svc)
+    def test_exactly_api_and_web_name_a_platform(self, default_services):
+        pinned = sorted(
+            name for name, svc in default_services.items() if "platform" in svc
+        )
         assert pinned == ["api", "web"], (
             f"services with a platform: key: {pinned}, not exactly api and web: "
             "those two images are amd64 only, and postgres and redis publish "
@@ -858,7 +873,14 @@ class TestWorkflow:
                 if str(step.get("uses", "")).startswith("docker/build-push-action@")
             ]
 
-        mine, theirs = builds(upgrade_job), builds(jobs["compose-production"])
+        # compose-production also builds the flag relay, which the previous
+        # release's install that compose-upgrade starts from does not run.
+        mine = builds(upgrade_job)
+        theirs = [
+            b
+            for b in builds(jobs["compose-production"])
+            if b.get("file") != "relay/Dockerfile"
+        ]
         assert [b["tags"] for b in mine] == [
             "compose-upgrade-api:core",
             "compose-upgrade-web:core",
@@ -1459,15 +1481,23 @@ class TestUpgrade:
         assert "then run the `up` command again" in upgrade, upgrade
         assert "starts the dashboard" in upgrade, upgrade
 
-    def test_the_verify_step_counts_every_service(self, services):
+    def test_the_verify_step_counts_every_service(self, services, default_services):
         """`ps` lists only the containers that run, so a dashboard that never
         started is missing rather than unhealthy: step 6 says how many to look
-        for, and each service has a health check, so each can show `healthy`."""
+        for, and each service has a health check, so each can show `healthy`.
+        The count is the default install's; the flag relay, in a profile of its
+        own, is named as one more."""
         words = ("no", "one", "two", "three", "four", "five", "six")
-        assert len(services) < len(words), sorted(services)
+        ordinals = ("", "first", "second", "third", "fourth", "fifth", "sixth")
+        count = len(default_services)
+        assert count + 1 < len(words), sorted(default_services)
         verify = _prose(_upgrade_step(6))
-        counted = f"each of the {words[len(services)]} services is listed and `healthy`"
+        counted = f"each of the {words[count]} services is listed and `healthy`"
         assert counted in verify, f"step 6 does not say {counted!r}: {verify}"
+        profiled = sorted(set(services) - set(default_services))
+        assert profiled == ["relay"], profiled
+        relay = f"With the flag relay on, `relay` is a {ordinals[count + 1]}"
+        assert relay in verify, f"step 6 does not say {relay!r}: {verify}"
         for name, service in services.items():
             assert "healthcheck" in service, f"{name} has no health check"
 

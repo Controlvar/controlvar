@@ -135,6 +135,46 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  # ---------------------------------------------------------------------------
+  # The flag relay (beta): it answers SDKs' flag checks from the server's
+  # ruleset, also while the API is down, and forwards their other requests to
+  # the API. Only with the `relay` profile (COMPOSE_PROFILES=relay in .env):
+  # without it, `up` and `pull` leave this service alone. README.md, "Flag
+  # relay (beta)", says how to turn it on.
+  relay:
+    profiles: [relay]
+    image: ghcr.io/controlvar/controlvar-relay:0.50.0 # x-release-please-version
+    platform: linux/amd64
+    environment:
+      # The API on this project's network. It answers only for the host name
+      # of PUBLIC_BASE_URL, so RELAY_SERVER_HOST is the Host header the relay
+      # sends it: that host name (localhost with generate-env.sh's defaults).
+      CONTROLVAR_API_URL: http://api:8000
+      # An API key with the sdk:ruleset scope, created in the dashboard after
+      # the first start. Empty, the relay stops as it starts and names it.
+      CONTROLVAR_SERVER_KEY: ${CONTROLVAR_SERVER_KEY:-}
+      RELAY_SERVER_HOST: ${RELAY_SERVER_HOST:-}
+      # Empty: the relay answers from its last ruleset with no time limit.
+      RELAY_MAX_STALE_SECONDS: ${RELAY_MAX_STALE_SECONDS:-}
+    # Deliberately no depends_on: the relay must start, and answer from its
+    # stored ruleset, while the API is down. Nor a user: the image's own
+    # (10001) owns the data directory, and the relay refuses one it does not.
+    volumes:
+      - relay_data:/var/lib/controlvar-relay
+    ports:
+      - "${RELAY_BIND:-127.0.0.1}:${RELAY_PORT:-8081}:8081"
+    # The image's own check, on /health/ready instead of /health/live: ready
+    # only while the relay holds a ruleset it may answer from, so `up --wait`
+    # fails on a refused key or Host. A stale ruleset is still ready.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, urllib.request; host, _, port = ((os.environ.get('RELAY_LISTEN') or '').strip() or '127.0.0.1:8081').rpartition(':'); host = host.strip('[]'); host = {'': '127.0.0.1', '0.0.0.0': '127.0.0.1', '::': '::1'}.get(host, host); host = '[%s]' % host if ':' in host else host; urllib.request.build_opener(urllib.request.ProxyHandler({})).open('http://%s:%s/health/ready' % (host, port), timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   redis_data:
+  relay_data:

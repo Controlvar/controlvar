@@ -25,6 +25,17 @@ Given a complete ``.env`` (``--env-file``), it asserts:
    pool, app client and Hosted UI domain (#708), and the roles that must use
    two-step sign-in, LOCAL_AUTH_2FA_REQUIRED_ROLES (#1812), whose empty value
    the API reads as no role.
+7. with the ``relay`` profile (``COMPOSE_PROFILES=relay`` in a copy of the
+   ``.env``, as a reader turns it on), the flag relay joins: five images, the
+   relay's ``ghcr.io/controlvar/controlvar-relay`` at ``--version`` among
+   them, nothing built, ``relay`` and ``web`` the only services publishing a
+   port, the relay's on ``127.0.0.1:8081`` while ``RELAY_BIND`` and
+   ``RELAY_PORT`` are unset, the API at ``http://api:8000``, and each setting
+   in ``RELAY_SETTINGS`` empty unless the ``.env`` sets it. Checks 1-2 read a
+   copy of the ``.env`` without ``COMPOSE_PROFILES``: the default profile.
+
+No value from the ``.env`` or the resolved file is printed: an operator's
+``.env`` holds real keys, and the resolved file holds them in clear.
 
 Usage::
 
@@ -71,6 +82,80 @@ PASSED_SETTINGS = (
     "COGNITO_DOMAIN",
     "LOCAL_AUTH_2FA_REQUIRED_ROLES",
 )
+
+#: The flag relay's profile, and what the relay service must resolve to.
+RELAY_PROFILE = "relay"
+RELAY_REPO = "ghcr.io/controlvar/controlvar-relay"
+RELAY_API_URL = "http://api:8000"
+#: Its settings from ``.env``, each passed ``${NAME:-}``: empty unless set.
+RELAY_SETTINGS = (
+    "CONTROLVAR_SERVER_KEY",
+    "RELAY_SERVER_HOST",
+    "RELAY_MAX_STALE_SECONDS",
+)
+#: Where the relay listens on the host while ``.env`` leaves them unset.
+RELAY_BIND_SETTINGS = ("RELAY_BIND", "RELAY_PORT")
+RELAY_DEFAULT_BIND = ("127.0.0.1", "8081", 8081)
+
+
+def expected_images(profile: str, version: str, relay: bool) -> dict:
+    """The image of each service compose resolves, with or without the relay."""
+    images = {
+        "postgres": "postgres:16-alpine",
+        "redis": "redis:7-alpine",
+        "api": f"ghcr.io/controlvar/controlvar:{profile}-{version}",
+        "web": f"ghcr.io/controlvar/controlvar-web:{profile}-{version}",
+    }
+    if relay:
+        images[RELAY_PROFILE] = f"{RELAY_REPO}:{version}"
+    return images
+
+
+def project_failures(services: dict, images: dict) -> list[str]:
+    """Checks 1-2 (and 7's share of them) on resolved *services*: exactly
+    *images*, nothing built, and only the services that should publish a
+    port. Names and images only: nothing from an environment is printed."""
+    failures = []
+    found = {name: svc.get("image") for name, svc in services.items()}
+    if found != images:
+        failures.append(f"images are {found}, expected {images}")
+    for name, svc in services.items():
+        if "build" in svc:
+            failures.append(f"service {name} has build: {svc['build']}")
+    published = sorted(name for name, svc in services.items() if svc.get("ports"))
+    expected = sorted(n for n in ("web", RELAY_PROFILE) if n in images)
+    if published != expected:
+        failures.append(f"services publishing ports: {published}, expected {expected}")
+    return failures
+
+
+def relay_failures(services: dict, given: dict) -> list[str]:
+    """Check 7 on the relay service of a resolved project: its port while
+    ``.env`` leaves RELAY_BIND and RELAY_PORT unset, its API URL, and each
+    of ``RELAY_SETTINGS`` empty unless *given* sets it (``feature_key_failures``'
+    rule). Names only, never a value."""
+    relay = services.get(RELAY_PROFILE)
+    if relay is None:
+        return [f"the {RELAY_PROFILE} profile resolves no {RELAY_PROFILE} service"]
+    failures = []
+    ports = relay.get("ports") or []
+    bound = [
+        (str(p.get("host_ip")), str(p.get("published")), p.get("target"))
+        for p in ports
+        if isinstance(p, dict)
+    ]
+    if bound != [RELAY_DEFAULT_BIND]:
+        failures.append(
+            f"the relay publishes {bound}, expected [{RELAY_DEFAULT_BIND}] by default"
+        )
+    env = relay.get("environment") or {}
+    if env.get("CONTROLVAR_API_URL") != RELAY_API_URL:
+        failures.append(f"the relay's CONTROLVAR_API_URL is not {RELAY_API_URL}")
+    failures.extend(
+        problem.replace("the api service", "the relay service")
+        for problem in feature_key_failures(env, given, RELAY_SETTINGS)
+    )
+    return failures
 
 
 def feature_key_failures(
@@ -148,32 +233,69 @@ def main() -> int:
         return 2
     profile = settings.get("EXPERIMENTLY_PROFILE") or "core"
 
-    # 1-2. The resolved project.
-    result = compose_config(args.env_file, "--format", "json")
-    if result.returncode != 0:
-        print(f"error: docker compose config failed:\n{result.stderr}", file=sys.stderr)
-        return 1
-    services = json.loads(result.stdout)["services"]
-    expected_images = {
-        "postgres": "postgres:16-alpine",
-        "redis": "redis:7-alpine",
-        "api": f"ghcr.io/controlvar/controlvar:{profile}-{args.version}",
-        "web": f"ghcr.io/controlvar/controlvar-web:{profile}-{args.version}",
-    }
-    images = {name: svc.get("image") for name, svc in services.items()}
-    if images != expected_images:
-        failures.append(f"images are {images}, expected {expected_images}")
-    for name, svc in services.items():
-        if "build" in svc:
-            failures.append(f"service {name} has build: {svc['build']}")
-    published = sorted(name for name, svc in services.items() if svc.get("ports"))
-    if published != ["web"]:
-        failures.append(f"services publishing ports: {published}, expected ['web']")
-    print(f"resolved images: {sorted(images.values())}")
-
-    # 3-4. The refusals, each naming its setting.
     with tempfile.TemporaryDirectory() as tmp:
         probe = Path(tmp) / "probe.env"
+
+        # 1-2. The resolved project, in the default profile: a copy of the
+        # .env without COMPOSE_PROFILES, which compose reads from the file.
+        write_env(probe, [(k, v) for k, v in pairs if k != "COMPOSE_PROFILES"])
+        result = compose_config(probe, "--format", "json")
+        if result.returncode != 0:
+            print(
+                f"error: docker compose config failed:\n{result.stderr}",
+                file=sys.stderr,
+            )
+            return 1
+        services = json.loads(result.stdout)["services"]
+        failures.extend(
+            project_failures(
+                services, expected_images(profile, args.version, relay=False)
+            )
+        )
+        images = {name: svc.get("image") for name, svc in services.items()}
+        print(f"resolved images: {sorted(images.values())}")
+
+        # 7. The relay profile, as a reader turns it on: COMPOSE_PROFILES in
+        # the .env, with RELAY_BIND and RELAY_PORT left out (the default port),
+        # without and then with each relay setting.
+        relay_base = [
+            (k, v)
+            for k, v in pairs
+            if k not in ("COMPOSE_PROFILES", *RELAY_BIND_SETTINGS, *RELAY_SETTINGS)
+        ] + [("COMPOSE_PROFILES", RELAY_PROFILE)]
+        relay_markers = {
+            name: f"set-in-the-env-file-{n}" for n, name in enumerate(RELAY_SETTINGS, 1)
+        }
+        for description, probe_pairs, given in (
+            ("relay profile, relay settings not in .env", relay_base, {}),
+            (
+                "relay profile, relay settings in .env",
+                relay_base + list(relay_markers.items()),
+                relay_markers,
+            ),
+        ):
+            write_env(probe, probe_pairs)
+            resolved = compose_config(probe, "--format", "json")
+            if resolved.returncode != 0:
+                failures.append(
+                    f"{description}: docker compose config failed: "
+                    f"{resolved.stderr.strip()}"
+                )
+                continue
+            relay_services = json.loads(resolved.stdout)["services"]
+            problems = project_failures(
+                relay_services, expected_images(profile, args.version, relay=True)
+            ) + relay_failures(relay_services, given)
+            failures.extend(f"{description}: {problem}" for problem in problems)
+            if not problems:
+                relay_images = sorted(s.get("image") for s in relay_services.values())
+                print(
+                    f"ok  {description}: {len(relay_images)} images "
+                    f"{relay_images}; the relay on "
+                    f"{RELAY_DEFAULT_BIND[0]}:{RELAY_DEFAULT_BIND[1]}"
+                )
+
+        # 3-4. The refusals, each naming its setting.
         cases = []
         for name in REQUIRED:
             cases.append(

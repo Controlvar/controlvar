@@ -9,7 +9,11 @@ name: Compose Production
 # published names the compose file resolves to. That proves the file's shape
 # and the images' behaviour under it, not the published bytes: this job pulls
 # neither app image (`--pull never`), by design, since the published images
-# are the previous release's and this job tests this change's.
+# are the previous release's and this job tests this change's. Then it turns
+# on the flag relay's profile, as the README's "Flag relay (beta)" does, with
+# this change's relay build under its published name: the relay must refuse
+# to turn healthy without RELAY_SERVER_HOST, and with it answer a flag as the
+# API does, also with the API stopped and after a restart.
 #
 # compose-upgrade (#1807) runs the README's own blocks, extracted from the
 # page (scripts/compose_upgrade.sh): it installs the previous release from a
@@ -36,6 +40,9 @@ on:
       - deploy/compose/README.md
       - backend/**
       - frontend/**
+      # The flag relay's image: its code and the SDK evaluator it copies.
+      - relay/**
+      - sdk/python/**
       - tests/alb/rehearse.sh
       - tests/web/access_log.sh
       - scripts/check_compose_config.py
@@ -55,6 +62,8 @@ on:
       - deploy/compose/README.md
       - backend/**
       - frontend/**
+      - relay/**
+      - sdk/python/**
       - tests/alb/rehearse.sh
       - tests/web/access_log.sh
       - scripts/check_compose_config.py
@@ -152,6 +161,19 @@ jobs:
           load: true
           tags: experimently-web:core
           cache-from: type=gha,scope=web
+
+      # The flag relay's image, as Docker Smoke builds it, reading its cache.
+      # Retagged to the published name below, once its profile is on.
+      - name: Build flag relay image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: relay/Dockerfile
+          build-args: |
+            OS_PACKAGES_REFRESHED=${{ steps.os-packages.outputs.date }}
+          load: true
+          tags: controlvar-relay:compose
+          cache-from: type=gha,scope=relay
 
       # The dashboard's access log writes no query string (#1098), checked in
       # the image just built: the rendered nginx config, then the lines three
@@ -270,13 +292,166 @@ jobs:
           done
           echo "ok  postgres, redis and api publish no host port"
 
+      # The flag relay (beta), turned on as README.md's "Flag relay (beta)"
+      # says: the lines it gives are appended to .env, COMPOSE_PROFILES among
+      # them, and the stack's own `up -d --wait` starts the relay. Its image is
+      # this change's build under the name compose resolves (`--pull never`).
+      # Without RELAY_SERVER_HOST the relay sends the Host `api:8000`, which
+      # the API refuses: `up --wait` must fail and /health must give the
+      # relay's own sentence for it. With it: healthy on 127.0.0.1:8081, and
+      # a flag through the relay equals the API's answer, also once the API
+      # is stopped (health `stale`, ready 200) and again after the relay
+      # restarts with the API still stopped, from its volume. The sign-in
+      # token and both keys are masked as soon as they exist and never
+      # printed; no body or .env is printed either. A trap brings the API
+      # back, healthy, however the step ends.
+      - name: Flag relay under its profile, with the server stopped
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          dc() { docker compose -f "$PROD_COMPOSE" "$@"; }
+          ENV_FILE=deploy/compose/.env
+          set -a
+          # shellcheck disable=SC1091
+          . deploy/compose/.env
+          set +a
+          host=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.urlparse(sys.argv[1]).hostname)' "$PUBLIC_BASE_URL")
+          base="http://127.0.0.1:${HTTP_PORT:-8080}"
+          relay="http://127.0.0.1:8081"
+          flag=compose-relay-flag
+          evaluate="/api/v1/feature-flags/evaluate/${flag}?user_id=compose-relay-user"
+          local_line="GET /api/v1/feature-flags/evaluate/{flag_key} 200 local"
+          host_refused=$(python3 -I -c 'import sys; sys.path.insert(0, "relay"); from controlvar_relay.settings import POLL_HOST_REFUSED; print(POLL_HOST_REFUSED)')
+          work=$(mktemp -d)
+
+          services=$(dc config --services | sort | paste -sd' ' -)
+          [ "$services" = "api postgres redis web" ] || fail "without the relay profile compose lists: $services"
+          echo "ok  without the relay profile compose lists four services: $services"
+
+          # The first administrator signs in through the dashboard's port;
+          # the relay's key (sdk:ruleset) and an app's key, and one flag, on.
+          jq -n '{email: env.FIRST_SUPERUSER, password: env.FIRST_SUPERUSER_PASSWORD}' > "$work/sign-in.json"
+          code=$(curl -s -o "$work/token.json" -w '%{http_code}' -X POST -H "Host: $host" \
+            -H 'content-type: application/json' -d @"$work/sign-in.json" "$base/api/v1/auth/login")
+          [ "$code" = "200" ] || fail "the first administrator's sign-in answered $code"
+          token=$(jq -er .access_token "$work/token.json")
+          echo "::add-mask::$token"
+          printf 'Authorization: Bearer %s\n' "$token" > "$work/auth.h"
+          new_key() {
+            curl -sf -X POST -H "Host: $host" -H @"$work/auth.h" -H 'content-type: application/json' \
+              -d "$1" "$base/api/v1/api-keys" | jq -er .key
+          }
+          server_key=$(new_key '{"name":"compose-relay","scopes":["sdk:ruleset"]}')
+          echo "::add-mask::$server_key"
+          client_key=$(new_key '{"name":"compose-relay-client"}')
+          echo "::add-mask::$client_key"
+          printf 'X-API-Key: %s\n' "$client_key" > "$work/client.h"
+          jq -n --arg key "$flag" '{key: $key, name: $key, rollout_percentage: 100, is_active: true}' > "$work/flag.json"
+          code=$(curl -s -o "$work/flag-made.json" -w '%{http_code}' -X POST -H "Host: $host" -H @"$work/auth.h" \
+            -H 'content-type: application/json' -d @"$work/flag.json" "$base/api/v1/feature-flags/")
+          [ "$code" = "201" ] || fail "creating the flag answered $code"
+          code=$(curl -s -o "$work/direct.json" -w '%{http_code}' -H "Host: $host" -H @"$work/client.h" "$base$evaluate")
+          [ "$code" = "200" ] || fail "the flag from the API: HTTP $code"
+          jq -e '.enabled == true' "$work/direct.json" > /dev/null || fail "the flag is not on at the API"
+
+          # The README's lines, but RELAY_SERVER_HOST: the relay is refused.
+          printf '%s=%s\n' COMPOSE_PROFILES "relay" >> "$ENV_FILE"
+          printf '%s=%s\n' CONTROLVAR_SERVER_KEY "$server_key" >> "$ENV_FILE"
+          [ "$(stat -c %a "$ENV_FILE")" = "600" ] || fail ".env is no longer readable by its owner only"
+          relay_image=$(dc config --format json | jq -er .services.relay.image)
+          docker tag controlvar-relay:compose "$relay_image"
+          echo "relay: $relay_image"
+          if dc up -d --wait --no-build --pull never --wait-timeout 90; then
+            fail "the relay turned healthy without RELAY_SERVER_HOST"
+          fi
+          curl -s -o "$work/health.json" "$relay/health" || true
+          jq -e --arg sentence "$host_refused" '.status == "no_ruleset" and .last_error == $sentence' "$work/health.json" > /dev/null \
+            || fail "without RELAY_SERVER_HOST the relay's /health is not the Host refusal: $(jq -c '{status, last_error}' "$work/health.json" 2> /dev/null || true)"
+          echo "ok  without RELAY_SERVER_HOST up --wait fails; /health: $host_refused"
+
+          # With RELAY_SERVER_HOST, the host name of PUBLIC_BASE_URL.
+          printf '%s=%s\n' RELAY_SERVER_HOST "$host" >> "$ENV_FILE"
+          dc up -d --wait --no-build --pull never --wait-timeout 120
+          port=$(dc port relay 8081)
+          [ "$port" = "127.0.0.1:8081" ] || fail "the relay publishes $port, expected 127.0.0.1:8081"
+          data_dir=$(dc exec -T relay python -c "import os; s = os.stat('/var/lib/controlvar-relay'); print('%d:%d %o' % (s.st_uid, s.st_gid, s.st_mode & 0o777))")
+          [ "$data_dir" = "10001:10001 700" ] || fail "the relay's data directory is $data_dir, expected 10001:10001 700"
+          echo "ok  with RELAY_SERVER_HOST the relay is healthy on $port; its data directory is $data_dir"
+          curl -s -o "$work/health.json" "$relay/health" || true
+          jq -e '.status == "ok"' "$work/health.json" > /dev/null || fail "the healthy relay's /health is not ok"
+          version=$(jq -c .ruleset_version "$work/health.json")
+          code=$(curl -s -o "$work/relayed.json" -w '%{http_code}' -H @"$work/client.h" "$relay$evaluate")
+          [ "$code" = "200" ] || fail "the flag through the relay: HTTP $code"
+          cmp -s "$work/direct.json" "$work/relayed.json" || fail "the flag through the relay differs from the API's answer"
+          echo "ok  the flag through the relay = the API's answer"
+
+          # The API stopped: the relay answers from what it holds.
+          trap 'dc up -d --wait --no-build --pull never api' EXIT
+          dc stop api
+          status=""
+          for _ in $(seq 1 90); do
+            curl -s -o "$work/health.json" "$relay/health" || true
+            status=$(jq -r '.status // empty' "$work/health.json" 2> /dev/null || true)
+            [ "$status" = "stale" ] && break
+            sleep 1
+          done
+          [ "$status" = "stale" ] || fail "with the API stopped the relay's health is '$status', expected stale"
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$relay/health/ready" || true)
+          [ "$code" = "200" ] || fail "with the API stopped the relay's readiness is HTTP $code, expected 200"
+          code=$(curl -s -o "$work/stopped.json" -w '%{http_code}' -H @"$work/client.h" "$relay$evaluate")
+          [ "$code" = "200" ] || fail "the flag through the relay with the API stopped: HTTP $code"
+          cmp -s "$work/direct.json" "$work/stopped.json" || fail "with the API stopped the flag differs from the API's answer"
+          echo "ok  with the API stopped: health stale, ready 200, the same answer"
+
+          # The relay restarted with the API still stopped: from its volume.
+          dc restart relay
+          code=""
+          for _ in $(seq 1 60); do
+            code=$(curl -s -o "$work/health.json" -w '%{http_code}' "$relay/health" || true)
+            [ "$code" = "200" ] && break
+            sleep 1
+          done
+          [ "$code" = "200" ] || fail "after a restart with the API stopped the relay's /health is HTTP $code"
+          jq -e --argjson version "$version" '.status == "stale" and .ruleset_version == $version' "$work/health.json" > /dev/null \
+            || fail "after a restart the relay is not stale on the ruleset it held"
+          code=$(curl -s -o "$work/restarted.json" -w '%{http_code}' -H @"$work/client.h" "$relay$evaluate")
+          [ "$code" = "200" ] || fail "the flag through the restarted relay: HTTP $code"
+          cmp -s "$work/direct.json" "$work/restarted.json" || fail "after a restart the flag differs from the API's answer"
+          echo "ok  restarted with the API stopped: stale, the same ruleset, the same answer"
+
+          dc logs --no-color --no-log-prefix relay > "$work/relay.log"
+          answered=$(grep -cF "$local_line" "$work/relay.log" || true)
+          [ "$answered" = "3" ] || fail "the relay's log has $answered '$local_line' lines, expected 3"
+          echo "ok  the three answers were the relay's own (local)"
+
+          dc up -d --wait --no-build --pull never api
+          trap - EXIT
+          echo "ok  the API is back and healthy"
+
       - name: Container logs (on failure)
         if: failure()
         run: docker compose -f "$PROD_COMPOSE" logs --no-color --tail=200
 
+      # With COMPOSE_PROFILES=relay in .env, this removes the relay and its
+      # volume too.
       - name: Tear down
         if: always()
         run: docker compose -f "$PROD_COMPOSE" down -v --remove-orphans
+
+      # A container or volume compose did not remove (the relay's, were its
+      # profile not in .env) would outlive the job unseen.
+      - name: Nothing of the project remains
+        if: always()
+        run: |
+          set -euo pipefail
+          project=$(sed -n 's/^name: *//p' "$PROD_COMPOSE")
+          [ -n "$project" ] || { echo "::error::no name: in $PROD_COMPOSE"; exit 1; }
+          left=$(docker ps -aq --filter "label=com.docker.compose.project=$project"; docker volume ls -q --filter "label=com.docker.compose.project=$project")
+          if [ -n "$left" ]; then
+            echo "::error::left after the teardown: $(echo "$left" | tr '\n' ' ')"
+            exit 1
+          fi
+          echo "ok  no container or volume of $project remains"
 
   compose-upgrade:
     name: Compose Upgrade
