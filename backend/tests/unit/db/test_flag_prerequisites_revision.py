@@ -76,7 +76,7 @@ def test_it_extends_t2013_flag_approvals_and_fits_the_version_table():
 
 def test_this_revision_is_extended_by_t1932_experiment_coverage_and_nothing_else():
     """``t1932_experiment_coverage`` (#1932) is its only child, and the heads
-    test is the core head's now (``test_experiment_coverage_revision.py``)."""
+    test is the core head's (``test_guardrails_revision.py``)."""
     script = _script()
     children = [
         r.revision

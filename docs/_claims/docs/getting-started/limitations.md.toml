@@ -130,7 +130,7 @@ by = [
 ]
 
 [[unit]]
-text = "A revenue, count, duration or custom metric's sample-size plan, daily series and Live tab by its values | Each is of the share of users who sent the metric's event, as for a conversion. CUPED does not analyse these metrics."
+text = "A revenue, count, duration or custom metric's Live tab by its values | It is of the share of users who sent the metric's event, as for a conversion. CUPED does not analyse these metrics."
 by = ["test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_other_analyses_of_a_revenue_metric_stay_on_the_share_of_buyers"]
 
 [[unit]]
@@ -340,13 +340,6 @@ by = [
     "test:backend/tests/integration/api/test_two_factor_sign_in_api.py::test_every_role_manages_its_own_and_only_a_superuser_resets_others",
     "test:backend/tests/unit/infrastructure/test_production_compose.py::TestTwoStepRoles",
     "test:backend/tests/unit/chart/test_chart_render.py::test_the_two_step_roles_example_reaches_both_api_containers",
-]
-
-[[unit]]
-text = "SAML sign-in | Not available. OIDC sign-in is, with the sso module (full profile)."
-by = [
-    "test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py::test_a_saml_acs_token_is_still_not_a_session",
-    "test:modules/backend/tests/unit/services/test_sso_service.py::TestNonceInTheAuthorizationURL::test_an_oidc_provider_gets_the_nonce",
 ]
 
 [[unit]]
@@ -716,3 +709,28 @@ by = [
 [[unit]]
 text = "A segment edit that changes only the flags whose rules use the segment | It also changes every flag that requires one of those flags."
 by = ["test:backend/tests/integration/api/test_segment_targeting_api.py::test_flag_agrees_with_segment_evaluate", "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_every_route_answers_every_user_alike"]
+
+[[unit]]
+text = "SAML sign-in started from the identity provider's portal | Refused: a SAML sign-in starts from the dashboard's Sign in with SSO (the sso module, full profile). See SSO."
+by = ["test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_response_started_from_the_identity_provider_is_refused"]
+
+[[unit]]
+text = "SAML single logout, or ending a session from the identity provider | Signing out ends the dashboard session only. Removing a user at the identity provider leaves their account active, and a session already issued lasts until it expires."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_the_metadata_carries_what_an_idp_reads",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_signed_response_becomes_a_session",
+]
+
+[[unit]]
+text = "An identity provider that encrypts assertions or requires signed authentication requests | A SAML sign-in through it fails with sso_failed: turn assertion encryption off, and accept unsigned requests."
+by = [
+    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_only_the_http_post_binding_and_only_the_sign_in_start_sends_a_request",
+    "test:modules/backend/tests/unit/sso/test_saml_library_validation.py::test_the_library_refuses",
+]
+
+[[unit]]
+text = "SAML sign-in for API or CLI callers | None: a SAML sign-in starts from the dashboard and ends in the dashboard's session."
+by = [
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_signed_response_becomes_a_session",
+    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_only_the_http_post_binding_and_only_the_sign_in_start_sends_a_request",
+]

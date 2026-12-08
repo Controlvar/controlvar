@@ -2135,8 +2135,8 @@ MECHANISMS: Dict[str, Mechanism] = {
         holds=_whole(
             "docs/sdk/visual.md",
             "Not yet available",
-            "The visual editor is not yet available in Controlvar, and nothing in"
-            " Controlvar offers this script yet.",
+            "The visual editor is not yet available in Controlvar, and no dashboard"
+            " page offers this script yet.",
         ),
     ),
     # The limitations page's lines about the visual script sit under a heading

@@ -121,11 +121,31 @@ ARG_NAME = "OS_PACKAGES_REFRESHED"
 DATE_STEP_ID = "os-packages"
 DATE_VALUE = "${{ steps.os-packages.outputs.date }}"
 DATE_RUN = """printf 'date=%s\\n' "$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT\""""
-#: The two Dockerfiles whose runtime stage upgrades the OS packages.
+#: The Dockerfiles whose runtime stage upgrades the OS packages.
 UPGRADING = {
     "backend/Dockerfile": "apt-get upgrade",
     "frontend/Dockerfile": "apk upgrade",
+    "relay/Dockerfile": "apt-get upgrade",
 }
+
+
+@pytest.mark.unit
+@pytest.mark.regression
+def test_the_relay_image_upgrades_debian_packages():
+    """The flag relay's image (relay/Dockerfile) starts from the same
+    python:*-slim base as the API's, for the same reason: its runtime stage
+    runs `apt-get update && apt-get upgrade -y`."""
+    runs = [
+        i
+        for i in _stage_instructions(
+            (REPO_ROOT / "relay" / "Dockerfile").read_text(), "runtime"
+        )
+        if "apt-get upgrade" in i
+    ]
+    assert len(runs) == 1, runs
+    update = runs[0].find("apt-get update")
+    upgrade = runs[0].find("apt-get upgrade -y")
+    assert 0 <= update < upgrade, runs[0]
 
 
 def _upgrade_layer(path: Path, needle: str) -> tuple[str, str]:
@@ -288,6 +308,9 @@ def test_the_reader_finds_every_kind_of_build():
         ("pr-qa-gate.yml", "build-push-action", "frontend/Dockerfile"),
         ("release.yml", "build-push-action", "backend/Dockerfile"),
         ("release.yml", "build-push-action", "frontend/Dockerfile"),
+        ("security-scan.yml", "build-push-action", "relay/Dockerfile"),
+        ("pr-qa-gate.yml", "build-push-action", "relay/Dockerfile"),
+        ("release.yml", "build-push-action", "relay/Dockerfile"),
         ("deploy.yml", "docker build", "backend/Dockerfile"),
         ("deploy.yml", "docker build", "frontend/Dockerfile"),
         ("doc-examples.yml", "bake", "backend/Dockerfile"),

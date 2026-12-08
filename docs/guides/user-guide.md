@@ -279,6 +279,9 @@ To follow one result from a visitor's click to this page on the demo stack, see 
 
 Which events count, and which do not, is on [How events count](how-events-count.md).
 
+**Refresh results** computes the results on screen again from the data stored now, and the line
+beside it shows when they were computed.
+
 #### Experiment Summary Card
 
 Shows at a glance:
@@ -413,9 +416,16 @@ chosen. The Bayesian analysis is not computed for a segment. How the numbers are
 
 #### Trend Chart
 
-Shows conversion rate over time for each variant. Two modes:
+Shows the primary metric over time for each variant: its conversion rate, or for a revenue,
+count, duration or custom metric its mean per user, in the metric's own units and headed by what
+it is ("Daily Trends — revenue per user"). Two modes:
 - **Cumulative**: Running total from experiment start (recommended — smooths noise)
 - **Daily**: Day-by-day rate (useful for detecting novelty effects or day-of-week patterns)
+
+For a mean, the chart's caption says the same as this: Cumulative is the revenue per user (or
+events, duration or value per user) of the users assigned so far, from their events so far, users
+with none counted as 0; its last point is the mean on the Overview. Daily is the day's increase in
+their total, over the users assigned that day.
 
 #### Sample Size
 
@@ -427,6 +437,11 @@ detect the smallest lift you care about, and how far the experiment has got.
 - **Baseline conversion rate**: the rate observed in the control variant on the primary metric
   so far ("Observed in control so far: 11.8% (2,140 users)"), or the rate you typed ("Entered by
   you").
+- For a revenue, count, duration or custom metric, **Baseline revenue per user** (or events,
+  duration or value per user) and **Standard deviation per user** in its place: the control's mean
+  and standard deviation per user so far, users with none counted as 0 ("Observed in control so
+  far: 12.40 per user, standard deviation 58.20, over 4,812 users"), or the two you typed. Enter
+  both, or neither.
 - **Minimum detectable effect**: the effect saved with the experiment ("Set when this experiment
   was created"), or 5% relative when none was saved ("Default — no effect was saved with this
   experiment"), unless you change it. Relative means 12% → 12.6%, not 17%. The saved effect is
@@ -449,10 +464,10 @@ The tab also says when:
 
 - **no users have been assigned yet**, or there is no rate to plan from (no control conversions,
   or every control user converted): type the rate you expect;
-- **the metric is not a conversion**: the plan is for a conversion rate whatever the metric's
-  type, so a revenue, count, duration or custom metric's plan is for the share of users who send
-  its event. The Power Calculator plans conversion rates only too, and the
-  tab says so;
+- **the metric is not a conversion**: a revenue, count, duration or custom metric's plan is for
+  its mean per user, as its results are: "5% means 12.40 → 13.02". With no mean to plan from (the
+  control's mean so far is 0, or its values do not vary, or there is only one control user so far)
+  the tab says so: type the values you expect;
 - **a fixed sample size is a guide only**: a bandit, an uneven split, sequential testing or
   Bayesian analysis.
 

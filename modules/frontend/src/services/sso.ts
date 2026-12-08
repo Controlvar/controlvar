@@ -212,6 +212,12 @@ const PROVIDER_NAMES: Record<string, string> = {
 };
 
 /**
+ * `provider=saml`: a SAML sign-in. Its identity provider has no name here, so
+ * the copy says "your identity provider".
+ */
+const SAML = 'saml';
+
+/**
  * The four parameters from a query, each checked the way the API writes it:
  * a provider from the enum, an OAuth error code, an id-shaped request id.
  * Anything else is dropped — the URL can be hand-made, and none of it is
@@ -225,7 +231,10 @@ export function readSsoErrorParams(
   if (!code) return null;
   const out: SsoErrorParams = { sso_error: /^[a-z_]{1,64}$/.test(code) ? code : 'unknown' };
   const provider = first(query.provider);
-  if (provider && Object.prototype.hasOwnProperty.call(PROVIDER_NAMES, provider)) {
+  if (
+    provider &&
+    (provider === SAML || Object.prototype.hasOwnProperty.call(PROVIDER_NAMES, provider))
+  ) {
     out.provider = provider;
   }
   const idp = first(query.idp_error);
@@ -257,7 +266,8 @@ export interface SsoCopyContext {
 
 /** The copy for `/login?sso_error=...` (spec-v3 §10). The IdP's own text is never shown. */
 export function ssoErrorMessage(params: SsoErrorParams, ctx: SsoCopyContext): string {
-  const provider = params.provider ? PROVIDER_NAMES[params.provider] : undefined;
+  const saml = params.provider === SAML;
+  const provider = params.provider && !saml ? PROVIDER_NAMES[params.provider] : undefined;
   const Provider = provider ?? 'Your identity provider';
   const domain = ctx.domain || 'your domain';
   const id = params.request_id;
@@ -265,7 +275,12 @@ export function ssoErrorMessage(params: SsoErrorParams, ctx: SsoCopyContext): st
     case 'sso_expired':
       return 'Your sign-in took too long and expired. Start again.';
     case 'sso_state':
-      return `We couldn't confirm this sign-in was started in this browser. Start again from this page. If it keeps happening, make sure cookies are allowed for ${cookieHost()}.`;
+      // A SAML sign-in uses no cookie, so there is no cookie advice to give.
+      return saml
+        ? "We couldn't match this sign-in to one started from this page. Start again from this page."
+        : `We couldn't confirm this sign-in was started in this browser. Start again from this page. If it keeps happening, make sure cookies are allowed for ${cookieHost()}.`;
+    case 'sso_unsolicited':
+      return "This sign-in was started from your identity provider's portal. Start it here: choose Sign in with SSO and enter your work email.";
     case 'sso_idp_error':
       return (
         `${Provider} did not complete the sign-in${params.idp_error ? ` (${params.idp_error})` : ''}. ` +
@@ -294,7 +309,8 @@ export function ssoErrorMessage(params: SsoErrorParams, ctx: SsoCopyContext): st
     case 'sso_not_configured':
       return `Single sign-on isn't set up for ${domain}. Sign in with your password, or ask your administrator.`;
     case 'sso_saml_only':
-      return `SAML sign-in isn't available yet. Ask your administrator to set up OIDC sign-in for ${ctx.domain || 'your domain'}.`;
+      // No longer sent; a link that still carries it gets this.
+      return `Single sign-on for ${domain} could not start. Start again, or ask your administrator.`;
     case 'sso_failed':
       return id
         ? `Sign-in with ${provider ?? 'your identity provider'} failed. Your administrator can find the details in the API log (Request ID: ${id}).`

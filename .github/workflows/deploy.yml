@@ -589,16 +589,18 @@ jobs:
 
       - name: Notify deployment started
         if: env.SLACK_ON == 'true'
-        uses: slackapi/slack-github-action@v1.26.0
+        uses: slackapi/slack-github-action@v4.1.0
+        # The payload is parsed as YAML, so the whole message is one JSON
+        # string (toJSON): a dispatch input cannot end it or add a key. The
+        # template is a JSON literal so its line breaks are \n.
         with:
-          channel-id: '#deployments'
-          slack-message: |
-            *${{ inputs.environment }} deployment starting${{ inputs.override_alarms && ' -- ALARMS OVERRIDDEN, unwatched' || '' }}*
-            Version: `${{ inputs.version }}`
-            Profile: `${{ inputs.profile }}`${{ inputs.profile == 'core' && ' (warning: unsigned compliance audit log)' || '' }}
-            Triggered by: ${{ github.actor }}
-        env:
-          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          method: chat.postMessage
+          token: ${{ secrets.SLACK_BOT_TOKEN }}
+          # Without it v4 returns success on a rejected token.
+          errors: true
+          payload: |
+            channel: "#deployments"
+            text: ${{ toJSON(format(fromJSON('"*{0} deployment starting{1}*\nVersion: `{2}`\nProfile: `{3}`{4}\nTriggered by: {5}\n"'), inputs.environment, inputs.override_alarms && ' -- ALARMS OVERRIDDEN, unwatched' || '', inputs.version, inputs.profile, inputs.profile == 'core' && ' (warning: unsigned compliance audit log)' || '', github.actor)) }}
         continue-on-error: true
 
       # ---- Everything above only reads. Everything below changes AWS. ----
@@ -1512,17 +1514,14 @@ jobs:
 
       - name: Notify deployment result
         if: always() && env.SLACK_ON == 'true'
-        uses: slackapi/slack-github-action@v1.26.0
+        uses: slackapi/slack-github-action@v4.1.0
         with:
-          channel-id: '#deployments'
-          slack-message: |
-            *${{ inputs.environment }} deployment ${{ job.status }}${{ inputs.override_alarms && ' -- ALARMS OVERRIDDEN, unwatched' || '' }}*: `${{ inputs.version }}` (${{ inputs.profile }})
-            API: ${{ steps.summary.outputs.api_slack || 'see the run summary' }}
-            Dashboard: ${{ steps.dashboard-rollout.outputs.outcome || 'not rolled out' }}
-            Deployed by: ${{ github.actor }}
-            Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        env:
-          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          method: chat.postMessage
+          token: ${{ secrets.SLACK_BOT_TOKEN }}
+          errors: true
+          payload: |
+            channel: "#deployments"
+            text: ${{ toJSON(format(fromJSON('"*{0} deployment {1}{2}*: `{3}` ({4})\nAPI: {5}\nDashboard: {6}\nDeployed by: {7}\nRun: {8}/{9}/actions/runs/{10}\n"'), inputs.environment, job.status, inputs.override_alarms && ' -- ALARMS OVERRIDDEN, unwatched' || '', inputs.version, inputs.profile, steps.summary.outputs.api_slack || 'see the run summary', steps.dashboard-rollout.outputs.outcome || 'not rolled out', github.actor, github.server_url, github.repository, github.run_id)) }}
         continue-on-error: true
 
       # One line, once per run, only when there is no token to post with: a

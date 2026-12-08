@@ -12,7 +12,7 @@ runbook's and the page's sections only); what a release before the table's
 readers does with it, and so the upgrade order;
 and that every section about an earlier revision that names
 ``t2013_flag_approvals`` also says this one is undone before it
-(``t1932_experiment_coverage``, #1932, is undone first now). The behaviour is
+(``t2217_alert_hooks``, #2217, is undone first now). The behaviour is
 the one ``test_flag_prerequisites_migration.py`` measures.
 """
 
@@ -126,8 +126,8 @@ def test_the_migrations_pages_section_says_it_too(said):
 
 def test_the_migrations_pages_command_undoes_this_revision_alone():
     """The section's command names this revision's ``down_revision``. The
-    page's generic commands follow ``t1932_experiment_coverage``'s section now
-    (#1932), which comes after this one."""
+    page's generic commands follow ``t2217_alert_hooks``' section now (#2217),
+    three sections after this one."""
     (found,) = [
         s for s in _sections(MIGRATIONS_PAGE) if s.startswith(f"### {PAGE_SECTION}\n")
     ]
@@ -137,7 +137,7 @@ def test_the_migrations_pages_command_undoes_this_revision_alone():
 
 
 def test_the_migrations_pages_history_names_this_revision_below_the_head():
-    """``t1932_experiment_coverage`` (#1932) is the head the page shows now."""
+    """``t2217_alert_hooks`` (#2217) is the head the page shows now."""
     page = MIGRATIONS_PAGE.read_text(encoding="utf-8")
     assert (
         f"{PREVIOUS} -> {REVISION}, Flag prerequisites: the flags each flag requires\n"
@@ -196,7 +196,7 @@ def test_every_place_that_says_what_is_answered_says_all_of_it():
 
 #: The sentence each earlier section carries, after the one about
 #: ``t2013_flag_approvals``. Neither downgrade is the first any more:
-#: ``t1932_experiment_coverage``'s (#1932) is.
+#: ``t2217_alert_hooks``' (#2217) is.
 FROM_THIS_RELEASE = (
     f"From a release that carries `{REVISION}`, it also runs that revision's "
     "downgrade, which drops `flag_prerequisites`, every flag's prerequisites, "

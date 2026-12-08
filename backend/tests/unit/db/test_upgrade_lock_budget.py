@@ -89,8 +89,13 @@ class Release:
 #: that run ``t2013_flag_approvals`` already holds the lock on
 #: ``feature_flags``, so ``t2014_flag_prerequisites``' block waits for
 #: nothing; from a database already at ``t2013_flag_approvals`` (an install
-#: from ``main``) it can wait the whole 0.5 s. A tuple of records, not a dict
-#: keyed by release:
+#: from ``main``) it can wait the whole 0.5 s. 0.51.0's starts at 0.50.0's
+#: heads and runs ``t2218_guardrails``, which has two blocks of ``'500ms'``:
+#: one for the lock its new table's foreign key takes on ``metrics``, then
+#: one for the lock the foreign key it adds takes on ``rollout_schedules``,
+#: 1 s in all; then ``t2217_alert_hooks``, which has one block of
+#: ``'250ms'``, for the creation of its own table, 0.25 s. 0.51.0's sum is
+#: 1.25 s. A tuple of records, not a dict keyed by release:
 #: ``test_engine_versions_frozen.py`` reads a dict keyed ``N.N.N`` as a table of
 #: stats-engine pins, and these are product releases.
 RELEASES: Tuple[Release, ...] = (
@@ -123,6 +128,14 @@ RELEASES: Tuple[Release, ...] = (
             "t2014_flag_prerequisites": 0.5,
             "t1932_experiment_coverage": 1,
         },
+    ),
+    # t2218: 500 ms on metrics (creating its table, whose foreign key
+    # references it), then 500 ms on rollout_schedules (adding the foreign key
+    # that references it). t2217: 250 ms on the creation of its own table.
+    Release(
+        name="0.51.0",
+        start_heads=("t1932_experiment_coverage", "modules_0006_saml_requests"),
+        declared={"t2218_guardrails": 1, "t2217_alert_hooks": 0.25},
     ),
 )
 
@@ -294,7 +307,7 @@ def test_0_50_0_starts_at_0_49_0s_heads_and_declares_two_and_a_half_seconds():
     entry = release("0.50.0")
     assert entry.start_heads == ("t1934_metric_window", "modules_0006_saml_requests")
     assert end_heads("0.49.0") == entry.start_heads
-    assert end_heads("0.50.0") is None
+    assert end_heads("0.50.0") == release("0.51.0").start_heads
     # The walk is sorted by id; the run applies them in the chain's order,
     # the experiments block last.
     assert walk(_script(), entry, end_heads("0.50.0")) == [
@@ -304,7 +317,12 @@ def test_0_50_0_starts_at_0_49_0s_heads_and_declares_two_and_a_half_seconds():
     ]
     known = _known(_script())
     start = tuple(head for head in entry.start_heads if head in known)
-    order = [step.revision.revision for step in _script()._upgrade_revs("heads", start)]
+    # To 0.50.0's core head, not ``heads``: a later release's revisions are
+    # not part of this run.
+    order = [
+        step.revision.revision
+        for step in _script()._upgrade_revs("t1932_experiment_coverage", start)
+    ]
     assert order == [
         "t2013_flag_approvals",
         "t2014_flag_prerequisites",
@@ -317,6 +335,36 @@ def test_0_50_0_starts_at_0_49_0s_heads_and_declares_two_and_a_half_seconds():
     }
     assert sum(entry.declared.values()) == 2.5
     assert CAP_SECONDS - sum(entry.declared.values()) == 1.5
+
+
+def test_0_51_0_runs_t2218_then_t2217_and_declares_one_and_a_quarter_seconds():
+    """0.50.0's walk now ends at 0.50.0's heads (``t1932_experiment_coverage``
+    and, where the modules branch exists, ``modules_0006_saml_requests``), and
+    0.51.0's starts there. In both profiles 0.51.0's upgrade runs
+    ``t2218_guardrails``, which declares 1 s: its two blocks of 500 ms, on
+    ``metrics`` and then on ``rollout_schedules``; and then
+    ``t2217_alert_hooks``, which declares 0.25 s for its one block of 250 ms,
+    on the creation of its own table: 1.25 s, and 2.75 s of the cap are
+    left."""
+    entry = release("0.51.0")
+    assert entry.start_heads == (
+        "t1932_experiment_coverage",
+        "modules_0006_saml_requests",
+    )
+    assert end_heads("0.50.0") == entry.start_heads
+    assert end_heads("0.51.0") is None
+    # The walk is sorted by id; the run applies them in the chain's order.
+    assert walk(_script(), entry, end_heads("0.51.0")) == [
+        "t2217_alert_hooks",
+        "t2218_guardrails",
+    ]
+    known = _known(_script())
+    start = tuple(head for head in entry.start_heads if head in known)
+    order = [step.revision.revision for step in _script()._upgrade_revs("heads", start)]
+    assert order == ["t2218_guardrails", "t2217_alert_hooks"], order
+    assert entry.declared == {"t2218_guardrails": 1, "t2217_alert_hooks": 0.25}
+    assert sum(entry.declared.values()) == 1.25
+    assert CAP_SECONDS - sum(entry.declared.values()) == 2.75
 
 
 def test_a_declared_bound_is_a_positive_number_or_zero():

@@ -820,9 +820,11 @@ REFUSALS = [
         _refused_to_dashboard("sso_not_configured", provider=None, database=True),
     ),
     Refusal(
-        "sso_login-saml-only-domain",
+        # A SAML domain starts its sign-in at the IdP; without PUBLIC_BASE_URL
+        # (this world has none) it cannot, and says so.
+        "sso_login-saml-domain-without-public-base-url",
         lambda w: _sso_login(w.saml_domain),
-        _refused_to_dashboard("sso_saml_only", provider=None, database=True),
+        _refused_to_dashboard("sso_not_configured", provider="saml", database=True),
     ),
     Refusal(
         "sso_login-unsupported-provider",

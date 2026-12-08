@@ -2016,7 +2016,7 @@
             "type": "string"
           },
           "engine_version": {
-            "default": "1.17.0",
+            "default": "1.18.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -2142,7 +2142,7 @@
             "type": "array"
           },
           "engine_version": {
-            "default": "1.17.0",
+            "default": "1.18.0",
             "description": "Statistics engine version that computed the current weights",
             "title": "Engine Version",
             "type": "string"
@@ -2578,7 +2578,7 @@
             "title": "Decision Reason"
           },
           "engine_version": {
-            "default": "1.17.0",
+            "default": "1.18.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -4805,7 +4805,7 @@
             "title": "Covariate Lookback Days"
           },
           "engine_version": {
-            "default": "1.17.0",
+            "default": "1.18.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -4994,7 +4994,7 @@
                 "type": "null"
               }
             ],
-            "description": "Number of users whose first conversion falls in this data point (daily), or users converted so far (cumulative).  None for non-conversion metric types.",
+            "description": "Number of users whose first conversion (for a revenue, count, duration or custom metric, first event) falls in this data point (daily), or users converted so far (cumulative).",
             "title": "Conversions"
           },
           "date": {
@@ -5004,7 +5004,7 @@
             "type": "string"
           },
           "mean": {
-            "description": "For conversion metrics: conversion rate for this data point.  For continuous metrics: arithmetic mean of observed values.",
+            "description": "For a conversion metric (analysis 'proportion'): the conversion rate, conversions over sample_size.  For a revenue, count, duration or custom metric (analysis 'mean'), from each user's value as GET /results reads it, users with none counted as 0: in cumulative, the total of the values of the users assigned by that day, from their events by that day, over those users, so the last point is the mean GET /results reports; in values, the day's increase in that total over the users assigned that day (0 when none were).  For a mean, an assignment or an event before the first day counts on the first day and one after the last on the last, and a user's events count from the day they were assigned.",
             "title": "Mean",
             "type": "number"
           },
@@ -5025,6 +5025,16 @@
       "DailyResultsResponse": {
         "description": "Response schema for the experiment time-series endpoint.\n\nReturned by\n``GET /api/v1/experiments/{experiment_id}/results/daily``.\n\nWhen ``metric_id`` is supplied, ``series`` contains data for that\nsingle metric; when omitted, the endpoint returns data for the primary\nmetric (behaviour defined by the endpoint implementation).",
         "properties": {
+          "analysis": {
+            "default": "proportion",
+            "description": "How the metric is read, as GET /results names it: 'mean' for a revenue, count, duration or custom metric, whose points are means per assigned user (see DailyDataPoint.mean); 'proportion' for a conversion metric, whose points are conversion rates.",
+            "enum": [
+              "proportion",
+              "mean"
+            ],
+            "title": "Analysis",
+            "type": "string"
+          },
           "experiment_id": {
             "description": "Unique identifier of the experiment.",
             "format": "uuid",
@@ -5041,7 +5051,7 @@
                 "type": "null"
               }
             ],
-            "description": "Metric for which time-series data is returned.  None when the response covers the primary metric and the client did not filter by metric.",
+            "description": "Metric for which time-series data is returned.  None when the response covers the primary metric and the client did not filter by metric, except for a revenue, count, duration or custom metric (analysis 'mean'), whose series always names its metric.",
             "title": "Metric Id"
           },
           "series": {
@@ -9294,12 +9304,303 @@
         "title": "FeatureFlagUpdate",
         "type": "object"
       },
+      "FlagApprovalChangeSummary": {
+        "description": "What a request changes, setting by setting.\n\nA setting is null unless the request sends it with a value other than the\none the environment had when the request was made.",
+        "properties": {
+          "is_active": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlagApprovalSwitchChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rollout_percentage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlagApprovalPercentageChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "split": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlagApprovalPresenceChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`none` or `set` on each side; the split is not shown."
+          },
+          "targeting_rules": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlagApprovalPresenceChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`none` or `set` on each side; the rules are not shown."
+          }
+        },
+        "required": [
+          "is_active",
+          "rollout_percentage",
+          "targeting_rules",
+          "split"
+        ],
+        "title": "FlagApprovalChangeSummary",
+        "type": "object"
+      },
+      "FlagApprovalPercentageChange": {
+        "description": "The rollout percentage, before and after the change.",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the stored value is not a whole number from 0 to 100.",
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the stored value is not a whole number from 0 to 100.",
+            "title": "Before"
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "FlagApprovalPercentageChange",
+        "type": "object"
+      },
+      "FlagApprovalPresenceChange": {
+        "description": "Whether there are targeting rules, or a split, before and after.",
+        "properties": {
+          "after": {
+            "enum": [
+              "none",
+              "set"
+            ],
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "enum": [
+              "none",
+              "set"
+            ],
+            "title": "Before",
+            "type": "string"
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "FlagApprovalPresenceChange",
+        "type": "object"
+      },
+      "FlagApprovalRequestItem": {
+        "description": "One approval request in a list, as the caller may see it: its change\nas a summary.",
+        "properties": {
+          "can_approve": {
+            "description": "Whether the caller may approve or reject it now.",
+            "title": "Can Approve",
+            "type": "boolean"
+          },
+          "can_cancel": {
+            "description": "Whether the caller may cancel it now.",
+            "title": "Can Cancel",
+            "type": "boolean"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who approved, rejected or cancelled it, or whose approval failed. Null while pending, and when the caller may not see it: shown to that user and to whoever may read every audit entry.",
+            "title": "Decided By"
+          },
+          "decided_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The decider's email, under the same rule.",
+            "title": "Decided By Email"
+          },
+          "decision_comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The approver's comment, the reason for a rejection, or the server's fixed sentence for a failure.",
+            "title": "Decision Comment"
+          },
+          "environment": {
+            "description": "The environment the change is for.",
+            "enum": [
+              "production",
+              "staging",
+              "development"
+            ],
+            "title": "Environment",
+            "type": "string"
+          },
+          "feature_flag_id": {
+            "format": "uuid",
+            "title": "Feature Flag Id",
+            "type": "string"
+          },
+          "flag_key": {
+            "title": "Flag Key",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who requested it. Null when the caller may not see it: shown to the requester, to whoever may read every audit entry, and to whoever may approve in this environment.",
+            "title": "Requested By"
+          },
+          "requested_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The requester's email, under the same rule.",
+            "title": "Requested By Email"
+          },
+          "source_environment": {
+            "anyOf": [
+              {
+                "enum": [
+                  "production",
+                  "staging",
+                  "development"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The environment a promotion copies from; null otherwise.",
+            "title": "Source Environment"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "applied",
+              "failed",
+              "rejected",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/FlagApprovalChangeSummary",
+            "description": "What the change does to each of the four settings, against the environment's settings when it was requested."
+          }
+        },
+        "required": [
+          "id",
+          "feature_flag_id",
+          "flag_key",
+          "environment",
+          "source_environment",
+          "summary",
+          "status",
+          "requested_by",
+          "requested_by_email",
+          "requested_at",
+          "decided_by",
+          "decided_by_email",
+          "decided_at",
+          "decision_comment",
+          "can_approve",
+          "can_cancel"
+        ],
+        "title": "FlagApprovalRequestItem",
+        "type": "object"
+      },
       "FlagApprovalRequestList": {
         "description": "A page of approval requests, newest first.",
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/FlagApprovalRequestRead"
+              "$ref": "#/components/schemas/FlagApprovalRequestItem"
             },
             "title": "Items",
             "type": "array"
@@ -9323,7 +9624,7 @@
         "type": "object"
       },
       "FlagApprovalRequestRead": {
-        "description": "One approval request, as the caller may see it.",
+        "description": "One approval request, as the caller may see it, with the settings it\nsets and the settings it was made against.",
         "properties": {
           "base": {
             "additionalProperties": true,
@@ -9477,6 +9778,10 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/FlagApprovalChangeSummary",
+            "description": "What the change does to each of the four settings, against the environment's settings when it was requested."
           }
         },
         "required": [
@@ -9485,8 +9790,7 @@
           "flag_key",
           "environment",
           "source_environment",
-          "changes",
-          "base",
+          "summary",
           "status",
           "requested_by",
           "requested_by_email",
@@ -9496,9 +9800,46 @@
           "decided_at",
           "decision_comment",
           "can_approve",
-          "can_cancel"
+          "can_cancel",
+          "changes",
+          "base"
         ],
         "title": "FlagApprovalRequestRead",
+        "type": "object"
+      },
+      "FlagApprovalSwitchChange": {
+        "description": "On or off, before and after the change.",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the stored value is not true or false.",
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the stored value is not true or false.",
+            "title": "Before"
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "FlagApprovalSwitchChange",
         "type": "object"
       },
       "FlagChangeHistoryResponse": {
@@ -16403,40 +16744,6 @@
         "title": "RuntimeResponse",
         "type": "object"
       },
-      "SAMLLoginResponse": {
-        "description": "Response after a successful SAML ACS callback.",
-        "properties": {
-          "access_token": {
-            "title": "Access Token",
-            "type": "string"
-          },
-          "email": {
-            "title": "Email",
-            "type": "string"
-          },
-          "role": {
-            "title": "Role",
-            "type": "string"
-          },
-          "token_type": {
-            "default": "bearer",
-            "title": "Token Type",
-            "type": "string"
-          },
-          "user_id": {
-            "title": "User Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "access_token",
-          "user_id",
-          "email",
-          "role"
-        ],
-        "title": "SAMLLoginResponse",
-        "type": "object"
-      },
       "SRMResult": {
         "description": "Sample-ratio-mismatch check of assignment counts vs. traffic allocation.\n\nA Pearson chi-square goodness-of-fit test of the observed per-variant\nassignment counts against the counts implied by each variant's\n``traffic_allocation``.  ``warning`` is ``True`` when ``p_value`` is below\n0.001, in which case the randomisation is suspect and the per-metric\nresults should not be trusted.\n\nOnly reported for experiments with a fixed allocation.  A multi-armed\nbandit reallocates traffic deliberately (from ``BanditState`` weights,\nwhich are never written back to ``traffic_allocation``), so the whole\nblock is ``null`` there rather than a permanent false alarm.\n\nCaveat: an allocation edited while the experiment was running is still\ntested against its *current* split, so the counts accumulated under the\nold split can trip the warning.",
         "properties": {
@@ -17025,7 +17332,7 @@
         "type": "object"
       },
       "SampleSizeResult": {
-        "description": "The planned sample size for an experiment, and how far it has got.\n\nPlans a two-sided two-proportion test on the primary metric: the users\neach variant needs to detect a relative lift of ``mde`` over the baseline\nrate.  The MDE is the request's ``mde`` or, without one, the effect saved\nwith the experiment (the primary metric's ``expected_effect``), or 0.05\nwhen none was saved.  The baseline is the request's\n``baseline_conversion_rate`` or, without one, the rate observed in the\ncontrol variant so far.  Every input used is returned with where it came\nfrom.\n\nWhen there is nothing to plan from yet (no metric, no control users, no\ncontrol conversions) the answer is still 200: the required size and the\nachieved power are ``null`` and ``unavailable_reason`` says why.",
+        "description": "The planned sample size for an experiment, and how far it has got.\n\nPlans a two-sided test on the primary metric: the users each variant\nneeds to detect a relative lift of ``mde`` over the baseline.  The MDE is\nthe request's ``mde`` or, without one, the effect saved with the\nexperiment (the primary metric's ``expected_effect``), or 0.05 when none\nwas saved.  For a conversion metric the test is a two-proportion test,\nand the baseline is the request's ``baseline_conversion_rate`` or,\nwithout one, the rate observed in the control variant so far.  For a\nrevenue, count, duration or custom metric (``analysed_as`` ``mean``) it\nis a two-sample z-test on the mean per assigned user, and the baseline is\nthe request's ``baseline_mean`` and ``baseline_std_dev`` or, without\nthem, the control's mean and standard deviation per assigned user so far.\nEvery input used is returned with where it came from.\n\nWhen there is nothing to plan from yet (no metric, no control users, no\ncontrol conversions, a control mean of 0) the answer is still 200: the\nrequired size and the achieved power are ``null`` and\n``unavailable_reason`` says why.",
         "properties": {
           "achieved_power": {
             "anyOf": [
@@ -17045,11 +17352,26 @@
             "type": "number"
           },
           "analysed_as": {
-            "const": "conversion",
             "default": "conversion",
-            "description": "The test planned for: always 'conversion', whatever the metric's type. For a revenue metric, which the results analyse as a mean per user, the plan is for the share of users who send its event.",
+            "description": "The test planned for, as the results analyse the metric: 'mean' for a revenue, count, duration or custom metric (a two-sample z-test on the mean per assigned user, from baseline_mean and baseline_std_dev), 'conversion' for a conversion metric or no metric (a two-proportion test, from baseline_rate).",
+            "enum": [
+              "conversion",
+              "mean"
+            ],
             "title": "Analysed As",
             "type": "string"
+          },
+          "baseline_mean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For analysed_as 'mean': the mean per assigned user the plan starts from, in the metric's own units, users with none counted as 0: the request's baseline_mean, or the control's so far, read as GET /results reads it. null for a conversion plan and when there is no baseline.",
+            "title": "Baseline Mean"
           },
           "baseline_rate": {
             "anyOf": [
@@ -17060,7 +17382,7 @@
                 "type": "null"
               }
             ],
-            "description": "Baseline conversion rate the plan starts from: the request's baseline_conversion_rate, or the control variant's observed rate. null when neither is available.",
+            "description": "Baseline conversion rate the plan starts from: the request's baseline_conversion_rate, or the control variant's observed rate. null when neither is available, and for a mean (analysed_as 'mean'), whose baseline is baseline_mean.",
             "title": "Baseline Rate"
           },
           "baseline_source": {
@@ -17076,8 +17398,20 @@
                 "type": "null"
               }
             ],
-            "description": "Where baseline_rate came from: 'request' (baseline_conversion_rate was sent) or 'observed' (the control variant's rate so far). null when there is no baseline.",
+            "description": "Where the baseline came from: 'request' (baseline_conversion_rate, or for a mean baseline_mean and baseline_std_dev, was sent) or 'observed' (the control variant's so far). null when there is no baseline.",
             "title": "Baseline Source"
+          },
+          "baseline_std_dev": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For analysed_as 'mean': the standard deviation of the value per assigned user the plan starts from (ddof 1, users with none counted as 0): the request's baseline_std_dev, or the control's so far. null for a conversion plan and when there is no baseline.",
+            "title": "Baseline Std Dev"
           },
           "baseline_users": {
             "anyOf": [
@@ -17088,7 +17422,7 @@
                 "type": "null"
               }
             ],
-            "description": "Control users behind an observed baseline rate. null unless baseline_source is 'observed'.",
+            "description": "Control users behind an observed baseline, also when they gave nothing to plan from (unavailable_reason). null when the baseline was sent, and when there is no metric or no control user.",
             "title": "Baseline Users"
           },
           "comparisons": {
@@ -17150,7 +17484,7 @@
             "type": "boolean"
           },
           "mde": {
-            "description": "Minimum detectable effect planned for, relative to the baseline rate: 0.05 means 12% -> 12.6%. mde_source says where it came from.",
+            "description": "Minimum detectable effect planned for, relative to the baseline: 0.05 means 12% -> 12.6%, or for a mean 12.40 -> 13.02. mde_source says where it came from.",
             "title": "Mde",
             "type": "number"
           },
@@ -17163,7 +17497,7 @@
                 "type": "null"
               }
             ],
-            "description": "baseline_rate * mde, in rate units. null when there is no baseline.",
+            "description": "baseline_rate * mde, in rate units, or for a mean |baseline_mean| * mde, in the metric's units. null when there is no baseline.",
             "title": "Mde Absolute"
           },
           "mde_source": {
@@ -17254,7 +17588,9 @@
                   "no_control_conversions",
                   "rate_at_boundary",
                   "effect_out_of_range",
-                  "effect_too_small"
+                  "effect_too_small",
+                  "control_mean_zero",
+                  "control_std_dev_zero"
                 ],
                 "type": "string"
               },
@@ -17262,7 +17598,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why required_sample_size_per_variant is null: no_metric, no_control_data (no control variant or no control users yet), no_control_conversions, rate_at_boundary (every control user converted), effect_out_of_range (the observed rate raised by the MDE reaches 100%), effect_too_small (the observed rate raised by the MDE changes too little for the size to be a finite number). null when a size was computed.",
+            "description": "Why required_sample_size_per_variant is null: no_metric, no_control_data (no control variant or no control users yet), no_control_conversions, rate_at_boundary (every control user converted), effect_out_of_range (the observed rate raised by the MDE reaches 100%), effect_too_small (the observed baseline raised by the MDE changes too little for the size to be a finite number), control_mean_zero (a mean whose control mean so far is 0, so no effect is relative to it), control_std_dev_zero (a mean whose control values so far do not vary, or only one control user so far). null when a size was computed.",
             "title": "Unavailable Reason"
           }
         },
@@ -17563,6 +17899,18 @@
             "title": "Schema",
             "type": "integer"
           },
+          "split_bucketing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Schema 2 only: the split's bucketing function. md5-mod100-split-v1 is int(md5(user_id + ':' + flag_key + ':split'), 16) % 100",
+            "title": "Split Bucketing"
+          },
           "version": {
             "description": "sha256 of the content; the same value as the ETag",
             "title": "Version",
@@ -17613,6 +17961,16 @@
           "rollout_percentage": {
             "title": "Rollout Percentage",
             "type": "integer"
+          },
+          "value": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Schema 2 only: the value this rule serves the users it is on for, in place of the split's or the on value. Present only on a rule that has one.",
+            "title": "Value"
           }
         },
         "required": [
@@ -17679,6 +18037,21 @@
             "description": "What a user the flag is on for gets: a user who matches a rule and falls inside its percentage, or matches no rule and falls inside rollout_percentage. Of value_type; on local entries only.",
             "title": "On Value"
           },
+          "prerequisites": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SdkRulesetPrerequisite"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Schema 2 only: the flags this flag requires, sorted by key, each evaluated for the same user and context before the rules. The first one unmet answers enabled false, the off value and reason prerequisite. Present only on a local entry of a flag that has any.",
+            "title": "Prerequisites"
+          },
           "rollout_percentage": {
             "anyOf": [
               {
@@ -17703,6 +18076,21 @@
               }
             ],
             "title": "Rules"
+          },
+          "split": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SdkRulesetSplitEntry"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Schema 2 only: what the users the flag is on for get when no rule with a value of its own matched them, by split_bucketing, the entries taking the buckets in order. Present only on a local entry of a flag that has one.",
+            "title": "Split"
           },
           "value_type": {
             "anyOf": [
@@ -17759,6 +18147,43 @@
         "title": "SdkRulesetGroup",
         "type": "object"
       },
+      "SdkRulesetPrerequisite": {
+        "description": "Schema 2: one flag this flag requires, ``{\"key\", \"is\": \"on\"}`` or\n``{\"key\", \"value\"}``.",
+        "properties": {
+          "is": {
+            "anyOf": [
+              {
+                "const": "on",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Met when the flag named is on for the user",
+            "title": "Is"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Met when the flag named is on for the user and serves this value, compared as JSON values (3 equals 3.0; true is not 1)",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "SdkRulesetPrerequisite",
+        "type": "object"
+      },
       "SdkRulesetRule": {
         "description": "A targeting rule, in the order the server tries them.",
         "properties": {
@@ -17772,6 +18197,16 @@
           "rollout_percentage": {
             "title": "Rollout Percentage",
             "type": "integer"
+          },
+          "value": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Schema 2 only: the value this rule serves the users it is on for, in place of the split's or the on value. Present only on a rule that has one.",
+            "title": "Value"
           }
         },
         "required": [
@@ -17780,6 +18215,25 @@
           "match"
         ],
         "title": "SdkRulesetRule",
+        "type": "object"
+      },
+      "SdkRulesetSplitEntry": {
+        "description": "Schema 2: one value of a split and its share of the buckets.",
+        "properties": {
+          "value": {
+            "title": "Value"
+          },
+          "weight": {
+            "description": "A whole number from 0 to 100; the weights add up to 100",
+            "title": "Weight",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "value",
+          "weight"
+        ],
+        "title": "SdkRulesetSplitEntry",
         "type": "object"
       },
       "SegmentBreakdown": {
@@ -22549,7 +23003,7 @@
   "info": {
     "description": "API for managing experiments and feature flags in test environment",
     "title": "Controlvar",
-    "version": "0.49.0"
+    "version": "0.50.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -23525,7 +23979,7 @@
     },
     "/api/v1/approval-requests": {
       "get": {
-        "description": "List approval requests (beta), newest first.\n\n`status` defaults to `pending`. `total` counts every request that matches\nthe filters; the page holds the newest `limit` of them. Any signed-in user may list them; who requested and who\ndecided a request is shown to that user, to whoever may read every audit\nentry, and (the requester) to whoever may approve in that environment, and\nis null for everyone else. `can_approve` and `can_cancel` say what the\ncaller may do with each.",
+        "description": "List approval requests (beta), newest first.\n\n`status` defaults to `pending`. `total` counts every request that matches\nthe filters; the page holds the newest `limit` of them. Any signed-in user may list them; who requested and who\ndecided a request is shown to that user, to whoever may read every audit\nentry, and (the requester) to whoever may approve in that environment, and\nis null for everyone else. `can_approve` and `can_cancel` say what the\ncaller may do with each.\n\nEach item carries a summary of its change (`summary`), not the settings\nthemselves: reading one request answers its `changes` and `base`.",
         "operationId": "list_approval_requests_api_v1_approval_requests_get",
         "parameters": [
           {
@@ -23643,7 +24097,7 @@
     },
     "/api/v1/approval-requests/{request_id}": {
       "get": {
-        "description": "Get one approval request (beta), as the list shows it.",
+        "description": "Get one approval request (beta): what the list shows of it, and the\nsettings its change sets (`changes`) and was made against (`base`).",
         "operationId": "get_approval_request_api_v1_approval_requests__request_id__get",
         "parameters": [
           {
@@ -25651,7 +26105,7 @@
     },
     "/api/v1/auth/sso/login": {
       "get": {
-        "description": "Start a dashboard sign-in: find the domain's OIDC config, go to its provider.\n\nEvery parameter is required. A missing or malformed one is a 400 JSON\nanswer, never a redirect and never an unbound login.",
+        "description": "Start a dashboard sign-in: find the domain's configuration, go to its provider.\n\nAn OIDC configuration starts an OIDC sign-in; a SAML one sends the browser\nto its identity provider with an AuthnRequest. Every parameter is\nrequired. A missing or malformed one is a 400 JSON answer, never a\nredirect and never an unbound login.",
         "operationId": "sso_login_api_v1_auth_sso_login_get",
         "parameters": [
           {
@@ -25889,7 +26343,7 @@
     },
     "/api/v1/auth/sso/saml/{config_id}/acs": {
       "post": {
-        "description": "Receive and process a SAML assertion from the IdP.\n\nOn success, provisions/updates the user and returns a JWT.",
+        "description": "Finish a SAML sign-in started from the dashboard.\n\nThe identity provider posts its response here. A response that the\nconfiguration's identity provider signed, for this configuration, in\nanswer to a sign-in started with `GET /api/v1/auth/sso/login` and not used\nbefore, answers 303 to the dashboard's `/sso/complete#code=...`, which\nexchanges the code at `POST /api/v1/auth/sso/exchange`. Any other answers\n303 to the dashboard's `/login?sso_error=...`; a sign-in started from the\nidentity provider is refused. 404 for an unknown or inactive\nconfiguration, 400 for one that is not SAML, 501 without python3-saml or\nPUBLIC_BASE_URL.",
         "operationId": "saml_acs_api_v1_auth_sso_saml__config_id__acs_post",
         "parameters": [
           {
@@ -25913,15 +26367,11 @@
           }
         },
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SAMLLoginResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
+          "303": {
+            "description": "To the dashboard's /sso/complete#code=... to finish the sign-in, or to its /login?sso_error=... when the response is refused"
+          },
+          "400": {
+            "description": "Refused, when no dashboard origin is configured to send the browser to (JSON)"
           },
           "422": {
             "content": {
@@ -28526,7 +28976,7 @@
     },
     "/api/v1/experiments/{experiment_id}/daily-results": {
       "get": {
-        "description": "Get experiment results broken down by day.\n\nThis endpoint retrieves the analytical results of an experiment by day, including:\n- Daily conversion rates for each variant\n- Daily sample sizes\n- Trend analysis over time\n\nThis is useful for visualizing how the experiment is performing over time\nand identifying any temporal patterns or anomalies.\n\nReturns:\n    List[Dict[str, Any]]: List of daily result objects\n\nRaises:\n    HTTPException 400: If the experiment has no data or is in DRAFT status\n    HTTPException 403: If the caller's role does not hold READ on experiments",
+        "description": "Get experiment results broken down by day.\n\nThis endpoint retrieves the analytical results of an experiment by day, including:\n- Daily conversion rates for each variant\n- Daily sample sizes\n- Trend analysis over time\n\nThis is useful for visualizing how the experiment is performing over time\nand identifying any temporal patterns or anomalies.\n\nEach metric carries ``analysis``, as ``GET /results`` names it. For a\nrevenue, count, duration or custom metric (``analysis`` ``\"mean\"``) each\nvariant also carries ``mean`` and ``cumulative_mean``, read from the\nvalues per user as ``GET /results/{id}/daily`` defines its points. Such\na metric is computed by one request at a time per API process; another\nanswers 503 with ``Retry-After``, which is not cached.\n\nReturns:\n    List[Dict[str, Any]]: List of daily result objects\n\nRaises:\n    HTTPException 400: If the experiment has no data or is in DRAFT status\n    HTTPException 403: If the caller's role does not hold READ on experiments\n    HTTPException 503: While another daily series of a mean metric is\n        being computed in this process",
         "operationId": "get_daily_experiment_results_api_v1_experiments__experiment_id__daily_results_get",
         "parameters": [
           {
@@ -28629,6 +29079,9 @@
               }
             },
             "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
+          },
+          "503": {
+            "description": "Another daily series of a revenue, count, duration or custom metric is being computed in the same API process. Retry after the Retry-After header."
           }
         },
         "security": [
@@ -36465,7 +36918,7 @@
     },
     "/api/v1/results/{experiment_id}/daily": {
       "get": {
-        "description": "Get daily time-series results for an experiment.\n\nReturns both a raw daily view and a running cumulative view per variant,\nsuitable for rendering trend charts.  Optionally filter to a single metric\nand/or a date range.",
+        "description": "Get daily time-series results for an experiment.\n\nReturns both a raw daily view and a running cumulative view per variant,\nsuitable for rendering trend charts.  Optionally filter to a single metric\nand/or a date range.  The series is for ``metric_id``, or without it the\nprimary metric (the first ``GET /results`` lists); ``analysis`` in the\nresponse says how it is read.  For a revenue, count,\nduration or custom metric (``analysis`` ``\"mean\"``) each point's ``mean``\nis read from the values per user (see ``DailyDataPoint.mean``), and the\ndate range only chooses the days shown: ``cumulative`` still counts from\nthe experiment's start.  Such a series is computed by one request at a\ntime per API process; another answers 503 with ``Retry-After``.",
         "operationId": "get_experiment_daily_results_api_v1_results__experiment_id__daily_get",
         "parameters": [
           {
@@ -36552,6 +37005,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Another daily series of a revenue, count, duration or custom metric is being computed in the same API process. Retry after the Retry-After header."
           }
         },
         "security": [
@@ -36682,7 +37138,7 @@
     },
     "/api/v1/results/{experiment_id}/sample-size": {
       "get": {
-        "description": "The planned sample size for an experiment, and how far it has got.\n\nPlans a two-sided two-proportion test on the primary metric: the users\neach variant needs to detect a relative lift of ``mde`` over the baseline\nat ``confidence_level`` with ``power_target`` power.  The MDE is ``mde``\nwhen sent, otherwise the primary metric's saved ``expected_effect`` when\nit is above 0 and below 1, otherwise 0.05 (``mde_source`` says which).\nThe baseline is ``baseline_conversion_rate`` when sent, otherwise the\ncontrol variant's conversion rate so far -- counted the way the results\ncount it, but not read from the results cache, so for up to its five\nminutes it can be newer than the rate the results show.\n\nProgress is the smallest variant's assignments.  Nothing is saved.\nWith no data to plan from the answer is 200 with\n``required_sample_size_per_variant: null`` and ``unavailable_reason``.\nA sent baseline that the MDE raises to 100% or more answers 422, and so\ndoes one too close to its treatment rate for the size to be a finite\nnumber; an observed rate in that position gives ``effect_too_small``.",
+        "description": "The planned sample size for an experiment, and how far it has got.\n\nPlans a two-sided test on the primary metric: the users each variant\nneeds to detect a relative lift of ``mde`` over the baseline at\n``confidence_level`` with ``power_target`` power.  The MDE is ``mde``\nwhen sent, otherwise the primary metric's saved ``expected_effect`` when\nit is above 0 and below 1, otherwise 0.05 (``mde_source`` says which).\n\nFor a conversion metric (``analysed_as`` ``conversion``) the test is a\ntwo-proportion test, and the baseline is ``baseline_conversion_rate``\nwhen sent, otherwise the control variant's conversion rate so far --\ncounted the way the results count it, but not read from the results\ncache, so for up to its five minutes it can be newer than the rate the\nresults show.  A sent baseline that the MDE raises to 100% or more\nanswers 422, and so does one too close to its treatment rate for the size\nto be a finite number; an observed rate in that position gives\n``effect_too_small``.\n\nFor a revenue, count, duration or custom metric (``analysed_as``\n``mean``) the test is a two-sample z-test on the mean per assigned user,\nfor a difference of ``mde`` times the baseline mean's size.  The baseline\nis ``baseline_mean`` and ``baseline_std_dev`` when sent, otherwise the\ncontrol's mean and standard deviation per assigned user so far, users\nwith no value counted as 0, read as ``/results`` reads them.  A control\nmean of 0 gives ``control_mean_zero``, a control whose values do not vary,\nor only one control user so far, ``control_std_dev_zero``.\n\nSending one of ``baseline_mean`` and ``baseline_std_dev`` without the\nother, either of them for a metric that is not a mean,\n``baseline_conversion_rate`` for one that is, or a ``baseline_mean`` of\n0, answers 422 with a fixed sentence; so does a value that is not a\nfinite number.\n\nProgress is the smallest variant's assignments.  Nothing is saved.\nWith no data to plan from the answer is 200 with\n``required_sample_size_per_variant: null`` and ``unavailable_reason``.",
         "operationId": "get_sample_size_status_api_v1_results__experiment_id__sample_size_get",
         "parameters": [
           {
@@ -36696,7 +37152,7 @@
             }
           },
           {
-            "description": "Baseline conversion rate to plan from. Omit it to use the rate observed in the control variant on the primary metric so far.",
+            "description": "Baseline conversion rate to plan from. Omit it to use the rate observed in the control variant on the primary metric so far. On a revenue, count, duration or custom primary metric it answers 422.",
             "in": "query",
             "name": "baseline_conversion_rate",
             "required": false,
@@ -36711,8 +37167,45 @@
                   "type": "null"
                 }
               ],
-              "description": "Baseline conversion rate to plan from. Omit it to use the rate observed in the control variant on the primary metric so far.",
+              "description": "Baseline conversion rate to plan from. Omit it to use the rate observed in the control variant on the primary metric so far. On a revenue, count, duration or custom primary metric it answers 422.",
               "title": "Baseline Conversion Rate"
+            }
+          },
+          {
+            "description": "For a revenue, count, duration or custom primary metric: the mean per assigned user to plan from, in the metric's own units, users with none counted as 0. Any finite number but 0. Send it with baseline_std_dev, or neither to use the control's so far.",
+            "in": "query",
+            "name": "baseline_mean",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "For a revenue, count, duration or custom primary metric: the mean per assigned user to plan from, in the metric's own units, users with none counted as 0. Any finite number but 0. Send it with baseline_std_dev, or neither to use the control's so far.",
+              "title": "Baseline Mean"
+            }
+          },
+          {
+            "description": "For a revenue, count, duration or custom primary metric: the standard deviation of the value per assigned user to plan from, in the metric's own units. Above 0. Send it with baseline_mean.",
+            "in": "query",
+            "name": "baseline_std_dev",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "For a revenue, count, duration or custom primary metric: the standard deviation of the value per assigned user to plan from, in the metric's own units. Above 0. Send it with baseline_mean.",
+              "title": "Baseline Std Dev"
             }
           },
           {
@@ -38184,8 +38677,28 @@
     },
     "/api/v1/sdk/ruleset": {
       "get": {
-        "description": "Every feature flag in the deployment, for a server-side SDK that evaluates\nflags locally.\n\n**Authentication**: an `X-API-Key` whose scopes include `sdk:ruleset`. A\nvalid key without it gets 403. The ruleset contains the values written in\ntargeting rules, and the values string, number and json flags serve: keep\nsuch a key on a server.\n\n**Caching**: the response carries `ETag`. Send it back in `If-None-Match`\nand an unchanged ruleset answers 304 with no body.\n\nA flag the SDK may evaluate itself is `\"evaluation\": \"local\"` and carries\nits rollout percentage and rules; `\"remote\"` means ask\n`GET /api/v1/feature-flags/evaluate/{key}`; an inactive flag is\n`{\"key\", \"active\": false}`. A string, number or json flag also carries\n`value_type` and its two values: `on_value` and `off_value` on a local\nentry, `off_value` on an inactive one. A remote entry carries no value.\nA flag whose stored values cannot be served is a remote entry whatever its\nstatus, so switching it off reaches a local SDK only when its cached\nanswer from the server expires (up to 300 s by default in the 0.1.1 and\n0.2.0 SDKs); `getAllFlags` always asks the server.",
+        "description": "Every feature flag in the deployment, for a server-side SDK that evaluates\nflags locally.\n\n**Authentication**: an `X-API-Key` whose scopes include `sdk:ruleset`. A\nvalid key without it gets 403. The ruleset contains the values written in\ntargeting rules, and the values string, number and json flags serve: keep\nsuch a key on a server.\n\n**Caching**: the response carries `ETag`. Send it back in `If-None-Match`\nand an unchanged ruleset answers 304 with no body.\n\nA flag the SDK may evaluate itself is `\"evaluation\": \"local\"` and carries\nits rollout percentage and rules; `\"remote\"` means ask\n`GET /api/v1/feature-flags/evaluate/{key}`; an inactive flag is\n`{\"key\", \"active\": false}`. A string, number or json flag also carries\n`value_type` and its two values: `on_value` and `off_value` on a local\nentry, `off_value` on an inactive one. A remote entry carries no value.\nA flag whose stored values cannot be served is a remote entry whatever its\nstatus, so switching it off reaches a local SDK only when its cached\nanswer from the server expires (up to 300 s by default in the 0.1.1 and\n0.2.0 SDKs); `getAllFlags` always asks the server.\n\n**`schema`** (beta): none, or `schema=1`, serves the format above.\n`schema=2` serves the second format: a split flag, a flag whose rules\nhave values of their own and a flag that requires other flags are local\nentries there, carrying `split`, each rule's `value` and `prerequisites`,\nand the document carries `split_bucketing`. The published SDKs ask for\nschema 1 and evaluate nothing locally from schema 2. Any other value, or\nthe parameter given twice, answers 422\n`{\"detail\": \"The ruleset schema must be 1 or 2.\"}`.",
         "operationId": "get_ruleset_api_v1_sdk_ruleset_get",
+        "parameters": [
+          {
+            "description": "The document's format: 1, the default, or 2 (beta), in which split flags, rules' own values and prerequisites are local entries. Any other value, or the parameter given twice, answers 422.",
+            "in": "query",
+            "name": "schema",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The document's format: 1, the default, or 2 (beta), in which split flags, rules' own values and prerequisites are local entries. Any other value, or the parameter given twice, answers 422.",
+              "title": "Schema"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -38205,6 +38718,9 @@
           },
           "403": {
             "description": "The API key does not carry the sdk:ruleset scope"
+          },
+          "422": {
+            "description": "schema is not exactly one 1 or one 2: {\"detail\": \"The ruleset schema must be 1 or 2.\"}"
           }
         },
         "security": [
@@ -42470,7 +42986,7 @@
       "name": "Integrations"
     },
     {
-      "description": "OIDC single sign-on with just-in-time provisioning. SAML 2.0 sign-in is not available yet.",
+      "description": "OIDC and SAML 2.0 single sign-on with just-in-time provisioning. SAML sign-in starts from the dashboard.",
       "name": "SSO"
     },
     {

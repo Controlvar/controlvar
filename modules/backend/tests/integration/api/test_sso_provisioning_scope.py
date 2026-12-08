@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import uuid
 from typing import Iterator
-from unittest.mock import patch
 
 import pytest
 from fastapi import HTTPException
@@ -19,11 +18,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend.app.api import deps
+from backend.app.core.config import settings as core_settings
 from backend.app.db.session import get_db as _session_get_db
 from backend.app.main import app
 from backend.app.models.user import User, UserRole
 from modules.backend.app.models.sso_config import SSOConfig, SSOProviderType
 from modules.backend.app.services import sso_service
+from modules.backend.tests.integration.sso import fake_saml_idp
 
 pytestmark = [pytest.mark.integration, pytest.mark.requires_db, pytest.mark.regression]
 
@@ -42,7 +43,7 @@ def _config(db: Session, domain: str, provider=SSOProviderType.SAML, **kw) -> SS
         entity_id=kw.pop("entity_id", "client-id"),
         client_secret="secret",
         sso_url="https://idp.example.com/sso",
-        x509_certificate="MIIC...cert",
+        x509_certificate=kw.pop("x509_certificate", "MIIC...cert"),
         role_mapping=kw.pop("role_mapping", {}),
         is_enforced=False,
         is_active=True,
@@ -256,45 +257,49 @@ def anonymous(db_session: Session) -> Iterator[TestClient]:
         app.dependency_overrides.update(saved)
 
 
-def _saml_post(client: TestClient, cfg: SSOConfig, email: str):
-    parsed = {
-        "email": email,
-        "name_id": email,
-        "groups": [],
-        "attributes": {},
-        "first_name": None,
-        "last_name": None,
-    }
-    with patch(
-        "modules.backend.app.services.sso_service.parse_saml_response",
-        return_value=parsed,
-    ):
-        return client.post(f"{BASE}/saml/{cfg.id}/acs", data={"SAMLResponse": "eA=="})
+SAML_DASHBOARD = "https://dash.example.com"
+
+
+def _saml_post(client: TestClient, db: Session, domain: str, email: str, monkeypatch):
+    """A whole SAML sign-in to *domain*'s configuration, as *email*."""
+    monkeypatch.setattr(core_settings, "PUBLIC_BASE_URL", "https://api.example.com")
+    monkeypatch.setattr(core_settings, "DASHBOARD_ORIGINS", [SAML_DASHBOARD])
+    key = fake_saml_idp.new_signing_key()
+    cfg = _config(
+        db,
+        domain,
+        entity_id=fake_saml_idp.IDP_ENTITY_ID,
+        x509_certificate=key.certificate_pem,
+    )
+    return fake_saml_idp.sign_in(client, cfg, key, email, return_to=SAML_DASHBOARD)
 
 
 def test_the_saml_acs_refuses_an_assertion_for_another_domain(
-    anonymous: TestClient, db_session: Session
+    anonymous: TestClient, db_session: Session, monkeypatch, caplog
 ):
-    cfg = _config(db_session, _domain())
-    resp = _saml_post(anonymous, cfg, f"ivan@{_domain()}")
-    assert resp.status_code == 403, resp.text
-    assert resp.json()["detail"] == sso_service.EMAIL_DOMAIN_DETAIL
+    resp = _saml_post(
+        anonymous, db_session, _domain(), f"ivan@{_domain()}", monkeypatch
+    )
+    assert fake_saml_idp.sso_error_of(resp) == "sso_domain"
+    assert sso_service.EMAIL_DOMAIN_DETAIL in caplog.text
 
 
-def test_a_saml_acs_token_is_still_not_a_session(
-    anonymous: TestClient, db_session: Session
+@pytest.mark.regression
+def test_a_saml_sign_in_ends_in_a_session(
+    anonymous: TestClient, db_session: Session, monkeypatch
 ):
-    """Pins the ACS token as unusable until SAML gets its own review (#123).
-    Issuing `create_local_access_token` there instead makes this fail."""
+    """The ACS hands the dashboard a code; the code exchanges for the session
+    a password sign-in gets, which the API accepts."""
+    monkeypatch.setattr(core_settings, "AUTH_PROVIDER", "local")
     domain = _domain()
-    cfg = _config(db_session, domain)
-    resp = _saml_post(anonymous, cfg, f"judy@{domain}")
-    assert resp.status_code == 200, resp.text
+    resp = _saml_post(anonymous, db_session, domain, f"judy@{domain}", monkeypatch)
+    exchanged = fake_saml_idp.exchange(anonymous, resp)
+    assert exchanged.status_code == 200, exchanged.text
     me = anonymous.get(
         "/api/v1/auth/me",
-        headers={"Authorization": f"Bearer {resp.json()['access_token']}"},
+        headers={"Authorization": f"Bearer {exchanged.json()['access_token']}"},
     )
-    assert me.status_code == 401, me.text
+    assert me.status_code == 200, me.text
 
 
 @pytest.mark.parametrize("provider", ["microsoft", "azure_ad", "onelogin"])
