@@ -60,7 +60,8 @@ pytestmark = [pytest.mark.integration]
 #: which reached main before it.
 REVISION = "7b6b4b4fe246"
 PREVIOUS_CORE_HEAD = "85dd4796bb8b"
-#: The core head of this tree: ``t1932_experiment_coverage`` (#1932), whose
+#: The core head of this tree: ``t2218_guardrails`` (#2218), whose downgrade
+#: drops ``guardrails``, after ``t1932_experiment_coverage`` (#1932), whose
 #: downgrade drops ``experiments.coverage_percentage``, after
 #: ``t2014_flag_prerequisites`` (#2014), whose
 #: downgrade drops ``flag_prerequisites``, after ``t2013_flag_approvals``
@@ -77,7 +78,7 @@ PREVIOUS_CORE_HEAD = "85dd4796bb8b"
 #: ``variants``, after ``c448_balance_within`` (#448), the revision after this
 #: one, whose downgrade drops the table ``balance_group_counters`` and four
 #: columns of ``experiments`` and ``assignments``.
-CORE_HEAD = "t1932_experiment_coverage"
+CORE_HEAD = "t2218_guardrails"
 #: The core revisions after this one today, newer than release N-1 too: the
 #: walk from the revision graph below must find each of them.
 LATER_REVISIONS = ("c448_balance_within", "4955571d232c", "t1812_user_totp")
@@ -92,6 +93,7 @@ LATER_DOWNGRADE_TABLES = {
     "flag_environment_policies",
     "flag_approval_requests",
     "flag_prerequisites",
+    "guardrails",
 }
 #: The modules branch's head in this tree, recorded on both sides of every
 #: step here: this file is about the core chain.
