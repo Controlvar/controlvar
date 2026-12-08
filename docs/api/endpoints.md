@@ -1215,6 +1215,30 @@ is allowed, and keeps those flags off.
 **Upgrading.** Add prerequisites only once every API task runs this release: a release before
 0.50.0 serves a flag without checking its prerequisites.
 
+### The flag ruleset's second format (beta)
+- **Endpoint**: `GET /api/v1/sdk/ruleset?schema=2`
+- **Description**: The ruleset a server-side SDK evaluates flags from
+  ([Local evaluation](../sdk/local-evaluation.md)) has two formats. With no `schema`, or
+  `schema=1`, the route answers schema 1, the format the SDKs read, exactly as before the
+  parameter. With `schema=2` it answers schema 2, in which a string, number or json flag with a
+  split or with a rule's own value, and a flag that requires other flags, are local entries
+  rather than remote ones.
+- **Headers**: `X-API-Key: {api_key}`, a key with the `sdk:ruleset` scope: the keys that get
+  schema 1 get schema 2, and no others.
+- **Schema 2 adds**: `split_bucketing` (`md5-mod100-split-v1`) to the document, and to a local
+  entry `split` (each value and its whole-number weight, in stored order), a `value` on each rule
+  and `default_rule` that has one of its own, and `prerequisites` (each `{"key", "is": "on"}` or
+  `{"key", "value"}`, sorted by key). Each is there only when the flag has one. A flag that
+  requires others stays remote when one of them, directly or through another, is remote or
+  missing, when a boolean flag is required by value, when its prerequisites form a cycle, a chain
+  of more than 3 links or reach more than 20 flags, or when it has a requirement it cannot read.
+- **ETag**: each format has its own, and one format's never answers 304 to the other's request
+- **Errors**: anything but exactly one `1` or one `2` (`3`, `02`, `2.0`, an empty value, or
+  `schema` given twice, even with the same value) answers 422 with
+  `{"detail": "The ruleset schema must be 1 or 2."}`, after the key's 401 or 403. `Schema=2` is
+  another parameter: it is ignored, and the answer is schema 1.
+- The published SDKs ask for schema 1, and each one refuses a schema 2 document by its format.
+
 ## Tracking Endpoints
 
 All tracking endpoints use API-key authentication (`X-API-Key`). They address experiments and flags by

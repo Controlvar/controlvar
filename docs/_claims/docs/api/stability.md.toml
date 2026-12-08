@@ -2060,3 +2060,16 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "GET /api/v1/sdk/ruleset (beta) | #2212 | A new query parameter, schema (beta). With none, or schema=1, the answer is schema 1, byte for byte the answer and ETag it was before. schema=2 answers schema 2, in which a split flag, a flag whose rules have values of their own and a flag that requires other flags are local entries carrying split, each rule's value and prerequisites, and the document carries split_bucketing; each format has its own ETag. Any other value, or the parameter given twice, answers 422 with The ruleset schema must be 1 or 2. The OpenAPI document gains the parameter, the 422 answer, the optional fields and two schemas, SdkRulesetSplitEntry and SdkRulesetPrerequisite."
+by = [
+    "test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestSchemaOneUnchanged::test_no_parameter_and_schema_1_serve_what_schema_1_served",
+    "test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestTheSchemaParameter::test_each_value_through_the_real_key_check",
+    "test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestTheSchemaParameter::test_an_etag_answers_304_only_for_its_own_format",
+    "test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestVectors2ThroughTheRoutes::test_the_served_schema_2_entries_are_the_vectors_entries",
+    "test:backend/tests/unit/api/test_sdk_ruleset_schema_parameter.py::test_each_value_gets_its_format_or_the_one_refusal",
+    "test:backend/tests/unit/api/test_sdk_ruleset_schema_parameter.py::test_the_parameter_is_declared_as_optional_text",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
