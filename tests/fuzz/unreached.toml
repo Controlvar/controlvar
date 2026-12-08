@@ -462,6 +462,17 @@
 # was not run with the flag; it lists no known 5xx, and its list is unchanged.
 # The lists are 141 for superuser, 214 for viewer and 9 for sdk.
 
+# Then the visual editor's page-origins check (#1545) added
+# GET /api/v1/experiments/visual/page-origins, listed from the following
+# reasoning before the pull request's own fuzz run. Only a caller who may
+# change experiments may use it, and it reads no stored row: the superuser
+# pass gets 200 for every request that passes validation, so it reaches it
+# and it is not listed; the VIEWER role gets 403 before the request is
+# validated, so it is listed for the viewer pass. It is not an SDK route, so
+# the sdk pass does not select it. As #1607 found, a new operation can change
+# the ids reused by the operations after it, which only a run can say. The
+# lists are 141 for superuser, 215 for viewer and 9 for sdk.
+
 # --- superuser: the seeded demo administrator's bearer token ----------------
 
 [[unreached]]
@@ -1315,6 +1326,11 @@ reason = "The VIEWER role may not change experiments, so a stored experiment's i
 pass = "viewer"
 operation = "POST /api/v1/experiments/{experiment_id}/visual/editor-tickets"
 reason = "Opening a visual draft in the editor is the dashboard's: no request carries the dashboard's Origin, so it answers 403, and 422 for a request that fails validation."
+
+[[unreached]]
+pass = "viewer"
+operation = "GET /api/v1/experiments/visual/page-origins"
+reason = "The VIEWER role may not change experiments, so the role check answers 403 before the request is validated."
 
 [[unreached]]
 pass = "viewer"

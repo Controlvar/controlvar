@@ -451,6 +451,12 @@
         "summary": "Manually trigger experiment schedule processing"
       }
     },
+    "/api/v1/experiments/visual/page-origins": {
+      "get": {
+        "operationId": "check_visual_page_origins_api_v1_experiments_visual_page_origins_get",
+        "summary": "Check page origins for the visual editor (beta)"
+      }
+    },
     "/api/v1/experiments/{experiment_id}": {
       "delete": {
         "operationId": "delete_experiment_api_v1_experiments__experiment_id__delete",

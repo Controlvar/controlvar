@@ -22030,6 +22030,99 @@
         "title": "VisualPage",
         "type": "object"
       },
+      "VisualPageOrigin": {
+        "description": "The answer for one origin that was sent.",
+        "properties": {
+          "allowed": {
+            "description": "Whether the visual editor can open a page there: true when this server accepts requests from that site and it is not the dashboard's own address.",
+            "title": "Allowed",
+            "type": "boolean"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when allowed; otherwise the text opening the editor would be refused with, which says what to change.",
+            "title": "Detail"
+          },
+          "origin": {
+            "description": "The value, as it was sent.",
+            "title": "Origin",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "dashboard_origin",
+                  "not_allowed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when allowed. `dashboard_origin`: it is the dashboard's own address. `not_allowed`: this server does not accept requests from it (CORS_ORIGINS), or the value is not an origin.",
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "origin",
+          "allowed",
+          "reason",
+          "detail"
+        ],
+        "title": "VisualPageOrigin",
+        "type": "object"
+      },
+      "VisualPageOrigins": {
+        "description": "Whether the visual editor can open pages on the origins sent.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when `state` is `ok`; otherwise what the server's operator has to change.",
+            "title": "Detail"
+          },
+          "origins": {
+            "description": "One answer for each value sent, in the order sent.",
+            "items": {
+              "$ref": "#/components/schemas/VisualPageOrigin"
+            },
+            "title": "Origins",
+            "type": "array"
+          },
+          "state": {
+            "description": "`ok`: each origin sent is answered in `origins`. `no_dashboard_origin`: the server does not know the dashboard's address (DASHBOARD_ORIGINS or PUBLIC_BASE_URL), so the editor opens on no site. `every_site_allowed`: CORS_ORIGINS is `*`, so the editor is off. In those two states `origins` is empty.",
+            "enum": [
+              "ok",
+              "no_dashboard_origin",
+              "every_site_allowed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "detail",
+          "origins"
+        ],
+        "title": "VisualPageOrigins",
+        "type": "object"
+      },
       "VisualPageRule": {
         "description": "A page rule on the page's host: ``exact`` matches one path, ``prefix``\nthe path and every path below it.",
         "properties": {
@@ -28215,6 +28308,63 @@
           "Experiments",
           "Experiments"
         ]
+      }
+    },
+    "/api/v1/experiments/visual/page-origins": {
+      "get": {
+        "description": "Whether the visual editor can open a page on each origin sent, by the\nrule opening the editor applies to an experiment's editor page.\n\nAdmits a caller who may change experiments (READ and UPDATE), with a\nsign-in only, never an API key. Refused, in this order: 401 with no\nsign-in or one that is not valid; 400 for an inactive account; 403 for a\ncaller who may not change experiments; 422 for no `origin`, more than\n11, or a value that is empty or longer than 300 characters.\n\nEach value is read as an editor page's URL is: its origin, normalised\n(`HTTPS://Shop.Example.com:443/cart` is `https://shop.example.com`). It is\nanswered as sent, once for each time it is sent, in the order sent:\nallowed; `dashboard_origin` when it is the dashboard's own address; or\n`not_allowed` when this server does not accept requests from it\n(CORS_ORIGINS) or it is not an origin at all. `state` is `ok` then.\n\nTwo states of the server answer for every origin instead, with `origins`\nempty: `no_dashboard_origin` when the server does not know the\ndashboard's address (DASHBOARD_ORIGINS or PUBLIC_BASE_URL), and\n`every_site_allowed` when CORS_ORIGINS is `*`. Sent with\n`Cache-Control: no-store`.",
+        "operationId": "check_visual_page_origins_api_v1_experiments_visual_page_origins_get",
+        "parameters": [
+          {
+            "description": "An origin to check, such as `https://shop.example.com`; repeat the parameter for each, up to 11. A URL is read as its origin, as an experiment's editor page is.",
+            "in": "query",
+            "name": "origin",
+            "required": true,
+            "schema": {
+              "description": "An origin to check, such as `https://shop.example.com`; repeat the parameter for each, up to 11. A URL is read as its origin, as an experiment's editor page is.",
+              "items": {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 11,
+              "minItems": 1,
+              "title": "Origin",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualPageOrigins"
+                }
+              }
+            },
+            "description": "An answer for each origin sent, or the server's state"
+          },
+          "401": {
+            "description": "No sign-in, or one that is not valid"
+          },
+          "403": {
+            "description": "The caller may not change experiments"
+          },
+          "422": {
+            "description": "No origin was sent, more than 11, or a value that is empty or longer than 300 characters"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Check page origins for the visual editor (beta)",
+        "tags": [
+          "Experiments"
+        ],
+        "x-stability": "beta"
       }
     },
     "/api/v1/experiments/{experiment_id}": {
