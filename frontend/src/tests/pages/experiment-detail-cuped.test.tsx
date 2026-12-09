@@ -121,8 +121,8 @@ type Put = (body: Record<string, unknown>, current: Experiment) => unknown;
  * The route's answer, simplified: the setting as sent, and on a design save the
  * metrics as sent with new ids and the stored covariate id left as it was. The
  * route moves the covariate to the new metric with its name (#2415); this mock
- * does not, so its answer is the route's to a save that left that metric out
- * or renamed it.
+ * does not, so the covariate it answers is the one the route leaves after a
+ * save that left that metric out or renamed it.
  */
 const replace: Put = (body, current) => ({
   ...current,

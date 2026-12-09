@@ -373,6 +373,7 @@ by = [
 [[unit]]
 text = "It still names none of the experiment's metrics when a design save leaves that metric out or renames it (even by case or spaces), or when it named none already (an id set through the API, say): the section then says so, and History has to be chosen again."
 by = [
+    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_design_save_that_leaves_the_covariate_metric_out_keeps_an_id_naming_none",
     "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_metric_renamed_by_case_or_spaces_is_another_metric",
     "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_covariate_naming_no_metric_is_kept_by_a_design_save",
     "test:frontend/src/tests/pages/experiment-detail-cuped.test.tsx::a design save on the page that replaces the metric ids shows the sentence at once, with no reload",
