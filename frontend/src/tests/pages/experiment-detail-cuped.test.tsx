@@ -118,8 +118,11 @@ const PLANTED = 'Traceback (most recent call last): PLANTED-cuped-2281';
 type Put = (body: Record<string, unknown>, current: Experiment) => unknown;
 
 /**
- * What the route answers today: the setting as sent, and on a design save the
- * metrics as sent with new ids (the stored covariate id is left as it was).
+ * The route's answer, simplified: the setting as sent, and on a design save the
+ * metrics as sent with new ids and the stored covariate id left as it was. The
+ * route moves the covariate to the new metric with its name (#2415); this mock
+ * does not, so its answer is the route's to a save that left that metric out
+ * or renamed it.
  */
 const replace: Put = (body, current) => ({
   ...current,
@@ -477,7 +480,8 @@ describe('a history that names none of the metrics', () => {
     );
   });
 
-  // A design save gives every metric a new id; a clone copies the setting with the source's ids.
+  // Ids that name none of the metrics: as a design save or a clone left them before the covariate
+  // followed its metric (#2415), or as a design save that leaves that metric out or renames it does now.
   it.each([
     ['after a design save', 'm-before-design-save'],
     ['on a clone', 'source-experiment-metric'],

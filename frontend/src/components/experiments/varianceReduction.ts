@@ -150,9 +150,11 @@ export function readsHistory(method: VarianceReductionMethod): boolean {
 
 /**
  * True when the stored history names a metric that is not one of the
- * experiment's: after a design save, which gives every metric a new id, or on
- * a clone, which copies the setting but not the metric ids. No id (null) is
- * each metric's own.
+ * experiment's. A design save moves the id to the new metric with its name,
+ * and a clone to its copy; it names none after a design save that leaves that
+ * metric out or renames it, or when it named none already (an id set through
+ * the API, say).
+ * No id (null) is each metric's own.
  */
 export function historyNamesNoMetric(stored: StoredVarianceReduction, metrics: ExperimentMetric[]): boolean {
   const id = stored.covariate_metric_id;

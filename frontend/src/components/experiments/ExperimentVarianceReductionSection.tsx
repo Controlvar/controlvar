@@ -51,10 +51,11 @@ import {
  * - A save sends all four keys (`draftVarianceReductionBody`): the PUT replaces
  *   the stored setting whole.
  * - History is chosen here only: the new-experiment form has no metric ids.
- *   A design save gives every metric a new id, and a clone copies the setting
- *   but not the ids, so the stored id can name none of the experiment's
- *   metrics; the section then says so, and a save keeps that id until another
- *   History is chosen.
+ *   A design save moves the stored id to the new metric with its name, and a
+ *   clone to its copy; a design save that leaves that metric out or renames
+ *   it, or an id that named none already, leaves it naming none of the
+ *   experiment's metrics. The section then says so, and a save keeps that id
+ *   until another History is chosen.
  * - What the user has not changed is read from the experiment as it stands,
  *   so an answer from another save on the page (a design save, say) shows at
  *   once.

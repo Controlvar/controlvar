@@ -164,9 +164,12 @@ events, or one of the experiment's metrics. The section's form is offered to who
 change the experiment; everyone else reads the setting there. History is chosen on a draft's
 page only, because a new experiment's metrics have no ids yet. Neither place offers
 `cuped_plus`; one set through the API shows as **CUPED+ (computed as CUPED)** and is kept by
-a save that chooses no other method. Saving a draft's variants and metrics gives every metric
-a new id, and a clone's metrics are new too, so a stored `covariate_metric_id` can name none
-of the experiment's metrics: the section then says so, and History has to be chosen again.
+a save that chooses no other method. A design save and a clone keep a stored
+`covariate_metric_id` on its metric: a design save moves it to the new metric with exactly the
+same name, and a clone to its copy of that metric. It still names none of the experiment's
+metrics when a design save leaves that metric out or renames it (even by case or spaces), or
+when it named none already (an id set through the API, say): the section then says so, and
+History has to be chosen again.
 
 The demo data creates `checkout_button_color` with the method `cuped` and a 7-day
 lookback. This reads the setting the experiment stores:
