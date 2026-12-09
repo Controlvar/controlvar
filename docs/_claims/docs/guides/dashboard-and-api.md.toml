@@ -272,7 +272,7 @@ text = "Add tags to feature flags and experiments | API only | Creating feature 
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
-text = "Plan the sample size for a mean metric (revenue, count or duration) | API only | Power analysis"
+text = "Plan the sample size for a mean metric (revenue, count or duration) | Dashboard | Power analysis"
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]

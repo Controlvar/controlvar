@@ -240,8 +240,9 @@ describe('SampleSizeMeter', () => {
   });
 
   describe('notes', () => {
-    // The Power Calculator plans a conversion rate too, so the note must not
-    // send a non-conversion metric there as if it could plan one.
+    // The note shows only for a plan from a server older than the mean plan,
+    // and it says so; it points to the API's mean plan in words and links
+    // nowhere.
     //
     // #439 inverted this pin: a count metric's results are events per user,
     // so the note no longer says it is "analysed as a conversion". C5: each
@@ -263,7 +264,7 @@ describe('SampleSizeMeter', () => {
         const note = screen.getByTestId('sample-size-metric-type-note');
         expect(note).toHaveTextContent(
           `Visits is analysed as ${label}, but this plan is for the share of users who send visit (a two-proportion test). ` +
-            `This tab and the Power Calculator page plan conversion rates only. To plan ${label} itself, send metric_type mean to POST /api/v1/power/sample-size: see Planning a mean in the Statistical Power Analysis guide.`
+            `With an older server, this tab plans conversion rates only. To plan ${label} itself, send metric_type mean to POST /api/v1/power/sample-size: see Planning a mean in the Statistical Power Analysis guide.`
         );
         expect(note).not.toHaveTextContent(/analysed as a conversion/i);
         expect(note).not.toHaveTextContent(/use the Power Calculator/i);
@@ -289,8 +290,7 @@ describe('SampleSizeMeter', () => {
       );
       const note = screen.getByTestId('sample-size-metric-type-note');
       expect(note).toHaveTextContent(
-        'Visits is a count metric, analysed as a conversion: the share of users who sent its event, so this plan is for a conversion rate. ' +
-          'The Power Calculator plans conversion rates only, so it cannot plan a count metric either.'
+        /^Visits is a count metric, analysed as a conversion: the share of users who sent its event, so this plan is for a conversion rate\.$/
       );
     });
 
@@ -306,7 +306,7 @@ describe('SampleSizeMeter', () => {
       const note = screen.getByTestId('sample-size-metric-type-note');
       expect(note).toHaveTextContent(
         'Order value is analysed as revenue per user, but this plan is for the share of users who send purchase (a two-proportion test). ' +
-          'This tab and the Power Calculator page plan conversion rates only. To plan revenue per user itself, send metric_type mean to POST /api/v1/power/sample-size: see Planning a mean in the Statistical Power Analysis guide.'
+          'With an older server, this tab plans conversion rates only. To plan revenue per user itself, send metric_type mean to POST /api/v1/power/sample-size: see Planning a mean in the Statistical Power Analysis guide.'
       );
       expect(within(note).getByText('POST /api/v1/power/sample-size').tagName).toBe('CODE');
       expect(within(note).getByText('purchase').tagName).toBe('CODE');

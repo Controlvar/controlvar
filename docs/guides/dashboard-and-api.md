@@ -69,7 +69,7 @@ The list under the table says why some of these stay API only.
 | See every user's notification settings | Dashboard | [Slack & Email Alerting](../api/alerting.md) |
 | Send a test notification through the scheduler's webhook | Dashboard | [API endpoints](../api/endpoints.md) |
 | Add tags to feature flags and experiments | API only | [Creating feature flags](../feature-flags/create.md) |
-| Plan the sample size for a mean metric (revenue, count or duration) | API only | [Power analysis](../statistics/power-analysis.md) |
+| Plan the sample size for a mean metric (revenue, count or duration) | Dashboard | [Power analysis](../statistics/power-analysis.md) |
 | LLM experiments | API only | [LLM evaluation](../llm-evaluation/overview.md) |
 | AI design suggestions, results interpretation and templates | API only | [The MCP server and the AI endpoints](../mcp-server.md) |
 | Compliance reports | API only | [Compliance audit trail](../api/compliance.md) |
