@@ -37,6 +37,10 @@ treatment; ``test_guardrail_battery.py`` measures it on generated A/A
 experiments read up to 4,032 times each.
 
 ``check_mean_arms`` and ``check_conversion_arms`` compare the arms and decide.
+``check_mean_arms`` also gives each arm's largest single user's share once
+the check is past step 1: the largest absolute value among the arm's users
+with a value, over the sum of their absolute values (None for an arm with no
+value, or whose values sum to 0). A conversion check has none.
 Three reasons are never returned here: ``not_checked_yet``,
 ``evaluated_locally`` and ``check_failed`` are for the code that runs the
 check.
@@ -107,7 +111,8 @@ class TreatmentReading(NamedTuple):
     check stopped at step 1; ``relative_difference_percent`` (the difference
     as a percentage of the control's absolute mean) when it stopped before
     step 5; ``lower``, ``upper`` (the interval of the difference) and
-    ``breached`` unless it reached step 6.
+    ``breached`` unless it reached step 6.  ``largest_user_share`` is set only
+    by ``check_mean_arms`` (see the module docstring).
     """
 
     variant_name: str
@@ -118,6 +123,7 @@ class TreatmentReading(NamedTuple):
     upper: Optional[float]
     relative_difference_percent: Optional[float]
     breached: Optional[bool]
+    largest_user_share: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -127,8 +133,9 @@ class GuardrailCheck:
     ``reason`` is None when the check is measured (``no_breach`` or
     ``breached``).  ``margin`` is set only when measured; ``control_users``
     once there is a comparison; ``control_mean`` once every arm has a user.
-    ``treatments`` holds one reading per comparison, in their order.  No user
-    and no per-user value is held.
+    ``treatments`` holds one reading per comparison, in their order.
+    ``control_largest_user_share`` is set only by ``check_mean_arms``.  No
+    user and no per-user value is held.
     """
 
     state: str
@@ -137,6 +144,7 @@ class GuardrailCheck:
     control_users: Optional[int]
     control_mean: Optional[float]
     treatments: Tuple[TreatmentReading, ...]
+    control_largest_user_share: Optional[float] = None
 
 
 def check_max_harm_percent(value: Any) -> float:
@@ -316,7 +324,8 @@ def check_mean_arms(
 ) -> GuardrailCheck:
     """A guardrail on a mean metric, from the ``PreparedMeanArms`` that
     ``mean_arms.prepare_mean_arms`` read: ``compare_mean_arms`` at ``ALPHA``
-    and ``TAU_SQUARED``, then ``decide``.
+    and ``TAU_SQUARED``, then ``decide``, with each arm's largest single
+    user's share (``largest_user_share``) added to the readings.
 
     Raises:
         TypeError: ``prepared`` is not a ``PreparedMeanArms``.
@@ -328,7 +337,7 @@ def check_mean_arms(
             "mean_arms.prepare_mean_arms returns, not "
             f"{type(prepared).__name__}"
         )
-    return decide(
+    check = decide(
         SequentialTestingService().compare_mean_arms(
             prepared, tau_squared=TAU_SQUARED, alpha=ALPHA
         ),
@@ -338,6 +347,45 @@ def check_mean_arms(
         newest_event_at=newest_event_at,
         now=now,
     )
+    if check.control_mean is None:
+        # Stopped at step 1: nothing was compared, so no share is given.
+        return check
+    # The comparisons, and so the readings, follow the treatments in
+    # ``prepared.arms`` order (compare_mean_arms).
+    control_share = None
+    treatment_shares = []
+    for variant, _users, _converted, values in prepared.arms:
+        share = largest_user_share(values)
+        if variant.is_control:
+            control_share = share
+        else:
+            treatment_shares.append(share)
+    return GuardrailCheck(
+        check.state,
+        check.reason,
+        check.margin,
+        check.control_users,
+        check.control_mean,
+        tuple(
+            TreatmentReading(*reading[:8], largest_user_share=share)
+            for reading, share in zip(check.treatments, treatment_shares)
+        ),
+        control_largest_user_share=control_share,
+    )
+
+
+def largest_user_share(values: Sequence[float]) -> Optional[float]:
+    """The largest absolute value in ``values`` over the sum of their
+    absolute values: how much of an arm's total its largest single user
+    holds.  None for no value, a sum of 0, or a result that is not finite."""
+    magnitudes = [abs(value) for value in values]
+    if not magnitudes:
+        return None
+    total = math.fsum(magnitudes)
+    if not math.isfinite(total) or total == 0.0:
+        return None
+    share = max(magnitudes) / total
+    return share if math.isfinite(share) else None
 
 
 def check_conversion_arms(

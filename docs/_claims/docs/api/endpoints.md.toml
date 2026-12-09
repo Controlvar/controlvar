@@ -5013,3 +5013,91 @@ by = ["exempt:label"]
 [[unit]]
 text = "Add prerequisites only once every API task runs this release: a release before 0.50.0 serves a flag without checking its prerequisites."
 by = ["test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_previous_release_serves_and_writes_on_this_schema"]
+
+[[unit]]
+text = "A metric's guardrail (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A metric's guardrail, sent on create, on a draft's PUT or in the visual editor's save (PATCH /visual-editor/sessions/current/experiment), is a harm threshold the experiment scheduler checks while the experiment is active (Guardrails)."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail",
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_the_editor_s_save_carries_the_guardrail_and_moves_the_etag",
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_conversion_harm_pauses_the_experiment_once_and_says_so",
+]
+
+[[unit]]
+text = "It takes three keys: max_harm_percent, a number from 0 to 100; action, alert (the default) or pause; and min_users, a whole number from 100 to 1,000,000, 1000 by default."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_each_refusal_answers_its_one_sentence_at_the_field",
+    "test:backend/tests/unit/services/test_guardrail_writes.py::test_create_and_put_take_a_guardrail_and_fill_its_defaults",
+]
+
+[[unit]]
+text = "null, or leaving it out, means none."
+by = ["test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail"]
+
+[[unit]]
+text = "Every experiment response carries it with its last check: state, reason, checked_at, reading, acted_at and action_result."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail",
+    "test:backend/tests/unit/services/test_guardrail_writes.py::test_the_service_dict_answers_the_guardrail_and_its_last_check",
+]
+
+[[unit]]
+text = "A guardrail read with GET can be sent back as it is: those six keys are dropped, and any other key answers 422."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_a_get_then_put_of_a_draft_keeps_its_guardrail",
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_a_key_a_guardrail_does_not_have_is_refused",
+]
+
+[[unit]]
+text = "A clone copies the three settings with a fresh state, and they cannot be changed once the experiment leaves draft (400)."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail",
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_after_draft_nobody_changes_a_guardrail",
+]
+
+[[unit]]
+text = "A PUT that sends metrics replaces them, so a metric resent without guardrail no longer has one."
+by = ["test:backend/tests/integration/api/test_guardrail_writes.py::test_a_put_that_leaves_a_guardrail_out_stores_none_and_one_that_sends_it_keeps_it"]
+
+[[unit]]
+text = "Each refusal answers 422 at the field, with one sentence that does not repeat what was sent:"
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_each_refusal_answers_its_one_sentence_at_the_field",
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_a_refusal_never_repeats_what_was_sent",
+]
+
+[[unit]]
+text = "Sent | Message"
+by = ["exempt:label"]
+
+[[unit]]
+text = "action roll_back | An experiment's guardrail can alert or pause; roll_back is a rollout schedule's."
+by = ["test:backend/tests/integration/api/test_guardrail_writes.py::test_each_refusal_answers_its_one_sentence_at_the_field"]
+
+[[unit]]
+text = "action pause on a revenue, count, duration or custom metric | A guardrail on a revenue, count, duration or custom metric can only alert for now."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_each_refusal_answers_its_one_sentence_at_the_field",
+    "test:backend/tests/unit/services/test_guardrail_writes.py::test_a_mean_metric_s_guardrail_only_alerts",
+]
+
+[[unit]]
+text = "A guardrail on a bandit experiment, on create or on any update that sends metrics or optimization_type, in any status | A bandit experiment cannot have a guardrail."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_a_bandit_cannot_have_a_guardrail",
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_a_superuser_cannot_make_a_running_guarded_experiment_a_bandit",
+]
+
+[[unit]]
+text = "max_harm_percent outside 0 to 100, or true | max_harm_percent must be a finite number from 0 to 100"
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_each_refusal_answers_its_one_sentence_at_the_field",
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_a_number_that_is_not_finite_is_refused",
+]
+
+[[unit]]
+text = "min_users outside 100 to 1,000,000, or not a whole number (true, 1000.0, \"1000\") | min_users must be an integer from 100 to 1,000,000"
+by = ["test:backend/tests/integration/api/test_guardrail_writes.py::test_each_refusal_answers_its_one_sentence_at_the_field"]

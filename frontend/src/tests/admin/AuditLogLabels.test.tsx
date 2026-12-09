@@ -58,6 +58,18 @@ describe('audit action labels (#221)', () => {
     );
   });
 
+  it("labels a metric guardrail's two alerts, under Experiments (#2218)", () => {
+    const labelled = {
+      guardrail_breached: 'Guardrail breached',
+      guardrail_not_measured: 'Guardrail not measured',
+    };
+    for (const [type, label] of Object.entries(labelled)) {
+      expect(actionTypes).toContain(type);
+      expect(actionLabel(type)).toBe(label);
+      expect(ACTIONS[type].group).toBe('Experiments');
+    }
+  });
+
   it('labels the two entries of an app-user erase (#2042)', () => {
     const labelled = {
       app_user_erase_started: 'App user erase started',

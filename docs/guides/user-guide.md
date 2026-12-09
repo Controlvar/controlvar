@@ -396,9 +396,63 @@ value is 0, a note says so: send the amount, duration or number in the event's `
 in its properties.
 
 A metric marked lower is better (`lower_is_better`), such as a guardrail, is listed like any other
-metric, with its users and conversions. No guardrail verdict is produced: the recommendation follows
-the primary metric alone, so a significant rise in a lower-is-better secondary metric does not
-change it.
+metric, with its users and conversions. The results page gives no guardrail verdict: the
+recommendation follows the primary metric alone, so a significant rise in a lower-is-better
+secondary metric does not change it. A metric's guardrail (beta) is checked by the scheduler
+instead, as the next section says.
+
+#### Guardrails (beta)
+
+A metric's guardrail is a harm threshold that the experiment scheduler checks on each run while
+the experiment is active, every 15 minutes by default. It is set through the API only, on create
+or on a draft's `PUT` ([A metric's guardrail](../api/endpoints.md#a-metrics-guardrail-beta)); the
+dashboard does not show guardrails yet.
+
+- `max_harm_percent`, from 0 to 100: how much worse than the control a treatment may be, as a
+  percentage of the control's value per user. Worse is higher for a lower-is-better metric, and
+  lower otherwise.
+- `min_users`, from 100 to 1,000,000, 1000 by default: the users every variant needs before the
+  guardrail is measured.
+- `action`: `alert`, the default, or `pause`. A guardrail on a revenue, count, duration or custom
+  metric can only alert for now.
+
+A bandit experiment cannot have a guardrail. Each check reads the variants as the results do and
+gives the guardrail a `state`. It is `breached` when a treatment's always-valid interval of the
+difference from the control lies wholly beyond the threshold on the worse side, and `no_breach`
+otherwise. It is `not_measured` with one of these reasons:
+
+- `not_checked_yet`: the first check runs within 15 minutes.
+- `too_few_users`: a variant has fewer users than `min_users`.
+- `no_recent_events`: the server received no event of the metric in the 24 hours before the
+  check; the time an event says it happened is not read.
+- `no_comparison_group`: there is no control or no treatment with users to compare.
+- `control_is_zero`: the control's value is 0.
+- `no_variance`: every user in a group has the same value, so the groups cannot be compared yet.
+- `check_failed`: the last check could not be computed; it runs again at the next check.
+
+The threshold is a share of the control's value, so while that value is 0 the guardrail reads not
+measured whatever the treatments do. On a lower-is-better metric such as an error rate, a
+treatment's rise is therefore not compared until the control has some. The alert gives each
+treatment's users and value, so a rise shows there.
+
+Each time a guardrail's state and reason change to `breached` or to a not-measured reason, one
+audit entry is written and one alert is sent to the Slack channel and webhook that are set up
+([Alerting](../api/alerting.md)); a failed send is not sent again. `no_breach` sends
+nothing. A `pause` guardrail pauses the whole experiment, every variant, the first time it is
+breached, with an `experiment_pause` audit entry naming it. It acts once: after you start the
+experiment again it stays `breached` and does not pause it again. To measure again, clone the
+experiment: a clone copies the guardrail with a fresh state.
+
+Every event your production keys send counts, browser and mobile keys included.
+
+Detection was measured per guardrail and per treatment, on 2,000 generated experiments per case,
+checked every 15 minutes for 14 days. With no difference between the groups and
+`max_harm_percent` 0, at 20,000 users per group, 19 to 29 were breached in each direction. A 20%
+fall in revenue per user at 20,000 users per group, with `max_harm_percent` 2, was caught in
+1,104. A fall in a 5% conversion rate to 4.5%, with 20,000 users in the treatment and 180,000 in
+the control and `max_harm_percent` 0, was caught in 1,291.
+With several guardrails or treatments, the chance that one of them breaches with no harm is
+higher.
 
 #### Results for one saved segment
 

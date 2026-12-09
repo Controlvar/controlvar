@@ -23,6 +23,8 @@
   "feature_flag_environment_update",
   "feature_flag_promote",
   "feature_flag_update",
+  "guardrail_breached",
+  "guardrail_not_measured",
   "holdout_activate",
   "holdout_create",
   "holdout_deactivate",

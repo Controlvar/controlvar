@@ -19,6 +19,7 @@ import {
   ExperimentMetric,
   ExperimentType,
   ExperimentVariant,
+  GuardrailSettings,
   MetricType,
   OptimizationType,
   CreateExperimentRequest,
@@ -119,6 +120,13 @@ export interface MetricCarried {
    */
   expected_effect: number | null;
   event_value_path: string | null;
+  /**
+   * The metric's guardrail settings (beta, #2218), as read, or null. No
+   * editor shows them, and a PUT replaces the metrics: a guardrail missing
+   * from `carried` is erased by any dashboard save of a draft. Clone copies
+   * it on the server.
+   */
+  guardrail: GuardrailSettings | null;
 }
 
 export interface ExperimentFormState {
@@ -767,6 +775,14 @@ function metricFromStored(metric: ExperimentMetric, holdsPlannedEffect: boolean)
       minimum_sample_size: metric.minimum_sample_size ?? null,
       expected_effect: holdsPlannedEffect ? null : (metric.expected_effect ?? null),
       event_value_path: metric.event_value_path ?? null,
+      // Its settings only: the last check is the server's, never sent.
+      guardrail: metric.guardrail
+        ? {
+            max_harm_percent: metric.guardrail.max_harm_percent,
+            action: metric.guardrail.action,
+            min_users: metric.guardrail.min_users,
+          }
+        : null,
     },
   };
 }
@@ -804,7 +820,8 @@ export function formStateFromExperiment(experiment: Experiment): ExperimentFormS
  *   `aggregation_method` and `minimum_sample_size` are left out when they
  *   have no value (the API refuses null there and stores its default); the
  *   Optional fields are sent as null, `conversion_window_hours` (#1934)
- *   among them when its box is blank.
+ *   among them when its box is blank, and `guardrail` (#2218) when the
+ *   metric has none.
  * - The primary metric's `expected_effect` is `designPlannedEffect`, so it
  *   moves to a new primary, as `buildCreatePayload` puts the planned effect on
  *   the primary only. With no stored primary, each metric keeps its own.
@@ -842,6 +859,8 @@ export function buildDesignPayload(state: ExperimentFormState): ExperimentDesign
       lower_is_better: m.lower_is_better === true,
       // Every save carries it: a PUT that leaves it out clears the stored window.
       conversion_window_hours: typed.ok ? typed.hours : null,
+      // Likewise the guardrail (#2218): sent back as read, or null.
+      guardrail: carried?.guardrail ?? null,
     };
     if (carried?.aggregation_method != null) metric.aggregation_method = carried.aggregation_method;
     if (carried?.minimum_sample_size != null) metric.minimum_sample_size = carried.minimum_sample_size;

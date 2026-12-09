@@ -8,7 +8,7 @@ These models are used for request/response validation and documentation.
 from datetime import datetime, timedelta, timezone, tzinfo
 from enum import Enum
 from functools import lru_cache
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 from zoneinfo import ZoneInfo, available_timezones
 
 from pydantic import (
@@ -143,6 +143,160 @@ CONVERSION_WINDOW_DESCRIPTION = (
     "leaves draft; a PUT that sends metrics replaces them, so a metric sent "
     "without it no longer has one."
 )
+
+
+#: A metric's guardrail (#2218): the refusals, each one fixed sentence.
+GUARDRAIL_ROLL_BACK_REFUSED = (
+    "An experiment's guardrail can alert or pause; roll_back is a rollout schedule's."
+)
+GUARDRAIL_MEAN_METRIC_ALERT_ONLY = (
+    "A guardrail on a revenue, count, duration or custom metric can only alert for now."
+)
+GUARDRAIL_ON_BANDIT_REFUSED = "A bandit experiment cannot have a guardrail."
+#: ``min_users`` when a guardrail is sent without it: the guardrails table's
+#: server default and ``guardrail_check.MIN_USERS_DEFAULT`` (a test holds the
+#: three equal; this module cannot import the check, which imports it).
+GUARDRAIL_MIN_USERS_DEFAULT = 1000
+#: The keys a metric's guardrail answers with that a request does not set.
+#: A body read back from GET and sent again carries them; they are dropped,
+#: and any other key a request does not set is refused.
+GUARDRAIL_RESPONSE_ONLY_KEYS = (
+    "state",
+    "reason",
+    "checked_at",
+    "reading",
+    "acted_at",
+    "action_result",
+)
+GUARDRAIL_DESCRIPTION = (
+    "Beta.  A harm threshold on this metric, checked by the experiment "
+    "scheduler while the experiment is active (each run, every 15 minutes by "
+    "default).  `max_harm_percent`: how much worse than the control a "
+    "treatment may be, as a percentage of the control's value per user, a "
+    "number from 0 to 100; worse is higher when the metric's "
+    "`lower_is_better` is true, lower otherwise.  `action`: `alert` (the "
+    "default) or `pause`; `alert` records an audit entry and sends the "
+    "configured Slack and webhook alerts; `pause` also pauses the whole "
+    "experiment once.  A revenue, count, duration or custom metric's "
+    "guardrail can only alert for now.  `min_users`: the users every variant "
+    "needs before the guardrail is measured, a whole number from 100 to "
+    "1,000,000, 1000 by default.  null, or left out, means no guardrail.  It "
+    "cannot be changed once the experiment leaves draft; a PUT that sends "
+    "metrics replaces them, so a metric sent without it no longer has one.  "
+    "A bandit experiment cannot have one."
+)
+GUARDRAIL_STATE_DESCRIPTION = (
+    "Beta.  The metric's guardrail as set, and its last check: `state` "
+    "(`not_measured`, `no_breach` or `breached`); `reason`, why it is not "
+    "measured (`not_checked_yet`, `too_few_users`, `no_recent_events`, "
+    "`no_comparison_group`, `control_is_zero`, `no_variance` or "
+    "`check_failed`), null when measured; `checked_at`; `reading`, the "
+    "numbers the check read (null before the first check and after a failed "
+    "one); `acted_at` and `action_result` (`paused`) once it has paused the "
+    "experiment.  null when the metric has no guardrail."
+)
+
+
+def _guardrail_checks():
+    """``backend.app.services.guardrail_check``, imported when a request is
+    validated: it imports this module, through the services package."""
+    from backend.app.services import guardrail_check
+
+    return guardrail_check
+
+
+def _guardrail_range(check: str, value: Any) -> Any:
+    """``value`` through the guardrail check's own range check named *check*.
+    Its message is cut before the value it quotes, so a refusal never repeats
+    what was sent."""
+    try:
+        return getattr(_guardrail_checks(), check)(value)
+    except ValueError as error:
+        raise ValueError(str(error).split(", not ", 1)[0]) from None
+
+
+class GuardrailSettings(BaseModel):
+    """A metric's guardrail as a request sets it (#2218, beta)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    max_harm_percent: FiniteFloat = Field(
+        ...,
+        description=(
+            "How much worse than the control a treatment may be, as a "
+            "percentage of the control's value per user: a number from 0 to "
+            "100."
+        ),
+    )
+    action: Literal["alert", "pause"] = Field(
+        "alert",
+        description=(
+            "`alert`: an audit entry and the configured alerts. `pause`: "
+            "also pause the experiment, once."
+        ),
+    )
+    min_users: int = Field(
+        GUARDRAIL_MIN_USERS_DEFAULT,
+        description=(
+            "The users every variant needs before the guardrail is measured: "
+            "a whole number from 100 to 1,000,000."
+        ),
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def drop_response_only_keys(cls, data: Any) -> Any:
+        """A guardrail read back from GET can be sent again as it is: the
+        keys only a response carries are dropped here."""
+        if isinstance(data, dict):
+            return {
+                key: value
+                for key, value in data.items()
+                if key not in GUARDRAIL_RESPONSE_ONLY_KEYS
+            }
+        return data
+
+    @field_validator("max_harm_percent", mode="before")
+    @classmethod
+    def refuse_a_bool(cls, value: Any) -> Any:
+        """``true`` is not a number here, as pydantic would read it (1.0)."""
+        if isinstance(value, bool):
+            return _guardrail_range("check_max_harm_percent", value)
+        return value
+
+    @field_validator("max_harm_percent")
+    @classmethod
+    def check_max_harm_percent(cls, value: float) -> float:
+        """The range, as the check holds it. A number sent as a string is read
+        as the number, as every number field reads it; one that is not finite
+        has already answered ``finite_number``."""
+        return _guardrail_range("check_max_harm_percent", value)
+
+    @field_validator("min_users", mode="before")
+    @classmethod
+    def check_min_users(cls, value: Any) -> Any:
+        return _guardrail_range("check_min_users", value)
+
+    @field_validator("action", mode="before")
+    @classmethod
+    def refuse_roll_back(cls, value: Any) -> Any:
+        if value == "roll_back":
+            raise ValueError(GUARDRAIL_ROLL_BACK_REFUSED)
+        return value
+
+
+class GuardrailResponse(BaseModel):
+    """A metric's guardrail and its last check (#2218, beta)."""
+
+    max_harm_percent: float
+    action: str
+    min_users: int
+    state: str
+    reason: Optional[str] = None
+    checked_at: Optional[datetime] = None
+    reading: Optional[Dict[str, Any]] = None
+    acted_at: Optional[datetime] = None
+    action_result: Optional[str] = None
 
 
 #: The message for a ``time_zone`` that is not a known IANA zone name. Fixed:
@@ -320,6 +474,10 @@ class MetricBase(BaseModel):
         le=MAX_CONVERSION_WINDOW_HOURS,
         description=CONVERSION_WINDOW_DESCRIPTION,
     )
+    # Declared after metric_type, which its check reads.
+    guardrail: Optional[GuardrailSettings] = Field(
+        None, description=GUARDRAIL_DESCRIPTION
+    )
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -348,6 +506,27 @@ class MetricBase(BaseModel):
     def refuse_unstorable_text(cls, value: Any, info: ValidationInfo) -> Any:
         """A metric's text the database cannot store answers 422 at the field."""
         return _refuse_unstorable_text(value, info)
+
+    @field_validator("guardrail")
+    @classmethod
+    def mean_metric_guardrail_alerts_only(
+        cls, value: Optional[GuardrailSettings], info: ValidationInfo
+    ) -> Optional[GuardrailSettings]:
+        """A guardrail on a revenue, count, duration or custom metric is
+        ``alert`` only: anything else answers 422 at the guardrail."""
+        from backend.app.services.sufficient_stats_analysis import (
+            MEAN_METRIC_TYPES as mean_types,
+        )
+
+        metric_type = info.data.get("metric_type")
+        if (
+            value is not None
+            and metric_type is not None
+            and getattr(metric_type, "value", metric_type) in mean_types
+            and value.action != "alert"
+        ):
+            raise ValueError(GUARDRAIL_MEAN_METRIC_ALERT_ONLY)
+        return value
 
 
 #: The 422 message for a metric name that repeats in one request (#1461). It
@@ -1145,6 +1324,9 @@ class MetricResponse(BaseModel):
     lower_is_better: bool
     conversion_window_hours: Optional[int] = Field(
         None, description=CONVERSION_WINDOW_DESCRIPTION
+    )
+    guardrail: Optional[GuardrailResponse] = Field(
+        None, description=GUARDRAIL_STATE_DESCRIPTION
     )
     experiment_id: UUID4
     created_at: datetime

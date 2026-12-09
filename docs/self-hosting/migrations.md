@@ -1775,12 +1775,19 @@ minimum number of users (1000 unless set), and the last check: its state
 (`not_measured` unless set), its reason (`not_checked_yet` unless set), when it
 ran, the rollout stage it measured, its reading, the last alert sent, and when
 the guardrail acted and with what result. The table is empty after the
-upgrade, and nothing reads or writes it yet.
+upgrade. This release writes an experiment metric's guardrail with its metric
+and the experiment scheduler checks it
+([A metric's guardrail](../api/endpoints.md#a-metrics-guardrail-beta)); nothing
+writes a rollout schedule's yet.
 
 The previous release, 0.50.0, runs against this schema unchanged: it never
 reads or writes the table. Deleting an experiment, a metric (a draft's `PUT`
 replaces its metrics), a rollout schedule or a flag deletes its guardrails
-with it.
+with it. So while a 0.50.0 API still serves during a rolling upgrade, or after
+an API-only rollback, a draft's metrics saved through it lose their
+guardrails: an older dashboard, or an older replica, saves the metrics
+without them. Running experiments are not changed, since their metrics cannot
+be changed.
 
 This upgrade waits for two locks, each with its own bound: at most 0.5 s for
 the lock that creating the table takes on `metrics`, then at most 0.5 s for

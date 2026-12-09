@@ -330,6 +330,7 @@ def test_a_check_holds_exactly_these_fields():
         "control_users",
         "control_mean",
         "treatments",
+        "control_largest_user_share",
     ]
     assert g.TreatmentReading._fields == (
         "variant_name",
@@ -340,6 +341,7 @@ def test_a_check_holds_exactly_these_fields():
         "upper",
         "relative_difference_percent",
         "breached",
+        "largest_user_share",
     )
     with pytest.raises(dataclasses.FrozenInstanceError):
         g.GuardrailCheck(g.NO_BREACH, None, 0.0, 1, 1.0, ()).state = g.BREACHED
@@ -602,8 +604,50 @@ def test_the_mean_entry_is_the_pure_function_on_each_arms_sums():
         ),
     )
     check = _mean_check(prepared)
-    assert check == g.decide(got, **_guardrail())
+    # decide's check, with each arm's largest single user's share added.
+    decided = g.decide(got, **_guardrail())
+    assert check == g.GuardrailCheck(
+        *dataclasses.astuple(decided)[:5],
+        tuple(
+            g.TreatmentReading(*t[:8], largest_user_share=g.largest_user_share(values))
+            for t, values in zip(decided.treatments, (arms[0][2], arms[2][2]))
+        ),
+        control_largest_user_share=g.largest_user_share(arms[1][2]),
+    )
+    assert check.control_largest_user_share is not None
     assert check.state != g.NOT_MEASURED
+
+
+@pytest.mark.parametrize(
+    "values, share",
+    [
+        ([], None),
+        ([0.0, 0.0], None),
+        ([2.0, 1.0, 1.0], 0.5),
+        ([-3.0, 1.0], 0.75),
+        ([5.0], 1.0),
+        ([float("inf"), 1.0], None),
+    ],
+)
+def test_the_largest_user_share_is_the_largest_value_over_the_sum(values, share):
+    """max |value| / sum |value|, None when there is none to divide."""
+    assert g.largest_user_share(values) == share
+
+
+def test_each_mean_arm_carries_its_largest_user_share_and_a_conversion_none():
+    one_heavy = [1.0] * 999 + [1000.0]
+    prepared = _arms(
+        (CONTROL, 1000, _spread(1000, 1.0, 3.0)), (TREATMENT, 1000, one_heavy)
+    )
+    check = _mean_check(prepared)
+    assert check.control_largest_user_share == pytest.approx(3.0 / 2000.0)
+    (treatment,) = check.treatments
+    assert treatment.largest_user_share == pytest.approx(1000.0 / 1999.0)
+    conversion = g.check_conversion_arms(
+        [(CONTROL, 1000, 50), (TREATMENT, 1000, 60)], **_guardrail()
+    )
+    assert conversion.control_largest_user_share is None
+    assert [t.largest_user_share for t in conversion.treatments] == [None]
 
 
 def test_the_conversion_entry_is_the_pure_function_on_zeros_and_ones():

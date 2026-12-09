@@ -54,6 +54,8 @@ export const ACTIONS: Readonly<Record<string, { label: string; group: ActionGrou
   visual_editor_session_opened: { label: 'Visual editor opened', group: 'Experiments' },
   visual_editor_session_closed: { label: 'Visual editor closed', group: 'Experiments' },
   visual_editor_ticket_reused: { label: 'Visual editor link used twice', group: 'Experiments' },
+  guardrail_breached: { label: 'Guardrail breached', group: 'Experiments' },
+  guardrail_not_measured: { label: 'Guardrail not measured', group: 'Experiments' },
   user_create: { label: 'User created', group: 'Users and access' },
   user_update: { label: 'User changed', group: 'Users and access' },
   user_delete: { label: 'User deleted', group: 'Users and access' },

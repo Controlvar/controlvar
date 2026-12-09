@@ -79,9 +79,32 @@ export interface ExperimentMetric {
    * count, 1 to 8,760. Null or absent: no window.
    */
   conversion_window_hours?: number | null;
+  /**
+   * Beta (#2218): the metric's guardrail and its last check, or null. Set
+   * through the API only; the dashboard does not show it yet, and its design
+   * edit sends the three settings back unchanged.
+   */
+  guardrail?: MetricGuardrail | null;
   experiment_id?: string;
   created_at?: string;
   updated_at?: string;
+}
+
+/** A metric guardrail's settings, as a request sets them (#2218, beta). */
+export interface GuardrailSettings {
+  max_harm_percent: number;
+  action: 'alert' | 'pause';
+  min_users: number;
+}
+
+/** A metric's guardrail as the API answers it: its settings and last check. */
+export interface MetricGuardrail extends GuardrailSettings {
+  state: 'not_measured' | 'no_breach' | 'breached';
+  reason: string | null;
+  checked_at: string | null;
+  reading: Record<string, unknown> | null;
+  acted_at: string | null;
+  action_result: string | null;
 }
 
 /**
@@ -204,7 +227,7 @@ export interface DesignVariant {
 /**
  * `MetricBase` as the dashboard's design edit sends it. The Optional fields
  * (`description`, `expected_effect`, `event_value_path`,
- * `conversion_window_hours`) are sent as null when they have no value;
+ * `conversion_window_hours`, `guardrail`) are sent as null when they have no value;
  * `aggregation_method` and `minimum_sample_size` have non-null defaults and
  * are left out instead, because null is refused there.
  */
@@ -220,6 +243,7 @@ export interface DesignMetric {
   event_value_path: string | null;
   lower_is_better: boolean;
   conversion_window_hours: number | null;
+  guardrail: GuardrailSettings | null;
 }
 
 /**

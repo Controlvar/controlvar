@@ -1061,7 +1061,9 @@ def test_a_split_that_does_not_add_up_is_refused_as_an_update_refuses_it(
 def test_a_save_keeps_every_metric_field_it_did_not_send(client, developer, experiment):
     token = _token(client, developer, experiment)
     shown = _shown(client, token)
-    strip = ("id", "experiment_id", "created_at", "updated_at")
+    # A metric's guardrail is answered with its last check; the editor's own
+    # guardrail save is test_guardrail_writes.py's.
+    strip = ("id", "experiment_id", "created_at", "updated_at", "guardrail")
 
     def metrics() -> List[Dict[str, Any]]:
         detail = _detail(client, developer, experiment)
