@@ -2749,3 +2749,11 @@ by = [
 [[unit]]
 text = "Until the API is rolled back, the release still serving answers 500 to the experiment list, to reading, creating, changing, pausing or cloning an experiment, and to computing its results; assignment, event tracking, flag evaluation and the ruleset are still answered (Rolling back past the metric library)."
 by = ["test:backend/tests/integration/database/test_metric_library_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema"]
+
+[[unit]]
+text = "Turn approval for flag changes off in every environment before rolling the API back below 0.51.0 (Admin → Environments)."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "See Upgrading to 0.51.0."
+by = ["exempt:navigation"]

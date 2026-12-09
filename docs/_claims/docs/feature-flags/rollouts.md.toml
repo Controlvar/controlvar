@@ -1001,3 +1001,21 @@ by = [
     "journey:feature-flag-rollout#complete-canary",
     "journey:feature-flag-rollout#at-fifty",
 ]
+
+[[unit]]
+text = "Where production requires approval, a schedule cannot be activated or resumed, a stage cannot be advanced by hand, and an active schedule and its stages cannot be changed: each answers 403."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_each_route_behaves_as_classified_in_a_protected_production",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_schedule_put_with_status_active_does_not_start_a_draft_schedule",
+]
+
+[[unit]]
+text = "An active schedule's time-based stages still advance on their own, and a schedule can still be created, paused, cancelled and deleted."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_an_active_schedule_keeps_advancing_in_a_protected_production",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_each_route_behaves_as_classified_in_a_protected_production",
+]
+
+[[unit]]
+text = "To start one, follow Starting a schedule in a protected Production."
+by = ["exempt:navigation"]

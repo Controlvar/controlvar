@@ -312,3 +312,87 @@ by = [
 [[unit]]
 text = "A superuser passes every one of these checks."
 by = ["test:backend/tests/unit/core/test_permissions.py::TestCheckPermission::test_superuser_permission"]
+
+[[unit]]
+text = "Approvals for Flag Changes (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Where an environment requires approval, a change to what it serves waits for an approver."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_with_only_staging_protected_its_changes_are_held_and_productions_apply",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_change_is_held_exactly_when_an_approval_would_store_it",
+]
+
+[[unit]]
+text = "See Approvals."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "Listing and reading requests."
+by = ["exempt:label"]
+
+[[unit]]
+text = "Every signed-in user may list and read approval requests, whatever their role."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_the_list_filters_pages_and_counts",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_every_request_route_needs_a_sign_in",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_can_approve_and_can_cancel_are_the_callers",
+]
+
+[[unit]]
+text = "Approving and rejecting."
+by = ["exempt:label"]
+
+[[unit]]
+text = "A superuser or an ADMIN may, and under a DEVELOPER policy so may a DEVELOPER, if they may also change the flag; nobody may on their own request, and no custom role or direct grant gives it."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_who_may_approve_and_reject",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_nobody_decides_their_own_request",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_requester_who_does_not_own_the_flag_still_cannot_decide_it",
+    "test:modules/backend/tests/integration/rbac/test_flag_approval_grants.py::test_a_grant_holder_never_approves",
+]
+
+[[unit]]
+text = "Cancelling."
+by = ["exempt:label"]
+
+[[unit]]
+text = "Only the requester or a superuser may cancel a request."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_only_the_requester_or_a_superuser_cancels",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_superuser_cancels_another_users_request",
+]
+
+[[unit]]
+text = "Changing the setting."
+by = ["exempt:label"]
+
+[[unit]]
+text = "Only a superuser may turn approval on or off for an environment, or change who approves there."
+by = ["test:backend/tests/integration/api/test_flag_environment_policy.py::test_only_a_superuser_changes_the_approval_setting"]
+
+[[unit]]
+text = "Names."
+by = ["exempt:label"]
+
+[[unit]]
+text = "Who asked and who decided are shown to anyone who may read the whole audit log."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_names_follow_the_audit_logs_reader_rule",
+    "test:modules/backend/tests/integration/rbac/test_flag_approval_grants.py::test_an_audit_log_read_grant_shows_who_requested",
+]
+
+[[unit]]
+text = "Who asked is also shown to the requester and to that environment's approvers."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_names_follow_the_audit_logs_reader_rule",
+    "test:modules/backend/tests/integration/rbac/test_flag_approval_grants.py::test_an_audit_log_read_grant_shows_who_requested",
+]
+
+[[unit]]
+text = "Anyone else sees \"Another user\"."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_names_follow_the_audit_logs_reader_rule",
+    "test:modules/backend/tests/integration/rbac/test_flag_approval_grants.py::test_an_audit_log_read_grant_shows_who_requested",
+]

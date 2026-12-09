@@ -71,6 +71,11 @@ production settings: what this page says a rollback does to a flag is what it do
 production key, and the flag's settings in staging and development stay as they were. See
 [Flag environments](environments.md#what-runs-in-production-only).
 
+A rollback never waits for approval, in an environment that
+[requires it](environments.md#approvals-beta) too: the safety monitor's applies at once, and so
+does a superuser's. A production change waiting for approval when a rollback lands then fails when it is
+approved.
+
 ---
 
 ## Metrics You Can Monitor

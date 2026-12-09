@@ -183,6 +183,10 @@ rolling the API back is not enough, and the order matters: undo the migration
 while the release that ran it is still serving, then roll the API back
 ([Database Rollback Procedure](#database-rollback-procedure)).
 
+Turn approval for flag changes off in every environment before rolling the API back below 0.51.0
+(**Admin → Environments**). See
+[Upgrading to 0.51.0](../feature-flags/environments.md#upgrading-to-0510).
+
 Check the target's environment before you roll back to it:
 
 ```bash

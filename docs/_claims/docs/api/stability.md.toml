@@ -2209,3 +2209,21 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "POST /api/v1/rollout-schedules/, PUT /api/v1/rollout-schedules/{schedule_id}, DELETE /api/v1/rollout-schedules/{schedule_id}, POST /api/v1/rollout-schedules/{schedule_id}/activate, POST /api/v1/rollout-schedules/{schedule_id}/pause, POST /api/v1/rollout-schedules/{schedule_id}/cancel, POST /api/v1/rollout-schedules/{schedule_id}/stages, PUT /api/v1/rollout-schedules/stages/{stage_id}, DELETE /api/v1/rollout-schedules/stages/{stage_id}, POST /api/v1/rollout-schedules/stages/{stage_id}/advance | #2013 | These ten operations document only 2xx and 422 responses, and still do. While production requires approval, POST /api/v1/rollout-schedules/{schedule_id}/activate (which resumes a paused schedule too) and POST /api/v1/rollout-schedules/stages/{stage_id}/advance answer 403, and so do PUT /api/v1/rollout-schedules/{schedule_id}, POST /api/v1/rollout-schedules/{schedule_id}/stages and PUT /api/v1/rollout-schedules/stages/{stage_id} while the schedule is active; nothing is changed. The create, the two deletes, pause and cancel answer as before, and so does an active schedule's automatic stage. Nothing requires approval until a superuser turns it on. The OpenAPI document does not change."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_each_route_behaves_as_classified_in_a_protected_production",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_schedule_put_with_status_active_does_not_start_a_draft_schedule",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+]
+
+[[unit]]
+text = "POST /api/v1/feature-flags/, PUT /api/v1/feature-flags/{flag_id}, DELETE /api/v1/feature-flags/{flag_id}, POST /api/v1/feature-flags/{flag_id}/activate, POST /api/v1/feature-flags/{flag_id}/deactivate, POST /api/v1/feature-flags/{flag_id}/toggle, POST /api/v1/feature-flags/{flag_id}/enable, POST /api/v1/feature-flags/{flag_id}/disable, POST /api/v1/feature-flags/bulk-toggle | #2013 | In an environment that requires approval, these operations answer 403 and change nothing where the change would change what the environment serves. While production requires approval, that is a changed is_active, rollout_percentage, targeting_rules or split on the PUT, a create with is_active: true, and activate, deactivate, toggle, enable and disable whatever the flag's status, and the 403's detail is the text What is held lists; bulk toggle's enable and disable report the same text as each flag's error. While any environment requires approval, a changed key, on_value or off_value on the PUT, the DELETE, and bulk toggle's archive answer 403 or report it too. A name, description or tags alone still apply. Nothing requires approval until a superuser turns it on, and until then every one of these answers as before. The OpenAPI document does not change."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_each_route_behaves_as_classified_in_a_protected_production",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_serving_field_that_differs_is_refused_on_the_stable_route",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_flag_level_field_that_differs_is_refused_while_any_is_protected",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_split_change_is_refused_on_the_stable_route",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+]

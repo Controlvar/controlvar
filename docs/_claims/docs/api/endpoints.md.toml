@@ -807,7 +807,7 @@ by = ["exempt:label"]
 
 [[unit]]
 text = "Headers: Authorization: Bearer {token}"
-count = 20
+count = 21
 by = [
     "test:backend/tests/unit/api/test_api_key_is_not_a_sign_in.py::test_a_route_outside_the_sdk_and_mcp_read_sets_refuses_a_request_that_carries_only_an_api_key",
     "test:backend/tests/integration/api/test_mcp_read_scope_api.py::test_a_valid_bearer_does_not_read_the_key",
@@ -1799,9 +1799,11 @@ count = 2
 by = ["exempt:label"]
 
 [[unit]]
-text = "GET /api/v1/environments | The three environments"
-by = ["test:backend/tests/integration/api/test_flag_environments_api.py::test_the_environments_are_listed_for_every_role"]
-
+text = "GET /api/v1/environments | The three environments, each with requires_approval and approver_role"
+by = [
+    "test:backend/tests/integration/api/test_flag_environments_api.py::test_the_environments_are_listed_for_every_role",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_the_environments_say_whether_they_require_approval",
+]
 [[unit]]
 text = "GET /api/v1/feature-flags/{flag_id}/environments | The flag's settings in each"
 by = ["test:backend/tests/integration/api/test_flag_environments_api.py::test_each_environment_answers_its_own_settings"]
@@ -1860,9 +1862,11 @@ by = [
 ]
 
 [[unit]]
-text = "A change to production is the one PUT /api/v1/feature-flags/{flag_id} makes"
-by = ["test:backend/tests/integration/api/test_flag_environments_api.py::test_a_put_to_production_is_the_stable_put"]
-
+text = "A change to production is the one PUT /api/v1/feature-flags/{flag_id} makes, except where the environment requires approval"
+by = [
+    "test:backend/tests/integration/api/test_flag_environments_api.py::test_a_put_to_production_is_the_stable_put",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_with_only_staging_protected_its_changes_are_held_and_productions_apply",
+]
 [[unit]]
 text = "Promote body: {\"from\": environment}."
 by = [
@@ -1880,7 +1884,7 @@ by = [
 ]
 
 [[unit]]
-text = "Errors: 400 for is_active: true on an archived flag; 403 without permission to change flags; 404 for an unknown flag; 422 for a name that is not an environment, for a field the routes do not read, for rules a flag update refuses, or for from naming the target; 500 when the change cannot be saved with its audit entry, and then nothing is changed"
+text = "Errors: 400 for is_active: true on an archived flag; 403 without permission to change flags; 404 for an unknown flag; 409 when the environment requires approval and the flag already has a change waiting there; 422 for a name that is not an environment, for a field the routes do not read, for rules a flag update refuses, or for from naming the target; 500 when the change cannot be saved with its audit entry, and then nothing is changed"
 by = [
     "test:backend/tests/integration/api/test_flag_environments_api.py::test_an_archived_flag_is_not_turned_on_in_any_environment",
     "test:backend/tests/integration/api/test_flag_change_routes_access.py::test_environment_changes_require_update_on_the_flag",
@@ -1890,8 +1894,8 @@ by = [
     "test:backend/tests/integration/api/test_flag_environments_api.py::test_a_body_a_flag_update_would_refuse_is_refused",
     "test:backend/tests/integration/api/test_flag_environments_api.py::test_promoting_into_the_source_is_refused",
     "test:backend/tests/integration/api/test_flag_change_audit_strict.py::test_a_refused_entry_saves_nothing_and_answers_500",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_one_request_waits_per_flag_and_environment",
 ]
-
 [[unit]]
 text = "Archiving a flag with bulk toggle turns it off in staging and development too; unarchiving it leaves it off there"
 by = ["test:backend/tests/integration/api/test_flag_environments_api.py::test_bulk_archive_turns_the_flag_off_everywhere_and_names_where"]
@@ -2950,6 +2954,7 @@ by = ["test:backend/tests/integration/api/test_admin_users_api.py::TestPatchSupe
 [[unit]]
 text = "Errors:"
 by = ["exempt:label"]
+count = 2
 
 [[unit]]
 text = "400 \"You can't change your own role."
@@ -5109,3 +5114,265 @@ by = [
     "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_without_the_method_every_view_gives_the_previous_engines_answer",
     "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_without_the_method_no_view_is_capped",
 ]
+
+[[unit]]
+text = "PUT /api/v1/environments/{environment} | Turn approval for flag changes on or off there, and say who approves. A superuser only"
+by = [
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_only_a_superuser_changes_the_approval_setting",
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_a_superuser_turns_approval_on_and_off_and_each_is_recorded",
+]
+
+[[unit]]
+text = "202: where the environment requires approval and the change would change what it serves, the PUT and the promotion apply nothing and answer {\"approval_request\": {...}}, the request with the status pending."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_each_route_behaves_as_classified_in_a_protected_production",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_with_only_staging_protected_its_changes_are_held_and_productions_apply",
+]
+
+[[unit]]
+text = "A change that would change nothing answers 200 as before"
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_change_that_changes_nothing_is_saved_not_held"]
+
+[[unit]]
+text = "Approval setting body: {\"requires_approval\", \"approver_role\"}, each optional; only the fields sent change."
+by = [
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_an_unknown_field_a_null_or_a_bad_value_answers_422",
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_an_empty_body_answers_200_and_writes_nothing",
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_a_superuser_turns_approval_on_and_off_and_each_is_recorded",
+]
+
+[[unit]]
+text = "approver_role is ADMIN or DEVELOPER, who approves besides superusers."
+by = [
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_an_unknown_field_a_null_or_a_bad_value_answers_422",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_who_may_approve_and_reject",
+]
+
+[[unit]]
+text = "The answer is the environment as stored: {\"key\", \"name\", \"default\", \"requires_approval\", \"approver_role\"}."
+by = ["test:backend/tests/integration/api/test_flag_environment_policy.py::test_a_superuser_turns_approval_on_and_off_and_each_is_recorded"]
+
+[[unit]]
+text = "An empty body, or values the environment already has, change nothing and write no audit entry."
+by = [
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_an_empty_body_answers_200_and_writes_nothing",
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_the_values_it_already_has_write_nothing",
+]
+
+[[unit]]
+text = "A request that is waiting stays waiting, and an approver of the stored role decides it"
+by = ["test:backend/tests/integration/api/test_flag_environment_policy.py::test_turning_approval_off_leaves_a_waiting_request_to_the_stored_role"]
+
+[[unit]]
+text = "Approval setting errors: 403 Not enough permissions for anyone but a superuser; 422 for an unknown field, a null or a value that is not allowed; 500 when the setting cannot be saved with its audit entry, and then nothing is changed."
+by = [
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_only_a_superuser_changes_the_approval_setting",
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_an_unknown_field_a_null_or_a_bad_value_answers_422",
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_with_its_entry_refused_the_setting_is_unchanged",
+]
+
+[[unit]]
+text = "The change is recorded as environment_policy_update"
+by = ["test:backend/tests/integration/api/test_flag_environment_policy.py::test_a_superuser_turns_approval_on_and_off_and_each_is_recorded"]
+
+[[unit]]
+text = "Approval requests (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Where an environment requires approval, a change to what it serves is filed as an approval request, and an approver applies it later."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_with_only_staging_protected_its_changes_are_held_and_productions_apply",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_change_is_held_exactly_when_an_approval_would_store_it",
+]
+
+[[unit]]
+text = "Endpoint | Who may call it | What it does"
+by = ["exempt:label"]
+
+[[unit]]
+text = "GET /api/v1/approval-requests | any signed-in user | A page of requests, newest first"
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_the_list_filters_pages_and_counts",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_every_request_route_needs_a_sign_in",
+]
+
+[[unit]]
+text = "GET /api/v1/approval-requests/{request_id} | any signed-in user | One request"
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_can_approve_and_can_cancel_are_the_callers",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_names_follow_the_audit_logs_reader_rule",
+]
+
+[[unit]]
+text = "POST /api/v1/approval-requests/{request_id}/approve | an approver for the request's environment: a superuser, an ADMIN, and under a DEVELOPER policy a DEVELOPER; never the requester | Applies the change now"
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_who_may_approve_and_reject"]
+
+[[unit]]
+text = "POST /api/v1/approval-requests/{request_id}/reject | the same | Rejects it; nothing is applied"
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_who_may_approve_and_reject",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_rejected_request_is_never_approved",
+]
+
+[[unit]]
+text = "POST /api/v1/approval-requests/{request_id}/cancel | the requester or a superuser | Cancels it; nothing is applied"
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_only_the_requester_or_a_superuser_cancels",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_superuser_cancels_another_users_request",
+]
+
+[[unit]]
+text = "List query: status (pending, the default, applied, rejected, cancelled or failed), environment, feature_flag_id and limit (1 to 100, default 50)."
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_the_list_filters_pages_and_counts"]
+
+[[unit]]
+text = "The answer is {\"items\", \"total\", \"limit\"}: the newest limit matches, and total counts every match"
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_the_list_filters_pages_and_counts"]
+
+[[unit]]
+text = "Summary: every answer about a request carries summary, the change to each of is_active, rollout_percentage, targeting_rules and split as {\"before\", \"after\"}, null for a setting the request leaves as it was; the rules and the split are only none or set."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_summary_says_what_each_setting_becomes",
+    "test:backend/tests/unit/api/test_approval_list_summary.py::test_the_summary_names_the_four_settings_and_never_their_content",
+]
+
+[[unit]]
+text = "A list item carries no more; an answer about one request also carries changes, the settings it sends, and base, the environment's settings when it was requested"
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_list_item_carries_a_summary_and_one_request_its_settings"]
+
+[[unit]]
+text = "A request carries: id, feature_flag_id, flag_key, environment, status, requested_at, decided_at, decision_comment, can_approve and can_cancel, the last two for the caller."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_can_approve_and_can_cancel_are_the_callers",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_names_follow_the_audit_logs_reader_rule",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
+
+[[unit]]
+text = "Who asked is requested_by and requested_by_email, who decided decided_by and decided_by_email."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_names_follow_the_audit_logs_reader_rule",
+    "test:modules/backend/tests/integration/rbac/test_flag_approval_grants.py::test_an_audit_log_read_grant_shows_who_requested",
+]
+
+[[unit]]
+text = "They are filled for whoever may read the whole audit log, who asked also for the requester and for that environment's approvers, who decided also for the decider, and are null for everyone else"
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_names_follow_the_audit_logs_reader_rule",
+    "test:modules/backend/tests/integration/rbac/test_flag_approval_grants.py::test_an_audit_log_read_grant_shows_who_requested",
+]
+
+[[unit]]
+text = "Approve body: {\"comment\"}, optional, up to 2,000 characters."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approved_change_is_recorded_by_the_approver_naming_the_request",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
+
+[[unit]]
+text = "The answer is the request, now applied."
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approved_change_is_recorded_by_the_approver_naming_the_request"]
+
+[[unit]]
+text = "It applies only while the environment still has the settings the request was made against: otherwise the request is failed and the answer is 409."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_after_a_rollback_fails_and_the_rollback_stands",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_after_a_split_changed_while_approval_was_off_fails",
+]
+
+[[unit]]
+text = "A change refused now (the flag archived since: 400; rules, a split or a segment that cannot be used: 422) fails the request too"
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_of_a_flag_archived_since_fails_with_400",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_naming_a_segment_deactivated_since_fails_with_422",
+]
+
+[[unit]]
+text = "Reject body: {\"comment\"}, the reason, 1 to 2,000 characters and required."
+by = [
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_rejected_request_is_never_approved",
+]
+
+[[unit]]
+text = "The answer is the request, now rejected"
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_rejected_request_is_never_approved"]
+
+[[unit]]
+text = "Cancel: no body."
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_only_the_requester_or_a_superuser_cancels"]
+
+[[unit]]
+text = "The answer is the request, now cancelled"
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_superuser_cancels_another_users_request"]
+
+[[unit]]
+text = "Another approver must approve it."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_nobody_decides_their_own_request",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_requester_who_does_not_own_the_flag_still_cannot_decide_it",
+]
+
+[[unit]]
+text = "Request the change again."
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_after_a_rollback_fails_and_the_rollback_stands"]
+
+[[unit]]
+text = "A request, its decision and an applied change are in the audit log as approval_request_create, approval_request_approve, approval_request_reject, approval_request_cancel and approval_request_fail; see Audit logging"
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approved_change_is_recorded_by_the_approver_naming_the_request",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_held_change_names_rules_and_never_records_them",
+]
+
+[[unit]]
+text = "401 without a sign-in."
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_every_request_route_needs_a_sign_in"]
+
+[[unit]]
+text = "403 for someone who may not decide: Only an approver for <environment> can approve or reject this change: a user with the ADMIN role, or a superuser."
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_who_may_approve_and_reject"]
+
+[[unit]]
+text = "A custom role or direct grant is not an approver, and under a DEVELOPER policy that text names the DEVELOPER or ADMIN role."
+by = [
+    "test:modules/backend/tests/integration/rbac/test_flag_approval_grants.py::test_a_grant_holder_never_approves",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_who_may_approve_and_reject",
+]
+
+[[unit]]
+text = "403 for the requester: You requested this change."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_nobody_decides_their_own_request",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_requester_who_does_not_own_the_flag_still_cannot_decide_it",
+]
+
+[[unit]]
+text = "403 for anyone but the requester or a superuser who cancels: Only the user who requested this change, or a superuser, can cancel it."
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_only_the_requester_or_a_superuser_cancels"]
+
+[[unit]]
+text = "404 for an unknown request."
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_the_list_filters_pages_and_counts"]
+
+[[unit]]
+text = "409 for a request that is not pending: This approval request is already <status>."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_rejected_request_is_never_approved",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_two_approvals_of_one_request_apply_it_once",
+]
+
+[[unit]]
+text = "409 when approving after the environment's settings changed: This flag's settings in <environment> changed after the request was made, so the request failed and nothing was applied."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_after_a_rollback_fails_and_the_rollback_stands",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_after_a_split_changed_while_approval_was_off_fails",
+]
+
+[[unit]]
+text = "422 for a missing or too long reason."
+by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot"]
+
+[[unit]]
+text = "500 when the decision cannot be saved with its audit entry, and then nothing is changed."
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_whose_entry_is_refused_applies_nothing"]
