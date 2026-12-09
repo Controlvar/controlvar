@@ -21,6 +21,8 @@ import {
   FormStep,
   maxReachableStep,
   metricWindowProblem,
+  sequentialConfigOf,
+  sequentialConfigProblem,
   validateStep,
   varianceReductionOf,
   varianceReductionProblem,
@@ -246,8 +248,10 @@ export function Wizard({
       }
       // The split is the problem (its line is under the allocations): focus goes there.
       if (step === 'variants' && checkVariants(state.variants) === null) focusBalanceField('split');
-      // An Advanced Bayesian setting may sit in a closed section: open it and focus it.
-      if (step === 'estimate' && bayesianConfigProblem(state) !== null) setRevealBayesian((n) => n + 1);
+      // An Advanced Bayesian or sequential setting (#2282) may sit in a closed section: open it and focus it.
+      if (step === 'estimate' && (bayesianConfigProblem(state) !== null || sequentialConfigProblem(state) !== null)) {
+        setRevealBayesian((n) => n + 1);
+      }
       // A variance reduction value the API would refuse (#2281): its field takes focus.
       const varianceProblem = step === 'estimate' ? createVarianceReductionProblem(varianceReductionOf(state)) : null;
       if (varianceProblem && varianceReductionProblem(state) === problem) focusVarianceReductionField(varianceProblem.field);
@@ -505,6 +509,7 @@ export function Wizard({
                 bayesianEnabled={state.bayesianEnabled}
                 bayesianConfig={state.bayesianConfig}
                 sequentialEnabled={state.sequentialEnabled}
+                sequentialConfig={sequentialConfigOf(state)}
                 revealProblems={revealBayesian}
               />
               <VarianceReductionFields value={varianceReductionOf(state)} dispatch={dispatch} />

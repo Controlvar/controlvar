@@ -197,8 +197,8 @@ WITNESSES: Dict[str, str] = {
     "Turn on sequential testing (beta) when creating an experiment": (
         "analysis-sequential"
     ),
-    # #1454 (C13): an existing draft's switch and its alpha: reserved; no
-    # screen planned.
+    # #2282: a draft's page turns it on or off and sets alpha and tau²; the
+    # witness is that page's form.
     "Turn sequential testing (beta) on or off for an existing draft, and set its "
     "alpha": "experiment-sequential-settings",
     # #2279: the Edit user dialog.
@@ -1342,6 +1342,11 @@ STALE: Tuple[Tuple[str, str], ...] = (
         r"the method is set through the api",
         "#2281: the new-experiment form and a draft's page set the method; the API is the other way",
     ),
+    # #2282: the new-experiment form sends alpha and tau² once they leave their defaults.
+    (
+        r"sends sequential_testing_enabled: true and no sequential_testing_config",
+        "#2282: the new-experiment form sends alpha and tau² once one leaves its default",
+    ),
 )
 
 _DROP = frozenset("*`")
@@ -1479,6 +1484,9 @@ def test_no_page_repeats_a_removed_dashboard_claim():
         # #2281: user-guide.md's CUPED section.
         "and the share of users with history. The method is set through the API when the experiment is\n"
         "created or while it is a draft.",
+        # #2282: sequential-testing.md's dashboard paragraph.
+        "**Analysis settings**. The dashboard then sends `sequential_testing_enabled: true` and no\n"
+        "`sequential_testing_config`.",
     ],
 )
 def test_the_sweep_catches_the_removed_wording(removed):

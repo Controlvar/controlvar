@@ -151,6 +151,30 @@ by = [
 ]
 
 [[unit]]
+text = "While it is ticked, Advanced sequential settings (closed until a value leaves its default) sets Significance level (alpha) (above 0 and at most 0.2; 0.05 by default) and Mixing parameter (tau²) (above 0 and at most 1; 0.001 by default)."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-sequential.test.tsx::%s: shown only while the box is ticked, closed by default, alpha 0.05 and tau² 0.001",
+    "test:frontend/src/tests/pages/experiment-new-sequential.test.tsx::a value that left its default starts the section open, also after switching views",
+    "test:frontend/src/tests/pages/experiment-new-sequential.test.tsx::the button, the two fields, their help and their refusals, word for word",
+]
+
+[[unit]]
+text = "Next refuses a value outside those, at its field, and only a value that has left its default is sent."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-sequential.test.tsx::guided setup: alpha \"%s\" is refused at its field, and Next stays on the step",
+    "test:frontend/src/tests/pages/experiment-new-sequential.test.tsx::guided setup: tau² \"%s\" is refused at its field, and Next stays on the step",
+    "test:frontend/src/tests/pages/experiment-new-sequential.test.tsx::%s: ticked with both at their defaults sends what a ticked box sent before",
+    "test:frontend/src/tests/pages/experiment-new-sequential.test.tsx::%s: alpha 0.1 adds exactly sequential_testing_config {alpha, tau_squared}",
+]
+
+[[unit]]
+text = "The experiment's page changes the box and both values while it is a draft."
+by = [
+    "test:frontend/src/tests/pages/experiment-detail-sequential.test.tsx::%s sees the form on a draft, with the box and, while it is ticked, the two values",
+    "test:frontend/src/tests/pages/experiment-detail-sequential.test.tsx::%s: the setting is read, said to be fixed, and no one is offered the form",
+]
+
+[[unit]]
 text = "The Review step's Analysis row then ends Sequential testing (beta) on, as does the single-page form's Analysis settings summary."
 by = [
     "test:frontend/src/tests/pages/experiment-new-sequential.test.tsx::Review: the Analysis row ends \"Sequential testing (beta) on\"",

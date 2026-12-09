@@ -299,10 +299,53 @@ text = "In the dashboard, tick Also test the primary metric sequentially (beta) 
 by = ["test:frontend/src/tests/pages/experiment-new-sequential.test.tsx::%s: is off by default, labelled, explains itself, and links to how it works"]
 
 [[unit]]
-text = "The dashboard then sends sequential_testing_enabled: true and no sequential_testing_config."
+text = "While it is ticked, Advanced sequential settings sets Significance level (alpha) (0.05 by default) and Mixing parameter (tau²) (0.001 by default)."
+by = ["test:frontend/src/tests/pages/experiment-new-sequential.test.tsx::%s: shown only while the box is ticked, closed by default, alpha 0.05 and tau² 0.001"]
+
+[[unit]]
+text = "The dashboard sends sequential_testing_enabled: true, and sequential_testing_config only when alpha or tau² has left its default, as those two keys; the API stores the other three at their defaults."
 by = [
     "test:frontend/src/tests/pages/experiment-new-sequential.test.tsx::guided setup sends a twelfth key, sequential_testing_enabled: true, only when it is ticked, and no config",
     "test:frontend/src/tests/pages/experiment-new-sequential.test.tsx::the single-page form sends sequential_testing_enabled: true when it is ticked, and no config",
+    "test:frontend/src/tests/pages/experiment-new-sequential.test.tsx::%s: alpha 0.1 adds exactly sequential_testing_config {alpha, tau_squared}",
+    "test:frontend/src/tests/pages/experiment-new-sequential.test.tsx::%s: a value equal to its default, or changed back to it, sends no config",
+    "test:backend/tests/integration/api/test_sequential_results_routes.py::test_the_configuration_is_stored_with_its_defaults_and_ranges",
+]
+
+[[unit]]
+text = "On a draft's page, Sequential testing (beta) turns sequential testing on or off and changes alpha and tau², for anyone who may change the experiment (see Permissions)."
+by = [
+    "test:frontend/src/tests/pages/experiment-detail-sequential.test.tsx::%s sees the form on a draft, with the box and, while it is ticked, the two values",
+    "test:frontend/src/tests/pages/experiment-detail-sequential.test.tsx::%s loads the page, reads the setting, sees no form and sends nothing to the route",
+]
+
+[[unit]]
+text = "Turning it off sends sequential_testing_enabled: false alone, with no configuration."
+by = ["test:frontend/src/tests/pages/experiment-detail-sequential.test.tsx::the box alone sends exactly {sequential_testing_enabled: false}, and the stored config is kept"]
+
+[[unit]]
+text = "A change of alpha or tau² sends sequential_testing_config with all five fields: the two typed, and the stored method, spending_function and planned_looks."
+by = [
+    "test:frontend/src/tests/pages/experiment-detail-sequential.test.tsx::alpha 0.01 alone sends the config whole: the stored method, spending function and planned looks kept",
+    "test:frontend/src/tests/pages/experiment-detail-sequential.test.tsx::tau² alone keeps alpha and the other three as stored",
+]
+
+[[unit]]
+text = "Of the five fields the API stores, only alpha and tau_squared change the analysis: method has one value (always_valid is an alias of msprt), and spending_function and planned_looks change nothing yet."
+by = [
+    "test:backend/tests/integration/api/test_sequential_results_routes.py::test_the_configuration_is_stored_with_its_defaults_and_ranges",
+    "test:backend/tests/unit/api/test_sequential_decisions.py::test_the_boundary_is_one_over_alpha_in_either_direction",
+    "test:backend/tests/unit/api/test_sequential_decisions.py::test_with_no_tau_squared_stored_the_analysis_uses_0001",
+    "test:backend/tests/unit/api/test_sequential_contract.py::test_always_valid_is_echoed_as_msprt_with_a_notice",
+    "test:backend/tests/unit/api/test_sequential_contract.py::test_pocock_config_also_gives_no_table",
+    "test:backend/tests/unit/api/test_sequential_decisions.py::test_planned_looks_are_accepted_and_change_nothing",
+]
+
+[[unit]]
+text = "So the dashboard offers those two, and keeps the other three as they are stored."
+by = [
+    "test:frontend/src/tests/pages/experiment-detail-sequential.test.tsx::%s sees the form on a draft, with the box and, while it is ticked, the two values",
+    "test:frontend/src/tests/pages/experiment-detail-sequential.test.tsx::alpha 0.01 alone sends the config whole: the stored method, spending function and planned looks kept",
 ]
 
 [[unit]]
@@ -610,6 +653,14 @@ by = [
 [[unit]]
 text = "To use other settings, clone the experiment (POST /api/v1/experiments/{id}/clone): the copy is a new experiment, a draft, and takes them."
 by = ["test:backend/tests/integration/api/test_experiment_analysis_settings_fixed.py::test_a_clone_of_a_running_experiment_takes_the_settings_as_a_draft"]
+
+[[unit]]
+text = "In the dashboard, a draft's page offers these settings only to people who may change the experiment; everyone else, and everyone once it has left draft, sees them read-only."
+by = [
+    "test:frontend/src/tests/pages/experiment-detail-sequential.test.tsx::%s sees the form on a draft, with the box and, while it is ticked, the two values",
+    "test:frontend/src/tests/pages/experiment-detail-sequential.test.tsx::%s loads the page, reads the setting, sees no form and sends nothing to the route",
+    "test:frontend/src/tests/pages/experiment-detail-sequential.test.tsx::%s: the setting is read, said to be fixed, and no one is offered the form",
+]
 
 [[unit]]
 text = "Common Mistakes"

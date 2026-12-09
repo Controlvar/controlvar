@@ -38,6 +38,16 @@ import {
   VarianceReductionFormState,
   VR_LABEL,
 } from '@/components/experiments/varianceReduction';
+import {
+  createSequentialConfig,
+  DEFAULT_SEQUENTIAL_CONFIG_FORM,
+  SEQUENTIAL_CONFIG_FIELDS,
+  SEQUENTIAL_CONFIG_TOGGLE,
+  SEQUENTIAL_FIELD_LABELS,
+  SequentialConfigField,
+  SequentialConfigFormState,
+  sequentialConfigProblems,
+} from '@/components/experiments/sequentialSettings';
 import { plannedEffectFraction, plannedEffectProblem } from './estimate';
 import {
   balanceStateFromStored,
@@ -165,12 +175,17 @@ export interface ExperimentFormState {
    * has left its default (`buildBayesianConfig`).
    */
   bayesianConfig: BayesianConfigFormState;
-  /**
-   * Also test the primary metric sequentially (beta, #1454); saved with the
-   * experiment. Only the switch: no `sequential_testing_config` is sent, so the
-   * API's defaults apply.
-   */
+  /** Also test the primary metric sequentially (beta, #1454); saved with the experiment. */
   sequentialEnabled: boolean;
+  /**
+   * Advanced sequential settings (#2282): alpha and tau², as typed
+   * (`sequentialSettings.ts`). Absent until the user changes one, and removed
+   * when both are back at their defaults, so the starting state is the one
+   * before it existed. Read it with `sequentialConfigOf`. Read only while
+   * `sequentialEnabled` is on, and sent as `sequential_testing_config` only
+   * when a value has left its default (`createSequentialConfig`).
+   */
+  sequentialConfig?: SequentialConfigFormState;
   /**
    * Variance reduction (beta, #2281): CUPED or winsorization, and the one value
    * each reads, as typed (`varianceReduction.ts`). Absent until the user
@@ -309,6 +324,35 @@ export function buildBayesianConfig(config: BayesianConfigFormState): BayesianCo
     sent.loss_threshold === Number(DEFAULT_BAYESIAN_CONFIG.lossThreshold) &&
     sent.credible_level === Number(DEFAULT_BAYESIAN_CONFIG.credibleLevel);
   return atDefaults ? undefined : sent;
+}
+
+// --- Advanced sequential settings (#2282) -------------------------------------
+
+/** Alpha and tau² as they stand: the defaults until the user changes one. */
+export function sequentialConfigOf(state: Pick<ExperimentFormState, 'sequentialConfig'>): SequentialConfigFormState {
+  return state.sequentialConfig ?? DEFAULT_SEQUENTIAL_CONFIG_FORM;
+}
+
+/**
+ * The first problem with Advanced sequential settings, in the words shown where
+ * Next or Create is refused, or null. Nothing while sequential testing is off:
+ * the fields are hidden then, and not sent.
+ */
+export function sequentialConfigProblem(
+  state: Pick<ExperimentFormState, 'sequentialEnabled' | 'sequentialConfig'>,
+): string | null {
+  if (!state.sequentialEnabled) return null;
+  const problems = sequentialConfigProblems(sequentialConfigOf(state));
+  const first = SEQUENTIAL_CONFIG_FIELDS.find((field) => problems[field] !== null);
+  return first ? `${SEQUENTIAL_CONFIG_TOGGLE}, ${SEQUENTIAL_FIELD_LABELS[first]}: ${problems[first]}` : null;
+}
+
+/** A changed pair of values, or none at all when both are back at the defaults (as typed). */
+function withSequentialConfig(state: ExperimentFormState, next: SequentialConfigFormState): ExperimentFormState {
+  const { sequentialConfig: _previous, ...rest } = state;
+  const atDefaults =
+    next.alpha === DEFAULT_SEQUENTIAL_CONFIG_FORM.alpha && next.tauSquared === DEFAULT_SEQUENTIAL_CONFIG_FORM.tauSquared;
+  return atDefaults ? rest : { ...rest, sequentialConfig: next };
 }
 
 // --- variance reduction (#2281) ------------------------------------------------
@@ -648,7 +692,8 @@ export type FormStep = (typeof FORM_STEPS)[number];
  * The first problem with the part of the form one step asks for, or null.
  *
  * `type` always has a valid value and cannot fail. `estimate` fails on an
- * Advanced Bayesian setting the API would refuse (#442), on a variance
+ * Advanced Bayesian setting the API would refuse (#442), on an Advanced
+ * sequential setting the API would refuse (#2282), on a variance
  * reduction value the API would refuse (#2281), and on a minimum detectable
  * effect that is typed but cannot be saved (blank is fine; the rest of the
  * estimate is not sent). `review` is the whole-form check, and every
@@ -667,6 +712,7 @@ export function validateStep(step: FormStep, state: ExperimentFormState): string
     case 'estimate':
       return (
         bayesianConfigProblem(state) ??
+        sequentialConfigProblem(state) ??
         varianceReductionProblem(state) ??
         plannedEffectProblem(state.plannedEffectPct)
       );
@@ -676,6 +722,7 @@ export function validateStep(step: FormStep, state: ExperimentFormState): string
         splitUrlProblem(state) ??
         balanceSplitProblem(state) ??
         bayesianConfigProblem(state) ??
+        sequentialConfigProblem(state) ??
         varianceReductionProblem(state)
       );
   }
@@ -759,7 +806,12 @@ export function buildCreatePayload(state: ExperimentFormState): CreateExperiment
     const bayesianConfig = buildBayesianConfig(state.bayesianConfig);
     if (bayesianConfig) payload.bayesian_config = bayesianConfig;
   }
-  if (state.sequentialEnabled) payload.sequential_testing_enabled = true;
+  if (state.sequentialEnabled) {
+    payload.sequential_testing_enabled = true;
+    // Only a change is sent (#2282): with alpha and tau² at their defaults no config goes, and the analysis uses its defaults.
+    const sequentialConfig = createSequentialConfig(sequentialConfigOf(state));
+    if (sequentialConfig) payload.sequential_testing_config = sequentialConfig;
+  }
   // Sent only when a method is chosen, for every type (#2281): with None the body is the one sent before.
   const varianceReduction = createVarianceReduction(varianceReductionOf(state));
   if (varianceReduction) payload.variance_reduction_config = varianceReduction;
@@ -1022,6 +1074,7 @@ export type ExperimentFormAction =
   | { type: 'setBayesianEnabled'; bayesianEnabled: boolean }
   | { type: 'setBayesianField'; field: BayesianNumberField; value: string }
   | { type: 'setSequentialEnabled'; sequentialEnabled: boolean }
+  | { type: 'setSequentialField'; field: SequentialConfigField; value: string }
   | { type: 'setVarianceReductionMethod'; method: CreateMethod }
   | { type: 'setVarianceReductionField'; field: 'lookback' | 'percentile'; value: string }
   | { type: 'setPlannedEffect'; plannedEffectPct: string }
@@ -1081,7 +1134,10 @@ export function experimentFormReducer(
     case 'setBayesianField':
       return { ...state, bayesianConfig: { ...state.bayesianConfig, [action.field]: action.value } };
     case 'setSequentialEnabled':
+      // The values typed stay: ticking the box again finds them.
       return { ...state, sequentialEnabled: action.sequentialEnabled };
+    case 'setSequentialField':
+      return withSequentialConfig(state, { ...sequentialConfigOf(state), [action.field]: action.value });
     case 'setVarianceReductionMethod':
       // The values typed stay: choosing the method again finds them.
       return withVarianceReduction(state, { ...varianceReductionOf(state), method: action.method });
