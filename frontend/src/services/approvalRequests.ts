@@ -1,4 +1,5 @@
 import { apiFetch } from '@/services/api';
+import type { EnvironmentInfo } from '@/services/featureFlags';
 import type { FlagEnvironment } from '@/utils/flagEnvironments';
 
 /**
@@ -76,6 +77,16 @@ export interface ApprovalRequestQuery {
   limit?: number;
 }
 
+/**
+ * The body of `PUT /api/v1/environments/{environment}`: only the fields sent
+ * change; neither may be null.
+ */
+export interface EnvironmentPolicyChange {
+  requires_approval?: boolean;
+  /** `ADMIN`, or `DEVELOPER` (developers and admins); superusers always approve. */
+  approver_role?: 'ADMIN' | 'DEVELOPER';
+}
+
 const BASE = '/api/v1/approval-requests';
 
 export const ApprovalRequestsService = {
@@ -111,5 +122,15 @@ export const ApprovalRequestsService = {
   /** The requester or a superuser; nothing is applied. */
   async cancel(id: string): Promise<ApprovalRequest> {
     return apiFetch<ApprovalRequest>(`${BASE}/${id}/cancel`, { method: 'POST' });
+  },
+
+  /**
+   * `PUT /api/v1/environments/{environment}` (beta, superusers only): whether
+   * a change to what the environment serves waits for an approver, and who
+   * approves there. Only the fields sent change; the answer is the
+   * environment as stored. It changes no flag and no request.
+   */
+  async setEnvironmentPolicy(environment: FlagEnvironment, change: EnvironmentPolicyChange): Promise<EnvironmentInfo> {
+    return apiFetch<EnvironmentInfo>(`/api/v1/environments/${environment}`, { method: 'PUT', json: change });
   },
 };

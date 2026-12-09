@@ -921,6 +921,8 @@ EXCLUDED = {
     "POST /api/v1/auth/sso/configs": ALL_PASSES,
     "PUT /api/v1/auth/sso/configs/{config_id}": ALL_PASSES,
     "GET /api/v1/auth/sso/oidc/{provider}/callback": ALL_PASSES,
+    # settings that change what the rest of the pass may do
+    "PUT /api/v1/environments/{environment}": ("superuser", "sdk"),
 }
 
 

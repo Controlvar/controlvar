@@ -201,6 +201,7 @@ WRITTEN_ACTION_TYPES: frozenset = frozenset(
         ActionType.APPROVAL_REQUEST_REJECT,
         ActionType.APPROVAL_REQUEST_CANCEL,
         ActionType.APPROVAL_REQUEST_FAIL,
+        ActionType.ENVIRONMENT_POLICY_UPDATE,
         ActionType.EXPERIMENT_CREATE,
         ActionType.EXPERIMENT_UPDATE,
         ActionType.EXPERIMENT_DELETE,

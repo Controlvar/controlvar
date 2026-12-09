@@ -9,7 +9,9 @@ Two routers (``backend/app/api/api.py``):
   ``POST /{flag_id}/environments/{target}/promote``, which copies one
   environment's settings into another;
 * ``environments_router``, under ``/environments``: the list of environments,
-  and ``GET /{environment}/feature-flag-settings``, many flags in one of them.
+  ``GET /{environment}/feature-flag-settings``, many flags in one of them, and
+  ``PUT /{environment}``, a superuser's change of whether the environment
+  requires approval for flag changes and who approves there (#2013).
 
 Production's settings are the flag row, so a change to production here goes
 through ``FeatureFlagService.update_feature_flag``, as ``PUT
@@ -39,6 +41,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from backend.app.api import deps
@@ -80,12 +83,17 @@ from backend.app.models.feature_flag import (
     FlagEnvironmentSetting,
     flag_status_name,
 )
-from backend.app.models.flag_approval import FlagApprovalRequest
+from backend.app.models.flag_approval import (
+    POLICY_UNIQUE,
+    FlagApprovalRequest,
+    FlagEnvironmentPolicy,
+)
 from backend.app.models.user import User
 from backend.app.schemas.feature_flag import FeatureFlagUpdate
 from backend.app.schemas.flag_approval import HeldChange
 from backend.app.schemas.flag_environment import (
     EnvironmentFlagSettings,
+    FlagEnvironmentPolicyUpdate,
     FlagEnvironmentRead,
     FlagEnvironments,
     FlagEnvironmentSettings,
@@ -707,6 +715,134 @@ def list_environments(
         )
         for key in FLAG_ENVIRONMENTS
     ]
+
+
+#: The answers of the approval setting's PUT (#2013).
+_POLICY = {
+    **_SIGN_IN,
+    403: {"description": "Not enough permissions: only a superuser may change it"},
+    500: {
+        "description": (
+            "The setting or its audit entry could not be saved; nothing was changed"
+        )
+    },
+}
+
+
+def _environment(
+    key: str, requires_approval: bool, approver_role: str
+) -> FlagEnvironmentRead:
+    return FlagEnvironmentRead(
+        key=key,
+        name=DISPLAY_NAMES[key],
+        default=key == DEFAULT,
+        requires_approval=requires_approval,
+        approver_role=approver_role,
+    )
+
+
+@environments_router.put(
+    "/{environment}",
+    response_model=FlagEnvironmentRead,
+    summary="Change whether an environment requires approval for flag changes (beta)",
+    response_description="The environment, with its approval setting as stored",
+    openapi_extra=_BETA,
+    responses=_POLICY,
+)
+def update_environment_policy(
+    environment: FlagEnvironmentName = Path(..., description="The environment"),
+    policy_in: FlagEnvironmentPolicyUpdate = Body(
+        ..., description="The approval setting to change"
+    ),
+    db: Session = Depends(deps.get_db),
+    current_user: User = Depends(deps.get_current_superuser),
+) -> FlagEnvironmentRead:
+    """
+    Change whether an environment requires approval for flag changes (beta).
+
+    Superusers only. `requires_approval` turns approval on or off there, and
+    `approver_role` says who approves besides superusers: `ADMIN`, or
+    `DEVELOPER` (developers and admins). Only the fields sent change. An
+    empty body, or values the environment already has, changes nothing and
+    records nothing. An unknown field or a null answers 422.
+
+    The next change to what the environment serves reads the new setting.
+    Nothing else changes: no flag and no approval request. A request already
+    waiting stays waiting, and after approval is turned off it is still
+    decided by the approvers this setting names.
+
+    The setting and its `environment_policy_update` audit entry are saved
+    together: if the entry cannot be written, nothing is changed and the
+    request answers 500.
+
+    Raises:
+        HTTPException 403: The user is not a superuser
+        HTTPException 422: The environment or the body is not valid
+        HTTPException 500: Nothing was changed
+    """
+    sent = policy_in.model_dump(exclude_unset=True)
+    stored = policies(db)
+    if not sent:
+        return _environment(
+            environment,
+            environment in stored and stored[environment].requires_approval,
+            approver_role(stored, environment),
+        )
+    try:
+        # The environment's row, inserted only when there is none, so two
+        # first changes at once never meet the unique constraint.
+        db.execute(
+            pg_insert(FlagEnvironmentPolicy)
+            .values(environment=environment)
+            .on_conflict_do_nothing(constraint=POLICY_UNIQUE)
+        )
+        # Decided on the row as locked, read again: ``stored`` may be older
+        # than the lock.
+        row = (
+            db.query(FlagEnvironmentPolicy)
+            .filter(FlagEnvironmentPolicy.environment == environment)
+            .populate_existing()
+            .with_for_update()
+            .one()
+        )
+        before = {
+            "requires_approval": row.requires_approval,
+            "approver_role": row.approver_role,
+        }
+        after = {**before, **sent}
+        if after == before:
+            # Nothing changes, and a row inserted above goes with the rollback.
+            db.rollback()
+            return _environment(environment, **before)
+        row.requires_approval = after["requires_approval"]
+        row.approver_role = after["approver_role"]
+        row.updated_by = current_user.id
+        with AuditService.audit_with_change(
+            db,
+            action=ActionType.ENVIRONMENT_POLICY_UPDATE,
+            entity_type=EntityType.ENVIRONMENT,
+            entity_id=row.id,
+        ):
+            AuditService.record(
+                db,
+                actor=current_user,
+                action=ActionType.ENVIRONMENT_POLICY_UPDATE,
+                entity_type=EntityType.ENVIRONMENT,
+                entity_id=row.id,
+                entity_name=environment,
+                before=before,
+                after=after,
+            )
+        db.commit()
+    except Exception as e:
+        raise unexpected_failure(
+            e,
+            "Environment approval setting update",
+            "Could not change the environment's approval setting",
+            db=db,
+            logger=logger,
+        )
+    return _environment(environment, **after)
 
 
 @environments_router.get(

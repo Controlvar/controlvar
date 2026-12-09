@@ -63,6 +63,8 @@ NOT_SERVING = "NOT_SERVING"
 API_KEY = "API_KEY"
 #: An approver applies a held change: the one way it applies.
 APPROVE = "APPROVE"
+#: A superuser's approval setting: changes who must approve; changes no flag.
+POLICY = "POLICY"
 
 F = "/api/v1/feature-flags"
 R = "/api/v1/rollout-schedules"
@@ -85,6 +87,7 @@ APPROVAL_CLASS = {
     ("POST", f"{F}/{{flag_id}}/environments/{{target}}/promote"): GATED_202,
     # The flags a flag requires (#2014) apply in every environment.
     ("PUT", f"{F}/{{flag_id}}/prerequisites"): FLAG_LEVEL_403,
+    ("PUT", "/api/v1/environments/{environment}"): POLICY,
     ("POST", f"{R}/"): ROLLOUT_ALLOWED,
     ("PUT", f"{R}/{{schedule_id}}"): ROLLOUT_403_IF_ACTIVE,
     ("DELETE", f"{R}/{{schedule_id}}"): ROLLOUT_ALLOWED,
@@ -117,6 +120,7 @@ CLASS_COUNTS = {
     NOT_SERVING: 4,
     API_KEY: 1,
     APPROVE: 1,
+    POLICY: 1,
 }
 
 #: The rollout classes, as the value each route passes to

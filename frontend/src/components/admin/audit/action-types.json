@@ -8,6 +8,7 @@
   "approval_request_create",
   "approval_request_fail",
   "approval_request_reject",
+  "environment_policy_update",
   "experiment_complete",
   "experiment_create",
   "experiment_delete",
