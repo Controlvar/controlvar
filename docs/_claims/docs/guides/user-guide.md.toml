@@ -472,6 +472,14 @@ by = [
 ]
 
 [[unit]]
+text = "For a revenue, count, duration or custom primary metric, the results page plans from the control's mean and standard deviation per assigned user instead, and the estimate says that it plans a conversion rate."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-mean-estimate.test.tsx::a %s primary metric: the intro says the results plan %s, and a note says this estimate plans a conversion rate",
+    "test:frontend/src/tests/pages/experiment-new-mean-estimate.test.tsx::a conversion primary metric with a revenue metric beside it: the intro is the conversion one and there is no note",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_mean_metric_is_planned_on_its_mean_and_spread_per_user",
+]
+
+[[unit]]
 text = "The estimate plans at 1 − the confidence level and uses the correction chosen above, as the results page's Sample Size tab does."
 by = [
     "test:frontend/src/tests/pages/experiment-new-guided.test.tsx::sends each power option, and 1 minus each confidence level as the significance",
@@ -956,6 +964,15 @@ by = ["journey:experiment-results#results-page"]
 [[unit]]
 text = "For example \"95% confidence · Benjamini-Hochberg correction for the 2 comparisons with the control on each metric\", or, with one treatment, \"one comparison with the control on each metric, so no correction is needed\"."
 by = ["test:frontend/src/tests/components/ResultsDashboard.test.tsx"]
+
+[[unit]]
+text = "When the experiment stores the method winsorization and its primary metric is a revenue, count, duration or custom metric, the line ends with how the primary metric's totals were capped, for example \"· each user's total capped at 52.40 (95th percentile, winsorization)\", or that they were not."
+by = [
+    "test:frontend/src/tests/components/ExperimentSummary.winsorization.test.tsx::a cap that applied: the line ends with the cap, its percentile and the method",
+    "test:frontend/src/tests/components/ExperimentSummary.winsorization.test.tsx::a cap that did not apply (%s): the line says so and points to the note",
+    "test:frontend/src/tests/components/ExperimentSummary.winsorization.test.tsx::no object (%s): the line is as it was",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_only_the_method_turns_it_on",
+]
 
 [[unit]]
 text = "To see the uncorrected numbers for an experiment with several variants and a correction, ask the API with ?correction_method=none (GET /api/v1/results/{experiment_id})."
