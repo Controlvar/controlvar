@@ -862,6 +862,14 @@ by = [
 ]
 
 [[unit]]
+text = "feature_flag_update | feature_flag | A safety rollback that finds nothing to lower but pauses the flag's active rollout schedules (success: false): one entry for the rollback, by the calling user or, with none, system:safety-monitor. new_value is {\"paused_schedules\"}; reason is rollout schedule paused: and the rollback's reason. No safety_rollback entry is written. An alert hook's pause (next row) writes one entry per schedule instead"
+by = [
+    "test:backend/tests/integration/api/test_rollback_with_nothing_to_lower.py::test_a_rollback_with_nothing_to_lower_pauses_the_active_schedule",
+    "test:backend/tests/integration/api/test_rollback_with_nothing_to_lower.py::test_every_active_schedule_is_paused_and_named_in_id_order",
+    "test:backend/tests/integration/api/test_rollback_with_nothing_to_lower.py::test_the_safety_monitor_pauses_a_flag_changed_after_its_cycle_read_it",
+]
+
+[[unit]]
 text = "safety_rollback | feature_flag | An alert hook's rollback (POST /safety/alerts/{hook_id}), by system:alert-hook, with trigger_type alert_hook and the reason Alert <alert_id> from alert hook '<name>'. A schedule the alert pauses on a flag with nothing to lower is a feature_flag_update by system:alert-hook, reason rollout schedule paused: and the same words. The alert's title is in neither"
 by = [
     "test:backend/tests/integration/api/test_alert_hook_receiver.py::test_an_alert_rolls_back_and_pauses_each_covered_flag",

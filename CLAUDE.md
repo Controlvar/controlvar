@@ -215,8 +215,9 @@ source venv/bin/activate && pytest -m "unit" -v
   (status INACTIVE, so every user gets `enabled: false`, `reason: "inactive"`, targeting-rule
   matches included); a rollback to 1-100% lowers only the global percentage, and users matched
   by a targeting rule keep their rule's percentage. Both pause every ACTIVE rollout schedule of
-  the flag (`details["paused_schedules"]`), so a stage cannot raise it again (#629, #729;
-  `SafetyService.execute_rollback`'s docstring is the contract)
+  the flag (`details["paused_schedules"]`), so a stage cannot raise it again, and so does a
+  rollback with nothing to lower (`success: false`, one `feature_flag_update` audit entry, no
+  rollback record) (#629, #729; `SafetyService.execute_rollback`'s docstring is the contract)
 - `SafetyService` (`backend/app/services/safety_service.py`) reads error metrics from `error_logs` and latency from `raw_metrics`; a missing per-flag config is returned as a default with `id = DEFAULT_CONFIG_ID` (nil UUID), never a 404
 
 #### Public tracking API and conversion matching

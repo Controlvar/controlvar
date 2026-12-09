@@ -797,10 +797,11 @@ text = "Every user the flag stays on for keeps the value they had, from a split 
 by = ["test:backend/tests/integration/api/test_rollback_to_zero_off.py::test_a_partial_rollback_lowers_only_the_percentage_of_a_split"]
 
 [[unit]]
-text = "Either way, the flag's active rollout schedules are paused, so a later stage cannot raise the percentage again; they stay paused until you resume them."
+text = "Either way, and also when a manual rollback finds nothing to change, the flag's active rollout schedules are paused, so a later stage cannot raise the percentage again; they stay paused until you resume them."
 by = [
     "test:backend/tests/integration/api/test_rollback_to_zero_off.py::test_p10_a_tick_and_a_stage_advance_after_a_rollback_leave_users_off",
     "test:backend/tests/integration/api/test_rollback_to_zero_off.py::test_p12_an_automatic_partial_rollback_keeps_rule_users_and_pauses_only_the_active_schedule",
+    "test:backend/tests/integration/api/test_rollback_with_nothing_to_lower.py::test_a_rollback_with_nothing_to_lower_pauses_the_active_schedule",
 ]
 
 [[unit]]
@@ -924,10 +925,25 @@ by = [
 ]
 
 [[unit]]
-text = "A rollback that would change nothing returns success: false, writes nothing, and says why: the flag is archived, the flag is already off, or, for a target above 0, its global percentage is already at or below the target."
+text = "A rollback that would change nothing returns success: false and says why: the flag is archived, the flag is already off, or, for a target above 0, its global percentage is already at or below the target."
 by = [
     "test:backend/tests/integration/api/test_rollback_to_zero_off.py::test_a_rollback_that_changes_nothing_says_why",
     "test:backend/tests/integration/api/test_archived_flag_verbs.py::test_a_safety_rollback_of_an_archived_flag_changes_nothing",
+]
+
+[[unit]]
+text = "It keeps no rollback record and leaves the flag as it is, but it still pauses the flag's active rollout schedules: the message says so, details holds reason and paused_schedules, and the flag's audit history gets one feature_flag_update entry."
+by = [
+    "test:backend/tests/integration/api/test_rollback_with_nothing_to_lower.py::test_a_rollback_with_nothing_to_lower_pauses_the_active_schedule",
+    "test:backend/tests/integration/api/test_rollback_with_nothing_to_lower.py::test_every_active_schedule_is_paused_and_named_in_id_order",
+    "test:backend/tests/integration/api/test_rollback_to_zero_off.py::test_a_rollback_that_changes_nothing_says_why",
+]
+
+[[unit]]
+text = "With no active schedule, nothing is written and the response has no details."
+by = [
+    "test:backend/tests/integration/api/test_rollback_with_nothing_to_lower.py::test_with_no_active_schedule_nothing_is_written",
+    "test:backend/tests/integration/api/test_rollback_with_nothing_to_lower.py::test_the_route_answers_as_before_with_no_active_schedule",
 ]
 
 [[unit]]
