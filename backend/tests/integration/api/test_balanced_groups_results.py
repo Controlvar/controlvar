@@ -279,7 +279,7 @@ def test_the_rows_are_the_stored_groups_and_add_up_to_every_user(
     assigned = _assigned(db_session, experiment)
     assert total == assigned, f"Σ {total} != {assigned:,}"
     assert sum(c for row in rows.values() for _, c in row.values()) == 7
-    assert body["engine_version"] == ENGINE_VERSION == "1.18.0"
+    assert body["engine_version"] == ENGINE_VERSION == "1.19.0"
     assert body["groups"]["dimension"] == "tier"
     assert body["groups"]["is_exploratory"] is True
     assert body["users_outside_blocks"] == 0
@@ -496,6 +496,51 @@ def test_a_mean_primary_metric_has_no_estimate(admin_client, db_session, make_ba
     body = _balanced(admin_client, experiment)
     assert body["overall"] is None and body["reason"] == "mean_metric"
     assert _total(_rows(body["groups"])) == 2
+
+
+@pytest.mark.regression
+def test_a_mean_primary_metrics_groups_are_its_mean_per_user(
+    admin_client, db_session, make_balanced
+):
+    """The rows follow the breakdown: each group's mean is the mean per
+    assigned user of the metric's values, compared by Welch's t-test; the
+    estimate over the groups stays null with ``mean_metric``.  Gold: the
+    control's two users spend 1 and 0, the treatment's two 1 and 1 (means 0.5
+    and 1.0); silver: one user each, 1 and 0."""
+    experiment = make_balanced(metric_type=MetricType.REVENUE)
+    _rows_written(
+        db_session,
+        experiment,
+        [
+            ("g0", "control", "gold", 0),
+            ("g1", "control", "gold", 1),
+            ("g2", "treatment1", "gold", 2),
+            ("g3", "treatment1", "gold", 3),
+            ("s0", "control", "silver", 4),
+            ("s1", "treatment1", "silver", 5),
+        ],
+    )
+    for index, user in enumerate(("g0", "g2", "g3", "s0")):
+        _convert(db_session, experiment, user, index)
+    db_session.commit()
+
+    body = _balanced(admin_client, experiment)
+    assert body["overall"] is None and body["reason"] == "mean_metric"
+    groups = body["groups"]
+    assert groups["analysis"] == "mean"
+    assert groups["metric_id"] == str(experiment.metric_definitions[0].id)
+    means = {
+        (s["segment_value"], v["variant_name"]): (v["sample_size"], v["mean"])
+        for s in groups["segments"]
+        for v in s["variants"]
+        if v["sample_size"]
+    }
+    assert means == {
+        ("gold", "control"): (2, 0.5),
+        ("gold", "treatment1"): (2, 1.0),
+        ("silver", "control"): (1, 1.0),
+        ("silver", "treatment1"): (1, 0.0),
+    }
 
 
 def test_sequential_testing_has_no_estimate(admin_client, db_session, make_balanced):

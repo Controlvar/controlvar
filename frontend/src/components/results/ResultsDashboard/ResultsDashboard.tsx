@@ -1006,7 +1006,7 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
         {activeTab === 'live' && live && (
           <section aria-label="Live streaming results" data-testid="live-tab-panel">
             {allUsersNote}
-            <LiveResultsPanel experimentId={experimentId} />
+            <LiveResultsPanel experimentId={experimentId} metrics={results.metrics} />
           </section>
         )}
 
@@ -1203,11 +1203,15 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
               )}
 
               {!breakdownLoading && !showsBalanced && breakdown && (
-                <SegmentComparisonTable breakdown={breakdown} />
+                <SegmentComparisonTable breakdown={breakdown} metrics={results.metrics} />
               )}
 
               {!breakdownLoading && showsBalanced && balancedGroups && balanceWithin && (
-                <BalancedGroupsView setting={balanceWithin} data={balancedGroups} />
+                <BalancedGroupsView
+                  setting={balanceWithin}
+                  data={balancedGroups}
+                  metrics={results.metrics}
+                />
               )}
 
               {!breakdownLoading && breakdownFailed && selectedBreakdown && (

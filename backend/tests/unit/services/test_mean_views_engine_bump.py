@@ -3,11 +3,9 @@ No results view's answer on a mean metric moves without an engine bump.
 
 Six views read a metric beside ``/results`` itself: sequential, Bayesian,
 sample size, daily, live and the breakdown.  Each read the share of users
-who sent a mean metric's event, and each is to read the metric's values per
-user instead, one change at a time (the sequential and the Bayesian views,
-the sample-size plan and the daily series have).  Each such change moves
-that view's numbers, so it bumps
-``ENGINE_VERSION``.
+who sent a mean metric's event, and each now reads the metric's values per
+user instead, moved one change at a time (1.15.0 to 1.19.0).  Each such
+change moved that view's numbers, so it bumped ``ENGINE_VERSION``.
 
 This test runs each view on ``mean_metrics_harness.SHARE_IS_NOT_THE_MEAN`` (a
 revenue primary whose two arms have the same share of buyers and different
@@ -112,6 +110,20 @@ MEAN_VIEW_PINS: Dict[str, Dict[str, str]] = {
         "daily": "e8c00dc762d3cc24f1d65925c84bb4f70c106a09d965e2f5eb4cb40f40ec4858",
         "live": "478190aac00a035a6a96f733eef37074ebdc0bdf76f4d11bc81904b25b7dbadd",
         "breakdown": "24c44e68cc1ca8d45120ae0ca4ca61217e2e6e007485f8564c6543438e9f8d13",
+    },
+    # 1.19.0 (#2214): the live stream compares the means, 5.0 and 6.5: a
+    # relative lift of 0.3 and Welch's p 0.00768.  The breakdown's rows are
+    # each platform's mean per user (ios 6.0 and 7.8, web 4.0 and 5.2, which
+    # weighted by their users are the headline's 5.0 and 6.5), each tested by
+    # Welch's t-test, with Cochran's Q for the heterogeneity flag.  The other
+    # four views keep 1.18.0's answers.
+    "1.19.0": {
+        "sequential": "7786cb95e26feb5998d62b1be3d2ca65e77c0595627c8d5003c0066fc1510d84",
+        "bayesian": "49c566d972845a671a04e89b1e119a20351c2814e4c537ee41ff646d91e8aaee",
+        "sample_size": "bff91c58cd130aab4be72b0d1857f38c5aa0311174d77498768b8973ba6776c8",
+        "daily": "e8c00dc762d3cc24f1d65925c84bb4f70c106a09d965e2f5eb4cb40f40ec4858",
+        "live": "50f3f2a9b303fac28e216b13191b21b2dcc07c4d0c819f709a988c8a2ba51582",
+        "breakdown": "2277d458cf28f843b0c1a46e2c74a96e92a99c8cc4bae0fca82f36fb07080429",
     },
 }
 

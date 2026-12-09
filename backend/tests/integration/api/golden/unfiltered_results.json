@@ -5,7 +5,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.18.0",
+    "engine_version": "1.19.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -415,7 +415,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.18.0",
+    "engine_version": "1.19.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -453,10 +453,12 @@
    },
    "breakdown": {
     "adjusted_alpha": 0.025,
+    "analysis": "proportion",
     "dimension": "tier",
     "has_heterogeneous_effects": false,
     "hte_warning": null,
     "is_exploratory": true,
+    "metric_id": "19330000-0000-4000-8000-000000000021",
     "segments": [
      {
       "sample_size": 6,
@@ -901,7 +903,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.18.0",
+    "engine_version": "1.19.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -1311,7 +1313,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.18.0",
+    "engine_version": "1.19.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -1720,7 +1722,7 @@
    "analysis": "proportion",
    "decision": "CONTINUE",
    "decision_reason": null,
-   "engine_version": "1.18.0",
+   "engine_version": "1.19.0",
    "is_enabled": true,
    "metric_id": "19330000-0000-4000-8000-000000000021",
    "n_samples": 100000,
@@ -1761,7 +1763,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.18.0",
+    "engine_version": "1.19.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -2205,5 +2207,5 @@
    "recommended_action": "continue"
   }
  },
- "engine_version": "1.18.0"
+ "engine_version": "1.19.0"
 }

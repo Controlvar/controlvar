@@ -2084,3 +2084,22 @@ by = [
     "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_refusal_before_the_row_is_known_goes_to_the_primary_origin",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "GET /api/v1/results/{experiment_id} (?breakdown=), GET /api/v1/results/{experiment_id}/balanced-groups (beta), GET /api/v1/experiments/{experiment_id}/segmented-results/{segment_by}, /api/v1/ws/experiments/{experiment_id}/results (WebSocket) | #2214 (engine 1.19.0) | The breakdown of a revenue, count, duration or custom primary metric (?breakdown=, and the groups of /balanced-groups) gives each segment's mean per assigned user, on the values the results read for it, where it gave the share of users who sent the metric's event: each variant's mean is the segment's mean per assigned user, its confidence_interval the t interval of that mean and its p_value and is_significant Welch's t-test against the segment's control, and has_heterogeneous_effects and hte_warning come from Cochran's Q over the first treatment's differences of means, each weighted by one over Welch's variance, on the segments where at least 20 users of each arm have a value. The live results stream of such a metric gives each variant's mean per assigned user, and its relative_lift, p_value and the snapshot's is_significant are on the means, by Welch's t-test, unadjusted. /balanced-groups' overall stays null with reason mean_metric, and a breakdown's conversions and the stream's conversion_count and conversion_rate stay the users who sent the event. A conversion metric's numbers do not change. Not additive: for such a metric the breakdown's mean is in the metric's unit where it was a share in [0, 1], and its confidence_interval and p_value are the t interval and Welch's t-test where they were Wilson's interval and Fisher's exact test; the stream's relative_lift and p_value are on the means, by Welch's t-test, where they were on the share by a z-test. Additive: the breakdown carries metric_id and analysis (proportion or mean), /segmented-results analysis and each variant's mean for such a metric, and the stream's snapshot metric_name, analysis and each variant's mean for such a metric. /results serves no answer cached before the upgrade, nor /segmented-results one cached under the previous engine. The OpenAPI document changes in the breakdown's two new fields, in the descriptions of its mean, confidence_interval, p_value and has_heterogeneous_effects, and in the engine_version defaults; /segmented-results' body and the stream's snapshot are outside it. See Dimensional Analysis and Live Results over WebSocket."
+by = [
+    "test:backend/tests/integration/api/test_revenue_breakdown_mean_per_user.py::test_a_revenue_metric_breakdown_is_its_mean_per_user",
+    "test:backend/tests/integration/api/test_revenue_breakdown_mean_per_user.py::test_segmented_results_give_the_same_mean_per_user",
+    "test:backend/tests/unit/services/test_breakdown_of_a_mean.py::test_each_treatment_is_welchs_t_test_against_its_segment_control",
+    "test:backend/tests/unit/services/test_breakdown_of_a_mean.py::test_the_flag_is_cochrans_q_on_the_means_not_a_test_of_the_shares",
+    "test:backend/tests/unit/services/test_breakdown_of_a_mean.py::test_a_segment_below_the_floor_is_not_tested",
+    "test:backend/tests/integration/api/test_balanced_groups_results.py::test_a_mean_primary_metrics_groups_are_its_mean_per_user",
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_live_stream_of_a_mean_metric_reads_its_values",
+    "test:backend/tests/unit/services/test_live_snapshot_of_a_mean.py::test_the_live_stream_compares_the_means_per_user",
+    "test:backend/tests/unit/services/test_live_snapshot_of_a_mean.py::test_a_conversion_metric_keeps_its_z_test_and_its_keys",
+    "test:backend/tests/integration/api/test_websocket_results.py::TestMeanMetricFieldsAreOnTheResultsStream::test_the_stream_carries_them_and_the_other_answers_do_not",
+    "test:backend/tests/integration/api/test_unfiltered_results_pinned.py::test_the_breakdown_names_are_all_that_moved_from_1_18_0",
+    "test:backend/tests/unit/services/test_mean_views_engine_bump.py::test_a_views_answer_moves_only_with_an_engine_bump",
+    "test:backend/tests/integration/api/test_results_breakdown_variants.py::test_a_cached_answer_from_another_engine_version_is_not_served",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

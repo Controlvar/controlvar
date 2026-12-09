@@ -21,6 +21,15 @@ export interface SegmentBreakdown {
 
 export interface DimensionalBreakdownResponse {
   dimension: string;
+  /** The metric the rows read; absent from a server older than the field. */
+  metric_id?: string | null;
+  /**
+   * How each segment's variants are compared: 'mean' gives each row's mean per
+   * assigned user (Welch's t-test), 'proportion' the share of users who
+   * converted. Absent from an older server, which compared every metric as a
+   * proportion.
+   */
+  analysis?: 'proportion' | 'mean';
   is_exploratory: boolean;
   adjusted_alpha: number;
   has_heterogeneous_effects: boolean;

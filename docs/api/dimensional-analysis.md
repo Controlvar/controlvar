@@ -31,7 +31,7 @@ All segment results are marked `is_exploratory: true` — they should be treated
 
 ### HTE Detection
 
-Heterogeneous treatment effect detection compares the first treatment (the non-control variant whose name sorts first) with the control. It tests whether that treatment's difference from the control, in percentage points, is the same in every segment, and flags the experiment when the test rejects at 1 minus the confidence level the results were computed at. A segment is tested only when, in both arms, its users times the pooled conversion rate, and times one minus that rate, are at least 10. With fewer than two such segments it never flags, so no flag means either that the segments' effects look alike or that there was too little data to tell. Each dimension is tested on its own, with no correction across dimensions, so the more dimensions you open, the likelier one flags by chance; treat a flag as a lead to confirm with a follow-up experiment.
+Heterogeneous treatment effect detection compares the first treatment (the non-control variant whose name sorts first) with the control. It tests whether that treatment's difference from the control, in percentage points, is the same in every segment, and flags the experiment when the test rejects at 1 minus the confidence level the results were computed at. A segment is tested only when, in both arms, its users times the pooled conversion rate, and times one minus that rate, are at least 10. For a revenue, count, duration or custom metric the differences are of the means per user, the test is Cochran's Q over them, each weighted by one over Welch's variance of it, and a segment is tested only when at least 20 of its users in each arm have a value. With fewer than two such segments it never flags, so no flag means either that the segments' effects look alike or that there was too little data to tell. Each dimension is tested on its own, with no correction across dimensions, so the more dimensions you open, the likelier one flags by chance; treat a flag as a lead to confirm with a follow-up experiment.
 
 ---
 
@@ -241,13 +241,27 @@ It prints `blue_button`, the control, then `green_button`. One segment in full:
 
 The control's `p_value` is `null`; every other variant's is Fisher's exact test against the
 control in the same segment, the test the headline uses for a conversion rate. The breakdown
-also carries `has_heterogeneous_effects` and `hte_warning`.
+also carries `has_heterogeneous_effects` and `hte_warning`, `metric_id`, the metric its rows
+read, and `analysis`, `proportion` here.
+
+### A revenue, count, duration or custom metric
+
+For such a metric `analysis` is `mean`. Each variant's `mean` is its mean per assigned user in
+the segment, a user with no value counting 0, from the values the results read for the metric,
+the conversion window included. So for every variant the segments' `sample_size` times `mean`
+add up to the results' `sample_size` times `mean`. Its `confidence_interval` is the t interval
+of that mean at the adjusted threshold, and each treatment's `p_value` is Welch's t-test
+against the control in the same segment; both are `null` with fewer than 2 users or when no
+value differs. `conversions` stays the users who sent the metric's event. The Breakdowns tab
+heads the column with the metric's value per user, such as **Revenue per user**.
 
 ### GET /api/v1/experiments/{experiment_id}/segmented-results/{segment_by}
 
 Counts per segment, variant and metric, with no significance test. Its segments are the
 ones above, by the same rule, `unknown` included; `conversion_rate` is a percentage, and an
-experiment in `draft` answers `400`. `metric_id` narrows it to one metric:
+experiment in `draft` answers `400`. A revenue, count, duration or custom metric also carries
+`analysis` `mean`, and its variants `mean`, their mean per assigned user in the segment, as in
+the breakdown; a conversion metric's entries are unchanged. `metric_id` narrows it to one metric:
 
 ```{.bash exec}
 curl -s localhost:8000/api/v1/experiments/$EXP_ID/segmented-results/device \

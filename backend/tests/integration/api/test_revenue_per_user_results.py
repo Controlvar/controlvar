@@ -389,17 +389,14 @@ class _SharedSession:
         pass
 
 
-def test_the_other_analyses_of_a_revenue_metric_stay_on_the_share_of_buyers(
-    admin_client, db_session, mean_experiment
-):
+def test_cuped_does_not_analyse_a_mean_metric(admin_client, mean_experiment):
     """CUPED does not analyse a metric analysed as a mean (a revenue, count,
-    duration or custom metric), and its Live tab reads the users who sent its
-    event, as for a conversion: 3 of 10 in the control and 4 of 10 in the
-    treatment.  The sequential and Bayesian analyses, the sample-size plan and
-    the daily series read its values:
+    duration or custom metric).  Every other analysis reads its values:
     ``test_the_sequential_analysis_of_a_mean_metric_compares_its_means``,
-    ``test_the_bayesian_analysis_of_a_mean_metric_compares_its_means`` and
-    ``test_the_sample_size_and_daily_series_of_a_mean_metric_read_its_values``."""
+    ``test_the_bayesian_analysis_of_a_mean_metric_compares_its_means``,
+    ``test_the_sample_size_and_daily_series_of_a_mean_metric_read_its_values``,
+    ``test_the_live_stream_of_a_mean_metric_reads_its_values`` and, for the
+    breakdowns, ``test_revenue_breakdown_mean_per_user.py``."""
     experiment = mean_experiment
     body = _results(admin_client, experiment)
     assert body["metrics"][0]["analysis"] == "mean"
@@ -410,11 +407,31 @@ def test_the_other_analyses_of_a_revenue_metric_stay_on_the_share_of_buyers(
         "not_a_proportion_metric"
     }
 
-    # The Live tab's snapshot (GET /ws/experiments/{id}/results) is the share
-    # of users who sent the event too.
+
+@pytest.mark.regression
+def test_the_live_stream_of_a_mean_metric_reads_its_values(
+    admin_client, db_session, mean_experiment
+):
+    """The Live tab's snapshot (GET /ws/experiments/{id}/results) gives each
+    variant's mean per assigned user, the means ``/results`` reports, and the
+    treatment's p-value by Welch's t-test on the same per-user values; its
+    ``conversion_count`` and ``conversion_rate`` stay the users who sent the
+    event, 3 of 10 in the control and 4 of 10 in the treatment."""
+    experiment = mean_experiment
+    body = _results(admin_client, experiment)
+    metric = body["metrics"][0]
+    means = {v["variant_name"]: v["mean"] for v in metric["variants"]}
+    control_values, treatment_values = PER_USER[metric["metric_type"]]
+
     service = ResultsStreamingService(lambda: _SharedSession(db_session))
     live = asyncio.run(service.get_live_snapshot(str(experiment.id)))
     assert live.get("event") == "results_update", live
+    assert (live["analysis"], live["metric_name"]) == ("mean", metric["metric_name"])
+    rows = {v["name"]: v for v in live["variants"]}
+    for name in ("control", "treatment"):
+        assert rows[name]["mean"] == pytest.approx(means[name], rel=1e-12)
+    expected = stats.ttest_ind(treatment_values, control_values, equal_var=False)
+    assert abs(rows["treatment"]["p_value"] - expected.pvalue) <= 1e-12
     assert {
         v["name"]: (v["conversion_count"], v["conversion_rate"])
         for v in live["variants"]

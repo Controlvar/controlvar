@@ -110,6 +110,10 @@ REVENUE_RESULTS_FINGERPRINTS: Dict[str, str] = {
     # plan and daily series read its values, which no fixture here runs:
     # 1.17.0's entries.
     "1.18.0": "3e62a8db9f08b6de51a3da68ef189cdcc3f8660659be503770a3fc7081cb6673",
+    # 1.19.0: a revenue, count, duration or custom metric's live stream and
+    # breakdown read its values, which no fixture here runs: 1.18.0's
+    # entries.
+    "1.19.0": "3e62a8db9f08b6de51a3da68ef189cdcc3f8660659be503770a3fc7081cb6673",
 }
 
 

@@ -130,12 +130,15 @@ by = [
 ]
 
 [[unit]]
-text = "A revenue, count, duration or custom metric's Live tab by its values | It is of the share of users who sent the metric's event, as for a conversion. CUPED does not analyse these metrics."
-by = ["test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_other_analyses_of_a_revenue_metric_stay_on_the_share_of_buyers"]
+text = "CUPED on a revenue, count, duration or custom metric | CUPED does not analyse these metrics."
+by = ["test:backend/tests/integration/api/test_revenue_per_user_results.py::test_cuped_does_not_analyse_a_mean_metric"]
 
 [[unit]]
-text = "A breakdown by segment of a revenue, count, duration or custom metric by its values | The Breakdowns view of such a metric shows, in its column headed Mean, the share of users who sent the metric's event in each segment. The metric's headline row is its mean per user."
-by = ["test:backend/tests/integration/api/test_revenue_breakdown_share_of_buyers.py::test_a_revenue_metric_breakdown_is_the_share_of_buyers"]
+text = "An estimate over a balanced experiment's groups for a revenue, count, duration or custom metric | GET /api/v1/results/{experiment_id}/balanced-groups gives none: overall is null with reason mean_metric. Its groups are each group's mean per user, as in a breakdown."
+by = [
+    "test:backend/tests/integration/api/test_balanced_groups_results.py::test_a_mean_primary_metric_has_no_estimate",
+    "test:backend/tests/integration/api/test_balanced_groups_results.py::test_a_mean_primary_metrics_groups_are_its_mean_per_user",
+]
 
 [[unit]]
 text = "An experiment's results for the members of a rules segment | Not offered: GET /api/v1/results/{experiment_id}/segments/{segment_id} answers 422 for a rules segment, because the attributes its rules match are not stored for every assigned user. An ID-list segment's members can be read."

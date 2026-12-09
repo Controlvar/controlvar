@@ -19,16 +19,27 @@ export interface VariantResult {
   participantCount: number;
   conversionCount: number;
   conversionRate: number;
+  /**
+   * The mean per assigned user, when the snapshot's `analysis` is 'mean';
+   * null otherwise (a conversion metric, or a server older than the field).
+   */
+  mean?: number | null;
   relativeLift: number;
   pValue: number | null;
   isControl: boolean;
 }
+
+/** How the stream compared the variants; null from a server older than the field. */
+export type StreamAnalysis = 'proportion' | 'mean';
 
 export interface ExperimentSnapshot {
   event: string;
   experimentId: string;
   timestamp: string;
   status: 'active' | 'paused' | 'completed' | 'draft' | 'not_found' | 'error';
+  /** The metric the stream read, by name; null when absent. */
+  metricName?: string | null;
+  analysis?: StreamAnalysis | null;
   variants: VariantResult[];
   totalParticipants: number;
   daysRunning: number | null;
@@ -82,6 +93,7 @@ function parseVariant(raw: Record<string, unknown>): VariantResult {
     participantCount: Number(raw.participant_count ?? 0),
     conversionCount: Number(raw.conversion_count ?? 0),
     conversionRate: Number(raw.conversion_rate ?? 0),
+    mean: raw.mean != null ? Number(raw.mean) : null,
     relativeLift: Number(raw.relative_lift ?? 0),
     pValue: raw.p_value != null ? Number(raw.p_value) : null,
     isControl: Boolean(raw.is_control),
@@ -95,6 +107,8 @@ function parseSnapshot(raw: Record<string, unknown>): ExperimentSnapshot {
     experimentId: String(raw.experiment_id ?? ''),
     timestamp: String(raw.timestamp ?? ''),
     status: (raw.status as ExperimentSnapshot['status']) ?? 'error',
+    metricName: raw.metric_name != null ? String(raw.metric_name) : null,
+    analysis: raw.analysis === 'mean' || raw.analysis === 'proportion' ? raw.analysis : null,
     variants: rawVariants.map((v) => parseVariant(v as Record<string, unknown>)),
     totalParticipants: Number(raw.total_participants ?? 0),
     daysRunning: raw.days_running != null ? Number(raw.days_running) : null,

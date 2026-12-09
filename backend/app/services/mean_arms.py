@@ -34,6 +34,12 @@ definition, so one rule about rounding.
 ``prepare_daily_mean_arms`` reads the same values day by day, for the daily
 series: each arm's users assigned on each day, and the total of the values of
 the users assigned by each day from their events by that day.
+
+``prepare_segment_mean_arms`` reads the same values once per variant and
+splits them by the segments of a breakdown, for its rows: each segment's arms
+hold the values of its members only.  ``welch_arms`` compares each arm's mean
+with the control's by Welch's t-test, for the live stream and the breakdown's
+rows.
 """
 
 from __future__ import annotations
@@ -43,6 +49,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
+from scipy import stats
 from sqlalchemy import String, cast, func
 from sqlalchemy.orm import Session
 
@@ -155,6 +162,145 @@ def control_mean_and_std_dev(prepared: PreparedMeanArms) -> Tuple[int, float, fl
     return n, total / n, std_dev
 
 
+def reads_values(metric: Any) -> bool:
+    """Whether ``metric`` is analysed as its mean per user: a revenue, count,
+    duration or custom metric (``MEAN_METRIC_TYPES``).  A metric with no type
+    is not, nor is no metric (the legacy conversion events)."""
+    if getattr(metric, "metric_type", None) is None:
+        return False
+    return metric_type_name(metric) in MEAN_METRIC_TYPES
+
+
+@dataclass(frozen=True)
+class WelchArm:
+    """One arm of a mean metric as ``welch_arms`` compares it with the control.
+
+    ``n`` is the arm's users (its assigned users, or more if more users have a
+    value, as ``per_user_mean_metric_result`` counts them), ``converted`` the
+    users who sent the metric's event and ``valued`` the users who have a
+    value.  ``mean`` is the mean per user, a user with no value counting 0
+    (0.0 with no user), and ``std_dev`` the per-user standard deviation (ddof
+    1, 0 when the values are the same to within rounding; None below 2
+    users).  ``interval`` is the t interval of the mean at ``1 - alpha``
+    (None below 2 users, or when the values do not vary).
+
+    For a treatment, ``difference`` is its mean minus the control's,
+    ``difference_variance`` Welch's variance of that difference
+    (``s_t^2 / n_t + s_c^2 / n_c``) and ``p_value`` Welch's two-sided t-test
+    against the control.  The variance and the p-value are None when either
+    arm has fewer than 2 users or neither arm's values vary.  All three are
+    None for the control.
+    """
+
+    variant: BinomialVariant
+    n: int
+    converted: int
+    valued: int
+    mean: float
+    std_dev: Optional[float]
+    interval: Optional[Tuple[float, float]]
+    difference: Optional[float] = None
+    difference_variance: Optional[float] = None
+    p_value: Optional[float] = None
+
+
+def welch_arms(prepared: PreparedMeanArms, alpha: float) -> Tuple[WelchArm, ...]:
+    """Each arm's mean per user, and each treatment against the control by
+    Welch's t-test (unadjusted), from the arms ``prepare_mean_arms`` read.
+
+    The sums are ``mean_arm_sums`` and ``squared_deviations``, as every mean
+    statistic built on them reads them.  ``alpha`` is the level of each arm's
+    interval only; the p-values do not depend on it.  The arms are returned
+    in ``prepared``'s order.
+
+    Raises:
+        TypeError: ``prepared`` is not a ``PreparedMeanArms``.
+        ValueError: ``alpha`` is not strictly between 0 and 1, or no arm is
+            the control's.
+    """
+    if not isinstance(prepared, PreparedMeanArms):
+        raise TypeError(
+            "welch_arms takes the PreparedMeanArms that prepare_mean_arms "
+            f"reads, not {type(prepared).__name__}"
+        )
+    if not (isinstance(alpha, (int, float)) and 0.0 < alpha < 1.0):
+        raise ValueError(f"alpha must be strictly between 0 and 1, got {alpha!r}")
+    summaries = [_arm_summary(arm, alpha) for arm in prepared.arms]
+    control = next((arm for arm in summaries if arm.variant.is_control), None)
+    if control is None:
+        raise ValueError("No variant is the control")
+    out: List[WelchArm] = []
+    for arm in summaries:
+        if arm.variant.is_control:
+            out.append(arm)
+            continue
+        variance, p_value = _welch(control, arm)
+        out.append(
+            WelchArm(
+                variant=arm.variant,
+                n=arm.n,
+                converted=arm.converted,
+                valued=arm.valued,
+                mean=arm.mean,
+                std_dev=arm.std_dev,
+                interval=arm.interval,
+                difference=arm.mean - control.mean,
+                difference_variance=variance,
+                p_value=p_value,
+            )
+        )
+    return tuple(out)
+
+
+def _arm_summary(arm: PerUserTotals, alpha: float) -> WelchArm:
+    """One arm's users, mean, standard deviation and interval (no comparison)."""
+    variant, n, converted, values = arm
+    n, total, squares = mean_arm_sums(max(int(n), len(values)), values)
+    if n == 0:
+        return WelchArm(variant, 0, int(converted), len(values), 0.0, None, None)
+    mean = total / n
+    if n < 2:
+        return WelchArm(variant, n, int(converted), len(values), mean, None, None)
+    variance = squared_deviations(n, total, squares) / (n - 1)
+    interval: Optional[Tuple[float, float]] = None
+    if variance > 0:
+        half = float(stats.t.ppf(1.0 - alpha / 2.0, n - 1)) * math.sqrt(variance / n)
+        interval = (mean - half, mean + half)
+    return WelchArm(
+        variant,
+        n,
+        int(converted),
+        len(values),
+        mean,
+        math.sqrt(variance),
+        interval,
+    )
+
+
+def _welch(
+    control: WelchArm, treatment: WelchArm
+) -> Tuple[Optional[float], Optional[float]]:
+    """Welch's variance of the difference of two arms' means, and the
+    two-sided p-value of Welch's t-test; (None, None) when either arm has
+    fewer than 2 users or neither arm's values vary."""
+    if control.std_dev is None or treatment.std_dev is None:
+        return None, None
+    variance = treatment.std_dev**2 / treatment.n + control.std_dev**2 / control.n
+    if not variance > 0:
+        return None, None
+    result = stats.ttest_ind_from_stats(
+        treatment.mean,
+        treatment.std_dev,
+        treatment.n,
+        control.mean,
+        control.std_dev,
+        control.n,
+        equal_var=False,
+    )
+    p_value = float(result.pvalue)
+    return variance, (p_value if math.isfinite(p_value) else None)
+
+
 def prepare_mean_arms(
     reader: Any,
     experiment: Any,
@@ -223,6 +369,79 @@ def prepare_mean_arms(
     return PreparedMeanArms(
         arms=tuple(arms), window_hours=events.window_hours if events else None
     )
+
+
+def prepare_segment_mean_arms(
+    reader: Any,
+    experiment: Any,
+    metric: Any,
+    segments: Sequence[Tuple[Sequence[Mapping[str, Any]], Mapping[str, Set[str]]]],
+) -> Tuple[PreparedMeanArms, ...]:
+    """Each segment's arms of a mean metric, for a breakdown's rows.
+
+    ``segments`` holds, per segment, its counts (one row per variant, as
+    ``prepare_mean_arms`` takes them: ``variant_id``, ``variant_name``,
+    ``is_control``, ``sample_size``, ``conversions``) and its members (each
+    variant id's user ids, as text).  Each variant's values are read once,
+    with the rule of ``_member_values`` (so of ``event_counts`` and
+    ``value_totals``: the conversion window included), and each segment's arm
+    holds the values of that variant's members in that segment.  When the
+    segments hold every assigned user once, per variant the segments' values
+    are the values ``prepare_mean_arms`` reads.
+
+    Returns one ``PreparedMeanArms`` per segment, in ``segments``' order.
+
+    Raises:
+        TypeError: the metric is not a mean metric.
+        ValueError: a segment has no row for the control, or ``reader`` is the
+            batched export's service, whose rows carry no user ids.
+    """
+    if metric_type_name(metric) not in MEAN_METRIC_TYPES:
+        raise TypeError(
+            f"a {metric_type_name(metric)} metric is not analysed as a mean; "
+            "prepare_segment_mean_arms reads "
+            f"{', '.join(MEAN_METRIC_TYPES)} metrics"
+        )
+    if _reads_batched_rows(reader):
+        raise ValueError(
+            "the batched export's rows carry no user ids, so they cannot be "
+            "split by segment"
+        )
+    for counts, _ in segments:
+        if not any(row["is_control"] for row in counts):
+            raise ValueError("No variant is the control")
+    events = metric_events(metric)
+    read: Dict[str, Dict[str, float]] = {}
+    prepared: List[PreparedMeanArms] = []
+    for counts, members in segments:
+        arms: List[PerUserTotals] = []
+        for row in counts:
+            variant_id = str(row["variant_id"])
+            if variant_id not in read:
+                read[variant_id] = _value_map(
+                    reader.db, experiment.id, row["variant_id"], metric
+                )
+            values_of = read[variant_id]
+            arms.append(
+                (
+                    BinomialVariant(
+                        row["variant_id"], row["variant_name"], row["is_control"]
+                    ),
+                    row["sample_size"],
+                    row["conversions"],
+                    [
+                        values_of[user]
+                        for user in members.get(variant_id, ())
+                        if user in values_of
+                    ],
+                )
+            )
+        prepared.append(
+            PreparedMeanArms(
+                arms=tuple(arms), window_hours=events.window_hours if events else None
+            )
+        )
+    return tuple(prepared)
 
 
 def prepared_for_tests(
@@ -448,12 +667,22 @@ def _member_values(
     value is 0. With a conversion window, only the events inside it count
     (``windowed_users``), as there.
     """
+    values_of = _value_map(db, experiment_id, variant_id, metric)
+    return [value for user, value in values_of.items() if user in members]
+
+
+def _value_map(
+    db: Session, experiment_id: Any, variant_id: Any, metric: Metric
+) -> Dict[str, float]:
+    """``user id (text) -> value`` of each user who has a value for a mean
+    metric among the events tagged with ``variant_id``, by the rule of
+    ``_member_values``. A user with no such event is absent."""
     events = metric_events(metric)
     if windowed(events):
         found = windowed_users(db, experiment_id, variant_id, events)
         if metric_type_name(metric) in EVENT_COUNT_METRIC_TYPES:
-            return [float(r.events) for (_, u), r in found.items() if u in members]
-        return [r.value for (_, u), r in found.items() if r.valued and u in members]
+            return {str(u): float(r.events) for (_, u), r in found.items()}
+        return {str(u): r.value for (_, u), r in found.items() if r.valued}
     if metric_type_name(metric) in EVENT_COUNT_METRIC_TYPES:
         rows = (
             db.query(Event.user_id, func.count(Event.id))
@@ -477,4 +706,4 @@ def _member_values(
             .group_by(Event.user_id)
             .all()
         )
-    return [float(value) for user_id, value in rows if str(user_id) in members]
+    return {str(user_id): float(value) for user_id, value in rows}
