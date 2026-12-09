@@ -87,7 +87,32 @@ INPUTS (environment only; the workflow passes them through ``env:``)
   PR_REPOSITORY  owner/name of the head repository (empty when deleted);
                  anything but REPOSITORY is a fork
 
-Standard library only: the workflow installs nothing.
+THE RE-RUN (``rerun``)
+
+``.github/workflows/fuzz-gate-rerun.yml`` runs ``rerun``, as it is on
+``main``, when a workflow named ``API fuzzing`` completes, so that the check
+reads a fuzz run's result without anyone re-running it by hand. That trigger
+matches a workflow by its name, which any branch can give a workflow of its
+own, so ``rerun`` acts only on a run it can tie to ``fuzz.yml``:
+
+* the finished run's ``path`` is ``.github/workflows/fuzz.yml``, its event is
+  ``workflow_dispatch`` or ``schedule``, and both its ``repository`` and its
+  ``head_repository`` are this repository. A run that is not ``fuzz.yml``'s,
+  or not from a dispatch or the schedule, is left alone (exit 0, no API
+  call); one of those from another repository stops (exit 2);
+* its commit is exactly 40 hexadecimal characters, or ``rerun`` stops;
+* the run to re-run is found by workflow file (``fuzz-gate.yml``) and event
+  (``pull_request``) on that commit, never by name. None (every night's run
+  on ``main``): exit 0. Otherwise the latest one, by ``run_started_at`` then
+  id, is re-run whatever it concluded, so a red fuzz run after a green check
+  turns the check red too. One that is still running is left to finish.
+
+Its inputs, from the environment: GH_TOKEN, REPOSITORY, and the finished
+run's RUN_PATH, RUN_EVENT, RUN_REPOSITORY, RUN_SOURCE_REPOSITORY (its
+``head_repository``) and RUN_SHA. It asks for one re-run
+(``POST .../actions/runs/<id>/rerun``) and writes nothing else.
+
+Standard library only: the workflows install nothing.
 """
 
 from __future__ import annotations
@@ -501,7 +526,7 @@ DISPATCH = (
     "It takes about 75 minutes. {after}"
 )
 #: What happens once the dispatched run is green.
-AFTER_THE_RUN = "Re-run this check once the run is green."
+AFTER_THE_RUN = "This check re-runs itself when the run finishes."
 FIX_FIRST = "Fix what the run found and push; the new head needs a run of its own."
 FORK = (
     "This pull request comes from a fork, which cannot start this run. A "
@@ -696,10 +721,10 @@ def git_diff(base: str, head: str) -> str:
 
 
 def _runs_page(
-    get: Get, repository: str, query: str, page: int
+    get: Get, repository: str, query: str, page: int, workflow: str = "fuzz.yml"
 ) -> Tuple[int, List[Run]]:
     listing = get(
-        f"/repos/{repository}/actions/workflows/fuzz.yml/runs"
+        f"/repos/{repository}/actions/workflows/{workflow}/runs"
         f"?{query}&per_page={PER_PAGE}&page={page}"
     )
     total = _typed(listing, "total_count", int, "runs")
@@ -707,12 +732,14 @@ def _runs_page(
     return total, [read_run(run) for run in raw]
 
 
-def runs_on_head(get: Get, repository: str, head: str) -> List[Run]:
-    """Every fuzz.yml run on the commit: all pages, and as many runs as the
-    API says there are, each once."""
+def runs_on_head(
+    get: Get, repository: str, head: str, workflow: str = "fuzz.yml"
+) -> List[Run]:
+    """Every run of the workflow file on the commit: all pages, and as many
+    runs as the API says there are, each once."""
     runs: List[Run] = []
     for page in range(1, MAX_PAGES + 1):
-        total, found = _runs_page(get, repository, f"head_sha={head}", page)
+        total, found = _runs_page(get, repository, f"head_sha={head}", page, workflow)
         runs += found
         if len(runs) >= total or not found:
             if len(runs) != total or len({run.id for run in runs}) != total:
@@ -816,6 +843,109 @@ def http_get(token: str, api: str = API) -> Get:
     return get
 
 
+def http_post(token: str, api: str = API) -> Callable[[str], None]:
+    """A POST with no body, for the one write `rerun` makes. Any answer but
+    a 2xx stops."""
+    opener = urllib.request.build_opener(_NoRedirect)
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "fuzz-gate",
+    }
+
+    def post(path: str) -> None:
+        request = urllib.request.Request(
+            api + path, data=b"", headers=headers, method="POST"
+        )
+        try:
+            with opener.open(request, timeout=30) as response:
+                status = response.status
+        except urllib.error.HTTPError as error:
+            raise Stop(f"API error (HTTP {error.code})") from None
+        except (
+            urllib.error.URLError,
+            http.client.HTTPException,
+            OSError,
+            ValueError,
+        ):
+            raise Stop("API error (no response)") from None
+        if not 200 <= status < 300:
+            raise Stop(f"API error (HTTP {status})")
+
+    return post
+
+
+# --------------------------------------------------------------------------
+# The re-run, after a fuzz run finishes
+# --------------------------------------------------------------------------
+
+GATE_WORKFLOW = ".github/workflows/fuzz-gate.yml"
+GATE_EVENT = "pull_request"
+
+NOT_A_FUZZ_RUN = (
+    "Fuzz Gate re-run: nothing to do. The run that finished is not a "
+    "dispatched or scheduled run of fuzz.yml."
+)
+NO_GATE_RUN = (
+    "Fuzz Gate re-run: nothing to do. No Fuzz Gate run exists on commit {short}."
+)
+STILL_RUNNING = (
+    "Fuzz Gate re-run: nothing to do. Fuzz Gate run {run} on commit {short} is "
+    "still running. If it reads the fuzz run too early, re-run it by hand."
+)
+REQUESTED = (
+    "Fuzz Gate re-run: asked for a re-run of Fuzz Gate run {run} (attempt "
+    "{attempt}, {conclusion}) on commit {short}."
+)
+RERUN_STOPPED = "Fuzz Gate re-run: stopped, nothing was re-run: {reason}."
+
+
+def rerun(env: Dict[str, str], get: Optional[Get], post: Any) -> Result:
+    """Re-run the latest Fuzz Gate run on a finished fuzz run's commit. The
+    outcome is "not-needed" (nothing to do) or "passed" (a re-run was asked
+    for); anything it cannot tie to fuzz.yml and this repository stops."""
+    repository = env.get("REPOSITORY", "")
+    if not _REPOSITORY.fullmatch(repository):
+        raise Stop("input REPOSITORY missing or malformed")
+    if env.get("RUN_PATH") != FUZZ_WORKFLOW or env.get("RUN_EVENT") not in EVENTS:
+        return Result("not-needed", [NOT_A_FUZZ_RUN])
+    for name in ("RUN_REPOSITORY", "RUN_SOURCE_REPOSITORY"):
+        if env.get(name, "").lower() != repository.lower():
+            raise Stop(f"input {name} is not this repository")
+    sha = env.get("RUN_SHA", "")
+    if not _SHA.fullmatch(sha):
+        raise Stop("input RUN_SHA missing or malformed")
+    if get is None or post is None:
+        raise Stop("input GH_TOKEN missing")
+    found = [
+        run
+        for run in runs_on_head(get, repository, sha, "fuzz-gate.yml")
+        if run.head_sha == sha and run.path == GATE_WORKFLOW and run.event == GATE_EVENT
+    ]
+    if not found:
+        return Result("not-needed", [NO_GATE_RUN.format(short=sha[:7])])
+    run = max(found, key=lambda r: (r.started, r.id))
+    if run.status != "completed":
+        return Result("not-needed", [STILL_RUNNING.format(run=run.id, short=sha[:7])])
+    post(f"/repos/{repository}/actions/runs/{run.id}/rerun")
+    line = REQUESTED.format(
+        run=run.id,
+        attempt=run.attempt,
+        conclusion=_word(run.conclusion),
+        short=sha[:7],
+    )
+    return Result("passed", [line])
+
+
+def run_rerun(env: Dict[str, str], get: Optional[Get], post: Any) -> Result:
+    """`rerun`, with every stop turned into a result."""
+    try:
+        return rerun(env, get, post)
+    except Stop as stop:
+        return Result("stopped", [RERUN_STOPPED.format(reason=stop.reason)])
+
+
 def _summarise(text: str, env: Dict[str, str]) -> None:
     path = env.get("GITHUB_STEP_SUMMARY")
     if not path:
@@ -832,11 +962,14 @@ def main(argv: Optional[List[str]] = None, env: Optional[Dict[str, str]] = None)
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check", help="decide the Fuzz Gate check for a pull request")
-    parser.parse_args(argv)
+    commands.add_parser("rerun", help="re-run the check after a fuzz run finishes")
+    args = parser.parse_args(argv)
     token = env.get("GH_TOKEN", "")
-    result = run_check(
-        lambda: event_from_env(env), git_diff, http_get(token) if token else None
-    )
+    get = http_get(token) if token else None
+    if args.command == "rerun":
+        result = run_rerun(env, get, http_post(token) if token else None)
+    else:
+        result = run_check(lambda: event_from_env(env), git_diff, get)
     print(render(result, secrets.token_hex(16)))
     _summarise("\n".join(result.lines), env)
     return EXIT[result.outcome]

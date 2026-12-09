@@ -428,7 +428,7 @@ green. A maintainer starts that run on your branch
 check counts only a run on the pull request's current head commit. Every push
 after a green run needs a new run.
 
-A maintainer re-runs the `Fuzz Gate` check once the run is green.
+The `Fuzz Gate` check re-runs itself when the run finishes.
 
 If your pull request comes from a fork, you need do nothing: a fork cannot
 start the run, so a maintainer starts it on your head commit.

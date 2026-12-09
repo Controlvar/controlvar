@@ -51,6 +51,7 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 SCRIPTS = REPO_ROOT / "scripts"
 FIXTURES = Path(__file__).with_name("fuzz_gate_fixtures")
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "fuzz-gate.yml"
+RERUN_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "fuzz-gate-rerun.yml"
 FUZZ_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "fuzz.yml"
 CONTRIBUTING = REPO_ROOT / "CONTRIBUTING.md"
 DEPENDABOT = REPO_ROOT / ".github" / "dependabot.yml"
@@ -672,7 +673,8 @@ def test_no_run_on_the_head_is_refused():
         "No fuzz.yml run at seed 20261006 exists on head 0123456.",
         "A maintainer dispatches the run on the head commit:\n"
         "  gh workflow run fuzz.yml --ref fix/a-branch\n"
-        "It takes about 75 minutes. Re-run this check once the run is green.",
+        "It takes about 75 minutes. This check re-runs itself when the run "
+        "finishes.",
     ]
 
 
@@ -1159,7 +1161,7 @@ def test_every_refusal_names_the_files_the_head_and_the_next_step():
         assert result.lines[1] == '  "tests/fuzz/requirements.txt"'
         assert re.fullmatch(r"Head: [0-9a-f]{7} \([0-9a-f]{40}\)\.", result.lines[2])
         assert "  gh workflow run fuzz.yml --ref fix/a-branch" in text_of(result)
-        assert "Re-run this check once the run is green." in result.lines[-1]
+        assert "This check re-runs itself when the run finishes." in result.lines[-1]
 
 
 def test_a_name_from_the_pull_request_is_printed_as_a_json_string():
@@ -1640,8 +1642,15 @@ def test_the_inputs_the_workflow_passes_are_the_ones_the_script_reads():
     passed = set(GATE_SHAPE["jobs"]["fuzz-gate"]["steps"][1]["env"])
     source = (SCRIPTS / "fuzz_gate.py").read_text(encoding="utf-8")
     read = set(re.findall(r'env\.get\(\s*"([A-Z_]+)"', source))
-    read |= set(re.findall(r'for name in \("([A-Z_]+)", "([A-Z_]+)"\)', source)[0])
-    assert read - {"GITHUB_STEP_SUMMARY"} == passed
+    for pair in re.findall(r'for name in \("([A-Z_]+)", "([A-Z_]+)"\)', source):
+        read |= set(pair)
+    read -= {"GITHUB_STEP_SUMMARY"}
+    # The re-run's inputs, which fuzz-gate-rerun.yml passes, all begin RUN_.
+    assert {name for name in read if not name.startswith("RUN_")} == passed
+    rerun_passed = set(RERUN_SHAPE["jobs"]["rerun"]["steps"][1]["env"])
+    assert {n for n in read if n.startswith("RUN_")} | {"GH_TOKEN", "REPOSITORY"} == (
+        rerun_passed
+    )
 
 
 def _job(workflow: Dict[Any, Any]) -> Dict[str, Any]:
@@ -1858,8 +1867,9 @@ def test_contributing_says_what_the_check_says():
     assert "  gh workflow run fuzz.yml --ref {branch}\n" in fg.DISPATCH
     for words in ("about 75 minutes", "A maintainer"):
         assert words in said and words in fg.DISPATCH
-    assert "re-runs the `Fuzz Gate` check once the run is green" in said
-    assert fg.AFTER_THE_RUN == "Re-run this check once the run is green."
+    assert "The `Fuzz Gate` check re-runs itself when the run finishes." in said
+    assert fg.AFTER_THE_RUN == "This check re-runs itself when the run finishes."
+    assert RERUN_WORKFLOW.is_file(), "nothing re-runs the check"
     assert "on the pull request's current head commit" in said
     assert "Every push after a green run needs a new run" in said
     assert "A push after a green run needs a new run." in fg.OLDER_HEAD
@@ -1872,3 +1882,503 @@ def test_the_dependabot_entry_names_the_check():
     text = _said(DEPENDABOT.read_text(encoding="utf-8").replace("\n  # ", " "))
     assert "The Fuzz Gate check (fuzz-gate.yml) is red on one until" in text
     assert "gh workflow run fuzz.yml --ref <branch>" in text
+    assert "the check re-runs itself then" in text
+
+
+# --------------------------------------------------------------------------
+# The re-run, after a fuzz run finishes
+# --------------------------------------------------------------------------
+
+GATE_RUNS = f"/repos/{REPO}/actions/workflows/fuzz-gate.yml/runs?head_sha="
+
+
+def finished(name: str = "green-runs") -> Dict[str, str]:
+    """The inputs fuzz-gate-rerun.yml hands over, from a recorded fuzz.yml
+    run: the fields of the run that finished."""
+    (run,) = raw_runs(name)
+    return {
+        "GH_TOKEN": "t",
+        "REPOSITORY": REPO,
+        "RUN_PATH": run["path"],
+        "RUN_EVENT": run["event"],
+        "RUN_REPOSITORY": run["repository"]["full_name"],
+        "RUN_SOURCE_REPOSITORY": run["head_repository"]["full_name"],
+        "RUN_SHA": run["head_sha"],
+    }
+
+
+def gate_run(sha: str, **change: Any) -> Dict[str, Any]:
+    """A Fuzz Gate run on the commit. No such run is recorded yet (the
+    workflow is new), so it is a recorded run with the fields that say whose
+    it is replaced."""
+    (run,) = raw_runs("green-runs")
+    run.update(
+        id=5001,
+        path=".github/workflows/fuzz-gate.yml",
+        event="pull_request",
+        display_title="a pull request",
+        head_sha=sha,
+        conclusion="failure",
+    )
+    run.update(change)
+    return run
+
+
+class Posts:
+    def __init__(self, error: Optional[Exception] = None) -> None:
+        self.asked: List[str] = []
+        self.error = error
+
+    def __call__(self, path: str) -> None:
+        self.asked.append(path)
+        if self.error is not None:
+            raise self.error
+
+
+def _no_post(path: str) -> None:
+    raise AssertionError(f"a re-run was asked for: {path}")
+
+
+def test_the_recorded_run_that_finished_is_fuzz_yml_s_own_in_this_repository():
+    """What the re-run reads of the finished run, as GitHub records it."""
+    for name in ("green-runs", "red-runs", "attempts-runs"):
+        env = finished(name)
+        assert env["RUN_PATH"] == fg.FUZZ_WORKFLOW == ".github/workflows/fuzz.yml"
+        assert env["RUN_EVENT"] in fg.EVENTS
+        assert env["RUN_REPOSITORY"] == env["RUN_SOURCE_REPOSITORY"] == REPO
+        assert re.fullmatch(r"[0-9a-f]{40}", env["RUN_SHA"])
+
+
+def test_a_finished_fuzz_run_re_runs_the_gate_run_on_its_commit():
+    env = finished()
+    sha = env["RUN_SHA"]
+    api = FakeApi({GATE_RUNS: listing([gate_run(sha)])})
+    posts = Posts()
+    result = fg.run_rerun(env, api, posts)
+    assert result.outcome == "passed" and fg.EXIT[result.outcome] == 0
+    assert result.lines == [
+        "Fuzz Gate re-run: asked for a re-run of Fuzz Gate run 5001 (attempt 1, "
+        "failure) on commit 1f0c4ce."
+    ]
+    assert api.asked == [f"{GATE_RUNS}{sha}&per_page=100&page=1"]
+    assert posts.asked == [f"/repos/{REPO}/actions/runs/5001/rerun"]
+
+
+@pytest.mark.parametrize("conclusion", ["success", "failure", "cancelled"])
+def test_the_gate_run_is_re_run_whatever_it_concluded(conclusion):
+    """A red fuzz run after a green check turns the check red too."""
+    env = finished("red-runs")
+    api = FakeApi(
+        {GATE_RUNS: listing([gate_run(env["RUN_SHA"], conclusion=conclusion)])}
+    )
+    posts = Posts()
+    assert fg.run_rerun(env, api, posts).outcome == "passed"
+    assert posts.asked == [f"/repos/{REPO}/actions/runs/5001/rerun"]
+
+
+def test_the_latest_gate_run_on_the_commit_is_the_one_re_run():
+    env = finished()
+    sha = env["RUN_SHA"]
+    runs = [
+        gate_run(sha, id=5001, run_started_at="2026-12-05T10:00:00Z"),
+        gate_run(sha, id=5003, run_started_at="2026-12-05T12:00:00Z"),
+        gate_run(sha, id=5002, run_started_at="2026-12-05T12:00:00Z"),
+        gate_run(sha, id=5009, run_started_at="2026-12-05T11:00:00Z"),
+    ]
+    posts = Posts()
+    fg.run_rerun(env, FakeApi({GATE_RUNS: listing(runs)}), posts)
+    assert posts.asked == [f"/repos/{REPO}/actions/runs/5003/rerun"]
+
+
+def test_a_night_s_run_with_no_gate_run_on_its_commit_does_nothing():
+    """Every scheduled run on main: exit 0, nothing asked for."""
+    env = finished("red-runs")
+    assert env["RUN_EVENT"] == "schedule"
+    result = fg.run_rerun(env, FakeApi({GATE_RUNS: listing([])}), _no_post)
+    assert result.outcome == "not-needed" and fg.EXIT[result.outcome] == 0
+    assert result.lines == [
+        "Fuzz Gate re-run: nothing to do. No Fuzz Gate run exists on commit cb226be."
+    ]
+
+
+NOT_FUZZ_YML = {
+    "another file named like the workflow": {"RUN_PATH": ".github/workflows/x.yml"},
+    # The path is the whole of fuzz.yml's, not a path that ends like it.
+    "a file whose name ends like fuzz.yml": {
+        "RUN_PATH": ".github/workflows/not-fuzz.yml"
+    },
+    "fuzz.yml under another directory": {"RUN_PATH": "x/.github/workflows/fuzz.yml"},
+    # Compared character for character: another case is another file, and a
+    # blank is part of a path.
+    "fuzz.yml in another case": {"RUN_PATH": ".github/workflows/FUZZ.yml"},
+    "fuzz.yml and a trailing blank": {"RUN_PATH": ".github/workflows/fuzz.yml "},
+    "the gate's own file": {"RUN_PATH": ".github/workflows/fuzz-gate.yml"},
+    "this file": {"RUN_PATH": ".github/workflows/fuzz-gate-rerun.yml"},
+    "fuzz.yml at a ref": {"RUN_PATH": ".github/workflows/fuzz.yml@refs/heads/x"},
+    "no path": {"RUN_PATH": ""},
+    "fuzz.yml started by a pull request": {"RUN_EVENT": "pull_request"},
+    "fuzz.yml started by a push": {"RUN_EVENT": "push"},
+    "fuzz.yml started by another run": {"RUN_EVENT": "workflow_run"},
+    "no event": {"RUN_EVENT": ""},
+}
+
+
+@pytest.mark.parametrize("shape", sorted(NOT_FUZZ_YML))
+def test_a_run_that_is_not_fuzz_yml_s_own_asks_for_nothing(shape):
+    """A workflow of any file can be named "API fuzzing"; so can one a pull
+    request starts. Neither reaches the API."""
+    env = {**finished(), **NOT_FUZZ_YML[shape]}
+    result = fg.run_rerun(env, _no_call, _no_post)
+    assert result.outcome == "not-needed" and fg.EXIT[result.outcome] == 0
+    assert result.lines == [fg.NOT_A_FUZZ_RUN]
+
+
+REFUSED_RERUNS = {
+    "a short commit": ({"RUN_SHA": "1f0c4ce8"}, "input RUN_SHA"),
+    "no commit": ({"RUN_SHA": ""}, "input RUN_SHA"),
+    "a branch for a commit": ({"RUN_SHA": "main"}, "input RUN_SHA"),
+    "an upper-case commit": ({"RUN_SHA": "A" * 40}, "input RUN_SHA"),
+    "a commit and more": ({"RUN_SHA": "a" * 40 + "/rerun"}, "input RUN_SHA"),
+    "a commit and a newline": ({"RUN_SHA": "a" * 40 + "\n"}, "input RUN_SHA"),
+    "a head repository that is a fork": (
+        {"RUN_SOURCE_REPOSITORY": "someone/controlvar"},
+        "input RUN_SOURCE_REPOSITORY is not this repository",
+    ),
+    "no head repository": (
+        {"RUN_SOURCE_REPOSITORY": ""},
+        "input RUN_SOURCE_REPOSITORY is not this repository",
+    ),
+    "another repository": (
+        {"RUN_REPOSITORY": "someone/controlvar"},
+        "input RUN_REPOSITORY is not this repository",
+    ),
+    "a repository that is not one": ({"REPOSITORY": "x"}, "input REPOSITORY"),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(REFUSED_RERUNS))
+def test_a_run_the_re_run_cannot_tie_to_this_repository_stops(shape):
+    change, reason = REFUSED_RERUNS[shape]
+    result = fg.run_rerun({**finished(), **change}, _no_call, _no_post)
+    assert result.outcome == "stopped" and fg.EXIT[result.outcome] == 2
+    assert result.lines == [
+        f"Fuzz Gate re-run: stopped, nothing was re-run: {reason}"
+        + ("" if reason.endswith("repository") else " missing or malformed")
+        + "."
+    ]
+
+
+NOT_GATE_RUNS = {
+    "a run of another file": {"path": ".github/workflows/other.yml"},
+    "a run a push started": {"event": "push"},
+    "a run a dispatch started": {"event": "workflow_dispatch"},
+    "a run on another commit": {"head_sha": NEW_HEAD},
+}
+
+
+@pytest.mark.parametrize("shape", sorted(NOT_GATE_RUNS))
+def test_only_the_gate_s_own_pull_request_run_on_the_commit_is_re_run(shape):
+    """Found by file and event on the commit, whatever the API hands back."""
+    env = finished()
+    run = gate_run(env["RUN_SHA"], **NOT_GATE_RUNS[shape])
+    result = fg.run_rerun(env, FakeApi({GATE_RUNS: listing([run])}), _no_post)
+    assert result.outcome == "not-needed"
+    assert "No Fuzz Gate run exists on commit 1f0c4ce" in result.lines[0]
+
+
+def test_a_gate_run_that_is_still_running_is_left_to_finish():
+    env = finished()
+    run = gate_run(env["RUN_SHA"], status="in_progress", conclusion=None)
+    result = fg.run_rerun(env, FakeApi({GATE_RUNS: listing([run])}), _no_post)
+    assert result.outcome == "not-needed"
+    assert "Fuzz Gate run 5001 on commit 1f0c4ce is still running" in result.lines[0]
+
+
+RERUN_STOPS = {
+    "the runs cannot be read": (
+        {GATE_RUNS: fg.Stop("API error (HTTP 403)")},
+        None,
+        "API error (HTTP 403)",
+    ),
+    "an answer of an unexpected shape": (
+        {GATE_RUNS: {"message": "Not Found"}},
+        None,
+        "unexpected shape",
+    ),
+    "the re-run is not accepted": (
+        None,
+        fg.Stop("API error (HTTP 403)"),
+        "API error (HTTP 403)",
+    ),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(RERUN_STOPS))
+def test_an_error_stops_the_re_run_with_a_failing_status(shape):
+    answers, post_error, reason = RERUN_STOPS[shape]
+    env = finished()
+    if answers is None:
+        answers = {GATE_RUNS: listing([gate_run(env["RUN_SHA"])])}
+    result = fg.run_rerun(env, FakeApi(answers), Posts(post_error))
+    assert result.outcome == "stopped" and fg.EXIT[result.outcome] == 2
+    assert reason in result.lines[0]
+
+
+def test_no_token_stops_the_re_run():
+    result = fg.run_rerun(finished(), None, None)
+    assert result.outcome == "stopped" and "GH_TOKEN" in result.lines[0]
+
+
+def test_main_runs_the_re_run_and_exits_with_it(monkeypatch, capsys):
+    env = finished()
+    api = FakeApi({GATE_RUNS: listing([gate_run(env["RUN_SHA"])])})
+    posts = Posts()
+    monkeypatch.setattr(fg, "http_get", lambda token: api)
+    monkeypatch.setattr(fg, "http_post", lambda token: posts)
+    assert fg.main(["rerun"], env) == 0
+    printed = capsys.readouterr().out.strip().split("\n")
+    assert re.fullmatch(r"::stop-commands::[0-9a-f]{32}", printed[0])
+    assert printed[1].startswith("Fuzz Gate re-run: asked for a re-run")
+    assert len(posts.asked) == 1
+    assert fg.main(["rerun"], {**env, "RUN_SHA": "x"}) == 2
+    assert fg.main(["rerun"], {**env, "RUN_PATH": "x"}) == 0
+    assert len(posts.asked) == 1
+
+
+@pytest.mark.parametrize(
+    "outcome, reason",
+    [
+        (urllib.error.HTTPError("u", 403, "Forbidden", None, None), "HTTP 403"),  # type: ignore[arg-type]
+        (urllib.error.HTTPError("u", 409, "Conflict", None, None), "HTTP 409"),  # type: ignore[arg-type]
+        (urllib.error.URLError("down"), "no response"),
+        (http.client.RemoteDisconnected("closed"), "no response"),
+        (http.client.BadStatusLine("x"), "no response"),
+    ],
+)
+def test_the_http_writer_turns_every_failure_into_a_stop(monkeypatch, outcome, reason):
+    opener = _Opener(outcome)
+    monkeypatch.setattr(fg.urllib.request, "build_opener", lambda *handlers: opener)
+    with pytest.raises(fg.Stop, match=reason):
+        fg.http_post("t")("/repos/x/y/actions/runs/1/rerun")
+
+
+def test_the_http_writer_posts_once_to_the_api_and_follows_no_redirect(monkeypatch):
+    response = _Response(b"{}")
+    response.status = 201  # type: ignore[attr-defined]
+    opener = _Opener(response)
+    handlers: List[Any] = []
+
+    def build(*given: Any) -> _Opener:
+        handlers.extend(given)
+        return opener
+
+    monkeypatch.setattr(fg.urllib.request, "build_opener", build)
+    assert fg.http_post("t")("/repos/x/y/actions/runs/1/rerun") is None
+    (request,) = opener.requests
+    assert request.full_url == "https://api.github.com/repos/x/y/actions/runs/1/rerun"
+    assert request.get_method() == "POST" and request.data == b""
+    assert request.get_header("Authorization") == "Bearer t"
+    assert handlers == [fg._NoRedirect]
+
+
+# --------------------------------------------------------------------------
+# The re-run workflow's shape
+# --------------------------------------------------------------------------
+
+needs_rerun_workflow = pytest.mark.skipif(
+    not RERUN_WORKFLOW.is_file(),
+    reason="this tree has no .github/workflows/fuzz-gate-rerun.yml",
+)
+
+RERUN = "fuzz-gate-rerun.yml"
+_PINNED_CHECKOUT = re.compile(r"actions/checkout@[0-9a-f]{40}")
+RERUN_SHAPE: Dict[Any, Any] = {
+    "name": "Fuzz Gate re-run",
+    True: {"workflow_run": {"workflows": ["API fuzzing"], "types": ["completed"]}},
+    "permissions": {"contents": "read", "actions": "write"},
+    "jobs": {
+        "rerun": {
+            "name": "Re-run the Fuzz Gate check",
+            "runs-on": "ubuntu-latest",
+            "timeout-minutes": 5,
+            "steps": [
+                {
+                    "name": "Check out main",
+                    "uses": _PINNED_CHECKOUT,
+                    "with": {"persist-credentials": False},
+                },
+                {
+                    "name": "Re-run the latest Fuzz Gate run on the fuzz run's commit",
+                    "env": {
+                        "GH_TOKEN": "${{ github.token }}",
+                        "REPOSITORY": "${{ github.repository }}",
+                        "RUN_PATH": "${{ github.event.workflow_run.path }}",
+                        "RUN_EVENT": "${{ github.event.workflow_run.event }}",
+                        "RUN_REPOSITORY": (
+                            "${{ github.event.workflow_run.repository.full_name }}"
+                        ),
+                        "RUN_SOURCE_REPOSITORY": (
+                            "${{ github.event.workflow_run.head_repository.full_name }}"
+                        ),
+                        "RUN_SHA": "${{ github.event.workflow_run.head_sha }}",
+                    },
+                    "run": "python3 scripts/fuzz_gate.py rerun",
+                },
+            ],
+        }
+    },
+}
+
+
+def rerun_problems(workflow: Dict[Any, Any]) -> List[str]:
+    return _shape_problems(RERUN, RERUN_SHAPE, workflow)
+
+
+@pytest.fixture(scope="module")
+def rerun_workflow() -> Dict[Any, Any]:
+    return wg.load(RERUN_WORKFLOW)
+
+
+@needs_rerun_workflow
+def test_the_re_run_workflow_is_exactly_its_shape(rerun_workflow):
+    assert rerun_problems(rerun_workflow) == []
+
+
+@needs_rerun_workflow
+def test_the_re_run_follows_fuzz_yml_by_its_name_and_reads_what_the_script_reads():
+    """`workflow_run` names a workflow by its `name:`; fuzz.yml's is pinned in
+    test_fuzz_workflow.py, and the script ties the run to the file."""
+    assert RERUN_SHAPE[True]["workflow_run"]["workflows"] == [
+        wg.load(FUZZ_WORKFLOW)["name"]
+    ]
+    passed = set(RERUN_SHAPE["jobs"]["rerun"]["steps"][1]["env"])
+    assert passed == set(finished())
+    assert wg.load(WORKFLOW)["name"] != wg.load(FUZZ_WORKFLOW)["name"]
+    assert RERUN_SHAPE["name"] != wg.load(FUZZ_WORKFLOW)["name"]
+
+
+@needs_rerun_workflow
+def test_the_re_run_reports_no_check_on_a_pull_request_s_head():
+    by_name, _ = wg.head_commit_producers()
+    assert "Re-run the Fuzz Gate check" not in by_name
+    assert by_name.get("Fuzz Gate") == [("pull_request", GATE, "fuzz-gate")]
+
+
+def _rerun_job(workflow: Dict[Any, Any]) -> Dict[str, Any]:
+    return workflow["jobs"]["rerun"]
+
+
+def _rerun_step(index: int, key: str, value: Any) -> Callable[[Dict[Any, Any]], None]:
+    return lambda workflow: _rerun_job(workflow)["steps"][index].__setitem__(key, value)
+
+
+def _rerun_env(key: str, value: str) -> Callable[[Dict[Any, Any]], None]:
+    return lambda workflow: _rerun_job(workflow)["steps"][1]["env"].__setitem__(
+        key, value
+    )
+
+
+def _rerun_trigger(key: str, value: Any) -> Callable[[Dict[Any, Any]], None]:
+    return lambda workflow: workflow[True]["workflow_run"].__setitem__(key, value)
+
+
+_RERUN_RUN = "python3 scripts/fuzz_gate.py rerun"
+_RERUN_JOB = f"{RERUN}.jobs.rerun"
+
+RERUN_PLANTS: Dict[str, Tuple[Callable[[Dict[Any, Any]], None], str]] = {
+    "another workflow followed too": (
+        _rerun_trigger("workflows", ["API fuzzing", "Fuzz Gate"]),
+        f"{RERUN}.on.workflow_run.workflows",
+    ),
+    "the gate followed, a loop": (
+        _rerun_trigger("workflows", ["Fuzz Gate"]),
+        f"{RERUN}.on.workflow_run.workflows",
+    ),
+    "a requested run followed": (
+        _rerun_trigger("types", ["completed", "requested"]),
+        f"{RERUN}.on.workflow_run.types",
+    ),
+    "a branch filter": (
+        _rerun_trigger("branches", ["main"]),
+        f"{RERUN}.on.workflow_run: a key it may not have: 'branches'",
+    ),
+    "a pull request trigger": (
+        lambda workflow: workflow[True].__setitem__("pull_request_target", None),
+        f"{RERUN}.on: a key it may not have: 'pull_request_target'",
+    ),
+    "contents: write": (
+        lambda workflow: workflow["permissions"].__setitem__("contents", "write"),
+        f"{RERUN}.permissions.contents",
+    ),
+    "another write permission": (
+        lambda workflow: workflow["permissions"].__setitem__("pull-requests", "write"),
+        f"{RERUN}.permissions: a key it may not have: 'pull-requests'",
+    ),
+    "an if: on the job": (
+        lambda workflow: _rerun_job(workflow).__setitem__("if", "always()"),
+        f"{_RERUN_JOB}: a key it may not have: 'if'",
+    ),
+    "a concurrency block": (
+        lambda workflow: workflow.__setitem__("concurrency", "x"),
+        f"{RERUN}: a key it may not have: 'concurrency'",
+    ),
+    "a checkout of the run's commit": (
+        _rerun_step(0, "with", {"persist-credentials": False, "ref": "x"}),
+        f"{_RERUN_JOB}.steps[0].with: a key it may not have: 'ref'",
+    ),
+    "credentials kept by the checkout": (
+        _rerun_step(0, "with", {"persist-credentials": True}),
+        f"{_RERUN_JOB}.steps[0].with.persist-credentials",
+    ),
+    "a checkout pinned to a tag": (
+        _rerun_step(0, "uses", "actions/checkout@v7"),
+        f"{_RERUN_JOB}.steps[0].uses",
+    ),
+    "the commit in the run line": (
+        _rerun_step(1, "run", _RERUN_RUN + ' "$RUN_SHA"'),
+        f"{_RERUN_JOB}.steps[1].run",
+    ),
+    "|| true after the script": (
+        _rerun_step(1, "run", f"{_RERUN_RUN} || true"),
+        f"{_RERUN_JOB}.steps[1].run",
+    ),
+    "the path taken from the workflow's name": (
+        _rerun_env("RUN_PATH", "${{ github.event.workflow_run.name }}"),
+        f"{_RERUN_JOB}.steps[1].env.RUN_PATH",
+    ),
+    "the head repository read from the base": (
+        _rerun_env(
+            "RUN_SOURCE_REPOSITORY",
+            "${{ github.event.workflow_run.repository.full_name }}",
+        ),
+        f"{_RERUN_JOB}.steps[1].env.RUN_SOURCE_REPOSITORY",
+    ),
+    "the commit read from the branch": (
+        _rerun_env("RUN_SHA", "${{ github.event.workflow_run.head_branch }}"),
+        f"{_RERUN_JOB}.steps[1].env.RUN_SHA",
+    ),
+    "a secret for the token": (
+        _rerun_env("GH_TOKEN", "${{ secrets.A_TOKEN }}"),
+        f"{_RERUN_JOB}.steps[1].env.GH_TOKEN",
+    ),
+    "a second job": (
+        lambda workflow: workflow["jobs"].__setitem__(
+            "second", {"runs-on": "ubuntu-latest", "steps": []}
+        ),
+        f"{RERUN}.jobs: a key it may not have: 'second'",
+    ),
+    "a step before the script": (
+        lambda workflow: _rerun_job(workflow)["steps"].insert(1, {"run": "exit 0"}),
+        f"{_RERUN_JOB}.steps: is not exactly 2 items",
+    ),
+}
+
+
+@needs_rerun_workflow
+@pytest.mark.parametrize("plant", sorted(RERUN_PLANTS))
+def test_each_part_of_the_re_run_workflow_is_pinned(plant, rerun_workflow):
+    mutate, expected = RERUN_PLANTS[plant]
+    workflow = copy.deepcopy(rerun_workflow)
+    mutate(workflow)
+    problems = rerun_problems(workflow)
+    assert any(expected in problem for problem in problems), (plant, problems)
