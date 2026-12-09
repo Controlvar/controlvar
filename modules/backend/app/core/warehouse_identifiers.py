@@ -137,9 +137,9 @@ REDSHIFT: Final = IdentifierRules(
     quote_open='"',
     quote_close='"',
 )
-#: Databricks: ``catalog.schema.table`` (Unity Catalog), in backticks.  Three
-#: catalogs are not read, in any letter case: ``hive_metastore``, ``system``
-#: and ``samples``.
+#: Databricks: ``catalog.schema.table`` (Unity Catalog), in backticks.  These
+#: catalogs are not read, in any letter case: ``hive_metastore``, ``system``,
+#: ``samples``, ``spark_catalog`` and ``__databricks_internal``.
 DATABRICKS: Final = IdentifierRules(
     name="databricks",
     table_parts=(_DATABRICKS_PART, _DATABRICKS_PART, _DATABRICKS_PART),
@@ -147,7 +147,15 @@ DATABRICKS: Final = IdentifierRules(
     column=_DATABRICKS_COLUMN,
     quote_open="`",
     quote_close="`",
-    refused_first_parts=frozenset({"hive_metastore", "system", "samples"}),
+    refused_first_parts=frozenset(
+        {
+            "hive_metastore",
+            "system",
+            "samples",
+            "spark_catalog",
+            "__databricks_internal",
+        }
+    ),
 )
 
 #: The dialects a connection can have.  The DuckDB rules the tests use are

@@ -290,17 +290,28 @@ def test_databricks_names_are_three_parts_in_backticks():
         )
 
 
-def test_three_databricks_catalogs_are_not_read():
-    """``hive_metastore``, ``system`` and ``samples`` are refused as the
-    catalog, in any letter case, on every path a table name takes; as a schema
-    or a table name they are ordinary names."""
+def test_these_databricks_catalogs_are_not_read():
+    """``hive_metastore``, ``system``, ``samples``, ``spark_catalog`` and
+    ``__databricks_internal`` are refused as the catalog, in any letter case,
+    on every path a table name takes; as a schema or a table name they are
+    ordinary names."""
     from modules.backend.app.services import warehouse_source_service as sources
 
     assert {
         name: rules.refused_first_parts
         for name, rules in IDENTIFIER_RULES.items()
         if rules.refused_first_parts
-    } == {"databricks": frozenset({"hive_metastore", "system", "samples"})}
+    } == {
+        "databricks": frozenset(
+            {
+                "hive_metastore",
+                "system",
+                "samples",
+                "spark_catalog",
+                "__databricks_internal",
+            }
+        )
+    }
     rules = IDENTIFIER_RULES["databricks"]
     source_rules = sources.rules_for("databricks")
     columns = {"unit_id": "user_id", "event_at": "event_at", "value": None}
@@ -312,6 +323,10 @@ def test_three_databricks_catalogs_are_not_read():
         "Hive_Metastore",
         "samples",
         "SAMPLES",
+        "spark_catalog",
+        "Spark_Catalog",
+        "__databricks_internal",
+        "__DATABRICKS_INTERNAL",
     ):
         parts = (catalog, "analytics", "orders")
         text = f"{catalog}.analytics.orders"
