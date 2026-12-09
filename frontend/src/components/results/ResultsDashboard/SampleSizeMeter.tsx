@@ -61,8 +61,8 @@ function metricTypeNote(
     return (
       <>
         {name} is analysed as {label}, but this plan is for the share of users who send{' '}
-        {eventName ? <code>{eventName}</code> : 'its event'} (a two-proportion test). This tab and the
-        Power Calculator page plan conversion rates only. To plan {label} itself, send metric_type
+        {eventName ? <code>{eventName}</code> : 'its event'} (a two-proportion test). With an older
+        server, this tab plans conversion rates only. To plan {label} itself, send metric_type
         mean to <code>POST /api/v1/power/sample-size</code>: see Planning a mean in the Statistical
         Power Analysis guide.
       </>
@@ -71,8 +71,7 @@ function metricTypeNote(
   return (
     <>
       {name} is a {metricType} metric, analysed as a conversion: the share of users who sent its
-      event, so this plan is for a conversion rate. The Power Calculator plans conversion rates only,
-      so it cannot plan a {metricType} metric either.
+      event, so this plan is for a conversion rate.
     </>
   );
 }

@@ -152,6 +152,12 @@ class ActionType(str, Enum):
     APP_USER_ERASE_STARTED = "app_user_erase_started"
     APP_USER_ERASED = "app_user_erased"
 
+    # Deleting ended experiments' assignments and events by age (#2042): one
+    # entry before a run deletes anything and one when it finishes, with the
+    # same entity_id (the run's id), counts only.
+    RETENTION_DELETE_STARTED = "retention_delete_started"
+    RETENTION_DELETED = "retention_deleted"
+
 
 class EntityType(str, Enum):
     """Types of entities that can be audited."""
@@ -169,6 +175,8 @@ class EntityType(str, Enum):
     SEGMENT = "segment"
     # An id your app tracks (#2042), not a dashboard account (USER).
     APP_USER = "app_user"
+    # A run deleting ended experiments' assignments and events by age (#2042).
+    DATA_RETENTION = "data_retention"
     # A flag environment's approval setting (#2013); entity_name is the
     # environment's key.
     ENVIRONMENT = "environment"
@@ -315,6 +323,10 @@ class AuditLog(Base, BaseModel):
             ActionType.SEGMENT_ARCHIVE: "archived",
             ActionType.APP_USER_ERASE_STARTED: "started erasing an app user's data",
             ActionType.APP_USER_ERASED: "erased an app user's data",
+            ActionType.RETENTION_DELETE_STARTED: (
+                "started deleting ended experiments' data by age"
+            ),
+            ActionType.RETENTION_DELETED: "deleted ended experiments' data by age",
         }
         return action_descriptions.get(self.action_type, self.action_type)
 

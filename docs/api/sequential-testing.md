@@ -61,7 +61,10 @@ compares its mean per assigned user, on the values the results read for it. A us
 value is the total of their events' values, or for a count metric their number of
 events, counted within the metric's conversion window when it has one; a user with
 none is 0. The response says `"analysis": "mean"`, where a conversion metric's says
-`"proportion"`, and `metric_id` names the metric.
+`"proportion"`, and `metric_id` names the metric. When the experiment stores the method
+`winsorization`, each user's value is capped first, at the cap of the control's and the
+treatment's users together, and `winsorization` says how (see
+[Winsorization](cuped.md#winsorization)); it is `null` otherwise.
 
 The estimate is the treatment's mean minus the control's, and V is
 `s²p (1/n_c + 1/n_t)`, where `s²p` is the variance per user pooled over both arms. The

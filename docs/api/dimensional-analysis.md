@@ -253,7 +253,11 @@ add up to the results' `sample_size` times `mean`. Its `confidence_interval` is 
 of that mean at the adjusted threshold, and each treatment's `p_value` is Welch's t-test
 against the control in the same segment; both are `null` with fewer than 2 users or when no
 value differs. `conversions` stays the users who sent the metric's event. The Breakdowns tab
-heads the column with the metric's value per user, such as **Revenue per user**.
+heads the column with the metric's value per user, such as **Revenue per user**. When the
+experiment stores the method `winsorization`, every segment's values are capped at the
+experiment's cap, so the rows still add up to the capped results, and the breakdown's
+`winsorization` (and each mean metric's in `/segmented-results`) says how (see
+[Winsorization](cuped.md#winsorization)); it is `null` otherwise.
 
 ### GET /api/v1/experiments/{experiment_id}/segmented-results/{segment_by}
 

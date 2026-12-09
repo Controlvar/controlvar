@@ -1,22 +1,24 @@
-"""The statements a retention purge would run read an index, and each chunk
-costs the same however far into an experiment it starts.
+"""The statements that delete ended experiments' rows by age read an index,
+and each chunk costs the same however far into an experiment it starts.
 
-Nothing in the application runs these statements yet; they are written out
-here so that every PostgreSQL version CI runs shows their plans first. Each
-deletes at most 1,000 rows of one ended experiment, in order, from a cursor
-(the last ``created_at`` or ``user_id`` the previous chunk deleted), and
+They are the statements of ``backend/app/services/experiment_retention.py``,
+which nothing in the application calls yet. Each chunk deletes at most 1,000
+rows of one ended experiment, in order, from a cursor (the largest
+``created_at`` or ``user_id`` the previous chunk deleted, from ``''``), and
 skips rows another transaction holds. Inside every chunk it checks again
 that the experiment is still ended and due, and that no measurable holdout
 is active or ended at or after the cut-off. An existence check then tells
 whether any row of the experiment is left. Each runs in its own transaction
-under the settings the purge would use: short statement and lock timeouts,
-and sequential scans, sorts and bitmap scans off.
+under the run's settings (``LOCAL_SETTINGS``): short statement and lock
+timeouts, and sequential scans, sorts and bitmap scans off.
 
-Each statement runs under ``EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`` in a
-transaction that is rolled back, against a database of its own with one
-experiment of 21,000 events and assignments and two of 1,000 (one on each
-side of it in the index), with fresh statistics and with statistics taken
-at 1,000 rows. The checks:
+Each statement is sent once the way the run sends it (``delete_chunk`` and
+``rows_left``), in a transaction that is rolled back, and the text and
+parameters the driver was given are run again under ``EXPLAIN (ANALYZE,
+BUFFERS, FORMAT JSON)``, also rolled back. No copy of a statement is written
+here. The database is one of its own, with one experiment of 21,000 events
+and assignments and two of 1,000 (one on each side of it in the index), with
+fresh statistics and with statistics taken at 1,000 rows. The checks:
 
 * no node of any plan is a sequential or bitmap scan, the holdout checks'
   subplans included;
@@ -38,7 +40,8 @@ on the whole plan by themselves.
 from __future__ import annotations
 
 import uuid
-from typing import Any, Dict, Iterator, List, Optional
+from datetime import datetime
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 import pytest
 from sqlalchemy import create_engine, event, text
@@ -47,8 +50,9 @@ from sqlalchemy.orm import Session
 from backend.app.core.database_config import get_schema_name
 from backend.app.db.session import Base
 from backend.app.models.experiment import Experiment, ExperimentStatus, Variant
-from backend.app.models.global_holdout import LEGACY_HOLDOUT_SALT
 from backend.app.models.user import User, UserRole
+from backend.app.services import experiment_retention as retention
+from backend.app.services.experiment_retention import LOCAL_SETTINGS
 
 pytestmark = [pytest.mark.integration]
 
@@ -66,16 +70,8 @@ BIG_ROWS = 21_000
 OTHER_ROWS = 1_000
 DEEP = 19_000
 MAX_DEEP_TO_SHALLOW = 2.0
-
-#: The settings each chunk runs under.
-LOCAL_SETTINGS = (
-    "SET LOCAL statement_timeout = 2000",
-    "SET LOCAL lock_timeout = 250",
-    "SET LOCAL enable_seqscan = off",
-    "SET LOCAL enable_sort = off",
-    "SET LOCAL enable_incremental_sort = off",
-    "SET LOCAL enable_bitmapscan = off",
-)
+#: A cut-off after every experiment's ``updated_at``: all three are due.
+CUTOFF = datetime(2100, 1, 1)
 
 #: The checks' own control: index scans off and every other plan allowed, so
 #: the planner has to choose a sequential or bitmap scan. (With the settings
@@ -86,76 +82,24 @@ WITHOUT_INDEX_SCANS = (
     "SET LOCAL enable_indexonlyscan = off",
 )
 
-#: The experiment must still be ended and due: rechecked inside every chunk.
-_STILL_DUE = f"""
-    EXISTS (
-        SELECT 1 FROM {SCHEMA}.experiments x
-        WHERE x.id = :e AND x.status IN ('COMPLETED', 'ARCHIVED')
-          AND x.updated_at < :cutoff
-    )
-"""
+#: How each statement is sent: a chunk of a table from a cursor, and the
+#: check for rows left, each called as the run calls it. The module names
+#: the experiment as ``(experiment_id, <second column>) >= (:e, <cursor>)
+#: AND experiment_id <= :e`` and orders by both index columns, so only the
+#: composite index can serve it with sorting off. ``experiment_id = :e``
+#: positions at the experiment's first entry whatever the cursor, and with
+#: ``ORDER BY`` left out, or with ``= :e`` for assignments, the planner may
+#: take another index on ``experiment_id`` or on ``user_id`` and read every
+#: entry before the experiment's.
+Send = Callable[[Any, str], Any]
 
-#: No measurable holdout is active, or ended at or after the cut-off:
-#: rechecked inside every chunk. Two clauses, each read through the index on
-#: ``is_active``; one clause with ``is_active OR deactivated_at >= :cutoff``
-#: reads the whole table.
-_NO_HOLDOUT = f"""
-    NOT EXISTS (
-        SELECT 1 FROM {SCHEMA}.global_holdouts h
-        WHERE h.is_active
-          AND h.hash_salt <> '{LEGACY_HOLDOUT_SALT}' AND h.activated_at IS NOT NULL
-    )
-    AND NOT EXISTS (
-        SELECT 1 FROM {SCHEMA}.global_holdouts h
-        WHERE h.is_active = false AND h.deactivated_at >= :cutoff
-          AND h.hash_salt <> '{LEGACY_HOLDOUT_SALT}' AND h.activated_at IS NOT NULL
-    )
-"""
 
-# Every statement names the experiment as ``(experiment_id, <second column>)
-# >= or > (:e, <cursor>) AND experiment_id <= :e`` and orders by both index
-# columns. Only the composite index can then serve it with sorting off.
-# ``experiment_id = :e`` positions at the experiment's first entry whatever
-# the cursor, and with ``ORDER BY`` left out, or with ``= :e`` for
-# assignments, the planner may take another index on ``experiment_id`` or on
-# ``user_id`` and read every entry before the experiment's.
-EVENTS_CHUNK = f"""
-DELETE FROM {SCHEMA}.events WHERE id IN (
-    SELECT id FROM {SCHEMA}.events
-    WHERE (experiment_id, created_at) >= (:e, :last) AND experiment_id <= :e
-      AND {_STILL_DUE}
-      AND {_NO_HOLDOUT}
-    ORDER BY experiment_id, created_at
-    LIMIT 1000
-    FOR UPDATE SKIP LOCKED
-) RETURNING created_at
-"""
+def _chunk(table: str) -> Send:
+    return lambda conn, last: retention.delete_chunk(conn, table, BIG, last, CUTOFF)
 
-ASSIGNMENTS_CHUNK = f"""
-DELETE FROM {SCHEMA}.assignments WHERE id IN (
-    SELECT id FROM {SCHEMA}.assignments
-    WHERE (experiment_id, user_id) > (:e, :last) AND experiment_id <= :e
-      AND {_STILL_DUE}
-      AND {_NO_HOLDOUT}
-    ORDER BY experiment_id, user_id
-    LIMIT 1000
-    FOR UPDATE SKIP LOCKED
-) RETURNING user_id
-"""
 
-EVENTS_LEFT = f"""
-SELECT 1 FROM {SCHEMA}.events
-WHERE (experiment_id, created_at) >= (:e, '') AND experiment_id <= :e
-ORDER BY experiment_id, created_at
-LIMIT 1
-"""
-
-ASSIGNMENTS_LEFT = f"""
-SELECT 1 FROM {SCHEMA}.assignments
-WHERE (experiment_id, user_id) >= (:e, '') AND experiment_id <= :e
-ORDER BY experiment_id, user_id
-LIMIT 1
-"""
+def _left(table: str) -> Send:
+    return lambda conn, last: retention.rows_left(conn, table, BIG)
 
 
 def _rows(table: str, experiment: uuid.UUID, start: int, count: int) -> str:
@@ -284,15 +228,33 @@ def _cursor(engine, table: str, offset: int) -> str:
         ).scalar_one()
 
 
-def _plan(engine, statement: str, last: str, settings=LOCAL_SETTINGS) -> Dict[str, Any]:
-    """The JSON plan of ``statement``, run and rolled back."""
+def _sent(engine, send: Send, last: str) -> Tuple[str, Any]:
+    """The text and parameters the driver is given for the one statement
+    ``send`` runs from ``last``, in a transaction that is rolled back."""
+    sent: List[Tuple[str, Any]] = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        sent.append((statement, parameters))
+
+    with engine.connect() as conn:
+        event.listen(conn, "before_cursor_execute", capture)
+        with conn.begin() as transaction:
+            send(conn, last)
+            transaction.rollback()
+    (one,) = sent
+    return one
+
+
+def _plan(engine, send: Send, last: str, settings=LOCAL_SETTINGS) -> Dict[str, Any]:
+    """The JSON plan of the statement ``send`` runs, as the driver was given
+    it, run and rolled back."""
+    statement, parameters = _sent(engine, send, last)
     with engine.connect() as conn:
         with conn.begin() as transaction:
             for setting in settings:
                 conn.execute(text(setting))
-            plan = conn.execute(
-                text(f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {statement}"),
-                {"e": BIG, "last": last, "cutoff": "2100-01-01"},
+            plan = conn.exec_driver_sql(
+                f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {statement}", parameters
             ).scalar_one()
             transaction.rollback()
     return plan[0]["Plan"]
@@ -356,12 +318,12 @@ def _version(engine) -> str:
 
 
 CHUNKS = [
-    ("events", EVENTS_CHUNK, EVENTS_INDEX),
-    ("assignments", ASSIGNMENTS_CHUNK, ASSIGNMENTS_INDEX),
+    ("events", _chunk("events"), EVENTS_INDEX),
+    ("assignments", _chunk("assignments"), ASSIGNMENTS_INDEX),
 ]
 CHECKS = [
-    ("events", EVENTS_LEFT, EVENTS_INDEX),
-    ("assignments", ASSIGNMENTS_LEFT, ASSIGNMENTS_INDEX),
+    ("events", _left("events"), EVENTS_INDEX),
+    ("assignments", _left("assignments"), ASSIGNMENTS_INDEX),
 ]
 
 

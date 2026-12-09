@@ -211,7 +211,37 @@ export interface MetricResult {
    * window; absent from a server older than the field.
    */
   conversion_window_hours?: number | null;
+  /**
+   * How each user's total was capped when the experiment stores
+   * `variance_reduction_config.method` `winsorization`. Null for a
+   * conversion metric and under any other method; absent from a server older
+   * than the field.
+   */
+  winsorization?: WinsorizationResult | null;
   variants: VariantResult[];
+}
+
+/** Why a stored winsorization capped no total (`WinsorizationResult.reason`). */
+export type WinsorizationReason =
+  | 'cap_below_every_positive_value'
+  | 'fewer_than_2_users'
+  | 'config_invalid';
+
+/**
+ * `WinsorizationResult`: each user's total above `cap` (the `percentile`-th
+ * percentile of every assigned user's total, users with none counted as 0)
+ * is set to it when `applied`; `reason` says why not otherwise.
+ */
+export interface WinsorizationResult {
+  applied: boolean;
+  percentile: number | null;
+  cap: number | null;
+  reason: WinsorizationReason | null;
+  variants: Array<{
+    variant_id: string;
+    users_with_value: number;
+    clipped_users: number;
+  }>;
 }
 
 /**
@@ -269,6 +299,8 @@ export interface BayesianResultsResponse {
    * every metric as the share of users who sent its event.
    */
   analysis?: 'proportion' | 'mean';
+  /** How each user's total was capped (see `MetricResult.winsorization`). */
+  winsorization?: WinsorizationResult | null;
   decision?: BayesianDecision | null;
   /**
    * Why the decision is `CONTINUE` whatever the data show:
@@ -437,6 +469,8 @@ export interface SampleSizeResult {
   baseline_mean?: number | null;
   /** The standard deviation per assigned user of a mean's baseline; null for a conversion plan. */
   baseline_std_dev?: number | null;
+  /** How the observed baseline was capped; null for a sent baseline (see `MetricResult.winsorization`). */
+  winsorization?: WinsorizationResult | null;
   /** Per comparison, after any correction. */
   alpha: number;
   comparisons: number;

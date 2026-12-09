@@ -169,8 +169,10 @@ worth detecting (the minimum detectable effect) is saved with the experiment, an
 page's **Planned sample** plans for it; leave it blank and the results page plans for 5%. An
 effect below 0.1%, or of 100% or more, cannot be saved, and **Next** says so. The rest of the
 estimate is a guide and is not saved: the results page plans from the control variant's own
-conversion rate, at 80% power. The estimate plans at 1 − the confidence level and uses the
-correction chosen above, as the results page's **Sample Size** tab does. With three or more
+conversion rate, at 80% power. For a revenue, count, duration or custom primary metric, the
+results page plans from the control's mean and standard deviation per assigned user instead,
+and the estimate says that it plans a conversion rate. The estimate plans at 1 − the confidence
+level and uses the correction chosen above, as the results page's **Sample Size** tab does. With three or more
 variants and Bonferroni or Benjamini-Hochberg, each comparison with the control is planned at
 that level ÷ (variants − 1): with three variants the example needs 56,961 users per variant.
 With None, each comparison is planned at the full level, the same as the results.
@@ -313,7 +315,10 @@ Shows at a glance:
 - **Analysis**: the confidence level and correction the results use, which are the
   experiment's own settings. For example "95% confidence · Benjamini-Hochberg correction for
   the 2 comparisons with the control on each metric", or, with one treatment, "one comparison
-  with the control on each metric, so no correction is needed".
+  with the control on each metric, so no correction is needed". When the experiment stores the
+  method `winsorization` and its primary metric is a revenue, count, duration or custom metric,
+  the line ends with how the primary metric's totals were capped, for example "· each user's
+  total capped at 52.40 (95th percentile, winsorization)", or that they were not.
 
 To see the uncorrected numbers for an experiment with several variants and a correction, ask
 the API with `?correction_method=none` (`GET /api/v1/results/{experiment_id}`).

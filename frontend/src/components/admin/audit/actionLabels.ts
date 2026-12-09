@@ -79,6 +79,8 @@ export const ACTIONS: Readonly<Record<string, { label: string; group: ActionGrou
   api_key_revoke: { label: 'API key revoked', group: 'Users and access' },
   app_user_erase_started: { label: 'App user erase started', group: 'Users and access' },
   app_user_erased: { label: 'App user data erased', group: 'Users and access' },
+  retention_delete_started: { label: 'Deletion by age started', group: 'Users and access' },
+  retention_deleted: { label: 'Data deleted by age', group: 'Users and access' },
   holdout_create: { label: 'Holdout created', group: 'Holdouts, groups and segments' },
   holdout_update: { label: 'Holdout changed', group: 'Holdouts, groups and segments' },
   holdout_activate: { label: 'Holdout activated', group: 'Holdouts, groups and segments' },
@@ -129,6 +131,7 @@ export const ENTITY_LABELS: Readonly<Record<string, string>> = {
   segment: 'Segment',
   safety_config: 'Safety settings',
   app_user: 'App user',
+  data_retention: 'Data retention',
   environment: 'Environment',
 };
 
@@ -149,6 +152,7 @@ export const SYSTEM_ACTORS: Readonly<Record<string, string>> = {
   'system:sso-sync': 'SSO sync',
   'system:operator-cli': 'Operator command',
   'system:visual-editor': 'Visual editor',
+  'system:data-retention': 'Data retention',
 };
 
 /**

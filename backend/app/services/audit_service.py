@@ -243,6 +243,8 @@ WRITTEN_ACTION_TYPES: frozenset = frozenset(
         ActionType.SAFETY_CONFIG_UPDATE,
         ActionType.APP_USER_ERASE_STARTED,
         ActionType.APP_USER_ERASED,
+        ActionType.RETENTION_DELETE_STARTED,
+        ActionType.RETENTION_DELETED,
     }
 )
 
@@ -302,6 +304,9 @@ SYSTEM_OPERATOR_CLI = AuditActor(id=None, email="system:operator-cli")
 #: that link is presented again after it was used (#1545): nobody signed in
 #: sends that request.
 SYSTEM_VISUAL_EDITOR = AuditActor(id=None, email="system:visual-editor")
+#: Deleting ended experiments' assignments and events by age (#2042): a run
+#: the platform starts on its own.
+SYSTEM_DATA_RETENTION = AuditActor(id=None, email="system:data-retention")
 
 #: The reserved ``user_email`` values of the system actors.
 SYSTEM_ACTOR_EMAILS: frozenset = frozenset(
@@ -314,6 +319,7 @@ SYSTEM_ACTOR_EMAILS: frozenset = frozenset(
         SYSTEM_SSO_SYNC,
         SYSTEM_OPERATOR_CLI,
         SYSTEM_VISUAL_EDITOR,
+        SYSTEM_DATA_RETENTION,
     )
 )
 

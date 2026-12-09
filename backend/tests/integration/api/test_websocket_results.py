@@ -563,6 +563,35 @@ class TestMeanMetricFieldsAreOnTheResultsStream:
             for name in ("metric_name", "analysis", "Order value", '"mean"'):
                 assert name not in body, (name, body)
 
+    def test_winsorization_is_on_the_stream_and_the_other_answers_do_not(self):
+        """An experiment storing winsorization: the snapshot carries how each
+        user's total was capped; the subscriber count and the active
+        experiments answer exactly as before."""
+        snapshot = self._mean_snapshot("exp-capped")
+        snapshot["winsorization"] = {
+            "applied": True,
+            "percentile": 95.0,
+            "cap": 52.4,
+            "reason": None,
+            "variants": [
+                {"variant_id": "c", "users_with_value": 200, "clipped_users": 100},
+                {"variant_id": "t", "users_with_value": 200, "clipped_users": 100},
+            ],
+        }
+        with patch(PATCH_SNAPSHOT, return_value=snapshot):
+            client = TestClient(app)
+            with client.websocket_connect(f"{WS_BASE}/exp-capped/results") as ws:
+                data = ws.receive_json()
+                subscribers = client.get(f"{WS_BASE}/exp-capped/results/subscribers")
+                active = client.get(ACTIVE_ENDPOINT)
+
+        assert data["winsorization"] == snapshot["winsorization"]
+        assert set(subscribers.json()) == {"experiment_id", "subscriber_count"}
+        assert set(active.json()) == {"active_experiments"}
+        for body in (subscribers.text, active.text):
+            for name in ("winsorization", "clipped_users", "52.4"):
+                assert name not in body, (name, body)
+
 
 # ---------------------------------------------------------------------------
 # Multiple clients / experiments

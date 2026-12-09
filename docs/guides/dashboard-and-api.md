@@ -62,6 +62,7 @@ The list under the table says why some of these stay API only.
 | Turn sequential testing (beta) on or off for an existing draft, and set its alpha | API only | [Sequential testing](../api/sequential-testing.md#turning-it-on) |
 | Set another user's password; change their name, email, username and superuser flag | Dashboard | [Authentication user guide](../auth/auth-user-guide.md#managing-users-in-the-dashboard) |
 | Turn CUPED on, and choose its covariate and lookback | API only | [CUPED](../api/cuped.md) |
+| Turn winsorization on, and choose its percentile | API only | [Winsorization](../api/cuped.md#winsorization) |
 | Read the change history of one flag, experiment or person | Dashboard | [Audit logging](../api/audit-logging.md) |
 | Write notes and learnings on an experiment | Dashboard | [Running experiments](user-guide.md) |
 | See a feature flag's evaluations, latency and client error log | API only | [Safety monitoring](../feature-flags/safety.md) |
@@ -69,7 +70,7 @@ The list under the table says why some of these stay API only.
 | See every user's notification settings | Dashboard | [Slack & Email Alerting](../api/alerting.md) |
 | Send a test notification through the scheduler's webhook | Dashboard | [API endpoints](../api/endpoints.md) |
 | Add tags to feature flags and experiments | API only | [Creating feature flags](../feature-flags/create.md) |
-| Plan the sample size for a mean metric (revenue, count or duration) | API only | [Power analysis](../statistics/power-analysis.md) |
+| Plan the sample size for a mean metric (revenue, count or duration) | Dashboard | [Power analysis](../statistics/power-analysis.md) |
 | LLM experiments | API only | [LLM evaluation](../llm-evaluation/overview.md) |
 | AI design suggestions, results interpretation and templates | API only | [The MCP server and the AI endpoints](../mcp-server.md) |
 | Compliance reports | API only | [Compliance audit trail](../api/compliance.md) |

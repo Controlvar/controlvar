@@ -114,6 +114,10 @@ REVENUE_RESULTS_FINGERPRINTS: Dict[str, str] = {
     # breakdown read its values, which no fixture here runs: 1.18.0's
     # entries.
     "1.19.0": "3e62a8db9f08b6de51a3da68ef189cdcc3f8660659be503770a3fc7081cb6673",
+    # 1.20.0: winsorization caps a revenue, count, duration or custom
+    # metric's values when the experiment stores it, which no fixture here
+    # does: 1.19.0's entries.
+    "1.20.0": "3e62a8db9f08b6de51a3da68ef189cdcc3f8660659be503770a3fc7081cb6673",
 }
 
 

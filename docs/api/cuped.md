@@ -132,16 +132,16 @@ create it (`POST /api/v1/experiments/`) or while it is a draft
 | `method` | string | `none` | `none`, `cuped`, `cuped_plus` or `winsorization` |
 | `covariate_metric_id` | string | `null` | The id of one of the experiment's metrics whose `event_name` is the history to read. By default each metric's own `event_name` |
 | `covariate_lookback_days` | int | `7` | Days of history before each user's assignment, 1–90 |
-| `winsorization_percentile` | float | `99.0` | Reserved: stored and validated (50–100), but no results view clips values with it. A mean metric's numbers are the unclipped ones |
+| `winsorization_percentile` | float | `99.0` | With `method` `winsorization`, the percentile (50–100) of every assigned user's total that each user's total of a revenue, count, duration or custom metric is capped at. Read only then |
 
 - `none` applies no adjustment: `theta` is `0` and the numbers are the unadjusted ones.
 - `cuped` adjusts as described above.
 - `cuped_plus` is currently computed as `cuped`: the response's top-level `method` says
   `cuped_plus`, and each row's `method` says `cuped`.
-- `winsorization` is accepted and stored, but nothing clips values: a revenue metric's
-  `/results` numbers are the same as with `none`, a whale included. A conversion metric is
-  listed with `unavailable_reason: "winsorization_needs_mean_metric"`. To limit a whale's
-  effect today, cap or filter the value before you send the event.
+- `winsorization` caps each user's total of a revenue, count, duration or custom metric in
+  the other results views: see [Winsorization](#winsorization). This view adjusts nothing
+  for it: a conversion metric is listed with
+  `unavailable_reason: "winsorization_needs_mean_metric"`.
 
 The demo data creates `checkout_button_color` with the method `cuped` and a 7-day
 lookback. This reads the setting the experiment stores:
@@ -158,6 +158,62 @@ It prints `"method": "cuped"` and `"covariate_lookback_days": 7`, with the other
 fields at their defaults. A stack whose demo data an earlier release seeded may print
 `null`: start it once with `SEED_FORCE=true`, which runs the demo seed again and sets a
 missing setting, or seed a fresh database.
+
+---
+
+## Winsorization
+
+With `method` `winsorization`, every results view of a revenue, count, duration or custom
+metric caps each user's total before it compares the variants. The cap is the
+`winsorization_percentile`-th percentile of every assigned user's total in the variants the
+view reads, users with none counted as 0, interpolated linearly between the two nearest users
+(numpy's default method). A total above the cap is set to it; a total
+equal to it, below it or negative is unchanged, so at the 100th percentile nothing changes.
+A count metric's total, its number of events, is capped the same way. A conversion metric is
+not capped. Only `method` turns it on: every stored setting carries a
+`winsorization_percentile`, 99.0 by default, which nothing else reads.
+
+| View | Whose totals set the cap |
+|------|--------------------------|
+| `GET /api/v1/results/{experiment_id}`, the export, `/bayesian` | Every assigned user |
+| `/sequential` | The control's and the treatment's users |
+| `/sample-size` | Every assigned user, when the baseline is the control's so far; the plan reads the control's capped totals. A sent baseline reads none, and `winsorization` is `null` |
+| `/daily`, `/daily-results` | Every assigned user's total by the last day; each user's total by each day is capped at it, so the last cumulative point is the capped mean the results report |
+| `?breakdown=`, `/balanced-groups`, `/segmented-results/{segment_by}` | Every assigned user, so the rows add up to the capped results |
+| `/segments/{segment_id}` | The segment's members |
+| The live results stream | The snapshot's users |
+
+Each of those answers carries `winsorization`, `null` for a conversion metric and under any
+other method. A view with too few users still carries it, with `fewer_than_2_users`: one
+with no control, or no treatment, a breakdown with no rows, or a daily series with no day
+(an experiment never started), reads no variant.
+
+| Field | Meaning |
+|-------|---------|
+| `applied` | `true` when the cap was computed and used; `clipped_users` counts the totals set to it (0 at the 100th percentile, or when no total is above it) |
+| `percentile` | The stored `winsorization_percentile`; `null` under `config_invalid` |
+| `cap` | The percentile, in the metric's unit; `null` when none was computed. Every role that reads results sees it, as it sees the mean and `std_dev` |
+| `reason` | Why no cap was used; `null` when `applied` |
+| `variants` | Per variant read: `variant_id`, `users_with_value` (its users with a total, whatever it is) and `clipped_users` (those set to `cap`; 0 when nothing was capped). Empty when the view read no variant |
+
+| `reason` | Meaning |
+|----------|---------|
+| `cap_below_every_positive_value` | The cap is below every user's positive total, or no user has one yet: capping would set them all to one value |
+| `fewer_than_2_users` | Fewer than 2 users in the variants the view read, all of them together, none when it read no variant (unlike this view's `fewer_than_2_units`, which counts each comparison's control and treatment) |
+| `config_invalid` | The stored `variance_reduction_config` does not validate; the server logs it |
+
+Whenever it is applied, the percentile caps its share of users, however few of them have a
+total. With 15 buyers, spending 1 to 15, among 1,000 users, the 99th percentile is 5.01 and
+10 of the 15 are capped. With 10 buyers it is 0.01, below every buyer, and nothing is: the
+results page then says "Not capped: the 99th percentile of each user's total, counting users
+with none as 0, is 0.01, below every user's positive total, so capping would set them all to
+one value. A higher percentile can be set on a clone of the experiment."
+
+An experiment that stored `winsorization` before engine 1.20.0 is capped from that version on,
+started and ended ones included: see [API Stability](stability.md). This lists the ones that
+have left draft, by key and status:
+`curl -s 'localhost:8000/api/v1/experiments/?limit=500' -H "Authorization: Bearer $TOKEN" | jq -r '.items[] | select(.variance_reduction_config.method == "winsorization" and .status != "draft") | "\(.key) \(.status)"'`
+(with more than 500 experiments, repeat with `skip=500`).
 
 ---
 

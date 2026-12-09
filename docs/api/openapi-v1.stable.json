@@ -1467,7 +1467,7 @@
             "type": "string"
           },
           "engine_version": {
-            "default": "1.19.0",
+            "default": "1.20.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -1593,7 +1593,7 @@
             "type": "array"
           },
           "engine_version": {
-            "default": "1.19.0",
+            "default": "1.20.0",
             "description": "Statistics engine version that computed the current weights",
             "title": "Engine Version",
             "type": "string"
@@ -2029,7 +2029,7 @@
             "title": "Decision Reason"
           },
           "engine_version": {
-            "default": "1.19.0",
+            "default": "1.20.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -2084,6 +2084,17 @@
             },
             "title": "Variant Results",
             "type": "array"
+          },
+          "winsorization": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WinsorizationResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How each user's total was capped, when the experiment's variance_reduction_config.method is 'winsorization' (see WinsorizationResult); with too few users it says so (fewer_than_2_users). Null for a conversion metric and when the experiment stores another method."
           }
         },
         "required": [
@@ -3499,7 +3510,7 @@
             "title": "Covariate Lookback Days"
           },
           "engine_version": {
-            "default": "1.19.0",
+            "default": "1.20.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -3634,6 +3645,17 @@
             },
             "title": "Series",
             "type": "array"
+          },
+          "winsorization": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WinsorizationResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How each user's total was capped, when the experiment's variance_reduction_config.method is 'winsorization' (see WinsorizationResult); with too few users it says so (fewer_than_2_users). Null for a conversion metric and when the experiment stores another method. Each user's total by each day is capped at the cap of every user's total by the last day."
           }
         },
         "required": [
@@ -3883,6 +3905,17 @@
             },
             "title": "Segments",
             "type": "array"
+          },
+          "winsorization": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WinsorizationResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How each user's total was capped, when the experiment's variance_reduction_config.method is 'winsorization' (see WinsorizationResult); with too few users it says so (fewer_than_2_users). Null for a conversion metric and when the experiment stores another method. Every segment is capped at the experiment's cap, so per variant the rows add up to the capped headline; the counts are the experiment's."
           }
         },
         "required": [
@@ -11080,6 +11113,17 @@
             ],
             "description": "ID of the variant with the best significant result in the metric's direction (the lowest when lower_is_better is true, else the highest), or None if no variant is significantly better than the control.",
             "title": "Winning Variant Id"
+          },
+          "winsorization": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WinsorizationResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How each user's total was capped, when the experiment's variance_reduction_config.method is 'winsorization' (see WinsorizationResult); with too few users it says so (fewer_than_2_users). Null for a conversion metric and when the experiment stores another method."
           }
         },
         "required": [
@@ -13936,6 +13980,17 @@
             ],
             "description": "Why required_sample_size_per_variant is null: no_metric, no_control_data (no control variant or no control users yet), no_control_conversions, rate_at_boundary (every control user converted), effect_out_of_range (the observed rate raised by the MDE reaches 100%), effect_too_small (the observed baseline raised by the MDE changes too little for the size to be a finite number), control_mean_zero (a mean whose control mean so far is 0, so no effect is relative to it), control_std_dev_zero (a mean whose control values so far do not vary, or only one control user so far). null when a size was computed.",
             "title": "Unavailable Reason"
+          },
+          "winsorization": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WinsorizationResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How each user's total was capped, when the experiment's variance_reduction_config.method is 'winsorization' (see WinsorizationResult); with too few users it says so (fewer_than_2_users). Null for a conversion metric and when the experiment stores another method. An observed baseline reads every variant, so the cap is the one GET /results uses. Null also for a plan from a sent baseline, which reads no user's total."
           }
         },
         "required": [
@@ -15444,6 +15499,17 @@
             "description": "Recommended action: 'stop_for_effect', 'stop_for_futility', or 'continue'. The mSPRT decides; an experiment that runs long is reported in at_risk, not as 'stop_for_futility'.",
             "title": "Recommended Action",
             "type": "string"
+          },
+          "winsorization": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WinsorizationResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How each user's total was capped, when the experiment's variance_reduction_config.method is 'winsorization' (see WinsorizationResult); with too few users it says so (fewer_than_2_users). Null for a conversion metric and when the experiment stores another method. The cap is that of the control's and the treatment's users together."
           }
         },
         "required": [
@@ -16631,7 +16697,7 @@
         "type": "object"
       },
       "VarianceReductionConfig": {
-        "description": "Configuration for variance reduction on an experiment.\n\nThis config is stored as JSONB in the experiments table. Only the CUPED\nresults view reads it; ``winsorization`` is accepted and stored but\napplied by no results view.\n\nAttributes:\n    method: Which variance-reduction method to use.\n    covariate_metric_id: ID of one of the experiment's metrics whose event is\n        the history read as the covariate (CUPED and CUPED_PLUS only). Not\n        required: without it, each metric's own event before the user's\n        assignment is the history.\n    covariate_lookback_days: Number of days of pre-experiment data to use\n        when building the covariate (1–90, default 7).\n    winsorization_percentile: Upper percentile reserved for Winsorization\n        (50–100, default 99.0). Stored and validated; applied by no\n        results view.",
+        "description": "Configuration for variance reduction on an experiment.\n\nThis config is stored as JSONB in the experiments table. The CUPED\nresults view reads it for ``cuped`` and ``cuped_plus``; with\n``winsorization`` every other results view caps each user's total of a\nrevenue, count, duration or custom metric (``mean_arms``).\n\nAttributes:\n    method: Which variance-reduction method to use.\n    covariate_metric_id: ID of one of the experiment's metrics whose event is\n        the history read as the covariate (CUPED and CUPED_PLUS only). Not\n        required: without it, each metric's own event before the user's\n        assignment is the history.\n    covariate_lookback_days: Number of days of pre-experiment data to use\n        when building the covariate (1–90, default 7).\n    winsorization_percentile: The percentile each user's total is capped\n        at when ``method`` is ``winsorization`` (50–100, default 99.0);\n        read only then.",
         "properties": {
           "covariate_lookback_days": {
             "default": 7,
@@ -16660,7 +16726,7 @@
           },
           "winsorization_percentile": {
             "default": 99,
-            "description": "Upper percentile reserved for Winsorization (50–100). Stored and validated, but applied by no results view: a metric's numbers are the same whatever this is.",
+            "description": "When method is 'winsorization': the percentile (50–100) of every assigned user's total, users with none counted as 0, that each user's total of a revenue, count, duration or custom metric is capped at in the results views. Read only then: with any other method a metric's numbers are the same whatever this is.",
             "maximum": 100,
             "minimum": 50,
             "title": "Winsorization Percentile",
@@ -17943,6 +18009,104 @@
           "pages"
         ],
         "title": "VisualTrackingResponse",
+        "type": "object"
+      },
+      "WinsorizationResult": {
+        "description": "How a revenue, count, duration or custom metric's values were capped.\n\nPresent when the experiment's ``variance_reduction_config.method`` is\n``winsorization``: the cap is the ``percentile``-th percentile (linear\ninterpolation) of every assigned user's total in the variants the view\nreads, users with none counted as 0, and each total above it is set to\nit. A total equal to the cap, below it or negative is unchanged.",
+        "properties": {
+          "applied": {
+            "description": "True when the cap was computed and used; clipped_users counts the totals set to it (none at the 100th percentile, or when no total is above it). False when no cap was used; reason says why.",
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "cap": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The percentile of every assigned user's total, users with none counted as 0, in the metric's own unit. Every role that reads results sees it, as it sees the mean and std_dev. Null when none was computed (fewer_than_2_users, config_invalid).",
+            "title": "Cap"
+          },
+          "percentile": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stored winsorization_percentile. Null when reason is config_invalid.",
+            "title": "Percentile"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "cap_below_every_positive_value",
+                  "fewer_than_2_users",
+                  "config_invalid"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why no cap was used; null when applied. cap_below_every_positive_value: the cap is below every user's positive total, or no user has one yet, so capping would set them all to one value. fewer_than_2_users: fewer than 2 users in the variants the view read, all of them together (none when it read no variant, as with no control). config_invalid: the stored variance_reduction_config does not validate.",
+            "title": "Reason"
+          },
+          "variants": {
+            "description": "Per variant read: its users with a total, and those capped. Empty when the view read no variant.",
+            "items": {
+              "$ref": "#/components/schemas/WinsorizationVariantResult"
+            },
+            "title": "Variants",
+            "type": "array"
+          }
+        },
+        "required": [
+          "applied",
+          "percentile",
+          "cap",
+          "reason",
+          "variants"
+        ],
+        "title": "WinsorizationResult",
+        "type": "object"
+      },
+      "WinsorizationVariantResult": {
+        "description": "One variant's users in a metric's winsorization.",
+        "properties": {
+          "clipped_users": {
+            "description": "The variant's users whose total was above cap and was set to it. 0 when applied is false.",
+            "minimum": 0,
+            "title": "Clipped Users",
+            "type": "integer"
+          },
+          "users_with_value": {
+            "description": "The variant's users with a total for the metric, whatever it is (0 included); its other assigned users count as 0.",
+            "minimum": 0,
+            "title": "Users With Value",
+            "type": "integer"
+          },
+          "variant_id": {
+            "description": "Unique identifier of the variant.",
+            "format": "uuid",
+            "title": "Variant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "variant_id",
+          "users_with_value",
+          "clipped_users"
+        ],
+        "title": "WinsorizationVariantResult",
         "type": "object"
       },
       "backend__app__api__v1__sample_size_calculator__SampleSizeRequest": {
@@ -29776,7 +29940,7 @@
     },
     "/api/v1/results/{experiment_id}/cuped": {
       "get": {
-        "description": "Get CUPED variance-reduced results for an experiment (#21, #217).\n\nFor each conversion metric and each treatment, the effect against the\ncontrol adjusted for each user's own events in the\n``covariate_lookback_days`` before their assignment.  History counts only\nif the server received it before the user was assigned.  Intervals use\nthe experiment's stored ``confidence_level`` and ``corrected_p_value`` its\n``correction_method``.  A comparison that cannot be computed is listed\nwith ``unavailable_reason``.\n\nThe method is read from the experiment's ``variance_reduction_config``:\n\n- ``none``          — No adjustment: the unadjusted effect, θ exactly 0.\n- ``cuped``         — CUPED adjustment.\n- ``cuped_plus``    — Computed as ``cuped`` (each row's ``method`` says so).\n- ``winsorization`` — Accepted and stored, applied by no results view (a\n  conversion metric is listed with ``unavailable_reason``).\n\nReturns 404 if the experiment does not exist.",
+        "description": "Get CUPED variance-reduced results for an experiment (#21, #217).\n\nFor each conversion metric and each treatment, the effect against the\ncontrol adjusted for each user's own events in the\n``covariate_lookback_days`` before their assignment.  History counts only\nif the server received it before the user was assigned.  Intervals use\nthe experiment's stored ``confidence_level`` and ``corrected_p_value`` its\n``correction_method``.  A comparison that cannot be computed is listed\nwith ``unavailable_reason``.\n\nThe method is read from the experiment's ``variance_reduction_config``:\n\n- ``none``          — No adjustment: the unadjusted effect, θ exactly 0.\n- ``cuped``         — CUPED adjustment.\n- ``cuped_plus``    — Computed as ``cuped`` (each row's ``method`` says so).\n- ``winsorization`` — Caps each user's total of a revenue, count,\n  duration or custom metric in the other results views, which say so in\n  ``winsorization``; this view lists a conversion metric with\n  ``unavailable_reason``, as it lists a mean metric.\n\nReturns 404 if the experiment does not exist.",
         "operationId": "get_cuped_results_api_v1_results__experiment_id__cuped_get",
         "parameters": [
           {

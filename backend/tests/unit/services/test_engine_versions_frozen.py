@@ -169,6 +169,12 @@ FROZEN_DIGESTS: Dict[str, str] = {
     # entries; its entry pins those two views' new answers, and the other
     # four views' 1.18.0 answers.
     "1.19.0": "7313944cb7f46dd1add158ca6daa3f2283d91cef62d80c0cc464b205a63c4cb4",
+    # 1.20.0 (#2214): an experiment that stores winsorization has each
+    # user's total of a mean metric capped.  No fixture stores it: the eight
+    # tables before MEAN_VIEW_PINS carry 1.19.0's entries, and its entry pins
+    # every view's answer moved only by the new ``winsorization`` field,
+    # null.
+    "1.20.0": "126e85dd2d956727ddfbcbf0bdfae033e9b4f52476a10efe525744202df84aec",
 }
 
 
@@ -196,6 +202,7 @@ FROZEN_VERSIONS: Tuple[str, ...] = (
     "1.17.0",
     "1.18.0",
     "1.19.0",
+    "1.20.0",
 )
 
 

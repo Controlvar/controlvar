@@ -35,6 +35,8 @@
   "mutual_exclusion_group_update",
   "permission_grant",
   "permission_revoke",
+  "retention_delete_started",
+  "retention_deleted",
   "role_assign",
   "role_create",
   "role_delete",

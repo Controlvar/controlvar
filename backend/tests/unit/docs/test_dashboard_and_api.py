@@ -207,6 +207,9 @@ WITNESSES: Dict[str, str] = {
         "user-edit-form"
     ),
     "Turn CUPED on, and choose its covariate and lookback": ("cuped-settings-form"),
+    # Reserved: no screen sets the method or its percentile; the id is not in
+    # any source file. A pull request that builds one adds the id and flips its row.
+    "Turn winsorization on, and choose its percentile": ("winsorization-settings-form"),
     "Read the change history of one flag, experiment or person": ("item-history-link"),
     "Write notes and learnings on an experiment": ("experiment-notes"),
     "See a feature flag's evaluations, latency and client error log": (
@@ -1329,6 +1332,11 @@ STALE: Tuple[Tuple[str, str], ...] = (
         r"sets a new password for you through the api",
         "#2279: the Edit user dialog sets it; the API is the other way",
     ),
+    # #2284: the Power Calculator plans a mean per user too.
+    (
+        r"power calculator (page )?plans? conversion rates only",
+        "#2284: the Power Calculator plans a mean per user too (Metric Type)",
+    ),
 )
 
 _DROP = frozenset("*`")
@@ -1458,6 +1466,11 @@ def test_no_page_repeats_a_removed_dashboard_claim():
         "password.",
         "administrator with a superuser account sets a new password for you through the API, without\n"
         "knowing the old one: `PUT /api/v1/admin/users/{user_id}` with a JSON body of",
+        # #2284: power-analysis.md's Planning a mean, and the results page's
+        # Sample Size tab notes.
+        "The dashboard's Power Calculator plans conversion rates only. Through the API, send",
+        "This tab and the\nPower Calculator page plan conversion rates only.",
+        "The Power Calculator plans conversion rates only,\nso it cannot plan a count metric either.",
     ],
 )
 def test_the_sweep_catches_the_removed_wording(removed):

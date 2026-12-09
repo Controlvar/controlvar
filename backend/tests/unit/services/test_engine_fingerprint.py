@@ -126,6 +126,10 @@ ENGINE_FINGERPRINTS: Dict[str, str] = {
     # breakdown read its values, which no fixture here runs: 1.18.0's
     # entries.
     "1.19.0": "99d7a3cc572e1181cf24400c893b7fbe6889425247dc2f1a759171ca5db39f84",
+    # 1.20.0: winsorization caps a revenue, count, duration or custom
+    # metric's values when the experiment stores it, which no fixture here
+    # runs: 1.19.0's entries.
+    "1.20.0": "99d7a3cc572e1181cf24400c893b7fbe6889425247dc2f1a759171ca5db39f84",
 }
 
 # Two ids where the control sorts AFTER the treatment, so an engine that

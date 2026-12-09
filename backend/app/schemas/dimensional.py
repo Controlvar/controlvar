@@ -8,6 +8,11 @@ from typing import List, Literal, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend.app.schemas.variance_reduction import (
+    WINSORIZATION_FIELD_DESCRIPTION,
+    WinsorizationResult,
+)
+
 
 class SegmentVariantResult(BaseModel):
     """Per-variant statistics within a single segment."""
@@ -122,6 +127,14 @@ class DimensionalBreakdownResponse(BaseModel):
             "duration or custom metric: each mean is the mean per assigned "
             "user, compared by Welch's t-test. Older servers compared every "
             "metric as a proportion and do not send this field."
+        ),
+    )
+    winsorization: Optional[WinsorizationResult] = Field(
+        None,
+        description=(
+            WINSORIZATION_FIELD_DESCRIPTION + " Every segment is capped at the "
+            "experiment's cap, so per variant the rows add up to the capped "
+            "headline; the counts are the experiment's."
         ),
     )
     is_exploratory: bool = Field(

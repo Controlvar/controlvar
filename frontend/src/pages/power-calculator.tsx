@@ -25,9 +25,37 @@ import {
 // Types
 // ---------------------------------------------------------------------------
 
+/** What the page plans: a conversion rate, or a mean per user. */
+type PlannedMetric = 'proportion' | 'mean';
+
 // ---------------------------------------------------------------------------
 // Utilities
 // ---------------------------------------------------------------------------
+
+const MEAN_ERROR = 'Enter a mean above 0: a mean of 0 or below cannot be planned with a relative effect.';
+const STD_ERROR = 'Enter a standard deviation above 0.';
+
+/** A number field's value, or null when it is empty or not a finite number. */
+function parseAmount(text: string): number | null {
+  if (!text.trim()) return null;
+  const value = Number(text);
+  return Number.isFinite(value) ? value : null;
+}
+
+/** The field's error when its value is not a number above 0, else null. */
+function aboveZeroError(text: string, message: string): string | null {
+  const value = parseAmount(text);
+  return value !== null && value > 0 ? null : message;
+}
+
+/**
+ * An amount in a mean's own units, to eight significant figures: enough for
+ * any mean someone types, and few enough that a float's last-place noise
+ * (0.2 * 0.1 is 0.020000000000000004) reads 0.02.
+ */
+function fmtAmount(n: number): string {
+  return n.toLocaleString(undefined, { maximumSignificantDigits: 8 });
+}
 
 function debounce<T extends (...args: Parameters<T>) => void>(
   fn: T,
@@ -69,6 +97,11 @@ export default function PowerCalculatorPage() {
   const [nVariants, setNVariants] = useState<number>(2);
   const [dailyTraffic, setDailyTraffic] = useState<string>('');
   const [trafficAllocation, setTrafficAllocation] = useState<number>(1.0);
+  // A mean is planned from its own baseline and standard deviation, typed in
+  // the metric's units; the defaults are the guide's "Planning a mean" example.
+  const [metricType, setMetricType] = useState<PlannedMetric>('proportion');
+  const [baselineMean, setBaselineMean] = useState<string>('45');
+  const [baselineStd, setBaselineStd] = useState<string>('12');
 
   // Results state
   const [result, setResult] = useState<SampleSizeResult | null>(null);
@@ -88,48 +121,73 @@ export default function PowerCalculatorPage() {
     variants: number,
     traffic: string,
     allocation: number,
+    planned: PlannedMetric,
+    meanText: string,
+    stdText: string,
   ) => {
+    const asMean = planned === 'mean';
+    const mean = parseAmount(meanText);
+    const std = parseAmount(stdText);
+
     // Validate
-    if (baseline <= 0 || baseline >= 1) return;
+    if (asMean) {
+      // Each field shows its own error. The figures show `--`, not the last
+      // plan, which these inputs no longer describe.
+      if (!(mean !== null && mean > 0 && std !== null && std > 0)) {
+        setResult(null);
+        setCurveData([]);
+        setError(null);
+        return;
+      }
+    } else if (baseline <= 0 || baseline >= 1) return;
     if (mdeVal <= 0 || mdeVal >= 1) return;
     if (alphaVal <= 0 || alphaVal >= 0.5) return;
     if (powerVal <= 0 || powerVal >= 1) return;
-    if (baseline + baseline * mdeVal >= 1) return;
+    if (!asMean && baseline + baseline * mdeVal >= 1) return;
 
     setLoading(true);
     setError(null);
 
     const dailyTrafficNum = traffic.trim() ? parseInt(traffic, 10) : null;
+    // A mean is planned in its own units (the server's `metric_type: mean`).
+    const planBaseline = asMean ? (mean as number) : baseline;
+    const meanPlan = asMean ? { metricType: 'mean' as const, baselineStd: std as number } : {};
 
     try {
       // Computed here, not fetched. `utils/power.ts` is a transcription of
       // the Python service, checked by power.test.ts against vectors the
-      // service produced once (frozen: a server change shows up there only
-      // when they are regenerated). The API round trip
+      // service generates (a backend test fails when the committed vectors
+      // are no longer the service's). The API round trip
       // bought nothing -- the arithmetic is closed form -- and cost the page
       // its ability to work at all wherever the API is not deployed, which is
       // the published site.
       const sampleResult = computeSampleSize({
-        baselineRate: baseline,
+        baselineRate: planBaseline,
         mde: mdeVal,
         alpha: alphaVal,
         power: powerVal,
         nVariants: variants,
         dailyTraffic: dailyTrafficNum,
         trafficAllocation: allocation,
+        ...meanPlan,
       });
       const curvePoints = computePowerCurve({
-        baselineRate: baseline,
+        baselineRate: planBaseline,
         alpha: alphaVal,
         power: powerVal,
         nVariants: variants,
         currentMde: mdeVal,
+        ...meanPlan,
       });
       setResult(sampleResult);
       setCurveData(curvePoints);
     } catch (err: unknown) {
+      // A mean whose size leaves floating-point range: the API's own 422
+      // sentence (utils/power.ts), and no figures from earlier inputs.
       const msg = err instanceof Error ? err.message : 'Calculation failed';
       setError(msg);
+      setResult(null);
+      setCurveData([]);
     } finally {
       setLoading(false);
     }
@@ -144,8 +202,13 @@ export default function PowerCalculatorPage() {
   useEffect(() => {
     debouncedCalculate(
       baselineRate, mde, alpha, power, nVariants, dailyTraffic, trafficAllocation,
+      metricType, baselineMean, baselineStd,
     );
-  }, [baselineRate, mde, alpha, power, nVariants, dailyTraffic, trafficAllocation, debouncedCalculate]);
+  }, [baselineRate, mde, alpha, power, nVariants, dailyTraffic, trafficAllocation,
+      metricType, baselineMean, baselineStd, debouncedCalculate]);
+
+  const meanError = metricType === 'mean' ? aboveZeroError(baselineMean, MEAN_ERROR) : null;
+  const stdError = metricType === 'mean' ? aboveZeroError(baselineStd, STD_ERROR) : null;
 
   // ---------------------------------------------------------------------------
   // Chart data transformation
@@ -201,7 +264,86 @@ export default function PowerCalculatorPage() {
                 </h2>
 
                 <div className="space-y-5">
-                  {/* Baseline Rate */}
+                  {/* Metric Type */}
+                  <div>
+                    <label htmlFor="power-metric-type" className="block text-sm font-medium text-gray-700 mb-1">
+                      Metric Type
+                    </label>
+                    <select
+                      id="power-metric-type"
+                      value={metricType}
+                      onChange={(e) => setMetricType(e.target.value as PlannedMetric)}
+                      className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-700 focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
+                    >
+                      <option value="proportion">Conversion rate</option>
+                      <option value="mean">Mean per user (revenue, count or duration)</option>
+                    </select>
+                  </div>
+
+                  {metricType === 'mean' ? (
+                    /* Baseline Mean and Standard Deviation, in the metric's own units */
+                    <div data-testid="power-calculator-mean" className="space-y-5">
+                      <div>
+                        <label htmlFor="power-baseline-mean" className="block text-sm font-medium text-gray-700 mb-1">
+                          Baseline Mean per User
+                        </label>
+                        <input
+                          id="power-baseline-mean"
+                          type="number"
+                          inputMode="decimal"
+                          step="any"
+                          value={baselineMean}
+                          onChange={(e) => setBaselineMean(e.target.value)}
+                          aria-invalid={meanError ? true : undefined}
+                          aria-describedby={
+                            meanError
+                              ? 'power-baseline-mean-help power-baseline-mean-error'
+                              : 'power-baseline-mean-help'
+                          }
+                          className={`w-full border rounded-lg px-3 py-2 text-sm text-gray-700 focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none ${meanError ? 'border-red-600' : 'border-gray-200'}`}
+                        />
+                        <p id="power-baseline-mean-help" className="text-xs text-gray-500 mt-1">
+                          The metric&apos;s average per assigned user before the change, in its own units; users
+                          with none count as 0.
+                        </p>
+                        {meanError && (
+                          <p id="power-baseline-mean-error" role="alert" className="text-xs text-red-700 mt-1">
+                            {meanError}
+                          </p>
+                        )}
+                      </div>
+
+                      <div>
+                        <label htmlFor="power-baseline-std" className="block text-sm font-medium text-gray-700 mb-1">
+                          Standard Deviation per User
+                        </label>
+                        <input
+                          id="power-baseline-std"
+                          type="number"
+                          inputMode="decimal"
+                          step="any"
+                          value={baselineStd}
+                          onChange={(e) => setBaselineStd(e.target.value)}
+                          aria-invalid={stdError ? true : undefined}
+                          aria-describedby={
+                            stdError
+                              ? 'power-baseline-std-help power-baseline-std-error'
+                              : 'power-baseline-std-help'
+                          }
+                          className={`w-full border rounded-lg px-3 py-2 text-sm text-gray-700 focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none ${stdError ? 'border-red-600' : 'border-gray-200'}`}
+                        />
+                        <p id="power-baseline-std-help" className="text-xs text-gray-500 mt-1">
+                          How much that value varies between users, in the same units.
+                        </p>
+                        {stdError && (
+                          <p id="power-baseline-std-error" role="alert" className="text-xs text-red-700 mt-1">
+                            {stdError}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                  /* Baseline Rate */
                   <div>
                     <label htmlFor="power-baseline" className="block text-sm font-medium text-gray-700 mb-1">
                       <span id="power-baseline-name">Baseline Conversion Rate</span>
@@ -224,6 +366,7 @@ export default function PowerCalculatorPage() {
                       <span>1%</span><span>50%</span>
                     </div>
                   </div>
+                  )}
 
                   {/* MDE */}
                   <div>
@@ -365,7 +508,7 @@ export default function PowerCalculatorPage() {
 
               {/* Error Banner */}
               {error && (
-                <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-700">
+                <div role="alert" className="bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-700">
                   {error}
                 </div>
               )}
@@ -389,11 +532,18 @@ export default function PowerCalculatorPage() {
                     MDE (absolute)
                   </p>
                   <output aria-labelledby="power-mde-absolute-name" aria-live="polite" className="block text-3xl font-bold text-gray-900">
-                    {loading ? '...' : result ? `+${(result.mde_absolute * 100).toFixed(2)}%` : '--'}
+                    {loading ? '...' : result
+                      ? result.metric_type === 'mean'
+                        // A mean's effect is in the metric's own units, never a percentage.
+                        ? `+${fmtAmount(result.mde_absolute)}`
+                        : `+${(result.mde_absolute * 100).toFixed(2)}%`
+                      : '--'}
                   </output>
                   <p className="text-xs text-gray-500 mt-1">
                     {result
-                      ? `${(result.baseline_rate * 100).toFixed(2)}% → ${((result.baseline_rate + result.mde_absolute) * 100).toFixed(2)}%`
+                      ? result.metric_type === 'mean'
+                        ? `${fmtAmount(result.baseline_rate)} → ${fmtAmount(result.baseline_rate + result.mde_absolute)}`
+                        : `${(result.baseline_rate * 100).toFixed(2)}% → ${((result.baseline_rate + result.mde_absolute) * 100).toFixed(2)}%`
                       : 'baseline → treatment'}
                   </p>
                 </div>

@@ -36,8 +36,11 @@ by = [
 ]
 
 [[unit]]
-text = "Through the API you can also plan a metric that is an average per user, such as order value, from its mean: see Planning a mean."
-by = ["test:backend/tests/unit/api/test_power_mean_baseline.py::test_a_mean_above_one_is_planned_in_its_own_units"]
+text = "In the dashboard and through the API you can also plan a metric that is an average per user, such as order value, from its mean: see Planning a mean."
+by = [
+    "test:backend/tests/unit/api/test_power_mean_baseline.py::test_a_mean_above_one_is_planned_in_its_own_units",
+    "test:frontend/src/tests/pages/power-calculator-mean.test.tsx::asks for the mean and standard deviation per user in place of the baseline rate",
+]
 
 [[unit]]
 text = "2. Minimum Detectable Effect (MDE)"
@@ -84,6 +87,21 @@ by = [
     "journey:power-calculator#three-variants",
     "journey:power-calculator#four-variants",
     "journey:power-calculator#effect-five",
+]
+
+[[unit]]
+text = "For a metric that is an average per user, such as revenue, a count or a duration, set Metric Type to Mean per user (revenue, count or duration)."
+by = ["test:frontend/src/tests/pages/power-calculator-mean.test.tsx::asks for the mean and standard deviation per user in place of the baseline rate"]
+
+[[unit]]
+text = "Baseline Mean per User and Standard Deviation per User then take the place of the baseline rate's slider: the metric's average per assigned user before the change, and how much it varies between users, in its own units, users with none counted as 0."
+by = ["test:frontend/src/tests/pages/power-calculator-mean.test.tsx::asks for the mean and standard deviation per user in place of the baseline rate"]
+
+[[unit]]
+text = "The size is the one in Planning a mean, and MDE (absolute) is in the metric's units, not percentage points: a 10% effect on a mean of 45 with a standard deviation of 12 (the defaults) is +4.5, from 45 to 49.5, and needs 112 users per variant."
+by = [
+    "test:frontend/src/tests/pages/power-calculator-mean.test.tsx::plans the default mean as the server does, with the effect in the metric units",
+    "test:backend/tests/unit/scripts/test_power_vectors.py::test_each_mean_case_is_statsmodels_rounded_up",
 ]
 
 [[unit]]
@@ -426,8 +444,8 @@ text = "Planning a mean"
 by = ["exempt:label"]
 
 [[unit]]
-text = "The dashboard's Power Calculator plans conversion rates only."
-by = ["test:frontend/src/tests/pages/power-calculator-names.test.tsx"]
+text = "The dashboard's Power Calculator plans a mean when its Metric Type is Mean per user (revenue, count or duration): see The Power Calculator in the dashboard."
+by = ["test:frontend/src/tests/pages/power-calculator-mean.test.tsx::asks for the mean and standard deviation per user in place of the baseline rate"]
 
 [[unit]]
 text = "Through the API, send \"metric_type\": \"mean\" to plan a metric that is an average per user, such as revenue per user."
@@ -532,3 +550,13 @@ by = ["test:backend/tests/integration/api/test_power_calculator_api.py::TestPlan
 [[unit]]
 text = "The advice is the built-in planning advice, and generated_by is always \"template\"."
 by = ["test:backend/tests/integration/api/test_power_calculator_api.py::TestPlanEndpoint::test_response_has_generated_by"]
+
+[[unit]]
+text = "When the experiment stores the method winsorization, the observed baseline is the control's capped values, capped at the cap of every variant's users as the results cap them, and the answer's winsorization says how (see Winsorization); with a typed baseline nothing is read and it is null."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_only_the_method_turns_it_on",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_without_the_method_every_view_gives_the_previous_engines_answer",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_without_the_method_no_view_is_capped",
+]

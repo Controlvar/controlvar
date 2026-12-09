@@ -13,18 +13,21 @@
  *
  * THE SERVER IS THE SPECIFICATION. Every formula below is transcribed from
  * `backend/app/services/power_calculator_service.py`. `src/tests/utils/power.test.ts`
- * checks this file against vectors that service produced once and that are
- * committed in the test. The test never runs the server, so it catches a server
- * change only when someone regenerates the vectors. No generator script is
- * committed: to regenerate a row, call the service in the backend's Python
- * environment from the repository root, as the test file's header shows. For
- * the test's second row:
- *
- *   from backend.app.services.power_calculator_service import PowerCalculatorService
- *   r = PowerCalculatorService().compute_sample_size(
- *       baseline_rate=0.05, minimum_detectable_effect=0.10, n_variants=4)
- *   r.per_variant, r.total  # (41661, 166644)
+ * holds this file to `src/tests/fixtures/power-sample-size-vectors.json`, which
+ * `python -m backend.scripts.generate_power_vectors` writes by calling that
+ * service. `backend/tests/unit/scripts/test_power_vectors.py` regenerates the
+ * file in every backend job and fails when it is not the server's, so a server
+ * change reaches this side as a failing vector, and then someone decides
+ * whether the browser follows.
  */
+
+/**
+ * What `POST /api/v1/power/sample-size` answers, with a 422, when a size
+ * cannot be calculated: its numbers leave floating-point range. The vectors
+ * record the server's copy of this sentence, and the test holds this one to it.
+ */
+export const OUT_OF_RANGE_MESSAGE =
+  'These values are too large or too small to calculate with. Use values nearer those of a real experiment.';
 
 /** Inverse standard normal CDF (`scipy.stats.norm.ppf`). */
 export function normPpf(p: number): number {
@@ -109,7 +112,13 @@ export function sampleSizeMeans(
   if (std <= 0) throw new RangeError('std must be positive');
   const zAlpha = normPpf(1 - alpha / (twoTailed ? 2 : 1));
   const zPower = normPpf(power);
-  return Math.ceil((2 * Math.pow(zAlpha + zPower, 2) * std * std) / (delta * delta));
+  const n = (2 * Math.pow(zAlpha + zPower, 2) * std * std) / (delta * delta);
+  // The server's guard: a size of 0 (a square that underflows) or one that is
+  // not finite (a square that overflows, or infinity over infinity) is not a
+  // plan, so it is refused with the API's sentence rather than shown as 0 or
+  // Infinity.
+  if (!(Number.isFinite(n) && n > 0)) throw new RangeError(OUT_OF_RANGE_MESSAGE);
+  return Math.ceil(n);
 }
 
 /**

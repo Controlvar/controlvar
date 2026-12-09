@@ -8,7 +8,9 @@ the estimator's refusals into "Not computed" with words a reader can act on.
 
 from __future__ import annotations
 
+import ast
 import uuid
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
@@ -280,3 +282,47 @@ def test_a_proportion_and_a_mean_metric_in_one_run(monkeypatch):
     assert revenue["result"]["metric_type"] == "mean"
     assert revenue["result"]["variants"][1]["statistical_test_used"] == ("welch_t_test")
     assert revenue["is_primary"] is False
+
+
+def test_a_run_says_neither_winsorization_nor_cuped_was_applied(monkeypatch):
+    """A warehouse analysis does not read the experiment's
+    variance_reduction_config, so whatever it stores, winsorization
+    included, every run's results say neither method was applied, in the
+    same results schema."""
+    results = _run(
+        monkeypatch,
+        [_mean_plan()],
+        {
+            "SELECT 'diagnostics'": [_diagnostics(8)],
+            "SELECT 'Revenue'": [
+                _row("control", 4, "-2.0", "5.0", k="10.0"),
+                _row("treatment", 4, "2.0", "6.0", k="10.0"),
+            ],
+        },
+    )
+    assert results["variance_reduction"] == {
+        "winsorization": "not_applied",
+        "cuped": "not_applied",
+    }
+    assert results["schema"] == runner.RESULTS_SCHEMA
+    assert runner.RESULTS_SCHEMA.endswith(".results/v1")
+
+
+@pytest.mark.parametrize(
+    "module", ["services/warehouse_runner.py", "api/v1/endpoints/warehouse_analysis.py"]
+)
+def test_a_warehouse_analysis_never_reads_the_variance_reduction_config(module):
+    """No name, attribute or string in the runner or the route that plans a
+    run is the experiment's variance_reduction_config (comments aside)."""
+    source = (Path(runner.__file__).parents[1] / module).read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    read = {
+        node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", None)
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Attribute, ast.Name))
+    } | {
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    }
+    assert "variance_reduction_config" not in read
