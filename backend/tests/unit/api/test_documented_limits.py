@@ -469,6 +469,32 @@ def test_nothing_calls_the_event_and_assignment_delete_helpers():
     assert found == {name: [rel] for rel, name in EXPERIMENT_ROW_HELPERS.items()}
 
 
+#: The run that deletes ended experiments' assignments and events by age
+#: (#2042). Nothing calls or imports it yet: its name is in the application
+#: once, at its own ``def``, and its module's name in no other file. While
+#: that holds, its two delete statements are classified with what each
+#: deletes (``BY_EXPERIMENT``); whatever calls it moves them to ``BY_AGE``.
+RETENTION_MODULE = "backend/app/services/experiment_retention.py"
+RETENTION_ENTRY = "purge_ended_experiments"
+
+
+def test_nothing_calls_or_imports_the_purge_of_ended_experiments():
+    sources = list(_app_sources())
+    named = [
+        rel
+        for rel, text in sources
+        for _ in re.finditer(rf"\b{RETENTION_ENTRY}\b", text)
+    ]
+    assert named == [RETENTION_MODULE]
+    module = Path(RETENTION_MODULE).stem
+    importing = sorted(
+        rel
+        for rel, text in sources
+        if rel != RETENTION_MODULE and re.search(rf"\b{module}\b", text)
+    )
+    assert importing == []
+
+
 # ---------------------------------------------------------------------------
 # Counts the pages quote
 # ---------------------------------------------------------------------------
@@ -596,6 +622,9 @@ DELETE_SITES = {
     BY_EXPERIMENT: {
         "backend/app/services/assignment_service.py::AssignmentService.delete_assignments_by_experiment": 1,
         "backend/app/services/event_service.py::EventService.delete_events_by_experiment": 1,
+        # Nothing calls or imports it yet (#2042):
+        # test_nothing_calls_or_imports_the_purge_of_ended_experiments.
+        "backend/app/services/experiment_retention.py::<module>": 2,
     },
     EXPERIMENT_ROWS: {
         "backend/app/api/v1/endpoints/experiments.py::delete_experiment": 1,
@@ -642,6 +671,8 @@ DELETE_SITES = {
         "backend/app/db/migrations/versions/t2213_metric_library_table_and_metric_link.py::upgrade.create": 2,
         "backend/app/models/flag_approval.py::FlagApprovalRequest.__table_args__": 1,
         "backend/app/models/library_metric.py::LibraryMetric.__table_args__": 1,
+        # Its fixed SET LOCAL lines, from LOCAL_SETTINGS.
+        "backend/app/services/experiment_retention.py::_settings": 1,
     },
     NOT_A_COLLECTION: {
         "backend/app/services/results_batch.py::load_group": 1,
@@ -893,7 +924,12 @@ def test_every_delete_statement_and_call_is_in_the_inventory():
 
 def test_only_analysis_history_and_evaluation_counters_are_deleted_by_age():
     """The inventory's rows older than a cut-off, checked against the scan
-    first so that a stale inventory cannot pass."""
+    first so that a stale inventory cannot pass. The run that deletes ended
+    experiments' rows (experiment_retention.py) is not among them while
+    nothing calls or imports it
+    (test_nothing_calls_or_imports_the_purge_of_ended_experiments): its two
+    statements are classified with what each deletes, every event or every
+    assignment of one experiment."""
     problems = _delete_site_problems()
     assert not problems, "\n".join(problems)
     assert set(DELETE_SITES[BY_AGE]) == AGE_DELETIONS

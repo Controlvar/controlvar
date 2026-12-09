@@ -82,6 +82,21 @@ describe('audit action labels (#221)', () => {
     }
   });
 
+  it('labels the two entries of a deletion by age, and its actor (#2042)', () => {
+    const labelled = {
+      retention_delete_started: 'Deletion by age started',
+      retention_deleted: 'Data deleted by age',
+    };
+    for (const [type, label] of Object.entries(labelled)) {
+      expect(actionTypes).toContain(type);
+      expect(actionLabel(type)).toBe(label);
+      expect(ACTIONS[type].group).toBe('Users and access');
+    }
+    expect(actorLabel({ user_id: null, user_email: 'system:data-retention' })).toBe(
+      'Data retention (automatic)',
+    );
+  });
+
   it('labels the two entries of a flag environment change (#2011)', () => {
     const labelled = {
       feature_flag_environment_update: 'Flag changed in an environment',
@@ -145,6 +160,16 @@ describe('the action filter (#221)', () => {
     );
     expect(appUser).toBeDefined();
     expect(appUser).toHaveTextContent('App user');
+  });
+
+  it('offers the data retention entity a deletion by age writes (#2042)', () => {
+    render(<AuditLogFilter filters={{}} onFilterChange={jest.fn()} />);
+    const select = screen.getByTestId('filter-entity-type');
+    const retention = Array.from(select.querySelectorAll('option')).find(
+      (o) => o.value === 'data_retention',
+    );
+    expect(retention).toBeDefined();
+    expect(retention).toHaveTextContent('Data retention');
   });
 
   it('offers the custom role entity the rbac module writes (#891)', () => {
