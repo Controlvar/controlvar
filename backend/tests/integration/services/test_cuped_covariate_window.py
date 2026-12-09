@@ -1,15 +1,18 @@
 """
 CUPED's covariate window, against PostgreSQL (#217).
 
-``event_matching.covariate_user_ids`` decides, per user, whether they sent the
-covariate event before their assignment:
+``event_matching.covariate_history`` decides, per event, whether it is the
+user's history, and adds up each user's history; ``covariate_user_ids`` is
+the users it finds:
 
 * the event happened in ``[assigned_at - lookback, assigned_at)``: an event at
-  the moment of assignment is excluded (W1);
+  the moment of assignment is excluded (W1), for the users with history and
+  for each user's number of history events and their value total alike;
 * the server stored it before the assignment, ``events.updated_at <
   assigned_at`` (the receive guard);
-* any tag counts, and one copy is enough: a key-less ``track()`` fanned out to
-  three tags is still X = 1 (W5);
+* any tag counts, and one copy is enough for a user to have history: a
+  key-less ``track()`` fanned out to three tags is still X = 1 (W5); a count
+  or value covariate counts each stored row;
 * the bounds are bound through ``UTCTimestampString`` (W4), and the
   comparison is naive UTC with naive UTC, which holds under a Los Angeles
   process time zone and session (W3, in ``test_cuped_results_api.py``
@@ -31,7 +34,7 @@ import pytest
 
 from backend.app.models.event import Event, EventType
 from backend.app.services import event_matching
-from backend.app.services.event_matching import covariate_user_ids
+from backend.app.services.event_matching import covariate_history, covariate_user_ids
 
 pytestmark = [pytest.mark.integration, pytest.mark.requires_db]
 
@@ -61,6 +64,7 @@ def _event(
     event_type=None,
     experiment_id=None,
     variant_id=None,
+    value=None,
 ):
     return Event(
         event_type=event_type or event_name,
@@ -68,6 +72,7 @@ def _event(
         user_id=user_id,
         experiment_id=experiment_id,
         variant_id=variant_id,
+        value=value,
         created_at=happened if isinstance(happened, str) else happened.isoformat(),
         updated_at=received,
     )
@@ -110,6 +115,98 @@ def test_w1_boundary_table(db_session, rows, fraction):
     got = {case: int(f"w1-{prefix}-{case}" in found) for case, _, _ in BOUNDARY}
     assert got == {case: x for case, _, x in BOUNDARY}
     assert skipped == 0
+
+
+#: (case, offset of the events from the assignment, received after the
+#: assignment, history): each user sends two events at the offset.
+HISTORY_BOUNDARY = [
+    ("lookback_start", -timedelta(days=7), False, True),
+    ("a_second_before_the_lookback", -timedelta(days=7, seconds=1), False, False),
+    ("a_second_before_assignment", -timedelta(seconds=1), False, True),
+    ("at_assignment", timedelta(0), False, False),
+    ("an_hour_after", timedelta(hours=1), False, False),
+    ("backdated_received_after", -timedelta(days=1), True, False),
+]
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("covariate", ["count", "value"])
+@pytest.mark.parametrize(
+    "fraction", [500_000, 0], ids=["with_fraction", "whole_second"]
+)
+def test_a_count_or_value_covariate_reads_only_history(
+    db_session, rows, fraction, covariate
+):
+    """Two events worth 15.5 at each boundary: a user's count covariate is 2
+    and their value covariate 31.0 inside the window and received before the
+    assignment, and 0 (no history) outside it.  Users assigned a day earlier
+    and a day later widen the query's own bounds, so each user's window
+    decides."""
+    assigned = datetime(2026, 9, 20, 15, 0, 0, fraction)
+    prefix = uuid.uuid4().hex[:8]
+    assigned_at = {}
+    for case, offset, received_after, _ in HISTORY_BOUNDARY:
+        user = f"x-{prefix}-{case}"
+        assigned_at[user] = assigned
+        received = (
+            assigned + timedelta(hours=2)
+            if received_after
+            else assigned - timedelta(days=8)
+        )
+        for _ in range(2):
+            rows.append(_event(user, assigned + offset, received, value=15.5))
+    assigned_at[f"x-{prefix}-earlier"] = assigned - timedelta(days=1)
+    assigned_at[f"x-{prefix}-later"] = assigned + timedelta(days=1)
+    db_session.add_all(rows)
+    db_session.commit()
+
+    found, skipped = covariate_history(db_session, assigned_at, EVENT, 7)
+
+    def x(user):
+        history = found.get(user)
+        if history is None:
+            return 0
+        return history.events if covariate == "count" else history.value
+
+    got = {case: x(f"x-{prefix}-{case}") for case, _, _, _ in HISTORY_BOUNDARY}
+    inside = 2 if covariate == "count" else 31.0
+    assert got == {
+        case: inside if history else 0 for case, _, _, history in HISTORY_BOUNDARY
+    }
+    assert skipped == 0
+
+
+@pytest.mark.regression
+def test_a_value_beyond_the_bound_or_none_adds_nothing_and_is_still_history(
+    db_session, rows
+):
+    """A history event stored with a value above 10^12 (as rows stored before
+    the bound hold) and one stored with no value each count as an event and
+    add nothing to the value total: the user still has history."""
+    assigned = datetime(2026, 9, 20, 15, 0, 0)
+    prefix = uuid.uuid4().hex[:8]
+    beyond, none, both = (f"vb-{prefix}-{n}" for n in ("beyond", "none", "both"))
+    happened = received = assigned - timedelta(days=1)
+    rows.extend(
+        [
+            _event(beyond, happened, received, value=2e12),
+            _event(none, happened, received, value=None),
+            _event(both, happened, received, value=2e12),
+            _event(both, happened, received, value=7.5),
+        ]
+    )
+    db_session.add_all(rows)
+    db_session.commit()
+
+    found, _ = covariate_history(
+        db_session, dict.fromkeys((beyond, none, both), assigned), EVENT, 7
+    )
+
+    assert {u: (h.events, h.value) for u, h in found.items()} == {
+        beyond: (1, 0.0),
+        none: (1, 0.0),
+        both: (2, 7.5),
+    }
 
 
 @pytest.mark.regression
@@ -163,6 +260,30 @@ def test_w5_a_fanned_out_copy_counts_once(db_session, rows, make_experiment):
 
     # Two tagged copies and no untagged one: still history.
     assert found == {user}
+
+
+@pytest.mark.regression
+def test_w5_a_fanned_out_copy_is_counted_per_stored_row(
+    db_session, rows, make_experiment
+):
+    """One purchase of 30 stored under two tags: a count covariate reads 2
+    events and a value covariate 60.0.  Each stored row counts: no column
+    says two rows are one event."""
+    assigned = datetime(2026, 9, 20, 15, 0, 0)
+    first = make_experiment(name=f"fan-c-{uuid.uuid4().hex[:6]}")
+    second = make_experiment(name=f"fan-d-{uuid.uuid4().hex[:6]}")
+    user = f"w5v-{uuid.uuid4().hex[:8]}"
+    happened = received = assigned - timedelta(days=2)
+    rows.extend(
+        _event(user, happened, received, experiment_id=tag.id, value=30.0)
+        for tag in (first, second)
+    )
+    db_session.add_all(rows)
+    db_session.commit()
+
+    found, _ = covariate_history(db_session, {user: assigned}, EVENT, 7)
+
+    assert (found[user].events, found[user].value) == (2, 60.0)
 
 
 def test_only_conversion_events_of_the_name_count(db_session, rows):
@@ -228,6 +349,22 @@ def test_an_unreadable_stored_timestamp_is_skipped_and_counted(db_session, rows)
 def test_users_with_no_history_and_an_empty_input():
     assert covariate_user_ids(None, {}, EVENT, 7) == (set(), 0)
     assert covariate_user_ids(None, {"u": datetime(2026, 1, 1)}, "", 7) == (set(), 0)
+    assert covariate_history(None, {}, EVENT, 7) == ({}, 0)
+
+
+def test_the_users_with_history_are_the_users_history_is_read_for():
+    """``covariate_user_ids`` reads ``covariate_history`` and nothing else:
+    the rule is written once."""
+    tree = ast.parse(
+        textwrap.dedent(inspect.getsource(event_matching.covariate_user_ids))
+    )
+    called = {
+        node.func.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+    }
+    assert called == {"covariate_history", "set"}
+    assert not any(isinstance(node, ast.Compare) for node in ast.walk(tree))
 
 
 def test_w4_every_bound_goes_through_the_columns_type():
@@ -238,7 +375,7 @@ def test_w4_every_bound_goes_through_the_columns_type():
     ``str(datetime)`` has a space where the column has a ``T``, and loses the
     same-day rows).
     """
-    source = textwrap.dedent(inspect.getsource(event_matching.covariate_user_ids))
+    source = textwrap.dedent(inspect.getsource(event_matching.covariate_history))
     tree = ast.parse(source)
     calls = {
         node.func.attr if isinstance(node.func, ast.Attribute) else node.func.id

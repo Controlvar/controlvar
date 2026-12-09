@@ -30,6 +30,12 @@ answer move: the running version's pin is the only answer accepted.
 The hash is of the answer's canonical JSON with floats at 10 significant
 digits (``test_engine_fingerprint._canonical``), without the fields that are
 text rather than a computed answer (``run_view``).
+
+``/cuped`` is pinned the same way, in its own table: ``CUPED_MEAN_PINS`` by
+version and method (``harness.run_cuped``), else ``PRE_CUPED_MEAN_DIGESTS``,
+its answer before it compared a mean metric.  It is a table of its own
+because every ``MEAN_VIEW_PINS`` entry pins exactly the six views, and the
+entries up to 1.20.0 are frozen.
 """
 
 from __future__ import annotations
@@ -138,6 +144,44 @@ MEAN_VIEW_PINS: Dict[str, Dict[str, str]] = {
         "live": "aac3b2883880b1122888229f80c2a9133e33a1773afebca51348401086fc1315",
         "breakdown": "e333bc53f468422bb8b1531206963626a726d500dae82f1e5309b2d77b1d7ad7",
     },
+    # 1.21.0 (#2214): CUPED compares a mean metric (CUPED_MEAN_PINS); the six
+    # views keep 1.20.0's answers.
+    "1.21.0": {
+        "sequential": "28f667798fe0bff7e50aa27feb67e97d10240d53fc2472bdd0590655afdc8eb0",
+        "bayesian": "06c67efbcb87418639f331e4eab151f56c7d3a601ca59406b93aec895dc7a953",
+        "sample_size": "56ae584bc8fcbb284d6736da7e1f152440362ce759b0d1fadbc5cb76930129ce",
+        "daily": "bb3b0c59589f7814c9135d253a22c8095d2becf7390aba59208bc40d18e2f422",
+        "live": "aac3b2883880b1122888229f80c2a9133e33a1773afebca51348401086fc1315",
+        "breakdown": "e333bc53f468422bb8b1531206963626a726d500dae82f1e5309b2d77b1d7ad7",
+    },
+}
+
+#: ``/cuped``'s answer on the dataset under each method it is pinned under
+#: (``harness.CUPED_METHODS``, the dataset storing that method), before it
+#: compared a mean metric: every row listed with ``not_a_proportion_metric``.
+#: Recorded by running ``harness.run_cuped`` on the code before CUPED read a
+#: mean metric.  Never edited.
+PRE_CUPED_MEAN_DIGESTS: Dict[str, str] = {
+    "none": "2ead77822e05a5c88a4a78b4ceec58afdf40bcfb8efa6c648dd667019d76c99b",
+    "cuped": "873aec1a24e69a037e2730ff12eb14ec913e9ea8a421e47053ae91e089be146a",
+    "winsorization": "1d5090553c62067b3477304e53a31c6674183e1b0ca0dfb7ab277e189b0548d0",
+}
+
+#: ``{engine version: {method: digest}}``: ``/cuped``'s answer on the dataset
+#: under each version from the first that compared a mean metric.  Its own
+#: table, beside ``MEAN_VIEW_PINS``, whose entries pin the six views and are
+#: frozen; registered in ``test_engine_versions_frozen.PIN_TABLES`` too.
+CUPED_MEAN_PINS: Dict[str, Dict[str, str]] = {
+    # 1.21.0 (#2214): the means per user, 5.0 and 6.5.  none: the difference
+    # 1.5, theta 0.  cuped: history (``harness.history_of``) the same in both
+    # arms, so the adjusted difference stays 1.5, theta 1.534 and the
+    # variance 60.0% lower.  winsorization at p95: each total capped at 52.4,
+    # 100 users in each arm, the means 4.62 and 5.22, theta 0.
+    "1.21.0": {
+        "none": "7e61d2e5a9789b07a27beb250ec659282e301572328af48ae6cd1212e5ce2171",
+        "cuped": "1fb593479afc0ccf9059d4fdc6405f4f415e55cb966dff755418bef523db74c5",
+        "winsorization": "1f5f5e0af3bf475d750d06c6c1bc64e4fb8436f5bd77bc35904507d69a5323a1",
+    },
 }
 
 
@@ -189,3 +233,33 @@ def test_every_pin_is_under_a_frozen_version_after_1_14_0():
             version
         ) > sufficient.RELEASED_ENGINE_VERSIONS.index("1.14.0"), version
         assert set(pins) <= set(harness.VIEWS), (version, sorted(pins))
+
+
+@pytest.mark.parametrize("method", harness.CUPED_METHODS)
+def test_cupeds_answer_on_a_mean_moves_only_with_an_engine_bump(method, monkeypatch):
+    digest, payload = digest_of(harness.run_cuped(method, monkeypatch))
+    if ENGINE_VERSION in CUPED_MEAN_PINS:
+        expected = CUPED_MEAN_PINS[ENGINE_VERSION][method]
+        what = f"the answer pinned under {ENGINE_VERSION}"
+    else:
+        expected = PRE_CUPED_MEAN_DIGESTS[method]
+        what = f"the answer before CUPED read a mean ({ENGINE_VERSION} pins none)"
+    assert digest == expected, (
+        f"/cuped under {method}: digest {digest} is not {what}. A change that "
+        "moves its answer bumps ENGINE_VERSION and pins it in CUPED_MEAN_PINS "
+        f"under the new version.\n{payload}"
+    )
+
+
+def test_every_cuped_pin_pins_every_method_under_a_frozen_version_after_1_20_0():
+    """Up to 1.20.0 CUPED listed a mean metric without numbers
+    (``PRE_CUPED_MEAN_DIGESTS``), so a pin under one of those versions would
+    claim an answer it never gave; a version's entry that left a method out
+    would send it back to ``PRE_CUPED_MEAN_DIGESTS``."""
+    assert set(PRE_CUPED_MEAN_DIGESTS) == set(harness.CUPED_METHODS)
+    for version, pins in CUPED_MEAN_PINS.items():
+        assert set(pins) == set(harness.CUPED_METHODS), (version, sorted(pins))
+        assert version in sufficient.RELEASED_ENGINE_VERSIONS, version
+        assert sufficient.RELEASED_ENGINE_VERSIONS.index(
+            version
+        ) > sufficient.RELEASED_ENGINE_VERSIONS.index("1.20.0"), version

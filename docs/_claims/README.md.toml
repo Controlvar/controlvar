@@ -385,10 +385,6 @@ text = "To compare values on a metric, run a multivariate experiment."
 by = ["exempt:advice"]
 
 [[unit]]
-text = "CUPED does not analyse a revenue, count, duration or custom metric."
-by = ["test:backend/tests/integration/api/test_revenue_per_user_results.py::test_cuped_does_not_analyse_a_mean_metric"]
-
-[[unit]]
 text = "Variant weights must add up to exactly 100%; there is no separate experiment-level traffic allocation."
 by = [
     "test:backend/tests/unit/api/test_documented_limits.py::test_variant_weights_under_100_are_refused_with_the_documented_message",
