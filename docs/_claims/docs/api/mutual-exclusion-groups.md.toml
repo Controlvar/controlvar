@@ -731,6 +731,18 @@ text = "no_events | Neither group sent an event with this name in the window: ch
 by = ["test:backend/tests/integration/api/test_holdout_results.py::TestReasons::test_no_events_for_the_metric"]
 
 [[unit]]
+text = "deleted_by_age | The holdout has ended, and it was activated before the cut-off of a deletion by age (EVENT_AND_ASSIGNMENT_RETENTION_DAYS, beta), so assignments or events it compares may be gone. It stays after the setting is unset. See Data Retention."
+by = [
+    "test:backend/tests/integration/api/test_holdout_results.py::TestDeletedByAge::test_an_ended_holdout_activated_before_the_cutoff_is_refused",
+    "test:backend/tests/integration/api/test_holdout_results.py::TestDeletedByAge::test_an_active_holdout_is_not_refused",
+    "test:backend/tests/integration/api/test_holdout_results.py::TestDeletedByAge::test_a_holdout_activated_after_the_cutoff_is_measured",
+]
+
+[[unit]]
+text = "While a measurable holdout is active, or ended at or after a deletion's cut-off, that deletion deletes nothing."
+by = ["test:backend/tests/integration/database/test_experiment_retention.py::test_a_measurable_holdout_holds_the_run"]
+
+[[unit]]
 text = "On a fresh holdout neither group has 100 users yet:"
 by = ["docex:docs/api/mutual-exclusion-groups.md#\"unavailable_reason\": \"too_few_users\""]
 

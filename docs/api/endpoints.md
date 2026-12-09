@@ -1586,7 +1586,9 @@ A 422 names positions and fields, never the ids that were sent.
 - **Path Parameters**:
   - user_id: string
 - **Query Parameters**:
-  - active_only: boolean (default: true)
+  - active_only: boolean (default: true). `false` also lists ended experiments'
+    assignments, but none of an experiment whose assignments were deleted by age
+    ([Data Retention](../self-hosting/data-retention.md)).
 - **Response**: 200 OK
   ```json
   [

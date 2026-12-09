@@ -180,7 +180,11 @@ class HoldoutCheckResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 HoldoutResultsUnavailableReason = Literal[
-    "activated_before_measurement", "not_activated", "too_few_users", "no_events"
+    "activated_before_measurement",
+    "not_activated",
+    "too_few_users",
+    "no_events",
+    "deleted_by_age",
 ]
 
 HoldoutGroupName = Literal["in_holdout", "not_in_holdout"]
@@ -313,7 +317,9 @@ class HoldoutResultsResponse(BaseModel):
             "activated_before_measurement: the holdout was active before its "
             "users were recorded. not_activated: it has not been activated "
             "since. too_few_users: a group has fewer than 100 users. "
-            "no_events: neither group sent a matching event."
+            "no_events: neither group sent a matching event. deleted_by_age: "
+            "assignments or events it compares may have been deleted by age "
+            "after it ended."
         ),
     )
     message: Optional[str] = Field(

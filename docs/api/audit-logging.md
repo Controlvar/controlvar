@@ -126,7 +126,7 @@ Query the audit log with filters. The URL ends with a slash; without it the API 
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `entity_type` | string | `feature_flag`, `experiment`, `user`, `role`, `permission`, `safety_config`, `rollout_schedule`, `api_key`, `holdout`, `mutual_exclusion_group`, `segment`, `library_metric`, `app_user`, `environment` |
+| `entity_type` | string | `feature_flag`, `experiment`, `user`, `role`, `permission`, `safety_config`, `rollout_schedule`, `api_key`, `holdout`, `mutual_exclusion_group`, `segment`, `library_metric`, `app_user`, `environment`, `data_retention` |
 | `entity_id` | UUID | Filter by specific entity ID |
 | `action_type` | string | Filter by action (see Action Types below) |
 | `user_id` | UUID | Filter by the user who performed the action |
@@ -354,6 +354,7 @@ No entry holds a password, a token, any part of an API key, or a request body.
 | `alert_hook_create`, `alert_hook_update`, `alert_hook_delete` | `alert_hook` | `POST /safety/alert-hooks`, `PATCH /safety/alert-hooks/{id}` and `DELETE /safety/alert-hooks/{id}` (beta), by the calling superuser. `old_value` and `new_value` are `{"name", "environment", "flag_ids", "tags", "rollback_percentage", "is_active"}`, an update's only what changed; never the hook's token or its digest |
 | `safety_config_update` | `safety_config` | `POST /safety/settings` saves the global safety settings; one entry per save, by the calling superuser, whether or not a value changed. `old_value` and `new_value` are `{"enable_automatic_rollbacks", "default_metrics"}`; `old_value` is empty when the save creates the settings. A refused or invalid save writes none. A flag's own safety config (`POST /safety/feature-flags/{id}/config`) writes none |
 | `app_user_erase_started`, `app_user_erased` | `app_user` | `POST /admin/app-users/erase` (beta), by the calling superuser: one entry when the call starts, before anything is deleted, and one when it finishes, both with the response's `receipt_id` as `entity_id` and `app user` as `entity_name`. `app_user_erased`'s `new_value` is `{"deleted", "ids_erased", "complete"}`: counts only, never the id. A start entry with no finish entry: the call did not finish; some rows may be gone, or none. See [Erase one app user's data](erase-user-data.md#the-record) |
+| `retention_delete_started`, `retention_deleted` | `data_retention` | A run of the deletion by age (`EVENT_AND_ASSIGNMENT_RETENTION_DAYS`, beta), by `system:data-retention`: one entry before it deletes anything, `new_value` `{"days", "cutoff", "experiments"}`, and one when it ends, `new_value` `{"deleted", "experiments", "complete"}`, both with the run's id as `entity_id` and `events and assignments` as `entity_name`: counts only. A run that finds nothing to delete writes neither. A start entry with no finish entry: the run did not finish; some rows may be gone, or none. A global holdout's results read the start entries (see [Keeping entries](#keeping-entries-and-deleted-users)). See [Data Retention](../self-hosting/data-retention.md#the-record) |
 | `experiment_start`, `experiment_complete` | `experiment` | The experiment scheduler starts an experiment at its start date or scheduled resume, or completes it at its end date (also when `POST /experiments/schedules/process` runs it). `reason` is `scheduled start`, `scheduled resume` or `scheduled end` |
 | `guardrail_breached`, `guardrail_not_measured` | `experiment` | The experiment scheduler's check of a metric's guardrail (beta) changes its state and reason to `breached`, or to `not_measured` with a reason other than `not_checked_yet`: one entry each time. `new_value` is `{"guardrail_id", "state", "reason"}`; `reason` names the guardrail's id and its metric |
 | `experiment_pause` | `experiment` | A guardrail whose `action` is `pause` is breached and pauses the experiment, once. `reason` names the guardrail's id and its metric |
@@ -410,6 +411,7 @@ these reserved values:
 | `system:operator-cli` | An operator's command, `python -m backend.app.db.two_factor_reset`: each account whose two-step sign-in it resets |
 | `system:visual-editor` | The visual editor's sign-in: each editor link that came back after it was used, and each editor session that closes because of it |
 | `system:alert-hook` | An alert hook: each flag it rolls back and each rollout schedule it pauses on an outside monitor's alert; `reason` names the alert and the hook |
+| `system:data-retention` | The deletion by age (beta): the two entries of each run that deletes |
 
 An entry is automatic only when `user_id` is empty **and** `user_email` is one of these
 values. Deleting a user also empties `user_id` on their entries, but keeps their own
@@ -497,6 +499,10 @@ Nothing deletes audit entries: they are kept until someone removes them from the
 database. Deleting a user empties `user_id` on their entries and keeps `user_email`, so a
 deleted user's email address stays in the log, readable by everyone who reads every entry
 (see [Permissions](#permissions)).
+
+An ended measurable global holdout's results read the newest `retention_delete_started`
+entry: a holdout activated before its `cutoff` answers `deleted_by_age`. Removing those entries
+lifts that refusal.
 
 ---
 

@@ -81,6 +81,7 @@ PASSED_SETTINGS = (
     "COGNITO_CLIENT_ID",
     "COGNITO_DOMAIN",
     "LOCAL_AUTH_2FA_REQUIRED_ROLES",
+    "EVENT_AND_ASSIGNMENT_RETENTION_DAYS",
 )
 
 #: The flag relay's profile, and what the relay service must resolve to.

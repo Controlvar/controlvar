@@ -37,6 +37,11 @@ def test_analysis_history_is_kept_90_days():
     assert _default("ANALYSIS_HISTORY_RETENTION_DAYS") == 90
 
 
+def test_events_and_assignments_are_deleted_by_age_only_when_set():
+    """0 is off, the default: nothing is deleted by age."""
+    assert _default("EVENT_AND_ASSIGNMENT_RETENTION_DAYS") == 0
+
+
 def test_the_metrics_tick_purges_the_analysis_history(monkeypatch):
     """The purge has a caller: the metrics scheduler's tick runs it."""
     import asyncio

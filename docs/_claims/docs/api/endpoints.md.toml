@@ -2807,8 +2807,12 @@ text = "Description: Get user's experiment assignments"
 by = ["test:backend/tests/integration/api/test_tracking_api.py::TestUserAssignments::test_lists_assignments_for_user"]
 
 [[unit]]
-text = "active_only: boolean (default: true)"
+text = "active_only: boolean (default: true)."
 by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot"]
+
+[[unit]]
+text = "false also lists ended experiments' assignments, but none of an experiment whose assignments were deleted by age (Data Retention)."
+by = ["test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_active_only_false_no_longer_lists_a_deleted_experiment"]
 
 [[unit]]
 text = "Linked ids: for an id linked to another as one person (below), the list holds the person's assignments, one per experiment (the one stored first), each with user_id the id in the path."

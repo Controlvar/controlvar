@@ -2289,3 +2289,13 @@ by = [
 [[unit]]
 text = "POST /api/v1/feature-flags/import (beta) | #2216 | A new beta operation: import a flag document, format 1, with a dry run first (Data export)."
 by = ["test:backend/tests/unit/services/test_flag_document_import.py::test_the_import_is_a_beta_operation_whose_body_is_the_document"]
+
+[[unit]]
+text = "GET /api/v1/holdout/{holdout_id}/results (beta) | #2042 (data retention) | unavailable_reason gains the value deleted_by_age: an ended measurable holdout activated before the cut-off of a deletion by age (EVENT_AND_ASSIGNMENT_RETENTION_DAYS) answers it, with no groups and no difference, also after the setting is unset. With the setting never set, every answer is as before. The OpenAPI document changes in that enum and its description. See Data Retention."
+by = [
+    "test:backend/tests/integration/api/test_holdout_results.py::TestDeletedByAge::test_an_ended_holdout_activated_before_the_cutoff_is_refused",
+    "test:backend/tests/integration/api/test_holdout_results.py::TestDeletedByAge::test_with_no_entry_the_ended_holdout_is_measured",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_unset_three_ticks_change_no_row_and_no_answer",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

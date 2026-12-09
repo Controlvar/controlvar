@@ -106,7 +106,8 @@ A revenue, count, duration or custom metric whose variants have the same distrib
 
 | What you might expect | What happens instead |
 |---|---|
-| A retention policy | None exists. Nothing deletes events, assignments or audit records by age. One setting purges the platform's own analysis history: `ANALYSIS_HISTORY_RETENTION_DAYS` (default 90) deletes analysis snapshots and bandit-state history older than that, each time the metrics scheduler runs. |
+| Deleting old data by age unless you turn it on | Off by default. `EVENT_AND_ASSIGNMENT_RETENTION_DAYS` (beta) deletes an experiment's assignments and events once it has been completed or archived for that many days: [Data Retention](../self-hosting/data-retention.md). Events that name no experiment are never deleted by age, and nothing is deleted while a measurable global holdout is active. An experiment whose rows were all deleted is `INCONCLUSIVE`, because no assignments are stored for it. The AWS CDK app and installer cannot set it. One more setting purges the platform's own analysis history: `ANALYSIS_HISTORY_RETENTION_DAYS` (default 90) deletes analysis snapshots and bandit-state history older than that, each time the metrics scheduler runs. |
+| Every record of a user deleted by age | Only an ended experiment's assignments and events. Events that name no experiment, flag evaluations, error reports, LLM evaluations, event ids, id links, holdout membership, segment members, flag overrides and audit records are kept. |
 | Erasing one person's data from the dashboard | A superuser erases one app user's data with the API (beta): [Erase one app user's data](../api/erase-user-data.md). The dashboard has no control for it, and copies already exported to a warehouse or a backup are not touched. |
 
 ## Split URL testing

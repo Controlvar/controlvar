@@ -1,0 +1,319 @@
+# What verifies each unit of docs/self-hosting/data-retention.md.
+# The contract is scripts/doc_claims.py's docstring; check with
+# `python scripts/doc_claims.py check`.
+document = "docs/self-hosting/data-retention.md"
+
+[[unit]]
+text = "Data Retention (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "EVENT_AND_ASSIGNMENT_RETENTION_DAYS deletes the assignments and events of experiments that ended long enough ago."
+by = [
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_set_the_tick_deletes_the_due_rows_and_records_the_counts",
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_only_the_due_experiments_events_and_assignments_go",
+]
+
+[[unit]]
+text = "It is off by default."
+by = [
+    "test:backend/tests/unit/core/test_documented_defaults.py::test_events_and_assignments_are_deleted_by_age_only_when_set",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_unset_three_ticks_change_no_row_and_no_answer",
+]
+
+[[unit]]
+text = "What it deletes cannot be restored without a backup."
+by = ["test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::TestValues::test_the_sentence_word_for_word"]
+count = 2
+
+[[unit]]
+text = "What is deleted"
+by = ["exempt:label"]
+
+[[unit]]
+text = "With the setting at N days, every assignment and event of an experiment that has been completed or archived, with no change, for more than N days is deleted, whenever it was sent or dated."
+by = [
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_a_due_experiment_keeps_nothing_whatever_its_rows_dates",
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_the_cutoff_is_midnight_utc_days_plus_one_before_today",
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_nothing_of_a_draft_active_or_paused_experiment_is_deleted",
+]
+
+[[unit]]
+text = "Exactly: the experiment is COMPLETED or ARCHIVED and its updated_at is before 00:00 UTC today minus N + 1 days."
+by = [
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_the_cutoff_is_midnight_utc_days_plus_one_before_today",
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_nothing_of_a_draft_active_or_paused_experiment_is_deleted",
+]
+
+[[unit]]
+text = "Its assignments go first, then its events."
+by = ["test:backend/tests/integration/database/test_experiment_retention.py::test_assignments_go_before_events"]
+
+[[unit]]
+text = "The experiment, its variants and its metrics are kept."
+by = ["test:backend/tests/integration/database/test_experiment_retention.py::test_only_the_due_experiments_events_and_assignments_go"]
+
+[[unit]]
+text = "An event sent later with a deleted experiment's key is stored, and the next run deletes it."
+by = [
+    "test:backend/tests/integration/api/test_tracking_inactive_experiment_events.py::test_each_status_and_route_stores_the_variant_only_while_active",
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_a_late_event_each_run_makes_one_pair_each_run",
+]
+
+[[unit]]
+text = "Whatever moves an ended experiment's updated_at starts its N days again."
+by = ["test:backend/tests/integration/database/test_experiment_retention.py::test_the_cutoff_is_midnight_utc_days_plus_one_before_today"]
+
+[[unit]]
+text = "What is kept"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Events that name no experiment, flag-only events among them."
+by = ["test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_events_that_name_no_experiment_are_kept"]
+
+[[unit]]
+text = "Every row of a draft, active or paused experiment, whatever its age."
+by = ["test:backend/tests/integration/database/test_experiment_retention.py::test_nothing_of_a_draft_active_or_paused_experiment_is_deleted"]
+
+[[unit]]
+text = "Complete the experiments you have finished with, or their rows are never deleted."
+by = ["test:backend/tests/integration/database/test_experiment_retention.py::test_nothing_of_a_draft_active_or_paused_experiment_is_deleted"]
+
+[[unit]]
+text = "Everything, while a measurable global holdout is active or ended at or after the cut-off: nothing is deleted then."
+by = ["test:backend/tests/integration/database/test_experiment_retention.py::test_a_measurable_holdout_holds_the_run"]
+
+[[unit]]
+text = "A holdout that was active before the release that records who a holdout covers is not measurable (its results answer activated_before_measurement) and holds nothing."
+by = [
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_a_measurable_holdout_holds_the_run",
+    "test:backend/tests/integration/api/test_holdout_results.py::TestReasons::test_a_legacy_holdout_is_never_computed",
+]
+
+[[unit]]
+text = "An always-on measurable holdout means nothing is ever deleted."
+by = ["test:backend/tests/integration/database/test_experiment_retention.py::test_a_measurable_holdout_holds_the_run"]
+
+[[unit]]
+text = "An ended experiment's rows, while CUPED in an experiment that is not due itself could read its events as history."
+by = [
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_history_cuped_reads_is_kept",
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_the_cuped_hold_reaches_back_from_the_earlier_of_created_and_start",
+]
+
+[[unit]]
+text = "Every other table: flag evaluations (raw_metrics), error reports, LLM evaluations, event ids, links between user ids, holdout membership, segment members, flag overrides and the audit log."
+by = ["test:backend/tests/integration/database/test_experiment_retention.py::test_only_the_due_experiments_events_and_assignments_go"]
+
+[[unit]]
+text = "To remove one person's rows, see Erase one app user's data."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "Before you turn it on"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Save the results you need first, with GET /api/v1/export/reports/experiments/{experiment_id}."
+by = ["exempt:advice"]
+
+[[unit]]
+text = "Then list what is due."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "This is the query for N = 365 (366 is N + 1) in the default experimentation schema; on Docker Compose, docker compose exec postgres sh -c 'psql -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\"' opens a prompt on the bundled database."
+by = [
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_the_pages_listing_lists_exactly_what_a_run_deletes",
+    "test:backend/tests/unit/infrastructure/test_production_compose.py::test_compose_upgrade_keeps_the_postgres_volume",
+]
+
+[[unit]]
+text = "It ignores the holds, so it can list more than a run deletes, never less."
+by = ["test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_the_pages_listing_lists_exactly_what_a_run_deletes"]
+
+[[unit]]
+text = "Turn it on"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Install | How"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Docker Compose | EVENT_AND_ASSIGNMENT_RETENTION_DAYS=365 in .env, then docker compose up -d"
+by = [
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::TestCompose::test_a_dotenv_with_it_passes_it_as_typed",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::TestCompose::test_the_api_is_passed_the_setting_empty_by_default",
+]
+
+[[unit]]
+text = "Helm | api.extraEnv, with the value as a string, \"365\""
+by = [
+    "test:backend/tests/unit/chart/test_chart_render.py::test_the_two_step_roles_example_reaches_both_api_containers",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_the_aws_cdk_app_and_installer_do_not_pass_it",
+]
+
+[[unit]]
+text = "AWS CDK app and installer | Not passed"
+by = ["test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_the_aws_cdk_app_and_installer_do_not_pass_it"]
+
+[[unit]]
+text = "Unset, empty or 0 is off."
+by = [
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::TestValues::test_unset_is_off",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::TestValues::test_empty_only_spaces_or_0_is_off",
+]
+
+[[unit]]
+text = "A whole number of days from 90 to 3650 is on."
+by = [
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::TestValues::test_90_to_3650_in_digits_is_on",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::TestValues::test_anything_else_is_refused_with_one_sentence_from_both",
+]
+
+[[unit]]
+text = "Any other value stops the API starting, and the start-up check prints, for example: EVENT_AND_ASSIGNMENT_RETENTION_DAYS=' 90 ' is not accepted."
+by = [
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::TestValues::test_anything_else_is_refused_with_one_sentence_from_both",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::TestValues::test_a_refused_value_stops_the_start_up_check_with_exit_78",
+]
+
+[[unit]]
+text = "Write a whole number of days from 90 to 3650, in digits 0-9, or leave it empty (or 0) to delete nothing by age."
+by = ["test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::TestValues::test_the_sentence_word_for_word"]
+
+[[unit]]
+text = "Each API process logs one line when it starts, beginning Data retention is on or Data retention is off."
+by = ["test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_each_process_logs_one_start_line_on_or_off"]
+
+[[unit]]
+text = "A misspelt name reads as off."
+by = ["test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_a_misspelt_name_reads_as_off"]
+
+[[unit]]
+text = "When it runs"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The metrics scheduler runs it every 15 minutes, after its aggregation, in the API process that holds the scheduler's lock."
+by = [
+    "test:backend/tests/unit/core/test_metrics_scheduler.py::test_the_scheduler_the_api_starts_runs_every_15_minutes",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_set_the_tick_deletes_the_due_rows_and_records_the_counts",
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_a_second_runner_skips_while_the_first_holds_the_lock",
+]
+
+[[unit]]
+text = "Nothing is deleted in a process's first hour."
+by = ["test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_nothing_is_deleted_in_the_first_hour_and_one_line_says_when"]
+
+[[unit]]
+text = "Once in that hour it logs how many ended experiments are due and when deleting can start, for example Data retention: 3 ended experiments are due; nothing is deleted before 13:05 UTC."
+by = ["test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_nothing_is_deleted_in_the_first_hour_and_one_line_says_when"]
+
+[[unit]]
+text = "Unset the value in that hour to delete nothing."
+by = ["exempt:advice"]
+
+[[unit]]
+text = "A run stops after 10 seconds, or when the API is shutting down, and the next one goes on."
+by = [
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_a_run_past_its_budget_stops_before_the_next_chunk",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_stop_ends_a_run_after_its_current_chunk",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_only_a_complete_run_waits_for_the_next_midnight",
+]
+
+[[unit]]
+text = "After a run that deletes all it may, the next starts after 00:00 UTC."
+by = [
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_after_a_complete_run_nothing_runs_until_the_next_midnight",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_only_a_complete_run_waits_for_the_next_midnight",
+]
+
+[[unit]]
+text = "A run that fails counts as a failed item in the metrics scheduler's run."
+by = ["test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_a_run_that_fails_is_not_a_successful_tick"]
+
+[[unit]]
+text = "A lower value deletes more at the next run."
+by = ["test:backend/tests/integration/database/test_experiment_retention.py::test_the_cutoff_is_midnight_utc_days_plus_one_before_today"]
+
+[[unit]]
+text = "Raising it, 0 or unsetting it brings nothing back."
+by = ["exempt:theory"]
+
+[[unit]]
+text = "Results afterwards"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A large experiment's rows go over several runs, assignments first; between runs its results can show part of its numbers."
+by = [
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_assignments_go_before_events",
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_a_run_past_its_budget_stops_before_the_next_chunk",
+]
+
+[[unit]]
+text = "Once all its rows are gone, the experiment's results show no users and recommend INCONCLUSIVE, saying that no assignments are stored for it: none were made, or they have been deleted."
+by = ["test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_once_its_rows_are_gone_the_results_show_no_users"]
+
+[[unit]]
+text = "A run does not clear cached results, so for up to 24 hours they can show the numbers from before it; POST /api/v1/results/{experiment_id}/invalidate-cache clears them at once."
+by = [
+    "test:backend/tests/unit/api/test_results_stored_settings.py::test_results_are_kept_300_seconds_while_running_and_86400_otherwise",
+    "test:backend/tests/unit/api/test_documented_limits.py::test_every_delete_statement_and_call_is_in_the_inventory",
+]
+
+[[unit]]
+text = "GET /api/v1/tracking/assignments/{user_id}?active_only=false no longer lists it."
+by = ["test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_active_only_false_no_longer_lists_a_deleted_experiment"]
+
+[[unit]]
+text = "An ended measurable global holdout activated before a run's cut-off answers deleted_by_age, with no groups and no difference."
+by = [
+    "test:backend/tests/integration/api/test_holdout_results.py::TestDeletedByAge::test_an_ended_holdout_activated_before_the_cutoff_is_refused",
+    "test:backend/tests/integration/api/test_holdout_results.py::TestDeletedByAge::test_an_active_holdout_is_not_refused",
+    "test:backend/tests/integration/api/test_holdout_results.py::TestReasons::test_a_legacy_holdout_is_never_computed",
+]
+
+[[unit]]
+text = "Its results read the runs' start entries in the audit log on every request, so this stays after the setting is unset."
+by = ["test:backend/tests/integration/api/test_holdout_results.py::TestDeletedByAge::test_an_ended_holdout_activated_before_the_cutoff_is_refused"]
+
+[[unit]]
+text = "Removing those entries lifts it."
+by = ["test:backend/tests/integration/api/test_holdout_results.py::TestDeletedByAge::test_with_no_entry_the_ended_holdout_is_measured"]
+
+[[unit]]
+text = "A holdout activated after a run measures only the rows that are left."
+by = ["test:backend/tests/integration/api/test_holdout_results.py::TestDeletedByAge::test_a_holdout_activated_after_the_cutoff_is_measured"]
+
+[[unit]]
+text = "The record"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Each run that deletes writes two audit entries by system:data-retention, with the run's id as entity_id: retention_delete_started before anything is deleted, and retention_deleted when it ends, with the counts."
+by = [
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_a_run_that_deletes_writes_one_pair_with_its_counts",
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_nothing_due_writes_no_entry",
+]
+
+[[unit]]
+text = "Neither holds a user id or an experiment's key."
+by = [
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_no_user_id_or_due_experiments_key_is_in_a_log_line_or_an_entry",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_set_the_tick_deletes_the_due_rows_and_records_the_counts",
+]
+
+[[unit]]
+text = "A start with no finish: some rows may be gone, or none."
+by = [
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_a_finish_entry_that_cannot_be_written_is_one_error_and_one_count",
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_a_failure_inside_a_chunk_loses_only_that_chunk",
+]
+
+[[unit]]
+text = "See Audit Logging."
+by = ["exempt:navigation"]

@@ -18,6 +18,10 @@ What each test pins, and the change that turns it red:
 * Untagged events count like tagged ones.
 * The reasons, the minimum of 100 per group, access for all four roles, the
   route order against ``/check/{user_id}``, the notice copy, 404 and 422s.
+* Deleted by age: an ended holdout activated before the newest deletion's
+  cut-off answers ``deleted_by_age`` with no groups, with the setting set or
+  unset and with or without a finish entry (read the finish entry, or the
+  setting, and one case is measured).
 """
 
 from __future__ import annotations
@@ -29,13 +33,16 @@ import pytest
 from sqlalchemy import insert, update
 
 from backend.app.core.analysis_status import ANALYSIS_STATUS
+from backend.app.core.config import settings
 from backend.app.models.assignment import Assignment
+from backend.app.models.audit_log import ActionType, AuditLog, EntityType
 from backend.app.models.event import Event
 from backend.app.models.experiment import Experiment, ExperimentStatus, Variant
 from backend.app.models.global_holdout import LEGACY_HOLDOUT_SALT, GlobalHoldout
 from backend.app.models.holdout_population import HoldoutPopulation
 from backend.app.models.user import User, UserRole
 from backend.app.services.assignment_service import AssignmentService
+from backend.app.services.audit_service import SYSTEM_DATA_RETENTION, AuditService
 from backend.app.services.event_matching import EXPOSURE_EVENT_TYPES
 from backend.app.services.global_holdout_service import (
     GlobalHoldoutService,
@@ -591,6 +598,122 @@ class TestReasons:
             "window. Check the event name."
         )
         assert [g["conversions"] for g in body["groups"]] == [0, 0]
+
+
+# ---------------------------------------------------------------------------
+# Deleted by age (#2042): an ended holdout activated before the newest
+# deletion's cut-off is refused, read from the start entry on every request
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def retention_entries(db_session):
+    """Writes a deletion by age's audit entries as the run writes them, and
+    removes them afterwards: the refusal reads the newest start entry in the
+    whole table."""
+    written: list = []
+
+    def write(cutoff: datetime, *, finished: bool = True) -> None:
+        run_id = uuid.uuid4()
+        AuditService.record(
+            db_session,
+            actor=SYSTEM_DATA_RETENTION,
+            action=ActionType.RETENTION_DELETE_STARTED,
+            entity_type=EntityType.DATA_RETENTION,
+            entity_id=run_id,
+            entity_name="events and assignments",
+            after={"days": 365, "cutoff": cutoff.isoformat(), "experiments": 1},
+        )
+        if finished:
+            AuditService.record(
+                db_session,
+                actor=SYSTEM_DATA_RETENTION,
+                action=ActionType.RETENTION_DELETED,
+                entity_type=EntityType.DATA_RETENTION,
+                entity_id=run_id,
+                entity_name="events and assignments",
+                after={
+                    "deleted": {"assignments": 10, "events": 10},
+                    "experiments": 1,
+                    "complete": True,
+                },
+            )
+        db_session.commit()
+        written.append(run_id)
+
+    yield write
+    db_session.rollback()
+    db_session.query(AuditLog).filter(AuditLog.entity_id.in_(written)).delete(
+        synchronize_session=False
+    )
+    db_session.commit()
+
+
+#: A cut-off after T0, the ended holdout's activation.
+CUTOFF = datetime(2026, 10, 1, tzinfo=UTC)
+DELETED_BY_AGE_MESSAGE = (
+    "Some of the assignments and events this holdout compares were deleted by "
+    "age after it ended, so it can no longer be measured."
+)
+
+
+class TestDeletedByAge:
+    @pytest.mark.regression
+    @pytest.mark.parametrize("days", [365, 0], ids=["set", "unset"])
+    @pytest.mark.parametrize("finished", [True, False], ids=["finished", "no-finish"])
+    def test_an_ended_holdout_activated_before_the_cutoff_is_refused(
+        self, world, admin_client, retention_entries, monkeypatch, days, finished
+    ):
+        """Still refused once the setting is unset, and after a start entry
+        with no finish."""
+        monkeypatch.setattr(settings, "EVENT_AND_ASSIGNMENT_RETENTION_DAYS", days)
+        holdout = world.holdout(activated_at=T0, deactivated_at=END)
+        _populate(world, holdout, 100, 100, 5, 5)
+        retention_entries(CUTOFF, finished=finished)
+
+        body = _results(admin_client, holdout)
+
+        assert body["unavailable_reason"] == "deleted_by_age"
+        assert body["message"] == DELETED_BY_AGE_MESSAGE
+        assert body["groups"] == [] and body["difference"] is None
+        assert body["window_end"] is None and body["excluded_users"] is None
+
+    def test_with_no_entry_the_ended_holdout_is_measured(self, world, admin_client):
+        holdout = world.holdout(activated_at=T0, deactivated_at=END)
+
+        body = _results(admin_client, holdout)
+
+        assert body["unavailable_reason"] != "deleted_by_age"
+        assert body["window_end"] is not None
+
+    def test_a_holdout_activated_after_the_cutoff_is_measured(
+        self, world, admin_client, retention_entries
+    ):
+        now = datetime.now(UTC)
+        holdout = world.holdout(
+            activated_at=now - timedelta(days=5), deactivated_at=now - timedelta(days=1)
+        )
+        _populate(world, holdout, 100, 100, 2, 10)
+        retention_entries(now - timedelta(days=30))
+
+        body = _results(admin_client, holdout)
+
+        assert body["unavailable_reason"] is None
+        assert body["difference"] is not None
+
+    def test_an_active_holdout_is_not_refused(
+        self, world, admin_client, retention_entries
+    ):
+        """Nothing is deleted while a measurable holdout is active, so the
+        refusal is for ended holdouts only."""
+        holdout = world.holdout(activated_at=_recent() - timedelta(days=60))
+        _populate(world, holdout, 100, 100, 2, 10)
+        retention_entries(datetime.now(UTC) - timedelta(days=30))
+
+        body = _results(admin_client, holdout)
+
+        assert body["unavailable_reason"] is None
+        assert body["difference"] is not None
 
 
 # ---------------------------------------------------------------------------

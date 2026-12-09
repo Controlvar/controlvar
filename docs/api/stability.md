@@ -272,6 +272,7 @@ Stable operations changed this way:
 | `GET /api/v1/export/flags` (beta) | #2216 | A new beta operation: every flag and segment as one document, format 1 ([Data export](data-export.md#get-apiv1exportflags-beta)). |
 | `PUT /api/v1/segments/{segment_id}` | #2216 | A `description` over 512 characters answers 422 at `["body", "description"]`, as a create already did, and nothing is changed; it used to be stored. A description stored before is read back unchanged, and the flag document export refuses its segment (`invalid`) until it is shortened. The request schema's `description` gains `maxLength` 512. |
 | `POST /api/v1/feature-flags/import` (beta) | #2216 | A new beta operation: import a flag document, format 1, with a dry run first ([Data export](data-export.md#post-apiv1feature-flagsimport-beta)). |
+| `GET /api/v1/holdout/{holdout_id}/results` (beta) | #2042 (data retention) | `unavailable_reason` gains the value `deleted_by_age`: an ended measurable holdout activated before the cut-off of a deletion by age (`EVENT_AND_ASSIGNMENT_RETENTION_DAYS`) answers it, with no groups and no difference, also after the setting is unset. With the setting never set, every answer is as before. The OpenAPI document changes in that enum and its description. See [Data Retention](../self-hosting/data-retention.md#results-afterwards). |
 
 ## Deprecated operations
 
