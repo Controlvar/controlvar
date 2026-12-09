@@ -16,8 +16,10 @@ recorded:
   automatic rollbacks switched off each answer 200 with their own outcome;
 * the body is refused (422) for anything but its three fields, and ``title``
   is never refused for what it says and never leaves ``last_result``;
-* with the rate limiter on, requests to other hook ids do not spend the real
-  hook's budget; a failure inside the receiver logs no token.
+* with the rate limiter on, requests to other hook ids, and requests to the
+  hook's own path without its token, do not spend the real hook's budget,
+  and its own token is still limited; a failure inside the receiver logs no
+  token.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
+from backend.app.core.alert_hook_tokens import generate_token
 from backend.app.main import app
 from backend.app.middleware.rate_limiter import (
     RateLimitMiddleware,
@@ -582,6 +585,46 @@ def test_requests_to_other_ids_do_not_spend_the_hooks_budget(
         hook["url_path"], json=alert(), headers={TOKEN_HEADER: hook["token"]}
     )
     assert response.status_code == 200, response.text
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize(
+    "sender", ["a wrong token", "no token", "another hook's token"]
+)
+def test_requests_without_the_hooks_token_do_not_spend_its_budget(
+    client, fresh, db_session, superuser, switch, sent, limited, sender
+):
+    flag = make_flag(db_session)
+    hook = create_hook(client, superuser, [flag])
+    other = create_hook(client, superuser, [make_flag(db_session)])
+    headers = {
+        "a wrong token": {TOKEN_HEADER: generate_token()},
+        "no token": {},
+        "another hook's token": {TOKEN_HEADER: other["token"]},
+    }[sender]
+    for _ in range(300):
+        response = limited.post(hook["url_path"], json=alert(), headers=headers)
+        assert response.status_code == 401
+    response = limited.post(
+        hook["url_path"], json=alert(), headers={TOKEN_HEADER: hook["token"]}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["outcome"] == "acted"
+    assert state(fresh, [flag.id]).flags == (("active", 10),)
+
+
+def test_the_hooks_own_token_is_still_limited(client, db_session, superuser, limited):
+    hook = create_hook(client, superuser, [make_flag(db_session)])
+    codes = [
+        limited.post(
+            hook["url_path"],
+            json=alert(status="resolved"),
+            headers={TOKEN_HEADER: hook["token"]},
+        ).status_code
+        for _ in range(301)
+    ]
+    assert codes[:300] == [200] * 300
+    assert codes[300] == 429
 
 
 def test_the_limiter_does_count_one_path(client, db_session, superuser, limited):
