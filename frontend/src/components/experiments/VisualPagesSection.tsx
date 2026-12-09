@@ -13,6 +13,7 @@ import {
 } from '@/components/experiments/visualDraft';
 import { OffSiteWarnings } from '@/components/experiments/OffSiteWarnings';
 import { VisualPreviewControls } from '@/components/experiments/VisualPreviewControls';
+import { SiteOrigins } from '@/components/experiments/SiteOrigins';
 import { WebsiteKeys } from '@/components/experiments/WebsiteKeys';
 
 /** `loading` and `error`: the page is reading the experiment again (after Reload). */
@@ -23,7 +24,8 @@ interface VisualPagesSectionProps {
   status?: VisualSectionStatus;
   /**
    * Whether the user may change the experiment: the preview controls, which
-   * make a preview link, show only then.
+   * make a preview link, and the check of which sites the server accepts
+   * show only then.
    */
   mayChange?: boolean;
 }
@@ -38,7 +40,8 @@ interface VisualPagesSectionProps {
  * changes are fixed. A stored value this page cannot read shows the error
  * text rather than part of the list. A variant's off-site links and images
  * are warned about; a user who may change the experiment gets each variant's
- * preview controls; and each site the pages are on offers a website key.
+ * preview controls and whether the server accepts each site; and each site
+ * the pages are on offers a website key.
  */
 export function VisualPagesSection({ experiment, status = 'ready', mayChange = false }: VisualPagesSectionProps) {
   if (!isVisualExperiment(experiment)) return null;
@@ -116,6 +119,7 @@ export function VisualPagesSection({ experiment, status = 'ready', mayChange = f
               </li>
             ))}
           </ul>
+          {mayChange && <SiteOrigins editorUrl={readEditorUrl(experiment)} pages={pages} />}
           <WebsiteKeys hosts={pageHosts(pages)} />
         </>
       )}

@@ -54,8 +54,11 @@ import { useCupedResults } from '@/components/results/Cuped/useCupedResults';
 import {
   BALANCED_BREAKDOWN,
   BreakdownSelector,
+  WEBSITE_BREAKDOWN_OPTIONS,
 } from '@/components/results/Breakdowns/BreakdownSelector';
 import { SegmentComparisonTable } from '@/components/results/Breakdowns/SegmentComparisonTable';
+import { WebsiteBreakdownTable } from '@/components/results/Breakdowns/WebsiteBreakdownTable';
+import { isVisualExperiment } from '@/components/experiments/visualDraft';
 import { BalancedGroupsView } from '@/components/results/Breakdowns/BalancedGroupsView';
 import { balancedOptionLabel, balances } from '@/components/results/Breakdowns/balancedGroups';
 // EP-058: Real-time WebSocket Streaming Results
@@ -117,6 +120,11 @@ interface ExperimentReading {
   cupedMethod: 'cuped' | 'cuped_plus' | null;
   /** Each variant's name by id (the CUPED tab's "vs {control}"). */
   variantNames: Record<string, string>;
+  /**
+   * Whether it is a visual experiment (#1545): its Breakdowns tab then offers
+   * the website details. False when the experiment could not be read.
+   */
+  visual: boolean;
 }
 
 /** The method of the experiment's `variance_reduction_config`, when it uses CUPED. */
@@ -227,6 +235,7 @@ async function readExperiment(experimentId: string): Promise<ExperimentReading> 
     const balanceWithin = balances(balance) ? balance : null;
     const cupedMethod = cupedMethodOf(experiment?.variance_reduction_config);
     const variantNames = variantNamesOf(experiment?.variants);
+    const visual = experiment ? isVisualExperiment(experiment) : false;
     if (experiment?.correction_method && typeof experiment.confidence_level === 'number') {
       return {
         settings: {
@@ -241,6 +250,7 @@ async function readExperiment(experimentId: string): Promise<ExperimentReading> 
         balanceWithin,
         cupedMethod,
         variantNames,
+        visual,
       };
     }
     return {
@@ -253,6 +263,7 @@ async function readExperiment(experimentId: string): Promise<ExperimentReading> 
       balanceWithin,
       cupedMethod,
       variantNames,
+      visual,
     };
   } catch {
     // Fall through: the results request goes without settings.
@@ -267,6 +278,7 @@ async function readExperiment(experimentId: string): Promise<ExperimentReading> 
     balanceWithin: null,
     cupedMethod: null,
     variantNames: {},
+    visual: false,
   };
 }
 
@@ -514,6 +526,8 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
   // or cuped_plus, and asks for nothing until it is first opened.
   const [cupedMethod, setCupedMethod] = useState<'cuped' | 'cuped_plus' | null>(null);
   const [variantNames, setVariantNames] = useState<Record<string, string>>({});
+  // #1545: a visual experiment's Breakdowns tab offers the website details.
+  const [visual, setVisual] = useState(false);
   const cuped = useCupedResults(experimentId, cupedMethod !== null && activeTab === 'cuped');
 
   const fetchSampleSize = useCallback(async (overrides: SampleSizeOverrides = {}) => {
@@ -564,6 +578,7 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
         setBalanceWithin(reading.balanceWithin);
         setCupedMethod(reading.cupedMethod);
         setVariantNames(reading.variantNames);
+        setVisual(reading.visual);
         return settings
           ? ResultsService.getResults(experimentId, settings)
           : ResultsService.getResults(experimentId);
@@ -1192,6 +1207,7 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
                   value={selectedBreakdown}
                   onChange={chooseBreakdown}
                   balancedLabel={balanceWithin ? balancedOptionLabel(balanceWithin) : undefined}
+                  options={visual ? WEBSITE_BREAKDOWN_OPTIONS : undefined}
                 />
               </div>
 
@@ -1202,8 +1218,16 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
                 </div>
               )}
 
-              {!breakdownLoading && !showsBalanced && breakdown && (
+              {!breakdownLoading && !showsBalanced && breakdown && !visual && (
                 <SegmentComparisonTable breakdown={breakdown} metrics={results.metrics} />
+              )}
+
+              {!breakdownLoading && !showsBalanced && breakdown && visual && (
+                <WebsiteBreakdownTable
+                  key={breakdown.dimension}
+                  breakdown={breakdown}
+                  metrics={results.metrics}
+                />
               )}
 
               {!breakdownLoading && showsBalanced && balancedGroups && balanceWithin && (

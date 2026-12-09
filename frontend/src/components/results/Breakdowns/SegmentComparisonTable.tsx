@@ -6,7 +6,12 @@
  */
 
 import React from 'react';
-import { DimensionalBreakdownResponse, MetricResult, SegmentBreakdown } from '@/types/results';
+import {
+  DimensionalBreakdownResponse,
+  MetricResult,
+  SegmentBreakdown,
+  SegmentVariantResult,
+} from '@/types/results';
 import {
   NOT_ENOUGH_DATA,
   capitalised,
@@ -108,37 +113,54 @@ export function HteWarning({ warning }: { warning: string }) {
   );
 }
 
-/**
- * A breakdown's column headers; `first` names the rows ("Segment"), and
- * `meanLabel` the value column of a breakdown that compared means ("Revenue
- * per user"; "Mean" without it).
- */
-export function SegmentTableHead({ first, meanLabel }: { first: string; meanLabel?: string | null }) {
+export interface SegmentTableHeadProps {
+  /** Names the rows ("Segment"). */
+  first: string;
+  /**
+   * Names the value column of a breakdown that compared means ("Revenue per
+   * user"; "Mean" without it).
+   */
+  meanLabel?: string | null;
+  /** Each header cell is a column header (`scope="col"`). */
+  scoped?: boolean;
+  /** The last column's header, in place of the significance one. */
+  last?: string;
+}
+
+/** A breakdown's column headers. */
+export function SegmentTableHead({ first, meanLabel, scoped = false, last }: SegmentTableHeadProps) {
+  const scope = scoped ? 'col' : undefined;
   return (
     <thead className="bg-slate-50">
       <tr>
-        <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
+        <th scope={scope} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
           {first}
         </th>
-        <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wide text-slate-500">
+        <th scope={scope} className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wide text-slate-500">
           Sample
         </th>
-        <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wide text-slate-500">
+        <th scope={scope} className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wide text-slate-500">
           Variant
         </th>
-        <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wide text-slate-500">
+        <th scope={scope} className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wide text-slate-500">
           {meanLabel ? capitalised(meanLabel) : 'Mean'}
         </th>
-        <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wide text-slate-500">
+        <th scope={scope} className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wide text-slate-500">
           p-value (unadjusted)
         </th>
-        <th className="px-4 py-3 text-left text-xs font-medium tracking-wide text-slate-500">
-          {/* The breakdown keeps the raw p and moves the threshold:
-              significant means p below the Bonferroni-adjusted alpha
-              (its value is in the note above). */}
-          <span className="uppercase">Significance</span>{' '}
-          <span className="normal-case">at adjusted (Bonferroni) α</span>
-        </th>
+        {last !== undefined ? (
+          <th scope={scope} className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-slate-500">
+            {last}
+          </th>
+        ) : (
+          <th className="px-4 py-3 text-left text-xs font-medium tracking-wide text-slate-500">
+            {/* The breakdown keeps the raw p and moves the threshold:
+                significant means p below the Bonferroni-adjusted alpha
+                (its value is in the note above). */}
+            <span className="uppercase">Significance</span>{' '}
+            <span className="normal-case">at adjusted (Bonferroni) α</span>
+          </th>
+        )}
       </tr>
     </thead>
   );
@@ -155,10 +177,21 @@ export interface SegmentRowsProps {
   label?: (value: string) => string;
   /** The rows' means are amounts per user, not shares: never written as a percentage. */
   asMean?: boolean;
+  /** A treatment's last cell, in place of its significance badge. */
+  reading?: (variant: SegmentVariantResult) => React.ReactNode;
+  /** Shown in a segment's first cell, after its size. */
+  after?: (segment: SegmentBreakdown) => React.ReactNode;
 }
 
 /** A breakdown's body rows: one per segment and variant, the segment named once. */
-export function SegmentRows({ segments, rowHeaders = false, label, asMean = false }: SegmentRowsProps) {
+export function SegmentRows({
+  segments,
+  rowHeaders = false,
+  label,
+  asMean = false,
+  reading,
+  after,
+}: SegmentRowsProps) {
   const FirstCell = rowHeaders ? 'th' : 'td';
   return (
     <>
@@ -176,6 +209,7 @@ export function SegmentRows({ segments, rowHeaders = false, label, asMean = fals
                 <span className="ml-1.5 text-xs text-slate-500">
                   (n={seg.sample_size.toLocaleString()})
                 </span>
+                {after?.(seg)}
               </FirstCell>
             ) : null}
             <td className="px-4 py-3 text-right text-sm text-slate-600">
@@ -204,9 +238,8 @@ export function SegmentRows({ segments, rowHeaders = false, label, asMean = fals
                   : NOT_ENOUGH_DATA}
             </td>
             <td className="px-4 py-3 text-sm">
-              {!v.is_control && (
-                <SignificanceBadge isSignificant={v.is_significant} />
-              )}
+              {!v.is_control &&
+                (reading ? reading(v) : <SignificanceBadge isSignificant={v.is_significant} />)}
             </td>
           </tr>
         ))
