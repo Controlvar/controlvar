@@ -10,8 +10,9 @@ is refused.  Nothing is escaped.
 
 * **Identifiers** (table parts, column names) fully match their dialect's
   part pattern and are then quoted by us: double quotes for Snowflake, Athena
-  and Amazon Redshift, backticks for BigQuery.  None of the patterns admits a
-  quote character, so a quoted identifier cannot be closed early.
+  and Amazon Redshift, backticks for BigQuery and Databricks.  None of the
+  patterns admits a quote character, so a quoted identifier cannot be closed
+  early.
 * **String literals** in filters fully match ``[A-Za-z0-9 _.:@/+-]{1,256}``
   and are wrapped in single quotes by us.  The class has no quote, backslash,
   semicolon, asterisk, control character or line separator.
@@ -41,7 +42,7 @@ FilterLiteral = Union[str, bool, int]
 MAX_FILTERS: Final = 5
 MAX_IN_VALUES: Final = 50
 #: The range a filter integer may carry: a signed 64-bit value, the widest
-#: integer type all four warehouses share (Redshift's BIGINT is 64-bit).
+#: integer type all five warehouses share (Redshift's BIGINT is 64-bit).
 MIN_INT_LITERAL: Final = -(2**63)
 MAX_INT_LITERAL: Final = 2**63 - 1
 
@@ -61,6 +62,15 @@ _ATHENA_PART: Final = re.compile(r"[a-z0-9_]{1,255}")
 #: case unless the cluster enables case-sensitive identifiers; a source's
 #: names are matched to the table's own (DescribeTable) when it is validated.
 _REDSHIFT_PART: Final = re.compile(r"[A-Za-z_][A-Za-z0-9_$]{0,126}")
+#: A Databricks catalog, schema or table name: letters, digits and _, with a
+#: single hyphen allowed between two of them (``main-prod``), at most 255
+#: characters.  The lookahead holds the length; the rest refuses a leading,
+#: trailing or doubled hyphen.  No ``$``.
+_DATABRICKS_PART: Final = re.compile(
+    r"(?=[A-Za-z0-9_-]{1,255}(?![A-Za-z0-9_-]))[A-Za-z0-9_](?:-?[A-Za-z0-9_]){0,254}"
+)
+#: A Databricks column: a letter or _, then letters, digits and _.  No ``$``.
+_DATABRICKS_COLUMN: Final = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,254}")
 
 
 class WarehouseQueryRefused(ValueError):
@@ -83,12 +93,15 @@ class IdentifierRules:
 
     name: str
     #: One pattern per part of a table reference, in order; the count is
-    #: exact (Snowflake and BigQuery 3, Athena and Redshift 2).
+    #: exact (Snowflake, BigQuery and Databricks 3, Athena and Redshift 2).
     table_parts: tuple[re.Pattern[str], ...]
     table_part_names: tuple[str, ...]
     column: re.Pattern[str]
     quote_open: str
     quote_close: str
+    #: First parts that are refused, in lower case; a part is compared in
+    #: lower case, so the letter case it is written in does not matter.
+    refused_first_parts: frozenset[str] = frozenset()
 
 
 SNOWFLAKE: Final = IdentifierRules(
@@ -124,10 +137,24 @@ REDSHIFT: Final = IdentifierRules(
     quote_open='"',
     quote_close='"',
 )
+#: Databricks: ``catalog.schema.table`` (Unity Catalog), in backticks.  Three
+#: catalogs are not read, in any letter case: ``hive_metastore``, ``system``
+#: and ``samples``.
+DATABRICKS: Final = IdentifierRules(
+    name="databricks",
+    table_parts=(_DATABRICKS_PART, _DATABRICKS_PART, _DATABRICKS_PART),
+    table_part_names=("catalog", "schema", "table"),
+    column=_DATABRICKS_COLUMN,
+    quote_open="`",
+    quote_close="`",
+    refused_first_parts=frozenset({"hive_metastore", "system", "samples"}),
+)
 
 #: The dialects a connection can have.  The DuckDB rules the tests use are
 #: defined in the tests, not here.
-IDENTIFIER_RULES: Final = {r.name: r for r in (SNOWFLAKE, BIGQUERY, ATHENA, REDSHIFT)}
+IDENTIFIER_RULES: Final = {
+    r.name: r for r in (SNOWFLAKE, BIGQUERY, ATHENA, REDSHIFT, DATABRICKS)
+}
 
 
 def _fully_matches(pattern: re.Pattern[str], value: object) -> bool:
@@ -157,7 +184,12 @@ def parse_table_reference(rules: IdentifierRules, text: object) -> tuple[str, ..
 def validate_table_parts(
     rules: IdentifierRules, parts: Sequence[object]
 ) -> tuple[str, ...]:
-    """Check an already split table reference; return it as a tuple."""
+    """Check an already split table reference; return it as a tuple.
+
+    Every table path comes through here (parsing a reference, rendering one,
+    checking a source), so a first part the dialect refuses is refused here
+    once for all of them.
+    """
     expected = len(rules.table_parts)
     if len(parts) != expected:
         raise WarehouseQueryRefused(
@@ -173,6 +205,8 @@ def validate_table_parts(
         if not _fully_matches(pattern, part):
             raise _refuse_identifier(f"table {part_name}")
         checked.append(part)  # type: ignore[arg-type]
+    if checked[0].lower() in rules.refused_first_parts:
+        raise _refuse_identifier(f"table {rules.table_part_names[0]}")
     return tuple(checked)
 
 

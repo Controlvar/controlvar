@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from modules.backend.app.services.warehouse_sufficient_stats import (
     SCHEMA_ID,
     WarehouseResultRefused,
     parse_diagnostics_rows,
+    parse_float,
     parse_metric_rows,
 )
 
@@ -94,6 +97,32 @@ def test_counts_may_arrive_as_integers():
 )
 def test_invalid_values_refused(overrides):
     assert _code([_row(**overrides)]) == "result_invalid"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("1.0E10", 1.0e10),
+        ("1.0E-7", 1.0e-7),
+        ("0.30000000000000004", 0.30000000000000004),
+        ("-0.0", -0.0),
+    ],
+)
+def test_float_text_in_exponent_and_signed_forms_parses_exactly(text, expected):
+    """A plain cast of a DOUBLE to text may come back in exponent form, or as
+    a negative zero; each parses to the exact float, its text kept."""
+    number, kept = parse_float(text, "sum_d")
+    assert number == expected
+    # -0.0 == 0.0, so the sign is checked on its own.
+    assert math.copysign(1.0, number) == math.copysign(1.0, expected)
+    assert kept == text
+
+
+@pytest.mark.parametrize("text", ["NaN", "Infinity", ""])
+def test_float_text_that_is_not_a_finite_number_is_refused(text):
+    with pytest.raises(WarehouseResultRefused) as refused:
+        parse_float(text, "sum_d")
+    assert refused.value.code == "result_invalid"
 
 
 def test_duplicate_variant_refused():
