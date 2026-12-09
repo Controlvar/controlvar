@@ -114,13 +114,18 @@ class MetricsService:
         targeting_rule_id: Optional[str] = None,
         segment_id: Optional[UUID] = None,
         latency_ms: Optional[float] = None,
+        value: Optional[float] = None,
     ) -> RawMetric:
         """
         Record a feature flag evaluation.
 
-        The ``flag_evaluation`` row carries no metadata: neither the
-        evaluation's result nor the targeting context the client sent (the
-        user's attributes) is stored.
+        The ``flag_evaluation`` row carries no metadata: the targeting
+        context the client sent (the user's attributes) is not stored. Its
+        ``value`` is the evaluation's result when the percentage rollout
+        decided it (1.0 on, 0.0 off), and NULL when anything else did (a
+        targeting rule, an inactive flag, an error): a rollout schedule's
+        guardrails compare the users the rollout served the flag to with
+        those it did not (#2218).
 
         Args:
             db: Database session
@@ -129,6 +134,8 @@ class MetricsService:
             targeting_rule_id: ID of the matched targeting rule if any
             segment_id: ID of the matched segment if any
             latency_ms: Time taken to evaluate the flag in milliseconds
+            value: 1.0 or 0.0 for an answer the percentage rollout decided,
+                else None
 
         Returns:
             The created raw metric
@@ -140,6 +147,7 @@ class MetricsService:
             user_id=user_id,
             targeting_rule_id=targeting_rule_id,
             segment_id=segment_id,
+            value=value,
         )
 
         metric = MetricsService.record_metric(db, metric_data)

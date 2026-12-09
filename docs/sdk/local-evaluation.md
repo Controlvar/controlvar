@@ -266,6 +266,11 @@ no rule:
   attributed to a rule;
 - **unique users** are under-counted: only evaluations made on the server carry a user id.
 
+A [rollout schedule's guardrail](../feature-flags/rollouts.md#guardrails-beta) on a flag
+evaluated locally reads not measured (`evaluated_locally`) while any count is reported in its
+window, and a metric-based stage of that schedule holds. Unlike an error rate, which reads 0 with
+no counts, it never reads as no breach.
+
 ## The server side, step by step
 
 What the SDKs do, with `curl`, against a running stack. Run these in one terminal, in order; each

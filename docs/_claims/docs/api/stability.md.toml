@@ -1580,6 +1580,30 @@ by = [
 ]
 
 [[unit]]
+text = "POST /api/v1/rollout-schedules/, GET /api/v1/rollout-schedules/, GET/PUT /api/v1/rollout-schedules/{schedule_id}, POST /api/v1/rollout-schedules/{schedule_id}/activate, /pause, /cancel | #2218 | Additive. A schedule gains guardrails (beta), set on create or on a PUT of a draft or paused schedule (A rollout schedule's guardrails); every answer carries them, [] for none. A request that sends no guardrail is answered as before, but a schedule with a metric-based stage and no guardrail, or a metric-based first stage, now answers 422 on create, on /activate and on the stage routes, where it was accepted and the stage never moved. The OpenAPI document changes in the schedule schemas, which gain the property, the new RolloutGuardrailSettings and RolloutGuardrailResponse, and the descriptions of PUT and /activate, in both snapshots."
+by = [
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_create_stores_the_guardrails_and_every_answer_carries_them",
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_a_schedule_without_guardrails_answers_an_empty_list",
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_a_metric_based_stage_needs_a_guardrail_and_cannot_be_first",
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_activate_refuses_a_stored_metric_based_stage_without_a_guardrail",
+]
+
+[[unit]]
+text = "POST /api/v1/rollout-schedules/stages/{stage_id}/advance | #2218 | Completing a manual stage leaves a metric-based next stage pending, where it started it at once; the flag stays at the completed stage's percentage. A stage that is not manual answers 400 with \"Only a manual stage can be advanced. To advance a metric-based stage by hand, change its trigger to manual first.\", where the text was \"Can only manually advance stages with manual trigger type\". The OpenAPI document changes in the operation's description."
+by = [
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_completing_a_manual_stage_leaves_a_metric_based_next_stage_pending",
+    "test:backend/tests/integration/api/test_rollout_stage_advance_order_api.py::test_a_time_based_stage_still_answers_400_before_the_order_is_judged",
+]
+
+[[unit]]
+text = "GET /api/v1/metrics/aggregated | #2218 | A flag_evaluation aggregate's sum_value is the number of answers the percentage rollout decided that were on, and its min_value and max_value 0 or 1, where all three were null; they stay null for an aggregate of evaluations a targeting rule, an inactive flag or an error decided, and of the counts SDKs report. The OpenAPI document changes in the three fields' descriptions."
+by = [
+    "test:backend/tests/unit/services/test_metrics_service.py::test_an_answer_the_rollout_decided_is_stored_as_1_or_0",
+    "test:backend/tests/unit/services/test_metrics_service.py::test_an_answer_a_targeting_rule_decided_stores_no_value",
+    "test:backend/tests/unit/services/test_metrics_service.py::test_a_flag_evaluation_stores_the_value_it_is_given_on_its_own_row",
+]
+
+[[unit]]
 text = "POST /api/v1/auth/login, POST /api/v1/auth/token | #1812 | For an account with two-step sign-in on, the right password answers 200 with {\"mfa_required\": true, \"mfa_token\", \"enrol\": false, \"expires_in\": 300} and no access_token; the access token comes from POST /api/v1/auth/mfa/verify. For an account whose role LOCAL_AUTH_2FA_REQUIRED_ROLES names and that has not set it up, it answers {\"mfa_required\": true, \"mfa_token\", \"enrol\": true, \"expires_in\": 600} and no access_token; the access token comes from POST /api/v1/auth/mfa/enroll/confirm. Every other account gets the answer it got before. The OpenAPI document changes: each 200 answer is an anyOf that adds MfaRequiredResponse, and the descriptions say so. See Two-step sign-in."
 by = [
     "test:backend/tests/unit/api/test_two_factor_routes.py::test_the_password_step_answers_mfa_required_and_no_access_token",

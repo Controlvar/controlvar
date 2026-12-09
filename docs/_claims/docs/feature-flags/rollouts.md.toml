@@ -207,11 +207,13 @@ text = "A stage that has started cannot be changed there."
 by = ["test:frontend/src/tests/pages/feature-flag-rollout-schedule.test.tsx::offers fields only for pending stages, in stage_order"]
 
 [[unit]]
-text = "On an active schedule, Start stage starts the first pending stage when it is manual and no stage is in progress, and Complete stage completes the manual stage in progress and starts the next one at once (see Manual Advancement)."
+text = "On an active schedule, Start stage starts the first pending stage when it is manual and no stage is in progress, and Complete stage completes the manual stage in progress and starts the next one at once, unless that one is metric-based (see Manual Advancement)."
 by = [
     "test:frontend/src/tests/pages/feature-flag-rollout-schedule.test.tsx::offers exactly one control: Complete on the manual stage in progress, naming the next stage",
     "test:frontend/src/tests/pages/feature-flag-rollout-schedule.test.tsx::offers Start on the first pending stage only when it is manual and nothing is in progress",
+    "test:frontend/src/tests/pages/feature-flag-rollout-schedule.test.tsx::Resume and Complete say a metric-based stage waits for the schedule's guardrails, never for you",
     "test:backend/tests/integration/api/test_rollout_schedules_api.py::TestRolloutStages::test_advance_manual_stage_on_active_schedule",
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_completing_a_manual_stage_leaves_a_metric_based_next_stage_pending",
 ]
 
 [[unit]]
@@ -606,10 +608,11 @@ by = [
 ]
 
 [[unit]]
-text = "metric_based | Accepted, but not implemented in this release: such a stage never starts by itself."
+text = "metric_based | The stage starts, or completes, at a scheduler check where every guardrail of its schedule shows no breach (see Metric-based stages)."
 by = [
-    "test:backend/tests/unit/core/test_rollout_scheduler.py::TestRolloutScheduler::test_is_stage_eligible_for_activation",
-    "test:backend/tests/unit/core/test_rollout_scheduler.py::TestRolloutScheduler::test_is_stage_eligible_for_completion",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_measured_and_not_breached_starts_a_pending_metric_based_stage",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_measured_and_not_breached_completes_a_metric_based_stage_in_progress",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_not_measured_never_moves_a_metric_based_stage",
 ]
 
 [[unit]]
@@ -766,6 +769,252 @@ text = "Pausing a schedule does not stop a stage's clock: a time-based stage who
 by = ["test:backend/tests/integration/api/test_rollout_stage_started_at.py::test_a_pause_does_not_stop_the_clock"]
 
 [[unit]]
+text = "Guardrails (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A schedule's guardrails are harm thresholds on conversion metrics, set through the API on create or on a PUT; the dashboard does not show them yet."
+by = [
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_create_stores_the_guardrails_and_every_answer_carries_them",
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_a_put_replaces_them_and_one_without_them_keeps_them",
+    "test:frontend/src/tests/pages/feature-flag-rollout-schedule.test.tsx::never offers metric_based: the trigger select has exactly two options",
+]
+
+[[unit]]
+text = "While the schedule is active, the rollout scheduler checks them on each run, every 15 minutes by default."
+by = [
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_breach_rolls_the_flag_back_and_pauses_the_schedule",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_checked_at_is_the_tick_s_own_time",
+]
+
+[[unit]]
+text = "Each check compares the users the percentage rollout served the flag to with the users it did not serve it to, from the start of the stage in progress, or of the last completed stage when none is in progress."
+by = [
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_users_moved_by_an_advance_count_in_the_new_stage_and_rule_matches_do_not",
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_the_stage_measured_is_the_one_in_progress_else_the_last_started",
+]
+
+[[unit]]
+text = "Field | Value"
+by = ["exempt:label"]
+
+[[unit]]
+text = "name | Required, 1 to 100 characters with no control character or <, >, &, and each guardrail of a schedule has its own."
+by = [
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_each_field_is_refused_with_its_sentence",
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_at_most_ten_each_with_a_name_of_its_own",
+]
+
+[[unit]]
+text = "event_name | Required, 1 to 100 characters: the event a user converts with."
+by = [
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_each_field_is_refused_with_its_sentence",
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_at_most_ten_each_with_a_name_of_its_own",
+]
+
+[[unit]]
+text = "metric_type | conversion, the default and the only type for now."
+by = [
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_the_defaults",
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_the_accepted_metric_types_have_one_source",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_stored_revenue_guardrail_never_acts",
+]
+
+[[unit]]
+text = "lower_is_better | false by default; true makes a higher rate with the flag on the harm."
+by = [
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_the_defaults",
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_each_field_is_refused_with_its_sentence",
+]
+
+[[unit]]
+text = "max_harm_percent | Required: how much worse with the flag on than off the rate may be, as a percentage of the off group's rate, from 0 to 100."
+by = [
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_each_field_is_refused_with_its_sentence",
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_a_breach_word_for_word",
+]
+
+[[unit]]
+text = "action | alert, the default, or roll_back."
+by = [
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_the_defaults",
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_each_field_is_refused_with_its_sentence",
+]
+
+[[unit]]
+text = "min_users | The users each group needs before the guardrail is measured, from 100 to 1,000,000; 1000 by default."
+by = [
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_the_defaults_agree_with_the_check_and_the_table",
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_each_field_is_refused_with_its_sentence",
+]
+
+[[unit]]
+text = "A schedule takes at most 10."
+by = ["test:backend/tests/unit/services/test_rollout_guardrails.py::test_at_most_ten_each_with_a_name_of_its_own"]
+
+[[unit]]
+text = "A PUT that sends guardrails replaces all of them, each not checked yet; a PUT that leaves them out keeps them, and null answers 422."
+by = [
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_a_put_replaces_them_and_one_without_them_keeps_them",
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_null_is_refused",
+]
+
+[[unit]]
+text = "Only a draft or paused schedule takes them; an active one answers 400."
+by = [
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_only_a_draft_or_paused_schedule_takes_them",
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_the_status_is_read_under_the_lock",
+]
+
+[[unit]]
+text = "A guardrail read with GET can be sent back as it is."
+by = ["test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_a_get_body_sent_back_keeps_them"]
+
+[[unit]]
+text = "A rollout guardrail's rollback is separate from the error-rate rule of safety monitoring: it counts the evaluations and events of every production key, browser and mobile keys included."
+by = ["test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_breach_rolls_the_flag_back_and_pauses_the_schedule"]
+
+[[unit]]
+text = "A guardrail does not replace the error-rate check."
+by = ["exempt:advice"]
+
+[[unit]]
+text = "A user is compared when the server evaluated the flag for them in the window and the percentage rollout decided the answer: they are in the flag's on group if any of those answers was on, and in its off group otherwise."
+by = [
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_users_moved_by_an_advance_count_in_the_new_stage_and_rule_matches_do_not",
+    "test:backend/tests/unit/services/test_metrics_service.py::test_an_answer_the_rollout_decided_is_stored_as_1_or_0",
+]
+
+[[unit]]
+text = "Users a targeting rule matched are not compared."
+by = [
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_users_moved_by_an_advance_count_in_the_new_stage_and_rule_matches_do_not",
+    "test:backend/tests/unit/services/test_metrics_service.py::test_an_answer_a_targeting_rule_decided_stores_no_value",
+]
+
+[[unit]]
+text = "A user converted when an event named event_name was received after their first evaluation in the window."
+by = [
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_the_window_and_the_reconcile_read_the_same_rows_in_every_session_zone",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_reading_has_exactly_its_keys_for_each_reason",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_conversion_received_before_the_user_s_first_evaluation_is_not_counted",
+]
+
+[[unit]]
+text = "Each stage's users are compared from that stage's start."
+by = [
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_users_moved_by_an_advance_count_in_the_new_stage_and_rule_matches_do_not",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_an_evaluation_from_before_the_stage_started_is_not_counted",
+]
+
+[[unit]]
+text = "Each check writes the guardrail's state, reason, checked_at, measured_stage_id and reading, with the states and reasons of an experiment's guardrail (Guardrails) and one more reason, evaluated_locally: the flag is evaluated in your app, by local evaluation or a relay, whose counts name no user, so the groups cannot be compared."
+by = [
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_reading_has_exactly_its_keys_for_each_reason",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_locally_evaluated_flag_is_not_measured_and_holds_the_stage",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_count_from_before_the_measured_stage_does_not_hold_a_later_stage",
+]
+
+[[unit]]
+text = "A breach, and each new reason the guardrail is not measured, writes a guardrail_breached or guardrail_not_measured audit entry on the flag and sends one alert (Alerting)."
+by = [
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_breach_rolls_the_flag_back_and_pauses_the_schedule",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_four_ticks_of_one_episode_act_and_alert_once",
+]
+
+[[unit]]
+text = "With roll_back, the first breach acts once, and action_result says what it did:"
+by = ["test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_four_ticks_of_one_episode_act_and_alert_once"]
+
+[[unit]]
+text = "rolled_back: automatic rollbacks are on, so the flag is rolled back to its safety configuration's rollback_percentage (0, which turns it off, by default), as a safety rollback does, with trigger type guardrail, and the schedule is paused."
+by = [
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_breach_rolls_the_flag_back_and_pauses_the_schedule",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_rollback_to_0_turns_the_flag_off",
+]
+
+[[unit]]
+text = "nothing_to_roll_back: the flag is already at or below that percentage; the schedule is paused."
+by = ["test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_nothing_to_roll_back_still_pauses_the_schedule"]
+
+[[unit]]
+text = "automatic_rollbacks_off: automatic rollbacks are off; the schedule is paused and the flag is kept."
+by = [
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_with_automatic_rollbacks_off_the_schedule_is_paused_and_the_flag_kept",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_with_no_safety_settings_row_automatic_rollbacks_are_off",
+]
+
+[[unit]]
+text = "failed: the rollback failed and nothing changed; it is tried again at the next check."
+by = [
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_rollback_that_fails_then_succeeds_is_announced_when_it_succeeds",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_held_flag_lock_ends_failed_and_another_schedule_still_advances",
+]
+
+[[unit]]
+text = "Resuming the schedule does not make a guardrail that has acted act again; each guardrail that has not acted is checked afresh and may act once."
+by = [
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_crash_after_the_rollback_is_reconciled_and_never_rolls_back_twice",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_four_ticks_of_one_episode_act_and_alert_once",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_two_breached_roll_back_guardrails_roll_back_once",
+]
+
+[[unit]]
+text = "To have one act again, pause the schedule and send its guardrails again."
+by = ["test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_a_put_replaces_them_and_one_without_them_keeps_them"]
+
+[[unit]]
+text = "How often a harm is caught was measured: in 2,000 generated rollouts at a 10% stage of 200,000 users, checked every 15 minutes for 14 days, a 5% conversion rate falling to 4.5% with the flag on was caught in 1,291, with max_harm_percent 0."
+by = ["test:backend/tests/unit/stats_validation/test_guardrail_battery.py::test_a_harm_is_found_as_often_as_measured"]
+
+[[unit]]
+text = "With no difference, 24 of the 2,000 were breached in each direction."
+by = ["test:backend/tests/unit/stats_validation/test_guardrail_battery.py::test_aa_breaches_stay_within_alpha_in_each_direction"]
+
+[[unit]]
+text = "With several guardrails, the chance that one of them breaches with no harm is higher."
+by = ["exempt:theory"]
+
+[[unit]]
+text = "Metric-based stages"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A metric_based stage starts, or completes, at a check where every guardrail of its schedule was measured on the stage that ran last and shows no breach."
+by = [
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_measured_and_not_breached_starts_a_pending_metric_based_stage",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_measured_and_not_breached_completes_a_metric_based_stage_in_progress",
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_the_gate_opens_only_on_this_tick_s_no_breach_on_the_stage_measured",
+]
+
+[[unit]]
+text = "A guardrail not measured, for any reason, holds it, and so does one that the check did not reach."
+by = [
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_not_measured_never_moves_a_metric_based_stage",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_check_from_before_the_tick_holds_the_stage",
+]
+
+[[unit]]
+text = "A metric-based stage moves only to the schedule's own next stage."
+by = ["test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_measured_and_not_breached_starts_a_pending_metric_based_stage"]
+
+[[unit]]
+text = "A schedule with a metric-based stage needs at least one guardrail, and its first stage cannot be metric-based: a create, a PUT that sends guardrails: [], a stage added or changed, and an activation that would break either answer 422 (the messages)."
+by = [
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_a_metric_based_stage_needs_a_guardrail_and_cannot_be_first",
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_emptying_the_guardrails_of_a_metric_based_schedule_is_refused",
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_a_metric_based_stage_added_or_changed_is_judged_too",
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_activate_refuses_a_stored_metric_based_stage_without_a_guardrail",
+]
+
+[[unit]]
+text = "To move past a stage that stays not measured, change its trigger to manual, then advance it."
+by = [
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_a_metric_based_stage_added_or_changed_is_judged_too",
+    "test:backend/tests/integration/api/test_rollout_schedules_api.py::TestRolloutStages::test_advance_manual_stage_on_active_schedule",
+]
+
+[[unit]]
 text = "Manual Advancement"
 by = ["exempt:label"]
 
@@ -782,8 +1031,12 @@ text = "The stage is in_progress, and the flag is now at 10%."
 by = ["docex:docs/feature-flags/rollouts.md#\"status\": \"in_progress\""]
 
 [[unit]]
-text = "Advancing a manual stage that is in progress completes it and starts the next stage at once, whatever that stage's trigger and start_date."
+text = "Advancing a manual stage that is in progress completes it and starts the next stage at once, whatever that stage's start_date."
 by = ["test:backend/tests/unit/core/test_rollout_stage_order.py::test_advancing_a_manual_stage_in_progress_starts_the_next_stage_at_once"]
+
+[[unit]]
+text = "A metric-based next stage is not started: it stays pending until its schedule's guardrails show no breach, and the flag stays at the completed stage's percentage."
+by = ["test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_completing_a_manual_stage_leaves_a_metric_based_next_stage_pending"]
 
 [[unit]]
 text = "The advance takes effect at once, and the schedule must be active."
@@ -793,10 +1046,18 @@ by = [
 ]
 
 [[unit]]
-text = "Only a manual stage can be advanced; advancing a time-based one answers 400."
+text = "Only a manual stage can be advanced; advancing any other answers 400."
 by = [
     "journey:feature-flag-rollout#time-based-refused",
     "test:backend/tests/integration/api/test_rollout_schedules_api.py::TestRolloutStages::test_advance_time_based_stage_returns_400",
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_completing_a_manual_stage_leaves_a_metric_based_next_stage_pending",
+]
+
+[[unit]]
+text = "To advance a metric-based stage by hand, change its trigger to manual first."
+by = [
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_completing_a_manual_stage_leaves_a_metric_based_next_stage_pending",
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_a_metric_based_stage_added_or_changed_is_judged_too",
 ]
 
 [[unit]]
@@ -848,10 +1109,11 @@ by = [
 ]
 
 [[unit]]
-text = "A safety rollback pauses the flag's active schedule the same way, and it stays paused until you resume it."
+text = "A safety rollback pauses the flag's active schedule the same way, and so does a guardrail; it stays paused until you resume it."
 by = [
     "test:backend/tests/integration/api/test_rollback_to_zero_off.py::test_p10_a_tick_and_a_stage_advance_after_a_rollback_leave_users_off",
     "test:backend/tests/integration/services/test_safety_service_coverage.py",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_nothing_to_roll_back_still_pauses_the_schedule",
 ]
 
 [[unit]]

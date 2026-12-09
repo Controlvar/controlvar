@@ -616,8 +616,9 @@ shows **Not serving**. Setting the rollout percentage to 0 is not the same: user
 targeting rule keep the flag.
 
 If you have safety monitoring configured, the platform can roll the flag back automatically when
-its error rate or latency breaches a threshold. Automatic rollback is off by default: a superuser
-turns it on with **Enable automatic rollbacks** in **Admin → Safety**. A rollback to 0% turns the
+its error rate or latency breaches a threshold. Automatic rollback is off on a fresh database; the
+demo seeds turn it on, and `seed_streampulse.py` turns it back on. A superuser turns it on with
+**Enable automatic rollbacks** in **Admin → Safety**. A rollback to 0% turns the
 flag off for every user and pauses its rollout schedule (see
 [Safety Monitoring](../feature-flags/safety.md#what-a-rollback-changes)).
 

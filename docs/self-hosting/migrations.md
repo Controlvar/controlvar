@@ -1777,8 +1777,10 @@ ran, the rollout stage it measured, its reading, the last alert sent, and when
 the guardrail acted and with what result. The table is empty after the
 upgrade. This release writes an experiment metric's guardrail with its metric
 and the experiment scheduler checks it
-([A metric's guardrail](../api/endpoints.md#a-metrics-guardrail-beta)); nothing
-writes a rollout schedule's yet.
+([A metric's guardrail](../api/endpoints.md#a-metrics-guardrail-beta)); it
+writes a rollout schedule's guardrails with the schedule, on create and on a
+`PUT` of a draft or paused schedule, and the rollout scheduler checks them
+([A rollout schedule's guardrails](../api/endpoints.md#a-rollout-schedules-guardrails-beta)).
 
 The previous release, 0.50.0, runs against this schema unchanged: it never
 reads or writes the table. Deleting an experiment, a metric (a draft's `PUT`

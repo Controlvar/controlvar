@@ -535,6 +535,30 @@ by = [
 ]
 
 [[unit]]
+text = "A guardrail (beta) on the dashboard, a metric's or a rollout schedule's, or a metric-based stage | The dashboard does not show guardrails yet, and offers no metric-based stage; use the API. See Guardrails and rollout guardrails."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail",
+    "test:frontend/src/tests/components/experiment-design-payload.test.ts::a save that changes only a name keeps the metric’s guardrail, its settings only (#2218)",
+    "test:frontend/src/tests/pages/feature-flag-rollout-schedule.test.tsx::never offers metric_based: the trigger select has exactly two options",
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_create_stores_the_guardrails_and_every_answer_carries_them",
+]
+
+[[unit]]
+text = "A rollout schedule's guardrail on a revenue, count, duration or custom metric | Not yet: a schedule's guardrail takes a conversion metric only, and any other type answers 422."
+by = [
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_each_refusal_answers_422_with_its_sentence",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_stored_revenue_guardrail_never_acts",
+]
+
+[[unit]]
+text = "Users a targeting rule matched, in a rollout schedule's guardrail | They are not compared: a rollout guardrail compares only the users whose answer the percentage rollout decided."
+by = ["test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_users_moved_by_an_advance_count_in_the_new_stage_and_rule_matches_do_not"]
+
+[[unit]]
+text = "A rollout schedule's guardrail on a flag evaluated in your app | Local evaluation or a relay, even for some of the users, reads not measured (evaluated_locally), and a metric-based stage holds."
+by = ["test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_locally_evaluated_flag_is_not_measured_and_holds_the_stage"]
+
+[[unit]]
 text = "A user who changes tier moving to their new group | A user keeps the variant and the group of their first assignment whatever a later call sends."
 by = ["test:backend/tests/integration/api/test_balanced_assignment.py::test_a_sticky_user_keeps_their_variant_and_group"]
 
@@ -692,13 +716,6 @@ by = [
     "test:sdk/visual/__tests__/goals.test.ts::a selector that matches no element or several counts nothing and is reported once per page view, with the goal's position",
     "test:frontend/tests/e2e/runtime/goals.runtime.spec.ts::a selector that matches no element or two counts nothing, and is reported once each",
     "test:frontend/tests/e2e/runtime/real-api-goals.runtime.spec.ts::a control visitor and a B visitor each click once, and each arm counts one conversion",
-]
-
-[[unit]]
-text = "A metric's guardrail (beta) on the dashboard | The dashboard does not show guardrails yet; use the API. See Guardrails."
-by = [
-    "test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail",
-    "test:frontend/src/tests/components/experiment-design-payload.test.ts::a save that changes only a name keeps the metric’s guardrail, its settings only (#2218)",
 ]
 
 [[unit]]

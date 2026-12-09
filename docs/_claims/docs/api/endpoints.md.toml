@@ -4049,6 +4049,136 @@ text = "Rollout Schedules"
 by = ["exempt:label"]
 
 [[unit]]
+text = "A rollout schedule's guardrails (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A schedule's guardrails, sent on create or on a PUT of a draft or paused schedule, are harm thresholds the rollout scheduler checks while the schedule is active (Guardrails)."
+by = [
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_create_stores_the_guardrails_and_every_answer_carries_them",
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_only_a_draft_or_paused_schedule_takes_them",
+]
+
+[[unit]]
+text = "Each takes name and event_name (each required, 1 to 100 characters), metric_type (conversion, the default), lower_is_better (false by default), max_harm_percent (required, from 0 to 100), action and min_users (from 100 to 1,000,000, 1000 by default)."
+by = [
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_the_defaults",
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_each_field_is_refused_with_its_sentence",
+]
+
+[[unit]]
+text = "action is alert (the default) or roll_back."
+by = ["test:backend/tests/unit/services/test_rollout_guardrails.py::test_the_defaults"]
+
+[[unit]]
+text = "A rollout guardrail's rollback is separate from the error-rate rule of safety monitoring: it counts the evaluations and events of every production key, browser and mobile keys included."
+by = ["test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_breach_rolls_the_flag_back_and_pauses_the_schedule"]
+
+[[unit]]
+text = "A guardrail does not replace the error-rate check."
+by = ["exempt:advice"]
+
+[[unit]]
+text = "Every schedule response carries guardrails, [] for none, each with id and its last check: state, reason, checked_at, measured_stage_id, reading, acted_at and action_result (rolled_back, nothing_to_roll_back, automatic_rollbacks_off or failed)."
+by = [
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_create_stores_the_guardrails_and_every_answer_carries_them",
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_a_schedule_without_guardrails_answers_an_empty_list",
+]
+
+[[unit]]
+text = "A guardrail read with GET can be sent back as it is: those keys are dropped, and any other key answers 422."
+by = [
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_a_get_body_sent_back_keeps_them",
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_the_keys_a_get_answers_are_dropped",
+]
+
+[[unit]]
+text = "A PUT that sends guardrails replaces them all, and one that leaves them out keeps them."
+by = ["test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_a_put_replaces_them_and_one_without_them_keeps_them"]
+
+[[unit]]
+text = "Sent | Answer"
+by = ["exempt:label"]
+
+[[unit]]
+text = "action pause | 422: A rollout schedule's guardrail can alert or roll back; pause is an experiment's."
+by = ["test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_each_refusal_answers_422_with_its_sentence"]
+
+[[unit]]
+text = "metric_type other than conversion | 422: A rollout schedule's guardrail takes a conversion metric only for now."
+by = ["test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_each_refusal_answers_422_with_its_sentence"]
+
+[[unit]]
+text = "An eleventh guardrail | 422: A rollout schedule takes at most 10 guardrails."
+by = ["test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_each_refusal_answers_422_with_its_sentence"]
+
+[[unit]]
+text = "Two guardrails with one name | 422: Each guardrail of a schedule needs its own name."
+by = ["test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_each_refusal_answers_422_with_its_sentence"]
+
+[[unit]]
+text = "name with a control character or <, >, & | 422: name must not contain a control character or any of < > &."
+by = [
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_each_refusal_answers_422_with_its_sentence",
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_each_field_is_refused_with_its_sentence",
+]
+
+[[unit]]
+text = "guardrails: null on a PUT | 422: guardrails cannot be null; leave it out to keep it"
+by = ["test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_null_is_refused"]
+
+[[unit]]
+text = "guardrails on a PUT of a schedule that is not a draft or paused | 400: Pause the schedule to change its guardrails."
+by = ["test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_only_a_draft_or_paused_schedule_takes_them"]
+
+[[unit]]
+text = "A metric-based stage on a schedule with no guardrail, on create, a PUT that sends guardrails: [], a stage added or changed, or /activate | 422: A metric-based stage needs a guardrail on its schedule."
+by = [
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_a_metric_based_stage_needs_a_guardrail_and_cannot_be_first",
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_emptying_the_guardrails_of_a_metric_based_schedule_is_refused",
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_a_metric_based_stage_added_or_changed_is_judged_too",
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_activate_refuses_a_stored_metric_based_stage_without_a_guardrail",
+]
+
+[[unit]]
+text = "A metric-based first stage, the same ways | 422: A schedule's first stage cannot be metric-based."
+by = [
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_a_metric_based_stage_needs_a_guardrail_and_cannot_be_first",
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_a_metric_based_stage_added_or_changed_is_judged_too",
+]
+
+[[unit]]
+text = "POST /api/v1/rollout-schedules/stages/{stage_id}/advance on a manual stage in progress completes it and leaves a metric-based next stage pending."
+by = ["test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_completing_a_manual_stage_leaves_a_metric_based_next_stage_pending"]
+
+[[unit]]
+text = "On a stage that is not manual it answers 400: Only a manual stage can be advanced."
+by = [
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_completing_a_manual_stage_leaves_a_metric_based_next_stage_pending",
+    "test:backend/tests/integration/api/test_rollout_stage_advance_order_api.py::test_a_time_based_stage_still_answers_400_before_the_order_is_judged",
+]
+
+[[unit]]
+text = "To advance a metric-based stage by hand, change its trigger to manual first."
+by = ["test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_completing_a_manual_stage_leaves_a_metric_based_next_stage_pending"]
+
+[[unit]]
+text = "A flag_evaluation row's value is 1 when the percentage rollout decided the answer and it was on, 0 when it was off, and none when a targeting rule, an inactive flag or an error decided it."
+by = [
+    "test:backend/tests/unit/services/test_metrics_service.py::test_an_answer_the_rollout_decided_is_stored_as_1_or_0",
+    "test:backend/tests/unit/services/test_metrics_service.py::test_an_answer_a_targeting_rule_decided_stores_no_value",
+    "test:backend/tests/unit/services/test_metrics_service.py::test_an_inactive_flag_s_answer_stores_no_value",
+    "test:backend/tests/unit/services/test_metrics_service.py::test_an_answer_an_error_decided_stores_no_value",
+]
+
+[[unit]]
+text = "So a flag_evaluation aggregate of GET /api/v1/metrics/aggregated has, as sum_value, the number of those on answers, and as min_value and max_value 0 or 1, or null when it counts no such answer."
+by = [
+    "test:backend/tests/unit/services/test_metrics_service.py::test_a_flag_evaluation_stores_the_value_it_is_given_on_its_own_row",
+    "test:backend/tests/unit/services/test_metrics_service.py::test_an_answer_the_rollout_decided_is_stored_as_1_or_0",
+]
+
+[[unit]]
 text = "Audit Logs & Bulk Toggle"
 by = ["exempt:label"]
 

@@ -647,6 +647,8 @@ DELETE_SITES = {
         "backend/app/services/flag_prerequisite_writes.py::replace_prerequisites": 1,
         "backend/app/services/rollout_service.py::RolloutService.delete_rollout_schedule": 1,
         "backend/app/services/rollout_service.py::RolloutService.delete_rollout_stage": 1,
+        # A PUT that sends a schedule's guardrails replaces them (#2218).
+        "backend/app/services/rollout_service.py::RolloutService.update_rollout_schedule": 1,
         "backend/app/services/two_factor_service.py::TwoFactorService.disable": 1,
         "backend/app/services/two_factor_service.py::TwoFactorService.reset": 1,
     },

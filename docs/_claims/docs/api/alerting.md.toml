@@ -85,6 +85,13 @@ by = [
 ]
 
 [[unit]]
+text = "Rollout guardrail (beta) | ✅ | ❌ | A rollout schedule's guardrail was breached, could not be measured, or acted; see below"
+by = [
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_one_alert_is_one_webhook_event_and_one_slack_message",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_an_alert_only_guardrail_changes_nothing",
+]
+
+[[unit]]
 text = "Metric guardrail alerts (beta)"
 by = ["exempt:label"]
 
@@ -117,6 +124,36 @@ by = ["test:backend/tests/unit/services/test_experiment_guardrails.py::test_each
 [[unit]]
 text = "See Guardrails."
 by = ["exempt:navigation"]
+count = 2
+
+[[unit]]
+text = "Rollout guardrail alerts (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A rollout schedule's guardrail alerts the same way, from the rollout scheduler: one Slack message and one guardrail_breached or guardrail_not_measured event each time it is found breached, or not measured for a new reason, and one when it acts."
+by = [
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_four_ticks_of_one_episode_act_and_alert_once",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_rollback_that_fails_then_succeeds_is_announced_when_it_succeeds",
+]
+
+[[unit]]
+text = "The event's metadata is feature_flag_id, feature_flag_key, rollout_schedule_id, rollout_schedule_name, guardrail_id, guardrail_name, event_name, state, reason, action, action_result and reading."
+by = [
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_an_alert_only_guardrail_changes_nothing",
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_one_alert_is_one_webhook_event_and_one_slack_message",
+]
+
+[[unit]]
+text = "When it rolls the flag back, a safety_rollback event follows with the safety monitor's metadata keys, metric, value, threshold and error_rate null, and source: \"guardrail\", guardrail_id and guardrail_name; there is no second Slack message."
+by = [
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_a_rollback_adds_one_safety_rollback_event_and_no_second_message",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_breach_rolls_the_flag_back_and_pauses_the_schedule",
+]
+
+[[unit]]
+text = "These messages carry each group's users and conversion rate."
+by = ["test:backend/tests/unit/services/test_rollout_guardrails.py::test_a_breach_word_for_word"]
 
 [[unit]]
 text = "Configuration"

@@ -370,6 +370,102 @@ class NotificationService:
             logger.error("notify_guardrail error: %s", exc)
             return False
 
+    def notify_rollout_guardrail(
+        self,
+        feature_flag_id: str,
+        feature_flag_key: str,
+        rollout_schedule_id: str,
+        rollout_schedule_name: str,
+        guardrail_id: str,
+        guardrail_name: str,
+        event_name: str,
+        state: str,
+        reason: Optional[str],
+        action: str,
+        action_result: Optional[str],
+        reading: Optional[dict],
+        message: str,
+        rollback_reason: Optional[str] = None,
+        db=None,
+    ) -> bool:
+        """Notify all channels that a rollout schedule's guardrail was found
+        breached or could not be measured, or acted (#2218).
+
+        The webhook event is ``guardrail_breached`` for state ``breached`` and
+        ``guardrail_not_measured`` otherwise, with *message* (the alert, as
+        ``rollout_guardrails.alert_text`` writes it) and the metadata
+        ``feature_flag_id``, ``feature_flag_key``, ``rollout_schedule_id``,
+        ``rollout_schedule_name``, ``guardrail_id``, ``guardrail_name``,
+        ``event_name``, ``state``, ``reason``, ``action``, ``action_result``
+        (``rolled_back``, ``nothing_to_roll_back``,
+        ``automatic_rollbacks_off``, ``failed``, or null) and ``reading``.
+        With *rollback_reason* (the flag was rolled back by this check) a
+        ``safety_rollback`` event follows, with the safety monitor's metadata
+        keys and ``source: "guardrail"``, ``guardrail_id`` and
+        ``guardrail_name``. Slack gets *message*, once.
+        """
+        try:
+            metadata = {
+                "feature_flag_id": feature_flag_id,
+                "feature_flag_key": feature_flag_key,
+                "rollout_schedule_id": rollout_schedule_id,
+                "rollout_schedule_name": rollout_schedule_name,
+                "guardrail_id": guardrail_id,
+                "guardrail_name": guardrail_name,
+                "event_name": event_name,
+                "state": state,
+                "reason": reason,
+                "action": action,
+                "action_result": action_result,
+                "reading": reading,
+            }
+            event = NotificationEvent(
+                event_type=(
+                    "guardrail_breached"
+                    if state == "breached"
+                    else "guardrail_not_measured"
+                ),
+                feature_flag_id=feature_flag_id,
+                message=message,
+                timestamp=self._now_iso(),
+                metadata=metadata,
+            )
+            webhook_ok = self._send(event)
+
+            if rollback_reason is not None:
+                rollback = NotificationEvent(
+                    event_type="safety_rollback",
+                    feature_flag_id=feature_flag_id,
+                    message=(
+                        f"Feature flag '{feature_flag_key}' was automatically "
+                        f"rolled back. Reason: {rollback_reason}"
+                    ),
+                    timestamp=self._now_iso(),
+                    metadata={
+                        "feature_flag_name": feature_flag_key,
+                        "reason": rollback_reason,
+                        "metric": None,
+                        "value": None,
+                        "threshold": None,
+                        "error_rate": None,
+                        "source": "guardrail",
+                        "guardrail_id": guardrail_id,
+                        "guardrail_name": guardrail_name,
+                    },
+                )
+                webhook_ok = self._send(rollback) and webhook_ok
+
+            # Slack: one message, the guardrail's, whatever it did.
+            try:
+                self._slack.send_guardrail_alert(message=message)
+            except Exception as exc:
+                logger.warning("Slack guardrail alert failed: %s", exc)
+
+            return webhook_ok
+        except Exception as exc:
+            logger.error("notify_rollout_guardrail error: %s", exc)
+            return False
+
     def notify_rollout_advanced(
         self,
         feature_flag_id: str,

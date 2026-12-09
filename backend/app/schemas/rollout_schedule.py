@@ -6,15 +6,17 @@ These models are used for request/response validation and documentation.
 """
 
 import math
+import unicodedata
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from uuid import UUID
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
     ValidationInfo,
     field_validator,
     model_validator,
@@ -22,6 +24,7 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from backend.app.api.datetime_bounds import storable_offset
+from backend.app.schemas.finite_number import FiniteFloat
 from backend.app.schemas.storable_text import (
     contains_unstorable_text,
     unstorable_text_message,
@@ -70,6 +73,108 @@ _TRIGGER_CONFIGURATION_DESCRIPTION = (
     "completes it; without `duration` the default is 24. The rest of the "
     "object is not checked."
 )
+
+
+#: A rollout schedule's guardrails (#2218, beta): the metric types a guardrail
+#: takes, the most a schedule has, and the longest name and event name.
+ROLLOUT_GUARDRAIL_METRIC_TYPES = ("conversion",)
+MAX_SCHEDULE_GUARDRAILS = 10
+GUARDRAIL_TEXT_MAX_LENGTH = 100
+#: ``min_users`` when a guardrail is sent without it: the guardrails table's
+#: server default and ``guardrail_check.MIN_USERS_DEFAULT`` (a test holds the
+#: three equal).
+ROLLOUT_GUARDRAIL_MIN_USERS_DEFAULT = 1000
+#: Characters a guardrail's name may not hold, besides control characters.
+GUARDRAIL_NAME_REFUSED_CHARACTERS = frozenset("<>&")
+#: The keys a schedule's guardrail answers with that a request does not set.
+#: A body read back from GET and sent again carries them; they are dropped,
+#: and any other key a request does not set is refused.
+ROLLOUT_GUARDRAIL_RESPONSE_ONLY_KEYS = (
+    "id",
+    "state",
+    "reason",
+    "checked_at",
+    "measured_stage_id",
+    "reading",
+    "acted_at",
+    "action_result",
+)
+
+#: The refusals of a schedule's guardrails and its metric-based stages, each
+#: one fixed sentence. Nothing in them comes from the request.
+ROLLOUT_GUARDRAIL_METRIC_TYPE_REFUSED = (
+    "A rollout schedule's guardrail takes a conversion metric only for now."
+)
+ROLLOUT_GUARDRAIL_PAUSE_REFUSED = (
+    "A rollout schedule's guardrail can alert or roll back; pause is an experiment's."
+)
+ROLLOUT_GUARDRAIL_NAME_REFUSED = (
+    "name must not contain a control character or any of < > &."
+)
+ROLLOUT_GUARDRAIL_NAMES_REPEATED = "Each guardrail of a schedule needs its own name."
+ROLLOUT_GUARDRAILS_TOO_MANY = "A rollout schedule takes at most 10 guardrails."
+METRIC_STAGE_NEEDS_GUARDRAIL = "A metric-based stage needs a guardrail on its schedule."
+METRIC_STAGE_FIRST_REFUSED = "A schedule's first stage cannot be metric-based."
+GUARDRAILS_CHANGE_NEEDS_PAUSE = "Pause the schedule to change its guardrails."
+STAGE_ADVANCE_MANUAL_ONLY = (
+    "Only a manual stage can be advanced. To advance a metric-based stage by "
+    "hand, change its trigger to manual first."
+)
+
+_GUARDRAILS_DESCRIPTION = (
+    "Beta. Harm thresholds the rollout scheduler checks on each run (every 15 "
+    "minutes by default) while the schedule is active, comparing the users "
+    "the percentage rollout served the flag to with those it did not, since "
+    "the stage in progress (or the last completed one) started. At most 10, "
+    "each with its own `name`. `event_name`: the conversion event; "
+    "`metric_type`: `conversion` (the only type for now); `lower_is_better`: "
+    "false by default; `max_harm_percent`: how much worse with the flag on "
+    "than off it may be, as a percentage of the off group's rate, from 0 to "
+    "100; `action`: `alert` (the default) or `roll_back`, which rolls the "
+    "flag back to its safety configuration's `rollback_percentage` and "
+    "pauses the schedule once, when automatic rollbacks are on, and pauses "
+    "the schedule alone when they are off or there is nothing to lower; "
+    "`min_users`: the users each group needs before the guardrail is "
+    "measured, from 100 to 1,000,000, 1000 by default. A metric-based stage "
+    "starts, or completes, only when every guardrail shows no breach at that "
+    "run."
+)
+_GUARDRAILS_UPDATE_DESCRIPTION = (
+    _GUARDRAILS_DESCRIPTION
+    + " Sent, it replaces every guardrail of the schedule, each with a fresh "
+    "state; left out, they are kept; null is refused. Only a draft or paused "
+    "schedule's guardrails can be changed."
+)
+
+
+def _guardrail_checks():
+    """``backend.app.services.guardrail_check``, imported when a request is
+    validated, as the experiment schemas import it."""
+    from backend.app.services import guardrail_check
+
+    return guardrail_check
+
+
+def _guardrail_range(check: str, value: Any) -> Any:
+    """``value`` through the guardrail check's own range check named *check*.
+    Its message is cut before the value it quotes, so a refusal never repeats
+    what was sent."""
+    try:
+        return getattr(_guardrail_checks(), check)(value)
+    except ValueError as error:
+        raise ValueError(str(error).split(", not ", 1)[0]) from None
+
+
+def _check_guardrail_list(value: Any) -> Any:
+    """At most ``MAX_SCHEDULE_GUARDRAILS``, each with a name of its own."""
+    if value is None:
+        return value
+    if len(value) > MAX_SCHEDULE_GUARDRAILS:
+        raise PydanticCustomError("value_error", ROLLOUT_GUARDRAILS_TOO_MANY)
+    names = [guardrail.name for guardrail in value]
+    if len(set(names)) != len(names):
+        raise PydanticCustomError("value_error", ROLLOUT_GUARDRAIL_NAMES_REPEATED)
+    return value
 
 
 def _check_duration(
@@ -344,6 +449,170 @@ class RolloutStageResponse(RolloutStageBase):
     model_config = ConfigDict(from_attributes=True)
 
 
+class RolloutGuardrailSettings(BaseModel):
+    """A rollout schedule's guardrail as a request sets it (#2218, beta)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(
+        ...,
+        min_length=1,
+        max_length=GUARDRAIL_TEXT_MAX_LENGTH,
+        description=(
+            "Unique within the schedule; no control character or `<`, `>`, `&`."
+        ),
+    )
+    event_name: str = Field(
+        ...,
+        min_length=1,
+        max_length=GUARDRAIL_TEXT_MAX_LENGTH,
+        description="The event a user converts with, as the tracking API sends it.",
+    )
+    metric_type: str = Field(
+        "conversion",
+        description="`conversion`, the only type a schedule's guardrail takes for now.",
+        json_schema_extra={"enum": list(ROLLOUT_GUARDRAIL_METRIC_TYPES)},
+    )
+    lower_is_better: StrictBool = Field(
+        False,
+        description="True when a higher rate with the flag on is the harm.",
+    )
+    max_harm_percent: FiniteFloat = Field(
+        ...,
+        description=(
+            "How much worse with the flag on than off the rate may be, as a "
+            "percentage of the off group's rate: a number from 0 to 100."
+        ),
+    )
+    action: Literal["alert", "roll_back"] = Field(
+        "alert",
+        description=(
+            "`alert`: an audit entry and the configured alerts. `roll_back`: "
+            "also roll the flag back and pause the schedule, once."
+        ),
+    )
+    min_users: int = Field(
+        ROLLOUT_GUARDRAIL_MIN_USERS_DEFAULT,
+        description=(
+            "The users each group (flag on, flag off) needs before the "
+            "guardrail is measured: a whole number from 100 to 1,000,000."
+        ),
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def drop_response_only_keys(cls, data: Any) -> Any:
+        """A guardrail read back from GET can be sent again as it is: the
+        keys only a response carries are dropped here."""
+        if isinstance(data, dict):
+            return {
+                key: value
+                for key, value in data.items()
+                if key not in ROLLOUT_GUARDRAIL_RESPONSE_ONLY_KEYS
+            }
+        return data
+
+    @field_validator("name", "event_name", mode="before")
+    @classmethod
+    def refuse_unstorable_text(cls, value: Any, info: ValidationInfo) -> Any:
+        """Text the database cannot store answers 422 at the field; a name
+        holds no control character and none of ``<``, ``>`` and ``&``."""
+        value = _refuse_unstorable_text(value, info)
+        if (
+            info.field_name == "name"
+            and isinstance(value, str)
+            and any(
+                char in GUARDRAIL_NAME_REFUSED_CHARACTERS
+                or unicodedata.category(char) == "Cc"
+                for char in value
+            )
+        ):
+            raise PydanticCustomError("value_error", ROLLOUT_GUARDRAIL_NAME_REFUSED)
+        return value
+
+    @field_validator("metric_type", mode="before")
+    @classmethod
+    def conversion_only(cls, value: Any) -> Any:
+        if not isinstance(value, str) or value not in ROLLOUT_GUARDRAIL_METRIC_TYPES:
+            raise PydanticCustomError(
+                "value_error", ROLLOUT_GUARDRAIL_METRIC_TYPE_REFUSED
+            )
+        return value
+
+    @field_validator("max_harm_percent", mode="before")
+    @classmethod
+    def refuse_a_bool(cls, value: Any) -> Any:
+        """``true`` is not a number here, as pydantic would read it (1.0)."""
+        if isinstance(value, bool):
+            return _guardrail_range("check_max_harm_percent", value)
+        return value
+
+    @field_validator("max_harm_percent")
+    @classmethod
+    def check_max_harm_percent(cls, value: float) -> float:
+        """The range, as the check holds it. A number sent as a string is read
+        as the number, as every number field reads it; one that is not finite
+        has already answered ``finite_number``."""
+        return _guardrail_range("check_max_harm_percent", value)
+
+    @field_validator("min_users", mode="before")
+    @classmethod
+    def check_min_users(cls, value: Any) -> Any:
+        return _guardrail_range("check_min_users", value)
+
+    @field_validator("action", mode="before")
+    @classmethod
+    def refuse_pause(cls, value: Any) -> Any:
+        if value == "pause":
+            raise PydanticCustomError("value_error", ROLLOUT_GUARDRAIL_PAUSE_REFUSED)
+        return value
+
+
+class RolloutGuardrailResponse(BaseModel):
+    """A rollout schedule's guardrail and its last check (#2218, beta)."""
+
+    id: UUID
+    name: Optional[str] = None
+    event_name: Optional[str] = None
+    metric_type: Optional[str] = None
+    lower_is_better: Optional[bool] = None
+    max_harm_percent: float
+    action: str
+    min_users: int
+    state: str = Field(..., description="`not_measured`, `no_breach` or `breached`.")
+    reason: Optional[str] = Field(
+        None,
+        description=(
+            "Why it is not measured: `not_checked_yet`, `too_few_users`, "
+            "`no_recent_events`, `no_comparison_group`, `control_is_zero`, "
+            "`no_variance`, `evaluated_locally` or `check_failed`; null when "
+            "measured."
+        ),
+    )
+    checked_at: Optional[datetime] = None
+    measured_stage_id: Optional[UUID] = Field(
+        None, description="The stage whose users the last check compared."
+    )
+    reading: Optional[Dict[str, Any]] = Field(
+        None,
+        description=(
+            "The numbers the last check read; null before the first check, "
+            "after a failed one and for a flag evaluated in the app."
+        ),
+    )
+    acted_at: Optional[datetime] = None
+    action_result: Optional[str] = Field(
+        None,
+        description=(
+            "Once it has acted: `rolled_back`, `nothing_to_roll_back` or "
+            "`automatic_rollbacks_off` (the schedule paused in each case); "
+            "`failed` while a rollback that failed waits for the next check."
+        ),
+    )
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class RolloutScheduleBase(BaseModel):
     """Base model for rollout schedule data."""
 
@@ -406,6 +675,17 @@ class RolloutScheduleCreate(RolloutScheduleBase):
     stages: List[RolloutStageCreate] = Field(
         ..., min_length=1, description="Rollout stages"
     )
+    guardrails: List[RolloutGuardrailSettings] = Field(
+        default_factory=list, description=_GUARDRAILS_DESCRIPTION
+    )
+
+    @field_validator("guardrails")
+    @classmethod
+    def check_guardrails(
+        cls, value: List[RolloutGuardrailSettings]
+    ) -> List[RolloutGuardrailSettings]:
+        """At most ten, each with a name of its own."""
+        return _check_guardrail_list(value)
 
     @field_validator("name", "description", "config_data", mode="before")
     @classmethod
@@ -499,11 +779,23 @@ class RolloutScheduleUpdate(BaseModel):
         ),
         json_schema_extra={"deprecated": True},
     )
+    guardrails: Optional[List[RolloutGuardrailSettings]] = Field(
+        None, description=_GUARDRAILS_UPDATE_DESCRIPTION
+    )
 
-    # These three are NOT NULL in the table; the others can be cleared.
+    # These three are NOT NULL in the table, and ``guardrails`` has no
+    # cleared state (``[]`` removes them); the others can be cleared.
     _refuse_null_required = field_validator(
-        "name", "max_percentage", "status", mode="before"
+        "name", "max_percentage", "status", "guardrails", mode="before"
     )(_refuse_null)
+
+    @field_validator("guardrails")
+    @classmethod
+    def check_guardrails(
+        cls, value: Optional[List[RolloutGuardrailSettings]]
+    ) -> Optional[List[RolloutGuardrailSettings]]:
+        """At most ten, each with a name of its own."""
+        return _check_guardrail_list(value)
 
     @field_validator("name", "description", "config_data", mode="before")
     @classmethod
@@ -555,6 +847,13 @@ class RolloutScheduleResponse(RolloutScheduleBase):
     owner_id: Optional[UUID]
     status: RolloutScheduleStatus
     stages: List[RolloutStageResponse]
+    guardrails: List[RolloutGuardrailResponse] = Field(
+        default_factory=list,
+        description=(
+            "Beta. The schedule's guardrails, by name, each with its last "
+            "check; [] when it has none."
+        ),
+    )
     created_at: datetime
     updated_at: datetime
 

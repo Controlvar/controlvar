@@ -588,8 +588,13 @@ NAMES = re.compile(
 #: an experiment metric's guardrail, written with its metric
 #: (experiment_service), read and checked (experiment_guardrails), in the
 #: design etag (visual), the request and response field (schemas.experiment)
-#: and the bandit refusal (the experiments routes). Nothing writes a rollout
-#: schedule's guardrail yet.
+#: and the bandit refusal (the experiments routes); a rollout schedule's
+#: guardrails, written with the schedule (rollout_service), answered with it
+#: (the rollout schedule routes and schemas.rollout_schedule), checked and
+#: acted on (rollout_guardrails) and read by the metric-based gate
+#: (rollout_scheduler). Two more spell "guardrail" as a value, not the
+#: table: the rollback trigger type (models.safety) and the safety_rollback
+#: webhook's ``source`` (notification_service).
 ALLOWED = {
     "backend/app/models/guardrail.py",
     "backend/app/models/__init__.py",
@@ -598,6 +603,13 @@ ALLOWED = {
     "backend/app/services/visual.py",
     "backend/app/schemas/experiment.py",
     "backend/app/api/v1/endpoints/experiments.py",
+    "backend/app/services/rollout_service.py",
+    "backend/app/services/rollout_guardrails.py",
+    "backend/app/core/rollout_scheduler.py",
+    "backend/app/schemas/rollout_schedule.py",
+    "backend/app/api/v1/endpoints/rollout_schedules.py",
+    "backend/app/models/safety.py",
+    "backend/app/services/notification_service.py",
 }
 
 

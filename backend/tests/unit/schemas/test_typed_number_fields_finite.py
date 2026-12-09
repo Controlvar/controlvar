@@ -430,25 +430,28 @@ def validate(leaf: Leaf, value: Any) -> List[Dict[str, Any]]:
 #: The visual editor's design save (#1545) added one body field in both, a
 #: metric's expected_effect, in a class already counted. A metric's guardrail
 #: (#2218) added 3 in both, its max_harm_percent on create, PUT and that save,
-#: one field of a new class (GuardrailSettings).
+#: one field of a new class (GuardrailSettings). A rollout schedule's
+#: guardrails (#2218) added 2 in both, max_harm_percent on the schedule's
+#: create and PUT (two operations, two body annotations), one field of a new
+#: class (RolloutGuardrailSettings).
 COUNTS = {
     "core": {
-        "body fields": 66,
-        "body operations": 23,
-        "body annotations": 23,
+        "body fields": 68,
+        "body operations": 25,
+        "body annotations": 25,
         "strict": 0,
-        "fields by class": 48,
-        "classes": 25,
+        "fields by class": 49,
+        "classes": 26,
         "query parameters": 23,
         "query operations": 8,
     },
     "full": {
-        "body fields": 69,
-        "body operations": 26,
-        "body annotations": 26,
+        "body fields": 71,
+        "body operations": 28,
+        "body annotations": 28,
         "strict": 3,
-        "fields by class": 51,
-        "classes": 28,
+        "fields by class": 52,
+        "classes": 29,
         "query parameters": 23,
         "query operations": 8,
     },

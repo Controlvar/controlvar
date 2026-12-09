@@ -7,7 +7,7 @@ progressing feature flag rollout schedules based on defined triggers.
 
 import asyncio
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
@@ -18,6 +18,7 @@ from backend.app.core.scheduler_tick import run_in_worker, run_locked_tick
 from backend.app.db.session import SessionLocal
 from backend.app.models.audit_log import ActionType, EntityType
 from backend.app.models.feature_flag import FeatureFlag
+from backend.app.models.guardrail import Guardrail
 from backend.app.models.rollout_schedule import (
     RolloutSchedule,
     RolloutScheduleStatus,
@@ -88,6 +89,60 @@ def stage_started_at(stage: RolloutStage) -> Optional[datetime]:
     if stage.updated_at is not None:
         return _as_utc(stage.updated_at)
     return None
+
+
+#: A guardrail's state when it was measured and found no breach (#2218).
+NO_BREACH = "no_breach"
+
+
+def measured_stage(stages: Iterable[RolloutStage]) -> Optional[RolloutStage]:
+    """The stage whose users a rollout schedule's guardrails compare (#2218).
+
+    The stage in progress; else the completed stage that started last
+    (:func:`stage_started_at`); else None: nothing has started, so there is
+    nothing to measure. The guardrail check and the metric-based gate both
+    take it from here, so they name the same stage.
+    """
+    ordered = sorted(stages, key=lambda stage: stage.stage_order)
+    for stage in ordered:
+        if stage.status == RolloutStageStatus.IN_PROGRESS:
+            return stage
+    started = [
+        (stage_started_at(stage), stage.stage_order, stage)
+        for stage in ordered
+        if stage.status == RolloutStageStatus.COMPLETED
+        and stage_started_at(stage) is not None
+    ]
+    if not started:
+        return None
+    return max(started, key=lambda item: (item[0], item[1]))[2]
+
+
+def metric_gate_open(
+    guardrails: Sequence[Guardrail],
+    stages: Iterable[RolloutStage],
+    current_time: datetime,
+) -> bool:
+    """Whether a metric-based stage may start or complete in this tick (#2218).
+
+    Only when the schedule has at least one guardrail and every one of them
+    was measured in this tick (``checked_at`` at or after *current_time*,
+    the tick's own time, which the check writes), on the stage
+    :func:`measured_stage` names, and found no breach. Anything else holds
+    the stage: no guardrail, one not measured (whatever the reason), one
+    breached, one checked in an earlier tick or on another stage, or no
+    stage started yet.
+    """
+    measured = measured_stage(stages)
+    if measured is None or not guardrails:
+        return False
+    return all(
+        guardrail.state == NO_BREACH
+        and guardrail.measured_stage_id == measured.id
+        and guardrail.checked_at is not None
+        and _as_utc(guardrail.checked_at) >= current_time
+        for guardrail in guardrails
+    )
 
 
 class RolloutScheduler:
@@ -189,9 +244,17 @@ class RolloutScheduler:
         Process rollout schedules that need updates based on their triggers.
 
         This checks for:
-        1. Schedules in ACTIVE status that have pending stages
-        2. For each schedule, finds stages that should be activated
-        3. Updates feature flag rollout percentages accordingly
+        1. The schedules' guardrails (#2218): ``rollout_guardrails``' pass,
+           with this session and nothing pending. Each guardrail is a
+           transaction of its own, and a rollback or pause it makes is
+           committed before the schedules are read; its alerts are sent
+           after those commits. A pass that raises is rolled back and
+           logged, and the schedules below are still processed.
+        2. Schedules in ACTIVE status that have pending stages
+        3. For each schedule, finds stages that should be activated (a
+           metric-based stage starts or completes only when
+           :func:`metric_gate_open` says so)
+        4. Updates feature flag rollout percentages accordingly
 
         Returns ``{"items_processed": n, "items_failed": m}`` for the run record.
         """
@@ -206,6 +269,9 @@ class RolloutScheduler:
         db = SessionLocal()
         try:
             current_time = datetime.now(timezone.utc)
+
+            if not await self._check_guardrails(db, current_time):
+                failed_count += 1
 
             # Get active rollout schedules
             active_schedules = (
@@ -229,7 +295,7 @@ class RolloutScheduler:
 
             if not active_schedules:
                 logger.info("No active rollout schedules found")
-                return {"items_processed": 0, "items_failed": 0}
+                return {"items_processed": 0, "items_failed": failed_count}
 
             logger.info(f"Found {len(active_schedules)} active rollout schedules")
 
@@ -306,6 +372,59 @@ class RolloutScheduler:
             },
         }
 
+    async def _check_guardrails(self, db: Session, current_time: datetime) -> bool:
+        """Run the guardrail pass with *db*, then send its alerts.
+
+        False when the pass raised: it is rolled back and logged, and the
+        caller goes on to the schedules. The alerts are sent each in a worker
+        thread (a synchronous HTTP call), after the pass's commits.
+        """
+        # Imported here: the pass imports this module (``measured_stage``).
+        from backend.app.services.rollout_guardrails import (
+            run_rollout_guardrail_pass,
+        )
+
+        try:
+            work = run_rollout_guardrail_pass(db, current_time)
+        except Exception as exc:
+            try:
+                db.rollback()
+            except Exception:
+                logger.exception("Rolling back the guardrail pass failed")
+            logger.error(
+                "The rollout guardrail pass failed (%s); schedules are still processed",
+                type(exc).__name__,
+            )
+            return False
+        for alert in work.alerts:
+            try:
+                await asyncio.to_thread(
+                    self._notification_service.notify_rollout_guardrail, **alert
+                )
+            except Exception as exc:
+                logger.warning("Notification failed (non-critical): %s", exc)
+        return True
+
+    def _metric_gate(
+        self, db: Session, schedule: RolloutSchedule, current_time: datetime
+    ) -> bool:
+        """:func:`metric_gate_open` on the schedule's guardrails and stages,
+        read from the database (``populate_existing``) under the locks the
+        caller holds."""
+        guardrails = (
+            db.query(Guardrail)
+            .populate_existing()
+            .filter(Guardrail.rollout_schedule_id == schedule.id)
+            .all()
+        )
+        stages = (
+            db.query(RolloutStage)
+            .populate_existing()
+            .filter(RolloutStage.rollout_schedule_id == schedule.id)
+            .all()
+        )
+        return metric_gate_open(guardrails, stages, current_time)
+
     async def _process_schedule(
         self, db: Session, schedule: RolloutSchedule, current_time: datetime
     ) -> Tuple[bool, int, List[Dict[str, Any]]]:
@@ -350,12 +469,23 @@ class RolloutScheduler:
             .all()
         )
 
+        # A metric-based stage's gate, on the guardrails as this tick's pass
+        # left them (#2218); read only when a metric-based stage waits on it.
+        waiting = ([current_active_stage] if current_active_stage else []) + list(
+            next_pending_stages
+        )
+        gate_open = any(
+            stage.trigger_type == TriggerType.METRIC_BASED for stage in waiting
+        ) and self._metric_gate(db, schedule, current_time)
+
         # No active stage: start the first pending stage if it is eligible.
         if not current_active_stage:
             if not next_pending_stages:
                 return False, 0, notifications
             next_stage = next_pending_stages[0]
-            if not self._is_stage_eligible_for_activation(next_stage, current_time):
+            if not self._is_stage_eligible_for_activation(
+                next_stage, current_time, gate_open=gate_open
+            ):
                 return False, 0, notifications
             await self._activate_stage(db, schedule, next_stage, current_time)
             notifications.append(self._advance_notification(schedule, next_stage))
@@ -363,7 +493,7 @@ class RolloutScheduler:
 
         # An active stage: complete it once it is due, then start the next.
         if not self._is_stage_eligible_for_completion(
-            current_active_stage, current_time
+            current_active_stage, current_time, gate_open=gate_open
         ):
             return False, 0, notifications
 
@@ -409,7 +539,9 @@ class RolloutScheduler:
             # Start the next stage only once its own trigger allows it (a
             # TIME_BASED stage with a future start_date stays PENDING and is
             # picked up by a later run).
-            if self._is_stage_eligible_for_activation(next_stage, current_time):
+            if self._is_stage_eligible_for_activation(
+                next_stage, current_time, gate_open=gate_open
+            ):
                 await self._activate_stage(db, schedule, next_stage, current_time)
                 notifications.append(self._advance_notification(schedule, next_stage))
                 transitions = 1
@@ -442,7 +574,7 @@ class RolloutScheduler:
         }
 
     def _is_stage_eligible_for_activation(
-        self, stage: RolloutStage, current_time: datetime
+        self, stage: RolloutStage, current_time: datetime, *, gate_open: bool = False
     ) -> bool:
         """
         Check if a stage is eligible for activation based on its trigger.
@@ -450,6 +582,8 @@ class RolloutScheduler:
         Args:
             stage: The stage to check
             current_time: The current time
+            gate_open: For a metric-based stage, :func:`metric_gate_open` on
+                its schedule in this tick; closed unless the caller says so.
 
         Returns:
             True if the stage should be activated, False otherwise
@@ -466,13 +600,13 @@ class RolloutScheduler:
             return _as_utc(stage.start_date) <= current_time
 
         elif stage.trigger_type == TriggerType.METRIC_BASED:
-            # For metric-based triggers, this would check if metrics meet criteria
-            # This requires integration with a metrics system and is more complex
-            # For now, return False as this is not implemented
-            logger.info(
-                f"Metric-based activation for stage {stage.id} not yet implemented"
-            )
-            return False
+            # Starts only when the schedule's guardrails were all measured in
+            # this tick and none is breached (#2218).
+            if not gate_open:
+                logger.info(
+                    f"Metric-based stage {stage.id} waits for its schedule's guardrails"
+                )
+            return gate_open
 
         elif stage.trigger_type == TriggerType.MANUAL:
             # Manual stages are only activated manually, never by the scheduler
@@ -481,7 +615,7 @@ class RolloutScheduler:
         return False
 
     def _is_stage_eligible_for_completion(
-        self, stage: RolloutStage, current_time: datetime
+        self, stage: RolloutStage, current_time: datetime, *, gate_open: bool = False
     ) -> bool:
         """
         Check if a stage is eligible for completion based on its criteria.
@@ -489,6 +623,8 @@ class RolloutScheduler:
         Args:
             stage: The stage to check
             current_time: The current time
+            gate_open: For a metric-based stage, :func:`metric_gate_open` on
+                its schedule in this tick; closed unless the caller says so.
 
         Returns:
             True if the stage should be completed, False otherwise
@@ -510,11 +646,14 @@ class RolloutScheduler:
             return False
 
         elif stage.trigger_type == TriggerType.METRIC_BASED:
-            # Similar to activation, this would check metrics
-            logger.info(
-                f"Metric-based completion for stage {stage.id} not yet implemented"
-            )
-            return False
+            # As for activation: completes only when the schedule's
+            # guardrails were all measured in this tick, on this stage, and
+            # none is breached (#2218).
+            if not gate_open:
+                logger.info(
+                    f"Metric-based stage {stage.id} waits for its schedule's guardrails"
+                )
+            return gate_open
 
         elif stage.trigger_type == TriggerType.MANUAL:
             # Manual stages are only completed manually
