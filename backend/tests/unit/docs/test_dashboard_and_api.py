@@ -201,14 +201,14 @@ WITNESSES: Dict[str, str] = {
     # screen planned.
     "Turn sequential testing (beta) on or off for an existing draft, and set its "
     "alpha": "experiment-sequential-settings",
-    # Reserved (#2285): the screen is not built; the id is not in any source file.
-    # A pull request that builds one adds the id and flips its row.
+    # #2279: the Edit user dialog.
     "Set another user's password; change their name, email, username and superuser flag": (
         "user-edit-form"
     ),
+    # #2281: the new-experiment form and a draft's page set the method and the
+    # value it reads; only a draft's page chooses the history. The witnesses are
+    # the draft page's form and, under Winsorization, its percentile group.
     "Turn CUPED on, and choose its covariate and lookback": ("cuped-settings-form"),
-    # Reserved: no screen sets the method or its percentile; the id is not in
-    # any source file. A pull request that builds one adds the id and flips its row.
     "Turn winsorization on, and choose its percentile": ("winsorization-settings-form"),
     "Read the change history of one flag, experiment or person": ("item-history-link"),
     "Write notes and learnings on an experiment": ("experiment-notes"),
@@ -1337,6 +1337,11 @@ STALE: Tuple[Tuple[str, str], ...] = (
         r"power calculator (page )?plans? conversion rates only",
         "#2284: the Power Calculator plans a mean per user too (Metric Type)",
     ),
+    # #2281: the new-experiment form and a draft's page set CUPED and winsorization.
+    (
+        r"the method is set through the api",
+        "#2281: the new-experiment form and a draft's page set the method; the API is the other way",
+    ),
 )
 
 _DROP = frozenset("*`")
@@ -1471,6 +1476,9 @@ def test_no_page_repeats_a_removed_dashboard_claim():
         "The dashboard's Power Calculator plans conversion rates only. Through the API, send",
         "This tab and the\nPower Calculator page plan conversion rates only.",
         "The Power Calculator plans conversion rates only,\nso it cannot plan a count metric either.",
+        # #2281: user-guide.md's CUPED section.
+        "and the share of users with history. The method is set through the API when the experiment is\n"
+        "created or while it is a draft.",
     ],
 )
 def test_the_sweep_catches_the_removed_wording(removed):

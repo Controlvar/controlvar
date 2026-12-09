@@ -30,6 +30,14 @@ import {
   DEFAULT_CORRECTION_METHOD,
 } from '@/components/results/shared/analysisSettings';
 import { parseWindowHours, windowRefusal } from '@/utils/conversionWindow';
+import {
+  createVarianceReduction,
+  createVarianceReductionProblem,
+  CreateMethod,
+  DEFAULT_VARIANCE_REDUCTION_FORM,
+  VarianceReductionFormState,
+  VR_LABEL,
+} from '@/components/experiments/varianceReduction';
 import { plannedEffectFraction, plannedEffectProblem } from './estimate';
 import {
   balanceStateFromStored,
@@ -164,6 +172,15 @@ export interface ExperimentFormState {
    */
   sequentialEnabled: boolean;
   /**
+   * Variance reduction (beta, #2281): CUPED or winsorization, and the one value
+   * each reads, as typed (`varianceReduction.ts`). Absent until the user
+   * changes it, and removed when it is back at its defaults, so the starting
+   * state and the A/B create body are the ones before it existed. Read it with
+   * `varianceReductionOf`; it is sent as `variance_reduction_config` only when
+   * a method is chosen.
+   */
+  varianceReduction?: VarianceReductionFormState;
+  /**
    * The minimum detectable effect typed on guided setup's Estimate step, in
    * percent and RELATIVE (10 means 5% -> 5.5%), as typed. When usable it is
    * saved as the primary metric's `expected_effect` (10 -> 0.1), and the
@@ -292,6 +309,33 @@ export function buildBayesianConfig(config: BayesianConfigFormState): BayesianCo
     sent.loss_threshold === Number(DEFAULT_BAYESIAN_CONFIG.lossThreshold) &&
     sent.credible_level === Number(DEFAULT_BAYESIAN_CONFIG.credibleLevel);
   return atDefaults ? undefined : sent;
+}
+
+// --- variance reduction (#2281) ------------------------------------------------
+
+/** The variance reduction fields as they stand: the defaults until the user changes one. */
+export function varianceReductionOf(state: Pick<ExperimentFormState, 'varianceReduction'>): VarianceReductionFormState {
+  return state.varianceReduction ?? DEFAULT_VARIANCE_REDUCTION_FORM;
+}
+
+/**
+ * The problem with the field the chosen method shows, in the words shown where
+ * Next or Create is refused, or null. Nothing under None: the fields are
+ * hidden then, and not sent.
+ */
+export function varianceReductionProblem(state: Pick<ExperimentFormState, 'varianceReduction'>): string | null {
+  const problem = createVarianceReductionProblem(varianceReductionOf(state));
+  return problem ? `${VR_LABEL}, ${problem.label}: ${problem.message}` : null;
+}
+
+/** A changed set of fields, or none at all when it is back at the defaults. */
+function withVarianceReduction(state: ExperimentFormState, next: VarianceReductionFormState): ExperimentFormState {
+  const { varianceReduction: _previous, ...rest } = state;
+  const atDefaults =
+    next.method === DEFAULT_VARIANCE_REDUCTION_FORM.method &&
+    next.lookback === DEFAULT_VARIANCE_REDUCTION_FORM.lookback &&
+    next.percentile === DEFAULT_VARIANCE_REDUCTION_FORM.percentile;
+  return atDefaults ? rest : { ...rest, varianceReduction: next };
 }
 
 // --- a bandit's algorithm (#1956) --------------------------------------------
@@ -604,9 +648,10 @@ export type FormStep = (typeof FORM_STEPS)[number];
  * The first problem with the part of the form one step asks for, or null.
  *
  * `type` always has a valid value and cannot fail. `estimate` fails on an
- * Advanced Bayesian setting the API would refuse (#442), and on a minimum
- * detectable effect that is typed but cannot be saved (blank is fine; the rest
- * of the estimate is not sent). `review` is the whole-form check, and every
+ * Advanced Bayesian setting the API would refuse (#442), on a variance
+ * reduction value the API would refuse (#2281), and on a minimum detectable
+ * effect that is typed but cannot be saved (blank is fine; the rest of the
+ * estimate is not sent). `review` is the whole-form check, and every
  * other message is one `validateForm` can return. The single-page form does
  * not ask for the effect, so `validateForm` does not check it, and
  * `buildCreatePayload` sends only a usable one.
@@ -620,13 +665,18 @@ export function validateStep(step: FormStep, state: ExperimentFormState): string
     case 'variants':
       return checkVariants(state.variants) ?? splitUrlProblem(state) ?? balanceSplitProblem(state);
     case 'estimate':
-      return bayesianConfigProblem(state) ?? plannedEffectProblem(state.plannedEffectPct);
+      return (
+        bayesianConfigProblem(state) ??
+        varianceReductionProblem(state) ??
+        plannedEffectProblem(state.plannedEffectPct)
+      );
     case 'review':
       return (
         validateForm(state.name, state.variants, state.metrics) ??
         splitUrlProblem(state) ??
         balanceSplitProblem(state) ??
-        bayesianConfigProblem(state)
+        bayesianConfigProblem(state) ??
+        varianceReductionProblem(state)
       );
   }
 }
@@ -710,6 +760,9 @@ export function buildCreatePayload(state: ExperimentFormState): CreateExperiment
     if (bayesianConfig) payload.bayesian_config = bayesianConfig;
   }
   if (state.sequentialEnabled) payload.sequential_testing_enabled = true;
+  // Sent only when a method is chosen, for every type (#2281): with None the body is the one sent before.
+  const varianceReduction = createVarianceReduction(varianceReductionOf(state));
+  if (varianceReduction) payload.variance_reduction_config = varianceReduction;
   if (type === 'bandit') {
     payload.optimization_type = state.optimizationType;
     return payload;
@@ -969,6 +1022,8 @@ export type ExperimentFormAction =
   | { type: 'setBayesianEnabled'; bayesianEnabled: boolean }
   | { type: 'setBayesianField'; field: BayesianNumberField; value: string }
   | { type: 'setSequentialEnabled'; sequentialEnabled: boolean }
+  | { type: 'setVarianceReductionMethod'; method: CreateMethod }
+  | { type: 'setVarianceReductionField'; field: 'lookback' | 'percentile'; value: string }
   | { type: 'setPlannedEffect'; plannedEffectPct: string }
   | { type: 'setBalanceOn'; on: boolean }
   | { type: 'setBalanceGroupBy'; groupBy: BalanceFormState['groupBy'] }
@@ -1027,6 +1082,11 @@ export function experimentFormReducer(
       return { ...state, bayesianConfig: { ...state.bayesianConfig, [action.field]: action.value } };
     case 'setSequentialEnabled':
       return { ...state, sequentialEnabled: action.sequentialEnabled };
+    case 'setVarianceReductionMethod':
+      // The values typed stay: choosing the method again finds them.
+      return withVarianceReduction(state, { ...varianceReductionOf(state), method: action.method });
+    case 'setVarianceReductionField':
+      return withVarianceReduction(state, { ...varianceReductionOf(state), [action.field]: action.value });
     case 'setPlannedEffect':
       return { ...state, plannedEffectPct: action.plannedEffectPct };
 

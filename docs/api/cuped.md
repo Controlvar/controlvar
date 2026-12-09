@@ -6,7 +6,9 @@ narrows depends on how well that history predicts the outcome. The endpoint is
 `GET /api/v1/results/{experiment_id}/cuped`. CUPED is **beta**: the endpoint is marked
 `x-stability: beta`, so its request and response may still change. In the dashboard, the results page of an
 experiment whose method is `cuped` or `cuped_plus` has a **CUPED (beta)** tab with these
-numbers; its other tabs and `GET /results/{id}` show the unadjusted ones.
+numbers; its other tabs and `GET /results/{id}` show the unadjusted ones. The method is set
+in the dashboard when the experiment is created, or on its page while it is a draft: see
+[Choosing the method](#choosing-the-method).
 
 Reference: Deng, Xu, Kohavi & Walker — *Improving the sensitivity of online controlled experiments by utilizing pre-experiment data* (WSDM 2013).
 
@@ -153,6 +155,18 @@ create it (`POST /api/v1/experiments/`) or while it is a draft
   every results view: see [Winsorization](#winsorization). This view compares such a metric
   on the capped totals without adjusting (`theta` is `0`), and lists a conversion metric
   with `unavailable_reason: "winsorization_needs_mean_metric"`.
+
+In the dashboard, the new-experiment form has **Variance reduction (beta)** after its analysis
+settings: **None**, **CUPED (beta)** with its **History before assignment (days)**, or
+**Winsorization** with its **Cap at percentile**. A draft's page has a **CUPED and
+winsorization** section that sets the same, and for CUPED its **History**: each metric's own
+events, or one of the experiment's metrics. The section's form is offered to whoever may
+change the experiment; everyone else reads the setting there. History is chosen on a draft's
+page only, because a new experiment's metrics have no ids yet. Neither place offers
+`cuped_plus`; one set through the API shows as **CUPED+ (computed as CUPED)** and is kept by
+a save that chooses no other method. Saving a draft's variants and metrics gives every metric
+a new id, and a clone's metrics are new too, so a stored `covariate_metric_id` can name none
+of the experiment's metrics: the section then says so, and History has to be chosen again.
 
 The demo data creates `checkout_button_color` with the method `cuped` and a 7-day
 lookback. This reads the setting the experiment stores:

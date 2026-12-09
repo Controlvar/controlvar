@@ -158,6 +158,47 @@ by = [
 ]
 
 [[unit]]
+text = "After them, Variance reduction (beta) is None by default."
+by = ["test:frontend/src/tests/pages/experiment-new-cuped.test.tsx::%s: None by default, labelled, explains itself, and links to how CUPED works"]
+
+[[unit]]
+text = "CUPED (beta) asks for History before assignment (days) (1 to 90; 7 by default) and reads each metric's own events as its history; another metric's events are chosen on the experiment's page while it is a draft."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-cuped.test.tsx::CUPED asks for the lookback, 7 by default, and says each metric reads its own history",
+    "test:frontend/src/tests/pages/experiment-new-cuped.test.tsx::%s: the bounds themselves are accepted",
+    "test:frontend/src/tests/pages/experiment-detail-cuped.test.tsx::sends all four keys: the chosen method, history and lookback, and the percentile as stored",
+]
+
+[[unit]]
+text = "Winsorization asks for Cap at percentile (50 to 100; 99 by default)."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-cuped.test.tsx::Winsorization asks for the percentile, 99 by default",
+    "test:frontend/src/tests/pages/experiment-new-cuped.test.tsx::%s: the bounds themselves are accepted",
+]
+
+[[unit]]
+text = "Next refuses a value outside those, at its field."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-cuped.test.tsx::guided setup: a lookback of \"%s\" is refused at its field, Next stays, nothing is sent",
+    "test:frontend/src/tests/pages/experiment-new-cuped.test.tsx::guided setup: a percentile of \"%s\" is refused at its field, Next stays, nothing is sent",
+]
+
+[[unit]]
+text = "The choice is saved as variance_reduction_config (CUPED) and cannot be changed once the experiment leaves draft."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-cuped.test.tsx::%s: CUPED with 14 days and Winsorization at 95 add exactly one key, last",
+    "test:backend/tests/integration/api/test_experiment_analysis_settings_fixed.py::test_a_superuser_cannot_change_an_analysis_setting_once_out_of_draft",
+]
+
+[[unit]]
+text = "The Review step's Analysis row then ends CUPED (beta) on or, say, Winsorization at the 95th percentile, as does the single-page form's Analysis settings summary."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-cuped.test.tsx::Review: CUPED",
+    "test:frontend/src/tests/pages/experiment-new-cuped.test.tsx::Review: winsorization at %s reads \"the %s percentile\"",
+    "test:frontend/src/tests/pages/experiment-new-cuped.test.tsx::the single-page form: the collapsed summary names it, last",
+]
+
+[[unit]]
 text = "The rest of the step is the estimate."
 by = ["test:frontend/src/tests/pages/experiment-new-guided.test.tsx::says on the Estimate step what is saved and what is not"]
 

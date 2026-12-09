@@ -240,11 +240,11 @@ text = "Set another user's password; change their name, email, username and supe
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
-text = "Turn CUPED on, and choose its covariate and lookback | API only | CUPED"
+text = "Turn CUPED on, and choose its covariate and lookback | Dashboard | CUPED"
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
-text = "Turn winsorization on, and choose its percentile | API only | Winsorization"
+text = "Turn winsorization on, and choose its percentile | Dashboard | Winsorization"
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]

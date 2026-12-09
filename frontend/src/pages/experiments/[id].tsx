@@ -8,6 +8,7 @@ import { BanditWeightHistory } from '@/components/experiments/BanditWeightHistor
 import { BanditWeightsSection } from '@/components/experiments/BanditWeightsSection';
 import { ExperimentManageSection } from '@/components/experiments/ExperimentManageSection';
 import { ExperimentNotesSection } from '@/components/experiments/ExperimentNotesSection';
+import { ExperimentVarianceReductionSection } from '@/components/experiments/ExperimentVarianceReductionSection';
 import { TargetingSection } from '@/components/experiments/TargetingSection';
 import { VisualPagesSection, type VisualSectionStatus } from '@/components/experiments/VisualPagesSection';
 import { START_CONFIRM_COPY, VisualStartConfirm } from '@/components/experiments/VisualStartConfirm';
@@ -986,6 +987,8 @@ export default function ExperimentDetailPage() {
 
         {/* A visual experiment's pages and page changes (#1545); nothing for any other. */}
         <VisualPagesSection experiment={experiment} status={sectionStatus} mayChange={mayChange} />
+
+        <ExperimentVarianceReductionSection experiment={experiment} mayChange={mayChange} onSaved={onSaved} />
 
         <TargetingSection
           experiment={experiment}
