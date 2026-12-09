@@ -132,12 +132,13 @@ RELEASED_0_49_0_CORE_HEAD = "t1934_metric_window"
 RELEASED_0_50_0_CORE_HEAD = "t1932_experiment_coverage"
 #: The core head of this tree.
 CORE_HEAD = "t2213_metric_library"
-MODULES_HEAD = "modules_0006_saml_requests"
+MODULES_HEAD = "modules_0007_sso_client_secret"
 
 PREVIOUS_ROWS = {CORE: {PREVIOUS_CORE_HEAD}, FULL: {PREVIOUS_CORE_HEAD, MODULES_HEAD}}
+#: 0.49.0's heads, by name: its modules head is not this tree's.
 RELEASED_0_49_0_ROWS = {
     CORE: {RELEASED_0_49_0_CORE_HEAD},
-    FULL: {RELEASED_0_49_0_CORE_HEAD, MODULES_HEAD},
+    FULL: {RELEASED_0_49_0_CORE_HEAD, "modules_0006_saml_requests"},
 }
 #: The rows the release walk ends at: 0.50.0's heads.
 RELEASED_0_50_0_ROWS = {
@@ -160,6 +161,10 @@ COVERAGE_COLUMN = "coverage_percentage"
 #: ``t2218_guardrails``' table (#2218), which 0.51.0 adds: no start of these
 #: tests has it.
 GUARDRAILS_TABLE = "guardrails"
+#: ``modules_0007_sso_client_secret``'s column, which 0.51.0 adds to a module
+#: table: a full database at 0.49.0's heads does not have it.
+SSO_TABLE = "sso_configs"
+SSO_SECRET_COLUMN = "client_secret_ciphertext"
 
 #: What the upgrade locks among the tables that exist before it runs: its
 #: foreign keys take SHARE ROW EXCLUSIVE on ``feature_flags``, and ACCESS SHARE
@@ -277,11 +282,21 @@ def _has_coverage(engine, schema: str) -> bool:
     )
 
 
+def _has_sso_secret_column(engine, schema: str) -> bool:
+    """Whether ``sso_configs`` has ``modules_0007_sso_client_secret``'s column."""
+    return any(
+        row[0] == SSO_SECRET_COLUMN for row in _columns(engine, schema, SSO_TABLE)
+    )
+
+
 def _starting(test_db, profile, schema, tmp_path, start, tree=None):
     """A schema at *start*, and the tree to upgrade it with. Neither start
     has ``t1932_experiment_coverage``'s column (its check goes with it): the
     revision after this one adds it. Nor ``t2218_guardrails``' table
-    (``guardrails``, #2218), which a later release adds."""
+    (``guardrails``, #2218), which a later release adds. A full database at
+    0.49.0's heads has no ``sso_configs.client_secret_ciphertext`` either:
+    ``modules_0007_sso_client_secret``, which that start's ``upgrade heads``
+    runs, adds it."""
     tree = _bootstrapped(profile, schema, tmp_path, tree)
     with test_db.begin() as conn:
         conn.execute(
@@ -298,6 +313,16 @@ def _starting(test_db, profile, schema, tmp_path, start, tree=None):
         _stamp(test_db, schema, PREVIOUS_ROWS[profile])
     else:
         _drop(test_db, schema, TABLE, *reversed(APPROVAL_TABLES))
+        if profile == FULL:
+            with test_db.begin() as conn:
+                conn.execute(
+                    text(
+                        f'ALTER TABLE "{schema}".{SSO_TABLE} '
+                        f"DROP COLUMN IF EXISTS {SSO_SECRET_COLUMN}"
+                    )
+                )
+        if profile == FULL:
+            assert not _has_sso_secret_column(test_db, schema)
         _stamp(test_db, schema, RELEASED_0_49_0_ROWS[profile])
         assert not set(APPROVAL_TABLES) & _tables(test_db, schema)
     assert TABLE not in _tables(test_db, schema)
@@ -387,6 +412,9 @@ def test_an_earlier_database_gains_the_table_and_no_data(
         assert (
             f"Running upgrade {RELEASED_0_49_0_CORE_HEAD} -> {PREVIOUS_CORE_HEAD}"
         ) in upgrade.stderr
+    if profile == FULL:
+        # From 0.49.0's heads the run adds it; the other start kept it.
+        assert _has_sso_secret_column(test_db, scratch_schema)
     assert _rows(test_db, scratch_schema) == ROWS[profile]
     assert _count(test_db, scratch_schema) == 0
     assert _stored(test_db, scratch_schema, "feature_flags") == flags

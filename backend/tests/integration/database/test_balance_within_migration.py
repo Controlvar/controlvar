@@ -85,7 +85,7 @@ LATER_DOWNGRADE_TABLES = {
 LATER_DOWNGRADE_EXPERIMENT_COLUMNS = {"visual_config", "coverage_percentage"}
 #: The modules branch's head in this tree, recorded on both sides of every
 #: step here: this file is about the core chain.
-MODULES_HEAD = "modules_0006_saml_requests"
+MODULES_HEAD = "modules_0007_sso_client_secret"
 
 PREVIOUS_ROWS = {
     CORE: {PREVIOUS_CORE_HEAD},

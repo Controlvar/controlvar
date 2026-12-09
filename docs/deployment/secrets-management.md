@@ -304,6 +304,12 @@ at its next sign-in, after its password. If you
 are rotating because the secret may have leaked, reset those accounts' passwords first, since
 the reset leaves them with the password alone.
 
+Step 5, if any [SSO configuration](../auth/sso.md#configuration-fields) signs in with OIDC:
+each one's client secret is stored encrypted with a key derived from the JWT secret, so on the
+new secret it cannot be opened. Once the shift has completed, enter each OIDC configuration's
+client secret again; until then its sign-ins end with `sso_failed`. SAML configurations are
+not affected.
+
 ### Rotate Database Password Immediately
 
 Step 1: Generate a new password, into a file only you can read. `token_urlsafe` uses only letters, digits, `-` and `_`, none of which Aurora refuses in a master password:

@@ -2003,6 +2003,24 @@ text = "A core id at or below a7b8c9d0e1f2 also unapplies the modules branch."
 by = ["test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_the_branch_point_also_unapplies_the_modules_branch"]
 
 [[unit]]
+text = "On the modules branch, downgrade modules_0006_saml_requests to undo modules_0007_sso_client_secret: that puts each OIDC client secret back into sso_configs.client_secret and drops the column sso_configs.client_secret_ciphertext."
+by = [
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_puts_every_secret_back_and_drops_the_column",
+]
+
+[[unit]]
+text = "It refuses while any of those secrets cannot be opened with the SECRET_KEY the migration runs with: it names those configurations and changes nothing, and the way through is to enter their client secrets again through the API."
+by = [
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_refuses_and_changes_nothing_while_one_secret_cannot_be_opened",
+    "test:modules/backend/tests/unit/db/test_sso_client_secret_revision.py::test_the_downgrade_refuses_and_runs_nothing_while_one_secret_cannot_be_put_back",
+]
+
+[[unit]]
+text = "Until the API is rolled back, the release still serving cannot read sso_configs, so starting a single sign-on, completing one and every SSO configuration request fail."
+by = ["test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_puts_every_secret_back_and_drops_the_column"]
+
+[[unit]]
 text = "Going one further, to modules_0004_rbac_activation, also undoes modules_0005_redshift: that puts back the previous release's constraints on warehouse_connections and changes no row, and it refuses while any Amazon Redshift connection is stored: it names those connections and changes nothing."
 by = [
     "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
@@ -2011,7 +2029,7 @@ by = [
 ]
 
 [[unit]]
-text = "On the modules branch, downgrade modules_0005_redshift to undo modules_0006_saml_requests: that drops the table sso_saml_requests, the SAML sign-ins in progress, and changes no other table; it does not refuse."
+text = "From there, downgrade modules_0005_redshift also undoes modules_0006_saml_requests: that drops the table sso_saml_requests, the SAML sign-ins in progress, and changes no other table; it does not refuse."
 by = [
     "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
     "test:backend/tests/integration/database/test_modules_0006_transitions.py::test_downgrade_drops_the_table_and_nothing_else",

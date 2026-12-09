@@ -91,11 +91,12 @@ LATER_DOWNGRADE_TABLES = {
 #: ``modules_0002_warehouse_analysis`` (#312),
 #: ``modules_0003_lower_is_better`` (#1386),
 #: ``modules_0004_rbac_activation`` (#891),
-#: ``modules_0005_redshift`` (#826) and
-#: ``modules_0006_saml_requests`` (#123), so a full database at the
+#: ``modules_0005_redshift`` (#826),
+#: ``modules_0006_saml_requests`` (#123) and
+#: ``modules_0007_sso_client_secret``, so a full database at the
 #: previous release has revisions to apply on each line.
 PREVIOUS_MODULES_REVISION = "modules_0001_rbac"
-MODULES_HEAD = "modules_0006_saml_requests"
+MODULES_HEAD = "modules_0007_sso_client_secret"
 #: Tables ``modules_0002_warehouse_analysis`` creates; the previous release has
 #: neither.
 WAREHOUSE_TABLES = {"warehouse_sources", "warehouse_analysis_runs"}

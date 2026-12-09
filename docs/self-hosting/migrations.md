@@ -130,7 +130,7 @@ Output, for a full install (a core install prints the first line only):
 
 ```text
 t2213_metric_library (head)
-modules_0006_saml_requests (head)
+modules_0007_sso_client_secret (head)
 ```
 
 One line per head: the revision ID of the last migration applied on each
@@ -168,10 +168,10 @@ Roll back the most recent migration **of one branch**. With two heads a bare
 `-1` is ambiguous — alembic warns and picks one, which may not be the branch you
 meant — so name the branch:
 
-The modules branch has six revisions: `modules_0001_rbac`, then
+The modules branch has seven revisions: `modules_0001_rbac`, then
 `modules_0002_warehouse_analysis`, then `modules_0003_lower_is_better`, then
 `modules_0004_rbac_activation`, then `modules_0005_redshift`, then
-`modules_0006_saml_requests`. Name
+`modules_0006_saml_requests`, then `modules_0007_sso_client_secret`. Name
 the modules revision to end at rather than counting back: a relative step such
 as `modules@-2` counts from the newest revision the image has, so it unapplies
 a different revision once a release adds one.
@@ -185,8 +185,13 @@ docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrad
 docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade modules_0001_rbac
 ```
 
-`downgrade modules_0005_redshift` unapplies `modules_0006_saml_requests`
-only, which drops the table `sso_saml_requests`, the SAML sign-ins in
+`downgrade modules_0006_saml_requests` unapplies
+`modules_0007_sso_client_secret` only, which puts each OIDC client secret
+back into `sso_configs.client_secret` and drops the column
+`sso_configs.client_secret_ciphertext`; it refuses while any of those
+secrets cannot be opened with the deployment's `SECRET_KEY`.
+`downgrade modules_0005_redshift` also unapplies `modules_0006_saml_requests`,
+which drops the table `sso_saml_requests`, the SAML sign-ins in
 progress, and changes no other table. `downgrade modules_0004_rbac_activation`
 also unapplies `modules_0005_redshift`, which puts back the previous
 release's constraints on `warehouse_connections` and changes no row; it
@@ -199,7 +204,7 @@ also unapplies `modules_0003_lower_is_better`, which drops the column
 `warehouse_sources.lower_is_better`, every metric source's lower-is-better
 setting. `downgrade modules_0001_rbac` also unapplies
 `modules_0002_warehouse_analysis`, which drops the three warehouse tables it
-created, with their rows. `modules@-6` unapplies all six, newest first.
+created, with their rows. `modules@-7` unapplies all seven, newest first.
 
 One step back on the core chain:
 
@@ -220,7 +225,9 @@ populated tables it never made. `modules_0003_lower_is_better` drops its column
 on every database, however the column was made.
 `modules_0004_rbac_activation` drops its two columns on every database in the
 same way, `modules_0005_redshift` puts back its three constraints on every
-database, and `modules_0006_saml_requests` drops its table on every database.
+database, `modules_0006_saml_requests` drops its table on every database, and
+`modules_0007_sso_client_secret` puts the client secrets back and drops its
+column on every database.
 
 ### `modules_0002_warehouse_analysis` removes saved warehouse connections
 
@@ -230,7 +237,9 @@ earlier `warehouse_connections` is deleted** — connections saved through the
 earlier warehouse endpoints — and nothing is copied into the new table.
 
 Downgrading it cannot bring those rows back: `downgrade modules_0001_rbac`
-first unapplies `modules_0006_saml_requests`, which drops the table of SAML
+first unapplies `modules_0007_sso_client_secret`, which puts each OIDC
+client secret back and drops the column that held it encrypted,
+`modules_0006_saml_requests`, which drops the table of SAML
 sign-ins in progress, `modules_0005_redshift`, which refuses while any Amazon
 Redshift connection is stored, `modules_0004_rbac_activation`, which drops the
 activation-time column of custom role assignments and direct grants, with any
@@ -320,7 +329,41 @@ creating it locks no existing table, and it bounds its one wait at 0.25 s.
 Downgrading this revision (to `modules_0005_redshift`) drops the table on
 every database, with any sign-in in progress, which must then be started
 again; no other table changes, and the previous release starts on the
-downgraded database. An upgrade afterwards creates the table empty.
+downgraded database. An upgrade afterwards creates the table empty. From a
+release that carries `modules_0007_sso_client_secret`, a downgrade to
+`modules_0005_redshift` first unapplies that revision too.
+
+### `modules_0007_sso_client_secret` stores OIDC client secrets encrypted
+
+This revision adds the column `sso_configs.client_secret_ciphertext` and moves
+every stored OIDC client secret into it, encrypted with a key derived from
+`SECRET_KEY`; `sso_configs.client_secret` is then empty on every row. No other
+table changes, and a configuration without a client secret is not touched. It
+waits at most 0.5 s for its lock on `sso_configs`, and a lock it cannot take
+stops the upgrade with nothing applied: run the upgrade again.
+
+Run it with the deployment's `SECRET_KEY`. A client secret encrypted under
+another key cannot be opened by the API: that configuration's OIDC sign-ins
+end with `sso_failed` until its client secret is entered again
+([Configuration Fields](../auth/sso.md#configuration-fields)).
+
+While the previous release is still serving, between this upgrade and the end
+of the traffic shift, its OIDC sign-ins end with `sso_failed`: it reads
+`sso_configs.client_secret`, which is now empty. Password and SAML sign-in are
+not affected. A client secret saved through the previous release in that time
+is kept: this release reads it in preference to the encrypted one, and stores
+it encrypted the next time it saves that configuration.
+
+Downgrading `modules_0007_sso_client_secret`
+(`downgrade modules_0006_saml_requests`) puts each client secret back into
+`sso_configs.client_secret` and drops the column
+`sso_configs.client_secret_ciphertext`, on every database; a configuration
+whose `client_secret` already holds a value keeps that value. It needs the
+same `SECRET_KEY`: while any client secret it would put back cannot be opened,
+it refuses, names those configurations, says to enter their client secrets
+again through the API, and changes nothing. The previous release starts on the
+downgraded database, and an upgrade afterwards encrypts the client secrets
+again.
 
 ### `1ab99332f0ba` rewrites stored event times to UTC
 
@@ -2211,6 +2254,12 @@ What this means for you:
   [`modules_0006_saml_requests`](#modules_0006_saml_requests-adds-the-table-for-saml-sign-ins-in-progress)
   is backward-compatible for a rollback too, and undoing it drops the table of
   SAML sign-ins in progress and changes no other table.
+  [`modules_0007_sso_client_secret`](#modules_0007_sso_client_secret-stores-oidc-client-secrets-encrypted)
+  is not backward-compatible for OIDC sign-in: against the upgraded schema
+  the previous release's OIDC sign-ins end with `sso_failed`, and its password
+  and SAML sign-ins are not affected. Undoing it puts the client secrets back
+  and drops the column that held them encrypted; it refuses while any of them
+  cannot be opened with the deployment's `SECRET_KEY`.
 - Compose runs one API container, which is the only writer and keeps `RUN_MIGRATIONS=true`.
   The chart already keeps the bootstrap out of the serving container: it runs
   it in an init container.

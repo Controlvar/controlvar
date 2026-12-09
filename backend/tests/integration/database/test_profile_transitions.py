@@ -68,8 +68,9 @@ CORE_HEAD = "t2213_metric_library"
 #: added (#891), nor that fourth one, which stopped being the head when
 #: ``modules_0005_redshift`` was added (#826), nor that fifth one, which
 #: stopped being the head when ``modules_0006_saml_requests`` was added
-#: (#123).
-MODULES_HEAD = "modules_0006_saml_requests"
+#: (#123), nor that sixth one, which stopped being the head when
+#: ``modules_0007_sso_client_secret`` was added.
+MODULES_HEAD = "modules_0007_sso_client_secret"
 CORE_HEADS = {CORE_HEAD}
 FULL_HEADS = {CORE_HEAD, MODULES_HEAD}
 

@@ -144,7 +144,7 @@ PREVIOUS_CORE_HEAD = "t449_identity_aliases"
 #: (#2012), the revision after this one, whose downgrade drops
 #: ``feature_flags.split`` and ``flag_environment_settings.split``.
 CORE_HEAD = "t2213_metric_library"
-MODULES_HEAD = "modules_0006_saml_requests"
+MODULES_HEAD = "modules_0007_sso_client_secret"
 #: The core revisions after this one, which the previous release does not have
 #: either, and the side table's columns they add: this file compares what this
 #: revision makes, and ``test_flag_split_migration.py`` compares ``split``.

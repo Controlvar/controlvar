@@ -1,15 +1,22 @@
-"""SSOConfig model — stores SSO/SAML and OIDC provider configuration per organization."""
+"""SSOConfig model — stores SSO/SAML and OIDC provider configuration per organization.
+
+An OIDC configuration's client secret is stored encrypted.
+"""
 
 import enum
 import uuid
+from datetime import datetime
+from typing import Any, Dict, Optional
 
 from sqlalchemy import Boolean, Column, DateTime, Index, String, Text, UniqueConstraint
 from sqlalchemy import Enum as SQLAEnum
 from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.sql import func
 
 from backend.app.core.database_config import get_schema_name
 from backend.app.models.base import Base
+from modules.backend.app.core.sso_secret import seal, stored_secret
 
 
 class SSOProviderType(str, enum.Enum):
@@ -54,8 +61,14 @@ class SSOConfig(Base):
     # SAML-specific fields
     x509_certificate = Column(Text, nullable=True)  # IdP signing certificate (PEM)
 
-    # OIDC-specific fields
-    client_secret = Column(String(1024), nullable=True)  # Encrypted in production
+    # OIDC-specific fields. The client secret is stored encrypted, in
+    # ``client_secret_ciphertext`` below
+    # (``modules/backend/app/core/sso_secret.py``); read and written through
+    # the ``client_secret`` property. This release leaves the
+    # ``client_secret`` column NULL on every write: only the previous release,
+    # serving beside this one during an upgrade, puts a value there, and the
+    # next update of the configuration through ``sso_service`` moves it.
+    client_secret_plaintext = Column("client_secret", String(1024), nullable=True)
 
     # Role mapping: {"admin-group": "ADMIN", "dev-group": "DEVELOPER"}
     role_mapping = Column(JSONB, nullable=True, default={})
@@ -76,6 +89,49 @@ class SSOConfig(Base):
         onupdate=func.now(),
         nullable=False,
     )
+
+    # The client secret, encrypted. Declared last, where
+    # ``modules_0007_sso_client_secret`` adds it, so that a table built from
+    # this model and a migrated one have their columns in the same order.
+    client_secret_ciphertext = Column(Text, nullable=True)
+
+    @property
+    def client_secret(self) -> Optional[str]:
+        """The OIDC client secret, or None.
+
+        Raises ``SSOSecretUnreadable`` when the stored value cannot be opened
+        with the current ``SECRET_KEY``.
+        """
+        return stored_secret(
+            self.client_secret_plaintext, self.client_secret_ciphertext
+        )
+
+    @client_secret.setter
+    def client_secret(self, value: Optional[str]) -> None:
+        """Stores *value* encrypted; None or an empty value stores nothing.
+
+        The ``client_secret`` column is written NULL every time, whatever this
+        session last loaded: the previous release may have put a value there
+        since, and this save replaces it.
+        """
+        self.client_secret_plaintext = None
+        flag_modified(self, "client_secret_plaintext")
+        self.client_secret_ciphertext = seal(value) if value else None
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Every column as ``Base.to_dict`` gives it, except the two that hold
+        the client secret: neither the secret nor its token is in the result."""
+        result: Dict[str, Any] = {}
+        for column in self.__table__.columns:
+            if column.name in ("client_secret", "client_secret_ciphertext"):
+                continue
+            value = getattr(self, column.name)
+            if isinstance(value, datetime):
+                value = value.isoformat()
+            elif isinstance(value, uuid.UUID):
+                value = str(value)
+            result[column.name] = value
+        return result
 
     def __repr__(self) -> str:
         return f"<SSOConfig org={self.org_name!r} provider={self.provider_type}>"

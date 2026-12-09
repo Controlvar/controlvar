@@ -228,7 +228,7 @@ def test_a_revision_cited_for_another_reason_is_not_an_announcement():
 #: ``ep034``, and ``c448_balance_within`` (#448) is one.
 _NAMED = "ep057_workspaces"
 #: The column-dropping revisions ``downgrade ep057_workspaces`` unapplies
-#: today: twelve on the core chain, and two on the modules branch, which a
+#: today: twelve on the core chain, and three on the modules branch, which a
 #: core-only tree does not have. A later revision adds to what it crosses.
 _ABOVE_NAMED = {
     "t1812_user_totp",
@@ -243,6 +243,7 @@ _ABOVE_NAMED = {
     "271f03a31742",
     "e5f6a7b8c9d0",
     "d4e5f6a7b8c9",
+    "modules_0007_sso_client_secret",
     "modules_0004_rbac_activation",
     "modules_0003_lower_is_better",
 }
@@ -257,7 +258,7 @@ def test_a_named_core_id_below_column_drops_is_refused():
     script = _script()
     known = {r.revision for r in script.walk_revisions()}
     expected = {r for r in _ABOVE_NAMED if r in known}
-    assert len(expected) == (14 if "modules_0004_rbac_activation" in known else 12)
+    assert len(expected) == (15 if "modules_0004_rbac_activation" in known else 12)
     crossed = set(unannounced_crossings(found, script)[f"migrations.md: {_NAMED}"])
     assert expected <= crossed, sorted(expected - crossed)
 
@@ -310,13 +311,14 @@ _SAML_REQUESTS_PARENT = "modules_0005_redshift"
 _SAML_REQUESTS_DOCUMENTS = ("migrations.md", "rollback-runbook.md")
 
 
-def test_the_documented_way_back_from_modules_0006_unapplies_it_alone_and_says_so():
+def test_the_documented_way_back_from_modules_0006_unapplies_it_and_says_so():
     """Both documents name ``downgrade modules_0005_redshift``, and the part
     that names it says ``modules_0006_saml_requests``'s downgrade drops its
-    table; alembic's planner unapplies that revision and nothing else from the
-    current heads. ``test_modules_0006_transitions.py`` runs the downgrade and
-    starts the previous release on the result. A core tree has neither
-    revision, so only the documents are read there."""
+    table; alembic's planner unapplies that revision, after the one added on
+    top of it, and nothing else from the current heads.
+    ``test_modules_0006_transitions.py`` runs the downgrade and starts the
+    previous release on the result. A core tree has neither revision, so only
+    the documents are read there."""
     found = [m for m in mentions() if m.target == _SAML_REQUESTS_PARENT]
     for source in _SAML_REQUESTS_DOCUMENTS:
         named = [m for m in found if m.source == source]
@@ -328,9 +330,46 @@ def test_the_documented_way_back_from_modules_0006_unapplies_it_alone_and_says_s
     script = _script()
     known = {r.revision for r in script.walk_revisions()}
     if _SAML_REQUESTS in known:
-        assert unapplied(script, _SAML_REQUESTS_PARENT) == [_SAML_REQUESTS]
+        assert unapplied(script, _SAML_REQUESTS_PARENT) == [
+            "modules_0007_sso_client_secret",
+            _SAML_REQUESTS,
+        ]
         assert script.get_revision(_SAML_REQUESTS).down_revision == (
             _SAML_REQUESTS_PARENT
+        )
+
+
+#: The documented way back from ``modules_0007_sso_client_secret``: a
+#: downgrade to its parent, ``modules_0006_saml_requests``. Its downgrade
+#: drops a column with ``drop_column``, so every documented target below it
+#: has to announce it; this asserts the target itself, by name.
+_SSO_CLIENT_SECRET = "modules_0007_sso_client_secret"
+_SSO_CLIENT_SECRET_PARENT = "modules_0006_saml_requests"
+
+
+def test_the_documented_way_back_from_modules_0007_unapplies_it_alone_and_says_so():
+    """Both documents name ``downgrade modules_0006_saml_requests``, and the
+    part that names it says ``modules_0007_sso_client_secret``'s downgrade
+    drops its column; alembic's planner unapplies that revision and nothing
+    else from the current heads, and the reader sees its ``drop_column``.
+    ``test_modules_0007_transitions.py`` runs the downgrade and starts the
+    previous release on the result. A core tree has neither revision, so
+    only the documents are read there."""
+    found = [m for m in mentions() if m.target == _SSO_CLIENT_SECRET_PARENT]
+    for source in _SAML_REQUESTS_DOCUMENTS:
+        named = [m for m in found if m.source == source]
+        assert named, f"{source} names no downgrade to {_SSO_CLIENT_SECRET_PARENT}"
+        assert any(announces(m.context, _SSO_CLIENT_SECRET) for m in named), (
+            f"{source} names downgrade {_SSO_CLIENT_SECRET_PARENT} without "
+            f"saying that {_SSO_CLIENT_SECRET}'s downgrade drops its column"
+        )
+    script = _script()
+    known = {r.revision for r in script.walk_revisions()}
+    if _SSO_CLIENT_SECRET in known:
+        assert unapplied(script, _SSO_CLIENT_SECRET_PARENT) == [_SSO_CLIENT_SECRET]
+        assert drops_a_column(script.get_revision(_SSO_CLIENT_SECRET).path)
+        assert script.get_revision(_SSO_CLIENT_SECRET).down_revision == (
+            _SSO_CLIENT_SECRET_PARENT
         )
 
 

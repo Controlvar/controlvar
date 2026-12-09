@@ -47,14 +47,15 @@ CORE_HEAD = "t2213_metric_library"
 #: whichever one the full release that migrated it had -- 0.9.x and earlier
 #: record the first, later releases the second, releases from #1386 on the
 #: third, releases from #891 on the fourth, releases from #826 on the fifth,
-#: and releases from #123 on the head -- and a core build must read any of
-#: them as "the other profile".
+#: releases from #123 on the sixth, and later ones on the head -- and a core
+#: build must read any of them as "the other profile".
 MODULES_FIRST = "modules_0001_rbac"
 MODULES_SECOND = "modules_0002_warehouse_analysis"
 MODULES_THIRD = "modules_0003_lower_is_better"
 MODULES_FOURTH = "modules_0004_rbac_activation"
 MODULES_FIFTH = "modules_0005_redshift"
-MODULES_HEAD = "modules_0006_saml_requests"
+MODULES_SIXTH = "modules_0006_saml_requests"
+MODULES_HEAD = "modules_0007_sso_client_secret"
 MODULES_REVISIONS = pytest.mark.parametrize(
     "modules_revision",
     [
@@ -63,9 +64,10 @@ MODULES_REVISIONS = pytest.mark.parametrize(
         MODULES_THIRD,
         MODULES_FOURTH,
         MODULES_FIFTH,
+        MODULES_SIXTH,
         MODULES_HEAD,
     ],
-    ids=["first", "second", "third", "fourth", "fifth", "head"],
+    ids=["first", "second", "third", "fourth", "fifth", "sixth", "head"],
 )
 #: A core-chain id no build of this tree has: what a newer release records.
 NEWER_CORE_REVISION = "zz_newer_release_0001"
