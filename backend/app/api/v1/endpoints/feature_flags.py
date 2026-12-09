@@ -1355,6 +1355,7 @@ async def evaluate_feature_flag(
     user_id: Annotated[
         str,
         Query(
+            min_length=1,
             max_length=USER_ID_MAX_LENGTH,
             description="ID of the user to evaluate the flag for",
         ),

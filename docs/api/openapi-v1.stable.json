@@ -25788,6 +25788,7 @@
             "schema": {
               "description": "ID of the user to evaluate the flag for",
               "maxLength": 255,
+              "minLength": 1,
               "title": "User Id",
               "type": "string"
             }
