@@ -521,13 +521,33 @@ describe('a revenue primary metric', () => {
     expect(within(table).getByTestId('segment-mean-caption')).toHaveTextContent(MEAN_BREAKDOWN_CAPTION);
   });
 
-  it('keeps the values as shares without `analysis` (a conversion, or an older server)', () => {
-    render(<WebsiteBreakdownTable breakdown={BY_DEVICE} metrics={[REVENUE]} />);
-    const table = screen.getByRole('table');
-    expect(within(table).getByRole('columnheader', { name: 'Mean' })).toBeInTheDocument();
-    expect(within(table).getByText('22.50%')).toBeInTheDocument();
-    expect(screen.queryByTestId('website-mean-caption')).not.toBeInTheDocument();
-  });
+  const SIGNUP: MetricResult = {
+    metric_id: 'm-signup',
+    metric_name: 'Signup',
+    metric_type: 'conversion',
+    is_primary: true,
+    variants: [],
+  };
+
+  it.each([
+    ['without `analysis` (an older server)', BY_DEVICE],
+    ["with `analysis` 'proportion' (a conversion metric)", { ...BY_DEVICE, metric_id: 'm-signup', analysis: 'proportion' }],
+  ] as [string, DimensionalBreakdownResponse][])(
+    'keeps the values as shares %s, over every group and one',
+    async (_case, breakdown) => {
+      render(<WebsiteBreakdownTable breakdown={breakdown} metrics={[SIGNUP, REVENUE]} />);
+      const shares = (root: HTMLElement) => {
+        expect(within(root).getByRole('columnheader', { name: 'Mean' })).toBeInTheDocument();
+        expect(within(root).queryByRole('columnheader', { name: /per user/i })).not.toBeInTheDocument();
+        expect(within(root).getByText('10.00%')).toBeInTheDocument();
+        expect(within(root).getByText('22.50%')).toBeInTheDocument();
+        expect(within(root).queryByTestId('website-mean-caption')).not.toBeInTheDocument();
+      };
+      shares(screen.getByTestId('website-breakdown'));
+      await userEvent.click(screen.getByRole('button', { name: 'Show only this group: Phone' }));
+      shares(screen.getByTestId('website-breakdown-one-group'));
+    },
+  );
 
   it('has no axe issues (colour contrast is not computable in jsdom)', async () => {
     const { container } = render(<WebsiteBreakdownTable breakdown={BY_DEVICE_MEAN} metrics={[REVENUE]} />);
