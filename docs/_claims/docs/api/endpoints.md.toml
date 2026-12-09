@@ -3904,14 +3904,6 @@ text = "correction_method | the experiment's stored correction_method | none, bo
 by = ["test:backend/tests/integration/api/test_results_sample_size_api.py::test_a_correction_plans_each_comparison_at_alpha_over_k_minus_1"]
 
 [[unit]]
-text = "Response (SampleSizeResult): required_sample_size_per_variant, current_sample_size_per_variant (the smallest variant), is_adequate, achieved_power, baseline_rate, baseline_source (observed or request), baseline_users, mde, mde_source (request, experiment or default), mde_absolute, confidence_level, alpha (per comparison), comparisons, correction_method, power_target, metric_id, metric_name, metric_type, analysed_as (conversion, or mean for a revenue, count, duration or custom metric, whose baseline is baseline_mean and baseline_std_dev and whose baseline_rate is null), guide_only_reasons (why a fixed sample size is only a guide here: adaptive_allocation, unequal_allocation, sequential_testing, bayesian) and unavailable_reason."
-by = [
-    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
-    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_mean_metric_is_planned_on_its_mean_and_spread_per_user",
-    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_conversion_metric_is_still_planned_as_a_conversion",
-]
-
-[[unit]]
 text = "days_to_significance and projected_completion_date are always null."
 by = ["test:backend/tests/integration/api/test_results_sample_size_api.py::test_the_days_to_significance_and_the_completion_date_are_always_null"]
 
@@ -5101,3 +5093,16 @@ by = [
 [[unit]]
 text = "min_users outside 100 to 1,000,000, or not a whole number (true, 1000.0, \"1000\") | min_users must be an integer from 100 to 1,000,000"
 by = ["test:backend/tests/integration/api/test_guardrail_writes.py::test_each_refusal_answers_its_one_sentence_at_the_field"]
+
+[[unit]]
+text = "Response (SampleSizeResult): required_sample_size_per_variant, current_sample_size_per_variant (the smallest variant), is_adequate, achieved_power, baseline_rate, baseline_source (observed or request), baseline_users, mde, mde_source (request, experiment or default), mde_absolute, confidence_level, alpha (per comparison), comparisons, correction_method, power_target, metric_id, metric_name, metric_type, analysed_as (conversion, or mean for a revenue, count, duration or custom metric, whose baseline is baseline_mean and baseline_std_dev and whose baseline_rate is null), winsorization (for such a metric of an experiment that stores the method winsorization, how its observed baseline was capped: see Winsorization), guide_only_reasons (why a fixed sample size is only a guide here: adaptive_allocation, unequal_allocation, sequential_testing, bayesian) and unavailable_reason."
+by = [
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_mean_metric_is_planned_on_its_mean_and_spread_per_user",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_conversion_metric_is_still_planned_as_a_conversion",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_only_the_method_turns_it_on",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_without_the_method_every_view_gives_the_previous_engines_answer",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_without_the_method_no_view_is_capped",
+]

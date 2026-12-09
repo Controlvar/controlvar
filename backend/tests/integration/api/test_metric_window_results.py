@@ -465,6 +465,48 @@ def test_every_view_counts_the_window_for_a_revenue_primary(
     )
 
 
+def test_the_winsorization_cap_counts_only_the_window(
+    zoned, client, admin_user, worlds
+):
+    """The revenue primary with winsorization stored at the 99th percentile:
+    the cap is read from the values inside the window, every buyer's 10, so
+    it is 10.0 and nobody is capped, in ``/results``, the daily series and
+    the breakdown alike.  u08's 100 before the window and u09's 1,000 after
+    it are in neither the cap nor the values (with them the cap would be
+    812.0)."""
+    world = _build(
+        zoned,
+        admin_user,
+        worlds,
+        metrics=[mw.REVENUE_IN_A_DAY],
+        variance_reduction_config={
+            "method": "winsorization",
+            "winsorization_percentile": 99,
+        },
+    )
+    exp = world.experiment
+    base = f"/api/v1/results/{exp.id}"
+    means = {
+        name: (pytest.approx(mean, rel=1e-12),)
+        for name, mean in mw.REVENUE_MEANS.items()
+    }
+
+    results = _get(client, base, breakdown="country")
+    metric = _metric(results, "Revenue in a day")
+    state = metric["winsorization"]
+    assert (state["applied"], state["cap"], state["reason"]) == (True, 10.0, None)
+    assert {v["clipped_users"] for v in state["variants"]} == {0}
+    assert _by_variant(metric, "mean") == means
+    assert results["breakdown"]["winsorization"] == state
+    assert _breakdown_means(results) == means
+    daily = _get(client, f"{base}/daily")
+    assert daily["winsorization"] == state
+    assert {
+        s["variant_name"]: (pytest.approx(s["cumulative"][-1]["mean"], rel=1e-12),)
+        for s in daily["series"]
+    } == means
+
+
 def test_the_balanced_groups_count_the_window(zoned, client, admin_user, worlds):
     world = _build(zoned, admin_user, worlds, balanced=True)
     body = _get(client, f"/api/v1/results/{world.experiment.id}/balanced-groups")

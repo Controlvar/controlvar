@@ -63,6 +63,12 @@ Every run reports its sample-ratio check against the variants' traffic
 allocation (skipped for multi-armed bandit experiments, whose split moves on
 purpose).
 
+An analysis does not read the experiment's `variance_reduction_config`: a mean
+is neither capped by winsorization nor adjusted by CUPED, whatever the
+experiment stores, and every run's results say so in `variance_reduction`,
+`{"winsorization": "not_applied", "cuped": "not_applied"}`. A metric source's
+`cap_value` is the warehouse's own cap, at a fixed value per unit.
+
 ### What leaves your warehouse
 
 No row of your data. A run returns only aggregates:

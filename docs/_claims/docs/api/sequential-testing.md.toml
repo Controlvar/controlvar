@@ -647,3 +647,13 @@ by = [
     "test:backend/tests/integration/api/test_sequential_results_routes.py::test_once_running_nobody_changes_the_sequential_settings",
     "test:backend/tests/integration/api/test_experiment_access_by_role.py::test_status_by_route_and_caller",
 ]
+
+[[unit]]
+text = "When the experiment stores the method winsorization, each user's value is capped first, at the cap of the control's and the treatment's users together, and winsorization says how (see Winsorization); it is null otherwise."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_only_the_method_turns_it_on",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_without_the_method_every_view_gives_the_previous_engines_answer",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_without_the_method_no_view_is_capped",
+]

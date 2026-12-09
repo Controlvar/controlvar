@@ -6,7 +6,8 @@ Supports CUPED, CUPED+, and Winsorization methods.
 """
 
 from enum import Enum
-from typing import Any, List, Optional
+from typing import Any, List, Literal, Optional
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
@@ -41,9 +42,10 @@ class VarianceReductionMethod(str, Enum):
 class VarianceReductionConfig(BaseModel):
     """Configuration for variance reduction on an experiment.
 
-    This config is stored as JSONB in the experiments table. Only the CUPED
-    results view reads it; ``winsorization`` is accepted and stored but
-    applied by no results view.
+    This config is stored as JSONB in the experiments table. The CUPED
+    results view reads it for ``cuped`` and ``cuped_plus``; with
+    ``winsorization`` every other results view caps each user's total of a
+    revenue, count, duration or custom metric (``mean_arms``).
 
     Attributes:
         method: Which variance-reduction method to use.
@@ -53,9 +55,9 @@ class VarianceReductionConfig(BaseModel):
             assignment is the history.
         covariate_lookback_days: Number of days of pre-experiment data to use
             when building the covariate (1–90, default 7).
-        winsorization_percentile: Upper percentile reserved for Winsorization
-            (50–100, default 99.0). Stored and validated; applied by no
-            results view.
+        winsorization_percentile: The percentile each user's total is capped
+            at when ``method`` is ``winsorization`` (50–100, default 99.0);
+            read only then.
     """
 
     model_config = ConfigDict(from_attributes=True)
@@ -88,9 +90,11 @@ class VarianceReductionConfig(BaseModel):
         ge=50.0,
         le=100.0,
         description=(
-            "Upper percentile reserved for Winsorization (50–100). Stored and "
-            "validated, but applied by no results view: a metric's numbers are "
-            "the same whatever this is."
+            "When method is 'winsorization': the percentile (50–100) of every "
+            "assigned user's total, users with none counted as 0, that each "
+            "user's total of a revenue, count, duration or custom metric is "
+            "capped at in the results views. Read only then: with any other "
+            "method a metric's numbers are the same whatever this is."
         ),
     )
 
@@ -102,6 +106,108 @@ class VarianceReductionConfig(BaseModel):
         if contains_unstorable_text(value):
             raise ValueError(unstorable_text_message(info.field_name))
         return value
+
+
+# ---------------------------------------------------------------------------
+# Winsorization in the results views
+# ---------------------------------------------------------------------------
+
+#: Why a stored winsorization was not applied (``WinsorizationResult.reason``).
+WinsorizationReason = Literal[
+    "cap_below_every_positive_value",
+    "fewer_than_2_users",
+    "config_invalid",
+]
+
+
+class WinsorizationVariantResult(BaseModel):
+    """One variant's users in a metric's winsorization."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    variant_id: UUID = Field(..., description="Unique identifier of the variant.")
+    users_with_value: int = Field(
+        ...,
+        ge=0,
+        description=(
+            "The variant's users with a total for the metric, whatever it is "
+            "(0 included); its other assigned users count as 0."
+        ),
+    )
+    clipped_users: int = Field(
+        ...,
+        ge=0,
+        description=(
+            "The variant's users whose total was above cap and was set to it. "
+            "0 when applied is false."
+        ),
+    )
+
+
+class WinsorizationResult(BaseModel):
+    """How a revenue, count, duration or custom metric's values were capped.
+
+    Present when the experiment's ``variance_reduction_config.method`` is
+    ``winsorization``: the cap is the ``percentile``-th percentile (linear
+    interpolation) of every assigned user's total in the variants the view
+    reads, users with none counted as 0, and each total above it is set to
+    it. A total equal to the cap, below it or negative is unchanged.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    applied: bool = Field(
+        ...,
+        description=(
+            "True when the cap was computed and used; clipped_users counts the "
+            "totals set to it (none at the 100th percentile, or when no total is "
+            "above it). False when no cap was used; reason says why."
+        ),
+    )
+    percentile: Optional[float] = Field(
+        ...,
+        description=(
+            "The stored winsorization_percentile. Null when reason is config_invalid."
+        ),
+    )
+    cap: Optional[float] = Field(
+        ...,
+        description=(
+            "The percentile of every assigned user's total, users with none "
+            "counted as 0, in the metric's own unit. Every role that reads "
+            "results sees it, as it sees the mean and std_dev. Null when none "
+            "was computed (fewer_than_2_users, config_invalid)."
+        ),
+    )
+    reason: Optional[WinsorizationReason] = Field(
+        ...,
+        description=(
+            "Why no cap was used; null when applied. "
+            "cap_below_every_positive_value: the cap is below every user's "
+            "positive total, or no user has one yet, so capping would set them "
+            "all to one value. fewer_than_2_users: fewer than 2 users in the "
+            "variants the view read, all of them together (none when it read "
+            "no variant, as with no control). config_invalid: the stored "
+            "variance_reduction_config does not validate."
+        ),
+    )
+    variants: List[WinsorizationVariantResult] = Field(
+        ...,
+        description=(
+            "Per variant read: its users with a total, and those capped. Empty "
+            "when the view read no variant."
+        ),
+    )
+
+
+#: The description of every results view's ``winsorization`` field.
+WINSORIZATION_FIELD_DESCRIPTION = (
+    "How each user's total was capped, when the experiment's "
+    "variance_reduction_config.method is 'winsorization' (see "
+    "WinsorizationResult); with too few users it says so "
+    "(fewer_than_2_users). Null for a conversion metric and when the "
+    "experiment stores another method."
+)
 
 
 # ---------------------------------------------------------------------------

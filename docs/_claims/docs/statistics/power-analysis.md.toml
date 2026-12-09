@@ -550,3 +550,13 @@ by = ["test:backend/tests/integration/api/test_power_calculator_api.py::TestPlan
 [[unit]]
 text = "The advice is the built-in planning advice, and generated_by is always \"template\"."
 by = ["test:backend/tests/integration/api/test_power_calculator_api.py::TestPlanEndpoint::test_response_has_generated_by"]
+
+[[unit]]
+text = "When the experiment stores the method winsorization, the observed baseline is the control's capped values, capped at the cap of every variant's users as the results cap them, and the answer's winsorization says how (see Winsorization); with a typed baseline nothing is read and it is null."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_only_the_method_turns_it_on",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_without_the_method_every_view_gives_the_previous_engines_answer",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_without_the_method_no_view_is_capped",
+]

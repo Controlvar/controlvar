@@ -616,21 +616,33 @@ def unusual_values_winsorized(admin_client, db_session, make_experiment):
 
 
 @pytest.mark.regression
-def test_winsorization_in_the_stored_config_changes_no_number(
+def test_winsorization_below_every_buyer_caps_nothing_and_says_why(
     admin_client, unusual_values_winsorized
 ):
-    """``winsorization`` is stored and applied by no results view (#1735).
-
-    At percentile 50 the treatment's 10^12 would be cut down to its median, 0,
-    if any view applied it; the numbers are the ones the unconfigured
-    experiment gets, 10^12 included.  Adding an outlier cut that reads the
-    config turns this red, and the docs and the limitations row with it.
+    """``winsorization`` at percentile 50 (#1735): 10 of the 12 users have no
+    counted value, so the cap is 0, below both of the treatment's buyers
+    (10^12 and 10).  Capping would set them both to one value, so nothing is
+    capped, the numbers are the ones the unconfigured experiment gets, 10^12
+    included, and ``winsorization`` says why.  (It capped nothing before
+    either, and said nothing: ``test_winsorization_of_a_mean.py`` and
+    ``test_winsorized_mean_every_view.py`` hold what it caps.)
     """
     exp = unusual_values_winsorized
     assert exp.variance_reduction_config["method"] == "winsorization"
 
     metric, control, treatment = _arms(_results(admin_client, exp))
     users = len(NOT_COUNTED) + 1
+    ids = {str(v.id): v.name for v in exp.variants}
+    assert metric["winsorization"]["applied"] is False
+    assert metric["winsorization"]["reason"] == "cap_below_every_positive_value"
+    assert (metric["winsorization"]["percentile"], metric["winsorization"]["cap"]) == (
+        50.0,
+        0.0,
+    )
+    assert {
+        ids[v["variant_id"]]: (v["users_with_value"], v["clipped_users"])
+        for v in metric["winsorization"]["variants"]
+    } == {"control": (0, 0), "treatment": (2, 0)}
     assert metric["analysis"] == "mean"
     assert control["conversions"] == len(NOT_COUNTED)
     assert control["mean"] == 0.0

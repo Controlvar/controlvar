@@ -134,7 +134,11 @@ plans again from the experiment's own data, with the same formula as above:
 The tab plans a conversion metric as a conversion rate (a two-proportion test), and a revenue,
 count, duration or custom metric as its mean per assigned user, as the results analyse it
 (`analysed_as` `mean`): the formula of [Planning a mean](#planning-a-mean), with the difference
-the MDE times the baseline mean's size. Nothing typed on the tab is saved.
+the MDE times the baseline mean's size. Nothing typed on the tab is saved. When the experiment
+stores the method `winsorization`, the observed baseline is the control's capped values,
+capped at the cap of every variant's users as the results cap them, and the answer's
+`winsorization` says how (see [Winsorization](../api/cuped.md#winsorization)); with a typed
+baseline nothing is read and it is `null`.
 
 **Worked example**: a control rate of 12% so far, a 5% relative MDE, 80% power, 5%
 significance, two variants (so the correction changes nothing):

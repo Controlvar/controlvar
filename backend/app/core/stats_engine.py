@@ -137,6 +137,13 @@ import numpy as np
 #: Cochran's Q; the breakdown carries ``metric_id`` and ``analysis``, and
 #: ``/segmented-results`` a ``mean`` per variant.  A conversion metric gives
 #: 1.18.0's numbers.
+#: 1.20.0 (#2214): for an experiment whose ``variance_reduction_config.method``
+#: is ``winsorization``, every view of a revenue, count, duration or custom
+#: metric caps each user's total at the stored ``winsorization_percentile`` of
+#: every assigned user's total (users with none counted as 0), unless that cap
+#: is below every positive total; each such view carries ``winsorization``.
+#: Before, the method was stored and capped nothing.  Under any other method,
+#: and for a conversion metric, the numbers are 1.19.0's.
 #:
 #: The rule: an engine-changing PR bumps ``ENGINE_VERSION`` to the next minor
 #: and appends it to ``RELEASED_ENGINE_VERSIONS`` ("frozen on main", in
@@ -148,7 +155,7 @@ import numpy as np
 #: path stamping ``engine_version`` returns, caches or persists: results and
 #: its snapshots, Bayesian, CUPED, sequential, and the bandit's state, history
 #: and status.  A revert of an engine-changing PR bumps again.
-ENGINE_VERSION: str = "1.19.0"
+ENGINE_VERSION: str = "1.20.0"
 
 #: Mask that keeps the derived seed inside the signed 64-bit range.
 _SEED_MASK = (1 << 63) - 1

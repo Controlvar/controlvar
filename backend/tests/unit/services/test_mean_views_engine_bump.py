@@ -125,14 +125,31 @@ MEAN_VIEW_PINS: Dict[str, Dict[str, str]] = {
         "live": "50f3f2a9b303fac28e216b13191b21b2dcc07c4d0c819f709a988c8a2ba51582",
         "breakdown": "2277d458cf28f843b0c1a46e2c74a96e92a99c8cc4bae0fca82f36fb07080429",
     },
+    # 1.20.0 (#2214): an experiment that stores winsorization has each
+    # user's total capped in every view.  The dataset stores no method, so
+    # every view moves only by its new ``winsorization`` key, null:
+    # test_winsorization_of_a_mean.py hashes each answer without the key to
+    # 1.19.0's digest.
+    "1.20.0": {
+        "sequential": "28f667798fe0bff7e50aa27feb67e97d10240d53fc2472bdd0590655afdc8eb0",
+        "bayesian": "06c67efbcb87418639f331e4eab151f56c7d3a601ca59406b93aec895dc7a953",
+        "sample_size": "56ae584bc8fcbb284d6736da7e1f152440362ce759b0d1fadbc5cb76930129ce",
+        "daily": "bb3b0c59589f7814c9135d253a22c8095d2becf7390aba59208bc40d18e2f422",
+        "live": "aac3b2883880b1122888229f80c2a9133e33a1773afebca51348401086fc1315",
+        "breakdown": "e333bc53f468422bb8b1531206963626a726d500dae82f1e5309b2d77b1d7ad7",
+    },
 }
+
+
+def digest_of(output: Any) -> Tuple[str, str]:
+    """sha256 of a view's canonical answer, and the payload hashed."""
+    payload = json.dumps(_canonical(output), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest(), payload
 
 
 def view_digest(view: str, monkeypatch: pytest.MonkeyPatch) -> Tuple[str, str]:
     """sha256 of ``view``'s canonical answer, and the payload hashed."""
-    output: Any = harness.run_view(view, monkeypatch)
-    payload = json.dumps(_canonical(output), sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest(), payload
+    return digest_of(harness.run_view(view, monkeypatch))
 
 
 @pytest.mark.parametrize("view", harness.VIEWS)

@@ -434,11 +434,12 @@ def install(session: ViewsSession, monkeypatch: pytest.MonkeyPatch) -> None:
         return out
 
     def daily_values(_db, experiment_id, variant_id, _metric, events, first, count):
-        by_day: List[List[float]] = [[] for _ in range(count)]
+        by_day: List[Dict[str, List[float]]] = [{} for _ in range(count)]
         for user in _buyers(session, experiment_id, variant_id, events):
             # A buyer buys an hour after being assigned.
             bought = user.assigned_at + timedelta(hours=1)
-            by_day[_day(bought, first, count)].append(float(user.value))
+            placed = by_day[_day(bought, first, count)]
+            placed.setdefault(user.user_id, []).append(float(user.value))
         return by_day
 
     def value_map(_db, experiment_id, variant_id, metric):
@@ -524,12 +525,20 @@ def sample_size_plan(session: ViewsSession, **params: Any) -> Any:
     )
 
 
-def run_view(view: str, monkeypatch: pytest.MonkeyPatch) -> Any:
+def run_view(
+    view: str,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    variance_reduction_config: Any = None,
+) -> Any:
     """``view`` on ``SHARE_IS_NOT_THE_MEAN``, as its route computes it, with
     the fields that are text rather than a computed answer (the analysis
     notice, the heterogeneity warning's sentence) and the engine version set
-    aside.  Asserts that nothing unexpected was read."""
+    aside.  Asserts that nothing unexpected was read.
+    ``variance_reduction_config`` is what the experiment stores (none by
+    default)."""
     session = ViewsSession(experiment(dated=view == "daily"))
+    session.experiment.variance_reduction_config = variance_reduction_config
     install(session, monkeypatch)
     exp = session.experiment
     output: Any

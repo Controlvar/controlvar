@@ -276,3 +276,14 @@ by = ["test:frontend/src/tests/hooks/useExperimentStream.test.ts"]
 [[unit]]
 text = "The HTTP companion endpoints (subscriber counts, active experiments) are read-only and informational."
 by = ["docex:docs/websocket-streaming.md#0"]
+
+[[unit]]
+text = "winsorization is how each user's total of such a metric was capped when the experiment stores variance_reduction_config.method winsorization, at the cap of the snapshot's own users (see Winsorization); it is null for a conversion metric and under any other method."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_only_the_method_turns_it_on",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_without_the_method_every_view_gives_the_previous_engines_answer",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_without_the_method_no_view_is_capped",
+    "test:backend/tests/integration/api/test_websocket_results.py::TestMeanMetricFieldsAreOnTheResultsStream::test_winsorization_is_on_the_stream_and_the_other_answers_do_not",
+]

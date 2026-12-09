@@ -19,8 +19,27 @@ service (``results_batch``) answers them from rows it has already read.  With
 ``members`` (an ID-list segment's members, per variant), each arm's values
 are read with ``_member_values`` for those members only (``segment_results``).
 
-Nothing here changes a value: each arm's values are exactly what the reader
-returned, and an assigned user who has none is 0 in the statistic.
+Each arm's values are what the reader returned, and an assigned user who has
+none is 0 in the statistic, with one exception: winsorization.  When the
+experiment stores ``variance_reduction_config.method`` ``winsorization``, the
+cap ``c`` is the stored ``winsorization_percentile`` (``method="linear"``)
+of every assigned user's value in the arms read, a user with none counting
+0, and a value above ``c`` becomes ``c``; a value equal to ``c``, below it or
+negative is unchanged, so at the 100th percentile nothing changes.  It is not
+applied, and every value is as read, with fewer than 2 users in those arms
+together (``fewer_than_2_users``), when ``c`` is below every positive value
+or no value is positive (``cap_below_every_positive_value``: capping would
+set every user with a positive total to one value), or when the stored
+config does not validate (``config_invalid``, logged once per computation).
+What was done is ``PreparedMeanArms.winsorization`` (``WinsorizationOutcome``),
+None for an experiment that does not store the method.  ``method`` alone
+turns it on: every stored config carries a ``winsorization_percentile``.
+
+``prepare_mean_arms`` caps at the cap of the arms it is given (with
+``members``, of those members); ``prepare_segment_mean_arms`` at the cap of
+every segment's arms together, which hold every assigned user once, so the
+experiment's; ``prepare_daily_mean_arms`` caps each user's total by each day
+at the cap of every user's total by the last day.
 
 ``prepared_for_tests`` wraps values already in hand, for the tests of the
 statistic and the fixture generator in ``backend/scripts``.  It is not for a
@@ -44,11 +63,15 @@ rows.
 
 from __future__ import annotations
 
+import json
+import logging
 import math
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
+import numpy as np
+from pydantic import ValidationError
 from scipy import stats
 from sqlalchemy import String, cast, func
 from sqlalchemy.orm import Session
@@ -57,6 +80,10 @@ from backend.app.models.assignment import Assignment
 from backend.app.models.event import Event
 from backend.app.models.experiment import Metric
 from backend.app.schemas.tracking import VALUE_BOUND
+from backend.app.schemas.variance_reduction import (
+    VarianceReductionConfig,
+    VarianceReductionMethod,
+)
 from backend.app.services.event_matching import (
     WINDOW_EVENT_BATCH,
     MetricEvents,
@@ -75,6 +102,71 @@ from backend.app.services.sufficient_stats_analysis import (
     metric_type_name,
 )
 
+logger = logging.getLogger(__name__)
+
+#: Why a stored winsorization was not applied (``WinsorizationOutcome.reason``).
+#: Fewer than 2 users in the arms read, all of them together.
+FEWER_THAN_2_USERS = "fewer_than_2_users"
+#: The cap is below every user's positive value, or no user has one.
+CAP_BELOW_EVERY_POSITIVE_VALUE = "cap_below_every_positive_value"
+#: The stored ``variance_reduction_config`` does not validate.
+CONFIG_INVALID = "config_invalid"
+
+
+@dataclass(frozen=True)
+class WinsorizationOutcome:
+    """What winsorization did to one mean metric's values, for an experiment
+    that stores ``variance_reduction_config.method`` ``winsorization``.
+
+    ``applied`` is whether the cap was computed and used: ``cap`` is the
+    stored ``percentile`` (None under ``config_invalid``) of every assigned
+    user's value in the arms read, users with none counting 0 (None when no
+    cap was computed), and ``clipped_users`` counts the values set to it,
+    none at the 100th percentile or when no value is above it.  ``reason``
+    says why no cap was used (None when one was).
+    ``variants`` holds per variant ``(variant_id, users_with_value,
+    clipped_users)``: the users the reader returned a value for, whatever it
+    is, and those whose value was set to ``cap`` (0 when not applied).
+    """
+
+    applied: bool
+    percentile: Optional[float]
+    cap: Optional[float]
+    reason: Optional[str]
+    variants: Tuple[Tuple[str, int, int], ...]
+
+    def as_dict(self) -> Dict[str, Any]:
+        """The ``winsorization`` object of a results response."""
+        return {
+            "applied": self.applied,
+            "percentile": self.percentile,
+            "cap": self.cap,
+            "reason": self.reason,
+            "variants": [
+                {
+                    "variant_id": variant_id,
+                    "users_with_value": users_with_value,
+                    "clipped_users": clipped_users,
+                }
+                for variant_id, users_with_value, clipped_users in self.variants
+            ],
+        }
+
+
+def winsorization_dict(
+    outcome: Optional[WinsorizationOutcome],
+) -> Optional[Dict[str, Any]]:
+    """``outcome``'s ``winsorization`` object, None for None."""
+    return None if outcome is None else outcome.as_dict()
+
+
+def winsorization_without_arms(experiment: Any) -> Optional[WinsorizationOutcome]:
+    """What winsorization says for a view that reads no arm (no control, no
+    treatment, a breakdown with no row): not applied, ``fewer_than_2_users``
+    (or ``config_invalid``), no cap and no variant.  None when the
+    experiment does not store the method."""
+    return _winsorize(experiment, [])[1]
+
 
 @dataclass(frozen=True)
 class PreparedMeanArms:
@@ -83,12 +175,127 @@ class PreparedMeanArms:
     ``arms`` holds one ``(variant, n, n_converted, values)`` per variant, in
     the order of the counts it was given: the users assigned to the variant,
     how many of them converted, and the value of each assigned user who has
-    one.  ``window_hours`` is the metric's conversion window (None for none),
-    which the values were read within.
+    one, capped when winsorization was applied.  ``window_hours`` is the
+    metric's conversion window (None for none), which the values were read
+    within.  ``winsorization`` is what winsorization did (the module's
+    docstring), None when the experiment does not store the method.
     """
 
     arms: Tuple[PerUserTotals, ...]
     window_hours: Optional[int] = None
+    winsorization: Optional[WinsorizationOutcome] = None
+
+
+def _stored_percentile(
+    experiment: Any,
+) -> Optional[Tuple[Optional[float], Optional[str]]]:
+    """``(percentile, reason)`` of the winsorization ``experiment`` stores:
+    ``(its winsorization_percentile, None)``, or ``(None, CONFIG_INVALID)``
+    when its ``variance_reduction_config`` names the method but does not
+    validate (logged).  None when the config does not name the method:
+    ``method`` alone turns it on, never ``winsorization_percentile``."""
+    raw = getattr(experiment, "variance_reduction_config", None)
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return None
+    if not isinstance(raw, Mapping):
+        return None
+    method = raw.get("method")
+    if getattr(method, "value", method) != VarianceReductionMethod.WINSORIZATION.value:
+        return None
+    try:
+        config = VarianceReductionConfig.model_validate(dict(raw))
+    except ValidationError:
+        logger.warning(
+            "Experiment %s: its variance_reduction_config names winsorization "
+            "but does not validate; no value is capped",
+            getattr(experiment, "id", None),
+        )
+        return None, CONFIG_INVALID
+    return float(config.winsorization_percentile), None
+
+
+def _cap(
+    percentile: float, arms: Sequence[Tuple[int, Sequence[float]]]
+) -> Tuple[Optional[float], Optional[str]]:
+    """``(cap, reason)`` for ``arms``' ``(n, values)``: the ``percentile``-th
+    percentile (``method="linear"``) of every user's value, ``max(n,
+    len(values))`` users per arm and 0 for each without a value, and why it
+    is not applied (None when it is).  No cap is computed below 2 users."""
+    users = sum(max(int(n), len(values)) for n, values in arms)
+    if users < 2:
+        return None, FEWER_THAN_2_USERS
+    pool = np.zeros(users, dtype=float)
+    at = 0
+    for _, values in arms:
+        pool[at : at + len(values)] = values
+        at += len(values)
+    cap = float(np.percentile(pool, percentile, method="linear"))
+    positive = pool[pool > 0]
+    if positive.size == 0 or cap < float(positive.min()):
+        return cap, CAP_BELOW_EVERY_POSITIVE_VALUE
+    return cap, None
+
+
+def _capped(values: Sequence[float], cap: float) -> Tuple[List[float], int]:
+    """``values`` with each value above ``cap`` set to ``cap``, and how many
+    were."""
+    clipped = 0
+    out: List[float] = []
+    for value in values:
+        if value > cap:
+            out.append(cap)
+            clipped += 1
+        else:
+            out.append(value)
+    return out, clipped
+
+
+def _winsorize(
+    experiment: Any, groups: Sequence[Sequence[PerUserTotals]]
+) -> Tuple[List[List[PerUserTotals]], Optional[WinsorizationOutcome]]:
+    """``groups`` of arms (one group for ``prepare_mean_arms``, one per
+    segment for ``prepare_segment_mean_arms``) with each value capped at the
+    cap of every group's arms together, and what was done; the groups
+    unchanged and None when ``experiment`` does not store winsorization.
+    The outcome's ``variants`` add each variant's arms over the groups, in
+    the order they are first met."""
+    stored = _stored_percentile(experiment)
+    if stored is None:
+        return [list(group) for group in groups], None
+    percentile, reason = stored
+    cap: Optional[float] = None
+    if reason is None and percentile is not None:
+        cap, reason = _cap(
+            percentile,
+            [(n, values) for group in groups for _, n, _, values in group],
+        )
+    applied = reason is None and cap is not None
+    counts: Dict[str, List[int]] = {}
+    out: List[List[PerUserTotals]] = []
+    for group in groups:
+        arms: List[PerUserTotals] = []
+        for variant, n, converted, values in group:
+            clipped = 0
+            if applied:
+                values, clipped = _capped(values, cap)
+            arms.append((variant, n, converted, values))
+            seen = counts.setdefault(str(variant.id), [0, 0])
+            seen[0] += len(values)
+            seen[1] += clipped
+        out.append(arms)
+    return out, WinsorizationOutcome(
+        applied=applied,
+        percentile=percentile,
+        cap=cap,
+        reason=reason,
+        variants=tuple(
+            (variant_id, users, clipped)
+            for variant_id, (users, clipped) in counts.items()
+        ),
+    )
 
 
 #: One arm of a mean metric as the statistics read it: ``(n, sum of values,
@@ -324,6 +531,10 @@ def prepare_mean_arms(
         members: for an ID-list segment, each variant id's members (user ids
             as text): only their values are read, with ``_member_values``.
 
+    When the experiment stores winsorization, the values are capped at the
+    cap of every arm given (the module's docstring), and
+    ``winsorization`` says what was done.
+
     Raises:
         TypeError: the metric is not a mean metric (a conversion metric is a
             proportion, ``binomial_metric_result``).
@@ -366,8 +577,11 @@ def prepare_mean_arms(
                 values,
             )
         )
+    (capped,), winsorization = _winsorize(experiment, [arms])
     return PreparedMeanArms(
-        arms=tuple(arms), window_hours=events.window_hours if events else None
+        arms=tuple(capped),
+        window_hours=events.window_hours if events else None,
+        winsorization=winsorization,
     )
 
 
@@ -388,6 +602,12 @@ def prepare_segment_mean_arms(
     holds the values of that variant's members in that segment.  When the
     segments hold every assigned user once, per variant the segments' values
     are the values ``prepare_mean_arms`` reads.
+
+    When the experiment stores winsorization, every value is capped at the
+    cap of every segment's arms together: with every assigned user in one
+    segment, the experiment's cap, so per variant the rows add up to the
+    capped headline.  Each segment's ``winsorization`` is that one outcome,
+    its counts added over the segments.
 
     Returns one ``PreparedMeanArms`` per segment, in ``segments``' order.
 
@@ -412,7 +632,7 @@ def prepare_segment_mean_arms(
             raise ValueError("No variant is the control")
     events = metric_events(metric)
     read: Dict[str, Dict[str, float]] = {}
-    prepared: List[PreparedMeanArms] = []
+    groups: List[List[PerUserTotals]] = []
     for counts, members in segments:
         arms: List[PerUserTotals] = []
         for row in counts:
@@ -436,12 +656,16 @@ def prepare_segment_mean_arms(
                     ],
                 )
             )
-        prepared.append(
-            PreparedMeanArms(
-                arms=tuple(arms), window_hours=events.window_hours if events else None
-            )
+        groups.append(arms)
+    capped, winsorization = _winsorize(experiment, groups)
+    return tuple(
+        PreparedMeanArms(
+            arms=tuple(arms),
+            window_hours=events.window_hours if events else None,
+            winsorization=winsorization,
         )
-    return tuple(prepared)
+        for arms in capped
+    )
 
 
 def prepared_for_tests(
@@ -471,9 +695,19 @@ class DailyMeanArm:
     totals: Tuple[float, ...]
 
 
+@dataclass(frozen=True)
+class DailyMeanArms:
+    """One mean metric day by day, as ``prepare_daily_mean_arms`` read it:
+    one ``DailyMeanArm`` per variant, and what winsorization did (None when
+    the experiment does not store the method)."""
+
+    arms: Tuple[DailyMeanArm, ...]
+    winsorization: Optional[WinsorizationOutcome] = None
+
+
 def prepare_daily_mean_arms(
     reader: Any, experiment: Any, metric: Any, days: Sequence[str]
-) -> Tuple[DailyMeanArm, ...]:
+) -> DailyMeanArms:
     """Each arm's values of a mean metric day by day, for the daily series.
 
     The values are those ``prepare_mean_arms`` reads, placed on days: a count
@@ -490,15 +724,21 @@ def prepare_daily_mean_arms(
     values).  Without a window, an event whose time cannot be read is placed
     on the last day; with one, it is not counted, as there.
 
+    When the experiment stores winsorization, the cap is that of every
+    user's total by the last day, over every variant (their values as
+    ``prepare_mean_arms`` reads them), and each user's total by each day is
+    capped at it: the last total is the capped total ``/results`` reports.
+
     Args:
         reader: the service whose session (``reader.db``) is read.
-        experiment: the experiment; its ``id`` and ``variants`` are read.
+        experiment: the experiment; its ``id``, ``variants`` and
+            ``variance_reduction_config`` are read.
         metric: the metric, of a type in ``MEAN_METRIC_TYPES``.
         days: the series' days, ``YYYY-MM-DD``, consecutive and in order.
 
     Returns:
-        One ``DailyMeanArm`` per variant, in the order of
-        ``experiment.variants``.
+        ``DailyMeanArms``: one ``DailyMeanArm`` per variant, in the order of
+        ``experiment.variants``, and what winsorization did.
 
     Raises:
         TypeError: the metric is not a mean metric.
@@ -515,20 +755,110 @@ def prepare_daily_mean_arms(
     count = len(days)
     events = metric_events(metric)
     assigned = _daily_assignments(reader.db, experiment.id, first, count)
-    arms: List[DailyMeanArm] = []
-    for variant in experiment.variants:
-        by_day = _daily_values(
-            reader.db, experiment.id, variant.id, metric, events, first, count
+    read = [
+        (
+            variant,
+            tuple(assigned.get(str(variant.id), [0] * count)),
+            _daily_values(
+                reader.db, experiment.id, variant.id, metric, events, first, count
+            ),
         )
-        day_totals = [mean_arm_sums(len(values), values)[1] for values in by_day]
+        for variant in experiment.variants
+    ]
+    outcome = _daily_winsorization(experiment, read)
+    arms: List[DailyMeanArm] = []
+    for variant, assigned_by_day, by_day in read:
+        if outcome is not None and outcome.applied and outcome.cap is not None:
+            totals = _capped_daily_totals(by_day, outcome.cap)
+        else:
+            day_totals = [
+                math.fsum(value for values in day.values() for value in values)
+                for day in by_day
+            ]
+            totals = tuple(math.fsum(day_totals[: day + 1]) for day in range(count))
         arms.append(
             DailyMeanArm(
                 variant=BinomialVariant(variant.id, variant.name, variant.is_control),
-                assigned=tuple(assigned.get(str(variant.id), [0] * count)),
-                totals=tuple(math.fsum(day_totals[: day + 1]) for day in range(count)),
+                assigned=assigned_by_day,
+                totals=totals,
             )
         )
-    return tuple(arms)
+    return DailyMeanArms(arms=tuple(arms), winsorization=outcome)
+
+
+def _user_totals(by_day: Sequence[Mapping[str, Sequence[float]]]) -> Dict[str, float]:
+    """Each user's total over every day of ``_daily_values``' answer."""
+    values_of: Dict[str, List[float]] = {}
+    for day in by_day:
+        for user, values in day.items():
+            values_of.setdefault(user, []).extend(values)
+    return {user: math.fsum(values) for user, values in values_of.items()}
+
+
+def _daily_winsorization(
+    experiment: Any,
+    read: Sequence[
+        Tuple[Any, Tuple[int, ...], Sequence[Mapping[str, Sequence[float]]]]
+    ],
+) -> Optional[WinsorizationOutcome]:
+    """What winsorization does to the daily series: the cap of every user's
+    total by the last day over every variant (``_cap``), None when the
+    experiment does not store the method."""
+    stored = _stored_percentile(experiment)
+    if stored is None:
+        return None
+    percentile, reason = stored
+    finals = [_user_totals(by_day) for _, _, by_day in read]
+    cap: Optional[float] = None
+    if reason is None and percentile is not None:
+        cap, reason = _cap(
+            percentile,
+            [
+                (sum(assigned_by_day), list(totals.values()))
+                for (_, assigned_by_day, _), totals in zip(read, finals)
+            ],
+        )
+    applied = reason is None and cap is not None
+    return WinsorizationOutcome(
+        applied=applied,
+        percentile=percentile,
+        cap=cap,
+        reason=reason,
+        variants=tuple(
+            (
+                str(variant.id),
+                len(totals),
+                sum(1 for total in totals.values() if total > cap) if applied else 0,
+            )
+            for (variant, _, _), totals in zip(read, finals)
+        ),
+    )
+
+
+def _capped_daily_totals(
+    by_day: Sequence[Mapping[str, Sequence[float]]], cap: float
+) -> Tuple[float, ...]:
+    """Each day's total of every user's total so far, each capped at ``cap``.
+
+    A user's capped total replaces their previous one by adding it and its
+    exact negation, so each day's ``fsum`` is the correctly rounded sum of
+    the users' capped totals so far."""
+    so_far: Dict[str, List[float]] = {}
+    level: Dict[str, float] = {}
+    parts: List[float] = []
+    totals: List[float] = []
+    for day in by_day:
+        for user, values in day.items():
+            mine = so_far.setdefault(user, [])
+            mine.extend(values)
+            total = math.fsum(mine)
+            capped = cap if total > cap else total
+            if user in level:
+                parts.append(-level[user])
+            parts.append(capped)
+            level[user] = capped
+        totals.append(math.fsum(parts))
+    return tuple(totals)
 
 
 def _day_index(moment: Optional[Any], first: date, count: int) -> int:
@@ -568,9 +898,10 @@ def _daily_values(
     events: Optional[MetricEvents],
     first: date,
     count: int,
-) -> List[List[float]]:
+) -> List[Dict[str, List[float]]]:
     """The values of ``variant_id``'s assigned users placed on the series'
-    days (``prepare_daily_mean_arms``): one list per day.
+    days (``prepare_daily_mean_arms``): per day, each user id (text) with a
+    value that day and their values placed on it.
 
     The metric's events are read from ``events`` alone, as
     ``windowed_users`` reads them: the ids of their senders, then those
@@ -589,7 +920,7 @@ def _daily_values(
     del senders
     window = timedelta(hours=events.window_hours) if windowed(events) else None
     counts_events = metric_type_name(metric) in EVENT_COUNT_METRIC_TYPES
-    by_day: List[List[float]] = [[] for _ in range(count)]
+    by_day: List[Dict[str, List[float]]] = [{} for _ in range(count)]
     rows = (
         db.query(
             Event.user_id, cast(Event.variant_id, String), Event.created_at, Event.value
@@ -620,7 +951,8 @@ def _daily_values(
         else:
             continue
         day = count - 1 if happened is None else _day_index(happened, first, count)
-        by_day[max(day, _day_index(assigned_at, first, count))].append(amount)
+        placed = by_day[max(day, _day_index(assigned_at, first, count))]
+        placed.setdefault(str(user_id), []).append(amount)
     return by_day
 
 

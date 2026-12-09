@@ -1249,3 +1249,16 @@ by = ["exempt:advice"]
 [[unit]]
 text = "See Modules and profiles for what each profile includes."
 by = ["exempt:navigation"]
+
+[[unit]]
+text = "An analysis does not read the experiment's variance_reduction_config: a mean is neither capped by winsorization nor adjusted by CUPED, whatever the experiment stores, and every run's results say so in variance_reduction, {\"winsorization\": \"not_applied\", \"cuped\": \"not_applied\"}."
+by = [
+    "test:modules/backend/tests/unit/warehouse/test_mean_runs.py::test_a_run_says_neither_winsorization_nor_cuped_was_applied",
+    "test:modules/backend/tests/unit/warehouse/test_mean_runs.py::test_a_warehouse_analysis_never_reads_the_variance_reduction_config",
+]
+
+[[unit]]
+text = "A metric source's cap_value is the warehouse's own cap, at a fixed value per unit."
+by = [
+    "test:modules/backend/tests/unit/warehouse/test_mean_sums_duckdb.py",
+]

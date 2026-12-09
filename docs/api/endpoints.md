@@ -2175,7 +2175,9 @@ they give at that MDE, and every input used with where it came from.
 (per comparison), `comparisons`, `correction_method`, `power_target`, `metric_id`, `metric_name`,
 `metric_type`, `analysed_as` (`conversion`, or `mean` for a revenue, count, duration or custom
 metric, whose baseline is `baseline_mean` and `baseline_std_dev` and whose `baseline_rate` is
-`null`), `guide_only_reasons` (why a fixed sample
+`null`), `winsorization` (for such a metric of an experiment that stores the method
+`winsorization`, how its observed baseline was capped: see
+[Winsorization](cuped.md#winsorization)), `guide_only_reasons` (why a fixed sample
 size is only a guide here: `adaptive_allocation`, `unequal_allocation`, `sequential_testing`,
 `bayesian`) and `unavailable_reason`. `days_to_significance` and `projected_completion_date` are always `null`.
 
