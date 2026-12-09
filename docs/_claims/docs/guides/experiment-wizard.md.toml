@@ -183,6 +183,14 @@ by = [
 ]
 
 [[unit]]
+text = "For a revenue, count, duration or custom primary metric, the results page plans from the control's mean and standard deviation per assigned user instead, and the estimate says that it plans a conversion rate."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-mean-estimate.test.tsx::a %s primary metric: the intro says the results plan %s, and a note says this estimate plans a conversion rate",
+    "test:frontend/src/tests/pages/experiment-new-mean-estimate.test.tsx::a conversion primary metric with a revenue metric beside it: the intro is the conversion one and there is no note",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_mean_metric_is_planned_on_its_mean_and_spread_per_user",
+]
+
+[[unit]]
 text = "The Review step's Sample size row says what is saved, and the single-page form shows a saved effect read-only under the metrics."
 by = [
     "test:frontend/src/tests/pages/experiment-new-guided.test.tsx::typed without an estimate: saved on the primary metric only, and Review says so",

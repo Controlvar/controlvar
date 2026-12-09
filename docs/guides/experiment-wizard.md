@@ -41,9 +41,11 @@ experiment in five steps:
   the results page's **Planned sample** plans the sample for it; leave it blank and the
   results page plans for 5%. An effect below 0.1%, or of 100% or more, cannot be saved:
   **Next** says so and stays on the step. Nothing else in the estimate is saved: the
-  results page plans from the control variant's own conversion rate, at 80% power. The
-  Review step's **Sample size** row says what is saved, and the single-page form shows a
-  saved effect read-only under the metrics.
+  results page plans from the control variant's own conversion rate, at 80% power. For a
+  revenue, count, duration or custom primary metric, the results page plans from the
+  control's mean and standard deviation per assigned user instead, and the estimate says
+  that it plans a conversion rate. The Review step's **Sample size** row says what is
+  saved, and the single-page form shows a saved effect read-only under the metrics.
 - The estimate calls the sample-size endpoint shown [below](#sample-size-guidance) at a significance of
   1 − the confidence level and with the correction chosen above, treats the minimum
   detectable effect as a *relative* change (5% of a 12% baseline is 12.6%, not 17%), and

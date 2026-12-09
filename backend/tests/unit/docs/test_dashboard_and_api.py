@@ -207,6 +207,9 @@ WITNESSES: Dict[str, str] = {
         "user-edit-form"
     ),
     "Turn CUPED on, and choose its covariate and lookback": ("cuped-settings-form"),
+    # Reserved: no screen sets the method or its percentile; the id is not in
+    # any source file. A pull request that builds one adds the id and flips its row.
+    "Turn winsorization on, and choose its percentile": ("winsorization-settings-form"),
     "Read the change history of one flag, experiment or person": ("item-history-link"),
     "Write notes and learnings on an experiment": ("experiment-notes"),
     "See a feature flag's evaluations, latency and client error log": (
