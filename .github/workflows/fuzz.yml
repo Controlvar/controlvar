@@ -68,6 +68,16 @@ name: API fuzzing
 # about 52 minutes of fuzzing each.
 # =============================================================================
 
+# The run's title carries its seed, because a run records nothing else of
+# what it was dispatched with: the Fuzz Gate check (fuzz-gate.yml,
+# scripts/fuzz_gate.py) counts only a run titled exactly
+# "API fuzzing, seed 20261006". The title is built from the same input the
+# seed job reads, with the same default. The seed job refuses a malformed
+# seed, not a seed other than 20261006: a run at another seed can be green,
+# and its title says which seed that was. A scheduled run has no inputs; by
+# GitHub's documentation the default then applies, as it does in the seed job.
+run-name: API fuzzing, seed ${{ inputs.fuzz_seed || '20261006' }}
+
 on:
   schedule:
     - cron: '23 5 * * *'

@@ -1,0 +1,65 @@
+name: Fuzz Gate
+
+# A pull request that changes the API fuzzer, its lists or its command needs
+# a green API fuzzing run (fuzz.yml) on its exact head commit, at the lists'
+# seed, before this check is green. Every other pull request passes here in
+# about a minute, under the same name. scripts/fuzz_gate.py decides, and its
+# docstring is the contract: which files qualify, which run decides, and that
+# anything it cannot read fails the check.
+#
+# The fuzz run is not started here: it takes about 75 minutes and holds three
+# jobs, and it is dispatched by hand on the pull request's branch
+# (`gh workflow run fuzz.yml --ref <branch>`). This check reads its result
+# when it runs, so after the fuzz run is green this check is re-run by hand.
+# CONTRIBUTING.md, "Changing the API fuzzer", says the same to a contributor.
+#
+# Its shape is pinned by backend/tests/unit/scripts/test_fuzz_gate.py:
+# - it runs for every pull request into main: no `paths:` filter (a pull
+#   request the filter left out would have no check under this name, and a
+#   required check that never reports blocks the merge), and the script
+#   decides whether the change qualifies;
+# - no `if:` on the job or a step, no `continue-on-error`, no `needs:`: a
+#   skipped job reports success to branch protection;
+# - no `concurrency:` (a cancelled run left beside a green one blocks the
+#   merge);
+# - the types are the three defaults and `ready_for_review`, so a draft that
+#   has no run of this check gets one when it is marked ready, without a push;
+# - read-only permissions, nothing installed, and the event's values reach
+#   the script only through `env:`.
+#
+# The head is `github.event.pull_request.head.sha`. `github.sha` on a pull
+# request is the merge commit, which no fuzz run is ever on.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  fuzz-gate:
+    name: Fuzz Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out, with the history the diff needs
+        uses: actions/checkout@v7
+        with:
+          # The three-dot diff of the base and the head needs both commits
+          # and their merge base. A shallow clone has none of them, and the
+          # script stops rather than read an empty diff as "not a fuzz change".
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+          PR_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: python3 scripts/fuzz_gate.py check

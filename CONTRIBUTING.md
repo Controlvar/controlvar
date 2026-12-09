@@ -411,6 +411,28 @@ your pull request shows "Workflows awaiting approval" and no results, that is
 this safety step, not a verdict on your change, and there is nothing for you to
 do. Once a maintainer approves the run, the checks start.
 
+### Changing the API fuzzer
+
+The `Fuzz Gate` check is green at once unless your pull request changes one of
+these:
+
+- anything under `tests/fuzz/`
+- `scripts/fuzz_check.py`, `scripts/fuzz_local.sh` or
+  `scripts/check_fuzz_install.sh`
+- `.github/workflows/fuzz.yml` or `.github/workflows/_platform.yml` (a change
+  that only moves an action to another version does not count)
+
+A pull request that does needs a green API fuzzing run before the check is
+green. A maintainer starts that run on your branch
+(`gh workflow run fuzz.yml --ref <branch>`); it takes about 75 minutes. The
+check counts only a run on the pull request's current head commit. Every push
+after a green run needs a new run.
+
+A maintainer re-runs the `Fuzz Gate` check once the run is green.
+
+If your pull request comes from a fork, you need do nothing: a fork cannot
+start the run, so a maintainer starts it on your head commit.
+
 ### Merging
 
 Pull requests are squash-merged: the commits on your branch become one commit
