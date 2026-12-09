@@ -6,6 +6,7 @@ import logging
 
 import pytest
 
+from backend.app.core.alert_hook_tokens import generate_token
 from backend.app.core.query_redaction import (
     MAX_QUERY_CHARS,
     QUERY_VALUE_REDACTOR,
@@ -139,6 +140,125 @@ def test_parsed_parameters_follow_the_same_rule():
 
 def _record(msg, args, name="uvicorn.access"):
     return logging.LogRecord(name, logging.INFO, __file__, 1, msg, args, None)
+
+
+# An alert hook token in a query string is never logged, whatever the
+# parameter is called (#2217). Each row: the query, with {t} for what is sent,
+# and how it is logged.
+ALERT = "/api/v1/safety/alerts/0b5e6a3c-1d2f-4e5a-9b8c-7d6e5f4a3b2c"
+TOKEN_ROWS = {
+    "the header's name, underscores": (
+        "X_Controlvar_Alert_Token={t}",
+        f"X_Controlvar_Alert_Token={REDACTED}",
+    ),
+    "the header's name, lower case underscores": (
+        "x_controlvar_alert_token={t}",
+        f"x_controlvar_alert_token={REDACTED}",
+    ),
+    "the header's name, no separators": (
+        "XControlvarAlertToken={t}",
+        f"XControlvarAlertToken={REDACTED}",
+    ),
+    "the header's name, dots": (
+        "x.controlvar.alert.token={t}",
+        f"x.controlvar.alert.token={REDACTED}",
+    ),
+    "the header's name, a trailing space": (
+        "X-Controlvar-Alert-Token%20={t}&page=2",
+        f"X-Controlvar-Alert-Token%20={REDACTED}&page=2",
+    ),
+    "the header's name, a trailing plus": (
+        "X-Controlvar-Alert-Token+={t}",
+        f"X-Controlvar-Alert-Token+={REDACTED}",
+    ),
+    "alert_token": ("alert_token={t}", f"alert_token={REDACTED}"),
+    "alert-token": ("alert-token={t}", f"alert-token={REDACTED}"),
+    "hook_token": ("page=2&hook_token={t}", f"page=2&hook_token={REDACTED}"),
+    "authorization, bearer": (
+        "Authorization=Bearer+{t}",
+        f"Authorization={REDACTED}",
+    ),
+    "authorization, bearer, encoded space": (
+        "authorization=Bearer%20{t}",
+        f"authorization={REDACTED}",
+    ),
+    "upper case": ("alert_token={T}", f"alert_token={REDACTED}"),
+    "first letter encoded": ("alert_token={c63}", f"alert_token={REDACTED}"),
+    "underscore encoded": ("alert_token={u5f}", f"alert_token={REDACTED}"),
+    "the token alone": ("{t}", REDACTED),
+    "the token alone, between others": (
+        "page=2&{t}&sort=name",
+        f"page=2&{REDACTED}&sort=name",
+    ),
+    "the token as a name": ("{t}=1&page=2", f"{REDACTED}&page=2"),
+}
+
+
+def _sent(template, token):
+    return template.format(
+        t=token,
+        T=token.upper(),
+        c63="%" + format(ord(token[0]), "x") + token[1:],
+        u5f=token.replace("_", "%5F", 1),
+    )
+
+
+@pytest.mark.parametrize("row", list(TOKEN_ROWS), ids=list(TOKEN_ROWS))
+def test_a_pair_holding_an_alert_hook_token_is_not_logged_under_any_name(row):
+    token = generate_token()
+    template, logged = TOKEN_ROWS[row]
+    query = _sent(template, token)
+    assert redact_query("/api/v1/anything", query) == logged
+    assert redact_target(f"{ALERT}?{query}") == f"{ALERT}?{logged}"
+    record = _record(
+        '%s - "%s %s HTTP/%s" %d',
+        ("127.0.0.1:5000", "POST", f"{ALERT}?{query}", "1.1", 401),
+    )
+    assert QueryValueRedactor().filter(record) is True
+    line = record.getMessage()
+    assert line == f'127.0.0.1:5000 - "POST {ALERT}?{logged} HTTP/1.1" 401'
+    assert token[5:] not in line and token[5:].upper() not in line
+
+
+def test_a_token_alone_on_the_oidc_callback_is_not_logged():
+    token = generate_token()
+    assert redact_query(CALLBACK, f"code=c0de&{token}") == f"code={REDACTED}&{REDACTED}"
+
+
+def test_a_token_cut_at_the_limit_is_still_replaced():
+    token = generate_token()
+    padding = "p=" + "x" * (MAX_QUERY_CHARS - len("p=") - len("&t=") - 10)
+    out = redact_query("/x", f"{padding}&t={token}")
+    assert out == f"{padding}&t={REDACTED}{TRUNCATED}"
+
+
+def test_parsed_parameters_holding_an_alert_hook_token_are_not_logged():
+    token = generate_token()
+    assert redact_query_params(
+        ALERT,
+        {
+            "X_Controlvar_Alert_Token": token,
+            "alert_token": f"Bearer {token.upper()}",
+            "page": "2",
+        },
+    ) == {
+        "X_Controlvar_Alert_Token": REDACTED,
+        "alert_token": REDACTED,
+        "page": "2",
+    }
+    assert redact_query_params(ALERT, {token: "", "page": "2"}) == {
+        REDACTED: REDACTED,
+        "page": "2",
+    }
+
+
+def test_a_value_without_a_token_is_kept():
+    query = "probe=hello&q=cvah&name=cvahx&page=2"
+    assert redact_query("/api/v1/experiments", query) == query
+    assert redact_query_params("/x", {"probe": "hello", "q": "cvah"}) == {
+        "probe": "hello",
+        "q": "cvah",
+    }
 
 
 def test_the_filter_rewrites_uvicorns_access_line():

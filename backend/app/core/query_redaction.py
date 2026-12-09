@@ -17,10 +17,17 @@ must not end up in a log:
   ``GET /api/v1/feature-flags/user/{user_id}``, and the alert hook token
   header's own name). The name is compared without
   regard to case, after percent-decoding, so ``CODE`` and ``%63ode`` are
-  matched too.
+  matched too;
+* on any route, whatever the parameter is called, a pair that holds an alert
+  hook token, found by the token's first characters (``TOKEN_PREFIX`` in
+  ``backend/app/core/alert_hook_tokens.py``) in the name or the value,
+  without regard to case, after percent-decoding. A value that holds one is
+  replaced; a name that holds one (a token sent alone, with no ``=``,
+  included) has the whole pair replaced.
 
 Each such value is replaced with :data:`REDACTED`; the parameter names are
-kept, so a log line still shows which parameters a request carried. Only the
+kept, except a name that holds a token, so a log line still shows which
+parameters a request carried. Only the
 first :data:`MAX_QUERY_CHARS` characters of a query string are looked at, and
 the rest is replaced with :data:`TRUNCATED`. The parsing is a split on ``&``
 and ``=``: no regular expression, linear in the length of the input.
@@ -35,6 +42,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, Mapping
 from urllib.parse import unquote_plus
+
+from backend.app.core.alert_hook_tokens import TOKEN_PREFIX
 
 #: What a value that is not logged is written as.
 REDACTED = "[redacted]"
@@ -84,12 +93,21 @@ def _is_redacted_name(name: str) -> bool:
     return unquote_plus(name).lower() in REDACTED_QUERY_NAMES
 
 
+def _holds_token(text: str) -> bool:
+    """Whether *text*, already decoded, holds an alert hook token's first
+    characters, in any case."""
+    return TOKEN_PREFIX.lower() in text.lower()
+
+
 def redact_query(path: str, query: str) -> str:
     """*query*, the raw query string of a request to *path*, fit to log.
 
     ``redact_query("/api/v1/x", "code=abc&page=2")`` gives
     ``"code=[redacted]&page=2"``. On the OIDC callback every value is
-    replaced. A pair with no ``=`` has no value and is kept as it is.
+    replaced. A pair whose name holds an alert hook token is replaced
+    whole; any other pair with no ``=`` has no value and is kept as it is.
+    The query is cut before it is read, so what is checked is what is
+    logged.
     """
     truncated = len(query) > MAX_QUERY_CHARS
     if truncated:
@@ -97,8 +115,12 @@ def redact_query(path: str, query: str) -> str:
     every_value = is_oidc_callback(path)
     pairs = []
     for pair in query.split("&"):
-        name, equals, _value = pair.partition("=")
-        if equals and (every_value or _is_redacted_name(name)):
+        name, equals, value = pair.partition("=")
+        if _holds_token(unquote_plus(name)):
+            pair = REDACTED
+        elif equals and (
+            every_value or _is_redacted_name(name) or _holds_token(unquote_plus(value))
+        ):
             pair = f"{name}={REDACTED}"
         pairs.append(pair)
     redacted = "&".join(pairs)
@@ -120,15 +142,24 @@ def redact_query_params(path: str, params: Mapping[str, Any]) -> Dict[str, Any]:
     """Parsed query parameters of a request to *path*, fit to log.
 
     The same rule as :func:`redact_query`, for a mapping such as
-    ``request.query_params``.
+    ``request.query_params``, whose names and values are already decoded. A
+    name that holds an alert hook token is written as :data:`REDACTED`, with
+    its value.
     """
     every_value = is_oidc_callback(path)
-    return {
-        name: REDACTED
-        if every_value or str(name).lower() in REDACTED_QUERY_NAMES
-        else value
-        for name, value in params.items()
-    }
+    redacted: Dict[str, Any] = {}
+    for name, value in params.items():
+        if _holds_token(str(name)):
+            redacted[REDACTED] = REDACTED
+        elif (
+            every_value
+            or str(name).lower() in REDACTED_QUERY_NAMES
+            or _holds_token(str(value))
+        ):
+            redacted[name] = REDACTED
+        else:
+            redacted[name] = value
+    return redacted
 
 
 def _redact_arg(arg: Any) -> Any:
