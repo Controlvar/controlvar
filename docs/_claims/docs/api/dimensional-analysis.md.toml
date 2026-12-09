@@ -763,3 +763,13 @@ by = [
     "test:frontend/src/tests/pages/results-balanced-groups.test.tsx::lists Platform (balanced) first and chooses it, from the balanced-groups route",
     "test:frontend/src/tests/pages/results-balanced-groups.test.tsx::another dimension reads /results?breakdown= as before, and the balanced groups can be chosen again",
 ]
+
+[[unit]]
+text = "When the experiment stores the method winsorization, every segment's values are capped at the experiment's cap, so the rows still add up to the capped results, and the breakdown's winsorization (and each mean metric's in /segmented-results) says how (see Winsorization); it is null otherwise."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_only_the_method_turns_it_on",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_without_the_method_every_view_gives_the_previous_engines_answer",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_without_the_method_no_view_is_capped",
+]

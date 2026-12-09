@@ -88,6 +88,8 @@ from backend.app.services.mean_arms import (
     prepare_segment_mean_arms,
     reads_values,
     welch_arms,
+    winsorization_dict,
+    winsorization_without_arms,
 )
 from backend.app.services.power_calculator_service import (
     SAMPLE_SIZE_NOT_FINITE_MESSAGE,
@@ -411,7 +413,9 @@ def _mean_breakdown(
     custom metric: each row's arms hold its members' values
     (``prepare_segment_mean_arms``), compared by Welch's t-test at the
     Bonferroni threshold (``welch_arms``), and the heterogeneity test is
-    Cochran's Q at ``base_alpha`` (``detect_mean_hte``)."""
+    Cochran's Q at ``base_alpha`` (``detect_mean_hte``).  When the
+    experiment stores winsorization the values are capped at the
+    experiment's cap, and ``winsorization`` says so."""
     dim_service = DimensionalAnalysisService()
     names = {vid: (name, is_control) for vid, name, is_control in experiment_variants}
     segments = []
@@ -449,6 +453,13 @@ def _mean_breakdown(
         adjusted_alpha,
         metric_id=_metric_id(metric),
         analysis="mean",
+        winsorization=(
+            winsorization_dict(
+                prepared[0].winsorization
+                if prepared
+                else winsorization_without_arms(experiment)
+            )
+        ),
     )
 
 
@@ -460,6 +471,7 @@ def _breakdown_response(
     *,
     metric_id: Optional[str],
     analysis: str,
+    winsorization: Optional[Dict[str, Any]] = None,
 ) -> DimensionalBreakdownResponse:
     """The breakdown's response from the service's rows."""
     hte_warning = (
@@ -502,6 +514,7 @@ def _breakdown_response(
         dimension=dimension,
         metric_id=metric_id,
         analysis=analysis,
+        winsorization=winsorization,
         is_exploratory=True,
         adjusted_alpha=adjusted_alpha,
         has_heterogeneous_effects=has_hte,
@@ -859,6 +872,7 @@ def get_experiment_daily_results(
             experiment_id=experiment_id,
             metric_id=UUID(answered["metric_id"]),
             analysis="mean",
+            winsorization=answered.get("winsorization"),
             series=_mean_daily_series(daily_data, start_date, end_date),
         )
 
@@ -951,8 +965,34 @@ def get_experiment_daily_results(
     return DailyResultsResponse(
         experiment_id=experiment_id,
         metric_id=metric_id,
+        winsorization=(
+            None if daily_data else _no_day_winsorization(db, experiment_id, metric_id)
+        ),
         series=series,
     )
+
+
+def _no_day_winsorization(
+    db: Session, experiment_id: Any, metric_id: Optional[Any]
+) -> Optional[Dict[str, Any]]:
+    """``winsorization`` of a daily series with no day (an experiment never
+    started): what winsorization says for a view that reads no variant, when
+    the metric answered for is a mean of an experiment that stores the
+    method, so the field is the object here too; None otherwise."""
+    experiment = db.query(Experiment).filter(Experiment.id == experiment_id).first()
+    if experiment is None:
+        return None
+    metric = next(
+        (
+            m
+            for m in AnalysisService._ordered_metrics(experiment)
+            if not metric_id or str(m.id) == str(metric_id)
+        ),
+        None,
+    )
+    if metric is None or not reads_values(metric):
+        return None
+    return winsorization_dict(winsorization_without_arms(experiment))
 
 
 def _mean_daily_series(
@@ -1291,6 +1331,8 @@ def get_sample_size_status(
         reason: Optional[str] = None
         # A mean's baseline: its mean and standard deviation per user.
         mean_baseline: Optional[Tuple[float, float]] = None
+        # What winsorization did to the values read (None for a sent baseline).
+        winsorization: Optional[Dict[str, Any]] = None
 
         if is_mean:
             if baseline_mean is not None:
@@ -1298,22 +1340,31 @@ def get_sample_size_status(
                 baseline_source = "request"
             elif control is None or per_variant.get(str(control.id), 0) == 0:
                 reason = "no_control_data"
+                winsorization = winsorization_dict(
+                    winsorization_without_arms(experiment)
+                )
             else:
-                control_row = {
-                    "variant_id": control.id,
-                    "variant_name": control.name,
-                    "is_control": True,
-                    "sample_size": per_variant[str(control.id)],
-                    "conversions": count_converting_users(
-                        db, experiment.id, control.id, metric_events(metric)
-                    ),
-                }
+                # Every variant is read, as /results reads them, so that a
+                # stored winsorization caps at the cap /results uses; the
+                # plan reads the control's arm only.
+                rows = [
+                    {
+                        "variant_id": variant.id,
+                        "variant_name": variant.name,
+                        "is_control": bool(variant.is_control),
+                        "sample_size": per_variant[str(variant.id)],
+                        "conversions": count_converting_users(
+                            db, experiment.id, variant.id, metric_events(metric)
+                        ),
+                    }
+                    for variant in variants
+                ]
+                prepared = prepare_mean_arms(
+                    AnalysisService(db), experiment, metric, rows
+                )
+                winsorization = winsorization_dict(prepared.winsorization)
                 baseline_users, control_mean, control_std_dev = (
-                    control_mean_and_std_dev(
-                        prepare_mean_arms(
-                            AnalysisService(db), experiment, metric, [control_row]
-                        )
-                    )
+                    control_mean_and_std_dev(prepared)
                 )
                 if control_mean == 0:
                     reason = "control_mean_zero"
@@ -1412,6 +1463,7 @@ def get_sample_size_status(
             analysed_as="mean" if is_mean else "conversion",
             baseline_mean=mean_baseline[0] if mean_baseline else None,
             baseline_std_dev=mean_baseline[1] if mean_baseline else None,
+            winsorization=winsorization,
             alpha=alpha,
             comparisons=comparisons,
             correction_method=correction_method,
@@ -1634,7 +1686,9 @@ def _compute_sequential_response(
     A conversion metric is compared as the share of users who converted
     (``analysis`` ``"proportion"``); a revenue, count, duration or custom
     metric as its mean per assigned user (``"mean"``), on the values
-    ``/results`` reads for it (``_sequential_mean_arms``).
+    ``/results`` reads for it (``_sequential_mean_arms``), capped at the cap
+    of the control's and the treatment's values when the experiment stores
+    winsorization (``winsorization``).
     """
     # Extract config
     config: Dict[str, Any] = dict(experiment.sequential_testing_config or {})
@@ -1683,16 +1737,20 @@ def _compute_sequential_response(
         "expected_days": config.get("expected_duration_days", 30),
         "required_sample_size": config.get("required_sample_size", 10000),
     }
+    winsorization: Optional[Dict[str, Any]] = None
     if as_mean:
-        analysis = service.run_mean_sequential_analysis(
-            _sequential_mean_arms(
-                experiment,
-                db,
-                metric,
-                (control_s, control_t, treatment_s, treatment_t),
-            ),
-            analysis_config,
+        prepared = _sequential_mean_arms(
+            experiment,
+            db,
+            metric,
+            (control_s, control_t, treatment_s, treatment_t),
         )
+        winsorization = winsorization_dict(
+            prepared.winsorization
+            if prepared is not None
+            else winsorization_without_arms(experiment)
+        )
+        analysis = service.run_mean_sequential_analysis(prepared, analysis_config)
     else:
         analysis = service.run_sequential_analysis(
             control_successes=control_s,
@@ -1753,6 +1811,7 @@ def _compute_sequential_response(
         method=analysis.method.value,
         metric_id=metric.id if metric is not None else None,
         analysis="mean" if as_mean else "proportion",
+        winsorization=winsorization,
         msprt_result=msprt_data,
         confidence_sequence=cs_data,
         evidence_trajectory=trajectory_data,
@@ -2135,8 +2194,10 @@ def get_cuped_results(
     - ``none``          — No adjustment: the unadjusted effect, θ exactly 0.
     - ``cuped``         — CUPED adjustment.
     - ``cuped_plus``    — Computed as ``cuped`` (each row's ``method`` says so).
-    - ``winsorization`` — Accepted and stored, applied by no results view (a
-      conversion metric is listed with ``unavailable_reason``).
+    - ``winsorization`` — Caps each user's total of a revenue, count,
+      duration or custom metric in the other results views, which say so in
+      ``winsorization``; this view lists a conversion metric with
+      ``unavailable_reason``, as it lists a mean metric.
 
     Returns 404 if the experiment does not exist.
     """

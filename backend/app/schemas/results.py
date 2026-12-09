@@ -17,6 +17,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from backend.app.schemas.bayesian import BayesianResultsResponse
 from backend.app.schemas.dimensional import DimensionalBreakdownResponse
 from backend.app.schemas.sequential import SequentialTestingResponse
+from backend.app.schemas.variance_reduction import (
+    WINSORIZATION_FIELD_DESCRIPTION,
+    WinsorizationResult,
+)
 
 # ---------------------------------------------------------------------------
 # SRMResult (sample-ratio mismatch)
@@ -444,6 +448,9 @@ class MetricResult(BaseModel):
             "compared with Fisher's exact test."
         ),
     )
+    winsorization: Optional[WinsorizationResult] = Field(
+        None, description=WINSORIZATION_FIELD_DESCRIPTION
+    )
     conversion_window_hours: Optional[int] = Field(
         None,
         description=(
@@ -798,6 +805,13 @@ class DailyResultsResponse(BaseModel):
             "for a conversion metric, whose points are conversion rates."
         ),
     )
+    winsorization: Optional[WinsorizationResult] = Field(
+        None,
+        description=(
+            WINSORIZATION_FIELD_DESCRIPTION + " Each user's total by each day is "
+            "capped at the cap of every user's total by the last day."
+        ),
+    )
     series: List[VariantTimeSeries] = Field(
         ...,
         description="Per-variant time-series data, one entry per variant.",
@@ -978,6 +992,14 @@ class SampleSizeResult(BaseModel):
             "assigned user the plan starts from (ddof 1, users with none "
             "counted as 0): the request's baseline_std_dev, or the control's "
             "so far. null for a conversion plan and when there is no baseline."
+        ),
+    )
+    winsorization: Optional[WinsorizationResult] = Field(
+        None,
+        description=(
+            WINSORIZATION_FIELD_DESCRIPTION + " An observed baseline reads every "
+            "variant, so the cap is the one GET /results uses. Null also for a "
+            "plan from a sent baseline, which reads no user's total."
         ),
     )
     alpha: float = Field(

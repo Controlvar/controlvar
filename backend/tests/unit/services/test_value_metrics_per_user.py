@@ -538,6 +538,10 @@ VALUE_RESULTS_FINGERPRINTS: Dict[str, str] = {
     # breakdown read its values, which no fixture here runs: 1.18.0's
     # entries.
     "1.19.0": "91e20f3464393510a306f69a8dc1df666e5a49a7124005f376559a71e00da685",
+    # 1.20.0: winsorization caps a revenue, count, duration or custom
+    # metric's values when the experiment stores it, which no fixture here
+    # does: 1.19.0's entries.
+    "1.20.0": "91e20f3464393510a306f69a8dc1df666e5a49a7124005f376559a71e00da685",
 }
 
 

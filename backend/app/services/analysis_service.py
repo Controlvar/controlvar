@@ -41,11 +41,14 @@ from backend.app.services.event_matching import (
     windowed_users,
 )
 from backend.app.services.mean_arms import (
+    DailyMeanArms,
     prepare_daily_mean_arms,
     prepare_mean_arms,
     prepare_segment_mean_arms,
     reads_values,
     welch_arms,
+    winsorization_dict,
+    winsorization_without_arms,
 )
 from backend.app.services.segment_breakdown import segment_rows
 from backend.app.services.srm_service import (
@@ -866,7 +869,10 @@ class AnalysisService:
         ``/results`` reports; ``mean`` is the day's increase in that total
         over the day's assignments (0 with none).  For such a metric an
         assignment before the first day counts on the first day and one
-        after the last on the last.
+        after the last on the last, and the metric's entry carries
+        ``winsorization`` (``mean_arms.WinsorizationOutcome.as_dict``; None
+        when the experiment does not store the method): with it applied,
+        each user's total by each day is capped at the last day's cap.
 
         At most one call that computes a mean metric runs per process at a
         time (``DAILY_MEAN_SLOT``); another raises ``DailyMeanBusy``.
@@ -940,10 +946,7 @@ class AnalysisService:
             raise DailyMeanBusy()
         try:
             daily_means = {
-                str(metric.id): {
-                    str(arm.variant.id): arm
-                    for arm in prepare_daily_mean_arms(self, experiment, metric, dates)
-                }
+                str(metric.id): prepare_daily_mean_arms(self, experiment, metric, dates)
                 for metric in means
             }
             return self._daily_entries(experiment, metrics, dates, daily_means)
@@ -955,10 +958,10 @@ class AnalysisService:
         experiment: Experiment,
         metrics: List[Metric],
         dates: List[str],
-        daily_means: Dict[str, Dict[str, Any]],
+        daily_means: Dict[str, DailyMeanArms],
     ) -> List[Dict[str, Any]]:
         """``get_daily_results``' entries; ``daily_means`` holds each mean
-        metric's ``DailyMeanArm`` per variant, by metric and variant id."""
+        metric's ``DailyMeanArms``, by metric id."""
         # Get daily assignments (can be optimized with a single query)
         daily_assignments = {}
         for date in dates:
@@ -1010,13 +1013,22 @@ class AnalysisService:
             date_results = {"date": date, "metrics": []}
 
             for metric in metrics:
-                arms = daily_means.get(str(metric.id))
+                daily = daily_means.get(str(metric.id))
+                arms = (
+                    None
+                    if daily is None
+                    else {str(arm.variant.id): arm for arm in daily.arms}
+                )
                 metric_result = {
                     "metric_id": str(metric.id),
                     "metric_name": metric.name,
                     "analysis": "proportion" if arms is None else "mean",
                     "variants": [],
                 }
+                if daily is not None:
+                    metric_result["winsorization"] = winsorization_dict(
+                        daily.winsorization
+                    )
 
                 for variant in experiment.variants:
                     # Users whose first conversion falls on this date
@@ -1332,6 +1344,8 @@ class AnalysisService:
         *metrics_data* (``_bayesian_observations``), and analysed by
         ``BayesianService.analyze_means``: a Student-t posterior per variant,
         with ``loss_threshold`` and ``rope`` fractions of the control's mean.
+        ``winsorization`` is what winsorization did to those values (None
+        when the experiment does not store the method).
         The seed is ``_compute_bayesian_results``' rule.  With no control
         variant there is no mean to measure the thresholds by, and, as while a
         variant has fewer than 2 users, ``variant_results`` is empty and
@@ -1343,7 +1357,12 @@ class AnalysisService:
             "analysis": "mean",
         }
         if not any(v.is_control for v in experiment.variants):
-            return BayesianResultsResponse(**response)
+            return BayesianResultsResponse(
+                **response,
+                winsorization=winsorization_dict(
+                    winsorization_without_arms(experiment)
+                ),
+            )
         rows = [
             {
                 "variant_id": variant.id,
@@ -1356,8 +1375,9 @@ class AnalysisService:
             }
             for variant in experiment.variants
         ]
+        prepared = prepare_mean_arms(self, experiment, metric, rows)
         analysis = BayesianService(self._bayesian_config(experiment)).analyze_means(
-            prepare_mean_arms(self, experiment, metric, rows),
+            prepared,
             n_samples=n_samples,
             seed=derive_seed(experiment.id, as_of_bucket(as_of), n_samples),
             lower_is_better=metric_lower_is_better(metric),
@@ -1386,6 +1406,7 @@ class AnalysisService:
         ]
         return BayesianResultsResponse(
             **response,
+            winsorization=winsorization_dict(prepared.winsorization),
             decision=analysis["decision"],
             decision_reason=analysis["decision_reason"],
             variant_results=variant_results,
@@ -1628,8 +1649,10 @@ class AnalysisService:
         A revenue, count, duration or custom metric also carries ``analysis``
         ``"mean"``, and its variants ``mean``, the mean per assigned user of
         the segment's users from the values ``/results`` reads
-        (``mean_arms.prepare_segment_mean_arms``).  A conversion metric's
-        entries keep exactly their keys.
+        (``mean_arms.prepare_segment_mean_arms``), and ``winsorization``:
+        capped at the experiment's cap when the experiment stores the method
+        (None otherwise).  A conversion metric's entries keep exactly their
+        keys.
 
         Args:
             experiment_id: ID of the experiment
@@ -1676,8 +1699,10 @@ class AnalysisService:
             rows = segment_rows(
                 self.db, experiment.id, segment_by, [metric_events(m) for m in metrics]
             )
-        # Each mean metric's mean per variant id, one dict per row.
+        # Each mean metric's mean per variant id, one dict per row, and its
+        # winsorization (the experiment's cap, the same on every row).
         row_means: Dict[str, List[Dict[str, float]]] = {}
+        row_winsorization: Dict[str, Optional[Dict[str, Any]]] = {}
         for metric in means:
             prepared = prepare_segment_mean_arms(
                 self,
@@ -1709,6 +1734,9 @@ class AnalysisService:
                 }
                 for segment in prepared
             ]
+            row_winsorization[str(metric.id)] = (
+                winsorization_dict(prepared[0].winsorization) if prepared else None
+            )
 
         segments = []
         for index, row in enumerate(rows):
@@ -1727,6 +1755,7 @@ class AnalysisService:
                 }
                 if mean_of is not None:
                     metric_result["analysis"] = "mean"
+                    metric_result["winsorization"] = row_winsorization[str(metric.id)]
 
                 for variant in experiment.variants:
                     assignments = row.users.get(str(variant.id), 0)

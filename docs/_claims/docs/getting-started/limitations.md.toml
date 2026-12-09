@@ -170,13 +170,6 @@ by = [
 ]
 
 [[unit]]
-text = "Outlier control on a revenue, duration or custom metric (winsorization, trimming) | None is applied. A revenue, duration or custom metric is each user's total, averaged; one very large user moves the mean and widens the interval. variance_reduction_config.method = winsorization is stored and clips nothing. Only a value that is not a number or exceeds 10^12 in size is dropped, as the first row of this section says."
-by = [
-    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_values_that_are_not_finite_or_too_large_add_nothing",
-    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_winsorization_in_the_stored_config_changes_no_number",
-]
-
-[[unit]]
 text = "A ratio metric (revenue per order, clicks per session) | There is no ratio metric type. Metric types are conversion, revenue, count, duration and custom, each averaged over assigned users: see the row on the average time one event takes. Revenue per order can only be computed outside the platform."
 by = [
     "test:backend/tests/unit/services/test_value_metrics_per_user.py::test_every_metric_type_is_classified",
@@ -764,4 +757,26 @@ text = "SAML sign-in for API or CLI callers | None: a SAML sign-in starts from t
 by = [
     "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_signed_response_becomes_a_session",
     "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_only_the_http_post_binding_and_only_the_sign_in_start_sends_a_request",
+]
+
+[[unit]]
+text = "Outlier control on a revenue, count, duration or custom metric (winsorization, trimming) | Only winsorization, and only for an experiment whose variance_reduction_config.method is winsorization, set while it is a draft: every results view then caps each user's total at the stored winsorization_percentile of every assigned user's total, users with none counted as 0. It is not applied while that cap is below every user's positive total, and each view's winsorization says so. It cannot be combined with CUPED: method takes one value. No metric is trimmed. Otherwise one very large user moves the mean and widens the interval; only a value that is not a number or exceeds 10^12 in size is dropped, as the first row of this section says. See Winsorization."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_cap_below_every_buyer_is_not_applied",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_cap_below_every_buyer_leaves_every_view_as_it_was",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_a_cap_below_every_buyer_leaves_every_view_as_it_was",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_only_the_method_turns_it_on",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_without_the_method_every_view_gives_the_previous_engines_answer",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_without_the_method_no_view_is_capped",
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_winsorization_below_every_buyer_caps_nothing_and_says_why",
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_values_that_are_not_finite_or_too_large_add_nothing",
+]
+
+[[unit]]
+text = "Winsorization or CUPED in a warehouse analysis | A warehouse analysis does not read the experiment's variance_reduction_config: a mean there is neither capped nor adjusted. A metric source's cap_value caps each unit's total at a fixed value."
+by = [
+    "test:modules/backend/tests/unit/warehouse/test_mean_runs.py::test_a_run_says_neither_winsorization_nor_cuped_was_applied",
+    "test:modules/backend/tests/unit/warehouse/test_mean_runs.py::test_a_warehouse_analysis_never_reads_the_variance_reduction_config",
 ]

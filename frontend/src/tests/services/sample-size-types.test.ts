@@ -46,6 +46,7 @@ const EVERY_KEY: { [K in keyof SampleSizeResult]-?: true } = {
   analysed_as: true,
   baseline_mean: true,
   baseline_std_dev: true,
+  winsorization: true,
   alpha: true,
   comparisons: true,
   correction_method: true,
@@ -67,6 +68,7 @@ const NULLABLE_KEYS: Record<NullableKeys<SampleSizeResult>, true> = {
   metric_type: true,
   baseline_mean: true,
   baseline_std_dev: true,
+  winsorization: true,
   mde_absolute: true,
   unavailable_reason: true,
 };

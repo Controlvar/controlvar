@@ -14,6 +14,8 @@ from backend.app.services.mean_arms import (
     prepare_mean_arms,
     reads_values,
     welch_arms,
+    winsorization_dict,
+    winsorization_without_arms,
 )
 
 logger = logging.getLogger(__name__)
@@ -46,6 +48,7 @@ class ResultsStreamingService:
             "status": "active" | "paused" | "completed" | "draft",
             "metric_name": str | null,
             "analysis": "proportion" | "mean",
+            "winsorization": object | null,
             "variants": [
                 {
                     "key": str,
@@ -74,6 +77,10 @@ class ResultsStreamingService:
         ``relative_lift`` and ``p_value`` are on those means, by Welch's
         t-test (``mean_arms.welch_arms``).  Either test is unadjusted, and
         ``is_significant`` is a treatment's p-value below 0.05.
+        ``winsorization`` is what winsorization did to those values, capped
+        at the cap of the snapshot's own arms
+        (``mean_arms.WinsorizationOutcome.as_dict``); null for a conversion
+        metric and when the experiment does not store the method.
 
         Returns a skeleton snapshot with 0 counts if the experiment is not found
         or if metrics data is unavailable.
@@ -143,8 +150,9 @@ class ResultsStreamingService:
             days_running = max(0, delta.days)
 
         # Build variant results
+        extras: Dict[str, Any] = {}
         metric_name, analysis, variants_data = self._compute_variant_results(
-            experiment_id, experiment, db
+            experiment_id, experiment, db, extras
         )
 
         total_participants = sum(v["participant_count"] for v in variants_data)
@@ -163,6 +171,7 @@ class ResultsStreamingService:
             "status": status_str,
             "metric_name": metric_name,
             "analysis": analysis,
+            "winsorization": extras.get("winsorization"),
             "variants": variants_data,
             "total_participants": total_participants,
             "days_running": days_running,
@@ -170,7 +179,11 @@ class ResultsStreamingService:
         }
 
     def _compute_variant_results(
-        self, experiment_id: str, experiment: Any, db: Any
+        self,
+        experiment_id: str,
+        experiment: Any,
+        db: Any,
+        extras: Optional[Dict[str, Any]] = None,
     ) -> Tuple[Optional[str], str, List[dict]]:
         """
         Query assignment and event counts per variant.
@@ -179,7 +192,8 @@ class ResultsStreamingService:
         (``"proportion"`` or ``"mean"``) and the variant result dicts.  When
         the count queries fail, a conversion metric's rows read 0 counts; a
         mean metric's values are still read, and a failure there makes the
-        caller answer the error snapshot.
+        caller answer the error snapshot.  For a mean metric, ``extras``
+        (when given) receives the snapshot's ``winsorization``.
         """
         from sqlalchemy import func
 
@@ -229,13 +243,12 @@ class ResultsStreamingService:
 
         metric_name = getattr(primary_metric, "name", None)
         if reads_values(primary_metric):
-            return (
-                metric_name,
-                "mean",
-                self._mean_variant_results(
-                    experiment, primary_metric, db, assignment_map, conversion_map
-                ),
+            rows, winsorization = self._mean_variant_results(
+                experiment, primary_metric, db, assignment_map, conversion_map
             )
+            if extras is not None:
+                extras["winsorization"] = winsorization
+            return metric_name, "mean", rows
         return (
             metric_name,
             "proportion",
@@ -249,10 +262,13 @@ class ResultsStreamingService:
         db: Any,
         assignment_map: Dict[str, int],
         conversion_map: Dict[str, int],
-    ) -> List[dict]:
+    ) -> Tuple[List[dict], Optional[Dict[str, Any]]]:
         """A revenue, count, duration or custom metric's variants: each one's
         mean per assigned user, and each treatment's ``relative_lift`` and
-        ``p_value`` on the means by Welch's t-test (unadjusted)."""
+        ``p_value`` on the means by Welch's t-test (unadjusted); and the
+        ``winsorization`` object of the values read (with no control, none
+        is read and it says so; None when the experiment does not store the
+        method)."""
         from backend.app.services.analysis_service import AnalysisService
 
         variants = experiment.variants
@@ -272,11 +288,9 @@ class ResultsStreamingService:
                     v, row["sample_size"], row["conversions"], 0.0, None, mean=None
                 )
                 for v, row in zip(variants, counts)
-            ]
-        arms = welch_arms(
-            prepare_mean_arms(AnalysisService(db), experiment, metric, counts),
-            LIVE_ALPHA,
-        )
+            ], winsorization_dict(winsorization_without_arms(experiment))
+        prepared = prepare_mean_arms(AnalysisService(db), experiment, metric, counts)
+        arms = welch_arms(prepared, LIVE_ALPHA)
         control = next(arm for arm in arms if arm.variant.is_control)
         results: List[dict] = []
         for v, row, arm in zip(variants, counts, arms):
@@ -294,7 +308,7 @@ class ResultsStreamingService:
                     mean=arm.mean,
                 )
             )
-        return results
+        return results, winsorization_dict(prepared.winsorization)
 
     @staticmethod
     def _row(

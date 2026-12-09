@@ -1,5 +1,5 @@
 import React, { useId, useState } from 'react';
-import { CorrectionMethod, MetricResult, VariantResult } from '@/types/results';
+import { CorrectionMethod, MetricResult, VariantResult, WinsorizationResult } from '@/types/results';
 import { StatisticalBadge } from '@/components/results/shared/StatisticalBadge';
 import {
   DifferenceLine,
@@ -73,24 +73,123 @@ function formatValue(metric: MetricResult, variant: VariantResult): string {
   return formatAmount(variant.mean);
 }
 
+/** "95th", "51st", "99.5th": a percentile as the footnotes say it. */
+export function percentileOrdinal(p: number): string {
+  if (!Number.isInteger(p)) return `${p}th`;
+  const lastTwo = p % 100;
+  if (lastTwo >= 11 && lastTwo <= 13) return `${p}th`;
+  const last = p % 10;
+  if (last === 1) return `${p}st`;
+  if (last === 2) return `${p}nd`;
+  if (last === 3) return `${p}rd`;
+  return `${p}th`;
+}
+
+/** "the 95th percentile", or "the percentile" when the server sent none. */
+function percentileWords(w: WinsorizationResult): string {
+  return isFiniteNumber(w.percentile)
+    ? `the ${percentileOrdinal(w.percentile)} percentile`
+    : 'the percentile';
+}
+
+/** The clause of an applied cap, without a capital or a full stop. */
+function cappedClause(w: WinsorizationResult): string {
+  const at = isFiniteNumber(w.cap) ? ` at ${formatAmount(w.cap)}` : '';
+  return (
+    `each user's total is capped${at}, ${percentileWords(w)} of every assigned user's ` +
+    'total (users with none count as 0)'
+  );
+}
+
+/** Why a stored winsorization capped no total, as a sentence. */
+export function notCappedSentence(w: WinsorizationResult): string {
+  if (w.reason === 'cap_below_every_positive_value') {
+    const is = isFiniteNumber(w.cap) ? `is ${formatAmount(w.cap)}, below` : 'is below';
+    return (
+      `Not capped: ${percentileWords(w)} of each user's total, counting users with none as 0, ` +
+      `${is} every user's positive total, so capping would set them all to one value. ` +
+      'A higher percentile can be set on a clone of the experiment.'
+    );
+  }
+  if (w.reason === 'fewer_than_2_users') {
+    return 'Not capped: fewer than 2 users are assigned so far, all variants together.';
+  }
+  if (w.reason === 'config_invalid') {
+    return "Not capped: the experiment's stored variance reduction setting is not valid.";
+  }
+  return 'Not capped.';
+}
+
+/**
+ * What a footnote says about capping, after the words it shares with today's
+ * text, or null when no metric of its type carries `winsorization` (then the
+ * footnote is today's, word for word). With one metric, an applied cap
+ * continues the sentence (`clause`: ", and each user's total is capped at
+ * ...") or follows it (`sentence`); a cap not applied follows as its own
+ * sentence. With several metrics of the type, each one's is named.
+ */
+function capWords(metrics: MetricResult[], form: 'clause' | 'sentence'): string | null {
+  const stated = metrics.filter(
+    (m): m is MetricResult & { winsorization: WinsorizationResult } => !!m.winsorization,
+  );
+  if (stated.length === 0) return null;
+  if (metrics.length === 1) {
+    const w = stated[0].winsorization;
+    if (!w.applied) return `${form === 'clause' ? '.' : ''} ${notCappedSentence(w)}`;
+    const clause = cappedClause(w);
+    return form === 'clause'
+      ? `, and ${clause}.`
+      : ` ${clause.charAt(0).toUpperCase()}${clause.slice(1)}.`;
+  }
+  const each = stated.map(({ metric_name, winsorization: w }) =>
+    w.applied ? `${metric_name}: ${cappedClause(w)}.` : `${metric_name}: ${notCappedSentence(w)}`,
+  );
+  return `${form === 'clause' ? '.' : ''} ${each.join(' ')}`;
+}
+
+interface MeanFootnoteProps {
+  /** The table's metrics of the footnote's type, analysed as a mean. */
+  metrics: MetricResult[];
+}
+
 /** The words under a revenue metric's rows, so "per user" is never a guess. */
-function RevenueFootnote() {
+function RevenueFootnote({ metrics }: MeanFootnoteProps) {
+  const capping = capWords(metrics, 'clause');
+  if (capping === null) {
+    return (
+      <p className="mt-3 text-xs text-slate-600" data-testid="revenue-per-user-footnote">
+        Revenue per user: each user&apos;s total <code>value</code> on the metric&apos;s event,
+        averaged over every user assigned to the variant; a user with no such event counts as 0.
+        Values are added as sent: no currency is read or converted, and no order is capped.
+      </p>
+    );
+  }
   return (
     <p className="mt-3 text-xs text-slate-600" data-testid="revenue-per-user-footnote">
       Revenue per user: each user&apos;s total <code>value</code> on the metric&apos;s event,
       averaged over every user assigned to the variant; a user with no such event counts as 0.
-      Values are added as sent: no currency is read or converted, and no order is capped.
+      Values are added as sent: no currency is read or converted{capping}
     </p>
   );
 }
 
 /** Under a count metric's rows: what "events per user" counts. */
-function CountFootnote() {
+function CountFootnote({ metrics }: MeanFootnoteProps) {
+  const capping = capWords(metrics, 'sentence');
+  if (capping === null) {
+    return (
+      <p className="mt-3 text-xs text-slate-600" data-testid="count-per-user-footnote">
+        Events per user: how many times each user sent the metric&apos;s event, averaged over every
+        user assigned to the variant; a user with none counts as 0. The events&apos;{' '}
+        <code>value</code> is not read.
+      </p>
+    );
+  }
   return (
     <p className="mt-3 text-xs text-slate-600" data-testid="count-per-user-footnote">
       Events per user: how many times each user sent the metric&apos;s event, averaged over every
       user assigned to the variant; a user with none counts as 0. The events&apos;{' '}
-      <code>value</code> is not read.
+      <code>value</code> is not read.{capping}
     </p>
   );
 }
@@ -100,30 +199,51 @@ function CountFootnote() {
  * variant whose users send the event less often reads as less time: the
  * footnote says so, as the metrics editor does.
  */
-function DurationFootnote() {
+function DurationFootnote({ metrics }: MeanFootnoteProps) {
+  const capping = capWords(metrics, 'clause');
+  if (capping === null) {
+    return (
+      <p className="mt-3 text-xs text-slate-600" data-testid="duration-per-user-footnote">
+        Duration per user: each user&apos;s total <code>value</code> on the metric&apos;s event,
+        averaged over every user assigned to the variant; a user with none counts as 0, so a
+        variant whose users send the event less often reads as less time. Values are added in the
+        unit they were sent in: no unit is read or converted, and no value is capped.
+      </p>
+    );
+  }
   return (
     <p className="mt-3 text-xs text-slate-600" data-testid="duration-per-user-footnote">
       Duration per user: each user&apos;s total <code>value</code> on the metric&apos;s event,
       averaged over every user assigned to the variant; a user with none counts as 0, so a variant
       whose users send the event less often reads as less time. Values are added in the unit they
-      were sent in: no unit is read or converted, and no value is capped.
+      were sent in: no unit is read or converted{capping}
     </p>
   );
 }
 
 /** Under a custom metric's rows. */
-function CustomFootnote() {
+function CustomFootnote({ metrics }: MeanFootnoteProps) {
+  const capping = capWords(metrics, 'clause');
+  if (capping === null) {
+    return (
+      <p className="mt-3 text-xs text-slate-600" data-testid="custom-per-user-footnote">
+        Value per user: each user&apos;s total <code>value</code> on the metric&apos;s event,
+        averaged over every user assigned to the variant; a user with none counts as 0. Values
+        are added as sent, and no value is capped.
+      </p>
+    );
+  }
   return (
     <p className="mt-3 text-xs text-slate-600" data-testid="custom-per-user-footnote">
       Value per user: each user&apos;s total <code>value</code> on the metric&apos;s event,
       averaged over every user assigned to the variant; a user with none counts as 0. Values are
-      added as sent, and no value is capped.
+      added as sent{capping}
     </p>
   );
 }
 
 /** Each footnote, by the metric type it explains. */
-const MEAN_FOOTNOTES: Array<[string, () => React.ReactElement]> = [
+const MEAN_FOOTNOTES: Array<[string, (props: MeanFootnoteProps) => React.ReactElement]> = [
   ['revenue', RevenueFootnote],
   ['count', CountFootnote],
   ['duration', DurationFootnote],
@@ -676,11 +796,10 @@ export function MetricComparisonTable({
           {IMPACT_FOOTNOTE}
         </p>
       )}
-      {MEAN_FOOTNOTES.map(([type, Footnote]) =>
-        metrics.some((m) => m.metric_type === type && analysedAsMean(m)) ? (
-          <Footnote key={type} />
-        ) : null,
-      )}
+      {MEAN_FOOTNOTES.map(([type, Footnote]) => {
+        const ofType = metrics.filter((m) => m.metric_type === type && analysedAsMean(m));
+        return ofType.length > 0 ? <Footnote key={type} metrics={ofType} /> : null;
+      })}
       {metrics.map((m) => {
         const buyers = buyersWithNoValue(m);
         return buyers === null ? null : (

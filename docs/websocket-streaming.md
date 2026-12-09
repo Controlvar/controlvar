@@ -88,6 +88,7 @@ variants, `blue_button` and `green_button`. The whole snapshot has the shape bel
   "status": "active",
   "metric_name": "Purchase",
   "analysis": "proportion",
+  "winsorization": null,
   "variants": [
     {
       "key": "control",
@@ -135,6 +136,11 @@ unadjusted. It is
 `null` for the control, and when either arm has fewer than 2 users or no value differs.
 `conversion_count` and `conversion_rate` stay the users who sent the metric's event.
 `is_significant` is a variant's `p_value` below 0.05, whichever the test.
+
+`winsorization` is how each user's total of such a metric was capped when the experiment
+stores `variance_reduction_config.method` `winsorization`, at the cap of the snapshot's own
+users (see [Winsorization](api/cuped.md#winsorization)); it is `null` for a conversion metric
+and under any other method.
 
 ### HTTP Companion Endpoints
 
