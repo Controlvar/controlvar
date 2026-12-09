@@ -22,12 +22,11 @@ import uuid
 import pytest
 
 from backend.app.schemas.visual_editor import EditorDesignChange
-from backend.app.services import visual
 from backend.tests.unit.services.test_design_etag import (
     BASE_DESIGN,
     _as_data,
+    _etag,
     _leaves,
-    _rows,
     _walk,
     _with_leaf_changed,
 )
@@ -39,8 +38,8 @@ pytestmark = pytest.mark.unit
 ADDRESSING = re.compile(r"^(design_etag|variants\[\d+\]\.id)$")
 
 #: design_etag 1, targeting_rules 1 (opaque), each of 2 variants' id and
-#: share 4, the metric's 11, a click goal's 5 and a page view's 4, the group 1.
-LEAVES = 1 + 1 + 4 + 11 + 5 + 4 + 1
+#: share 4, the metric's 12, a click goal's 5 and a page view's 4, the group 1.
+LEAVES = 1 + 1 + 4 + 12 + 5 + 4 + 1
 
 
 def _save() -> EditorDesignChange:
@@ -92,7 +91,7 @@ def test_the_walker_reaches_every_leaf_of_the_save():
 def test_every_leaf_the_save_writes_is_in_the_etag():
     design_leaves = set(_walk()[0])
     data = _as_data()
-    before = visual.design_etag(_rows(data))
+    before = _etag(data)
     for path in _save_leaves():
         if ADDRESSING.match(path):
             continue
@@ -100,5 +99,5 @@ def test_every_leaf_the_save_writes_is_in_the_etag():
         assert target is not None and target in design_leaves, (
             f"PATCH leaf {path} not in etag"
         )
-        after = visual.design_etag(_rows(_with_leaf_changed(data, target)))
+        after = _etag(_with_leaf_changed(data, target))
         assert after != before, f"PATCH leaf {path}: etag unchanged"

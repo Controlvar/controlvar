@@ -428,25 +428,27 @@ def validate(leaf: Leaf, value: Any) -> List[Dict[str, Any]]:
 #: declares it (a nested model shared by two bodies counts once). The full
 #: profile adds the warehouse's three strict fields; the query is the same.
 #: The visual editor's design save (#1545) added one body field in both, a
-#: metric's expected_effect, in a class already counted.
+#: metric's expected_effect, in a class already counted. A metric's guardrail
+#: (#2218) added 3 in both, its max_harm_percent on create, PUT and that save,
+#: one field of a new class (GuardrailSettings).
 COUNTS = {
     "core": {
-        "body fields": 63,
+        "body fields": 66,
         "body operations": 23,
         "body annotations": 23,
         "strict": 0,
-        "fields by class": 47,
-        "classes": 24,
+        "fields by class": 48,
+        "classes": 25,
         "query parameters": 23,
         "query operations": 8,
     },
     "full": {
-        "body fields": 66,
+        "body fields": 69,
         "body operations": 26,
         "body annotations": 26,
         "strict": 3,
-        "fields by class": 50,
-        "classes": 27,
+        "fields by class": 51,
+        "classes": 28,
         "query parameters": 23,
         "query operations": 8,
     },

@@ -106,9 +106,9 @@ Example: primary = checkout completion rate; secondary = cart abandonment rate, 
 
 ### Guardrail Metrics
 
-Guardrail metrics are secondary metrics with a minimum acceptable threshold. If a treatment improves your primary metric but degrades a guardrail metric beyond its threshold, the experiment should not ship.
+A guardrail metric is a secondary metric that must not get worse by more than a threshold. A metric's guardrail (beta), set through the API, is that threshold: `max_harm_percent`, a percentage of the control's value per user. The scheduler checks it while the experiment runs, and it alerts, or pauses the experiment, when a treatment is confidently worse than that. See [Guardrails](../guides/user-guide.md#guardrails-beta).
 
-Example guardrail: "Support ticket rate must not increase by more than 5%."
+Example guardrail: "Support ticket rate must not increase by more than 5%": a lower-is-better metric with `max_harm_percent` 5.
 
 ---
 
@@ -227,7 +227,7 @@ Your SDK client is initialized with an API key, which is stored in the database 
 | **Effect size** | The magnitude of the difference between variants |
 | **Experiment** | A controlled test that assigns users to variants and measures outcomes |
 | **Feature flag** | A runtime configuration key that controls feature visibility |
-| **Guardrail metric** | A secondary metric that must not degrade beyond a threshold |
+| **Guardrail metric** | A secondary metric that must not get worse by more than a threshold, a percentage of the control's value; its guardrail (beta) alerts or pauses the experiment |
 | **Holdout** | A percentage of new users kept out of all experiments, to compare with everyone else. Users already assigned keep their assignments, and feature flags ignore it |
 | **Hypothesis** | A falsifiable statement predicting what will happen in an experiment and why |
 | **MAB** | Multi-Armed Bandit; an adaptive experiment that shifts traffic toward better-performing variants |

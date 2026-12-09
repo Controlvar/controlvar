@@ -706,6 +706,32 @@ by = [
 ]
 
 [[unit]]
+text = "A metric's guardrail (beta) on the dashboard | The dashboard does not show guardrails yet; use the API. See Guardrails."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail",
+    "test:frontend/src/tests/components/experiment-design-payload.test.ts::a save that changes only a name keeps the metric’s guardrail, its settings only (#2218)",
+]
+
+[[unit]]
+text = "A guardrail that pauses an experiment on a revenue, count, duration or custom metric | Not yet: such a guardrail can only alert, and action pause on it answers 422."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_each_refusal_answers_its_one_sentence_at_the_field",
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_revenue_harm_alerts_and_changes_nothing",
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_revenue_guardrail_stored_with_pause_only_alerts",
+]
+
+[[unit]]
+text = "A guardrail that stops one variant | A guardrail's pause pauses the whole experiment, every variant."
+by = ["test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_conversion_harm_pauses_the_experiment_once_and_says_so"]
+
+[[unit]]
+text = "A guardrail from a template's or the AI design assistant's guardrail metrics | Their guardrail metrics are names only: they set no guardrail. Add one through the API."
+by = [
+    "test:backend/tests/unit/services/test_experiment_template_service.py::TestTemplateStructure::test_all_templates_have_guardrail_metrics",
+    "test:backend/tests/unit/db/test_guardrails_revision.py::test_only_these_files_read_or_write_the_table",
+]
+
+[[unit]]
 text = "Goals in a browser that refuses storage | The script keeps goals and their events in your site's localStorage; where the browser refuses it, no goal counts."
 by = [
     "test:sdk/visual/__tests__/goals.test.ts::a browser that refuses storage counts no goal",

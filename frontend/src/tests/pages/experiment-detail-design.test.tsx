@@ -132,6 +132,17 @@ const FULL: Experiment = {
       event_value_path: 'amount',
       lower_is_better: true,
       conversion_window_hours: 168,
+      guardrail: {
+        max_harm_percent: 2,
+        action: 'alert',
+        min_users: 500,
+        state: 'no_breach',
+        reason: null,
+        checked_at: '2026-12-01T06:00:00+00:00',
+        reading: { margin: 0.2 },
+        acted_at: null,
+        action_result: null,
+      },
       ...STAMPS,
     },
     {
@@ -147,6 +158,7 @@ const FULL: Experiment = {
       event_value_path: 'count',
       lower_is_better: true,
       conversion_window_hours: 36,
+      guardrail: null,
       ...STAMPS,
     },
   ],
@@ -154,10 +166,22 @@ const FULL: Experiment = {
 
 const experiment = (overrides: Partial<Experiment> = {}): Experiment => ({ ...FULL, ...overrides });
 
-/** A stored item as the body sends it back: the server's own fields gone. */
-function asSent<T extends { id: string; experiment_id?: string; created_at?: string; updated_at?: string }>(item: T) {
+/**
+ * A stored item as the body sends it back: the server's own fields gone, and
+ * a metric's guardrail as its three settings (its last check is the server's).
+ */
+function asSent<
+  T extends { id: string; experiment_id?: string; created_at?: string; updated_at?: string; guardrail?: unknown },
+>(item: T) {
   const { id, experiment_id, created_at, updated_at, ...rest } = item;
-  return rest;
+  if (!('guardrail' in item)) return rest;
+  const guardrail = item.guardrail as { max_harm_percent: number; action: string; min_users: number } | null;
+  return {
+    ...rest,
+    guardrail: guardrail
+      ? { max_harm_percent: guardrail.max_harm_percent, action: guardrail.action, min_users: guardrail.min_users }
+      : null,
+  };
 }
 
 const as = (role: string, extra: Record<string, unknown> = {}) => ({

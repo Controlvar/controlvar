@@ -102,6 +102,17 @@ const FULL = experiment(
       event_value_path: 'amount',
       lower_is_better: true,
       conversion_window_hours: 168,
+      guardrail: {
+        max_harm_percent: 2.5,
+        action: 'alert',
+        min_users: 400,
+        state: 'breached',
+        reason: null,
+        checked_at: '2026-12-01T06:00:00+00:00',
+        reading: { margin: 0.1 },
+        acted_at: null,
+        action_result: null,
+      },
     }),
     metric({
       id: 'm-2',
@@ -115,13 +126,23 @@ const FULL = experiment(
       event_value_path: 'count',
       lower_is_better: true,
       conversion_window_hours: 36,
+      guardrail: null,
     }),
   ],
 );
 
-/** A stored item as the body sends it back: the server's own fields gone. */
-function asSent<T extends { id: string; experiment_id?: string; created_at?: string; updated_at?: string }>(item: T) {
+/** The guardrail's settings, as the design edit sends them (#2218). */
+const GUARDRAIL = { max_harm_percent: 2.5, action: 'alert', min_users: 400 };
+
+/**
+ * A stored item as the body sends it back: the server's own fields gone, and
+ * a metric's guardrail as its settings only.
+ */
+function asSent<
+  T extends { id: string; experiment_id?: string; created_at?: string; updated_at?: string; guardrail?: unknown },
+>(item: T) {
   const { id, experiment_id, created_at, updated_at, ...rest } = item;
+  if ('guardrail' in item) return { ...rest, guardrail: item.guardrail ? GUARDRAIL : null };
   return rest;
 }
 
@@ -163,6 +184,7 @@ describe('formStateFromExperiment', () => {
           minimum_sample_size: 500,
           expected_effect: null,
           event_value_path: 'amount',
+          guardrail: GUARDRAIL,
         },
       },
       {
@@ -178,6 +200,7 @@ describe('formStateFromExperiment', () => {
           minimum_sample_size: 250,
           expected_effect: 0.03,
           event_value_path: 'count',
+          guardrail: null,
         },
       },
     ]);
@@ -227,6 +250,7 @@ describe('buildDesignPayload', () => {
         event_value_path: null,
         lower_is_better: false,
         conversion_window_hours: null,
+        guardrail: null,
       },
     ]);
     expect(body.metrics[0]).not.toHaveProperty('aggregation_method');
@@ -265,7 +289,18 @@ describe('buildDesignPayload', () => {
       event_value_path: null,
       lower_is_better: false,
       conversion_window_hours: null,
+      guardrail: null,
     });
+  });
+
+  it('a save that changes only a name keeps the metric’s guardrail, its settings only (#2218)', () => {
+    const state = apply(formStateFromExperiment(FULL), [
+      { type: 'changeMetric', index: 0, field: 'name', value: 'Revenue per user' },
+    ]);
+    const body = buildDesignPayload(state);
+    expect(body.metrics[0].guardrail).toEqual(GUARDRAIL);
+    expect(body.metrics[1].guardrail).toBeNull();
+    expect(Object.keys(body.metrics[0].guardrail ?? {}).sort()).toEqual(['action', 'max_harm_percent', 'min_users']);
   });
 
   it('every carried field survives an edit of its own row', () => {

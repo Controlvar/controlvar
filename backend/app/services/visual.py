@@ -23,7 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 from enum import Enum
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -290,6 +290,13 @@ DESIGN_METRIC_COLUMNS = (
 #: Left out when null, so a design whose metrics have neither has the etag it
 #: had before they were hashed.
 DESIGN_METRIC_COLUMNS_WHEN_SET = ("conversion_window_hours", "library_metric_id")
+#: A metric's guardrail (#2218): not a column of the metric's row but a row of
+#: ``guardrails`` keyed by it. Its definition (``DESIGN_GUARDRAIL_FIELDS``) is
+#: hashed under this key only when the metric has one, so a design without a
+#: guardrail has the etag it had before guardrails were hashed. Its state is
+#: the scheduler's, not part of a design.
+DESIGN_METRIC_GUARDRAIL = "guardrail"
+DESIGN_GUARDRAIL_FIELDS = ("max_harm_percent", "action", "min_users")
 #: The row columns that are not part of a design, for the classification test.
 NOT_DESIGN_ROW_COLUMNS = frozenset({"id", "experiment_id", "created_at", "updated_at"})
 
@@ -308,22 +315,42 @@ def _canonical(value: Any) -> str:
     )
 
 
-def _metric_design(metric: Any) -> Dict[str, Any]:
-    """One metric row's design columns, and those of
-    ``DESIGN_METRIC_COLUMNS_WHEN_SET`` that are not null."""
+def _metric_design(metric: Any, guardrail: Any = None) -> Dict[str, Any]:
+    """One metric row's design columns, those of
+    ``DESIGN_METRIC_COLUMNS_WHEN_SET`` that are not null, and its guardrail's
+    definition when it has one."""
     design = {column: _plain(_get(metric, column)) for column in DESIGN_METRIC_COLUMNS}
     for column in DESIGN_METRIC_COLUMNS_WHEN_SET:
         value = _get(metric, column)
         if value is not None:
             design[column] = _plain(value)
+    if guardrail is not None:
+        design[DESIGN_METRIC_GUARDRAIL] = {
+            name: _plain(_get(guardrail, name)) for name in DESIGN_GUARDRAIL_FIELDS
+        }
     return design
 
 
-def design_document(experiment: Any) -> Dict[str, Any]:
+def _stored_guardrails(experiment: Any) -> Dict[Any, Any]:
+    """The guardrails of *experiment*'s metrics, by metric id, read in the
+    session that holds it; none for an object no session holds."""
+    # Imported here, to keep this module's own imports to models and schemas.
+    from backend.app.services.experiment_guardrails import stored_guardrails
+
+    return stored_guardrails([experiment])
+
+
+def design_document(
+    experiment: Any, guardrails: Optional[Mapping[Any, Any]] = None
+) -> Dict[str, Any]:
     """The design :func:`design_etag` hashes: the experiment's design fields,
     every variant's design columns sorted by name, every metric's sorted by
-    (event_name, name). Ties sort by the row's own canonical JSON, so the
+    (event_name, name), each metric with its guardrail's definition when it
+    has one (*guardrails*, by metric id; read from the experiment's session
+    when not given). Ties sort by the row's own canonical JSON, so the
     order never depends on how the rows were read."""
+    if guardrails is None:
+        guardrails = _stored_guardrails(experiment)
     document: Dict[str, Any] = {
         field: _plain(_get(experiment, field)) for field in DESIGN_EXPERIMENT_FIELDS
     }
@@ -342,7 +369,8 @@ def design_document(experiment: Any) -> Dict[str, Any]:
         for v in (_get(experiment, "variants") or [])
     ]
     metrics = [
-        _metric_design(m) for m in (_get(experiment, "metric_definitions") or [])
+        _metric_design(m, guardrails.get(_get(m, "id")))
+        for m in (_get(experiment, "metric_definitions") or [])
     ]
     document["variants"] = sorted(
         variants, key=lambda v: (str(v["name"]), _canonical(v))
@@ -353,14 +381,17 @@ def design_document(experiment: Any) -> Dict[str, Any]:
     return document
 
 
-def design_etag(experiment: Any) -> Optional[str]:
+def design_etag(
+    experiment: Any, guardrails: Optional[Mapping[Any, Any]] = None
+) -> Optional[str]:
     """The sha256 hex of the canonical JSON (sorted keys, ``,`` and ``:``,
     UTF-8) of :func:`design_document`, or ``None`` for an experiment without
     ``visual_config``. Read from the row it is given: a caller holding a
-    cached copy must not use it here."""
+    cached copy must not use it here. *guardrails* is as
+    :func:`design_document` takes it."""
     if not is_visual(experiment):
         return None
-    text = _canonical(design_document(experiment))
+    text = _canonical(design_document(experiment, guardrails))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 

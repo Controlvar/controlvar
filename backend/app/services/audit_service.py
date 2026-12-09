@@ -212,6 +212,8 @@ WRITTEN_ACTION_TYPES: frozenset = frozenset(
         ActionType.VISUAL_EDITOR_SESSION_OPENED,
         ActionType.VISUAL_EDITOR_SESSION_CLOSED,
         ActionType.VISUAL_EDITOR_TICKET_REUSED,
+        ActionType.GUARDRAIL_BREACHED,
+        ActionType.GUARDRAIL_NOT_MEASURED,
         ActionType.USER_CREATE,
         ActionType.USER_UPDATE,
         ActionType.USER_DELETE,

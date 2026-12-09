@@ -978,6 +978,31 @@ at or before `computed_at`, and at `computed_at` while it is a draft or
 active. Both are `null` for a metric with no window, and `open_window_users`
 also while the experiment is paused, or archived without such an `end_date`.
 
+### A metric's guardrail (beta)
+
+A metric's `guardrail`, sent on create, on a draft's `PUT` or in the visual editor's save
+(`PATCH /visual-editor/sessions/current/experiment`), is a harm threshold the experiment
+scheduler checks while the experiment is active
+([Guardrails](../guides/user-guide.md#guardrails-beta)). It takes three keys:
+`max_harm_percent`, a number from 0 to 100; `action`, `alert` (the default) or `pause`; and
+`min_users`, a whole number from 100 to 1,000,000, 1000 by default. `null`, or leaving it out,
+means none. Every experiment response carries it with its last check: `state`, `reason`,
+`checked_at`, `reading`, `acted_at` and `action_result`. A guardrail read with `GET` can be sent
+back as it is: those six keys are dropped, and any other key answers 422. A clone copies the
+three settings with a fresh state, and they cannot be changed once the experiment leaves draft
+(`400`). A `PUT` that sends `metrics` replaces them, so a metric resent without `guardrail` no
+longer has one.
+
+Each refusal answers 422 at the field, with one sentence that does not repeat what was sent:
+
+| Sent | Message |
+|---|---|
+| `action` `roll_back` | An experiment's guardrail can alert or pause; roll_back is a rollout schedule's. |
+| `action` `pause` on a revenue, count, duration or custom metric | A guardrail on a revenue, count, duration or custom metric can only alert for now. |
+| A guardrail on a bandit experiment, on create or on any update that sends `metrics` or `optimization_type`, in any status | A bandit experiment cannot have a guardrail. |
+| `max_harm_percent` outside 0 to 100, or `true` | max_harm_percent must be a finite number from 0 to 100 |
+| `min_users` outside 100 to 1,000,000, or not a whole number (`true`, `1000.0`, `"1000"`) | min_users must be an integer from 100 to 1,000,000 |
+
 ### Balancing the split within groups (beta)
 
 `balance_within`, sent on create or on a draft's `PUT`, gives each group of

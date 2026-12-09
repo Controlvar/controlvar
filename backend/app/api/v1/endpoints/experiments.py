@@ -68,6 +68,7 @@ from backend.app.models.experiment import (
 )
 from backend.app.models.user import User, UserRole
 from backend.app.schemas.experiment import (
+    GUARDRAIL_ON_BANDIT_REFUSED,
     ExperimentCreate,
     ExperimentDetailResponse,
     ExperimentListResponse,
@@ -104,6 +105,7 @@ from backend.app.services.audit_service import (
     audit_snapshot,
     record_experiment_change,
 )
+from backend.app.services.experiment_guardrails import guardrails_of
 from backend.app.services.experiment_service import (
     END_DATE_PASSED,
     SORT_BY_COLUMNS,
@@ -532,6 +534,66 @@ def _refuse_unbalanceable_update(
     )
 
 
+def _is_bandit(optimization_type: Any) -> bool:
+    """Whether *optimization_type* (sent or stored; null is ``fixed``) is a
+    bandit's."""
+    return (getattr(optimization_type, "value", optimization_type) or "fixed") != (
+        "fixed"
+    )
+
+
+def _guardrail_on_bandit(loc: List[Any]) -> HTTPException:
+    """The 422 for a guardrail on a bandit experiment (#2218), at *loc*."""
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail=[
+            {
+                "loc": ["body", *loc],
+                "msg": GUARDRAIL_ON_BANDIT_REFUSED,
+                "type": "value_error",
+            }
+        ],
+    )
+
+
+def _refuse_guardrail_on_bandit_create(experiment_in: ExperimentCreate) -> None:
+    """Refuse a new bandit experiment with a metric guardrail (#2218): 422
+    at the first metric's ``guardrail``."""
+    if not _is_bandit(experiment_in.optimization_type):
+        return
+    for index, metric in enumerate(experiment_in.metrics or []):
+        if metric.guardrail is not None:
+            raise _guardrail_on_bandit(["metrics", index, "guardrail"])
+
+
+def _refuse_guardrail_on_bandit_update(
+    db: Session, experiment: Experiment, experiment_in: ExperimentUpdate, fields_sent
+) -> None:
+    """Refuse an update whose result is a bandit experiment with a metric
+    guardrail (#2218), whatever the experiment's status: a bandit sent to an
+    experiment whose stored metrics have one (422 at ``optimization_type``),
+    or metrics with one sent to a bandit (422 at the first one's
+    ``guardrail``). The result is what the request sent, and what is stored
+    for what it left out. Only a request that sends ``metrics`` or
+    ``optimization_type`` is judged."""
+    if not fields_sent & {"metrics", "optimization_type"}:
+        return
+    if "optimization_type" in fields_sent:
+        optimization_type = experiment_in.optimization_type
+    else:
+        optimization_type = experiment.optimization_type
+    if not _is_bandit(optimization_type):
+        return
+    if "metrics" in fields_sent and experiment_in.metrics is not None:
+        for index, metric in enumerate(experiment_in.metrics):
+            if metric.guardrail is not None:
+                raise _guardrail_on_bandit(["metrics", index, "guardrail"])
+        return
+    stored = [metric.id for metric in experiment.metric_definitions or []]
+    if guardrails_of(db, stored):
+        raise _guardrail_on_bandit(["optimization_type"])
+
+
 def _end_transaction_on_refusal(db: Session) -> None:
     """Roll *db* back as a 4xx is raised, so a row read for update is freed at
     once (#1545). Defence in depth: with production's async ``get_db``,
@@ -867,8 +929,9 @@ async def create_experiment(
         ExperimentResponse: The created experiment
 
     Raises:
-        HTTPException 422: If the experiment data is invalid, or `status` is
-            anything other than `draft`
+        HTTPException 422: If the experiment data is invalid, `status` is
+            anything other than `draft`, or a bandit experiment has a metric
+            guardrail
         HTTPException: If creation fails
     """
     # Role decides, not the username: this used to gate on the substring
@@ -886,6 +949,9 @@ async def create_experiment(
         raise _refuse_status(STATUS_ON_CREATE)
 
     _reject_unroutable_split_url(getattr(experiment_in, "experiment_type", None))
+
+    # A bandit has no metric guardrail (#2218).
+    _refuse_guardrail_on_bandit_create(experiment_in)
 
     # Every segment the rules name exists and is active (#440).
     refuse_unusable_segments(db, experiment_in.targeting_rules)
@@ -1200,6 +1266,9 @@ async def update_experiment(
             a result in which page changes sit on the control or on an
             experiment without `visual_config`, a goal's event_name is no
             metric's, or a split URL experiment has `visual_config`.
+            Also (#2218), in any status: a request sending `metrics` or
+            `optimization_type` whose result is a bandit experiment with a
+            metric guardrail.
 
     A variant sent without `visual_changes` keeps the page changes stored
     for the variant of the same name; `visual_changes: null` removes them.
@@ -1357,6 +1426,10 @@ async def _apply_experiment_update(
         # A balanced experiment is not a bandit, not a split URL experiment,
         # and its shares are multiples of 5 (#448), on the result too.
         _refuse_unbalanceable_update(experiment, experiment_in, fields_sent)
+
+        # A bandit has no metric guardrail (#2218), whatever the status: the
+        # superuser reaches here on an active experiment too.
+        _refuse_guardrail_on_bandit_update(db, experiment, experiment_in, fields_sent)
 
         # Every segment a draft is set to balance within exists and is
         # active (#448).
@@ -3072,6 +3145,9 @@ async def trigger_schedule_processing(
     This is an admin-only endpoint that runs the scheduler process to:
     1. Activate experiments that have reached their start_date
     2. Complete experiments that have reached their end_date
+    3. Check the guardrails of active experiments (beta): a breached
+       guardrail whose action is pause pauses its experiment, and each new
+       breach or not-measured reason is alerted
 
     The processing happens in a background task to avoid blocking the response.
 

@@ -305,6 +305,71 @@ class NotificationService:
             logger.error("notify_safety_rollback error: %s", exc)
             return False
 
+    def notify_guardrail(
+        self,
+        experiment_id: str,
+        experiment_name: str,
+        metric_name: str,
+        guardrail_id: str,
+        state: str,
+        reason: Optional[str],
+        action: str,
+        action_result: Optional[str],
+        reading: Optional[dict],
+        message: str,
+        db=None,
+    ) -> bool:
+        """Notify all channels that a metric's guardrail was found breached
+        or could not be measured (#2218).
+
+        The webhook event is ``guardrail_breached`` for state ``breached``
+        and ``guardrail_not_measured`` otherwise, with *message* (the alert,
+        as ``experiment_guardrails.alert_text`` writes it) and the metadata
+        ``experiment_id``, ``experiment_name``, ``metric_name``,
+        ``guardrail_id``, ``state``, ``reason``, ``action``,
+        ``action_result`` (``paused`` when this check paused the experiment)
+        and ``reading``. A pause is announced by the breach that caused it;
+        there is no event of its own. Slack gets the same *message*.
+        """
+        try:
+            metadata = {
+                "experiment_id": experiment_id,
+                "experiment_name": experiment_name,
+                "metric_name": metric_name,
+                "guardrail_id": guardrail_id,
+                "state": state,
+                "reason": reason,
+                "action": action,
+                "action_result": action_result,
+                "reading": reading,
+            }
+            paused = action_result == "paused"
+            event = NotificationEvent(
+                event_type=(
+                    "guardrail_breached"
+                    if state == "breached"
+                    else "guardrail_not_measured"
+                ),
+                experiment_id=experiment_id,
+                old_status="active" if paused else None,
+                new_status="paused" if paused else None,
+                message=message,
+                timestamp=self._now_iso(),
+                metadata=metadata,
+            )
+            webhook_ok = self._send(event)
+
+            # Slack
+            try:
+                self._slack.send_guardrail_alert(message=message)
+            except Exception as exc:
+                logger.warning("Slack guardrail alert failed: %s", exc)
+
+            return webhook_ok
+        except Exception as exc:
+            logger.error("notify_guardrail error: %s", exc)
+            return False
+
     def notify_rollout_advanced(
         self,
         feature_flag_id: str,

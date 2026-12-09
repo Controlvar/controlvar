@@ -1,7 +1,9 @@
 """A guardrail: a harm threshold on an experiment metric or a rollout schedule (#2218).
 
-One row per guardrail. Nothing reads or writes the table yet; this is its
-schema:
+One row per guardrail. An experiment metric's guardrail is written with its
+metric (``services/experiment_service.py``) and checked by the experiment
+scheduler (``services/experiment_guardrails.py``); nothing writes a rollout
+schedule's yet. This is its schema:
 
 * ``id``, ``created_at``, ``updated_at``: :class:`BaseModel`'s columns;
 * exactly one parent (``check_guardrail_one_parent``): ``metric_id``, an

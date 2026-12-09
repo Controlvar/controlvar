@@ -27,6 +27,7 @@ from backend.app.services.audit_service import (
     audit_changes,
     audit_snapshot,
 )
+from backend.app.services.experiment_guardrails import run_guardrail_pass
 from backend.app.services.experiment_service import (
     ExperimentService,
     stamp_rollout_rule_id,
@@ -64,6 +65,11 @@ class _DueWork:
     started: List[Dict[str, Any]] = field(default_factory=list)
     completed_ids: List[Any] = field(default_factory=list)
     ended: List[Dict[str, Any]] = field(default_factory=list)
+    #: The guardrail pass (#2218): experiments one of whose guardrails
+    #: changed or acted, those it paused, and its alerts, each committed.
+    guardrail_changed_ids: List[Any] = field(default_factory=list)
+    guardrail_paused_ids: List[Any] = field(default_factory=list)
+    guardrail_alerts: List[Dict[str, Any]] = field(default_factory=list)
 
 
 class ExperimentScheduler:
@@ -139,9 +145,12 @@ class ExperimentScheduler:
            makes (two variants, a control, a metric); one that does not stays
            a DRAFT, is logged once per tick, and is not counted as failed
         2. Experiments in ACTIVE status that should be completed (time-based)
+        3. The guardrails of the metrics of ACTIVE experiments (#2218), after
+           both phases are committed
+           (``experiment_guardrails.run_guardrail_pass``)
 
-        The database work (:meth:`_process_due`: both phases, their commits,
-        the audit entries and the gauge) runs in one worker thread with its
+        The database work (:meth:`_process_due`: the three phases, their
+        commits, the audit entries and the gauge) runs in one worker thread with its
         own session. Its queries check connections out of the pool; on the
         event loop's thread such a checkout, when every connection is held by
         a request waiting for the loop, waits the whole pool timeout and stops
@@ -154,7 +163,10 @@ class ExperimentScheduler:
         whatever ``CACHE_ENABLED`` says (the results cache is on whenever
         Redis answers, and its key does not name the status, #2206); and the
         "started" notifications are sent. Then the same for the experiments
-        it completed and the "ended" notifications. The cache
+        it completed and the "ended" notifications. Then the cached detail of
+        every experiment whose guardrail changed or acted is dropped, the
+        results of each one a guardrail paused are cleared, and the guardrail
+        alerts are sent. The cache
         drop stays on this loop because it uses the process-wide Redis pool,
         which belongs to it (run on a private loop in the worker, as the
         safety tick runs, it would create that pool on a loop that closes when
@@ -191,6 +203,20 @@ class ExperimentScheduler:
             await _send_each(
                 self._notification_service.notify_experiment_ended, work.ended
             )
+        # The guardrail pass (#2218): the cached detail of each experiment
+        # whose guardrail changed is dropped (its state is in the detail), a
+        # paused one's results are cleared as a completed one's are, and the
+        # alerts are sent, each once.
+        if work.guardrail_changed_ids:
+            await experiment_cache.drop_cached_experiment_details(
+                work.guardrail_changed_ids
+            )
+        for experiment_id in work.guardrail_paused_ids:
+            await results_endpoints.clear_cached_results(experiment_id)
+        if work.guardrail_alerts:
+            await _send_each(
+                self._notification_service.notify_guardrail, work.guardrail_alerts
+            )
 
         return {
             "items_processed": work.activated + work.completed,
@@ -207,7 +233,8 @@ class ExperimentScheduler:
 
         Opens and closes its own session in that thread. Activates what is
         due, commits, then completes what is due and commits, one savepoint
-        per row; sets the gauge. Returns the counts and, for each phase whose
+        per row; then checks the guardrails, one transaction each; sets the
+        gauge. Returns the counts and, for each phase whose
         commit went through, the ids to drop from the cache and the
         notifications to send: the caller does both on the API's event loop.
         """
@@ -386,6 +413,21 @@ class ExperimentScheduler:
                 db.commit()
                 work.completed_ids = completed_ids
                 work.ended = ended
+
+            # The metrics' guardrails (#2218), once the starts and ends above
+            # are committed: a pass that fails cannot undo them. Nothing is
+            # pending here; each guardrail is its own transaction.
+            try:
+                guardrails = run_guardrail_pass(db, current_time)
+            except Exception:
+                db.rollback()
+                failed_count += 1
+                logger.exception("Error checking guardrails")
+            else:
+                failed_count += guardrails.failed
+                work.guardrail_changed_ids = guardrails.changed_ids
+                work.guardrail_paused_ids = guardrails.paused_ids
+                work.guardrail_alerts = guardrails.alerts
 
             # Log the results
             if activated_count > 0 or completed_count > 0:

@@ -87,6 +87,11 @@ class ActionType(str, Enum):
     VISUAL_EDITOR_SESSION_OPENED = "visual_editor_session_opened"
     VISUAL_EDITOR_SESSION_CLOSED = "visual_editor_session_closed"
     VISUAL_EDITOR_TICKET_REUSED = "visual_editor_ticket_reused"
+    # A metric's guardrail (#2218), checked by the experiment scheduler: it
+    # was breached, or it could not be measured (the reason says why). One
+    # entry each time its state and reason change to one of these.
+    GUARDRAIL_BREACHED = "guardrail_breached"
+    GUARDRAIL_NOT_MEASURED = "guardrail_not_measured"
 
     # User Actions
     USER_CREATE = "user_create"
@@ -266,6 +271,8 @@ class AuditLog(Base, BaseModel):
             ActionType.VISUAL_EDITOR_SESSION_OPENED: "opened the visual editor",
             ActionType.VISUAL_EDITOR_SESSION_CLOSED: "closed a visual editor session",
             ActionType.VISUAL_EDITOR_TICKET_REUSED: "used a visual editor link twice",
+            ActionType.GUARDRAIL_BREACHED: "found a guardrail breached",
+            ActionType.GUARDRAIL_NOT_MEASURED: "could not measure a guardrail",
             ActionType.USER_CREATE: "created",
             ActionType.USER_UPDATE: "updated",
             ActionType.USER_DELETE: "deleted",

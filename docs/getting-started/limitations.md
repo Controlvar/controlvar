@@ -59,6 +59,10 @@ the row links it.
 | A balanced 34/33/33 split | Every share of a balanced experiment must be a multiple of 5, such as 50/50, 20/80, 35/35/30 or 40/30/30; any other split is refused with `422`. |
 | A balanced bandit or split URL experiment | Both are refused with `422`: a bandit moves traffic between variants as results come in, and the edge router sends no user attributes. |
 | Changing what a running experiment balances within | `balance_within` cannot be changed once the experiment leaves draft (`400`). A clone copies it and can be changed while it is a draft. |
+| A metric's guardrail (beta) on the dashboard | The dashboard does not show guardrails yet; use the API. See [Guardrails](../guides/user-guide.md#guardrails-beta). |
+| A guardrail that pauses an experiment on a revenue, count, duration or custom metric | Not yet: such a guardrail can only alert, and `action` `pause` on it answers `422`. |
+| A guardrail that stops one variant | A guardrail's pause pauses the whole experiment, every variant. |
+| A guardrail from a template's or the AI design assistant's guardrail metrics | Their guardrail metrics are names only: they set no guardrail. Add one through the API. |
 | A user who changes tier moving to their new group | A user keeps the variant and the group of their first assignment whatever a later call sends. |
 | Every user of a balanced experiment balanced within their group | A user assigned while the server is busy balancing other users is assigned by the hash instead, keeps their group and is counted in `experiment_balance_fallback_total`. An older server version, during a rolling deploy or a rollback, assigns every new user by the hash with no group. Either way the user's chance of each variant is still its share, but they are outside the balance. |
 

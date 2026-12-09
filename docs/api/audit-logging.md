@@ -345,6 +345,8 @@ No entry holds a password, a token, any part of an API key, or a request body.
 | `safety_config_update` | `safety_config` | `POST /safety/settings` saves the global safety settings; one entry per save, by the calling superuser, whether or not a value changed. `old_value` and `new_value` are `{"enable_automatic_rollbacks", "default_metrics"}`; `old_value` is empty when the save creates the settings. A refused or invalid save writes none. A flag's own safety config (`POST /safety/feature-flags/{id}/config`) writes none |
 | `app_user_erase_started`, `app_user_erased` | `app_user` | `POST /admin/app-users/erase` (beta), by the calling superuser: one entry when the call starts, before anything is deleted, and one when it finishes, both with the response's `receipt_id` as `entity_id` and `app user` as `entity_name`. `app_user_erased`'s `new_value` is `{"deleted", "ids_erased", "complete"}`: counts only, never the id. A start entry with no finish entry: the call did not finish; some rows may be gone, or none. See [Erase one app user's data](erase-user-data.md#the-record) |
 | `experiment_start`, `experiment_complete` | `experiment` | The experiment scheduler starts an experiment at its start date or scheduled resume, or completes it at its end date (also when `POST /experiments/schedules/process` runs it). `reason` is `scheduled start`, `scheduled resume` or `scheduled end` |
+| `guardrail_breached`, `guardrail_not_measured` | `experiment` | The experiment scheduler's check of a metric's guardrail (beta) changes its state and reason to `breached`, or to `not_measured` with a reason other than `not_checked_yet`: one entry each time. `new_value` is `{"guardrail_id", "state", "reason"}`; `reason` names the guardrail's id and its metric |
+| `experiment_pause` | `experiment` | A guardrail whose `action` is `pause` is breached and pauses the experiment, once. `reason` names the guardrail's id and its metric |
 | `feature_flag_update` | `feature_flag` | The rollout scheduler starts a rollout stage and sets the flag's rollout percentage. `reason` is `rollout schedule stage started` |
 | `user_create` | `user` | A user's first Cognito sign-in creates their account. The actor is the new user; `reason` is `first sign-in` |
 | `role_assign` | `user` | Cognito group sync (`SYNC_ROLES_ON_LOGIN`) changes a user's role or superuser flag when they sign in; `old_value` and `new_value` are `{"role", "is_superuser"}` |
@@ -388,7 +390,7 @@ these reserved values:
 
 | `user_email` | Written by |
 |--------------|------------|
-| `system:experiment-scheduler` | The experiment scheduler: scheduled starts, resumes and ends, and each visual editor session a scheduled start closes |
+| `system:experiment-scheduler` | The experiment scheduler: scheduled starts, resumes and ends, each visual editor session a scheduled start closes, and each guardrail alert and guardrail pause |
 | `system:rollout-scheduler` | The rollout scheduler: each rollout stage it starts |
 | `system:safety-monitor` | The safety monitor: each automatic rollback |
 | `system:cognito-sync` | Cognito group sync: each role or superuser flag change |

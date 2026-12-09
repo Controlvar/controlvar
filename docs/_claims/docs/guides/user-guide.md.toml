@@ -1237,8 +1237,188 @@ text = "A metric marked lower is better (lower_is_better), such as a guardrail, 
 by = ["journey:experiment-results#guardrail-listing"]
 
 [[unit]]
-text = "No guardrail verdict is produced: the recommendation follows the primary metric alone, so a significant rise in a lower-is-better secondary metric does not change it."
+text = "The results page gives no guardrail verdict: the recommendation follows the primary metric alone, so a significant rise in a lower-is-better secondary metric does not change it."
 by = ["journey:experiment-results#guardrail-listing"]
+
+[[unit]]
+text = "A metric's guardrail (beta) is checked by the scheduler instead, as the next section says."
+by = ["test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_conversion_harm_pauses_the_experiment_once_and_says_so"]
+
+[[unit]]
+text = "Guardrails (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A metric's guardrail is a harm threshold that the experiment scheduler checks on each run while the experiment is active, every 15 minutes by default."
+by = [
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_conversion_harm_pauses_the_experiment_once_and_says_so",
+    "test:backend/tests/unit/core/test_experiment_scheduler_interval.py::test_the_default_is_15_minutes",
+]
+
+[[unit]]
+text = "It is set through the API only, on create or on a draft's PUT (A metric's guardrail); the dashboard does not show guardrails yet."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail",
+    "test:frontend/src/tests/components/experiment-design-payload.test.ts::a save that changes only a name keeps the metric’s guardrail, its settings only (#2218)",
+]
+
+[[unit]]
+text = "max_harm_percent, from 0 to 100: how much worse than the control a treatment may be, as a percentage of the control's value per user."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_each_refusal_answers_its_one_sentence_at_the_field",
+    "test:backend/tests/unit/services/test_guardrail_check.py::test_the_margin_is_a_share_of_the_controls_absolute_mean",
+]
+
+[[unit]]
+text = "Worse is higher for a lower-is-better metric, and lower otherwise."
+by = ["test:backend/tests/unit/services/test_guardrail_check.py::test_the_worse_side_is_the_metrics_own"]
+
+[[unit]]
+text = "min_users, from 100 to 1,000,000, 1000 by default: the users every variant needs before the guardrail is measured."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_each_refusal_answers_its_one_sentence_at_the_field",
+    "test:backend/tests/unit/services/test_guardrail_writes.py::test_the_field_is_beta_and_its_defaults_are_the_table_s",
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_99_of_100_users_reads_too_few_users",
+]
+
+[[unit]]
+text = "action: alert, the default, or pause."
+by = ["test:backend/tests/unit/services/test_guardrail_writes.py::test_the_field_is_beta_and_its_defaults_are_the_table_s"]
+
+[[unit]]
+text = "A guardrail on a revenue, count, duration or custom metric can only alert for now."
+by = [
+    "test:backend/tests/unit/services/test_guardrail_writes.py::test_a_mean_metric_s_guardrail_only_alerts",
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_revenue_harm_alerts_and_changes_nothing",
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_revenue_guardrail_stored_with_pause_only_alerts",
+]
+
+[[unit]]
+text = "A bandit experiment cannot have a guardrail."
+by = ["test:backend/tests/integration/api/test_guardrail_writes.py::test_a_bandit_cannot_have_a_guardrail"]
+
+[[unit]]
+text = "Each check reads the variants as the results do and gives the guardrail a state."
+by = ["test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_reading_has_exactly_its_keys_for_each_reason"]
+
+[[unit]]
+text = "It is breached when a treatment's always-valid interval of the difference from the control lies wholly beyond the threshold on the worse side, and no_breach otherwise."
+by = [
+    "test:backend/tests/unit/services/test_guardrail_check.py::test_a_harm_of_exactly_the_margin_is_not_a_breach",
+    "test:backend/tests/unit/services/test_guardrail_check.py::test_a_conversion_harm_is_a_breach",
+]
+
+[[unit]]
+text = "It is not_measured with one of these reasons:"
+by = ["test:backend/tests/unit/services/test_experiment_guardrails.py::test_reading_has_exactly_its_keys_for_each_reason"]
+
+[[unit]]
+text = "not_checked_yet: the first check runs within 15 minutes."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail",
+    "test:backend/tests/unit/core/test_experiment_scheduler_interval.py::test_the_default_is_15_minutes",
+]
+
+[[unit]]
+text = "too_few_users: a variant has fewer users than min_users."
+by = ["test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_99_of_100_users_reads_too_few_users"]
+
+[[unit]]
+text = "no_recent_events: the server received no event of the metric in the 24 hours before the check; the time an event says it happened is not read."
+by = [
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_events_received_25_hours_ago_read_no_recent_events",
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_misspelt_event_reads_no_recent_events",
+]
+
+[[unit]]
+text = "no_comparison_group: there is no control or no treatment with users to compare."
+by = ["test:backend/tests/unit/services/test_guardrail_check.py::test_an_empty_arm_reads_no_comparison_group"]
+
+[[unit]]
+text = "control_is_zero: the control's value is 0."
+by = ["test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_control_with_no_conversion_reads_control_is_zero_and_says_why"]
+
+[[unit]]
+text = "no_variance: every user in a group has the same value, so the groups cannot be compared yet."
+by = ["test:backend/tests/unit/services/test_guardrail_check.py::test_every_user_at_the_arms_mean_reads_no_variance"]
+
+[[unit]]
+text = "check_failed: the last check could not be computed; it runs again at the next check."
+by = ["test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_check_that_fails_is_recorded_alone_and_the_one_before_it_stays"]
+
+[[unit]]
+text = "The threshold is a share of the control's value, so while that value is 0 the guardrail reads not measured whatever the treatments do."
+by = [
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_control_with_no_conversion_reads_control_is_zero_and_says_why",
+    "test:backend/tests/unit/services/test_guardrail_check.py::test_a_control_mean_of_zero_reads_control_is_zero",
+]
+
+[[unit]]
+text = "On a lower-is-better metric such as an error rate, a treatment's rise is therefore not compared until the control has some."
+by = ["test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_control_with_no_conversion_reads_control_is_zero_and_says_why"]
+
+[[unit]]
+text = "The alert gives each treatment's users and value, so a rise shows there."
+by = [
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_control_with_no_conversion_reads_control_is_zero_and_says_why",
+    "test:backend/tests/unit/services/test_experiment_guardrails.py::test_each_alert_word_for_word",
+]
+
+[[unit]]
+text = "Each time a guardrail's state and reason change to breached or to a not-measured reason, one audit entry is written and one alert is sent to the Slack channel and webhook that are set up (Alerting); a failed send is not sent again."
+by = [
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_four_ticks_of_one_episode_alert_and_act_once",
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_two_ticks_at_once_on_two_sessions_act_and_alert_once",
+]
+
+[[unit]]
+text = "no_breach sends nothing."
+by = ["test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_checked_at_is_the_tick_s_own_time"]
+
+[[unit]]
+text = "A pause guardrail pauses the whole experiment, every variant, the first time it is breached, with an experiment_pause audit entry naming it."
+by = ["test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_conversion_harm_pauses_the_experiment_once_and_says_so"]
+
+[[unit]]
+text = "It acts once: after you start the experiment again it stays breached and does not pause it again."
+by = ["test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_start_after_the_pause_is_not_undone_by_the_next_tick"]
+
+[[unit]]
+text = "To measure again, clone the experiment: a clone copies the guardrail with a fresh state."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail",
+    "test:backend/tests/unit/services/test_guardrail_writes.py::test_a_clone_copies_the_definition_with_a_fresh_state",
+]
+
+[[unit]]
+text = "Every event your production keys send counts, browser and mobile keys included."
+by = [
+    "test:backend/tests/integration/api/test_key_environment_routes.py::test_a_production_only_route_refuses_another_key_and_writes_nothing",
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_conversion_harm_pauses_the_experiment_once_and_says_so",
+]
+
+[[unit]]
+text = "Detection was measured per guardrail and per treatment, on 2,000 generated experiments per case, checked every 15 minutes for 14 days."
+by = [
+    "test:backend/tests/unit/stats_validation/test_guardrail_battery.py::test_aa_breaches_stay_within_alpha_in_each_direction",
+    "test:backend/tests/unit/stats_validation/test_guardrail_battery.py::test_a_harm_is_found_as_often_as_measured",
+]
+
+[[unit]]
+text = "With no difference between the groups and max_harm_percent 0, at 20,000 users per group, 19 to 29 were breached in each direction."
+by = ["test:backend/tests/unit/stats_validation/test_guardrail_battery.py::test_aa_breaches_stay_within_alpha_in_each_direction"]
+
+[[unit]]
+text = "A 20% fall in revenue per user at 20,000 users per group, with max_harm_percent 2, was caught in 1,104."
+by = ["test:backend/tests/unit/stats_validation/test_guardrail_battery.py::test_a_harm_is_found_as_often_as_measured"]
+
+[[unit]]
+text = "A fall in a 5% conversion rate to 4.5%, with 20,000 users in the treatment and 180,000 in the control and max_harm_percent 0, was caught in 1,291."
+by = ["test:backend/tests/unit/stats_validation/test_guardrail_battery.py::test_a_harm_is_found_as_often_as_measured"]
+
+[[unit]]
+text = "With several guardrails or treatments, the chance that one of them breaches with no harm is higher."
+by = ["exempt:theory"]
 
 [[unit]]
 text = "Results for one saved segment"

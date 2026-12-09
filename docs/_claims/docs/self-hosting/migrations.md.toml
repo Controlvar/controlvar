@@ -3681,20 +3681,26 @@ by = [
 
 [[unit]]
 text = "The table is empty after the upgrade, and nothing reads or writes it yet."
-count = 2
 by = [
     "test:backend/tests/integration/database/test_alert_hooks_migration.py::test_a_database_at_the_previous_core_head_gains_the_table",
     "test:backend/tests/unit/db/test_alert_hooks_revision.py::test_nothing_reads_or_writes_the_table_yet",
-    "test:backend/tests/integration/database/test_guardrails_migration.py::test_an_earlier_database_gains_the_table_and_no_data",
-    "test:backend/tests/unit/db/test_guardrails_revision.py::test_nothing_reads_or_writes_the_table_yet",
+]
+
+[[unit]]
+text = "The table is empty after the upgrade."
+by = ["test:backend/tests/integration/database/test_guardrails_migration.py::test_an_earlier_database_gains_the_table_and_no_data"]
+
+[[unit]]
+text = "This release writes an experiment metric's guardrail with its metric and the experiment scheduler checks it (A metric's guardrail); nothing writes a rollout schedule's yet."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail",
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_conversion_harm_pauses_the_experiment_once_and_says_so",
+    "test:backend/tests/unit/db/test_guardrails_revision.py::test_only_these_files_read_or_write_the_table",
 ]
 
 [[unit]]
 text = "The previous release, 0.50.0, runs against this schema unchanged: it never reads or writes the table."
-by = [
-    "test:backend/tests/integration/database/test_guardrails_migration.py::test_the_previous_release_reads_changes_and_deletes_what_carries_guardrails",
-    "test:backend/tests/unit/db/test_guardrails_revision.py::test_nothing_reads_or_writes_the_table_yet",
-]
+by = ["test:backend/tests/integration/database/test_guardrails_migration.py::test_the_previous_release_reads_changes_and_deletes_what_carries_guardrails"]
 
 [[unit]]
 text = "Deleting an experiment, a metric (a draft's PUT replaces its metrics), a rollout schedule or a flag deletes its guardrails with it."
@@ -3702,6 +3708,17 @@ by = [
     "test:backend/tests/integration/database/test_guardrails_migration.py::test_the_previous_release_reads_changes_and_deletes_what_carries_guardrails",
     "test:backend/tests/integration/database/test_guardrails_migration.py::test_this_release_replaces_a_drafts_metrics_and_their_guardrails_go_with_them",
 ]
+
+[[unit]]
+text = "So while a 0.50.0 API still serves during a rolling upgrade, or after an API-only rollback, a draft's metrics saved through it lose their guardrails: an older dashboard, or an older replica, saves the metrics without them."
+by = [
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_the_previous_release_reads_changes_and_deletes_what_carries_guardrails",
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_a_put_that_leaves_a_guardrail_out_stores_none_and_one_that_sends_it_keeps_it",
+]
+
+[[unit]]
+text = "Running experiments are not changed, since their metrics cannot be changed."
+by = ["test:backend/tests/integration/api/test_guardrail_writes.py::test_after_draft_nobody_changes_a_guardrail"]
 
 [[unit]]
 text = "This upgrade waits for two locks, each with its own bound: at most 0.5 s for the lock that creating the table takes on metrics, then at most 0.5 s for the lock that adding its foreign key takes on rollout_schedules."

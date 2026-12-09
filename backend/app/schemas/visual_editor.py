@@ -340,7 +340,8 @@ class EditorDesignChange(StorableTextModel):
         None,
         description=(
             "The draft's metrics, replacing the stored ones, as "
-            "PUT /api/v1/experiments/{id} takes them."
+            "PUT /api/v1/experiments/{id} takes them, each metric's guardrail "
+            "included: a metric sent without one has none."
         ),
     )
     goals: List[VisualGoal] = Field(

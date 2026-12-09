@@ -1569,6 +1569,17 @@ by = [
 ]
 
 [[unit]]
+text = "POST /api/v1/experiments/, GET /api/v1/experiments/, GET/PUT /api/v1/experiments/{experiment_id}, POST /api/v1/experiments/{experiment_id}/clone | #2218 | Additive. Each metric gains guardrail (beta): {\"max_harm_percent\", \"action\", \"min_users\"} set on create or on a draft's PUT, a harm threshold the experiment scheduler checks while the experiment is active (A metric's guardrail). action is alert when left out and min_users 1000. Every response carries it with its last check (state, reason, checked_at, reading, acted_at, action_result), null for a metric with none, and a clone copies its settings. Its refusals answer 422 at the field; a request that sends no guardrail is answered as before. A PUT that sends metrics replaces them, so a metric sent without it no longer has one. The OpenAPI document changes in MetricBase and MetricResponse, which gain the property, the new GuardrailSettings and GuardrailResponse, and the descriptions of create, PUT and the visual editor's metrics, in both snapshots."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail",
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_each_refusal_answers_its_one_sentence_at_the_field",
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_a_put_that_leaves_a_guardrail_out_stores_none_and_one_that_sends_it_keeps_it",
+    "test:backend/tests/unit/services/test_guardrail_writes.py::test_the_field_is_beta_and_its_defaults_are_the_table_s",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
+
+[[unit]]
 text = "POST /api/v1/auth/login, POST /api/v1/auth/token | #1812 | For an account with two-step sign-in on, the right password answers 200 with {\"mfa_required\": true, \"mfa_token\", \"enrol\": false, \"expires_in\": 300} and no access_token; the access token comes from POST /api/v1/auth/mfa/verify. For an account whose role LOCAL_AUTH_2FA_REQUIRED_ROLES names and that has not set it up, it answers {\"mfa_required\": true, \"mfa_token\", \"enrol\": true, \"expires_in\": 600} and no access_token; the access token comes from POST /api/v1/auth/mfa/enroll/confirm. Every other account gets the answer it got before. The OpenAPI document changes: each 200 answer is an anyOf that adds MfaRequiredResponse, and the descriptions say so. See Two-step sign-in."
 by = [
     "test:backend/tests/unit/api/test_two_factor_routes.py::test_the_password_step_answers_mfa_required_and_no_access_token",

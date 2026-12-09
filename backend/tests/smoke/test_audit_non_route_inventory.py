@@ -116,6 +116,17 @@ SITES: Dict[Tuple[str, str, str], Tuple[int, object]] = {
         "ExperimentScheduler._process_due",
         "status=COMPLETED",
     ): (1, Audited(A.EXPERIMENT_COMPLETE)),
+    # A metric's guardrail, checked in the scheduler's tick (#2218): the
+    # pause it makes, and the entry for each alert it records (breached or
+    # not measured), in the same function.
+    (
+        "backend/app/services/experiment_guardrails.py",
+        "_record",
+        "status=PAUSED",
+    ): (
+        1,
+        Audited(A.EXPERIMENT_PAUSE, A.GUARDRAIL_BREACHED, A.GUARDRAIL_NOT_MEASURED),
+    ),
     # --- the rollout scheduler ----------------------------------------------
     (
         "backend/app/core/rollout_scheduler.py",
@@ -676,7 +687,7 @@ def test_the_sites_are_exact():
         f"{sorted((k, n) for k, n in found.items() if expected.get(k) != n)}; "
         f"gone: {sorted(k for k in expected if k not in found)}"
     )
-    assert sum(expected.values()) == 39
+    assert sum(expected.values()) == 40
 
 
 def test_every_dynamic_setattr_is_listed():

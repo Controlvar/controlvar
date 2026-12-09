@@ -22,8 +22,9 @@
   says nothing was applied or changed and says to run it again; any other
   error is raised as it was.
 * Offline mode is refused in both directions.
-* Nothing reads or writes the table yet: in application code only the model,
-  its registry entry and the revision name the table, the model or its module.
+* Who reads or writes the table: in application code only the files listed
+  in ``ALLOWED`` and the revision name the table, the model, its module or a
+  metric's guardrail field (#2218's experiment path).
 * The database tests of this table are all collected and none is skipped.
 """
 
@@ -567,7 +568,7 @@ def test_offline_mode_is_refused(monkeypatch, direction):
 
 
 # ---------------------------------------------------------------------------
-# Nothing reads or writes the table yet
+# Who reads or writes the table: exactly these files
 # ---------------------------------------------------------------------------
 #: Where application code lives. The modules' path is built from parts: a
 #: single string literal spelling a path under the modules is a core ->
@@ -575,18 +576,28 @@ def test_offline_mode_is_refused(monkeypatch, direction):
 MODULES_APP = "/".join(("modules", "backend", "app"))
 SCANNED = ("backend/app", "backend/lambda", "backend/scripts")
 #: The table and the model module as code spells them (quoted, or after a
-#: dot: a schema-qualified table, an import path; unqualified, after the SQL
-#: word that names a table), and the model class; never the word "guardrail"
-#: or "guardrails" in prose (templates, the AI design assistant and a
-#: sample-size note use it).
+#: dot: a schema-qualified table, an import path, a metric's ``guardrail``
+#: field; unqualified, after the SQL word that names a table), and the model
+#: class; never the word "guardrail" or "guardrails" in prose (templates, the
+#: AI design assistant and a sample-size note use it).
 NAMES = re.compile(
     r"[\"'.]guardrails?\b|\bGuardrail\b"
     r"|(?i:\b(?:from|join|into|update|table|truncate)\s{1,10}guardrails\b)"
 )
-#: The only files that name any of them.
+#: The only files that name any of them: the model and its registry entry;
+#: an experiment metric's guardrail, written with its metric
+#: (experiment_service), read and checked (experiment_guardrails), in the
+#: design etag (visual), the request and response field (schemas.experiment)
+#: and the bandit refusal (the experiments routes). Nothing writes a rollout
+#: schedule's guardrail yet.
 ALLOWED = {
     "backend/app/models/guardrail.py",
     "backend/app/models/__init__.py",
+    "backend/app/services/experiment_guardrails.py",
+    "backend/app/services/experiment_service.py",
+    "backend/app/services/visual.py",
+    "backend/app/schemas/experiment.py",
+    "backend/app/api/v1/endpoints/experiments.py",
 }
 
 
@@ -604,10 +615,10 @@ def _scanned() -> set[str]:
     return found
 
 
-def test_nothing_reads_or_writes_the_table_yet():
-    """Only the model, its registry entry and the revision name the table,
-    the model or its module in application code: no service, route, schema,
-    scheduler or script reads or writes it."""
+def test_only_these_files_read_or_write_the_table():
+    """Only ``ALLOWED`` and the revision name the table, the model, its
+    module or a metric's guardrail field in application code: a new reader
+    or writer fails here until it is listed."""
     revision = _path().relative_to(REPO_ROOT).as_posix()
     found = {
         name
