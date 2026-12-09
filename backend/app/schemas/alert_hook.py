@@ -11,7 +11,9 @@ characters, and it is kept only in the hook's ``last_result``.
 
 A hook is created and changed by a superuser (:class:`AlertHookCreate`,
 :class:`AlertHookUpdate`). It covers flags by key (``flag_keys``, stored as
-the flags' ids, so a renamed flag stays covered) and acts in production only.
+the flags' ids, so a renamed flag stays covered), by tag (``tags``: every flag
+whose tags hold one of them exactly, decided when an alert arrives), or both,
+and acts in production only.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ from pydantic import (
     StrictInt,
     ValidationInfo,
     field_validator,
+    model_validator,
 )
 from pydantic_core import PydanticCustomError
 
@@ -159,15 +162,27 @@ class AlertHookAnswer(BaseModel):
 # --- managing hooks -------------------------------------------------------------
 
 NAME_MAX_LENGTH = 100
-#: Most flags one hook covers.
+#: Most flags one hook names by key.
 FLAG_KEYS_MAX = 100
+#: Most tags one hook covers flags by.
+TAGS_MAX = 20
+#: The longest tag a hook takes.
+TAG_MAX_LENGTH = 100
 #: Characters a name may not hold, besides control characters.
 NAME_REFUSED_CHARACTERS = frozenset("<>&")
 #: A flag key, as the flags' own schema bounds it.
 FlagKey = Annotated[str, Field(min_length=1, max_length=100)]
+#: A tag. No rule on its characters beyond storable text: a flag's tags have
+#: none, and a hook's tag must be able to match any of them.
+HookTag = Annotated[str, Field(min_length=1, max_length=TAG_MAX_LENGTH)]
 
 NAME_REFUSED = "name must not contain a control character or any of < > &."
-NO_FLAG_KEYS = "An alert hook covers at least one flag: give flag_keys."
+NO_KEYS_OR_TAGS = (
+    "An alert hook covers at least one flag: give flag_keys, tags or both."
+)
+COVERS_NO_FLAG = (
+    "No flag has the key or tag you gave, so this hook would cover no flag."
+)
 PRODUCTION_ONLY = (
     "An alert hook acts in production only, where a rollback changes a flag's settings."
 )
@@ -192,14 +207,28 @@ def _check_name(value: Any) -> Any:
     return value
 
 
-def _check_flag_keys(value: Any) -> Any:
-    if isinstance(value, list) and not value:
-        raise PydanticCustomError("value_error", NO_FLAG_KEYS)
-    return value
+def each_once(values: List[str]) -> List[str]:
+    """*values* with each kept once, in the order given."""
+    return list(dict.fromkeys(values))
+
+
+#: What ``flag_keys`` says in the hook bodies.
+FLAG_KEYS_DESCRIPTION = (
+    "The keys of the flags the hook covers, at most 100; each must be a flag's "
+    "key. Stored as the flags' ids: a renamed flag stays covered."
+)
+#: What ``tags`` says in the hook bodies.
+TAGS_DESCRIPTION = (
+    "At most 20 tags of 1-100 characters. The hook also covers every flag whose "
+    "tags hold one of them exactly: case and spaces count, and `*` is only the "
+    "character. Decided when an alert arrives, so a flag tagged later is "
+    "covered from the next alert."
+)
 
 
 class AlertHookCreate(StorableTextModel):
-    """A new alert hook."""
+    """A new alert hook: it covers the flags given by key, the flags whose
+    tags hold one of its tags, or both, and at least one flag."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -210,12 +239,14 @@ class AlertHookCreate(StorableTextModel):
         description="Unique; no control character or `<`, `>`, `&`.",
     )
     flag_keys: List[FlagKey] = Field(
-        ...,
+        default_factory=list,
         max_length=FLAG_KEYS_MAX,
-        description=(
-            "The keys of the flags the hook covers, 1 to 100; each must be a "
-            "flag's key. Stored as the flags' ids: a renamed flag stays covered."
-        ),
+        description=FLAG_KEYS_DESCRIPTION,
+    )
+    tags: List[HookTag] = Field(
+        default_factory=list,
+        max_length=TAGS_MAX,
+        description=TAGS_DESCRIPTION,
     )
     rollback_percentage: StrictInt = Field(
         0,
@@ -240,10 +271,10 @@ class AlertHookCreate(StorableTextModel):
     def _name(cls, value: Any) -> Any:
         return _check_name(value)
 
-    @field_validator("flag_keys", mode="before")
+    @field_validator("tags")
     @classmethod
-    def _flag_keys(cls, value: Any) -> Any:
-        return _check_flag_keys(value)
+    def _tags(cls, value: List[str]) -> List[str]:
+        return each_once(value)
 
     @field_validator("environment", mode="before")
     @classmethod
@@ -252,11 +283,19 @@ class AlertHookCreate(StorableTextModel):
             raise PydanticCustomError("value_error", PRODUCTION_ONLY)
         return value
 
+    @model_validator(mode="after")
+    def _covers_something(self) -> "AlertHookCreate":
+        if not self.flag_keys and not self.tags:
+            raise PydanticCustomError("value_error", NO_KEYS_OR_TAGS)
+        return self
+
 
 class AlertHookUpdate(StorableTextModel):
     """A change to an alert hook: only the fields sent change.
 
     ``environment`` cannot change (422), and no field may be sent as null.
+    When ``flag_keys`` or ``tags`` is sent, the hook as it would be after the
+    change must still cover at least one flag.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -265,7 +304,14 @@ class AlertHookUpdate(StorableTextModel):
         None, min_length=1, max_length=NAME_MAX_LENGTH, description="Unique."
     )
     flag_keys: Optional[List[FlagKey]] = Field(
-        None, max_length=FLAG_KEYS_MAX, description="Replaces the covered flags."
+        None,
+        max_length=FLAG_KEYS_MAX,
+        description=f"Replaces the flags given by key. {FLAG_KEYS_DESCRIPTION}",
+    )
+    tags: Optional[List[HookTag]] = Field(
+        None,
+        max_length=TAGS_MAX,
+        description=f"Replaces the hook's tags. {TAGS_DESCRIPTION}",
     )
     rollback_percentage: Optional[StrictInt] = Field(None, ge=0, le=100)
     is_active: Optional[StrictBool] = None
@@ -274,7 +320,12 @@ class AlertHookUpdate(StorableTextModel):
     )
 
     @field_validator(
-        "name", "flag_keys", "rollback_percentage", "is_active", mode="before"
+        "name",
+        "flag_keys",
+        "tags",
+        "rollback_percentage",
+        "is_active",
+        mode="before",
     )
     @classmethod
     def _refuse_null(cls, value: Any, info: ValidationInfo) -> Any:
@@ -284,9 +335,12 @@ class AlertHookUpdate(StorableTextModel):
             )
         if info.field_name == "name":
             return _check_name(value)
-        if info.field_name == "flag_keys":
-            return _check_flag_keys(value)
         return value
+
+    @field_validator("tags")
+    @classmethod
+    def _tags(cls, value: Optional[List[str]]) -> Optional[List[str]]:
+        return None if value is None else each_once(value)
 
     @field_validator("environment", mode="before")
     @classmethod
@@ -309,10 +363,15 @@ class AlertHookResponse(BaseModel):
     environment: str
     rollback_percentage: int
     is_active: bool
+    tags: List[str] = Field(
+        ..., description="The tags the hook covers flags by, as they were given."
+    )
     covered_flags: List[CoveredFlag] = Field(
         ...,
         description=(
-            "The flags the hook covers now, by key order; a deleted flag drops out."
+            "The flags the hook covers now, by key order: those given by key "
+            "(a deleted flag drops out) and those whose tags hold one of the "
+            "hook's tags, each once."
         ),
     )
     url_path: str = Field(

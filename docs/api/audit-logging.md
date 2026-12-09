@@ -297,8 +297,8 @@ writes it in the same transaction as the change; the
 written. An update records only the fields that changed, as
 `old_value` and `new_value` JSON; a create records the new entity's identifying fields in
 `new_value`, and a delete the old ones in `old_value`. Descriptions, hypotheses, targeting
-rules, segment rules, variants, a flag's values and split, the value a flag is required to
-serve, metrics, an experiment's analysis
+rules, segment rules, variants, a flag's values, split and tags, the value a flag is
+required to serve, metrics, an experiment's analysis
 configurations
 (`variance_reduction_config` for CUPED, `sequential_testing_config`, `bayesian_config`)
 and a visual experiment's pages, goals and page changes (`visual_config`,
@@ -310,7 +310,7 @@ No entry holds a password, a token, any part of an API key, or a request body.
 
 | Action Type | Entity | Written when |
 |-------------|--------|--------------|
-| `feature_flag_create` | `feature_flag` | `POST /feature-flags/` |
+| `feature_flag_create` | `feature_flag` | `POST /feature-flags/`. A flag created with tags names them in `new_value.changed_fields`, never their text |
 | `feature_flag_update` | `feature_flag` | `PUT /feature-flags/{id}`; `/unarchive`; bulk `archive`; every change to one of the flag's rollout schedules or stages (`reason` is `rollout schedule <change>`, such as `rollout schedule activated`) |
 | `feature_flag_update` | `feature_flag` | `PUT /feature-flags/{id}/environments/production` and a promotion into production (beta), with what `PUT /feature-flags/{id}` records |
 | `feature_flag_update` | `feature_flag` | `PUT /feature-flags/{id}/prerequisites` (beta) changes the flags a flag requires; the same list again writes none. `old_value` and `new_value` hold `prerequisites`, the keys of the flags required, only when those keys changed; `new_value.changed_fields` names `prerequisites` for every change, including one to the value a flag is required to serve |
@@ -345,7 +345,7 @@ No entry holds a password, a token, any part of an API key, or a request body.
 | `user_login` | `user` | Signing in through Cognito (`POST /auth/token` with the Cognito provider) as a user who already has an account; `new_value` is `{"provider": "cognito"}`. A user's first Cognito sign-in writes no `user_login`: their account is created by the first request they make with the token, which writes `user_create`. A sign-in through the Cognito Hosted UI does not pass through this API and writes nothing |
 | `safety_rollback` | `feature_flag` | A safety rollback, manual (`POST /safety/feature-flags/{id}/rollback`, by the calling user) or by the safety monitor. `new_value` is `{"trigger_type", "previous_percentage", "new_percentage", "deactivated", "paused_schedules"}`; `reason` is the rollback's reason. It appears in the flag's history |
 | `safety_rollback` | `feature_flag` | An alert hook's rollback (`POST /safety/alerts/{hook_id}`), by `system:alert-hook`, with `trigger_type` `alert_hook` and the `reason` `Alert <alert_id> from alert hook '<name>'`. A schedule the alert pauses on a flag with nothing to lower is a `feature_flag_update` by `system:alert-hook`, `reason` `rollout schedule paused:` and the same words. The alert's `title` is in neither |
-| `alert_hook_create`, `alert_hook_update`, `alert_hook_delete` | `alert_hook` | `POST /safety/alert-hooks`, `PATCH /safety/alert-hooks/{id}` and `DELETE /safety/alert-hooks/{id}` (beta), by the calling superuser. `old_value` and `new_value` are `{"name", "environment", "flag_ids", "rollback_percentage", "is_active"}`, an update's only what changed; never the hook's token or its digest |
+| `alert_hook_create`, `alert_hook_update`, `alert_hook_delete` | `alert_hook` | `POST /safety/alert-hooks`, `PATCH /safety/alert-hooks/{id}` and `DELETE /safety/alert-hooks/{id}` (beta), by the calling superuser. `old_value` and `new_value` are `{"name", "environment", "flag_ids", "tags", "rollback_percentage", "is_active"}`, an update's only what changed; never the hook's token or its digest |
 | `safety_config_update` | `safety_config` | `POST /safety/settings` saves the global safety settings; one entry per save, by the calling superuser, whether or not a value changed. `old_value` and `new_value` are `{"enable_automatic_rollbacks", "default_metrics"}`; `old_value` is empty when the save creates the settings. A refused or invalid save writes none. A flag's own safety config (`POST /safety/feature-flags/{id}/config`) writes none |
 | `app_user_erase_started`, `app_user_erased` | `app_user` | `POST /admin/app-users/erase` (beta), by the calling superuser: one entry when the call starts, before anything is deleted, and one when it finishes, both with the response's `receipt_id` as `entity_id` and `app user` as `entity_name`. `app_user_erased`'s `new_value` is `{"deleted", "ids_erased", "complete"}`: counts only, never the id. A start entry with no finish entry: the call did not finish; some rows may be gone, or none. See [Erase one app user's data](erase-user-data.md#the-record) |
 | `experiment_start`, `experiment_complete` | `experiment` | The experiment scheduler starts an experiment at its start date or scheduled resume, or completes it at its end date (also when `POST /experiments/schedules/process` runs it). `reason` is `scheduled start`, `scheduled resume` or `scheduled end` |
@@ -421,7 +421,7 @@ entry. No entry ever holds:
   reason, never the code);
 - request bodies, IP addresses or user agents;
 - the contents of descriptions, hypotheses, targeting rules, segment rules, variants, a
-  flag's values and split, the value a flag is required to serve, metrics, an experiment's CUPED, sequential testing and Bayesian configurations, and a
+  flag's values, split and tags, the value a flag is required to serve, metrics, an experiment's CUPED, sequential testing and Bayesian configurations, and a
   visual experiment's pages, goals and page changes (a change to one is named under
   `changed_fields`);
 - error text;

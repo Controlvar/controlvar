@@ -40,6 +40,8 @@ from backend.app.core.alert_hook_tokens import (
 from backend.app.models.alert_hook import AlertHook
 from backend.app.models.user import User
 from backend.app.schemas.alert_hook import (
+    COVERS_NO_FLAG,
+    NO_KEYS_OR_TAGS,
     AlertHookAlert,
     AlertHookAnswer,
     AlertHookCreate,
@@ -170,9 +172,19 @@ def _unknown_key(error: service.FlagKeyUnknown) -> RequestValidationError:
     )
 
 
+def _no_cover(message: str) -> RequestValidationError:
+    return RequestValidationError(
+        [{"type": "value_error", "loc": ("body",), "msg": message}]
+    )
+
+
 def _refusal(error: Exception) -> Exception:
     if isinstance(error, service.FlagKeyUnknown):
         return _unknown_key(error)
+    if isinstance(error, service.NoKeysOrTags):
+        return _no_cover(NO_KEYS_OR_TAGS)
+    if isinstance(error, service.CoversNoFlag):
+        return _no_cover(COVERS_NO_FLAG)
     if isinstance(error, service.HookNameTaken):
         return HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=name_taken(error.name)
@@ -180,7 +192,13 @@ def _refusal(error: Exception) -> Exception:
     return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=HOOK_NOT_FOUND)
 
 
-_REFUSALS = (service.FlagKeyUnknown, service.HookNameTaken, service.HookNotFound)
+_REFUSALS = (
+    service.FlagKeyUnknown,
+    service.NoKeysOrTags,
+    service.CoversNoFlag,
+    service.HookNameTaken,
+    service.HookNotFound,
+)
 
 
 def _view(db: Session, hook: AlertHook) -> dict:
@@ -202,7 +220,8 @@ def _view(db: Session, hook: AlertHook) -> dict:
         422: {
             "description": (
                 "The request is not in the documented form, a key is no flag's, "
-                "or the environment is not production"
+                "the hook would cover no flag, or the environment is not "
+                "production"
             )
         },
     },
@@ -214,10 +233,10 @@ def create_alert_hook(
     current_user: User = Depends(deps.get_current_superuser),
 ) -> Any:
     """
-    Create an alert hook over flags given by key. The answer carries the
-    hook's token once (`Cache-Control: no-store`); only its digest is kept.
-    Send alerts to `url_path` with the token in the `X-Controlvar-Alert-Token`
-    header.
+    Create an alert hook over flags given by key, by tag, or both: it must
+    cover at least one flag now. The answer carries the hook's token once
+    (`Cache-Control: no-store`); only its digest is kept. Send alerts to
+    `url_path` with the token in the `X-Controlvar-Alert-Token` header.
     """
     try:
         hook, token = service.create_hook(db, data, current_user)
@@ -287,7 +306,7 @@ def get_alert_hook(
         422: {
             "description": (
                 "The request is not in the documented form, a key is no flag's, "
-                "or it names the environment"
+                "the hook would cover no flag, or it names the environment"
             )
         },
     },
@@ -298,8 +317,10 @@ def update_alert_hook(
     db: Session = Depends(deps.get_db),
     current_user: User = Depends(deps.get_current_superuser),
 ) -> Any:
-    """Change the fields sent: `name`, `flag_keys`, `rollback_percentage`,
-    `is_active`. The environment cannot change."""
+    """Change the fields sent: `name`, `flag_keys`, `tags`,
+    `rollback_percentage`, `is_active`. When `flag_keys` or `tags` is sent,
+    the hook must still cover at least one flag. The environment cannot
+    change."""
     try:
         hook = service.update_hook(db, hook_id, data, current_user)
     except _REFUSALS as error:

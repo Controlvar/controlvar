@@ -2,12 +2,24 @@
 
 Managing hooks
 --------------
-A superuser creates a hook with a unique name, the keys of the flags it
-covers (stored as the flags' ids), the percentage an alert rolls them back to
-and whether it is active. Its token is made once and only its digest is
+A superuser creates a hook with a unique name, the flags it covers, the
+percentage an alert rolls them back to and whether it is active. It covers
+flags by key (``flag_keys``, stored as the flags' ids), by tag (``tags``), or
+both, and must cover at least one flag when it is created, and when a change
+sends ``flag_keys`` or ``tags``. Its token is made once and only its digest is
 stored. Each create, change and delete writes its audit entry
 (``alert_hook_create``, ``alert_hook_update``, ``alert_hook_delete``) in the
 change's own transaction; no entry holds the token or its digest.
+
+The flags a hook covers (:func:`covered_flags`)
+-----------------------------------------------
+The flags in ``flag_ids`` that still exist, and every flag whose ``tags`` is a
+JSON array holding one of the hook's tags exactly (JSONB containment: case and
+spaces count, ``*`` is only the character, and a flag whose tags are NULL, a
+string or an object is never covered by tag). Each flag once, by id. A hook
+with no tags covers no flag by tag. Create's check, every answer's
+``covered_flags`` and an alert all read this one function, so a flag tagged
+after the hook was made is covered from the next alert.
 
 Receiving an alert (:func:`receive_alert`)
 ------------------------------------------
@@ -16,7 +28,8 @@ this order:
 
 * an ``alert_id`` the hook remembers: ``duplicate``, nothing written;
 * ``resolved``: only ``last_received_at`` and ``last_result`` are written;
-* a hook that covers no flag now (each was deleted): ``no_flags``, the same;
+* a hook that covers no flag now (no flag has its keys or tags): ``no_flags``,
+  the same;
 * an inactive hook: ``inactive``, the same, listing the flags it would act on;
 * otherwise each covered flag, in id order, is acted on in transactions of
   its own (:func:`act_on_flag`). With automatic rollbacks on, a flag with
@@ -34,7 +47,9 @@ remembered: the monitor's retry finishes what is left. Then one Slack alert
 and webhook event goes out per flag rolled back.
 
 The alert's ``title`` is kept in ``last_result`` only: never in a reason, an
-audit entry, a Slack alert or a log line.
+audit entry, a Slack alert or a log line. The hook's tags are in no reason,
+Slack alert, webhook event or log line either: only in its own audit entries
+and answers.
 """
 
 from __future__ import annotations
@@ -45,7 +60,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, status
-from sqlalchemy import text
+from sqlalchemy import or_, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -122,7 +137,7 @@ MESSAGES = {
         "Automatic rollbacks are off (Admin, Safety), so no flag was rolled "
         "back; the flags' active rollout schedules were paused."
     ),
-    NO_FLAGS: "This hook covers no flag now: each flag it named was deleted.",
+    NO_FLAGS: "This hook covers no flag now: no flag has its keys or tags.",
     PARTIAL: (
         "Some flags could not be changed. The alert was not recorded as "
         "received: sending it again finishes the rest."
@@ -152,6 +167,14 @@ class HookNameTaken(Exception):
 
 class HookNotFound(Exception):
     """No alert hook has this id."""
+
+
+class NoKeysOrTags(Exception):
+    """The hook would name no flag key and no tag."""
+
+
+class CoversNoFlag(Exception):
+    """No flag has the hook's keys or tags: it would cover no flag."""
 
 
 def alert_url_path(hook_id: Any) -> str:
@@ -195,29 +218,57 @@ def _uuids(values: Any) -> List[UUID]:
     return found
 
 
-def covered_flags(db: Session, flag_ids: Any) -> List[Tuple[UUID, str]]:
-    """``(id, key)`` of each flag in *flag_ids* that still exists, by id."""
+def _tags(values: Any) -> List[str]:
+    """A hook's tags as stored: its strings, each once."""
+    if not isinstance(values, list):
+        return []
+    return list(dict.fromkeys(value for value in values if isinstance(value, str)))
+
+
+def covered_flags(db: Session, flag_ids: Any, tags: Any) -> List[Tuple[UUID, str]]:
+    """``(id, key)`` of each flag a hook with these ids and tags covers now:
+    each flag in *flag_ids* that still exists, and each flag whose ``tags``
+    array holds one of *tags* exactly. Each flag once, by id.
+
+    No tags, no tag clause: an empty ``OR`` would match every flag.
+    """
+    clauses = []
     ids = _uuids(flag_ids)
-    if not ids:
+    if ids:
+        clauses.append(FeatureFlag.id.in_(ids))
+    clauses.extend(FeatureFlag.tags.contains([tag]) for tag in _tags(tags))
+    if not clauses:
         return []
     rows = (
         db.query(FeatureFlag.id, FeatureFlag.key)
-        .filter(FeatureFlag.id.in_(ids))
+        .filter(or_(*clauses))
         .order_by(FeatureFlag.id)
         .all()
     )
     return [(row.id, row.key) for row in rows]
 
 
+def check_cover(db: Session, flag_ids: Any, tags: Any) -> None:
+    """Refuse a hook that names nothing (``NoKeysOrTags``) or that would cover
+    no flag now (``CoversNoFlag``)."""
+    if not _uuids(flag_ids) and not _tags(tags):
+        raise NoKeysOrTags()
+    if not covered_flags(db, flag_ids, tags):
+        raise CoversNoFlag()
+
+
 def hook_view(db: Session, hook: AlertHook, switch: bool) -> Dict[str, Any]:
     """A hook as the routes answer it: never its token or its digest."""
-    flags = sorted(covered_flags(db, hook.flag_ids), key=lambda flag: flag[1])
+    flags = sorted(
+        covered_flags(db, hook.flag_ids, hook.tags), key=lambda flag: flag[1]
+    )
     return {
         "id": hook.id,
         "name": hook.name,
         "environment": hook.environment,
         "rollback_percentage": hook.rollback_percentage,
         "is_active": hook.is_active,
+        "tags": _tags(hook.tags),
         "covered_flags": [{"id": flag_id, "key": key} for flag_id, key in flags],
         "url_path": alert_url_path(hook.id),
         "automatic_rollbacks_enabled": switch,
@@ -298,11 +349,17 @@ def _failed_write(db: Session, error: BaseException, name: str) -> BaseException
 def create_hook(
     db: Session, data: AlertHookCreate, actor: Any
 ) -> Tuple[AlertHook, str]:
-    """Create a hook; returns it and its token, which is never stored."""
+    """Create a hook; returns it and its token, which is never stored.
+
+    ``HookNameTaken``, ``FlagKeyUnknown``, ``NoKeysOrTags`` or
+    ``CoversNoFlag`` refuse it with nothing written.
+    """
+    tags = _tags(data.tags)
     try:
         if _name_taken(db, data.name):
             raise HookNameTaken(data.name)
         flag_ids = flag_ids_for_keys(db, data.flag_keys)
+        check_cover(db, flag_ids, tags)
     except BaseException:
         _end(db)
         raise
@@ -313,7 +370,7 @@ def create_hook(
         environment=data.environment,
         token_hash=hash_token(token),
         flag_ids=flag_ids,
-        tags=[],
+        tags=tags,
         rollback_percentage=data.rollback_percentage,
         is_active=data.is_active,
         recent_alert_ids=[],
@@ -355,8 +412,10 @@ def _locked_hook(db: Session, hook_id: UUID) -> AlertHook:
 def update_hook(
     db: Session, hook_id: UUID, data: AlertHookUpdate, actor: Any
 ) -> AlertHook:
-    """Change the fields sent; ``HookNotFound``, ``HookNameTaken`` or
-    ``FlagKeyUnknown`` refuse it with nothing changed."""
+    """Change the fields sent; ``HookNotFound``, ``HookNameTaken``,
+    ``FlagKeyUnknown``, ``NoKeysOrTags`` or ``CoversNoFlag`` refuse it with
+    nothing changed. The cover is checked only when ``flag_keys`` or ``tags``
+    is sent, on the hook as it would be after the change."""
     changes = data.model_dump(exclude_unset=True)
     try:
         hook = _locked_hook(db, hook_id)
@@ -366,6 +425,10 @@ def update_hook(
             raise HookNameTaken(name)
         if "flag_keys" in changes:
             hook.flag_ids = flag_ids_for_keys(db, changes["flag_keys"])
+        if "tags" in changes:
+            hook.tags = _tags(changes["tags"])
+        if "flag_keys" in changes or "tags" in changes:
+            check_cover(db, hook.flag_ids, hook.tags)
         if "name" in changes:
             hook.name = changes["name"]
         if "rollback_percentage" in changes:
@@ -646,7 +709,7 @@ def receive_alert(
         if alert.status == RESOLVED:
             _write_last(db, hook_id, alert, RESOLVED, [], remember=False)
             return 200, _answer(RESOLVED, alert)
-        flags = covered_flags(db, hook.flag_ids)
+        flags = covered_flags(db, hook.flag_ids, hook.tags)
         if not flags:
             _write_last(db, hook_id, alert, NO_FLAGS, [], remember=False)
             return 200, _answer(NO_FLAGS, alert)

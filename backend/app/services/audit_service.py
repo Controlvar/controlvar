@@ -92,11 +92,13 @@ AUDIT_VALUE_FIELDS: Dict[EntityType, Tuple[str, ...]] = {
     ),
     EntityType.MUTUAL_EXCLUSION_GROUP: ("name", "traffic_allocation", "status"),
     EntityType.SEGMENT: ("name", "status"),
-    # The token's digest is never one of them (#2217).
+    # The token's digest is never one of them (#2217). The tags it covers
+    # flags by are recorded as values, as the flag ids are.
     EntityType.ALERT_HOOK: (
         "name",
         "environment",
         "flag_ids",
+        "tags",
         "rollback_percentage",
         "is_active",
     ),
@@ -108,10 +110,12 @@ AUDIT_VALUE_FIELDS: Dict[EntityType, Tuple[str, ...]] = {
 #: value recorded beside them could push the whole entry over
 #: ``AUDIT_VALUE_MAX`` and lose the ``rollout_percentage`` change with it
 #: (Plan F ruling 3). A flag's ``split`` is such values, up to ten of them, and
-#: is named the same way (#2012). An experiment's
-#: three analysis configurations (CUPED, sequential testing, Bayesian) are JSON
-#: objects and are named the same way; the two switches that turn sequential and
-#: Bayesian analysis on are values (#848).
+#: is named the same way (#2012). A flag's ``tags`` decide which flags an
+#: alert hook covers, so a change to them is named the same way; they have no
+#: count or length limit, so their text is never stored (#2217). An
+#: experiment's three analysis configurations (CUPED, sequential testing,
+#: Bayesian) are JSON objects and are named the same way; the two switches
+#: that turn sequential and Bayesian analysis on are values (#848).
 AUDIT_NAME_ONLY_FIELDS: Dict[EntityType, Tuple[str, ...]] = {
     EntityType.FEATURE_FLAG: (
         "description",
@@ -120,6 +124,7 @@ AUDIT_NAME_ONLY_FIELDS: Dict[EntityType, Tuple[str, ...]] = {
         "on_value",
         "off_value",
         "split",
+        "tags",
     ),
     # visual_config (#1545): a visual experiment's pages and goals, named
     # only; its contents (URLs, selectors) are never stored in an entry.
@@ -422,6 +427,30 @@ def audit_identity(snapshot: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any
     if snapshot is None:
         return None
     return {k: v for k, v in snapshot.items() if not k.startswith("#")}
+
+
+#: Name-only fields a create names under ``changed_fields`` when they hold
+#: something, per entity. A flag created with tags joins the cover of every
+#: alert hook with one of them at once, so its create entry says so, as an
+#: update's does; never their text (#2217).
+AUDIT_NAMED_ON_CREATE: Dict[EntityType, Tuple[str, ...]] = {
+    EntityType.FEATURE_FLAG: ("tags",),
+}
+
+
+def audit_created(entity_type: EntityType, source: Any) -> Dict[str, Any]:
+    """What a create records: the identity fields of ``source``, and under
+    ``changed_fields`` each field of ``AUDIT_NAMED_ON_CREATE`` that holds
+    something."""
+    created = audit_identity(audit_snapshot(entity_type, source)) or {}
+    named = [
+        field
+        for field in AUDIT_NAMED_ON_CREATE.get(entity_type, ())
+        if _read(source, field)
+    ]
+    if named:
+        created["changed_fields"] = named
+    return created
 
 
 def audit_changes(

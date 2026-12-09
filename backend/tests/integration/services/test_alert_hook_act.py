@@ -11,7 +11,8 @@ On PostgreSQL, through the real receiver:
 * two copies of one alert at once, two different alerts at once, and two hooks
   over the same flags write one rollback per flag and remember every id;
 * beside a bulk toggle that takes the same flags in the other order, neither
-  request deadlocks: each flag is changed in a transaction of its own;
+  request deadlocks: each flag is changed in a transaction of its own; flags
+  covered by key and by tag are taken in one id order;
 * the hook's row is read again under its lock before the alert id is
   remembered, so an id remembered meanwhile is kept.
 
@@ -335,6 +336,54 @@ def test_beside_a_bulk_toggle_in_the_other_order_neither_deadlocks(
         answered.text,
     )
     assert "deadlock" not in toggled.text + answered.text
+
+
+@pytest.mark.regression
+def test_flags_covered_by_key_and_by_tag_are_taken_in_id_order(
+    client, fresh, db_session, superuser, switch, sent, monkeypatch
+):
+    """The later flag (by id) is covered by key, the earlier by tag: the alert
+    still takes them earlier first, beside a bulk toggle taking them in the
+    other order. Each flag is changed in its own transaction, so the order
+    is read from the calls, not from a deadlock."""
+    tag = f"mixed-{uuid.uuid4().hex[:8]}"
+    flags = sorted(
+        [make_flag(db_session), make_flag(db_session)], key=lambda f: str(f.id)
+    )
+    earlier, later = flags
+    earlier.tags = [tag]
+    db_session.commit()
+    hook = create_hook(client, superuser, [later], tags=[tag])
+    taken: List[str] = []
+    real = alert_hook_service.act_on_flag
+
+    def spy(db, flag_id, *args, **kwargs):
+        taken.append(str(flag_id))
+        return real(db, flag_id, *args, **kwargs)
+
+    monkeypatch.setattr(alert_hook_service, "act_on_flag", spy)
+    developer = make_user(db_session, UserRole.DEVELOPER)
+    holder = Holder(fresh, later.id)
+    toggle = _in_thread(
+        lambda: TestClient(app, raise_server_exceptions=False).post(
+            f"{V1}/feature-flags/bulk-toggle",
+            json={"flag_ids": [str(later.id), str(earlier.id)], "action": "disable"},
+            headers=auth(developer),
+        )
+    )
+    try:
+        _until_waiting(fresh, 1)
+        received = _in_thread(_post(hook, alert()))
+        _until_waiting(fresh, 2)
+    finally:
+        holder.let_go()
+    toggled, answered = _joined(toggle), _joined(received)
+    assert (toggled.status_code, answered.status_code) == (200, 200), (
+        toggled.text,
+        answered.text,
+    )
+    assert taken == [str(earlier.id), str(later.id)]
+    assert [f["key"] for f in answered.json()["flags"]] == [earlier.key, later.key]
 
 
 # --- the hook row -----------------------------------------------------------------

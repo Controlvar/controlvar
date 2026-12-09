@@ -94,6 +94,7 @@ from backend.app.services.audit_service import (
     AuditWriteFailed,
     _as_audit_text,
     audit_changes,
+    audit_created,
     audit_identity,
     audit_snapshot,
 )
@@ -470,7 +471,7 @@ async def create_feature_flag(
                 entity_type=EntityType.FEATURE_FLAG,
                 entity_id=created.id,
                 entity_name=created.name,
-                after=audit_identity(audit_snapshot(EntityType.FEATURE_FLAG, flag)),
+                after=audit_created(EntityType.FEATURE_FLAG, flag),
             )
 
     # Create feature flag

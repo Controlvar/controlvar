@@ -35,11 +35,13 @@ from backend.app.models.user import User, UserRole
 from backend.app.services.audit_service import (
     AUDIT_NAME_ONLY_FIELDS,
     AUDIT_NAME_ONLY_ROWS,
+    AUDIT_NAMED_ON_CREATE,
     AUDIT_REASON_MAX,
     AUDIT_VALUE_FIELDS,
     AUDIT_VALUE_MAX,
     AuditService,
     audit_changes,
+    audit_created,
     audit_identity,
     audit_snapshot,
     role_value,
@@ -121,9 +123,40 @@ FLAG_COLUMNS_NOT_AUDITED = {
     "updated_at": "the entry's own timestamp records the change",
     "owner_id": "set once, to the creator, who is the entry's actor",
     "default_value": "always false (D40); deprecated, dropped after launch",
-    "tags": "labels, not behaviour",
     "workspace_id": "the workspaces module's column; nothing in the core reads it",
 }
+
+
+def test_tags_that_decide_an_alert_hooks_cover_are_recorded():
+    """A flag's tags decide which flags an alert hook covers (#2217): a change
+    to them is named, never stored (they have no size limit). The hook's own
+    tags are values, as its flag ids are."""
+    assert "tags" in AUDIT_NAME_ONLY_FIELDS[EntityType.FEATURE_FLAG]
+    assert "tags" not in AUDIT_VALUE_FIELDS[EntityType.FEATURE_FLAG]
+    assert "tags" in AUDIT_VALUE_FIELDS[EntityType.ALERT_HOOK]
+    row = SimpleNamespace(key="k", name="n", tags=["a"])
+    before = audit_snapshot(EntityType.FEATURE_FLAG, row)
+    row.tags = ["a", "<!channel> b"]
+    old, new = audit_changes(before, audit_snapshot(EntityType.FEATURE_FLAG, row))
+    assert (old, new) == (None, {"changed_fields": ["tags"]})
+
+
+def test_a_create_names_only_name_only_fields_that_hold_something():
+    for entity, fields in AUDIT_NAMED_ON_CREATE.items():
+        assert set(fields) <= set(AUDIT_NAME_ONLY_FIELDS[entity]), entity
+    flag = {"key": "k", "name": "n", "tags": ["<!channel> b"]}
+    assert audit_created(EntityType.FEATURE_FLAG, flag) == {
+        "key": "k",
+        "name": "n",
+        "status": None,
+        "rollout_percentage": None,
+        "value_type": None,
+        "changed_fields": ["tags"],
+    }
+    for empty in ([], None):
+        assert "changed_fields" not in audit_created(
+            EntityType.FEATURE_FLAG, {**flag, "tags": empty}
+        )
 
 
 @pytest.mark.regression

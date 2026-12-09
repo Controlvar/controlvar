@@ -583,7 +583,7 @@
       },
       "AlertHookCreate": {
         "additionalProperties": false,
-        "description": "A new alert hook.",
+        "description": "A new alert hook: it covers the flags given by key, the flags whose\ntags hold one of its tags, or both, and at least one flag.",
         "properties": {
           "environment": {
             "default": "production",
@@ -592,7 +592,7 @@
             "type": "string"
           },
           "flag_keys": {
-            "description": "The keys of the flags the hook covers, 1 to 100; each must be a flag's key. Stored as the flags' ids: a renamed flag stays covered.",
+            "description": "The keys of the flags the hook covers, at most 100; each must be a flag's key. Stored as the flags' ids: a renamed flag stays covered.",
             "items": {
               "maxLength": 100,
               "minLength": 1,
@@ -622,11 +622,21 @@
             "minimum": 0,
             "title": "Rollback Percentage",
             "type": "integer"
+          },
+          "tags": {
+            "description": "At most 20 tags of 1-100 characters. The hook also covers every flag whose tags hold one of them exactly: case and spaces count, and `*` is only the character. Decided when an alert arrives, so a flag tagged later is covered from the next alert.",
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Tags",
+            "type": "array"
           }
         },
         "required": [
-          "name",
-          "flag_keys"
+          "name"
         ],
         "title": "AlertHookCreate",
         "type": "object"
@@ -640,7 +650,7 @@
             "type": "boolean"
           },
           "covered_flags": {
-            "description": "The flags the hook covers now, by key order; a deleted flag drops out.",
+            "description": "The flags the hook covers now, by key order: those given by key (a deleted flag drops out) and those whose tags hold one of the hook's tags, each once.",
             "items": {
               "$ref": "#/components/schemas/CoveredFlag"
             },
@@ -697,6 +707,14 @@
           "rollback_percentage": {
             "title": "Rollback Percentage",
             "type": "integer"
+          },
+          "tags": {
+            "description": "The tags the hook covers flags by, as they were given.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
           },
           "token": {
             "description": "Send it in the `X-Controlvar-Alert-Token` header. Shown once: only its digest is stored.",
@@ -720,6 +738,7 @@
           "environment",
           "rollback_percentage",
           "is_active",
+          "tags",
           "covered_flags",
           "url_path",
           "automatic_rollbacks_enabled",
@@ -739,7 +758,7 @@
             "type": "boolean"
           },
           "covered_flags": {
-            "description": "The flags the hook covers now, by key order; a deleted flag drops out.",
+            "description": "The flags the hook covers now, by key order: those given by key (a deleted flag drops out) and those whose tags hold one of the hook's tags, each once.",
             "items": {
               "$ref": "#/components/schemas/CoveredFlag"
             },
@@ -797,6 +816,14 @@
             "title": "Rollback Percentage",
             "type": "integer"
           },
+          "tags": {
+            "description": "The tags the hook covers flags by, as they were given.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -814,6 +841,7 @@
           "environment",
           "rollback_percentage",
           "is_active",
+          "tags",
           "covered_flags",
           "url_path",
           "automatic_rollbacks_enabled",
@@ -825,7 +853,7 @@
       },
       "AlertHookUpdate": {
         "additionalProperties": false,
-        "description": "A change to an alert hook: only the fields sent change.\n\n``environment`` cannot change (422), and no field may be sent as null.",
+        "description": "A change to an alert hook: only the fields sent change.\n\n``environment`` cannot change (422), and no field may be sent as null.\nWhen ``flag_keys`` or ``tags`` is sent, the hook as it would be after the\nchange must still cover at least one flag.",
         "properties": {
           "environment": {
             "anyOf": [
@@ -854,7 +882,7 @@
                 "type": "null"
               }
             ],
-            "description": "Replaces the covered flags.",
+            "description": "Replaces the flags given by key. The keys of the flags the hook covers, at most 100; each must be a flag's key. Stored as the flags' ids: a renamed flag stays covered.",
             "title": "Flag Keys"
           },
           "is_active": {
@@ -894,6 +922,24 @@
               }
             ],
             "title": "Rollback Percentage"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Replaces the hook's tags. At most 20 tags of 1-100 characters. The hook also covers every flag whose tags hold one of them exactly: case and spaces count, and `*` is only the character. Decided when an alert arrives, so a flag tagged later is covered from the next alert.",
+            "title": "Tags"
           }
         },
         "title": "AlertHookUpdate",
@@ -39092,7 +39138,7 @@
         "x-stability": "beta"
       },
       "post": {
-        "description": "Create an alert hook over flags given by key. The answer carries the\nhook's token once (`Cache-Control: no-store`); only its digest is kept.\nSend alerts to `url_path` with the token in the `X-Controlvar-Alert-Token`\nheader.",
+        "description": "Create an alert hook over flags given by key, by tag, or both: it must\ncover at least one flag now. The answer carries the hook's token once\n(`Cache-Control: no-store`); only its digest is kept. Send alerts to\n`url_path` with the token in the `X-Controlvar-Alert-Token` header.",
         "operationId": "create_alert_hook_api_v1_safety_alert_hooks_post",
         "requestBody": {
           "content": {
@@ -39122,7 +39168,7 @@
             "description": "Another alert hook has this name"
           },
           "422": {
-            "description": "The request is not in the documented form, a key is no flag's, or the environment is not production"
+            "description": "The request is not in the documented form, a key is no flag's, the hook would cover no flag, or the environment is not production"
           }
         },
         "security": [
@@ -39244,7 +39290,7 @@
         "x-stability": "beta"
       },
       "patch": {
-        "description": "Change the fields sent: `name`, `flag_keys`, `rollback_percentage`,\n`is_active`. The environment cannot change.",
+        "description": "Change the fields sent: `name`, `flag_keys`, `tags`,\n`rollback_percentage`, `is_active`. When `flag_keys` or `tags` is sent,\nthe hook must still cover at least one flag. The environment cannot\nchange.",
         "operationId": "update_alert_hook_api_v1_safety_alert_hooks__hook_id__patch",
         "parameters": [
           {
@@ -39291,7 +39337,7 @@
             "description": "Another alert hook has this name"
           },
           "422": {
-            "description": "The request is not in the documented form, a key is no flag's, or it names the environment"
+            "description": "The request is not in the documented form, a key is no flag's, the hook would cover no flag, or it names the environment"
           }
         },
         "security": [

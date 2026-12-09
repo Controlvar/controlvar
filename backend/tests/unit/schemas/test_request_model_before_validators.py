@@ -98,8 +98,8 @@ FULL_MODEL_COUNT = 157
 #: #2218 added 3 to both: GuardrailSettings' max_harm_percent, action and
 #: min_users.
 #: #2217 added 11 to both: an alert's status, alert_id and title (3), a hook's
-#: name, flag_keys and environment on create (3) and on update, with
-#: rollback_percentage and is_active (5).
+#: name and environment on create (2), and on update its name, flag_keys,
+#: tags, rollback_percentage, is_active and environment (6).
 CORE_BEFORE_COUNT = 118
 FULL_BEFORE_COUNT = 125
 

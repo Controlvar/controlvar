@@ -179,12 +179,18 @@ def switch(db_session):
     db_session.commit()
 
 
+#: ``make_flag``'s default for ``tags``: the column is not set, so it is SQL
+#: NULL. ``tags=None`` stores JSON ``null``.
+UNSET = object()
+
+
 def make_flag(
     db_session,
     *,
     percentage: int = 50,
     status: FeatureFlagStatus = FeatureFlagStatus.ACTIVE,
     key: Optional[str] = None,
+    tags: Any = UNSET,
 ) -> FeatureFlag:
     flag = FeatureFlag(
         key=key or f"{P}-{uuid.uuid4().hex[:10]}",
@@ -192,6 +198,8 @@ def make_flag(
         status=status,
         rollout_percentage=percentage,
     )
+    if tags is not UNSET:
+        flag.tags = tags
     db_session.add(flag)
     db_session.commit()
     return flag
@@ -234,18 +242,19 @@ def create_hook(
     percentage: int = 10,
     active: bool = True,
     name: Optional[str] = None,
+    tags: Optional[Sequence[str]] = None,
 ) -> Dict[str, Any]:
-    """Create a hook through the route; its answer, token included."""
-    response = client.post(
-        HOOKS,
-        json={
-            "name": name or f"{P} hook {uuid.uuid4().hex[:8]}",
-            "flag_keys": [flag.key for flag in flags],
-            "rollback_percentage": percentage,
-            "is_active": active,
-        },
-        headers=auth(user),
-    )
+    """Create a hook through the route over *flags* by key and, with *tags*,
+    by tag; its answer, token included."""
+    body: Dict[str, Any] = {
+        "name": name or f"{P} hook {uuid.uuid4().hex[:8]}",
+        "flag_keys": [flag.key for flag in flags],
+        "rollback_percentage": percentage,
+        "is_active": active,
+    }
+    if tags is not None:
+        body["tags"] = list(tags)
+    response = client.post(HOOKS, json=body, headers=auth(user))
     assert response.status_code == 201, response.text
     return response.json()
 
