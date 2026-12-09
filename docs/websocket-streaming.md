@@ -86,6 +86,8 @@ variants, `blue_button` and `green_button`. The whole snapshot has the shape bel
   "experiment_id": "uuid-string",
   "timestamp": "2026-03-07T12:00:00+00:00",
   "status": "active",
+  "metric_name": "Purchase",
+  "analysis": "proportion",
   "variants": [
     {
       "key": "control",
@@ -114,12 +116,25 @@ variants, `blue_button` and `green_button`. The whole snapshot has the shape bel
 }
 ```
 
-`p_value` is an unadjusted, two-sided pooled two-proportion z-test of the variant
-against the control, computed from each arm's own participants and conversions (the
-arms need not be the same size). It is `null` for the control, and for a variant
-whose test is undefined (a control with no participants, fewer than 5 variant
-participants, or a pooled rate of 0 or 1: no conversions in the two arms together, or
-every participant converted).
+`metric_name` is the metric the snapshot reads: the experiment's primary metric, else its
+first. `analysis` says how the variants are compared.
+
+For a conversion metric (`analysis` `proportion`), `p_value` is an unadjusted, two-sided
+pooled two-proportion z-test of the variant against the control, computed from each arm's
+own participants and conversions (the arms need not be the same size). It is `null` for the
+control, and for a variant whose test is undefined (a control with no participants, fewer
+than 5 variant participants, or a pooled rate of 0 or 1: no conversions in the two arms
+together, or every participant converted).
+
+For a revenue, count, duration or custom metric (`analysis` `mean`), each variant also
+carries `mean`, its mean per assigned user of the metric's values, a user with none counting
+0, from the values the results read (the conversion window included). `relative_lift` is the
+difference of the means over the absolute value of the control's mean (0.0 when the control's
+mean is 0), and `p_value` is Welch's t-test of the variant's values against the control's,
+unadjusted. It is
+`null` for the control, and when either arm has fewer than 2 users or no value differs.
+`conversion_count` and `conversion_rate` stay the users who sent the metric's event.
+`is_significant` is a variant's `p_value` below 0.05, whichever the test.
 
 ### HTTP Companion Endpoints
 

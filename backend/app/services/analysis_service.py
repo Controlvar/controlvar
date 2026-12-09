@@ -40,7 +40,13 @@ from backend.app.services.event_matching import (
     windowed,
     windowed_users,
 )
-from backend.app.services.mean_arms import prepare_daily_mean_arms, prepare_mean_arms
+from backend.app.services.mean_arms import (
+    prepare_daily_mean_arms,
+    prepare_mean_arms,
+    prepare_segment_mean_arms,
+    reads_values,
+    welch_arms,
+)
 from backend.app.services.segment_breakdown import segment_rows
 from backend.app.services.srm_service import (
     recommendation_under_srm,
@@ -59,6 +65,11 @@ from backend.app.services.sufficient_stats_analysis import (
 )
 
 logger = logging.getLogger(__name__)
+
+#: The level of the arms' intervals when ``get_segmented_results`` reads a
+#: mean metric's means per segment: it reports the means only, and a mean
+#: does not depend on it.
+SEGMENTED_MEAN_ALPHA = 0.05
 
 #: Monte Carlo samples per variant for the Bayesian block of the results API.
 BAYESIAN_N_SAMPLES: int = DEFAULT_N_SAMPLES
@@ -1614,6 +1625,11 @@ class AnalysisService:
         (``unknown`` and ``other`` included), with each metric's converting
         users, so per variant and metric the rows add up to the headline.
         Each variant's ``conversion_rate`` is a percentage; no test is run.
+        A revenue, count, duration or custom metric also carries ``analysis``
+        ``"mean"``, and its variants ``mean``, the mean per assigned user of
+        the segment's users from the values ``/results`` reads
+        (``mean_arms.prepare_segment_mean_arms``).  A conversion metric's
+        entries keep exactly their keys.
 
         Args:
             experiment_id: ID of the experiment
@@ -1647,20 +1663,70 @@ class AnalysisService:
         if not metrics:
             return {"segments": []}
 
-        rows = segment_rows(
-            self.db, experiment.id, segment_by, [metric_events(m) for m in metrics]
-        )
+        means = [m for m in metrics if reads_values(m)]
+        if means:
+            rows = segment_rows(
+                self.db,
+                experiment.id,
+                segment_by,
+                [metric_events(m) for m in metrics],
+                members=True,
+            )
+        else:
+            rows = segment_rows(
+                self.db, experiment.id, segment_by, [metric_events(m) for m in metrics]
+            )
+        # Each mean metric's mean per variant id, one dict per row.
+        row_means: Dict[str, List[Dict[str, float]]] = {}
+        for metric in means:
+            prepared = prepare_segment_mean_arms(
+                self,
+                experiment,
+                metric,
+                [
+                    (
+                        [
+                            {
+                                "variant_id": variant.id,
+                                "variant_name": variant.name,
+                                "is_control": bool(variant.is_control),
+                                "sample_size": row.users.get(str(variant.id), 0),
+                                "conversions": row.converters[
+                                    metric_events(metric)
+                                ].get(str(variant.id), 0),
+                            }
+                            for variant in experiment.variants
+                        ],
+                        row.members,
+                    )
+                    for row in rows
+                ],
+            )
+            row_means[str(metric.id)] = [
+                {
+                    str(arm.variant.id): arm.mean
+                    for arm in welch_arms(segment, SEGMENTED_MEAN_ALPHA)
+                }
+                for segment in prepared
+            ]
 
         segments = []
-        for row in rows:
+        for index, row in enumerate(rows):
             segment_result = {"segment_value": row.value, "metrics": []}
 
             for metric in metrics:
+                mean_of = (
+                    row_means[str(metric.id)][index]
+                    if str(metric.id) in row_means
+                    else None
+                )
                 metric_result = {
                     "metric_id": str(metric.id),
                     "metric_name": metric.name,
                     "variants": [],
                 }
+                if mean_of is not None:
+                    metric_result["analysis"] = "mean"
 
                 for variant in experiment.variants:
                     assignments = row.users.get(str(variant.id), 0)
@@ -1679,6 +1745,8 @@ class AnalysisService:
                         "conversions": conversions,
                         "conversion_rate": rate,
                     }
+                    if mean_of is not None:
+                        variant_result["mean"] = mean_of.get(str(variant.id), 0.0)
 
                     metric_result["variants"].append(variant_result)
 

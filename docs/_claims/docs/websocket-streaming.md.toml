@@ -111,7 +111,21 @@ text = "Snapshot Schema"
 by = ["exempt:label"]
 
 [[unit]]
-text = "p_value is an unadjusted, two-sided pooled two-proportion z-test of the variant against the control, computed from each arm's own participants and conversions (the arms need not be the same size)."
+text = "metric_name is the metric the snapshot reads: the experiment's primary metric, else its first."
+by = [
+    "test:backend/tests/unit/services/test_live_snapshot_of_a_mean.py::test_the_live_stream_compares_the_means_per_user",
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_live_stream_of_a_mean_metric_reads_its_values",
+]
+
+[[unit]]
+text = "analysis says how the variants are compared."
+by = [
+    "test:backend/tests/unit/services/test_live_snapshot_of_a_mean.py::test_the_live_stream_compares_the_means_per_user",
+    "test:backend/tests/unit/services/test_live_snapshot_of_a_mean.py::test_a_conversion_metric_keeps_its_z_test_and_its_keys",
+]
+
+[[unit]]
+text = "For a conversion metric (analysis proportion), p_value is an unadjusted, two-sided pooled two-proportion z-test of the variant against the control, computed from each arm's own participants and conversions (the arms need not be the same size)."
 by = ["test:backend/tests/unit/services/test_results_streaming_service.py::test_live_p_value_pools_each_arms_own_counts"]
 
 [[unit]]
@@ -119,6 +133,41 @@ text = "It is null for the control, and for a variant whose test is undefined (a
 by = [
     "test:backend/tests/unit/services/test_results_streaming_service.py::test_live_p_value_is_none_where_there_is_nothing_to_test",
     "test:backend/tests/unit/services/test_results_streaming_service.py::test_live_p_value_is_none_when_the_control_has_no_participants",
+]
+
+[[unit]]
+text = "For a revenue, count, duration or custom metric (analysis mean), each variant also carries mean, its mean per assigned user of the metric's values, a user with none counting 0, from the values the results read (the conversion window included)."
+by = [
+    "test:backend/tests/unit/services/test_live_snapshot_of_a_mean.py::test_the_live_stream_compares_the_means_per_user",
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_live_stream_of_a_mean_metric_reads_its_values",
+    "test:backend/tests/integration/api/test_metric_window_results.py::test_every_view_counts_the_window_for_a_revenue_primary",
+]
+
+[[unit]]
+text = "relative_lift is the difference of the means over the absolute value of the control's mean (0.0 when the control's mean is 0), and p_value is Welch's t-test of the variant's values against the control's, unadjusted."
+by = [
+    "test:backend/tests/unit/services/test_live_snapshot_of_a_mean.py::test_the_live_stream_compares_the_means_per_user",
+    "test:backend/tests/unit/services/test_live_snapshot_of_a_mean.py::test_a_control_mean_of_zero_gives_no_relative_lift",
+    "test:backend/tests/unit/services/test_live_snapshot_of_a_mean.py::test_a_negative_control_mean_is_divided_by_its_size",
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_live_stream_of_a_mean_metric_reads_its_values",
+]
+
+[[unit]]
+text = "It is null for the control, and when either arm has fewer than 2 users or no value differs."
+by = ["test:backend/tests/unit/services/test_live_snapshot_of_a_mean.py::test_there_is_no_p_value_below_2_users_or_when_no_value_differs"]
+
+[[unit]]
+text = "conversion_count and conversion_rate stay the users who sent the metric's event."
+by = [
+    "test:backend/tests/unit/services/test_live_snapshot_of_a_mean.py::test_the_live_stream_compares_the_means_per_user",
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_live_stream_of_a_mean_metric_reads_its_values",
+]
+
+[[unit]]
+text = "is_significant is a variant's p_value below 0.05, whichever the test."
+by = [
+    "test:backend/tests/unit/services/test_live_snapshot_of_a_mean.py::test_the_live_stream_compares_the_means_per_user",
+    "test:backend/tests/unit/services/test_live_snapshot_of_a_mean.py::test_a_conversion_metric_keeps_its_z_test_and_its_keys",
 ]
 
 [[unit]]

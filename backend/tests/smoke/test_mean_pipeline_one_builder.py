@@ -219,6 +219,7 @@ CHECKED: Dict[str, Tuple[str, bool]] = {
     _BS + "BayesianService.analyze_means": ("prepared", False),
     _S + "mean_arms.py::control_mean_and_std_dev": ("prepared", False),
     _S + "guardrail_check.py::check_mean_arms": ("prepared", False),
+    _S + "mean_arms.py::welch_arms": ("prepared", False),
 }
 
 #: What the scan sees at this base with no entry at all: sites per rule, and

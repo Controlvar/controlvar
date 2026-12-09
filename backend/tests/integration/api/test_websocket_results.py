@@ -522,6 +522,49 @@ class TestActiveExperimentsEndpoint:
 
 
 # ---------------------------------------------------------------------------
+# A mean metric's fields are on the results stream
+# ---------------------------------------------------------------------------
+
+
+class TestMeanMetricFieldsAreOnTheResultsStream:
+    """A revenue, count, duration or custom metric's snapshot carries
+    ``metric_name``, ``analysis`` and each variant's ``mean``.  The new fields
+    are on the results stream: the subscriber count and the active experiments
+    answer exactly as before."""
+
+    @staticmethod
+    def _mean_snapshot(experiment_id: str) -> dict:
+        snapshot = _make_snapshot(experiment_id)
+        snapshot["metric_name"] = "Order value"
+        snapshot["analysis"] = "mean"
+        for variant, mean in zip(snapshot["variants"], (5.0, 6.5)):
+            variant["mean"] = mean
+        return snapshot
+
+    def test_the_stream_carries_them_and_the_other_answers_do_not(self):
+        snapshot = self._mean_snapshot("exp-mean-fields")
+        with patch(PATCH_SNAPSHOT, return_value=snapshot):
+            client = TestClient(app)
+            with client.websocket_connect(f"{WS_BASE}/exp-mean-fields/results") as ws:
+                data = ws.receive_json()
+                subscribers = client.get(
+                    f"{WS_BASE}/exp-mean-fields/results/subscribers"
+                )
+                active = client.get(ACTIVE_ENDPOINT)
+
+        assert (data["metric_name"], data["analysis"]) == ("Order value", "mean")
+        assert [v["mean"] for v in data["variants"]] == [5.0, 6.5]
+
+        assert subscribers.status_code == 200
+        assert set(subscribers.json()) == {"experiment_id", "subscriber_count"}
+        assert active.status_code == 200
+        assert set(active.json()) == {"active_experiments"}
+        for body in (subscribers.text, active.text):
+            for name in ("metric_name", "analysis", "Order value", '"mean"'):
+                assert name not in body, (name, body)
+
+
+# ---------------------------------------------------------------------------
 # Multiple clients / experiments
 # ---------------------------------------------------------------------------
 

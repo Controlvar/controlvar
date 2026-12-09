@@ -252,6 +252,52 @@ describe('useExperimentStream', () => {
     expect(result.current.snapshot!.totalParticipants).toBe(500);
     expect(result.current.snapshot!.variants[0].participantCount).toBe(500);
     expect(result.current.snapshot!.variants[0].isControl).toBe(true);
+    // A server older than the fields: no analysis, no metric name, no mean.
+    expect(result.current.snapshot!.analysis).toBeNull();
+    expect(result.current.snapshot!.metricName).toBeNull();
+    expect(result.current.snapshot!.variants[0].mean).toBeNull();
+  });
+
+  it('parses a mean metric snapshot: its metric, analysis and each mean', async () => {
+    const { result } = renderHook(() => useExperimentStream('exp-1'));
+
+    await act(async () => {
+      wsInstances[0].onopen?.();
+    });
+
+    const variant = (key: string, mean: number, isControl: boolean) => ({
+      key,
+      name: key,
+      participant_count: 2000,
+      conversion_count: 200,
+      conversion_rate: 0.1,
+      mean,
+      relative_lift: isControl ? 0 : 0.3,
+      p_value: isControl ? null : 0.007677,
+      is_control: isControl,
+    });
+    const raw = {
+      event: 'results_update',
+      experiment_id: 'exp-1',
+      timestamp: '2026-01-08T09:00:00Z',
+      status: 'active',
+      metric_name: 'Revenue',
+      analysis: 'mean',
+      variants: [variant('control', 5, true), variant('treatment', 6.5, false)],
+      total_participants: 4000,
+      days_running: 3,
+      is_significant: true,
+    };
+
+    await act(async () => {
+      wsInstances[0].onmessage?.({ data: JSON.stringify(raw) });
+    });
+
+    const snapshot = result.current.snapshot!;
+    expect(snapshot.analysis).toBe('mean');
+    expect(snapshot.metricName).toBe('Revenue');
+    expect(snapshot.variants.map((v) => v.mean)).toStrictEqual([5, 6.5]);
+    expect(snapshot.variants[1].conversionRate).toBe(0.1);
   });
 
   it('sends refresh action', async () => {

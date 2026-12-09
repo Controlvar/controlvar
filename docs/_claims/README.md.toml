@@ -385,11 +385,8 @@ text = "To compare values on a metric, run a multivariate experiment."
 by = ["exempt:advice"]
 
 [[unit]]
-text = "A revenue, count, duration or custom metric's breakdown and Live views are of the share of users who sent its event."
-by = [
-    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_other_analyses_of_a_revenue_metric_stay_on_the_share_of_buyers",
-    "test:backend/tests/integration/api/test_revenue_breakdown_share_of_buyers.py::test_a_revenue_metric_breakdown_is_the_share_of_buyers",
-]
+text = "CUPED does not analyse a revenue, count, duration or custom metric."
+by = ["test:backend/tests/integration/api/test_revenue_per_user_results.py::test_cuped_does_not_analyse_a_mean_metric"]
 
 [[unit]]
 text = "Variant weights must add up to exactly 100%; there is no separate experiment-level traffic allocation."

@@ -1467,7 +1467,7 @@
             "type": "string"
           },
           "engine_version": {
-            "default": "1.18.0",
+            "default": "1.19.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -1593,7 +1593,7 @@
             "type": "array"
           },
           "engine_version": {
-            "default": "1.18.0",
+            "default": "1.19.0",
             "description": "Statistics engine version that computed the current weights",
             "title": "Engine Version",
             "type": "string"
@@ -2029,7 +2029,7 @@
             "title": "Decision Reason"
           },
           "engine_version": {
-            "default": "1.18.0",
+            "default": "1.19.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -3499,7 +3499,7 @@
             "title": "Covariate Lookback Days"
           },
           "engine_version": {
-            "default": "1.18.0",
+            "default": "1.19.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -3826,13 +3826,23 @@
             "title": "Adjusted Alpha",
             "type": "number"
           },
+          "analysis": {
+            "default": "proportion",
+            "description": "How each segment's variants are compared, as in the results' metrics. 'proportion' for a conversion metric: each mean is the share of users who converted. 'mean' for a revenue, count, duration or custom metric: each mean is the mean per assigned user, compared by Welch's t-test. Older servers compared every metric as a proportion and do not send this field.",
+            "enum": [
+              "proportion",
+              "mean"
+            ],
+            "title": "Analysis",
+            "type": "string"
+          },
           "dimension": {
             "description": "The dimension used for segmentation (e.g. 'platform', 'country', 'user_tier').",
             "title": "Dimension",
             "type": "string"
           },
           "has_heterogeneous_effects": {
-            "description": "True when a test that the first treatment's difference from the control, in percentage points, is the same in every tested segment rejects at 1 minus the confidence level the results were computed at. The first treatment is the non-control variant whose name sorts first. A segment is tested only when, in both the control and that treatment, its users times the pooled conversion rate, and times one minus that rate, are each at least 10; with fewer than two tested segments it is false. An exploratory signal, not a confirmed finding.",
+            "description": "True when a test that the first treatment's difference from the control is the same in every tested segment rejects at 1 minus the confidence level the results were computed at. The first treatment is the non-control variant whose name sorts first. For a proportion the difference is in percentage points, and a segment is tested only when, in both the control and that treatment, its users times the pooled conversion rate, and times one minus that rate, are each at least 10. For a mean the test is Cochran's Q over the differences of the means per user, each weighted by one over Welch's variance, and a segment is tested only when at least 20 of its users in each of the two variants have a value. With fewer than two tested segments it is false. An exploratory signal, not a confirmed finding.",
             "title": "Has Heterogeneous Effects",
             "type": "boolean"
           },
@@ -3853,6 +3863,18 @@
             "description": "Always True.  Dimensional breakdowns are exploratory analyses and should not be used as primary decision criteria.",
             "title": "Is Exploratory",
             "type": "boolean"
+          },
+          "metric_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The metric the rows read: the experiment's primary metric, else the first the results list. Null when the experiment has no metric.",
+            "title": "Metric Id"
           },
           "segments": {
             "description": "Per-segment results: the 20 values with the most users, then `other` and `unknown`, each listed only when it has users.",
@@ -15012,7 +15034,7 @@
                 "type": "null"
               }
             ],
-            "description": "Two-sided confidence interval as (lower, upper).",
+            "description": "Two-sided confidence interval of mean as (lower, upper), at the breakdown's adjusted_alpha: Wilson's for a proportion, the t interval for a mean (null with fewer than 2 users or when no value differs).",
             "title": "Confidence Interval"
           },
           "conversions": {
@@ -15038,7 +15060,7 @@
             "type": "boolean"
           },
           "mean": {
-            "description": "Observed conversion rate in [0, 1] for conversion metrics, or arithmetic mean for continuous metrics.",
+            "description": "When the breakdown's analysis is 'proportion', the share of this variant's users in the segment who converted, in [0, 1]. When it is 'mean', the mean per assigned user of the metric's values over this variant's users in the segment, a user with no value counting 0: per variant, the rows' sample_size times mean add up to the results' total.",
             "title": "Mean",
             "type": "number"
           },
@@ -15051,7 +15073,7 @@
                 "type": "null"
               }
             ],
-            "description": "Two-sided p-value of Fisher's exact test against the control, the test the headline uses for a conversion rate. None for the control variant itself.",
+            "description": "Two-sided p-value against the control, unadjusted: Fisher's exact test when the analysis is 'proportion', the test the headline uses for a conversion rate; Welch's t-test when it is 'mean' (null with fewer than 2 users in either variant or when no value differs). None for the control variant itself.",
             "title": "P Value"
           },
           "sample_size": {

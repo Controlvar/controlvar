@@ -3984,6 +3984,10 @@ by = [
 ]
 
 [[unit]]
+text = "A revenue, count, duration or custom metric also carries analysis mean, and its variants mean, their mean per assigned user in the segment."
+by = ["test:backend/tests/integration/api/test_revenue_breakdown_mean_per_user.py::test_segmented_results_give_the_same_mean_per_user"]
+
+[[unit]]
 text = "The breakdown with a test per segment is GET /api/v1/results/{experiment_id}?breakdown= (see the guide)."
 by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot"]
 

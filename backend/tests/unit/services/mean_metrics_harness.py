@@ -4,8 +4,7 @@ Datasets and an in-memory database for the tests of the mean-metric views.
 A revenue, count, duration or custom metric is analysed by ``/results`` as
 its mean per assigned user, from the values ``mean_arms.prepare_mean_arms``
 reads, and so are the sequential and the Bayesian analyses, the sample-size
-plan and the daily series.  The other results views (live and the
-breakdown) still read the share of users who sent the event.
+plan, the daily series, the live stream and the breakdown.
 The tests that move each view onto the mean, and the test that no view moves
 without an engine bump (``test_mean_views_engine_bump.py``), share what is
 here:
@@ -56,7 +55,7 @@ from backend.app.models.experiment import Experiment, MetricType, Variant
 from backend.app.services import analysis_service as analysis_module
 from backend.app.services import event_matching, mean_arms
 from backend.app.services.analysis_service import AnalysisService
-from backend.app.services.event_matching import MetricEvents
+from backend.app.services.event_matching import MetricEvents, metric_events
 from backend.app.services.results_streaming_service import ResultsStreamingService
 from backend.app.services.segment_breakdown import Segment
 from backend.tests.unit.stats_validation.test_false_winner_unequal_split import (
@@ -442,7 +441,18 @@ def install(session: ViewsSession, monkeypatch: pytest.MonkeyPatch) -> None:
             by_day[_day(bought, first, count)].append(float(user.value))
         return by_day
 
-    def rows(_db, experiment_id, dimension, metrics, *, value_source=None):
+    def value_map(_db, experiment_id, variant_id, metric):
+        # Each buyer's value by user id, as the breakdown's reader keys it.
+        return {
+            user.user_id: float(user.value)
+            for user in _buyers(
+                session, experiment_id, variant_id, metric_events(metric)
+            )
+        }
+
+    def rows(
+        _db, experiment_id, dimension, metrics, *, value_source=None, members=False
+    ):
         metrics = list(metrics)
         if (
             str(experiment_id) != EXPERIMENT_ID
@@ -453,10 +463,13 @@ def install(session: ViewsSession, monkeypatch: pytest.MonkeyPatch) -> None:
             return []
         segments = []
         for platform in PLATFORMS:
-            members = [u for u in SHARE_IS_NOT_THE_MEAN if u.platform == platform]
+            in_segment = [u for u in SHARE_IS_NOT_THE_MEAN if u.platform == platform]
             users: Dict[str, int] = {}
-            for user in members:
+            ids: Dict[str, set] = {}
+            for user in in_segment:
                 users[user.variant_id] = users.get(user.variant_id, 0) + 1
+                if members:
+                    ids.setdefault(user.variant_id, set()).add(user.user_id)
             converters = {
                 events: {
                     variant_id: sum(
@@ -468,7 +481,9 @@ def install(session: ViewsSession, monkeypatch: pytest.MonkeyPatch) -> None:
                 }
                 for events in metrics
             }
-            segments.append(Segment(value=platform, users=users, converters=converters))
+            segments.append(
+                Segment(value=platform, users=users, converters=converters, members=ids)
+            )
         return segments
 
     monkeypatch.setattr(event_matching, "count_converting_users", converting)
@@ -478,6 +493,7 @@ def install(session: ViewsSession, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(AnalysisService, "event_counts", event_counts)
     monkeypatch.setattr(mean_arms, "_daily_assignments", daily_assignments)
     monkeypatch.setattr(mean_arms, "_daily_values", daily_values)
+    monkeypatch.setattr(mean_arms, "_value_map", value_map)
     monkeypatch.setattr(results_module, "segment_rows", rows)
 
 

@@ -644,6 +644,10 @@ GET /api/v1/experiments/{experiment_id}/segmented-results/{segment_by}
 
 See the [Dimensional Analysis Guide](../api/dimensional-analysis.md).
 
+For a revenue, count, duration or custom metric, each segment's value is its mean per assigned
+user, a user with none counting 0, and the column is headed with it, such as **Revenue per
+user**; each treatment is compared with the control by Welch's t-test.
+
 For an experiment that balances its split within groups, the **Breakdowns** tab opens on its
 balanced groups, from `GET /api/v1/results/{experiment_id}/balanced-groups` (beta); see
 [Balance the split within groups](balance-within-groups.md#on-the-results-page).

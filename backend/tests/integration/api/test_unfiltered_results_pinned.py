@@ -197,7 +197,31 @@ PINNED: Dict[str, Dict[str, str]] = {
             "21ad39134fb66e495c29d4cc6efd2b25ad41899b017023d98b9a1c05b0eba5fd"
         ),
     },
+    # #2214: a mean metric's live stream and breakdown read its values; the
+    # breakdown of this conversion metric gains the two names
+    # BREAKDOWN_KEYS, and engine_version is 1.19.0. Without the two and with
+    # the version set back, every document is 1.18.0's:
+    # test_the_breakdown_names_are_all_that_moved_from_1_18_0.
+    "1.19.0": {
+        "computed": "fba560d0e27007cca4c743d3ca3b23377da0789fa3db181614de15448ee06c71",
+        "cache_hit": "fba560d0e27007cca4c743d3ca3b23377da0789fa3db181614de15448ee06c71",
+        "alias": "fba560d0e27007cca4c743d3ca3b23377da0789fa3db181614de15448ee06c71",
+        "breakdown_tier": "0e11442d2cf3a890a362a28d605c6f5f898373954001daf9ced365bae92f870d",
+        "snapshot_frequentist": (
+            "fba560d0e27007cca4c743d3ca3b23377da0789fa3db181614de15448ee06c71"
+        ),
+        "snapshot_bayesian": (
+            "5eb69ded4f7d9638ea40abef7e9ece5c134750de27ad253460712b30638fdcbb"
+        ),
+        "snapshot_sequential": (
+            "21ad39134fb66e495c29d4cc6efd2b25ad41899b017023d98b9a1c05b0eba5fd"
+        ),
+    },
 }
+
+#: The keys 1.19.0 added to a breakdown (#2214): the metric it reads and how
+#: it compared the variants.
+BREAKDOWN_KEYS = ("metric_id", "analysis")
 
 #: The keys 1.14.0 added (#1934): on each metric, and on each of its variants.
 WINDOW_KEYS = ("conversion_window_hours", "open_window_users")
@@ -700,16 +724,80 @@ def without_the_bayesian_keys(document: Any) -> Tuple[Any, Tuple[int, int, int]]
     return stripped, (touched["bayesian"], touched["posteriors"], touched["versions"])
 
 
-def test_only_the_engine_version_moved_from_1_17_0():
-    """Byte for byte (#2214): every pinned document of this engine, with its
-    engine version set back, has 1.17.0's digest. 1.18.0 changes a mean
-    metric's sample-size plan and daily series, which no document here
-    holds."""
-    assert ENGINE_VERSION == "1.18.0"
+def without_the_breakdown_keys(document: Any) -> Tuple[Any, int]:
+    """*document* without exactly the ``BREAKDOWN_KEYS`` of its breakdown,
+    after checking they name the primary metric compared as a proportion; and
+    how many breakdowns that touched.  Each test below that compares with an
+    earlier engine's pin takes them out first."""
+    touched = 0
+
+    def walk(value: Any) -> Any:
+        nonlocal touched
+        if isinstance(value, list):
+            return [walk(v) for v in value]
+        if not isinstance(value, dict):
+            return value
+        out = {}
+        for key, item in value.items():
+            if key == "breakdown" and isinstance(item, dict):
+                assert item["analysis"] == "proportion", item["analysis"]
+                assert item["metric_id"] == str(PURCHASE_ID), item["metric_id"]
+                out[key] = walk(
+                    {k: v for k, v in item.items() if k not in BREAKDOWN_KEYS}
+                )
+                touched += 1
+            else:
+                out[key] = walk(item)
+        return out
+
+    return walk(document), touched
+
+
+def as_1_18_0(document: Any) -> Tuple[Any, Tuple[int, int]]:
+    """*document* without exactly the ``BREAKDOWN_KEYS`` of its breakdown and
+    with each ``engine_version`` 1.19.0 set back to 1.18.0; and how many
+    breakdowns and versions that touched."""
+    without, breakdowns = without_the_breakdown_keys(document)
+    stripped, versions = with_the_engine_version_set_back(without, "1.18.0")
+    return stripped, (breakdowns, versions)
+
+
+def test_the_breakdown_names_are_all_that_moved_from_1_18_0():
+    """Byte for byte (#2214): every pinned document of this engine, without
+    exactly the two names 1.19.0 added to the breakdown and with its engine
+    version set back, has 1.18.0's digest. 1.19.0 changes a mean metric's
+    live stream and breakdown; this breakdown is of the primary metric, a
+    conversion, so none of its numbers moved."""
+    assert ENGINE_VERSION == "1.19.0"
     golden = _golden()["documents"]
     counts = {}
     for name, document in golden.items():
-        stripped, counts[name] = with_the_engine_version_set_back(document, "1.17.0")
+        stripped, counts[name] = as_1_18_0(document)
+        assert digest(stripped) == PINNED["1.18.0"][name], name
+    # The breakdown in its own document; the Bayesian block's engine version
+    # in every document but the sequential snapshot.
+    assert counts == {
+        "computed": (0, 1),
+        "cache_hit": (0, 1),
+        "alias": (0, 1),
+        "breakdown_tier": (1, 1),
+        "snapshot_frequentist": (0, 1),
+        "snapshot_bayesian": (0, 1),
+        "snapshot_sequential": (0, 0),
+    }
+
+
+def test_only_the_engine_version_moved_from_1_17_0():
+    """Byte for byte (#2214): every pinned document of this engine, without
+    the breakdown's ``BREAKDOWN_KEYS`` and with its engine version set back,
+    has 1.17.0's digest. 1.18.0 changes a mean metric's sample-size plan and
+    daily series, which no document here holds."""
+    assert ENGINE_VERSION == "1.19.0"
+    golden = _golden()["documents"]
+    counts = {}
+    for name, document in golden.items():
+        without, _ = without_the_breakdown_keys(document)
+        stripped, counts[name] = with_the_engine_version_set_back(without, "1.17.0")
         assert digest(stripped) == PINNED["1.17.0"][name], name
     # The Bayesian block's engine version, in every document but the
     # sequential snapshot.
@@ -729,11 +817,12 @@ def test_the_bayesian_keys_are_all_that_moved_from_1_15_0():
     exactly the Bayesian keys and the posteriors' family, and with its engine
     version set back, has 1.15.0's digest. The fixture's primary is a
     conversion, so no number of its Bayesian analysis moved."""
-    assert ENGINE_VERSION == "1.18.0"
+    assert ENGINE_VERSION == "1.19.0"
     golden = _golden()["documents"]
     counts = {}
     for name, document in golden.items():
-        as_1_16_0, _ = with_the_engine_version_set_back(document, "1.16.0")
+        without, _ = without_the_breakdown_keys(document)
+        as_1_16_0, _ = with_the_engine_version_set_back(without, "1.16.0")
         stripped, counts[name] = without_the_bayesian_keys(as_1_16_0)
         assert digest(stripped) == PINNED["1.15.0"][name], name
     # One Bayesian analysis of two variants, and its engine version, in every
@@ -754,11 +843,12 @@ def test_the_sequential_keys_are_all_that_moved_from_1_14_0():
     the Bayesian keys 1.16.0 added and exactly the two sequential keys, and
     with its engine version set back, has 1.14.0's digest. The fixture's
     primary is a conversion, so no number of its sequential analysis moved."""
-    assert ENGINE_VERSION == "1.18.0"
+    assert ENGINE_VERSION == "1.19.0"
     golden = _golden()["documents"]
     counts = {}
     for name, document in golden.items():
-        as_1_16_0, _ = with_the_engine_version_set_back(document, "1.16.0")
+        without, _ = without_the_breakdown_keys(document)
+        as_1_16_0, _ = with_the_engine_version_set_back(without, "1.16.0")
         as_1_15_0, _ = without_the_bayesian_keys(as_1_16_0)
         stripped, counts[name] = without_the_sequential_keys(as_1_15_0)
         assert digest(stripped) == PINNED["1.14.0"][name], name
@@ -782,11 +872,12 @@ def test_the_window_keys_are_all_that_moved_from_1_13_0():
     exactly the two window keys, and with its engine version set back, has
     1.13.0's digest, so the pins above are main's answers with nothing else
     moved."""
-    assert ENGINE_VERSION == "1.18.0"
+    assert ENGINE_VERSION == "1.19.0"
     golden = _golden()["documents"]
     counts = {}
     for name, document in golden.items():
-        as_1_16_0, _ = with_the_engine_version_set_back(document, "1.16.0")
+        without, _ = without_the_breakdown_keys(document)
+        as_1_16_0, _ = with_the_engine_version_set_back(without, "1.16.0")
         as_1_15_0, _ = without_the_bayesian_keys(as_1_16_0)
         as_1_14_0, _ = without_the_sequential_keys(as_1_15_0)
         stripped, counts[name] = without_the_window_keys(as_1_14_0)
@@ -834,11 +925,12 @@ def test_one_primary_moves_only_the_engine_version():
     several, is analysed on. This one has exactly one primary, so every
     pinned document of this engine, with its engine version set back to
     1.16.0, has 1.16.0's digest: nothing else moved."""
-    assert ENGINE_VERSION == "1.18.0"
+    assert ENGINE_VERSION == "1.19.0"
     golden = _golden()["documents"]
     counts = {}
     for name, document in golden.items():
-        set_back, counts[name] = with_the_engine_version_set_back(document, "1.16.0")
+        without, _ = without_the_breakdown_keys(document)
+        set_back, counts[name] = with_the_engine_version_set_back(without, "1.16.0")
         assert digest(set_back) == PINNED["1.16.0"][name], name
     # The Bayesian block's engine version; the sequential snapshot has none.
     assert counts == {

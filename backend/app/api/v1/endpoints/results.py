@@ -85,6 +85,9 @@ from backend.app.services.mean_arms import (
     PreparedMeanArms,
     control_mean_and_std_dev,
     prepare_mean_arms,
+    prepare_segment_mean_arms,
+    reads_values,
+    welch_arms,
 )
 from backend.app.services.power_calculator_service import (
     SAMPLE_SIZE_NOT_FINITE_MESSAGE,
@@ -269,10 +272,20 @@ def _compute_dimensional_breakdown(
     response lists first, so per variant the rows add up to that metric's
     headline.  DimensionalAnalysisService computes the statistics.
 
+    For a revenue, count, duration or custom metric each row's ``mean`` is
+    the mean per assigned user of the segment's users, from the values
+    ``/results`` reads (``mean_arms.prepare_segment_mean_arms``), so per
+    variant the rows' users times their means add up to the headline's
+    total; each treatment is compared with the segment's control by Welch's
+    t-test (``mean_arms.welch_arms``) and the heterogeneity test is Cochran's
+    Q (``detect_mean_hte``).  A conversion metric's rows are the share of
+    users, as before.  The response names the metric (``metric_id``) and how
+    it was compared (``analysis``).
+
     ``base_alpha`` is 1 minus the confidence level the results are computed
     at, and has no default.  Each segment is tested at ``base_alpha`` divided
     by the number of segments (Bonferroni); the heterogeneity test across the
-    segments (``detect_hte``) at ``base_alpha`` itself.
+    segments (``detect_hte``, ``detect_mean_hte``) at ``base_alpha`` itself.
 
     ``value_source`` is passed to ``segment_rows`` when given: the
     balanced-groups route passes ``stored_strata``.  ``/results`` passes
@@ -306,12 +319,35 @@ def _compute_dimensional_breakdown(
     experiment = db.query(Experiment).filter(Experiment.id == experiment_id).first()
     metrics = AnalysisService._ordered_metrics(experiment) if experiment else []
     events = metric_events(metrics[0]) if metrics else None
+    as_mean = bool(metrics) and reads_values(metrics[0])
 
-    if value_source is None:
+    if value_source is None and not as_mean:
         rows = segment_rows(db, experiment_id, dimension, [events])
-    else:
+    elif value_source is None:
+        rows = segment_rows(db, experiment_id, dimension, [events], members=True)
+    elif not as_mean:
         rows = segment_rows(
             db, experiment_id, dimension, [events], value_source=value_source
+        )
+    else:
+        rows = segment_rows(
+            db,
+            experiment_id,
+            dimension,
+            [events],
+            value_source=value_source,
+            members=True,
+        )
+    if as_mean:
+        return _mean_breakdown(
+            experiment,
+            metrics[0],
+            events,
+            rows,
+            experiment_variants,
+            dimension,
+            db,
+            base_alpha,
         )
     for row in rows:
         # Every variant is listed, with zero counts where it has no users.
@@ -345,7 +381,87 @@ def _compute_dimensional_breakdown(
         if segments
         else base_alpha
     )
+    return _breakdown_response(
+        dimension,
+        segment_results,
+        has_hte,
+        adjusted_alpha,
+        metric_id=_metric_id(metrics[0]) if metrics else None,
+        analysis="proportion",
+    )
 
+
+def _metric_id(metric: Any) -> Optional[str]:
+    """A metric's id as text, None for an object without one."""
+    metric_id = getattr(metric, "id", None)
+    return None if metric_id is None else str(metric_id)
+
+
+def _mean_breakdown(
+    experiment: Experiment,
+    metric: Metric,
+    events: Any,
+    rows: List[Any],
+    experiment_variants: List[Tuple[str, str, bool]],
+    dimension: str,
+    db: Session,
+    base_alpha: float,
+) -> DimensionalBreakdownResponse:
+    """``_compute_dimensional_breakdown`` for a revenue, count, duration or
+    custom metric: each row's arms hold its members' values
+    (``prepare_segment_mean_arms``), compared by Welch's t-test at the
+    Bonferroni threshold (``welch_arms``), and the heterogeneity test is
+    Cochran's Q at ``base_alpha`` (``detect_mean_hte``)."""
+    dim_service = DimensionalAnalysisService()
+    names = {vid: (name, is_control) for vid, name, is_control in experiment_variants}
+    segments = []
+    for row in rows:
+        listed = [vid for vid, _, _ in experiment_variants] + [
+            vid for vid in row.users if vid not in names
+        ]
+        counts = [
+            {
+                "variant_id": vid,
+                "variant_name": names.get(vid, (vid, False))[0],
+                "is_control": names.get(vid, (vid, False))[1],
+                "sample_size": row.users.get(vid, 0),
+                "conversions": row.converters[events].get(vid, 0),
+            }
+            for vid in listed
+        ]
+        segments.append((counts, row.members))
+    adjusted_alpha = (
+        dim_service.get_adjusted_alpha(base_alpha, len(rows)) if rows else base_alpha
+    )
+    prepared = prepare_segment_mean_arms(
+        AnalysisService(db), experiment, metric, segments
+    )
+    arms = {
+        row.value: welch_arms(segment, adjusted_alpha)
+        for row, segment in zip(rows, prepared)
+    }
+    segment_results = dim_service.compute_mean_segment_results(arms, adjusted_alpha)
+    has_hte = dim_service.detect_mean_hte(list(arms.values()), alpha=base_alpha)
+    return _breakdown_response(
+        dimension,
+        segment_results,
+        has_hte,
+        adjusted_alpha,
+        metric_id=_metric_id(metric),
+        analysis="mean",
+    )
+
+
+def _breakdown_response(
+    dimension: str,
+    segment_results: List[Any],
+    has_hte: bool,
+    adjusted_alpha: float,
+    *,
+    metric_id: Optional[str],
+    analysis: str,
+) -> DimensionalBreakdownResponse:
+    """The breakdown's response from the service's rows."""
     hte_warning = (
         (
             "The first treatment's difference from the control varies between "
@@ -384,6 +500,8 @@ def _compute_dimensional_breakdown(
 
     return DimensionalBreakdownResponse(
         dimension=dimension,
+        metric_id=metric_id,
+        analysis=analysis,
         is_exploratory=True,
         adjusted_alpha=adjusted_alpha,
         has_heterogeneous_effects=has_hte,

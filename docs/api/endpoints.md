@@ -2192,7 +2192,9 @@ See [Dimensional Analysis Guide](dimensional-analysis.md) for full documentation
 GET /api/v1/experiments/{experiment_id}/segmented-results/{segment_by}
 ```
 Returns counts per segment of `segment_by`, variant and metric, with no significance test;
-an experiment in `draft` answers `400`. The breakdown with a test per segment is
+an experiment in `draft` answers `400`. A revenue, count, duration or custom metric also
+carries `analysis` `mean`, and its variants `mean`, their mean per assigned user in the
+segment. The breakdown with a test per segment is
 `GET /api/v1/results/{experiment_id}?breakdown=` (see the guide).
 
 **Query params:** `metric_id` (one metric only), `skip_cache` (default `false`)

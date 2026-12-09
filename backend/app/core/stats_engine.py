@@ -126,6 +126,17 @@ import numpy as np
 #: ``/daily-results``) gives the mean per assigned user by day from those
 #: values, instead of the share of users who sent the event, and carries
 #: ``analysis``.  A conversion metric gives 1.17.0's numbers.
+#: 1.19.0 (#2214): the live results stream of a revenue, count, duration or
+#: custom metric gives each variant's ``mean`` per assigned user, on the
+#: values ``/results`` reads, and its ``relative_lift`` and ``p_value`` on the
+#: means by Welch's t-test, instead of on the share of users who sent the
+#: event; the snapshot carries ``metric_name`` and ``analysis``.  Its
+#: breakdowns (``/results?breakdown=`` and ``/balanced-groups``' groups) give
+#: each segment's mean per assigned user with a t interval, each treatment
+#: against the control by Welch's t-test, and the heterogeneity flag by
+#: Cochran's Q; the breakdown carries ``metric_id`` and ``analysis``, and
+#: ``/segmented-results`` a ``mean`` per variant.  A conversion metric gives
+#: 1.18.0's numbers.
 #:
 #: The rule: an engine-changing PR bumps ``ENGINE_VERSION`` to the next minor
 #: and appends it to ``RELEASED_ENGINE_VERSIONS`` ("frozen on main", in
@@ -137,7 +148,7 @@ import numpy as np
 #: path stamping ``engine_version`` returns, caches or persists: results and
 #: its snapshots, Bayesian, CUPED, sequential, and the bandit's state, history
 #: and status.  A revert of an engine-changing PR bumps again.
-ENGINE_VERSION: str = "1.18.0"
+ENGINE_VERSION: str = "1.19.0"
 
 #: Mask that keeps the derived seed inside the signed 64-bit range.
 _SEED_MASK = (1 << 63) - 1

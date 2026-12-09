@@ -1909,6 +1909,14 @@ text = "See the Dimensional Analysis Guide."
 by = ["exempt:navigation"]
 
 [[unit]]
+text = "For a revenue, count, duration or custom metric, each segment's value is its mean per assigned user, a user with none counting 0, and the column is headed with it, such as Revenue per user; each treatment is compared with the control by Welch's t-test."
+by = [
+    "test:backend/tests/unit/services/test_breakdown_of_a_mean.py::test_each_segment_reads_its_users_values",
+    "test:backend/tests/unit/services/test_breakdown_of_a_mean.py::test_each_treatment_is_welchs_t_test_against_its_segment_control",
+    "test:frontend/src/tests/components/SegmentComparisonTable.mean.test.tsx::heads the column with the metric's per-user label and shows amounts (C1)",
+]
+
+[[unit]]
 text = "For an experiment that balances its split within groups, the Breakdowns tab opens on its balanced groups, from GET /api/v1/results/{experiment_id}/balanced-groups (beta); see Balance the split within groups."
 by = [
     "test:frontend/src/tests/pages/results-balanced-groups.test.tsx::lists Platform (balanced) first and chooses it, from the balanced-groups route",

@@ -135,8 +135,7 @@ step: [Guided examples](https://docs.controlvar.com/guides/guided-examples/).
 
 - A flag's split, 3 to 10 values by weight, records no exposure and measures nothing. To
   compare values on a metric, run a multivariate experiment.
-- A revenue, count, duration or custom metric's breakdown and Live views are of the share of
-  users who sent its event.
+- CUPED does not analyse a revenue, count, duration or custom metric.
 - Variant weights must add up to exactly 100%; there is no separate experiment-level traffic
   allocation.
 - Experiments and event tracking run in production only: a staging or development API key, which
