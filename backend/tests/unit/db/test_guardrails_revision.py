@@ -80,7 +80,7 @@ def test_it_extends_t1932_experiment_coverage_and_fits_the_version_table():
 
 def test_this_revision_is_extended_by_t2217_alert_hooks_and_nothing_else():
     """``t2217_alert_hooks`` (#2217) is its only child, and the heads test
-    is the core head's now (``test_alert_hooks_revision.py``)."""
+    is the core head's now (``test_metric_library_revision.py``)."""
     script = _script()
     children = [
         r.revision

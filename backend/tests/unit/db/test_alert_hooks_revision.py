@@ -1,8 +1,8 @@
 """``t2217_alert_hooks``, read without a database (#2217).
 
 * Its id fits ``alembic_version.version_num`` (32 characters), its
-  ``down_revision`` is the literal ``t2218_guardrails``, and the heads are
-  exactly this revision and, in a full tree, the modules head.
+  ``down_revision`` is the literal ``t2218_guardrails``, and its only child
+  is ``t2213_metric_library`` (#2213).
 * The migration creates the model's columns with the model's types, lengths,
   nullability and server defaults, the model's named unique constraint and
   checks (word for word), the index the models' base puts on ``created_at``,
@@ -66,11 +66,18 @@ def test_it_extends_t2218_guardrails_and_fits_the_version_table():
     assert len(revision.revision) <= 32
 
 
-def test_the_heads_are_this_revision_and_in_a_full_tree_the_modules_head():
-    expected = {REVISION}
-    if (REPO_ROOT / "modules").is_dir():
-        expected.add("modules_0006_saml_requests")
-    assert set(_script().get_heads()) == expected
+def test_this_revision_is_extended_by_t2213_metric_library_and_nothing_else():
+    """``t2213_metric_library`` (#2213) is its only child, and the heads test
+    is the core head's now (``test_metric_library_revision.py``)."""
+    script = _script()
+    children = [
+        r.revision
+        for r in script.walk_revisions()
+        if r.down_revision == REVISION
+        or (isinstance(r.down_revision, tuple) and REVISION in r.down_revision)
+    ]
+    assert children == ["t2213_metric_library"]
+    assert REVISION not in script.get_heads()
 
 
 class _Recorder:

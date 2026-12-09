@@ -65,14 +65,18 @@ def test_each_document_names_a_target_that_crosses_this_revision():
 
 def test_the_page_names_the_target_that_undoes_this_revision_alone():
     """The migrations page gives ``downgrade t2218_guardrails``, the
-    command that undoes this revision and nothing else."""
+    command that, from a release that carries no later revision, undoes this
+    revision and nothing else."""
     named = {
         mention.target
         for mention in crossings(mentions())
         if mention.source == "migrations.md"
     }
     assert "t2218_guardrails" in named, sorted(named)
-    assert unapplied(_script(), "t2218_guardrails") == [REVISION]
+    assert unapplied(_script(), "t2218_guardrails") == [
+        "t2213_metric_library",
+        REVISION,
+    ]
 
 
 def test_every_target_that_crosses_this_revision_says_it_drops_the_table():

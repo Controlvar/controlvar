@@ -61,11 +61,11 @@ PREVIOUS_CORE_HEAD = "d12cbd384bbe"
 #: windows), ``t2013_flag_approvals`` (flag approvals),
 #: ``t2014_flag_prerequisites`` (flag prerequisites),
 #: ``t1932_experiment_coverage`` (experiment coverage),
-#: ``t2218_guardrails`` (guardrails) and ``t2217_alert_hooks`` (alert
-#: hooks) find their
+#: ``t2218_guardrails`` (guardrails), ``t2217_alert_hooks`` (alert
+#: hooks) and ``t2213_metric_library`` (the metric library) find their
 #: objects already built by
 #: ``create_all`` and add none.
-CORE_HEAD = "t2217_alert_hooks"
+CORE_HEAD = "t2213_metric_library"
 #: Tables that a later core revision's downgrade drops: a downgrade from the
 #: head to this test's target unapplies those revisions too.  ``d29a479daafe``
 #: (#445) drops ``holdout_population``; ``37dcb2969766`` (#440) drops
@@ -75,7 +75,8 @@ CORE_HEAD = "t2217_alert_hooks"
 #: (#1812) drops ``user_totp``; ``t449_identity_aliases`` (#449) drops
 #: ``identity_aliases``; ``t2011_flag_environments`` (#2011) drops
 #: ``flag_environment_settings``; ``t2013_flag_approvals`` (#2013) drops
-#: ``flag_environment_policies`` and ``flag_approval_requests``.
+#: ``flag_environment_policies`` and ``flag_approval_requests``;
+#: ``t2213_metric_library`` (#2213) drops ``library_metrics``.
 LATER_DOWNGRADE_TABLES = {
     "holdout_population",
     "segment_members",
@@ -90,6 +91,7 @@ LATER_DOWNGRADE_TABLES = {
     "flag_prerequisites",
     "guardrails",
     "alert_hooks",
+    "library_metrics",
 }
 #: ``feature_flags`` columns a later core revision's downgrade drops:
 #: ``607c51a59bf5`` (#1497) drops a flag's value type and its two values;

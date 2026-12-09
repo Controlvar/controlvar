@@ -60,7 +60,9 @@ pytestmark = [pytest.mark.integration]
 #: This revision, and the core revision it extends.
 REVISION = "607c51a59bf5"
 PREVIOUS_CORE_HEAD = "4c2c09a2b3e8"
-#: The core head of this tree: ``t2217_alert_hooks`` (#2217), whose downgrade
+#: The core head of this tree: ``t2213_metric_library`` (#2213), whose downgrade
+#: drops ``metrics.library_metric_id`` and ``library_metrics``, after
+#: ``t2217_alert_hooks`` (#2217), whose downgrade
 #: drops ``alert_hooks``, after ``t2218_guardrails`` (#2218), whose downgrade
 #: drops ``guardrails``, after ``t1932_experiment_coverage`` (#1932), whose
 #: downgrade drops ``experiments.coverage_percentage``, after
@@ -83,7 +85,7 @@ PREVIOUS_CORE_HEAD = "4c2c09a2b3e8"
 #: ``rollout_stages.started_at`` and refuses nothing, after ``85dd4796bb8b``
 #: (#1543), the revision after this one, whose downgrade drops the table
 #: ``event_dedup_keys``.
-CORE_HEAD = "t2217_alert_hooks"
+CORE_HEAD = "t2213_metric_library"
 #: Tables a later core revision's downgrade drops: a downgrade from the head to
 #: this test's target unapplies those revisions too.
 LATER_DOWNGRADE_TABLES = {
@@ -98,6 +100,7 @@ LATER_DOWNGRADE_TABLES = {
     "flag_prerequisites",
     "guardrails",
     "alert_hooks",
+    "library_metrics",
 }
 #: ``feature_flags`` columns a later core revision's downgrade drops, too.
 LATER_DOWNGRADE_COLUMNS = {"split"}

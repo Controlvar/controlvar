@@ -7,7 +7,7 @@ what the release still serving answers once the downgrade has committed, in
 each of the three documents (for the workflow, inside its clause about this
 revision), that nothing restores the values, the bound, and that the sections
 about the revisions below it say this one is undone before them
-(``t2217_alert_hooks``, #2217, is undone first now). The answers are the
+(``t2213_metric_library``, #2213, is undone first now). The answers are the
 ones
 ``test_experiment_coverage_migration.py::test_this_release_answers_500_where_it_reads_an_experiment_on_the_downgraded_schema``
 measures. The undo command is given inline on the page, not in a block of its
@@ -173,8 +173,8 @@ def test_the_page_gives_the_undo_command_inline_and_says_what_it_drops():
         for s in _markdown_sections(MIGRATIONS_PAGE.read_text(encoding="utf-8"))
         if s.startswith(f"### {PAGE_SECTION}\n")
     ]
-    # The page's general commands follow ``t2217_alert_hooks``' section now
-    # (#2217), two sections after this one.
+    # The page's general commands follow ``t2213_metric_library``' section
+    # now (#2213), three sections after this one.
     assert "Roll back to a specific revision:" not in raw
     assert "```" not in raw
 
@@ -244,7 +244,7 @@ def test_the_sections_below_it_say_what_this_revision_adds_to_the_outage(path, h
 
 #: The sentence each section about an earlier revision carries. This
 #: revision's downgrade is not the first of the run any more:
-#: ``t2217_alert_hooks``' (#2217) is.
+#: ``t2213_metric_library``' (#2213) is.
 FROM_THIS_RELEASE = (
     f"From a release that carries `{REVISION}`, it also runs that revision's "
     "downgrade, which drops `experiments.coverage_percentage`, every "

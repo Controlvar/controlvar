@@ -45,9 +45,12 @@ CORE_VERSIONS = REPO_ROOT / "backend" / "app" / "db" / "migrations" / "versions"
 
 pytestmark = pytest.mark.unit
 
-#: The core chain's head: the alert hooks table (#2217).
-CORE_HEAD = "t2217_alert_hooks"
-#: The guardrails table (#2218), the revision before it.
+#: The core chain's head: the metric library's table, and each metric's link
+#: to one (#2213).
+CORE_HEAD = "t2213_metric_library"
+#: The alert hooks table (#2217), the revision before it.
+ALERT_HOOKS = "t2217_alert_hooks"
+#: The guardrails table (#2218), the revision before that.
 GUARDRAILS = "t2218_guardrails"
 #: Each experiment's traffic coverage (#1932), the revision before that.
 EXPERIMENT_COVERAGE = "t1932_experiment_coverage"
@@ -196,6 +199,7 @@ CORE_PLAN = [
     FLAG_PREREQUISITES,
     EXPERIMENT_COVERAGE,
     GUARDRAILS,
+    ALERT_HOOKS,
     CORE_HEAD,
 ]
 
@@ -204,7 +208,7 @@ CORE_PLAN = [
 #: whole reason the edge exists, and before the core marker and everything the
 #: core chain adds after it.
 FULL_PLAN = [
-    *CORE_PLAN[:-25],
+    *CORE_PLAN[:-26],
     *MODULES_BRANCH_PLAN,
     CORE_MARKER,
     SDK_COUNTERS,
@@ -230,6 +234,7 @@ FULL_PLAN = [
     FLAG_PREREQUISITES,
     EXPERIMENT_COVERAGE,
     GUARDRAILS,
+    ALERT_HOOKS,
     CORE_HEAD,
 ]
 
@@ -350,9 +355,9 @@ def test_unapplying_the_branch_is_one_revision_and_modules_at_base_is_all_of_the
     assert _downgrade_plan(script, UNAPPLY_WHOLE_MODULES_BRANCH) == list(
         reversed(MODULES_BRANCH_PLAN)
     )
-    # 55: the 49 core revisions (through t2217_alert_hooks, #2217) and the
+    # 56: the 50 core revisions (through t2213_metric_library, #2213) and the
     # branch's 6.
-    assert len(_downgrade_plan(script, "modules@base")) == len(FULL_PLAN) == 55
+    assert len(_downgrade_plan(script, "modules@base")) == len(FULL_PLAN) == 56
 
 
 #: A command line, not a mention of one: the three documents all warn about

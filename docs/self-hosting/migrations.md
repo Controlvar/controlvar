@@ -91,7 +91,8 @@ docker compose exec api python -m alembic -c backend/app/db/alembic.ini history
 Output, for example:
 
 ```text
-t2218_guardrails -> t2217_alert_hooks (head), Alert hooks: the table through which an outside alert rolls flags back
+t2217_alert_hooks -> t2213_metric_library (head), Metric library: the library_metrics table, and each metric's link to one
+t2218_guardrails -> t2217_alert_hooks, Alert hooks: the table through which an outside alert rolls flags back
 t1932_experiment_coverage -> t2218_guardrails, Guardrails: the table of harm thresholds on experiment metrics and rollout schedules
 t2014_flag_prerequisites -> t1932_experiment_coverage, Experiment coverage: the share of eligible users each experiment enrols
 t2013_flag_approvals -> t2014_flag_prerequisites, Flag prerequisites: the flags each flag requires
@@ -128,7 +129,7 @@ docker compose exec api python -m alembic -c backend/app/db/alembic.ini current
 Output, for a full install (a core install prints the first line only):
 
 ```text
-t2217_alert_hooks (head)
+t2213_metric_library (head)
 modules_0006_saml_requests (head)
 ```
 
@@ -522,9 +523,14 @@ Past `t2218_guardrails` it also runs that revision's downgrade, which drops
 the table `guardrails`: every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
 
-Past `t2217_alert_hooks` it first runs that revision's downgrade, which drops
+Past `t2217_alert_hooks` it also runs that revision's downgrade, which drops
 the table `alert_hooks`: every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+
+Past `t2213_metric_library` it first runs that revision's downgrade, which
+drops `metrics.library_metric_id` and the table `library_metrics`: every
+metric's link to a library metric and every library metric (see
+[`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 ### `d29a479daafe` records who each global holdout covers
 
@@ -648,9 +654,13 @@ experiment's traffic coverage (see
 From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
-From a release that carries `t2217_alert_hooks`, it first runs that
+From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 ### `4c2c09a2b3e8` keeps rollback records without a safety configuration
 
@@ -758,9 +768,13 @@ experiment's traffic coverage (see
 From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
-From a release that carries `t2217_alert_hooks`, it first runs that
+From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 ### `85dd4796bb8b` stores an event sent again with its event_id once
 
@@ -865,9 +879,13 @@ experiment's traffic coverage (see
 From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
-From a release that carries `t2217_alert_hooks`, it first runs that
+From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 On Helm, run the same command in an API pod with `kubectl exec`. Once the
 database is at the previous release's heads, start the previous release. The
@@ -958,9 +976,13 @@ experiment's traffic coverage (see
 From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
-From a release that carries `t2217_alert_hooks`, it first runs that
+From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 On Helm, run the same command in an API pod with `kubectl exec`. The upgrade
 cannot be emitted as SQL (`--sql`).
@@ -1027,9 +1049,13 @@ experiment's traffic coverage (see
 From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
-From a release that carries `t2217_alert_hooks`, it first runs that
+From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1090,9 +1116,13 @@ experiment's traffic coverage (see
 From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
-From a release that carries `t2217_alert_hooks`, it first runs that
+From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1163,9 +1193,13 @@ experiment's traffic coverage (see
 From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
-From a release that carries `t2217_alert_hooks`, it first runs that
+From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1267,9 +1301,13 @@ experiment's traffic coverage (see
 From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
-From a release that carries `t2217_alert_hooks`, it first runs that
+From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1356,9 +1394,13 @@ experiment's traffic coverage (see
 From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
-From a release that carries `t2217_alert_hooks`, it first runs that
+From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 A downgrade that also undoes `t2011_flag_environments` is one run. It holds
 `feature_flags` while it waits for `api_keys`, and an SDK request reads
@@ -1433,9 +1475,13 @@ experiment's traffic coverage (see
 From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
-From a release that carries `t2217_alert_hooks`, it first runs that
+From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 A downgrade that also undoes `t2012_flag_split` is one run: while that revision
 refuses, nothing of either is changed, and the windows stay.
@@ -1516,9 +1562,13 @@ experiment's traffic coverage (see
 From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
-From a release that carries `t2217_alert_hooks`, it first runs that
+From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1576,9 +1626,13 @@ revision is changed, and every experiment keeps its coverage.
 From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
-From a release that carries `t2217_alert_hooks`, it first runs that
+From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1634,9 +1688,13 @@ this undoes this revision alone, and drops every experiment's coverage:
 From a release that carries `t2218_guardrails`, it also runs that
 revision's downgrade, which drops `guardrails`, every guardrail (see
 [`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
-From a release that carries `t2217_alert_hooks`, it first runs that
+From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 A downgrade that also undoes an earlier revision is one run. It takes
 `experiments` first and holds it until it commits, so assignment, event
@@ -1647,6 +1705,8 @@ each of `feature_flags` and `flag_prerequisites`, then 0.5 seconds for each of
 `flag_approval_requests`, `users` and `flag_environment_policies`. An SDK whose
 timeout is shorter serves its default experience meanwhile. From a release
 that carries `t2218_guardrails`, that revision's waits come before these.
+From a release that carries `t2213_metric_library`, that revision's waits
+come before those.
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1687,7 +1747,8 @@ analyze or schema change of it, holds up. Once taken, both are held until the
 whole upgrade commits: until then creating an experiment, changing a draft's
 metrics, deleting an experiment or a flag, and every write to a rollout
 schedule (the scheduler's included) wait; reads, assignment, tracking and flag
-evaluation go on. A lock that cannot be taken within its
+evaluation go on; in an upgrade that also runs `t2213_metric_library`, a read
+of `metrics` can wait up to 0.5 s. A lock that cannot be taken within its
 bound, or a deadlock, stops the upgrade with nothing applied, no other
 revision of the same run included, and it is simply run again.
 
@@ -1706,9 +1767,13 @@ revision's own `down_revision` is `t1932_experiment_coverage`, and, from a
 release that carries no later revision,
 `docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t1932_experiment_coverage`
 undoes this revision alone.
-From a release that carries `t2217_alert_hooks`, it first runs that
+From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1731,11 +1796,66 @@ is simply run again.
 `alert_hooks` and every alert hook in it, and no other table. It does not
 refuse, and nothing restores the hooks: an upgrade afterwards creates the
 table empty. Neither direction can be emitted as SQL (`--sql`). This
-revision's own `down_revision` is `t2218_guardrails`, and
+revision's own `down_revision` is `t2218_guardrails`, and, from a
+release that carries no later revision,
 `docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2218_guardrails`
+undoes this revision alone.
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
+
+On Helm, run the same command in an API pod with `kubectl exec`.
+
+### `t2213_metric_library` adds the metric library
+
+This revision adds the table `library_metrics`, where a metric is defined once
+to be copied into experiments, with the checks `check_library_metric_type` and
+`check_library_metric_conversion_window` and the unique index
+`uq_library_metrics_active_name`, and the column `library_metric_id` (`uuid`)
+to `metrics`, which records the library metric a metric was copied from. The
+table references no other table, and the column has no foreign key, no index
+and no default. Nothing reads or writes either yet: after the upgrade the
+table is empty and every metric's link is empty.
+
+The previous release, 0.50.0, runs against this schema unchanged: it names
+neither the table nor the column, and a metric it creates has no link.
+
+This upgrade waits at most 0.25 s to create the table, then at most 0.5 s for
+the lock it needs on `metrics`, behind any session that has read that table
+and not ended its transaction, a results request among them: 0.75 s in all.
+Readers of `metrics` may wait up to 0.5 s while it waits for that lock. A
+session that holds `metrics` for longer stops the whole 0.51.0 upgrade, every
+revision of it, with nothing applied: run it again. A deadlock stops it the
+same way.
+
+**The downgrade drops the library and every link.**
+`t2213_metric_library`'s downgrade drops `metrics.library_metric_id`, every
+metric's link to a library metric, then the table `library_metrics`, every
+library metric. Every metric stays. It does not refuse, and nothing restores
+them: an upgrade afterwards creates the table empty and adds the column empty.
+It waits at most 0.5 s for `metrics`, then at most 0.25 s for
+`library_metrics`; a lock that cannot be taken within its bound, or a
+deadlock, stops it with nothing changed, and it is run again. Neither
+direction can be emitted as SQL (`--sql`). This revision's own `down_revision`
+is `t2217_alert_hooks`, so
+`docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2217_alert_hooks`
 undoes this revision alone.
 
 On Helm, run the same command in an API pod with `kubectl exec`.
+
+Downgrading the database first, with this release still running, is the only
+order under Docker Compose and Helm
+([An Older Image Against a Newer Database](#an-older-image-against-a-newer-database)).
+Once the downgrade has committed, this release answers `500` to the experiment
+list, to reading, creating, changing, pausing or cloning an experiment, and to
+computing its results, until the API is rolled back. Assignment, event tracking, flag
+evaluation and the ruleset are still answered.
+`GET /api/v1/results/{experiment_id}` and
+`GET /api/v1/experiments/{experiment_id}/results` still serve an answer they
+cached before the downgrade until it expires (5 minutes for a running
+experiment, 24 hours otherwise), and with `CACHE_ENABLED` on (it is off by
+default) so does the experiment's `daily-results`, for an hour. Start the previous release straight after the downgrade.
 
 Roll back to a specific revision:
 
