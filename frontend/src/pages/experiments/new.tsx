@@ -15,6 +15,7 @@ import {
   createInitialFormState,
   experimentFormReducer,
   metricWindowProblem,
+  sequentialConfigProblem,
   splitUrlProblem,
   validateForm,
   varianceReductionOf,
@@ -111,6 +112,15 @@ export default function NewExperimentPage() {
     const bayesianProblem = bayesianConfigProblem(state);
     if (bayesianProblem) {
       setError({ message: bayesianProblem });
+      setRevealBayesian((n) => n + 1);
+      return;
+    }
+
+    // An Advanced sequential setting the API would refuse (#2282): the same,
+    // through the same reveal.
+    const sequentialProblem = sequentialConfigProblem(state);
+    if (sequentialProblem) {
+      setError({ message: sequentialProblem });
       setRevealBayesian((n) => n + 1);
       return;
     }

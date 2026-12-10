@@ -291,6 +291,21 @@ export type VarianceReductionConfigInput = {
   winsorization_percentile?: number;
 };
 
+/**
+ * `SequentialTestingConfigInput` as the dashboard sends it (#2282). The new
+ * experiment form sends only alpha and tau²; a draft's page sends all five
+ * keys, because a PUT replaces the stored config whole. The API refuses an
+ * alpha outside (0, 0.2] and a tau² outside (0, 1]. A type, not an interface,
+ * so it is also an `Experiment['sequential_testing_config']`.
+ */
+export type SequentialTestingConfigInput = {
+  method?: 'msprt' | 'always_valid';
+  alpha?: number;
+  tau_squared?: number;
+  spending_function?: 'obrien_fleming' | 'pocock';
+  planned_looks?: number;
+};
+
 /** `ExperimentCreate` */
 export interface CreateExperimentRequest {
   name: string;
@@ -312,11 +327,14 @@ export interface CreateExperimentRequest {
   bayesian_enabled?: boolean;
   /** Sent only with `bayesian_enabled`, and only when a field differs from the API's default. */
   bayesian_config?: BayesianConfigInput;
-  /**
-   * Sent only when true, and never with a `sequential_testing_config`: the
-   * sequential analysis then uses the API's defaults (beta).
-   */
+  /** Sent only when true (beta). */
   sequential_testing_enabled?: boolean;
+  /**
+   * Sent only with `sequential_testing_enabled`, and only when alpha or tau²
+   * differs from the API's default, as those two keys: the API stores the
+   * other three at their defaults.
+   */
+  sequential_testing_config?: SequentialTestingConfigInput;
   /** Sent only when a method other than None is chosen: with None the body is the one sent before. */
   variance_reduction_config?: VarianceReductionConfigInput;
   /** Sent only when balancing is on. */

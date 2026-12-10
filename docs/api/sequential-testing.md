@@ -111,8 +111,22 @@ stored `confidence_level` or `correction_method`, which judge the fixed-horizon 
 
 In the dashboard, tick **Also test the primary metric sequentially (beta)** when you create
 the experiment: it is on guided setup's Estimate step and in the single-page form's
-**Analysis settings**. The dashboard then sends `sequential_testing_enabled: true` and no
-`sequential_testing_config`.
+**Analysis settings**. While it is ticked, **Advanced sequential settings** sets
+**Significance level (alpha)** (0.05 by default) and **Mixing parameter (tau²)** (0.001 by
+default). The dashboard sends `sequential_testing_enabled: true`, and
+`sequential_testing_config` only when alpha or tau² has left its default, as those two keys;
+the API stores the other three at their defaults.
+
+On a draft's page, **Sequential testing (beta)** turns sequential testing on or off and
+changes alpha and tau², for anyone who may change the experiment (see
+[Permissions](#permissions)). Turning it off sends `sequential_testing_enabled: false` alone,
+with no configuration. A change of alpha or tau² sends `sequential_testing_config` with all
+five fields: the two typed, and the stored `method`, `spending_function` and `planned_looks`.
+
+Of the five fields the API stores, only `alpha` and `tau_squared` change the analysis:
+`method` has one value (`always_valid` is an alias of `msprt`), and `spending_function` and
+`planned_looks` change nothing yet. So the dashboard offers those two, and keeps the other
+three as they are stored.
 
 Run the commands on this page in one terminal, in order, against the stack from the
 [Quick Start](../getting-started/quick-start.md). Each uses the shell variables set by the
@@ -336,6 +350,8 @@ active experiment the `PUT` answers `400` with
 `sequential_testing_config`) for a superuser and `"Cannot update experiments in active status"`
 for anyone else who may change experiments. To use other settings, clone the experiment
 (`POST /api/v1/experiments/{id}/clone`): the copy is a new experiment, a draft, and takes them.
+In the dashboard, a draft's page offers these settings only to people who may change the
+experiment; everyone else, and everyone once it has left draft, sees them read-only.
 
 ---
 

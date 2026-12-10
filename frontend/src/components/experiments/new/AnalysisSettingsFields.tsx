@@ -24,6 +24,16 @@ import {
   VR_METHOD_LABELS,
 } from '@/components/experiments/varianceReduction';
 import {
+  createSequentialConfig,
+  SEQUENTIAL_CONFIG_FIELDS,
+  SEQUENTIAL_CONFIG_TOGGLE,
+  SEQUENTIAL_FIELD_HELPS,
+  SEQUENTIAL_FIELD_LABELS,
+  SequentialConfigField,
+  SequentialConfigFormState,
+  sequentialConfigProblems,
+} from '@/components/experiments/sequentialSettings';
+import {
   BAYESIAN_FIELD_LABELS,
   BAYESIAN_NUMBER_FIELDS,
   BayesianConfigFormState,
@@ -100,8 +110,15 @@ const BAYESIAN_FIELD_IDS: Record<BayesianNumberField, string> = {
 export const SEQUENTIAL_LABEL = 'Also test the primary metric sequentially (beta)';
 export const SEQUENTIAL_HELP =
   'Check results as often as you like, and stop early once the evidence is strong. It compares ' +
-  'the control with the first treatment only, on the primary metric, at its own 5% significance ' +
-  'level, not the confidence level above. Saved with the experiment.';
+  'the control with the first treatment only, on the primary metric, at its own significance ' +
+  'level (5% unless you change it under Advanced sequential settings), not the confidence level ' +
+  'above. Saved with the experiment.';
+
+/** Each Advanced sequential setting's element id (and test id); its help and error add `-help` and `-error`. */
+export const SEQUENTIAL_FIELD_IDS: Record<SequentialConfigField, string> = {
+  alpha: 'sequential-alpha',
+  tauSquared: 'sequential-tau-squared',
+};
 
 /** The hint shown when None is chosen with three or more variants. */
 export function noCorrectionHint(variantCount: number, confidenceLevel: number): string {
@@ -120,10 +137,14 @@ interface AnalysisSettingsFieldsProps {
   bayesianEnabled: boolean;
   bayesianConfig: BayesianConfigFormState;
   sequentialEnabled: boolean;
+  /** Advanced sequential settings (#2282), as typed: `sequentialConfigOf(state)`. */
+  sequentialConfig: SequentialConfigFormState;
   /**
    * Changed by the caller each time Next or Create was refused for an Advanced
-   * Bayesian setting. The section then opens and its first field with a
-   * problem takes focus, so a problem never sits in a closed section.
+   * Bayesian or an Advanced sequential setting. A section with a problem then
+   * opens and its first field with a problem takes focus (the Bayesian one
+   * first, as the refusal names it), so a problem never sits in a closed
+   * section.
    */
   revealProblems?: number;
 }
@@ -136,7 +157,11 @@ interface AnalysisSettingsFieldsProps {
  * The sequential switch (#1454) is its own block after the Bayesian one, which
  * is left exactly as it was: video 9 frames `div:has(> #analysis-bayesian)`.
  * Advanced Bayesian settings (#442) is a block of its own between the two,
- * shown only while the Bayesian box is ticked, for the same reason.
+ * shown only while the Bayesian box is ticked, for the same reason. Advanced
+ * sequential settings (#2282) is a block of its own after the sequential one,
+ * shown only while that box is ticked: video 9 frames
+ * `div:has(> #analysis-sequential)` too, and unticked the fieldset's children
+ * are the ones it had before.
  *
  * Variance reduction (#2281) is `VarianceReductionFields`, which both views
  * mount right after this fieldset: the fieldset keeps exactly the children
@@ -151,9 +176,13 @@ export function AnalysisSettingsFields({
   bayesianEnabled,
   bayesianConfig,
   sequentialEnabled,
+  sequentialConfig,
   revealProblems = 0,
 }: AnalysisSettingsFieldsProps) {
   const showHint = correctionMethod === 'none' && variantCount >= 3;
+  // A refusal names an Advanced Bayesian problem first: that field takes focus then.
+  const bayesianRefuses =
+    bayesianEnabled && Object.values(bayesianConfigProblems(bayesianConfig)).some((problem) => problem !== null);
   return (
     <fieldset className="space-y-4" data-testid="analysis-settings">
       <legend className="text-base font-semibold text-slate-900">{ANALYSIS_LEGEND}</legend>
@@ -276,7 +305,117 @@ export function AnalysisSettingsFields({
           </p>
         </div>
       </div>
+      {sequentialEnabled && (
+        <SequentialConfigFields
+          config={sequentialConfig}
+          dispatch={dispatch}
+          revealProblems={revealProblems}
+          takesFocus={!bayesianRefuses}
+        />
+      )}
     </fieldset>
+  );
+}
+
+interface SequentialConfigFieldsProps {
+  config: SequentialConfigFormState;
+  dispatch: React.Dispatch<ExperimentFormAction>;
+  revealProblems: number;
+  /** False while an Advanced Bayesian setting refuses too: that field takes focus. */
+  takesFocus: boolean;
+}
+
+/**
+ * Advanced sequential settings (#2282): a button that shows or hides alpha and
+ * tau², the two values of `sequential_testing_config` that change the
+ * analysis. The Advanced Bayesian settings pattern: closed by default, open
+ * when a value has left its default; each value is checked as it is typed, and
+ * a problem is shown under its field and blocks Next and Create.
+ */
+function SequentialConfigFields({ config, dispatch, revealProblems, takesFocus }: SequentialConfigFieldsProps) {
+  const problems = sequentialConfigProblems(config);
+  // Left its defaults (a field with a problem never holds its default): starts open.
+  const [open, setOpen] = useState(() => createSequentialConfig(config) !== undefined);
+  const [focusField, setFocusField] = useState<SequentialConfigField | null>(null);
+  // The count this section was shown with: only a later refusal opens it.
+  const revealedRef = useRef(revealProblems);
+
+  useEffect(() => {
+    if (revealProblems === revealedRef.current) return;
+    revealedRef.current = revealProblems;
+    const first = SEQUENTIAL_CONFIG_FIELDS.find((f) => problems[f] !== null);
+    if (!first) return;
+    setOpen(true);
+    if (takesFocus) setFocusField(first);
+    // Runs when the caller asks; the fields are read as they stand.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealProblems]);
+
+  useEffect(() => {
+    if (focusField === null) return;
+    const field = document.getElementById(SEQUENTIAL_FIELD_IDS[focusField]);
+    // The single-page form keeps this inside its collapsed Analysis settings: open that too.
+    const section = field?.closest('details');
+    if (section && !section.open) section.open = true;
+    field?.focus();
+    setFocusField(null);
+  }, [focusField, open]);
+
+  return (
+    <div className="pl-6" data-testid="sequential-config-block">
+      <button
+        type="button"
+        id="sequential-config-toggle"
+        onClick={() => setOpen((was) => !was)}
+        aria-expanded={open}
+        aria-controls="sequential-config-fields"
+        className="text-sm font-medium text-blue-700 hover:text-blue-900 underline focus:outline-none focus:ring-2 focus:ring-blue-600 rounded"
+        data-testid="sequential-config-toggle"
+      >
+        {SEQUENTIAL_CONFIG_TOGGLE}
+      </button>
+      {open && (
+        <div
+          id="sequential-config-fields"
+          role="group"
+          aria-labelledby="sequential-config-toggle"
+          className="mt-3 grid gap-4 sm:grid-cols-2"
+          data-testid="sequential-config-fields"
+        >
+          {SEQUENTIAL_CONFIG_FIELDS.map((field) => {
+            const id = SEQUENTIAL_FIELD_IDS[field];
+            const problem = problems[field];
+            return (
+              <div key={field}>
+                <label htmlFor={id} className="block text-sm font-medium text-slate-700 mb-1">
+                  {SEQUENTIAL_FIELD_LABELS[field]}
+                </label>
+                <input
+                  id={id}
+                  type="number"
+                  step="any"
+                  inputMode="decimal"
+                  value={config[field]}
+                  onChange={(e) => dispatch({ type: 'setSequentialField', field, value: e.target.value })}
+                  aria-invalid={problem ? true : undefined}
+                  aria-describedby={problem ? `${id}-help ${id}-error` : `${id}-help`}
+                  className={`${wizardInputClass} ${problem ? 'border-red-600' : ''}`}
+                  data-testid={id}
+                />
+                <p id={`${id}-help`} className="text-xs text-slate-600 mt-1">
+                  {SEQUENTIAL_FIELD_HELPS[field]}
+                </p>
+                {problem && (
+                  <p id={`${id}-error`} className="text-xs text-red-700 mt-1" data-testid={`${id}-error`}>
+                    {problem}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 

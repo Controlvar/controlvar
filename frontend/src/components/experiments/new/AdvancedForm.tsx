@@ -1,7 +1,13 @@
 import React from 'react';
 import Link from 'next/link';
 import { TargetingRuleBuilder } from '@/components/targeting';
-import { ExperimentFormAction, ExperimentFormState, metricWindowProblem, varianceReductionOf } from './formState';
+import {
+  ExperimentFormAction,
+  ExperimentFormState,
+  metricWindowProblem,
+  sequentialConfigOf,
+  varianceReductionOf,
+} from './formState';
 import { BasicInfoFields } from './BasicInfoFields';
 import { BANDIT_ALLOCATION_LINE, ExperimentTypeField } from './ExperimentTypeField';
 import { VariantsEditor } from './VariantsEditor';
@@ -45,7 +51,7 @@ interface AdvancedFormProps {
   onSubmit: (e: React.FormEvent) => void;
   /** Changed each time a create was refused before sending; see `VariantsEditor`. */
   revealProblems?: number;
-  /** Changed each time a create was refused for an Advanced Bayesian setting; see `AnalysisSettingsFields`. */
+  /** Changed each time a create was refused for an Advanced Bayesian or sequential setting; see `AnalysisSettingsFields`. */
   revealBayesianProblems?: number;
   /** True when the API lists the split_url module: the type list then offers Split URL (#1961). */
   splitUrl?: boolean;
@@ -152,6 +158,7 @@ export function AdvancedForm({
             bayesianEnabled={state.bayesianEnabled}
             bayesianConfig={state.bayesianConfig}
             sequentialEnabled={state.sequentialEnabled}
+            sequentialConfig={sequentialConfigOf(state)}
             revealProblems={revealBayesianProblems}
           />
           <div className="mt-4">

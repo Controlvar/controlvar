@@ -59,7 +59,7 @@ The list under the table says why some of these stay API only.
 | Each variant's confidence interval on the results page | Dashboard | [Running experiments](user-guide.md) |
 | Bayesian priors, loss threshold and credible level | Dashboard | [Bayesian analysis](../api/bayesian.md) |
 | Turn on sequential testing (beta) when creating an experiment | Dashboard | [Sequential testing](../api/sequential-testing.md#turning-it-on) |
-| Turn sequential testing (beta) on or off for an existing draft, and set its alpha | API only | [Sequential testing](../api/sequential-testing.md#turning-it-on) |
+| Turn sequential testing (beta) on or off for an existing draft, and set its alpha | Dashboard | [Sequential testing](../api/sequential-testing.md#turning-it-on) |
 | Set another user's password; change their name, email, username and superuser flag | Dashboard | [Authentication user guide](../auth/auth-user-guide.md#managing-users-in-the-dashboard) |
 | Turn CUPED on, and choose its covariate and lookback | Dashboard | [CUPED](../api/cuped.md) |
 | Turn winsorization on, and choose its percentile | Dashboard | [Winsorization](../api/cuped.md#winsorization) |

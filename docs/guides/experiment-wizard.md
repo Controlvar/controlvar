@@ -34,6 +34,11 @@ experiment in five steps:
 - Below them, **Also test the primary metric sequentially (beta)** turns on
   [sequential testing](../api/sequential-testing.md#turning-it-on) for the new experiment;
   it is off by default. Like those two, it cannot be changed once the experiment leaves
+  draft. While it is ticked, **Advanced sequential settings** (closed until a value leaves
+  its default) sets **Significance level (alpha)** (above 0 and at most 0.2; 0.05 by
+  default) and **Mixing parameter (tau²)** (above 0 and at most 1; 0.001 by default).
+  **Next** refuses a value outside those, at its field, and only a value that has left its
+  default is sent. The experiment's page changes the box and both values while it is a
   draft. The Review step's **Analysis** row then ends **Sequential testing
   (beta) on**, as does the single-page form's **Analysis settings** summary.
 - After them, **Variance reduction (beta)** is **None** by default. **CUPED (beta)** asks for
