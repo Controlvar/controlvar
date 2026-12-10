@@ -39,8 +39,17 @@ by = [
 ]
 
 [[unit]]
-text = "A flag the ruleset leaves to the server, such as one with a split or a rule with its own value (what the server still evaluates), is forwarded, so while the relay cannot reach the server it gets 502 or 504."
+text = "From Controlvar 0.51.0 it also answers a flag with a split, a rule with its own value or a prerequisite; with an older server it forwards those, and /health says ruleset_schema 1."
 by = [
+    "test:relay/tests/test_schema_2.py::test_every_vectors_2_case_is_answered_locally_or_forwarded_once",
+    "test:relay/tests/test_schema_2.py::test_a_server_answering_schema_1_is_read_as_schema_1_and_each_switch_follows_the_body",
+    "test:backend/tests/integration/relay/test_relay_answers_schema_2.py::test_each_schema_2_flag_through_the_relay_is_the_servers_answer",
+]
+
+[[unit]]
+text = "A flag the server's ruleset leaves to the server (what stays with the server) is forwarded, so while the relay cannot reach the server it gets 502 or 504."
+by = [
+    "test:relay/tests/test_schema_2.py::test_every_vectors_2_case_is_answered_locally_or_forwarded_once",
     "test:relay/tests/test_answers.py::test_every_vector_case_is_answered_locally_or_forwarded_once",
     "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_each_flag_through_the_relay_is_the_servers_answer",
     "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
@@ -249,9 +258,9 @@ text = "Flag checks it answers itself"
 by = ["exempt:label"]
 
 [[unit]]
-text = "The relay asks the server for its ruleset (GET /api/v1/sdk/ruleset) and for the list of API keys the server accepts (GET /api/v1/sdk/relay/keys), and answers a flag check itself when all of these hold:"
+text = "The relay asks the server for its ruleset (GET /api/v1/sdk/ruleset?schema=2) and for the list of API keys the server accepts (GET /api/v1/sdk/relay/keys), and answers a flag check itself when all of these hold:"
 by = [
-    "test:relay/tests/test_polls.py::test_each_poll_sends_the_relays_key_its_host_and_no_query",
+    "test:relay/tests/test_polls.py::test_each_poll_sends_the_relays_key_its_host_and_the_ruleset_asks_for_schema_2",
     "test:relay/tests/test_answers.py::test_every_vector_case_is_answered_locally_or_forwarded_once",
 ]
 
@@ -307,6 +316,35 @@ text = "A key the relay's list does not hold yet, such as one created since its 
 by = ["test:relay/tests/test_local_sdk_through_the_relay.py::test_a_key_created_after_the_relays_last_poll_is_forwarded_then_answered_locally"]
 
 [[unit]]
+text = "It asks for the ruleset's second format, schema 2 (beta), in which a flag with a split, a rule with its own value or a prerequisite is listed for local evaluation (the ruleset's second format)."
+by = [
+    "test:relay/tests/test_polls.py::test_each_poll_sends_the_relays_key_its_host_and_the_ruleset_asks_for_schema_2",
+    "test:relay/tests/test_schema_2.py::test_every_vectors_2_case_is_answered_locally_or_forwarded_once",
+    "test:relay/tests/test_schema_2.py::test_the_relay_reads_as_local_exactly_the_entries_the_document_lists_local",
+]
+
+[[unit]]
+text = "A server older than 0.51.0 sends the first format, schema 1, and the relay reads whichever it gets: when the server is upgraded, or rolled back, the relay follows at its next poll and logs the change once, such as ruleset schema 2, was 1."
+by = ["test:relay/tests/test_schema_2.py::test_a_server_answering_schema_1_is_read_as_schema_1_and_each_switch_follows_the_body"]
+
+[[unit]]
+text = "A flag whose entry holds anything the relay does not know, as a newer server's may, is forwarded, and so is every flag that requires it."
+by = [
+    "test:relay/tests/test_schema_2.py::test_a_key_the_relay_does_not_know_forwards_its_flag_and_every_flag_requiring_it",
+    "test:relay/tests/test_schema_2.py::test_an_entry_the_relay_cannot_read_is_forwarded_with_its_dependents",
+    "test:relay/tests/test_schema_2.py::test_a_local_flag_whose_prerequisite_the_relay_cannot_follow_is_forwarded",
+]
+
+[[unit]]
+text = "So is a flag whose prerequisites form a cycle, a chain of more than 3 links or reach more than 20 flags, which only a direct database write can leave."
+by = [
+    "test:relay/tests/test_schema_2.py::test_a_cycle_is_forwarded_and_so_is_every_flag_requiring_it",
+    "test:relay/tests/test_schema_2.py::test_four_links_are_forwarded_and_three_answered",
+    "test:relay/tests/test_schema_2.py::test_more_than_twenty_flags_reached_are_forwarded_and_twenty_answered",
+    "test:backend/tests/integration/relay/test_relay_answers_schema_2.py::test_the_relay_follows_prerequisites_exactly_where_the_server_does",
+]
+
+[[unit]]
 text = "GET /api/v1/sdk/ruleset is always forwarded: the relay never serves its own copy, and the server decides which keys may have it."
 by = [
     "test:relay/tests/test_answers.py::test_the_ruleset_itself_is_always_the_servers_answer",
@@ -349,7 +387,7 @@ by = ["exempt:label"]
 text = "CONTROLVAR_SERVER_KEY is an API key with the sdk:ruleset scope, in the environment the relay serves, whose owner can change feature flags."
 by = [
     "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_without_the_scope_the_relays_key_is_refused_403",
-    "test:relay/tests/test_polls.py::test_each_poll_sends_the_relays_key_its_host_and_no_query",
+    "test:relay/tests/test_polls.py::test_each_poll_sends_the_relays_key_its_host_and_the_ruleset_asks_for_schema_2",
 ]
 
 [[unit]]
@@ -500,8 +538,19 @@ by = [
 ]
 
 [[unit]]
-text = "The files hold every flag's rules, the values in them included, and the hashes of the environment's API keys: keep the directory as you keep the key."
-by = ["test:relay/tests/test_store.py::test_each_document_is_kept_in_a_file_of_mode_0600_named_by_kind_schema_and_tag"]
+text = "It keeps one file for the ruleset, of the format it holds."
+by = [
+    "test:relay/tests/test_schema_2.py::test_the_kept_ruleset_is_one_file_of_mode_0600_named_by_its_schema",
+    "test:relay/tests/test_schema_2.py::test_a_server_answering_schema_1_is_read_as_schema_1_and_each_switch_follows_the_body",
+    "test:relay/tests/test_schema_2.py::test_with_both_files_at_start_the_one_confirmed_later_is_held_and_the_other_removed",
+]
+
+[[unit]]
+text = "The files hold every flag's rules, with the values in them, the values its split and rules serve and the flags it requires, and the hashes of the environment's API keys: keep the directory as you keep the key."
+by = [
+    "test:relay/tests/test_store.py::test_each_document_is_kept_in_a_file_of_mode_0600_named_by_kind_schema_and_tag",
+    "test:relay/tests/test_schema_2.py::test_the_kept_ruleset_is_one_file_of_mode_0600_named_by_its_schema",
+]
 
 [[unit]]
 text = "Without it the relay keeps nothing, and after a restart answers no flag check itself until it reaches the server."
@@ -597,8 +646,11 @@ by = [
 ]
 
 [[unit]]
-text = "ruleset_schema | The ruleset's format, 1"
-by = ["test:relay/tests/test_health.py::test_ready_and_ok_once_both_documents_are_held"]
+text = "ruleset_schema | The ruleset's format: 2 from Controlvar 0.51.0 and later, 1 from an older server"
+by = [
+    "test:relay/tests/test_health.py::test_ready_and_ok_once_both_documents_are_held",
+    "test:relay/tests/test_schema_2.py::test_health_counts_the_flags_schema_2_answers",
+]
 
 [[unit]]
 text = "ruleset_version | The ruleset's version, its ETag"
@@ -988,7 +1040,12 @@ text = "last_error: The Controlvar server sent a ruleset in a format this relay 
 by = [
     "test:relay/tests/test_polls.py::test_a_ruleset_in_a_format_the_relay_does_not_read_is_dropped",
     "test:relay/tests/test_polls.py::test_an_unknown_bucketing_is_dropped_too",
+    "test:relay/tests/test_schema_2.py::test_a_schema_2_document_the_relay_does_not_read_is_dropped",
 ]
+
+[[unit]]
+text = "/health ruleset_schema is 1 | The server is older than 0.51.0: flags with a split, a rule with its own value or a prerequisite are forwarded. Upgrade the server."
+by = ["test:relay/tests/test_schema_2.py::test_a_server_answering_schema_1_is_read_as_schema_1_and_each_switch_follows_the_body"]
 
 [[unit]]
 text = "last_error: The Controlvar server refused the relay's Host header (400): set RELAY_SERVER_HOST to the host the server answers on. | See The Host header."

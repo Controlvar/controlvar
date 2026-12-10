@@ -6,9 +6,10 @@ the server. Each request it passes on keeps the application's own API key, and t
 gets the server's answer.
 
 It answers a flag check only for an API key the server accepts, and only when it can be sure of
-the server's answer; it forwards every other check to the server. A flag the ruleset leaves to the
-server, such as one with a split or a rule with its own value
-([what the server still evaluates](../sdk/local-evaluation.md#what-is-evaluated-locally)), is
+the server's answer; it forwards every other check to the server. From Controlvar 0.51.0 it also
+answers a flag with a split, a rule with its own value or a prerequisite; with an older server it
+forwards those, and `/health` says `ruleset_schema` `1`. A flag the server's ruleset leaves to the
+server ([what stays with the server](../api/endpoints.md#the-flag-rulesets-second-format-beta)) is
 forwarded, so while the relay cannot reach the server it gets `502` or `504`. The relay runs from
 source, or in Docker Compose beside the server, from the image `ghcr.io/controlvar/controlvar-relay`.
 That image is published from the release that turns its publishing on; until then, Docker Compose
@@ -50,9 +51,9 @@ the relay answers `502`. Nor is one compressed more than once, or with anything 
 
 ## Flag checks it answers itself
 
-The relay asks the server for its ruleset (`GET /api/v1/sdk/ruleset`) and for the list of API
-keys the server accepts (`GET /api/v1/sdk/relay/keys`), and answers a flag check itself when all of
-these hold:
+The relay asks the server for its ruleset (`GET /api/v1/sdk/ruleset?schema=2`) and for the list of
+API keys the server accepts (`GET /api/v1/sdk/relay/keys`), and answers a flag check itself when all
+of these hold:
 
 - it holds both, and they are no older than `RELAY_MAX_STALE_SECONDS` when that is set;
 - the request carries one `X-API-Key`, and the key is in the list and not past its expiry;
@@ -64,6 +65,16 @@ Its answer is the server's: the same `enabled`, `value`, `value_type` and `reaso
 body. Anything else is forwarded, and the server answers it: the relay never answers `401` or
 `403` itself. A key the relay's list does not hold yet, such as one created since its last poll,
 is forwarded until the next poll.
+
+It asks for the ruleset's second format, schema 2 (beta), in which a flag with a split, a rule with
+its own value or a prerequisite is listed for local evaluation
+([the ruleset's second format](../api/endpoints.md#the-flag-rulesets-second-format-beta)). A server
+older than 0.51.0 sends the first format, schema 1, and the relay reads whichever it gets: when the
+server is upgraded, or rolled back, the relay follows at its next poll and logs the change once,
+such as `ruleset schema 2, was 1`. A flag whose entry holds anything the relay does not know, as a
+newer server's may, is forwarded, and so is every flag that requires it. So is a flag whose
+prerequisites form a cycle, a chain of more than 3 links or reach more than 20 flags, which only a
+direct database write can leave.
 
 `GET /api/v1/sdk/ruleset` is always forwarded: the relay never serves its own copy, and the server
 decides which keys may have it.
@@ -145,10 +156,12 @@ poll. A key created meanwhile is forwarded, and gets `502` or `504`.
 With `RELAY_DATA_DIR` set, the relay keeps the ruleset and the key list there and reads them back
 when it starts, so a relay restarted while the server is down answers as before, its answers as
 old as the files. Each file is written whole, with mode 0600; a file the relay cannot use is named
-in its log and left out. The files hold every flag's rules, the values in them included, and the
-hashes of the environment's API keys: keep the directory as you keep the key. Without it the relay
-keeps nothing, and after a restart answers no flag check itself until it reaches the server. The
-image uses `/var/lib/controlvar-relay`, with mode 0700 and owned by the user it runs as, 10001.
+in its log and left out. It keeps one file for the ruleset, of the format it holds. The files hold
+every flag's rules, with the values in them, the values its split and rules serve and the flags it
+requires, and the hashes of the environment's API keys: keep the directory as you keep the key.
+Without it the relay keeps nothing, and after a restart answers no flag check itself until it
+reaches the server. The image uses `/var/lib/controlvar-relay`, with mode 0700 and owned by the
+user it runs as, 10001.
 
 ## Reports
 
@@ -173,7 +186,7 @@ back as `environment`, because the server records counts in production only; tha
 |---|---|
 | `status` | `ok`; `stale` when the last poll failed and it answers from what it holds; `no_ruleset` when it has nothing it may answer from |
 | `flag_environment` | The environment its key belongs to |
-| `ruleset_schema` | The ruleset's format, `1` |
+| `ruleset_schema` | The ruleset's format: `2` from Controlvar 0.51.0 and later, `1` from an older server |
 | `ruleset_version` | The ruleset's version, its ETag |
 | `ruleset_age_seconds` | Seconds since the server last confirmed the ruleset |
 | `keys_age_seconds` | Seconds since the server last confirmed the key list |
@@ -278,6 +291,7 @@ When `RELAY_DATA_DIR` is not set it says so when it starts:
 | `last_error`: `The Controlvar server refused CONTROLVAR_SERVER_KEY (403): it needs the sdk:ruleset scope and an owner who can change feature flags.` | Give the key that scope, or use a key of a user who can change flags. |
 | `last_error`: `The Controlvar server answered 404 to the relay's poll: the flag relay needs Controlvar 0.50.0 or later.` | Upgrade the server. |
 | `last_error`: `The Controlvar server sent a ruleset in a format this relay does not read: upgrade the relay.` | Run the relay from the server's own release. |
+| `/health` `ruleset_schema` is `1` | The server is older than 0.51.0: flags with a split, a rule with its own value or a prerequisite are forwarded. Upgrade the server. |
 | `last_error`: `The Controlvar server refused the relay's Host header (400): set RELAY_SERVER_HOST to the host the server answers on.` | See [The Host header](#the-host-header). |
 | `last_error`: `The Controlvar server answered 429 to the relay's poll: the relay waits for its Retry-After.` | The relay shares the server's rate limit with what else runs at its address ([Users' addresses and rate limits](#users-addresses-and-rate-limits)). |
 | `last_error`: `The relay could not reach the Controlvar server.` | The server is down, or `CONTROLVAR_API_URL` is wrong. The relay answers from what it holds. |

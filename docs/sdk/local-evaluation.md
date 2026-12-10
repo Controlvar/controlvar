@@ -197,7 +197,7 @@ answer from the server has the fields any flag's has, and a `reason` of `targeti
 
 The SDKs read schema 1 of the ruleset. Its second format, `GET /api/v1/sdk/ruleset?schema=2`
 (beta), lists such flags, and flags that require other flags, as local entries unless something
-else makes them remote; no SDK reads it
+else makes them remote; no SDK reads it, and the [flag relay](../self-hosting/flag-relay.md) does
 ([the ruleset's second format](../api/endpoints.md#the-flag-rulesets-second-format-beta)).
 
 Rollout percentages bucket users exactly as the server does (`md5-mod100-v1`: the whole MD5 digest

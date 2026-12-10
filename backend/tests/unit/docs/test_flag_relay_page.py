@@ -311,3 +311,12 @@ def test_the_page_names_the_relays_image_as_compose_does():
     page = PAGE.read_text(encoding="utf-8")
     assert f"`{image}`" in page
     assert set(re.findall(r"ghcr\.io/[\w./-]*\w", page)) == {image}
+
+
+def test_the_ruleset_format_the_page_names_is_the_relays():
+    """The query the relay's ruleset poll sends, and the line a change of
+    format logs, as the relay writes them."""
+    polls = constants("polls")
+    spans = set(CODE_SPAN.findall(section("Flag checks it answers itself")))
+    assert f"GET {polls['RULESET_PATH']}?{polls['RULESET_QUERY']}" in spans
+    assert polls["SCHEMA_CHANGED"] % (2, 1) in spans

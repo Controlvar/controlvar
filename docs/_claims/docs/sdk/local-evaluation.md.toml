@@ -574,11 +574,13 @@ by = [
 ]
 
 [[unit]]
-text = "Its second format, GET /api/v1/sdk/ruleset?schema=2 (beta), lists such flags, and flags that require other flags, as local entries unless something else makes them remote; no SDK reads it (the ruleset's second format)."
+text = "Its second format, GET /api/v1/sdk/ruleset?schema=2 (beta), lists such flags, and flags that require other flags, as local entries unless something else makes them remote; no SDK reads it, and the flag relay does (the ruleset's second format)."
 by = [
     "test:backend/tests/unit/services/test_sdk_ruleset_vectors_2.py::test_the_flags_schema_2_makes_local_are_these",
     "test:backend/tests/smoke/test_ruleset_vectors_readers.py::test_exactly_these_files_name_the_schema_2_vectors",
+    "test:backend/tests/smoke/test_ruleset_vectors_readers.py::test_each_package_declares_exactly_these_ruleset_formats",
     "test:tests/sdk-contract/test_published_ruleset_schema_2.py::test_every_published_release_refuses_the_schema_2_vectors",
+    "test:relay/tests/test_schema_2.py::test_every_vectors_2_case_is_answered_locally_or_forwarded_once",
 ]
 
 [[unit]]
