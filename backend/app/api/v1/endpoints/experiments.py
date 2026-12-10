@@ -112,6 +112,7 @@ from backend.app.services.experiment_service import (
     AnalysisConfigError,
     EndDatePassedError,
     ExperimentService,
+    RequestFieldError,
     is_experiment_key_conflict,
     record_end_date,
     unarchive_refusal,
@@ -665,6 +666,15 @@ def _visual_refusal(loc: List[Any], message: str, error_type: str) -> HTTPExcept
     )
 
 
+def _field_refusal(error: RequestFieldError) -> HTTPException:
+    """The service's refusal of a request field, as a request-validation
+    error at the field it names."""
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail=[{"loc": list(error.loc), "msg": error.msg, "type": error.type}],
+    )
+
+
 #: The fields of an update whose result a visual design rule reads, in the
 #: order a refusal names the one it is placed at when the rule's own field
 #: was not sent.
@@ -975,10 +985,13 @@ async def create_experiment(
                 experiment_data["status"] = "draft"
 
         # Create experiment
-        experiment = experiment_service.create_experiment(
-            obj_in=ExperimentCreate(**experiment_data),
-            user_id=current_user.id,  # Add the user_id parameter
-        )
+        try:
+            experiment = experiment_service.create_experiment(
+                obj_in=ExperimentCreate(**experiment_data),
+                user_id=current_user.id,  # Add the user_id parameter
+            )
+        except RequestFieldError as err:
+            raise _field_refusal(err) from None
 
         # Compliance audit logging (non-fatal)
         try:
@@ -1467,6 +1480,8 @@ async def _apply_experiment_update(
                     }
                 ],
             )
+        except RequestFieldError as err:
+            raise _field_refusal(err) from None
 
         # Compliance audit logging (non-fatal)
         try:

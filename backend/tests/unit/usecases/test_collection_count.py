@@ -64,6 +64,7 @@ EXPECTED_CASES = {
     "test_is_feature_enabled.py": 2,
     "test_js_driver.py": 8,
     "test_local_evaluation.py": 4,
+    "test_metric_library.py": 1,
     "test_missing_archived_flag.py": 2,
     "test_segment_preview.py": 1,
     "test_targeting.py": 1,

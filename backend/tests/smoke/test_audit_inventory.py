@@ -270,6 +270,13 @@ INVENTORY = {
     ("POST", f"{V1}/segments/bulk-evaluate"): READ_ONLY,
     ("POST", f"{V1}/segments/{{segment_id}}/evaluate"): READ_ONLY,
     ("POST", f"{V1}/segments/{{segment_id}}/preview"): READ_ONLY,
+    # --- the metric library (#2213, beta) ------------------------------------
+    ("POST", f"{V1}/metric-library"): Audited(A.LIBRARY_METRIC_CREATE),
+    # One entry per change: archive or restore when `archived` changes, else
+    # update.
+    ("PATCH", f"{V1}/metric-library/{{id}}"): Audited(
+        A.LIBRARY_METRIC_UPDATE, A.LIBRARY_METRIC_ARCHIVE, A.LIBRARY_METRIC_RESTORE
+    ),
     # --- users ---------------------------------------------------------------
     ("POST", f"{V1}/users/"): Audited(A.USER_CREATE),
     # A change answers a new access token for an account that signs in with
@@ -409,7 +416,7 @@ def test_the_inventory_is_exact():
         f"unclassified: {sorted(found - set(INVENTORY))}; "
         f"gone: {sorted(set(INVENTORY) - found)}"
     )
-    assert len(INVENTORY) == 135
+    assert len(INVENTORY) == 137
 
 
 #: Where a flag's settings per environment are changed (#2011).

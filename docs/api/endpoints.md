@@ -1003,6 +1003,20 @@ Each refusal answers 422 at the field, with one sentence that does not repeat wh
 | `max_harm_percent` outside 0 to 100, or `true` | max_harm_percent must be a finite number from 0 to 100 |
 | `min_users` outside 100 to 1,000,000, or not a whole number (`true`, `1000.0`, `"1000"`) | min_users must be an integer from 100 to 1,000,000 |
 
+### A metric's library link (beta)
+
+A metric's `library_metric_id`, sent on create or on a draft's `PUT`, records
+the library metric it was copied from ([Metric library](#metric-library-beta)).
+It is a record only: the experiment keeps the fields it is sent, and changing
+or archiving the library metric never changes this metric. It must name a
+library metric, archived ones included; any other id answers 422 at
+`["body", "metrics", i, "library_metric_id"]` with
+`no library metric has this id`, and nothing is saved. Two metrics may name
+the same one. Every experiment response carries it, `null` for a metric with
+none, a clone keeps it, and it cannot be changed once the experiment leaves
+draft (`400`). A `PUT` that sends `metrics` replaces them, so a metric resent
+without `library_metric_id` no longer has one. No result reads it.
+
 ### Balancing the split within groups (beta)
 
 `balance_within`, sent on create or on a draft's `PUT`, gives each group of
@@ -1041,6 +1055,58 @@ segment it would balance within cannot be used. See
 - **Response**: 200 OK, the experiment, as archive answers it
 - **Errors**: 400 as above, 403 without permission to change experiments, 404 for an
   unknown experiment
+
+### Metric library (beta)
+
+A library metric is a metric defined once, to be copied into experiments: its
+`name`, `description`, `event_name`, `metric_type`, `lower_is_better` and
+`conversion_window_hours`. Picking one copies it: send the experiment's metric
+with those fields and the library metric's id
+([A metric's library link](#a-metrics-library-link-beta)). Changing or
+archiving a library metric changes no experiment: each keeps its copy.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/v1/metric-library` | Library metrics by name, case ignored, and `total`, how many match: `include_archived` (default `false`), `search` (part of the name, case ignored, matched literally) and `limit` (1 to 500, default 100). Each carries `experiment_count` |
+| `POST /api/v1/metric-library` | Create one (201) |
+| `GET /api/v1/metric-library/uses` | With `library_metric_id`, the metrics copied from it; with `experiment_id`, that experiment's metrics copied from any |
+| `GET /api/v1/metric-library/{id}` | One library metric, archived or not |
+| `PATCH /api/v1/metric-library/{id}` | Change it; `archived: true` archives it and `archived: false` restores it |
+
+- **Headers**: Authorization: Bearer {token}
+- **Permissions**: the experiments': every role lists and reads the library
+  and its uses. Creating needs `experiment (create)`, and changing, archiving
+  and restoring `experiment (update)`: ADMIN and DEVELOPER, and in the full
+  profile anyone whose custom role or direct grant gives them; anyone else
+  gets 403
+- **Body**: `name` (1 to 100 characters, with no control character and none of
+  `<`, `>` and `&`, and not only spaces), `event_name` (1 to 100 characters),
+  `description`, `metric_type` (default `conversion`), `lower_is_better`
+  (default `false`) and `conversion_window_hours` (as a metric's). A field a
+  library metric does not have, such as `is_primary` or `event_value_path`,
+  answers 422. A `PATCH` changes only the fields it sends: `null` clears
+  `description` and `conversion_window_hours` and answers 422 for the others,
+  and an empty body changes nothing
+- **Names**: no two library metrics that are not archived have the same name,
+  ignoring case and the spaces around it, so `Revenue` and ` revenue ` are one
+  name. An archived library metric's name is free. A create, a rename or a
+  restore onto a name that is taken answers 409 with
+  `{"detail": {"code": "library_metric_name_taken", "message": "A library metric that is not archived already has this name."}}`,
+  and nothing changes
+- **Archive, not delete**: there is no `DELETE` (405). An archived library
+  metric keeps its uses and can be restored
+- **Uses**: exactly one of `library_metric_id` and `experiment_id` (422
+  otherwise; 404 when it names nothing). Each use gives the experiment's id,
+  name and status, the metric's id and name, its `library_metric_id`, and
+  `differing_fields`: the copied fields whose value the metric no longer
+  shares with the library metric, in the order above, empty when the copy
+  matches. At most 1000, by experiment name, with `total`
+- **Errors**: 403 without permission, 404 for an unknown library metric, 405
+  for `DELETE`, 409 for a name that is taken, and 422 as above or for a
+  `search` with a control character
+- **Audit**: `library_metric_create`, `library_metric_update`,
+  `library_metric_archive` and `library_metric_restore`, one entry per change
+  ([Audit logging](audit-logging.md))
 
 ## Feature Flag Endpoints
 

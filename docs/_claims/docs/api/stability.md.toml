@@ -2251,3 +2251,22 @@ by = [
     "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_split_change_is_refused_on_the_stable_route",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
 ]
+
+[[unit]]
+text = "GET /api/v1/metric-library (beta), POST /api/v1/metric-library (beta), GET /api/v1/metric-library/uses (beta), GET /api/v1/metric-library/{id} (beta), PATCH /api/v1/metric-library/{id} (beta) | #2213 | New beta operations: the metric library, metrics defined once and copied into experiments, and which experiments' metrics were copied from each. Their shapes may still change. The OpenAPI documents gain the operations and their schemas. See Metric library."
+by = [
+    "test:backend/tests/smoke/test_metric_library_change_routes_guarded.py::test_the_inventory_is_exact",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_the_uses_name_each_copy_and_what_differs",
+]
+
+[[unit]]
+text = "GET /api/v1/experiments/, POST /api/v1/experiments/, GET /api/v1/experiments/{experiment_id}, PUT /api/v1/experiments/{experiment_id}, POST /api/v1/experiments/{experiment_id}/archive, POST /api/v1/experiments/{experiment_id}/clone, POST /api/v1/experiments/{experiment_id}/complete, POST /api/v1/experiments/{experiment_id}/pause, PUT /api/v1/experiments/{experiment_id}/schedule, POST /api/v1/experiments/{experiment_id}/start | #2213 (library link) | Additive. Each metric gains library_metric_id (beta): the library metric it was copied from, set on create or on a draft's PUT, null for a metric with none. An id that names no library metric answers 422 at [\"body\", \"metrics\", i, \"library_metric_id\"] with no library metric has this id, and nothing is saved; an archived library metric's id is taken. Every response carries it and a clone copies it. A PUT that sends metrics replaces them, so a metric sent without it no longer has one. No result reads it, and a request without it is answered as before plus the key. The OpenAPI document changes in MetricBase and MetricResponse, which gain the property, in both snapshots. See A metric's library link."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_create_refuses_a_link_to_no_library_metric_and_writes_nothing",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_create_takes_a_link_archived_ones_included_and_the_same_one_twice",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_a_put_that_leaves_the_link_out_clears_it_and_a_clone_keeps_it",
+    "test:backend/tests/unit/services/test_metric_library_has_no_reader.py::test_only_the_library_and_the_metric_writers_name_the_library",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+]

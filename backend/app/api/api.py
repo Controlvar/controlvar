@@ -33,6 +33,7 @@ from backend.app.api.v1.endpoints import (
     llm_experiments,
     llm_proxy,
     mcp,
+    metric_library,
     metrics,
     modules,
     mutual_exclusion_groups,
@@ -156,6 +157,10 @@ def register_core_routers(router: APIRouter) -> APIRouter:
     )
     # P3-C: Audience Segmentation API
     router.include_router(segments.router, prefix="/segments", tags=["Segments"])
+    # #2213: the metric library (beta)
+    router.include_router(
+        metric_library.router, prefix="/metric-library", tags=["Metric Library"]
+    )
     # EP-022: Mutual Exclusion Groups & Global Holdout
     router.include_router(
         mutual_exclusion_groups.router,
@@ -326,6 +331,10 @@ CORE_TAGS_METADATA = [
     {
         "name": "Segments",
         "description": "Operations for creating and managing audience segments and evaluating user membership",
+    },
+    {
+        "name": "Metric Library",
+        "description": "Beta. Metrics defined once and copied into experiments",
     },
     {
         "name": "Mutual Exclusion Groups",

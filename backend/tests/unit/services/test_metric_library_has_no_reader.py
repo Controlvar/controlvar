@@ -1,12 +1,17 @@
-"""Nothing reads or writes the metric library yet (#2213).
+"""No result or analysis reads the metric library (#2213).
 
 ``t2213_metric_library`` adds the table ``library_metrics`` and the column
-``metrics.library_metric_id``; ``LibraryMetric`` and ``Metric`` declare them.
-Besides the two models, the model registry, the design etag's list of metric
-columns and the revision, no file of the core application, its Lambda
-functions, its scripts or, in a full tree, the modules' application names
-either, so no request can set a link and no result reads one. The name is
-matched as ``library_?metric`` in any case, so ``LibraryMetric`` counts too.
+``metrics.library_metric_id``. The files that name either are exactly the
+library's own (its model, revision, schemas, service and routes), the metric
+model and registry, the experiment schemas and service that write and answer
+the link as sent, the audit vocabulary and lists, and the design etag's list of
+metric columns. No other file of the core application, its Lambda functions,
+its scripts or, in a full tree, the modules' application names either, so no
+result, analysis, warehouse query or scheduler reads a library metric or a
+link: an experiment's metrics are read from ``metrics`` alone, and changing a
+library metric changes no experiment. The experiment routes map the service's
+refusal of an unknown link without naming the library. The name is matched as
+``library_?metric`` in any case, so ``LibraryMetric`` counts too.
 
 It reads text, so it does not see a name built at run time; nothing here
 builds column or table names that way.
@@ -34,13 +39,22 @@ ALLOWED = {
     "backend/app/models/library_metric.py",
     "backend/app/models/experiment.py",
     "backend/app/models/__init__.py",
+    "backend/app/models/audit_log.py",
     "backend/app/services/visual.py",
     "backend/app/db/migrations/versions/t2213_metric_library_table_and_metric_link.py",
+    "backend/app/schemas/library_metric.py",
+    "backend/app/schemas/experiment.py",
+    "backend/app/services/library_metric_service.py",
+    "backend/app/api/v1/endpoints/metric_library.py",
+    "backend/app/services/experiment_service.py",
+    "backend/app/services/audit_service.py",
 }
 #: Files a reader would most likely be added to, which the scan must read: the
-#: results route and, in a full tree, the warehouse analysis's SQL.
+#: results routes (``/results`` and the experiment's own results routes) and,
+#: in a full tree, the warehouse analysis's SQL.
 MUST_READ = {
     "backend/app/api/v1/endpoints/results.py",
+    "backend/app/api/v1/endpoints/experiments.py",
     "/".join((MODULES_APP, "services", "warehouse_query_builder.py")),
 }
 
@@ -70,7 +84,7 @@ def naming_the_library(roots=None) -> set[str]:
     }
 
 
-def test_only_the_models_the_etag_list_and_the_revision_name_the_library():
+def test_only_the_library_and_the_metric_writers_name_the_library():
     assert naming_the_library() == ALLOWED
 
 

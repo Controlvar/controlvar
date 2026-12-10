@@ -7,8 +7,10 @@ naming the table it also drops. This file holds that by name, in each of the
 three documents, and the rest of what an operator reads: what the downgrade
 drops and that it does not refuse, its bounds, the waits the upgrade puts on
 readers of ``metrics``, what the release still serving answers once the
-downgrade has committed (for the workflow, inside its clause about this
-revision), and that every section about an earlier revision that names
+downgrade has committed, the library's routes included (for the workflow,
+inside its clause about this revision), what writes the table and the column,
+what the previous release does to a draft's links when it saves its metrics,
+and that every section about an earlier revision that names
 ``t2217_alert_hooks`` also says this one is undone first. The behaviour is
 the one ``test_metric_library_migration.py`` measures.
 """
@@ -56,6 +58,15 @@ CACHED = (
     "default) so does the experiment's `daily-results`, for an hour."
 )
 STILL = "ssignment, event tracking, flag evaluation and the ruleset are still answered"
+#: The library's own routes once the downgrade has committed.
+LIBRARY_ROUTES = "The metric library's routes answer `500` too."
+#: What the release rolled back to does to a draft's links when it saves the
+#: draft's metrics (the runbook's words).
+DRAFT_LINKS = (
+    "A draft whose metrics that release saves loses their links: it writes each "
+    "metric with every field it is sent and no link. Only a draft's metrics can "
+    "be saved, and nothing stops it."
+)
 
 RUNBOOK_SECTION = "Rolling back past the metric library"
 PAGE_SECTION = "`t2213_metric_library` adds the metric library"
@@ -95,6 +106,8 @@ def _section(path, heading: str) -> str:
         "Every metric stays. It does not refuse, and nothing restores them",
         "the release still serving answers `500` to " + FAILING,
         "until the API is rolled back",
+        LIBRARY_ROUTES,
+        DRAFT_LINKS,
         "A" + STILL,
         CACHED,
         "waits at most 0.5 s for `metrics`",
@@ -112,8 +125,15 @@ def test_the_runbooks_section_says_what_an_operator_must_know(said):
         f"library metric, then the table `{TABLE}`, every library metric.",
         "The downgrade drops the library and every link.",
         "Every metric stays. It does not refuse, and nothing restores them",
-        "Nothing reads or writes either yet",
+        "The metric library's routes (beta) write the table, and an experiment's "
+        "create, a draft's `PUT` and a clone write the column, as they are sent",
+        "no result reads either",
         "The previous release, 0.50.0, runs against this schema unchanged",
+        "A draft whose metrics it saves, during the rolling upgrade or after the "
+        "API alone is rolled back, loses their links: it writes each metric with "
+        "every field it is sent and no link. Only a draft's metrics can be saved, "
+        "and nothing stops it.",
+        LIBRARY_ROUTES,
         "Readers of `metrics` may wait up to 0.5 s while it waits for that lock.",
         "A session that holds `metrics` for longer stops the whole 0.51.0 upgrade, "
         "every revision of it, with nothing applied: run it again.",

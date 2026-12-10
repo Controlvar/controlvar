@@ -67,8 +67,10 @@ pytestmark = [pytest.mark.unit]
 #: #2217 added 3 to both: the alert hook receiver's body
 #: (AlertHookAlert) and a hook's create and update (AlertHookCreate,
 #: AlertHookUpdate).
-CORE_MODEL_COUNT = 114
-FULL_MODEL_COUNT = 158
+#: #2213 added 2 to both: the metric library's create and change bodies
+#: (LibraryMetricCreate, LibraryMetricUpdate).
+CORE_MODEL_COUNT = 116
+FULL_MODEL_COUNT = 160
 
 #: ``(model, field)`` pairs that a ``mode="before"`` field validator covers.
 #: #2011 added 2: FlagEnvironmentUpdate's is_active and rollout_percentage.
@@ -103,8 +105,10 @@ FULL_MODEL_COUNT = 158
 #: #2217 added 11 to both: an alert's status, alert_id and title (3), a hook's
 #: name and environment on create (2), and on update its name, flag_keys,
 #: tags, rollback_percentage, is_active and environment (6).
-CORE_BEFORE_COUNT = 125
-FULL_BEFORE_COUNT = 132
+#: #2213 added 6 to both: name, description and event_name on
+#: LibraryMetricCreate and LibraryMetricUpdate.
+CORE_BEFORE_COUNT = 131
+FULL_BEFORE_COUNT = 138
 
 PROBES = ({}, [], False, None)
 

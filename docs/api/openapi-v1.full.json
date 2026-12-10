@@ -13145,6 +13145,367 @@
         "title": "LLMVariantResponse",
         "type": "object"
       },
+      "LibraryMetricCreate": {
+        "additionalProperties": false,
+        "description": "A new library metric. A field ``MetricBase`` has and the library does\nnot (``is_primary``, ``event_value_path`` and the rest) answers 422.",
+        "example": {
+          "conversion_window_hours": 168,
+          "description": "What each user spends",
+          "event_name": "purchase",
+          "lower_is_better": false,
+          "metric_type": "revenue",
+          "name": "Revenue per user"
+        },
+        "properties": {
+          "conversion_window_hours": {
+            "anyOf": [
+              {
+                "maximum": 8760,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The conversion window, in hours: a whole number from 1 to 8760, or null for none. The same values as a metric's conversion_window_hours, which a metric copied from this one takes.",
+            "title": "Conversion Window Hours"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the metric is for. Copied with the rest.",
+            "title": "Description"
+          },
+          "event_name": {
+            "description": "The event the metric counts, 1 to 100 characters.",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Event Name",
+            "type": "string"
+          },
+          "lower_is_better": {
+            "default": false,
+            "description": "Whether lower values are better.",
+            "title": "Lower Is Better",
+            "type": "boolean"
+          },
+          "metric_type": {
+            "$ref": "#/components/schemas/backend__app__schemas__experiment__MetricType",
+            "default": "conversion",
+            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0."
+          },
+          "name": {
+            "description": "1 to 100 characters, with no control character and none of `<`, `>` and `&`, and not only spaces. No two library metrics that are not archived have the same name, ignoring case and the spaces around it (409 `library_metric_name_taken`).",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "event_name"
+        ],
+        "title": "LibraryMetricCreate",
+        "type": "object"
+      },
+      "LibraryMetricList": {
+        "description": "A page of library metrics, and how many match.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryMetricResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "LibraryMetricList",
+        "type": "object"
+      },
+      "LibraryMetricResponse": {
+        "description": "A library metric.",
+        "properties": {
+          "archived": {
+            "description": "Whether it is archived.",
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was archived, or null.",
+            "title": "Archived At"
+          },
+          "conversion_window_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The conversion window, in hours: a whole number from 1 to 8760, or null for none. The same values as a metric's conversion_window_hours, which a metric copied from this one takes.",
+            "title": "Conversion Window Hours"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "event_name": {
+            "title": "Event Name",
+            "type": "string"
+          },
+          "experiment_count": {
+            "description": "How many experiments, in any status, have a metric copied from it.",
+            "title": "Experiment Count",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lower_is_better": {
+            "title": "Lower Is Better",
+            "type": "boolean"
+          },
+          "metric_type": {
+            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0.",
+            "title": "Metric Type",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "event_name",
+          "metric_type",
+          "lower_is_better",
+          "archived",
+          "experiment_count",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "LibraryMetricResponse",
+        "type": "object"
+      },
+      "LibraryMetricUpdate": {
+        "additionalProperties": false,
+        "description": "A change to a library metric: any field of a new one, and ``archived``.\nA field left out is kept; ``null`` clears ``description`` and\n``conversion_window_hours`` and is refused for the others.",
+        "example": {
+          "event_name": "order_completed"
+        },
+        "properties": {
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "true archives the library metric, false restores it. An archived one keeps its uses and frees its name; restoring it while a library metric that is not archived has its name answers 409.",
+            "title": "Archived"
+          },
+          "conversion_window_hours": {
+            "anyOf": [
+              {
+                "maximum": 8760,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The conversion window, in hours: a whole number from 1 to 8760, or null for none. The same values as a metric's conversion_window_hours, which a metric copied from this one takes.",
+            "title": "Conversion Window Hours"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the metric is for. Copied with the rest.",
+            "title": "Description"
+          },
+          "event_name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The event the metric counts, 1 to 100 characters.",
+            "title": "Event Name"
+          },
+          "lower_is_better": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether lower values are better.",
+            "title": "Lower Is Better"
+          },
+          "metric_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/backend__app__schemas__experiment__MetricType"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the metric measures.  conversion: the share of assigned users who sent event_name.  count: the number of event_name events per assigned user; their value is not read.  revenue, duration and custom: the total value of a user's event_name events, per assigned user.  In each mean a user with none counts as 0."
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "1 to 100 characters, with no control character and none of `<`, `>` and `&`, and not only spaces. No two library metrics that are not archived have the same name, ignoring case and the spaces around it (409 `library_metric_name_taken`).",
+            "title": "Name"
+          }
+        },
+        "title": "LibraryMetricUpdate",
+        "type": "object"
+      },
+      "LibraryMetricUse": {
+        "description": "An experiment's metric copied from a library metric.",
+        "properties": {
+          "differing_fields": {
+            "description": "The copied fields whose value the metric no longer shares with the library metric (name, description, event_name, metric_type, lower_is_better, conversion_window_hours), in that order; empty when it is the same.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Differing Fields",
+            "type": "array"
+          },
+          "experiment_id": {
+            "format": "uuid",
+            "title": "Experiment Id",
+            "type": "string"
+          },
+          "experiment_name": {
+            "title": "Experiment Name",
+            "type": "string"
+          },
+          "experiment_status": {
+            "$ref": "#/components/schemas/ExperimentStatus"
+          },
+          "library_metric_id": {
+            "format": "uuid",
+            "title": "Library Metric Id",
+            "type": "string"
+          },
+          "metric_id": {
+            "format": "uuid",
+            "title": "Metric Id",
+            "type": "string"
+          },
+          "metric_name": {
+            "title": "Metric Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "experiment_id",
+          "experiment_name",
+          "experiment_status",
+          "metric_id",
+          "metric_name",
+          "library_metric_id",
+          "differing_fields"
+        ],
+        "title": "LibraryMetricUse",
+        "type": "object"
+      },
+      "LibraryMetricUses": {
+        "description": "The metrics copied from one library metric, or one experiment's metrics\ncopied from any: at most 1000, and how many there are.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryMetricUse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "LibraryMetricUses",
+        "type": "object"
+      },
       "LoginRequest": {
         "description": "Body for ``POST /api/v1/auth/login`` (local provider).",
         "properties": {
@@ -13551,6 +13912,19 @@
             "title": "Is Primary",
             "type": "boolean"
           },
+          "library_metric_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta. The library metric this was copied from, or null. A record only: changing the library metric never alters this one. Must name a library metric, archived ones included (422 otherwise). A PUT that leaves it out clears it.",
+            "title": "Library Metric Id"
+          },
           "lower_is_better": {
             "default": false,
             "description": "Whether lower values are better",
@@ -13711,6 +14085,19 @@
           "is_primary": {
             "title": "Is Primary",
             "type": "boolean"
+          },
+          "library_metric_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta. The library metric this was copied from, or null. A record only: changing the library metric never alters this one. Must name a library metric, archived ones included (422 otherwise). A PUT that leaves it out clears it.",
+            "title": "Library Metric Id"
           },
           "lower_is_better": {
             "title": "Lower Is Better",
@@ -35837,6 +36224,343 @@
         ]
       }
     },
+    "/api/v1/metric-library": {
+      "get": {
+        "description": "Library metrics by name (case ignored), at most `limit` (1 to 500, default 100), and `total`, how many match. Archived ones only with `include_archived=true`. `search` (1 to 100 characters, no control character) keeps those whose name contains it, case ignored, matched literally (`%`, `_` and `\\` are not wildcards). Each carries `experiment_count`. Every role that can list experiments may list the library.",
+        "operationId": "list_library_metrics_api_v1_metric_library_get",
+        "parameters": [
+          {
+            "description": "Also list archived ones.",
+            "in": "query",
+            "name": "include_archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Also list archived ones.",
+              "title": "Include Archived",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Part of the name, case ignored, matched literally.",
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Part of the name, case ignored, matched literally.",
+              "title": "Search"
+            }
+          },
+          {
+            "description": "The most to answer.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "description": "The most to answer.",
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMetricList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List library metrics",
+        "tags": [
+          "Metric Library"
+        ],
+        "x-stability": "beta"
+      },
+      "post": {
+        "description": "Define a metric once, to be copied into experiments. A field it does not have (`is_primary`, `event_value_path`, ...) answers 422. Requires permission to create experiments: DEVELOPER or ADMIN, or in the full profile a custom role or direct grant giving experiment (create).",
+        "operationId": "create_library_metric_api_v1_metric_library_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryMetricCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMetricResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "A library metric that is not archived already has the name, ignoring case and the spaces around it. `detail` is `{\"code\": \"library_metric_name_taken\", \"message\"}`, the message one fixed sentence."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Create a library metric",
+        "tags": [
+          "Metric Library"
+        ],
+        "x-stability": "beta"
+      }
+    },
+    "/api/v1/metric-library/uses": {
+      "get": {
+        "description": "With `library_metric_id`, the experiments' metrics copied from that library metric; with `experiment_id`, that experiment's metrics copied from any. Exactly one of the two (422 otherwise); 404 when it names nothing. Each use names the experiment (id, name and status) and the metric, and lists `differing_fields`: the copied fields whose value no longer matches the library metric. At most 1000, by experiment name, and `total`. Requires permission to read experiments.",
+        "operationId": "list_library_metric_uses_api_v1_metric_library_uses_get",
+        "parameters": [
+          {
+            "description": "The library metric whose uses to list.",
+            "in": "query",
+            "name": "library_metric_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The library metric whose uses to list.",
+              "title": "Library Metric Id"
+            }
+          },
+          {
+            "description": "The experiment whose linked metrics to list.",
+            "in": "query",
+            "name": "experiment_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The experiment whose linked metrics to list.",
+              "title": "Experiment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMetricUses"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No library metric or experiment has the id."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List the metrics copied from the library",
+        "tags": [
+          "Metric Library"
+        ],
+        "x-stability": "beta"
+      }
+    },
+    "/api/v1/metric-library/{id}": {
+      "get": {
+        "description": "One library metric, archived or not.",
+        "operationId": "get_library_metric_api_v1_metric_library__id__get",
+        "parameters": [
+          {
+            "description": "Its id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Its id.",
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMetricResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No library metric has this id."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get a library metric",
+        "tags": [
+          "Metric Library"
+        ],
+        "x-stability": "beta"
+      },
+      "patch": {
+        "description": "Any field of a new library metric, and `archived` (true archives it, false restores it). A field left out is kept; null clears `description` and `conversion_window_hours` and answers 422 for the others; an empty body changes nothing. It changes no experiment: each experiment keeps its copy. Requires permission to change experiments: DEVELOPER or ADMIN, or in the full profile a custom role or direct grant giving experiment (update).",
+        "operationId": "update_library_metric_api_v1_metric_library__id__patch",
+        "parameters": [
+          {
+            "description": "Its id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Its id.",
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryMetricUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMetricResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No library metric has this id."
+          },
+          "409": {
+            "description": "A library metric that is not archived already has the name, ignoring case and the spaces around it. `detail` is `{\"code\": \"library_metric_name_taken\", \"message\"}`, the message one fixed sentence."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Change, archive or restore a library metric",
+        "tags": [
+          "Metric Library"
+        ],
+        "x-stability": "beta"
+      }
+    },
     "/api/v1/metrics/aggregate": {
       "post": {
         "description": "Manually trigger the aggregation of raw metrics data.",
@@ -44465,6 +45189,10 @@
     {
       "description": "Operations for creating and managing audience segments and evaluating user membership",
       "name": "Segments"
+    },
+    {
+      "description": "Beta. Metrics defined once and copied into experiments",
+      "name": "Metric Library"
     },
     {
       "description": "Operations for managing mutual exclusion groups that prevent users from being in conflicting experiments",

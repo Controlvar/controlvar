@@ -583,7 +583,10 @@ this one, in the same run
 ### Rolling back past the metric library
 
 An API rolled back with the database left as it is keeps the library and
-every link: the release you roll back to names neither.
+every link: the release you roll back to names neither. A draft whose metrics
+that release saves loses their links: it writes each metric with every field
+it is sent and no link. Only a draft's metrics can be saved, and nothing stops
+it.
 
 Downgrading below `t2213_metric_library` drops `metrics.library_metric_id`,
 every metric's link to a library metric, and the table `library_metrics`,
@@ -592,7 +595,8 @@ restores them: an upgrade afterwards creates the table empty and adds the
 column empty. Once the downgrade has committed, the release still serving
 answers `500` to the experiment list, to reading, creating, changing, pausing
 or cloning an experiment, and to computing its results, until the API is
-rolled back. Assignment, event tracking, flag evaluation and the ruleset are
+rolled back. The metric library's routes answer `500` too. Assignment, event
+tracking, flag evaluation and the ruleset are
 still answered. `GET /api/v1/results/{experiment_id}` and
 `GET /api/v1/experiments/{experiment_id}/results` still serve an answer they
 cached before the downgrade until it expires (5 minutes for a running

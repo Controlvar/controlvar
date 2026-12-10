@@ -55,6 +55,7 @@ from backend.app.models.bandit_state import BanditState
 from backend.app.models.experiment import Experiment, ExperimentStatus, Variant
 from backend.app.models.feature_flag import FeatureFlag, FeatureFlagStatus
 from backend.app.models.global_holdout import GlobalHoldout
+from backend.app.models.library_metric import LibraryMetric
 from backend.app.models.mutual_exclusion_group import MutualExclusionGroup
 from backend.app.models.rollout_schedule import RolloutSchedule
 from backend.app.models.segment import Segment
@@ -191,7 +192,7 @@ def _cleanup(db_session):
     s.query(FeatureFlag).filter(FeatureFlag.id.in_(flag_ids)).delete(
         synchronize_session=False
     )
-    for model in (GlobalHoldout, MutualExclusionGroup, Segment):
+    for model in (GlobalHoldout, MutualExclusionGroup, Segment, LibraryMetric):
         s.query(model).filter(model.name.like(f"{P}%")).delete(
             synchronize_session=False
         )
@@ -1201,6 +1202,150 @@ def test_segment_create_update_archive(client, fresh, developer):
     assert response.status_code == 204, response.text
     row = _one(w, "segment_archive", "segment", sid, developer)
     assert _values(row)[1] == {"status": "archived"}
+
+
+# --- G3: the metric library (#2213) ---------------------------------------------
+
+
+def _library_metric(client, user, **fields):
+    response = client.post(
+        f"{V1}/metric-library",
+        json={
+            "name": f"{P} library {uuid.uuid4().hex[:8]}",
+            "description": "ae221 library description",
+            "event_name": "purchase",
+            "metric_type": "revenue",
+            **fields,
+        },
+        headers=_auth(user),
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_library_metric_create_update_archive_restore(client, fresh, developer):
+    """One entry per change: create, update with the event and the type before
+    and after and the description by name, archive, restore; a change that
+    changes nothing writes none."""
+    h = _auth(developer)
+    w = Written(fresh)
+    made = _library_metric(client, developer)
+    lid = made["id"]
+    row = _one(w, "library_metric_create", "library_metric", lid, developer)
+    assert row.entity_name == made["name"]
+    assert _values(row) == (
+        None,
+        {
+            "name": made["name"],
+            "event_name": "purchase",
+            "metric_type": "revenue",
+            "lower_is_better": False,
+            "conversion_window_hours": None,
+            "archived_at": None,
+        },
+    )
+
+    w = Written(fresh)
+    response = client.patch(
+        f"{V1}/metric-library/{lid}",
+        json={
+            "event_name": "order_completed",
+            "metric_type": "count",
+            "description": "ae221 changed",
+        },
+        headers=h,
+    )
+    assert response.status_code == 200, response.text
+    row = _one(w, "library_metric_update", "library_metric", lid, developer)
+    assert _values(row) == (
+        {"event_name": "purchase", "metric_type": "revenue"},
+        {
+            "event_name": "order_completed",
+            "metric_type": "count",
+            "changed_fields": ["description"],
+        },
+    )
+    assert "ae221 changed" not in (row.new_value or "")
+
+    for body in ({}, {"event_name": "order_completed"}):
+        w = Written(fresh)
+        response = client.patch(f"{V1}/metric-library/{lid}", json=body, headers=h)
+        assert response.status_code == 200, response.text
+        assert w.rows() == [], body
+
+    w = Written(fresh)
+    response = client.patch(
+        f"{V1}/metric-library/{lid}", json={"archived": True}, headers=h
+    )
+    assert response.status_code == 200, response.text
+    row = _one(w, "library_metric_archive", "library_metric", lid, developer)
+    old, new = _values(row)
+    assert old == {"archived_at": None}
+    assert set(new) == {"archived_at"} and new["archived_at"]
+
+    w = Written(fresh)
+    response = client.patch(
+        f"{V1}/metric-library/{lid}", json={"archived": False}, headers=h
+    )
+    assert response.status_code == 200, response.text
+    row = _one(w, "library_metric_restore", "library_metric", lid, developer)
+    assert _values(row)[1] == {"archived_at": None}
+
+
+@pytest.mark.regression
+def test_a_library_change_that_archives_too_writes_one_entry_with_every_field(
+    client, fresh, developer
+):
+    """Archiving and changing in one request: one ``library_metric_archive``
+    entry, carrying every changed field before and after."""
+    made = _library_metric(client, developer, conversion_window_hours=24)
+    w = Written(fresh)
+    response = client.patch(
+        f"{V1}/metric-library/{made['id']}",
+        json={
+            "archived": True,
+            "event_name": "refund",
+            "metric_type": "conversion",
+            "lower_is_better": True,
+            "conversion_window_hours": None,
+        },
+        headers=_auth(developer),
+    )
+    assert response.status_code == 200, response.text
+    row = _one(w, "library_metric_archive", "library_metric", made["id"], developer)
+    old, new = _values(row)
+    assert old == {
+        "archived_at": None,
+        "event_name": "purchase",
+        "metric_type": "revenue",
+        "lower_is_better": False,
+        "conversion_window_hours": 24,
+    }
+    assert {k: v for k, v in new.items() if k != "archived_at"} == {
+        "event_name": "refund",
+        "metric_type": "conversion",
+        "lower_is_better": True,
+        "conversion_window_hours": None,
+    }
+    assert new["archived_at"]
+
+
+def test_a_refused_library_change_writes_nothing(client, fresh, developer):
+    """A taken name (409) and a body the route refuses (422) write no entry."""
+    first = _library_metric(client, developer)
+    second = _library_metric(client, developer)
+    h = _auth(developer)
+    w = Written(fresh)
+    for body, status in (
+        ({"name": first["name"]}, 409),
+        ({"name": "a < b"}, 422),
+        ({"is_primary": True}, 422),
+    ):
+        response = client.patch(
+            f"{V1}/metric-library/{second['id']}", json=body, headers=h
+        )
+        assert response.status_code == status, response.text
+    assert w.rows() == []
 
 
 #: A user id that must never appear in an audit entry (#440, #221 EM C8).

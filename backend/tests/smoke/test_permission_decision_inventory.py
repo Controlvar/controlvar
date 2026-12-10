@@ -409,6 +409,14 @@ DECIDER_CALLS = {
         "check_permission",
         "ResourceType.EXPERIMENT, Action.UPDATE",
     ),
+    # The metric library (#2213, beta): the experiments' permissions, as
+    # segments.
+    (
+        E + "metric_library.py",
+        "_require_permission",
+        "check_permission",
+        "ResourceType.EXPERIMENT, action",
+    ),
     (
         E + "mutual_exclusion_groups.py",
         "_require_developer",

@@ -516,6 +516,21 @@
 # route as well, this is reasoning until the pull request's own fuzz run. The
 # lists are 141 for superuser, 222 for viewer and 9 for sdk.
 
+# Then #2213 added the metric library, five beta operations, listed from the
+# following reasoning before the pull request's own fuzz run.
+# GET /api/v1/metric-library answers 200 to every account for a valid
+# request, so it needs no entry. GET /api/v1/metric-library/uses takes the id
+# of a stored library metric or experiment in its query, which neither pass
+# sends (404), and refuses a request with neither or both (422): it is listed
+# for both passes. The superuser pass creates library metrics (201, or 409 for
+# a name it made already) and, as for GET and PUT /api/v1/segments/{segment_id},
+# reuses a created id in GET and PATCH /api/v1/metric-library/{id}, so it
+# reaches them; the viewer pass may not create or change one (403) and sends
+# no stored id (404), so the create, the read and the change are listed for
+# it. None is an SDK route, so the sdk pass selects none. As #1607 found, new
+# operations change the ids reused by the operations after them, which only a
+# run can say. The lists are 142 for superuser, 226 for viewer and 9 for sdk.
+
 # --- superuser: the seeded demo administrator's bearer token ----------------
 
 [[unreached]]
@@ -917,6 +932,11 @@ reason = "Generated ids never name a stored segment (404); the other requests fa
 pass = "superuser"
 operation = "POST /api/v1/segments/{segment_id}/members/remove"
 reason = "Generated ids never name a stored segment (404); the other requests fail validation (422), and one the handler refuses (400)."
+
+[[unreached]]
+pass = "superuser"
+operation = "GET /api/v1/metric-library/uses"
+reason = "Generated ids never name a stored row (404); a request with neither or both of its two ids, and the other requests, fail validation (422)."
 
 [[unreached]]
 pass = "superuser"
@@ -1824,6 +1844,26 @@ reason = "The VIEWER role may not use it, so the role check answers 403; request
 pass = "viewer"
 operation = "POST /api/v1/segments/{segment_id}/members/remove"
 reason = "The VIEWER role may not use it, so the role check answers 403; requests that fail validation first answer 422, and a few 400."
+
+[[unreached]]
+pass = "viewer"
+operation = "POST /api/v1/metric-library"
+reason = "The VIEWER role may not use it, so the role check answers 403; requests that fail validation first answer 422."
+
+[[unreached]]
+pass = "viewer"
+operation = "GET /api/v1/metric-library/uses"
+reason = "Generated ids never name a stored row (404); a request with neither or both of its two ids, and the other requests, fail validation (422)."
+
+[[unreached]]
+pass = "viewer"
+operation = "GET /api/v1/metric-library/{id}"
+reason = "Generated ids never name a stored row (404); the other requests fail validation (422)."
+
+[[unreached]]
+pass = "viewer"
+operation = "PATCH /api/v1/metric-library/{id}"
+reason = "The VIEWER role may not use it, so the role check answers 403; requests that fail validation first answer 422."
 
 [[unreached]]
 pass = "viewer"

@@ -1867,11 +1867,18 @@ to be copied into experiments, with the checks `check_library_metric_type` and
 `uq_library_metrics_active_name`, and the column `library_metric_id` (`uuid`)
 to `metrics`, which records the library metric a metric was copied from. The
 table references no other table, and the column has no foreign key, no index
-and no default. Nothing reads or writes either yet: after the upgrade the
-table is empty and every metric's link is empty.
+and no default. After the upgrade the table is empty and every metric's link
+is empty. The metric library's routes (beta) write the table, and an
+experiment's create, a draft's `PUT` and a clone write the column, as they
+are sent ([Metric library](../api/endpoints.md#metric-library-beta)); no
+result reads either.
 
 The previous release, 0.50.0, runs against this schema unchanged: it names
-neither the table nor the column, and a metric it creates has no link.
+neither the table nor the column, and a metric it creates has no link. A
+draft whose metrics it saves, during the rolling upgrade or after the API
+alone is rolled back, loses their links: it writes each metric with every
+field it is sent and no link. Only a draft's metrics can be saved, and
+nothing stops it.
 
 This upgrade waits at most 0.25 s to create the table, then at most 0.5 s for
 the lock it needs on `metrics`, behind any session that has read that table
@@ -1901,7 +1908,8 @@ order under Docker Compose and Helm
 ([An Older Image Against a Newer Database](#an-older-image-against-a-newer-database)).
 Once the downgrade has committed, this release answers `500` to the experiment
 list, to reading, creating, changing, pausing or cloning an experiment, and to
-computing its results, until the API is rolled back. Assignment, event tracking, flag
+computing its results, until the API is rolled back. The metric library's routes
+answer `500` too. Assignment, event tracking, flag
 evaluation and the ruleset are still answered.
 `GET /api/v1/results/{experiment_id}` and
 `GET /api/v1/experiments/{experiment_id}/results` still serve an answer they

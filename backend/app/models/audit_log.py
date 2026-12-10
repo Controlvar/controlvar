@@ -151,6 +151,13 @@ class ActionType(str, Enum):
     SEGMENT_UPDATE = "segment_update"
     SEGMENT_ARCHIVE = "segment_archive"
 
+    # The metric library (#2213): a library metric created, changed, archived
+    # or restored.
+    LIBRARY_METRIC_CREATE = "library_metric_create"
+    LIBRARY_METRIC_UPDATE = "library_metric_update"
+    LIBRARY_METRIC_ARCHIVE = "library_metric_archive"
+    LIBRARY_METRIC_RESTORE = "library_metric_restore"
+
     # Erasing one app user's data (#2042): one entry when a call starts and
     # one when it finishes, with the same entity_id (the receipt), counts only.
     APP_USER_ERASE_STARTED = "app_user_erase_started"
@@ -177,6 +184,8 @@ class EntityType(str, Enum):
     HOLDOUT = "holdout"
     MUTUAL_EXCLUSION_GROUP = "mutual_exclusion_group"
     SEGMENT = "segment"
+    # A metric of the metric library (#2213).
+    LIBRARY_METRIC = "library_metric"
     # An id your app tracks (#2042), not a dashboard account (USER).
     APP_USER = "app_user"
     # A run deleting ended experiments' assignments and events by age (#2042).
@@ -330,6 +339,10 @@ class AuditLog(Base, BaseModel):
             ActionType.SEGMENT_CREATE: "created",
             ActionType.SEGMENT_UPDATE: "updated",
             ActionType.SEGMENT_ARCHIVE: "archived",
+            ActionType.LIBRARY_METRIC_CREATE: "created",
+            ActionType.LIBRARY_METRIC_UPDATE: "updated",
+            ActionType.LIBRARY_METRIC_ARCHIVE: "archived",
+            ActionType.LIBRARY_METRIC_RESTORE: "restored",
             ActionType.APP_USER_ERASE_STARTED: "started erasing an app user's data",
             ActionType.APP_USER_ERASED: "erased an app user's data",
             ActionType.RETENTION_DELETE_STARTED: (

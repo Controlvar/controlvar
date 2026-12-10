@@ -138,6 +138,10 @@ WORDS = {
         (("experiment", "update"), "LLM experiments")
     ],
     (E + "llm_proxy.py", "run_judge"): [(("experiment", "update"), "LLM experiments")],
+    (E + "metric_library.py", "_require_permission"): [
+        (("experiment", "create"), "segments and library metrics"),
+        (("experiment", "update"), "change, archive and restore library metrics"),
+    ],
     (E + "llm_proxy.py", "submit_evaluation"): [
         (("experiment", "update"), "LLM experiments")
     ],

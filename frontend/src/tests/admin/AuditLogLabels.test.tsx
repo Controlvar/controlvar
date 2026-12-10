@@ -131,6 +131,18 @@ describe('audit action labels (#221)', () => {
     expect(ACTIONS.user_update.group).toBe('Users and access');
   });
 
+  it('labels the metric library’s changes, with the experiments (#2213)', () => {
+    for (const [type, label] of [
+      ['library_metric_create', 'Library metric created'],
+      ['library_metric_update', 'Library metric changed'],
+      ['library_metric_archive', 'Library metric archived'],
+      ['library_metric_restore', 'Library metric restored'],
+    ]) {
+      expect(actionLabel(type)).toBe(label);
+      expect(ACTIONS[type].group).toBe('Experiments');
+    }
+  });
+
   it('shows an unknown type as itself', () => {
     expect(actionLabel('not_an_action_type')).toBe('not_an_action_type');
   });
@@ -186,6 +198,16 @@ describe('the action filter (#221)', () => {
     );
     expect(retention).toBeDefined();
     expect(retention).toHaveTextContent('Data retention');
+  });
+
+  it('offers the library metric entity the metric library writes (#2213)', () => {
+    render(<AuditLogFilter filters={{}} onFilterChange={jest.fn()} />);
+    const select = screen.getByTestId('filter-entity-type');
+    const library = Array.from(select.querySelectorAll('option')).find(
+      (o) => o.value === 'library_metric',
+    );
+    expect(library).toBeDefined();
+    expect(library).toHaveTextContent('Library metric');
   });
 
   it('offers the custom role entity the rbac module writes (#891)', () => {

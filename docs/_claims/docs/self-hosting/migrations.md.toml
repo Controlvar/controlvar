@@ -3911,15 +3911,38 @@ by = [
 ]
 
 [[unit]]
-text = "Nothing reads or writes either yet: after the upgrade the table is empty and every metric's link is empty."
+text = "After the upgrade the table is empty and every metric's link is empty."
 by = [
-    "test:backend/tests/unit/services/test_metric_library_has_no_reader.py::test_only_the_models_the_etag_list_and_the_revision_name_the_library",
     "test:backend/tests/integration/database/test_metric_library_migration.py::test_an_earlier_database_gains_the_table_and_the_column_and_no_data",
+]
+
+[[unit]]
+text = "The metric library's routes (beta) write the table, and an experiment's create, a draft's PUT and a clone write the column, as they are sent (Metric library); no result reads either."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_create_read_list_change_archive_and_restore",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_create_takes_a_link_archived_ones_included_and_the_same_one_twice",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_a_put_that_leaves_the_link_out_clears_it_and_a_clone_keeps_it",
+    "test:backend/tests/unit/services/test_metric_library_has_no_reader.py::test_only_the_library_and_the_metric_writers_name_the_library",
 ]
 
 [[unit]]
 text = "The previous release, 0.50.0, runs against this schema unchanged: it names neither the table nor the column, and a metric it creates has no link."
 by = ["test:backend/tests/integration/database/test_metric_library_migration.py::test_the_previous_release_writes_and_reads_metrics_on_this_schema"]
+
+[[unit]]
+text = "A draft whose metrics it saves, during the rolling upgrade or after the API alone is rolled back, loses their links: it writes each metric with every field it is sent and no link."
+by = ["test:backend/tests/integration/database/test_metric_library_migration.py::test_the_previous_release_writes_and_reads_metrics_on_this_schema"]
+
+[[unit]]
+text = "Only a draft's metrics can be saved, and nothing stops it."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_a_started_experiment_s_link_cannot_be_changed",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_the_previous_release_writes_and_reads_metrics_on_this_schema",
+]
+
+[[unit]]
+text = "The metric library's routes answer 500 too."
+by = ["test:backend/tests/integration/database/test_metric_library_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema"]
 
 [[unit]]
 text = "This upgrade waits at most 0.25 s to create the table, then at most 0.5 s for the lock it needs on metrics, behind any session that has read that table and not ended its transaction, a results request among them: 0.75 s in all."

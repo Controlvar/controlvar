@@ -136,9 +136,9 @@ BASE_DESIGN = {
 #: and editor_url, a page's match and url, a click goal's 5 and a page view's
 #: 4); the control's 6 (its visual_changes is null, a leaf); variant B's 5
 #: plus its visual_changes' 17 (version, and set_text 3, set_attribute 4,
-#: set_image 4, hide 2, set_style 3); and the metric's 12 (its conversion
-#: window and its guardrail are null, a leaf each).
-LEAVES = 2 + 13 + 6 + 5 + 17 + 12
+#: set_image 4, hide 2, set_style 3); and the metric's 13 (its conversion
+#: window, its guardrail and its library link are null, a leaf each).
+LEAVES = 2 + 13 + 6 + 5 + 17 + 13
 
 #: Leaves the etag deliberately does not cover: none.
 EXCLUDED: typing.FrozenSet[str] = frozenset()
@@ -288,6 +288,9 @@ def _with_leaf_changed(data, path):
     elif parts[-1] == "guardrail" and holder[parts[-1]] is None:
         # A guardrail, where the base design has none.
         holder["guardrail"] = dict(GUARDRAIL)
+    elif parts[-1] == "library_metric_id" and holder[parts[-1]] is None:
+        # A link, where the base design has none.
+        holder["library_metric_id"] = str(uuid.uuid4())
     else:
         holder[parts[-1]] = _mutated(holder[parts[-1]])
     return data
@@ -408,6 +411,24 @@ def test_a_guardrail_s_last_check_is_not_part_of_the_design():
     row.state, row.reason, row.reading = "breached", None, {"margin": 1.0}
     assert visual.design_etag(experiment, guardrails) == before
     assert set(visual.DESIGN_GUARDRAIL_FIELDS) == set(GUARDRAIL)
+
+
+@pytest.mark.regression
+def test_a_metric_s_library_link_is_hashed_only_when_set():
+    """#2213's ``library_metric_id`` is part of the design, left out of a
+    metric while null, so a design without links keeps ``BASE_ETAG``: setting
+    a link, or changing it, changes the etag."""
+    data = _as_data()
+    unset = _rows(data)
+    (metric,) = visual.design_document(unset)["metrics"]
+    assert "library_metric_id" not in metric
+    assert visual.design_etag(unset) == BASE_ETAG
+    etags = [visual.design_etag(unset)]
+    for link in (uuid.uuid4(), uuid.uuid4()):
+        linked = copy.deepcopy(data)
+        linked["metrics"][0]["library_metric_id"] = str(link)
+        etags.append(visual.design_etag(_rows(linked)))
+    assert len(set(etags)) == 3, etags
 
 
 # --- the classification ------------------------------------------------------

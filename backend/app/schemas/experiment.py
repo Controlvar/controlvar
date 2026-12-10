@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone, tzinfo
 from enum import Enum
 from functools import lru_cache
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
+from uuid import UUID
 from zoneinfo import ZoneInfo, available_timezones
 
 from pydantic import (
@@ -142,6 +143,14 @@ CONVERSION_WINDOW_DESCRIPTION = (
     "counts.  Any metric type.  It cannot be changed once the experiment "
     "leaves draft; a PUT that sends metrics replaces them, so a metric sent "
     "without it no longer has one."
+)
+#: A metric's link to the library metric it was copied from (#2213), on the
+#: request (``MetricBase``) and the response (``MetricResponse``).
+LIBRARY_METRIC_ID_DESCRIPTION = (
+    "Beta. The library metric this was copied from, or null. A record only: "
+    "changing the library metric never alters this one. Must name a library "
+    "metric, archived ones included (422 otherwise). A PUT that leaves it out "
+    "clears it."
 )
 
 
@@ -477,6 +486,9 @@ class MetricBase(BaseModel):
     # Declared after metric_type, which its check reads.
     guardrail: Optional[GuardrailSettings] = Field(
         None, description=GUARDRAIL_DESCRIPTION
+    )
+    library_metric_id: Optional[UUID] = Field(
+        None, description=LIBRARY_METRIC_ID_DESCRIPTION
     )
 
     model_config = ConfigDict(
@@ -1327,6 +1339,9 @@ class MetricResponse(BaseModel):
     )
     guardrail: Optional[GuardrailResponse] = Field(
         None, description=GUARDRAIL_STATE_DESCRIPTION
+    )
+    library_metric_id: Optional[UUID] = Field(
+        None, description=LIBRARY_METRIC_ID_DESCRIPTION
     )
     experiment_id: UUID4
     created_at: datetime
