@@ -295,3 +295,19 @@ def test_the_headers_cors_limits_and_log_words_the_page_names_are_the_relays():
     logs = set(CODE_SPAN.findall(section("Logs")))
     assert {app["NOT_LISTED"], app["LOCAL"], app["FORWARDED"]} <= logs
     assert f"`{constants('settings')['DEFAULT_LISTEN']}`" in section("Run it")
+
+
+def test_the_page_names_the_relays_image_as_compose_does():
+    """One name: the page spells the image as deploy/compose/compose.yml's
+    relay line does, and names no other image."""
+    compose = (REPO_ROOT / "deploy" / "compose" / "compose.yml").read_text(
+        encoding="utf-8"
+    )
+    (image,) = re.findall(
+        r"^\s*image: (ghcr\.io/\S+-relay):\S+ # x-release-please-version$",
+        compose,
+        re.M,
+    )
+    page = PAGE.read_text(encoding="utf-8")
+    assert f"`{image}`" in page
+    assert set(re.findall(r"ghcr\.io/[\w./-]*\w", page)) == {image}

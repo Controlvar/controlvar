@@ -47,8 +47,18 @@ by = [
 ]
 
 [[unit]]
-text = "The relay runs from source; there is no image of it yet."
-by = ["test:backend/tests/unit/infrastructure/test_release_credential_scan.py::test_every_job_that_pushes_an_image_is_covered"]
+text = "The relay runs from source, or in Docker Compose beside the server, from the image ghcr.io/controlvar/controlvar-relay."
+by = [
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestName::test_the_relays_repository_is_the_apis_plus_relay",
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestProfile::test_the_relay_is_in_the_relay_profile_only",
+]
+
+[[unit]]
+text = "That image is published from the release that turns its publishing on; until then, Docker Compose needs it built locally from a clone."
+by = [
+    "test:backend/tests/unit/infrastructure/test_relay_image.py::test_relay_publish_runs_only_when_published_and_the_tree_has_the_relay",
+    "test:backend/tests/unit/infrastructure/test_relay_image.py::test_relay_publish_is_one_literal_set_only_in_the_workflow_env",
+]
 
 [[unit]]
 text = "What it answers and forwards"
@@ -328,6 +338,10 @@ text = "It serves at most 128 connections at once and answers 503 to more."
 by = ["test:relay/tests/test_forwarding.py::test_uvicorn_serves_a_bounded_number_of_requests_at_once"]
 
 [[unit]]
+text = "To run it in Docker Compose beside the server instead, turn on its relay profile as Flag relay (beta) in the Compose README says."
+by = ["test:backend/tests/unit/infrastructure/test_relay_compose.py::TestProfile::test_the_relay_is_in_the_relay_profile_only"]
+
+[[unit]]
 text = "Its key"
 by = ["exempt:label"]
 
@@ -492,6 +506,13 @@ by = ["test:relay/tests/test_store.py::test_each_document_is_kept_in_a_file_of_m
 [[unit]]
 text = "Without it the relay keeps nothing, and after a restart answers no flag check itself until it reaches the server."
 by = ["test:relay/tests/test_store.py::test_without_a_data_directory_nothing_is_written"]
+
+[[unit]]
+text = "The image uses /var/lib/controlvar-relay, with mode 0700 and owned by the user it runs as, 10001."
+by = [
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestService::test_the_image_user_owns_the_data_directory",
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestService::test_the_volume_is_named_and_at_the_images_data_directory",
+]
 
 [[unit]]
 text = "Reports"

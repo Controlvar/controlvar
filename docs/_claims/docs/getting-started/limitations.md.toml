@@ -551,8 +551,11 @@ by = [
 ]
 
 [[unit]]
-text = "The flag relay as an image, in Docker Compose or in the Helm chart | It runs from source only, in a clone of this repository."
-by = ["test:backend/tests/unit/infrastructure/test_release_credential_scan.py::test_every_job_that_pushes_an_image_is_covered"]
+text = "The flag relay as an image in the Helm chart | It runs from source, in a clone of this repository, or in Docker Compose."
+by = [
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestProfile::test_the_relay_is_in_the_relay_profile_only",
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestName::test_the_relays_repository_is_the_apis_plus_relay",
+]
 
 [[unit]]
 text = "The visual editor opened on a page whose script points at the flag relay | The relay answers the editor's sign-in 404. Set the script's data-api-url to the server, not the relay."

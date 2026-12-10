@@ -10,7 +10,9 @@ the server's answer; it forwards every other check to the server. A flag the rul
 server, such as one with a split or a rule with its own value
 ([what the server still evaluates](../sdk/local-evaluation.md#what-is-evaluated-locally)), is
 forwarded, so while the relay cannot reach the server it gets `502` or `504`. The relay runs from
-source; there is no image of it yet.
+source, or in Docker Compose beside the server, from the image `ghcr.io/controlvar/controlvar-relay`.
+That image is published from the release that turns its publishing on; until then, Docker Compose
+needs it built locally from a clone.
 
 ## What it answers and forwards
 
@@ -85,6 +87,10 @@ It listens on `127.0.0.1:8081` until you stop it. It has no rate limit of its ow
 your proxy, as you do the API. It serves at most 128 connections at once and answers `503` to
 more.
 
+To run it in Docker Compose beside the server instead, turn on its `relay` profile as
+[Flag relay (beta)](https://github.com/Controlvar/controlvar/blob/main/deploy/compose/README.md#flag-relay-beta)
+in the Compose README says.
+
 ## Its key
 
 `CONTROLVAR_SERVER_KEY` is an API key with the `sdk:ruleset` scope, in the environment the relay
@@ -141,7 +147,8 @@ when it starts, so a relay restarted while the server is down answers as before,
 old as the files. Each file is written whole, with mode 0600; a file the relay cannot use is named
 in its log and left out. The files hold every flag's rules, the values in them included, and the
 hashes of the environment's API keys: keep the directory as you keep the key. Without it the relay
-keeps nothing, and after a restart answers no flag check itself until it reaches the server.
+keeps nothing, and after a restart answers no flag check itself until it reaches the server. The
+image uses `/var/lib/controlvar-relay`, with mode 0700 and owned by the user it runs as, 10001.
 
 ## Reports
 
