@@ -11,9 +11,9 @@ answers a flag with a split, a rule with its own value or a prerequisite; with a
 forwards those, and `/health` says `ruleset_schema` `1`. A flag the server's ruleset leaves to the
 server ([what stays with the server](../api/endpoints.md#the-flag-rulesets-second-format-beta)) is
 forwarded, so while the relay cannot reach the server it gets `502` or `504`. The relay runs from
-source, or in Docker Compose beside the server, from the image `ghcr.io/controlvar/controlvar-relay`.
-That image is published from the release that turns its publishing on; until then, Docker Compose
-needs it built locally from a clone.
+source, or beside the server in Docker Compose or the Helm chart, from the image
+`ghcr.io/controlvar/controlvar-relay`. That image is published from the release that turns its
+publishing on; until then, Docker Compose and the chart need it built locally from a clone.
 
 ## What it answers and forwards
 
@@ -100,7 +100,8 @@ more.
 
 To run it in Docker Compose beside the server instead, turn on its `relay` profile as
 [Flag relay (beta)](https://github.com/Controlvar/controlvar/blob/main/deploy/compose/README.md#flag-relay-beta)
-in the Compose README says.
+in the Compose README says. In Kubernetes, turn on `relay.enabled` in the Helm chart as
+[Flag relay (beta)](kubernetes.md#flag-relay-beta) in the Kubernetes guide says.
 
 ## Its key
 
@@ -161,7 +162,8 @@ every flag's rules, with the values in them, the values its split and rules serv
 requires, and the hashes of the environment's API keys: keep the directory as you keep the key.
 Without it the relay keeps nothing, and after a restart answers no flag check itself until it
 reaches the server. The image uses `/var/lib/controlvar-relay`, with mode 0700 and owned by the
-user it runs as, 10001.
+user it runs as, 10001. The Helm chart mounts an `emptyDir` there and keeps the files in a 0700
+directory inside it, so they outlast a restart of the relay's container but not a new pod.
 
 ## Reports
 
@@ -209,7 +211,7 @@ so a relay that reaches it by another name, such as `http://api:8000` inside Doc
 `400` `Invalid host header` for every request. Set `RELAY_SERVER_HOST` to the host the server
 answers on, such as `controlvar.example.com`: the relay still connects to `CONTROLVAR_API_URL`.
 Set it rather than adding the relay's name to the server's `ALLOWED_HOSTS`, which replaces the
-host `PUBLIC_BASE_URL` gives.
+host `PUBLIC_BASE_URL` gives. The Helm chart sets it to `publicBaseUrl`'s host.
 
 ## Settings
 

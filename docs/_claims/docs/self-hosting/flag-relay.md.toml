@@ -56,14 +56,16 @@ by = [
 ]
 
 [[unit]]
-text = "The relay runs from source, or in Docker Compose beside the server, from the image ghcr.io/controlvar/controlvar-relay."
+text = "The relay runs from source, or beside the server in Docker Compose or the Helm chart, from the image ghcr.io/controlvar/controlvar-relay."
 by = [
     "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestName::test_the_relays_repository_is_the_apis_plus_relay",
     "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestProfile::test_the_relay_is_in_the_relay_profile_only",
+    "test:backend/tests/unit/infrastructure/test_relay_chart_kind.py::TestName::test_the_charts_relay_image_is_the_apis_plus_relay",
+    "test:backend/tests/unit/chart/test_chart_relay.py::test_the_image_is_its_repository_at_app_version_without_a_profile",
 ]
 
 [[unit]]
-text = "That image is published from the release that turns its publishing on; until then, Docker Compose needs it built locally from a clone."
+text = "That image is published from the release that turns its publishing on; until then, Docker Compose and the chart need it built locally from a clone."
 by = [
     "test:backend/tests/unit/infrastructure/test_relay_image.py::test_relay_publish_runs_only_when_published_and_the_tree_has_the_relay",
     "test:backend/tests/unit/infrastructure/test_relay_image.py::test_relay_publish_is_one_literal_set_only_in_the_workflow_env",
@@ -380,6 +382,13 @@ text = "To run it in Docker Compose beside the server instead, turn on its relay
 by = ["test:backend/tests/unit/infrastructure/test_relay_compose.py::TestProfile::test_the_relay_is_in_the_relay_profile_only"]
 
 [[unit]]
+text = "In Kubernetes, turn on relay.enabled in the Helm chart as Flag relay (beta) in the Kubernetes guide says."
+by = [
+    "test:backend/tests/unit/chart/test_chart_relay.py::test_turning_it_on_adds_its_deployment_and_service_and_changes_nothing_else",
+    "test:backend/tests/unit/infrastructure/test_relay_chart_kind.py::TestPhase::test_it_is_installed_off_then_turned_on_with_the_guides_flags",
+]
+
+[[unit]]
 text = "Its key"
 by = ["exempt:label"]
 
@@ -564,6 +573,13 @@ by = [
 ]
 
 [[unit]]
+text = "The Helm chart mounts an emptyDir there and keeps the files in a 0700 directory inside it, so they outlast a restart of the relay's container but not a new pod."
+by = [
+    "test:backend/tests/unit/chart/test_chart_relay.py::test_the_relay_uses_a_0700_directory_made_inside_the_volume",
+    "test:backend/tests/unit/infrastructure/test_relay_chart_kind.py::TestPhase::test_the_order_of_its_checks",
+]
+
+[[unit]]
 text = "Reports"
 by = ["exempt:label"]
 
@@ -739,6 +755,10 @@ by = [
 [[unit]]
 text = "Set it rather than adding the relay's name to the server's ALLOWED_HOSTS, which replaces the host PUBLIC_BASE_URL gives."
 by = ["test:backend/tests/unit/core/test_config_allowed_hosts.py::TestDerivation::test_explicit_wins"]
+
+[[unit]]
+text = "The Helm chart sets it to publicBaseUrl's host."
+by = ["test:backend/tests/unit/chart/test_chart_relay.py::test_the_host_it_sends_is_public_base_urls_and_the_api_allows_no_more"]
 
 [[unit]]
 text = "Settings"
