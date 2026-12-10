@@ -15,8 +15,9 @@
   upgrade again; any other error is raised as it was.
 * Offline mode is refused in both directions; the downgrade drops the index,
   then the table, and nothing else.
-* Nothing reads or writes the table yet: in application code only the model,
-  its registry entry and the revision name it.
+* Only the alert hook routes and their service read and write the table: in
+  application code exactly the files ``_ALLOWED`` lists name it, besides the
+  revision.
 * The database tests of this table are all collected and none is skipped:
   without PostgreSQL they error, so a skip would be the only way to look green
   without running them.
@@ -291,19 +292,28 @@ def test_the_downgrade_drops_the_index_then_the_table_and_nothing_else(monkeypat
     ]
 
 
-#: Where application code lives, and the files that may name the table: the
-#: model, its registry entry and the revision.
+#: Where application code lives, and the files that may name the table or its
+#: words: the model, its registry entry and the revision; the alert hook
+#: routes, their service and the token's module; the router that mounts them;
+#: and the two models that name ``alert_hook`` as a rollback trigger and an
+#: audit entity. A file not listed here that reads or writes the table fails.
 _APPLICATION = ("backend/app", "backend/lambda", "backend/scripts", "modules")
 _NAMES = re.compile(r"\balert_hooks?\b|\bAlertHook\b")
 _ALLOWED = {
     "backend/app/models/alert_hook.py",
     "backend/app/models/__init__.py",
+    "backend/app/api/api.py",
+    "backend/app/api/v1/endpoints/alert_hooks.py",
+    "backend/app/core/alert_hook_tokens.py",
+    "backend/app/services/alert_hook_service.py",
+    "backend/app/models/audit_log.py",
+    "backend/app/models/safety.py",
 }
 
 
-def test_nothing_reads_or_writes_the_table_yet():
-    """Only the model, its registry entry and the revision name the table in
-    application code: no service, route, schema or script reads or writes it."""
+def test_only_the_alert_hook_modules_name_the_table():
+    """In application code exactly these files name the table, besides the
+    revision: no other service, route, schema or script reads or writes it."""
     revision = _path().relative_to(REPO_ROOT).as_posix()
     found = set()
     for top in _APPLICATION:

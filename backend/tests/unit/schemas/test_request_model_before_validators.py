@@ -63,8 +63,11 @@ pytestmark = [pytest.mark.unit]
 #: #2218 added 1 to both: a metric's guardrail (GuardrailSettings).
 #: #2013 then added 1 more to both: an environment's approval setting
 #: (FlagEnvironmentPolicyUpdate).
-CORE_MODEL_COUNT = 110
-FULL_MODEL_COUNT = 154
+#: #2217 added 3 to both: the alert hook receiver's body
+#: (AlertHookAlert) and a hook's create and update (AlertHookCreate,
+#: AlertHookUpdate).
+CORE_MODEL_COUNT = 113
+FULL_MODEL_COUNT = 157
 
 #: ``(model, field)`` pairs that a ``mode="before"`` field validator covers.
 #: #2011 added 2: FlagEnvironmentUpdate's is_active and rollout_percentage.
@@ -94,8 +97,11 @@ FULL_MODEL_COUNT = 154
 #: approver_role.
 #: #2218 added 3 to both: GuardrailSettings' max_harm_percent, action and
 #: min_users.
-CORE_BEFORE_COUNT = 107
-FULL_BEFORE_COUNT = 114
+#: #2217 added 11 to both: an alert's status, alert_id and title (3), a hook's
+#: name, flag_keys and environment on create (3) and on update, with
+#: rollback_percentage and is_active (5).
+CORE_BEFORE_COUNT = 118
+FULL_BEFORE_COUNT = 125
 
 PROBES = ({}, [], False, None)
 

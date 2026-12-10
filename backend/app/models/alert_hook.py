@@ -1,6 +1,8 @@
 """An alert hook: an outside monitor's way to roll feature flags back (#2217).
 
-One row per hook. Nothing reads or writes the table yet; this is its schema:
+One row per hook, read and written by the alert hook routes
+(``backend/app/api/v1/endpoints/alert_hooks.py``) through
+``backend/app/services/alert_hook_service.py``. Its schema:
 
 * ``id``, ``created_at``, ``updated_at``: :class:`BaseModel`'s columns;
 * ``name`` (at most 100 characters, unique: ``uq_alert_hooks_name``);

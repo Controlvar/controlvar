@@ -157,6 +157,12 @@ SITES: Dict[Tuple[str, str, str], Tuple[int, object]] = {
         "SafetyService.execute_rollback",
         "rollout_percentage",
     ): (2, Audited(A.SAFETY_ROLLBACK)),
+    # --- an alert hook's own switch (#2217), with its change's entry ---------
+    (
+        "backend/app/services/alert_hook_service.py",
+        "update_hook",
+        "is_active",
+    ): (1, Audited(A.ALERT_HOOK_UPDATE)),
     (
         "backend/app/services/safety_service.py",
         "SafetyService.execute_rollback",
@@ -781,7 +787,7 @@ def test_the_sites_are_exact():
         f"{sorted((k, n) for k, n in found.items() if expected.get(k) != n)}; "
         f"gone: {sorted(k for k in expected if k not in found)}"
     )
-    assert sum(expected.values()) == 42
+    assert sum(expected.values()) == 43
 
 
 def test_every_dynamic_setattr_is_listed():

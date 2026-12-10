@@ -17,6 +17,7 @@ from uuid import uuid4
 
 import pytest
 
+from backend.app.models.alert_hook import AlertHook
 from backend.app.models.api_key import APIKey
 from backend.app.models.audit_log import EntityType
 from backend.app.models.experiment import (
@@ -54,12 +55,17 @@ MODELS = {
     EntityType.HOLDOUT: GlobalHoldout,
     EntityType.MUTUAL_EXCLUSION_GROUP: MutualExclusionGroup,
     EntityType.SEGMENT: Segment,
+    EntityType.ALERT_HOOK: AlertHook,
 }
 
 #: Columns no audit entry may hold. ``key`` is a public slug on flags and
-#: experiments, but on an API key it is the key's hash.
+#: experiments, but on an API key it is the key's hash; an alert hook's
+#: ``token_hash`` is its token's digest (#2217).
 NEVER_RECORDED = {"hashed_password", "password", "token", "secret"}
-NEVER_RECORDED_FOR = {EntityType.API_KEY: {"key"}}
+NEVER_RECORDED_FOR = {
+    EntityType.API_KEY: {"key"},
+    EntityType.ALERT_HOOK: {"token_hash"},
+}
 
 
 def test_every_entity_with_values_has_a_model():

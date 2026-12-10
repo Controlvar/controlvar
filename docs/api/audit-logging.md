@@ -8,13 +8,15 @@ segments, creating and deleting users, changes to a user's name, email address, 
 password, role, superuser flag or active status, signing in with a password or through
 Cognito (`POST /auth/token`; a sign-in through the Cognito Hosted UI does not pass through
 the API and is not recorded),
-safety rollbacks and saves of the global safety settings, and erasing one app user's data. In the full profile it also records custom roles defined, changed,
+safety rollbacks, saves of the global safety settings, alert hooks created, changed and
+deleted, and erasing one app user's data. In the full profile it also records custom roles defined, changed,
 deleted, assigned and revoked, direct permissions granted and revoked, a workspace
 member's role changes, and single sign-on (SSO) sign-ins.
 [Action Types](#action-types) lists every action and when it is written.
 
 It also records the changes the platform makes on its own: scheduled experiment starts and
-ends, rollout stages the rollout scheduler starts, rollbacks the safety monitor makes, a
+ends, rollout stages the rollout scheduler starts, rollbacks the safety monitor makes, the
+rollbacks and rollout schedule pauses an alert hook makes on an outside monitor's alert, a
 user's first Cognito or SSO sign-in, and role changes Cognito group sync and SSO sign-in
 make. Those role changes are written by a
 [system actor](#changes-the-platform-makes-on-its-own). The Quick Start's demo data
@@ -342,6 +344,8 @@ No entry holds a password, a token, any part of an API key, or a request body.
 | `user_login` | `user` | Signing in with a password (`POST /auth/login`, or `POST /auth/token` with `AUTH_PROVIDER=local`); `new_value` is `{"provider": "local"}`. For an account with two-step sign-in on, the entry is written by the code step, `POST /auth/mfa/verify`, and `new_value` is `{"provider": "local", "second_step"}`, `totp` or `recovery`. A password change through `POST /users/me/password` that answers a new access token writes one too, with `new_value` `{"provider": "local", "via": "password_change"}`; a change that answers `204` writes none |
 | `user_login` | `user` | Signing in through Cognito (`POST /auth/token` with the Cognito provider) as a user who already has an account; `new_value` is `{"provider": "cognito"}`. A user's first Cognito sign-in writes no `user_login`: their account is created by the first request they make with the token, which writes `user_create`. A sign-in through the Cognito Hosted UI does not pass through this API and writes nothing |
 | `safety_rollback` | `feature_flag` | A safety rollback, manual (`POST /safety/feature-flags/{id}/rollback`, by the calling user) or by the safety monitor. `new_value` is `{"trigger_type", "previous_percentage", "new_percentage", "deactivated", "paused_schedules"}`; `reason` is the rollback's reason. It appears in the flag's history |
+| `safety_rollback` | `feature_flag` | An alert hook's rollback (`POST /safety/alerts/{hook_id}`), by `system:alert-hook`, with `trigger_type` `alert_hook` and the `reason` `Alert <alert_id> from alert hook '<name>'`. A schedule the alert pauses on a flag with nothing to lower is a `feature_flag_update` by `system:alert-hook`, `reason` `rollout schedule paused:` and the same words. The alert's `title` is in neither |
+| `alert_hook_create`, `alert_hook_update`, `alert_hook_delete` | `alert_hook` | `POST /safety/alert-hooks`, `PATCH /safety/alert-hooks/{id}` and `DELETE /safety/alert-hooks/{id}` (beta), by the calling superuser. `old_value` and `new_value` are `{"name", "environment", "flag_ids", "rollback_percentage", "is_active"}`, an update's only what changed; never the hook's token or its digest |
 | `safety_config_update` | `safety_config` | `POST /safety/settings` saves the global safety settings; one entry per save, by the calling superuser, whether or not a value changed. `old_value` and `new_value` are `{"enable_automatic_rollbacks", "default_metrics"}`; `old_value` is empty when the save creates the settings. A refused or invalid save writes none. A flag's own safety config (`POST /safety/feature-flags/{id}/config`) writes none |
 | `app_user_erase_started`, `app_user_erased` | `app_user` | `POST /admin/app-users/erase` (beta), by the calling superuser: one entry when the call starts, before anything is deleted, and one when it finishes, both with the response's `receipt_id` as `entity_id` and `app user` as `entity_name`. `app_user_erased`'s `new_value` is `{"deleted", "ids_erased", "complete"}`: counts only, never the id. A start entry with no finish entry: the call did not finish; some rows may be gone, or none. See [Erase one app user's data](erase-user-data.md#the-record) |
 | `experiment_start`, `experiment_complete` | `experiment` | The experiment scheduler starts an experiment at its start date or scheduled resume, or completes it at its end date (also when `POST /experiments/schedules/process` runs it). `reason` is `scheduled start`, `scheduled resume` or `scheduled end` |
@@ -397,6 +401,7 @@ these reserved values:
 | `system:sso-sync` | SSO sign-in (full profile): each role change from a mapped group |
 | `system:operator-cli` | An operator's command, `python -m backend.app.db.two_factor_reset`: each account whose two-step sign-in it resets |
 | `system:visual-editor` | The visual editor's sign-in: each editor link that came back after it was used, and each editor session that closes because of it |
+| `system:alert-hook` | An alert hook: each flag it rolls back and each rollout schedule it pauses on an outside monitor's alert; `reason` names the alert and the hook |
 
 An entry is automatic only when `user_id` is empty **and** `user_email` is one of these
 values. Deleting a user also empties `user_id` on their entries, but keeps their own

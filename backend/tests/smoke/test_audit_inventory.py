@@ -193,6 +193,15 @@ INVENTORY = {
     ("POST", f"{V1}/safety/feature-flags/{{feature_flag_id}}/config"): NotAudited(
         "a flag's safety config is not on the audited event list"
     ),
+    # Alert hooks (#2217): the receiver writes a rollback entry for each flag
+    # it rolls back and a flag entry for each schedule it pauses, by
+    # system:alert-hook; the hooks' own changes are entries of their own.
+    ("POST", f"{V1}/safety/alerts/{{hook_id}}"): Audited(
+        A.SAFETY_ROLLBACK, A.FEATURE_FLAG_UPDATE
+    ),
+    ("POST", f"{V1}/safety/alert-hooks"): Audited(A.ALERT_HOOK_CREATE),
+    ("PATCH", f"{V1}/safety/alert-hooks/{{hook_id}}"): Audited(A.ALERT_HOOK_UPDATE),
+    ("DELETE", f"{V1}/safety/alert-hooks/{{hook_id}}"): Audited(A.ALERT_HOOK_DELETE),
     ("POST", f"{V1}/safety/feature-flags/{{feature_flag_id}}/rollback"): Audited(
         A.SAFETY_ROLLBACK
     ),
@@ -400,7 +409,7 @@ def test_the_inventory_is_exact():
         f"unclassified: {sorted(found - set(INVENTORY))}; "
         f"gone: {sorted(set(INVENTORY) - found)}"
     )
-    assert len(INVENTORY) == 131
+    assert len(INVENTORY) == 135
 
 
 #: Where a flag's settings per environment are changed (#2011).

@@ -3680,13 +3680,6 @@ by = [
 ]
 
 [[unit]]
-text = "The table is empty after the upgrade, and nothing reads or writes it yet."
-by = [
-    "test:backend/tests/integration/database/test_alert_hooks_migration.py::test_a_database_at_the_previous_core_head_gains_the_table",
-    "test:backend/tests/unit/db/test_alert_hooks_revision.py::test_nothing_reads_or_writes_the_table_yet",
-]
-
-[[unit]]
 text = "The table is empty after the upgrade."
 by = ["test:backend/tests/integration/database/test_guardrails_migration.py::test_an_earlier_database_gains_the_table_and_no_data"]
 
@@ -3821,6 +3814,13 @@ by = [
     "test:backend/tests/integration/database/test_alert_hooks_migration.py::test_an_upgraded_and_a_bootstrapped_database_both_have_exactly_this_table",
     "test:backend/tests/integration/database/test_alert_hooks_migration.py::test_the_defaults_and_the_constraints_hold",
     "test:backend/tests/unit/db/test_alert_hooks_revision.py::test_the_migration_creates_the_models_table",
+]
+
+[[unit]]
+text = "The table is empty after the upgrade, and only the alert hook routes read and write it."
+by = [
+    "test:backend/tests/integration/database/test_alert_hooks_migration.py::test_a_database_at_the_previous_core_head_gains_the_table",
+    "test:backend/tests/unit/db/test_alert_hooks_revision.py::test_only_the_alert_hook_modules_name_the_table",
 ]
 
 [[unit]]

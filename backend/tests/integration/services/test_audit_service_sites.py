@@ -955,7 +955,8 @@ def test_the_reserved_actors_are_exactly_these():
     # (#1812); the seventh, system:visual-editor, by the visual editor's
     # sign-in when a used editor link is presented again (#1545); the eighth,
     # system:data-retention, by a run deleting ended experiments' rows by age
-    # (#2042).
+    # (#2042); the ninth, system:alert-hook, by an alert hook acting on an
+    # alert (#2217).
     assert SYSTEM_ACTOR_EMAILS == {
         EXPERIMENT_SCHEDULER,
         ROLLOUT_SCHEDULER,
@@ -965,6 +966,7 @@ def test_the_reserved_actors_are_exactly_these():
         "system:operator-cli",
         "system:visual-editor",
         "system:data-retention",
+        "system:alert-hook",
     }
 
 
