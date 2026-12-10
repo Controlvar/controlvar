@@ -248,6 +248,13 @@ by = [
 ]
 
 [[unit]]
+text = "Or add a metric from the metric library, which copies one you defined once."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-library.test.tsx::the single-page form sends the six copied fields and the link",
+    "test:frontend/src/tests/pages/experiment-new-library.test.tsx::guided setup sends the same",
+]
+
+[[unit]]
 text = "Step 3: Variants"
 by = ["exempt:label"]
 
@@ -637,6 +644,130 @@ by = [
 [[unit]]
 text = "Clicking Start before the scheduled start starts the experiment right away: its start date becomes the time you clicked, and a scheduled end date is kept."
 by = ["test:backend/tests/integration/api/test_complete_after_early_start.py::test_a_draft_started_before_its_scheduled_start_records_the_actual_start"]
+
+[[unit]]
+text = "Metric library (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The metric library holds metrics you define once and pick when you create an experiment."
+by = [
+    "test:frontend/src/tests/pages/metric-library.test.tsx::creates with exactly the fields typed, trimmed, then opens the new library metric",
+    "test:frontend/src/tests/pages/experiment-new-library.test.tsx::the single-page form sends the six copied fields and the link",
+]
+
+[[unit]]
+text = "Experiments → Metric library lists them, each with the number of experiments that use it."
+by = [
+    "test:frontend/src/tests/pages/experiments-index.test.tsx::offers %s the link, outside the create block",
+    "test:frontend/src/tests/pages/metric-library.test.tsx::links each name and its use count to the library metric, the count as words",
+]
+
+[[unit]]
+text = "New library metric asks for a name, an optional description, the event name, the type, whether lower is better, and an optional conversion window."
+by = [
+    "test:frontend/src/tests/pages/metric-library.test.tsx::creates with exactly the fields typed, trimmed, then opens the new library metric",
+    "test:frontend/src/tests/pages/metric-library.test.tsx::sends no description and no window when they are blank",
+]
+
+[[unit]]
+text = "In the metrics step of guided setup, in the single-page form, and in a draft's Edit variants and metrics, Add a metric from the library loads the library when you press it and adds the metric you choose as a new row."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-library.test.tsx::%s makes no call to the library on its own",
+    "test:frontend/src/tests/pages/experiment-new-library.test.tsx::the first press loads the active library metrics once, pressing again does not",
+    "test:frontend/src/tests/pages/experiment-new-library.test.tsx::copies the fields into the row, as text and values the editor shows",
+    "test:frontend/src/tests/pages/experiment-detail-library.test.tsx::a pick sends its description and its link in the PUT, with the stored metric unchanged",
+]
+
+[[unit]]
+text = "Picking copies it: the row holds the library metric's fields and a link to it, and every field stays editable."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-library.test.tsx::the single-page form sends the six copied fields and the link",
+    "test:frontend/src/tests/pages/experiment-new-library.test.tsx::a picked row keeps its link when only its name is edited, and sends the edited name",
+]
+
+[[unit]]
+text = "The row says From the library and, once you change its event name, type, direction or window, Changed here."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-library.test.tsx::moves focus to the new row, whose name is described by \"From the library\"",
+    "test:frontend/src/tests/pages/experiment-new-library.test.tsx::names several in the editor order, and a rename adds nothing",
+    "test:frontend/src/tests/pages/experiment-new-library.test.tsx::unchecking Lower is better says so, and putting it back says nothing",
+]
+
+[[unit]]
+text = "A library metric with the same name as one of the experiment's metrics is shown as \"(already added)\"."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-library.test.tsx::disables a library metric whose name equals a row, exactly, and offers the rest",
+    "test:frontend/src/tests/pages/experiment-new-library.test.tsx::compares case exactly: Revenue and revenue are two metrics",
+]
+
+[[unit]]
+text = "Changing or archiving a library metric changes no experiment that uses it."
+by = ["test:backend/tests/integration/api/test_metric_library_copies.py::test_changing_and_archiving_a_library_metric_moves_no_byte_of_an_experiment"]
+
+[[unit]]
+text = "A draft that wants the new version removes the metric and picks it again; a started experiment keeps what it has."
+by = [
+    "test:frontend/src/tests/pages/experiment-detail-library.test.tsx::names each measuring field with both values, and what a draft does about it",
+    "test:frontend/src/tests/pages/experiment-detail-library.test.tsx::says a %s experiment is fixed",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_a_started_experiment_s_link_cannot_be_changed",
+]
+
+[[unit]]
+text = "The experiment's page names the library metric each linked metric came from, and says which of its event name, type, direction and window now differ, with both values."
+by = [
+    "test:frontend/src/tests/pages/experiment-detail-library.test.tsx::names the library metric as it is now, as a link, and shows no differs line for an unchanged copy",
+    "test:frontend/src/tests/pages/experiment-detail-library.test.tsx::names each measuring field with both values, and what a draft does about it",
+    "test:frontend/src/tests/pages/experiment-detail-library.test.tsx::a rename or a new description alone is not a difference",
+]
+
+[[unit]]
+text = "A library metric's page shows when it was last changed, and by whom for users who can read everyone's audit log entries."
+by = [
+    "test:frontend/src/tests/pages/metric-library-detail.test.tsx::%s sees the time and \"by\" from the newest audit entry",
+    "test:frontend/src/tests/pages/metric-library-detail.test.tsx::%s sees the time only, and the page never asks the audit log",
+]
+
+[[unit]]
+text = "It lists the experiments that use it, with their status."
+by = ["test:frontend/src/tests/pages/metric-library-detail.test.tsx::lists each experiment with its status, and marks only a measuring field that differs"]
+
+[[unit]]
+text = "Saving a change asks first when an experiment uses it."
+by = [
+    "test:frontend/src/tests/pages/metric-library-detail.test.tsx::asks before sending when experiments use it, and sends only the changed fields once confirmed",
+    "test:frontend/src/tests/pages/metric-library-detail.test.tsx::sends at once, with no question, when nothing uses it",
+]
+
+[[unit]]
+text = "Archive takes it out of the picker, and Restore puts it back."
+by = [
+    "test:frontend/src/tests/pages/metric-library-detail.test.tsx::Archive asks first, then sends {archived: true}",
+    "test:frontend/src/tests/pages/metric-library-detail.test.tsx::Restore asks first, then sends {archived: false}",
+    "test:frontend/src/tests/pages/experiment-new-library.test.tsx::does not offer an archived library metric",
+]
+
+[[unit]]
+text = "A name that another library metric that is not archived has is refused."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_a_taken_name_answers_409_on_create_rename_and_restore_with_no_name",
+    "test:frontend/src/tests/pages/metric-library.test.tsx::shows the API 409 message in a focused alert, and no sentence built from either name",
+]
+
+[[unit]]
+text = "Users with permission to create experiments create library metrics, and users with permission to change experiments change, archive and restore them: the ADMIN and DEVELOPER roles, and a custom role or grant that holds it."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_access.py::test_status_by_route_and_caller",
+    "test:frontend/src/tests/pages/metric-library.test.tsx::%s is offered New library metric",
+    "test:frontend/src/tests/pages/metric-library-detail.test.tsx::%s sees Edit and Archive",
+]
+
+[[unit]]
+text = "Every role that reads experiments reads the library."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_access.py::test_status_by_route_and_caller",
+    "test:frontend/src/tests/pages/metric-library.test.tsx::%s reads the list, sees no New button and the read-only note",
+]
 
 [[unit]]
 text = "Pausing and Stopping"

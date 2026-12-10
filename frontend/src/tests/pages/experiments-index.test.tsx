@@ -385,6 +385,34 @@ describe('ExperimentsPage — the Interactions link (#1960)', () => {
   });
 });
 
+describe('ExperimentsPage — the Metric library link (#2213)', () => {
+  const signIn = (role: string) =>
+    mockAuth.mockReturnValue({
+      user: { id: 'u1', email: 'u@example.com', username: 'u', role, is_superuser: false, is_active: true },
+      status: 'authenticated' as const,
+    });
+
+  it.each(['VIEWER', 'ANALYST', 'DEVELOPER', 'ADMIN'])('offers %s the link, outside the create block', async (role) => {
+    mockDemo = null;
+    signIn(role);
+    render(<ExperimentsPage />);
+    const link = await screen.findByTestId('metric-library-link');
+    expect(link).toHaveTextContent(/^Metric library$/);
+    expect(link).toHaveAttribute('href', '/experiments/metric-library');
+    expect(Array.from(link.classList)).toContain('underline');
+    // Beside Interactions, not inside the block that holds New Experiment.
+    expect(link.parentElement).not.toBe(screen.queryByTestId('new-experiment-btn')?.parentElement ?? null);
+  });
+
+  it('offers it in a read-only demo, beside the demo note', async () => {
+    signIn('ANALYST');
+    mockDemo = { account: null };
+    render(<ExperimentsPage />);
+    const link = await screen.findByTestId('metric-library-link');
+    expect(link.parentElement).toContainElement(screen.getByTestId('demo-note'));
+  });
+});
+
 describe("ExperimentsPage — the checklist's API-key step by account (#920)", () => {
   // /admin/api-keys opens only for a superuser (withAdminGuard). The step
   // links there for a superuser alone; everyone else gets the route any

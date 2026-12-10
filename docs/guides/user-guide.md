@@ -87,6 +87,8 @@ whole number from 1 to 8,760 is sent as the metric's `conversion_window_hours`, 
 the box says it in days too, so 168 reads *7 days (168 hours)*. Anything else is refused, naming the
 metric, and the box takes focus.
 
+Or add a metric from the [metric library](#metric-library-beta), which copies one you defined once.
+
 **Step 3: Variants**
 
 Every experiment needs a control; mark one variant as it:
@@ -220,6 +222,18 @@ curl -s -X PUT "localhost:8000/api/v1/experiments/$EXPERIMENT_ID/schedule" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"start_date": "2026-11-02T09:00:00Z", "end_date": "2026-11-16T09:00:00Z"}'
 ```
+
+### Metric library (beta)
+
+The metric library holds metrics you define once and pick when you create an experiment. **Experiments → Metric library** lists them, each with the number of experiments that use it.
+
+**New library metric** asks for a name, an optional description, the event name, the type, whether lower is better, and an optional conversion window. In the metrics step of guided setup, in the single-page form, and in a draft's **Edit variants and metrics**, **Add a metric from the library** loads the library when you press it and adds the metric you choose as a new row. Picking copies it: the row holds the library metric's fields and a link to it, and every field stays editable. The row says **From the library** and, once you change its event name, type, direction or window, **Changed here**. A library metric with the same name as one of the experiment's metrics is shown as "(already added)".
+
+Changing or archiving a library metric changes no experiment that uses it. A draft that wants the new version removes the metric and picks it again; a started experiment keeps what it has. The experiment's page names the library metric each linked metric came from, and says which of its event name, type, direction and window now differ, with both values.
+
+A library metric's page shows when it was last changed, and by whom for users who can read everyone's audit log entries. It lists the experiments that use it, with their status. Saving a change asks first when an experiment uses it. **Archive** takes it out of the picker, and **Restore** puts it back. A name that another library metric that is not archived has is refused.
+
+Users with permission to create experiments create library metrics, and users with permission to change experiments change, archive and restore them: the ADMIN and DEVELOPER roles, and a custom role or grant that holds it. Every role that reads experiments reads the library.
 
 ---
 

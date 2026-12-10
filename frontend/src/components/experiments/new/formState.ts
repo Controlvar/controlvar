@@ -115,11 +115,35 @@ export interface MetricFormData {
   /**
    * The stored fields this form does not show, kept as they were read so the
    * design edit sends them back unchanged (`buildDesignPayload`). Set only by
-   * `formStateFromExperiment`; a metric added in the form has none. The
-   * reducer's `changeMetric` and `setPrimary` spread the row, so it survives
-   * every edit of the row.
+   * `formStateFromExperiment`, or by a pick from the metric library
+   * (`pickLibraryMetric`, which sets `description` and `library_metric_id`
+   * and nothing else); a metric added by hand has none. The reducer's
+   * `changeMetric` and `setPrimary` spread the row, so it survives every edit
+   * of the row.
    */
   carried?: MetricCarried;
+  /**
+   * The library metric this row was picked from in this form, as it was when
+   * it was picked (#2213, beta). Only a pick sets it: the editor reads it for
+   * "From the library" and "Changed here", and `buildCreatePayload` sends the
+   * link only for a row that has it. A stored metric has none.
+   */
+  fromLibrary?: LibraryPick;
+}
+
+/**
+ * A library metric as the picker hands it to the form: what a pick copies,
+ * and the id the row is linked by.
+ */
+export interface LibraryPick {
+  library_metric_id: string;
+  name: string;
+  description: string | null;
+  event_name: string;
+  metric_type: MetricType;
+  lower_is_better: boolean;
+  /** Whole hours, or null for none. */
+  conversion_window_hours: number | null;
 }
 
 /**
@@ -800,6 +824,11 @@ export function buildCreatePayload(state: ExperimentFormState): CreateExperiment
       // Sent only when set, as a number; blank is no window, and no key.
       const typed = parseWindowHours(m.conversion_window_text);
       if (typed.ok && typed.hours !== null) metric.conversion_window_hours = typed.hours;
+      // Only a row picked from the metric library (#2213) carries its copy's description and link.
+      if (m.fromLibrary && m.carried?.library_metric_id) {
+        if (m.carried.description) metric.description = m.carried.description;
+        metric.library_metric_id = m.carried.library_metric_id;
+      }
       return metric;
     }),
     confidence_level: state.confidenceLevel,
@@ -1106,6 +1135,8 @@ export type ExperimentFormAction =
     }
   | { type: 'setControl'; index: number }
   | { type: 'addMetric' }
+  /** A row copied from the metric library (#2213, beta), appended like `addMetric`'s. */
+  | { type: 'pickLibraryMetric'; pick: LibraryPick }
   | { type: 'removeMetric'; index: number }
   | { type: 'changeMetric'; index: number; field: keyof MetricFormData; value: string | boolean }
   | { type: 'setPrimary'; index: number };
@@ -1232,6 +1263,28 @@ export function experimentFormReducer(
           },
         ],
       };
+    case 'pickLibraryMetric': {
+      const { pick } = action;
+      const row: MetricFormData = {
+        name: pick.name,
+        event_name: pick.event_name,
+        metric_type: pick.metric_type,
+        is_primary: state.metrics.length === 0,
+        lower_is_better: pick.lower_is_better,
+        carried: {
+          description: pick.description,
+          aggregation_method: null,
+          minimum_sample_size: null,
+          expected_effect: null,
+          event_value_path: null,
+          guardrail: null,
+          library_metric_id: pick.library_metric_id,
+        },
+        fromLibrary: pick,
+      };
+      if (pick.conversion_window_hours !== null) row.conversion_window_text = String(pick.conversion_window_hours);
+      return { ...state, metrics: [...state.metrics, row] };
+    }
     case 'removeMetric': {
       const next = state.metrics.filter((_, i) => i !== action.index);
       if (next.length > 0 && !next.some((m) => m.is_primary)) {

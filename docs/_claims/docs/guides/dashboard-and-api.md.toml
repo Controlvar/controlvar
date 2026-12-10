@@ -116,6 +116,14 @@ text = "Segments: list, create, and upload a list of user ids | Dashboard | Segm
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
+text = "Metric library (beta): list, create, change, archive and restore library metrics | Dashboard | Metric library"
+by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
+text = "Add a metric from the metric library when creating an experiment or editing a draft | Dashboard | Metric library"
+by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
 text = "The sample-ratio check on the results page | Dashboard | Running experiments"
 by = ["mechanism:dashboard-and-api"]
 
