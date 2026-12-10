@@ -218,12 +218,20 @@ def _msprt_terms(
 
     ``api/sequential-testing.md`` ("Always-Valid Confidence Intervals
     (Confidence Sequences)"): the estimate is the observed difference in rates,
-    treatment minus control; ``V`` is the Agresti-Caffo variance of that
-    difference, one conversion and one non-conversion added to each arm,
-    ``p~ = (conversions + 1) / (users + 2)`` and ``V = p~_c (1 - p~_c) / (n_c +
-    2) + p~_t (1 - p~_t) / (n_t + 2)``; "the mSPRT uses the same V". ``V`` is
-    never 0: ``p~`` lies strictly between 0 and 1. ``tau_squared`` is above 0
-    and at most 1 ("Turning it on").
+    treatment minus control; ``V`` is the larger of two variances of that
+    difference (#2513):
+
+    * the Agresti-Caffo variance, one conversion and one non-conversion added
+      to each arm, ``p~ = (conversions + 1) / (users + 2)`` and ``V_AC = p~_c
+      (1 - p~_c) / (n_c + 2) + p~_t (1 - p~_t) / (n_t + 2)``;
+    * the pooled variance, ``V_pool = (SS_c + SS_t) / (n_c + n_t - 2) * (1 /
+      n_c + 1 / n_t)`` with an arm's ``SS = conversions * (users -
+      conversions) / users``, when the two arms have more than 2 users
+      between them;
+
+    "the mSPRT uses the same V". ``V`` is never 0: ``p~`` lies strictly
+    between 0 and 1. ``tau_squared`` is above 0 and at most 1 ("Turning it
+    on").
     """
     _users_table(control_users, control_converted, treatment_users, treatment_converted)
     tau_squared = _number("tau_squared", tau_squared)
@@ -234,6 +242,19 @@ def _msprt_terms(
     variance = p_c * (1 - p_c) / (control_users + 2) + p_t * (1 - p_t) / (
         treatment_users + 2
     )
+    if control_users + treatment_users > 2:
+        squares = (
+            control_converted * (control_users - control_converted) / control_users
+            + treatment_converted
+            * (treatment_users - treatment_converted)
+            / treatment_users
+        )
+        pooled = (
+            squares
+            / (control_users + treatment_users - 2)
+            * (1 / control_users + 1 / treatment_users)
+        )
+        variance = max(variance, pooled)
     estimate = treatment_converted / treatment_users - control_converted / control_users
     return estimate, variance, tau_squared
 

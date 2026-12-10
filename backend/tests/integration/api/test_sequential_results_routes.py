@@ -252,20 +252,28 @@ def _oracle(cs: int, cn: int, ts: int, tn: int) -> Tuple[float, float, float, fl
     """lambda, always-valid p and the bounds of the confidence sequence for
     these counts, computed here and not by the product.
 
-    ``fractions.Fraction`` for the Agresti-Caffo variance V of the difference
-    (p~ = (x + 1) / (n + 2), V = p~c (1 - p~c) / (nc + 2) + p~t (1 - p~t) /
-    (nt + 2)) and the observed difference delta; 50-digit ``decimal.Decimal``
-    for the rest: lambda = sqrt(V / (V + tau^2)) * exp(tau^2 delta^2 / V /
-    (2 (V + tau^2))), p = min(1, 1 / lambda), and the bounds delta -/+ sqrt(V
-    (V + tau^2) / tau^2 * (2 ln(1 / alpha) + ln((V + tau^2) / V))) clipped to
-    [-1, 1]. docs/api/sequential-testing.md states V and the bounds; lambda is
-    the normal-mixture ratio that interval inverts.
+    ``fractions.Fraction`` for the variance V of the difference, the larger of
+    the Agresti-Caffo variance (p~ = (x + 1) / (n + 2), V_AC = p~c (1 - p~c) /
+    (nc + 2) + p~t (1 - p~t) / (nt + 2)) and the pooled one (V_pool = (SSc +
+    SSt) / (nc + nt - 2) * (1 / nc + 1 / nt), SS = x (n - x) / n), and the
+    observed difference delta; 50-digit ``decimal.Decimal`` for the rest:
+    lambda = sqrt(V / (V + tau^2)) * exp(tau^2 delta^2 / V / (2 (V + tau^2))),
+    p = min(1, 1 / lambda), and the bounds delta -/+ sqrt(V (V + tau^2) /
+    tau^2 * (2 ln(1 / alpha) + ln((V + tau^2) / V))) clipped to [-1, 1].
+    docs/api/sequential-testing.md states V and the bounds; lambda is the
+    normal-mixture ratio that interval inverts.
     """
     with localcontext() as ctx:
         ctx.prec = 50
         pc = Fraction(cs + 1, cn + 2)
         pt = Fraction(ts + 1, tn + 2)
-        v = _decimal(pc * (1 - pc) / (cn + 2) + pt * (1 - pt) / (tn + 2))
+        agresti_caffo = pc * (1 - pc) / (cn + 2) + pt * (1 - pt) / (tn + 2)
+        pooled = (
+            (Fraction(cs * (cn - cs), cn) + Fraction(ts * (tn - ts), tn))
+            / (cn + tn - 2)
+            * (Fraction(1, cn) + Fraction(1, tn))
+        )
+        v = _decimal(max(agresti_caffo, pooled))
         delta = _decimal(Fraction(ts, tn) - Fraction(cs, cn))
         tau2 = Decimal(str(SLICE_TAU_SQUARED))
         alpha = Decimal(str(SLICE_ALPHA))
@@ -293,8 +301,10 @@ def test_after_each_slice_of_traffic_the_answer_is_the_one_for_the_counts_so_far
 
     The experiment key is fixed, so the same users land in the same arms on
     every run (the database is built afresh for each pytest session), and the
-    answers move as the docs say they can: stop_for_effect after the first two
-    slices, continue after the third.
+    answers move as the docs say they can: stop_for_effect after the first
+    slice, continue after the second and the third.  (Before #2513 the second
+    also stopped: at 7 of 25 against 17 of 23 the pooled variance is the
+    larger, and lambda falls from 10.42 to 7.58, below the boundary of 10.)
     """
     owner, experiment = _running(
         client,
@@ -334,7 +344,7 @@ def test_after_each_slice_of_traffic_the_answer_is_the_one_for_the_counts_so_far
         assert [point["sample_size"] for point in trajectory] == [24 * slice_number]
     # On this key's split the evidence crosses the boundary, then falls back
     # below it: a later answer says continue after stop_for_effect.
-    assert actions == ["stop_for_effect", "stop_for_effect", "continue"], actions
+    assert actions == ["stop_for_effect", "continue", "continue"], actions
 
 
 def test_the_results_routes_settings_do_not_change_the_embedded_block(

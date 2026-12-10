@@ -103,10 +103,25 @@ text = "2021), on the difference in conversion rates (treatment minus control), 
 by = ["test:backend/tests/unit/stats_validation/test_sequential_confidence_sequence.py::test_cs_half_width_closed_form"]
 
 [[unit]]
-text = "where the estimate is the observed difference in rates and V is the Agresti-Caffo variance of that difference: one conversion and one non-conversion are added to each arm, p̃ = (conversions + 1) / (users + 2), and V = p̃_c (1 − p̃_c) / (n_c + 2) + p̃_t (1 − p̃_t) / (n_t + 2)."
+text = "where the estimate is the observed difference in rates and V is the larger of two variances of that difference."
+by = [
+    "test:backend/tests/unit/stats_validation/test_sequential_confidence_sequence.py::test_cs_half_width_closed_form_across_sizes",
+    "test:backend/tests/unit/stats_validation/test_sequential_many_looks.py::test_the_larger_variance_only_removes_stops",
+]
+
+[[unit]]
+text = "One is the Agresti-Caffo variance: one conversion and one non-conversion are added to each arm, p̃ = (conversions + 1) / (users + 2), and V_AC = p̃_c (1 − p̃_c) / (n_c + 2) + p̃_t (1 − p̃_t) / (n_t + 2)."
 by = [
     "test:backend/tests/unit/stats_validation/test_sequential_confidence_sequence.py::test_cs_half_width_closed_form",
     "test:backend/tests/unit/stats_validation/test_sequential_confidence_sequence.py::test_all_or_nothing_arms_get_a_finite_interval",
+]
+
+[[unit]]
+text = "The other is the pooled variance, V_pool = (SS_c + SS_t) / (n_c + n_t − 2) · (1/n_c + 1/n_t), where an arm's SS = conversions × (users − conversions) / users; it is used only when the two arms have more than 2 users between them."
+by = [
+    "test:backend/tests/unit/stats_validation/test_sequential_confidence_sequence.py::test_cs_half_width_closed_form_across_sizes",
+    "test:backend/tests/unit/stats_validation/test_sequential_confidence_sequence.py::test_one_user_per_arm_takes_the_agresti_caffo_variance",
+    "test:backend/tests/unit/api/test_sequential_decisions.py::test_an_aa_path_at_a_nine_to_one_split_continues_where_it_used_to_stop",
 ]
 
 [[unit]]
@@ -128,8 +143,11 @@ by = [
 ]
 
 [[unit]]
-text = "A difference in rates cannot leave [-1, 1], so the interval is clipped to that range: with 10 users per arm at a 50% rate the formula gives about ±3.27, and the response reports [-1, 1]."
-by = ["test:backend/tests/unit/stats_validation/test_sequential_confidence_sequence.py::test_small_sample_interval_is_clipped_to_the_proportion_range"]
+text = "A difference in rates cannot leave [-1, 1], so the interval is clipped to that range: with 10 users per arm at a 50% rate the formula gives about ±4.35, and the response reports [-1, 1]."
+by = [
+    "test:backend/tests/unit/stats_validation/test_sequential_confidence_sequence.py::test_small_sample_interval_is_clipped_to_the_proportion_range",
+    "test:backend/tests/unit/stats_validation/test_sequential_confidence_sequence.py::test_ten_users_per_arm_at_half_take_the_pooled_variance",
+]
 
 [[unit]]
 text = "Clipping changes neither the stop decision nor coverage, because 0 and the true difference always lie inside [-1, 1]."

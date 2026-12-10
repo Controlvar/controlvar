@@ -193,6 +193,11 @@ FROZEN_DIGESTS: Dict[str, str] = {
     # first entry it is (a completed or archived experiment is INCONCLUSIVE
     # where it was CONTINUE_TESTING).
     "1.22.0": "b8ee1f942984876abfec7851db7d8c44a8c441cdf67e39fc9d9b16b939bd9094",
+    # 1.23.0 (#2513): a conversion metric's sequential analysis takes the
+    # larger of the Agresti-Caffo and the pooled variance.  ENGINE_FINGERPRINTS
+    # moves (its dataset gains an uneven-split case); the other tables carry
+    # 1.22.0's entries.
+    "1.23.0": "26e40be2e3d2de2b69e8d9fb0d4fcc4f954c1afae6404fdb417ac088b0a20165",
 }
 
 
@@ -223,6 +228,7 @@ FROZEN_VERSIONS: Tuple[str, ...] = (
     "1.20.0",
     "1.21.0",
     "1.22.0",
+    "1.23.0",
 )
 
 

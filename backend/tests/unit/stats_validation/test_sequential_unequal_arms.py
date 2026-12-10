@@ -7,25 +7,32 @@ exactly when ``can_stop`` is true.  Both used the plug-in variance
 too small (it is 0 while the arm has no conversions), so the interval was too
 narrow and, by the identity above, A/A experiments were stopped too often: at
 9:1 and a 1% rate about one in five A/A paths was told ``stop_for_effect``.
-Since #854 both use the Agresti-Caffo variance.
+#854 to #2513 both used the Agresti-Caffo variance; since #2513 both use the
+larger of it and the pooled variance (``difference_variance``).
 
-Each cell simulates ``PATHS`` experiments read ``LOOKS`` times, with ``M``
-users per look in the small arm and ``M * ratio`` in the large one, through
-``SequentialTestingService`` itself.  The seed is fixed, so the counts below
-are deterministic; the floors are the nominal level, 1 - alpha = 0.95.
+Each cell simulates ``PATHS`` experiments read ``LOOKS`` (20) times, with
+``M`` users per look in the small arm and ``M * ratio`` in the large one,
+through ``SequentialTestingService`` itself.  The seed is fixed, so the counts
+below are deterministic; the floors are the nominal level, 1 - alpha = 0.95.
 Measured at this seed (coverage / share of A/A paths that ever stop):
 
-==========================  ==================  ==============
-cell                        plug-in (pre-#854)  Agresti-Caffo
-==========================  ==================  ==============
-A/A 9:1, small treatment    0.788 / 0.212       0.967 / 0.033
-A/A 9:1, small control      0.781 / 0.220       0.970 / 0.030
-A/A 4:1                     0.931 / 0.069       0.982 / 0.018
-1% vs 3%, 9:1               0.920               0.955
-==========================  ==================  ==============
+========================  ==================  =============  =================
+cell                      plug-in (pre-#854)  Agresti-Caffo  the larger
+                                              (#854)         (#2513)
+========================  ==================  =============  =================
+A/A 9:1, small treatment  0.788 / 0.212       0.967 / 0.033  0.99975 / 0.00025
+A/A 9:1, small control    0.781 / 0.220       0.970 / 0.030  1.0 / 0.0
+A/A 4:1                   0.931 / 0.069       0.982 / 0.018  0.9995 / 0.0005
+1% vs 3%, 9:1             0.920               0.955          0.96625
+========================  ==================  =============  =================
 
-Agresti-Caffo is not exact at every design: with a far smaller arm (99:1)
-and 10 to 50 users per look in it, coverage measured 0.93 to 0.95.
+Agresti-Caffo alone is not exact at every design: with a far smaller arm
+(99:1) and 10 to 50 users per look in it, coverage measured 0.93 to 0.95.
+Read 20 times, these cells cannot show what Agresti-Caffo alone did at an
+uneven split read often: read 1,344 times at 9:1, A/A experiments were told
+they could stop far more often than alpha allows, almost always for the
+smaller arm when it ran low (#2513).  ``test_sequential_many_looks.py`` holds
+that.
 
 The 1:1 coverage and A/A gates stay in ``test_sequential_confidence_sequence.py``.
 """

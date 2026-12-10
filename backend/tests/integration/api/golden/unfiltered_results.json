@@ -5,7 +5,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.22.0",
+    "engine_version": "1.23.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -365,9 +365,9 @@
     },
     "evidence_trajectory": [
      {
-      "always_valid_p_value": 0.965875791,
+      "always_valid_p_value": 0.9833780677,
       "can_stop": false,
-      "lambda_ratio": 1.035329811,
+      "lambda_ratio": 1.016902891,
       "sample_size": 12
      }
     ],
@@ -381,11 +381,11 @@
     "method": "msprt",
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "msprt_result": {
-     "always_valid_p_value": 0.965875791,
+     "always_valid_p_value": 0.9833780677,
      "boundary": 20.0,
      "can_stop": false,
      "evidence_strength": "inconclusive",
-     "lambda_ratio": 1.035329811
+     "lambda_ratio": 1.016902891
     },
     "recommended_action": "continue",
     "winsorization": null
@@ -421,7 +421,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.22.0",
+    "engine_version": "1.23.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -860,9 +860,9 @@
     },
     "evidence_trajectory": [
      {
-      "always_valid_p_value": 0.965875791,
+      "always_valid_p_value": 0.9833780677,
       "can_stop": false,
-      "lambda_ratio": 1.035329811,
+      "lambda_ratio": 1.016902891,
       "sample_size": 12
      }
     ],
@@ -876,11 +876,11 @@
     "method": "msprt",
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "msprt_result": {
-     "always_valid_p_value": 0.965875791,
+     "always_valid_p_value": 0.9833780677,
      "boundary": 20.0,
      "can_stop": false,
      "evidence_strength": "inconclusive",
-     "lambda_ratio": 1.035329811
+     "lambda_ratio": 1.016902891
     },
     "recommended_action": "continue",
     "winsorization": null
@@ -916,7 +916,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.22.0",
+    "engine_version": "1.23.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -1276,9 +1276,9 @@
     },
     "evidence_trajectory": [
      {
-      "always_valid_p_value": 0.965875791,
+      "always_valid_p_value": 0.9833780677,
       "can_stop": false,
-      "lambda_ratio": 1.035329811,
+      "lambda_ratio": 1.016902891,
       "sample_size": 12
      }
     ],
@@ -1292,11 +1292,11 @@
     "method": "msprt",
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "msprt_result": {
-     "always_valid_p_value": 0.965875791,
+     "always_valid_p_value": 0.9833780677,
      "boundary": 20.0,
      "can_stop": false,
      "evidence_strength": "inconclusive",
-     "lambda_ratio": 1.035329811
+     "lambda_ratio": 1.016902891
     },
     "recommended_action": "continue",
     "winsorization": null
@@ -1332,7 +1332,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.22.0",
+    "engine_version": "1.23.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -1692,9 +1692,9 @@
     },
     "evidence_trajectory": [
      {
-      "always_valid_p_value": 0.965875791,
+      "always_valid_p_value": 0.9833780677,
       "can_stop": false,
-      "lambda_ratio": 1.035329811,
+      "lambda_ratio": 1.016902891,
       "sample_size": 12
      }
     ],
@@ -1708,11 +1708,11 @@
     "method": "msprt",
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "msprt_result": {
-     "always_valid_p_value": 0.965875791,
+     "always_valid_p_value": 0.9833780677,
      "boundary": 20.0,
      "can_stop": false,
      "evidence_strength": "inconclusive",
-     "lambda_ratio": 1.035329811
+     "lambda_ratio": 1.016902891
     },
     "recommended_action": "continue",
     "winsorization": null
@@ -1747,7 +1747,7 @@
    "analysis": "proportion",
    "decision": "CONTINUE",
    "decision_reason": null,
-   "engine_version": "1.22.0",
+   "engine_version": "1.23.0",
    "is_enabled": true,
    "metric_id": "19330000-0000-4000-8000-000000000021",
    "n_samples": 100000,
@@ -1789,7 +1789,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.22.0",
+    "engine_version": "1.23.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -2149,9 +2149,9 @@
     },
     "evidence_trajectory": [
      {
-      "always_valid_p_value": 0.965875791,
+      "always_valid_p_value": 0.9833780677,
       "can_stop": false,
-      "lambda_ratio": 1.035329811,
+      "lambda_ratio": 1.016902891,
       "sample_size": 12
      }
     ],
@@ -2165,11 +2165,11 @@
     "method": "msprt",
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "msprt_result": {
-     "always_valid_p_value": 0.965875791,
+     "always_valid_p_value": 0.9833780677,
      "boundary": 20.0,
      "can_stop": false,
      "evidence_strength": "inconclusive",
-     "lambda_ratio": 1.035329811
+     "lambda_ratio": 1.016902891
     },
     "recommended_action": "continue",
     "winsorization": null
@@ -2214,9 +2214,9 @@
    },
    "evidence_trajectory": [
     {
-     "always_valid_p_value": 0.965875791,
+     "always_valid_p_value": 0.9833780677,
      "can_stop": false,
-     "lambda_ratio": 1.035329811,
+     "lambda_ratio": 1.016902891,
      "sample_size": 12
     }
    ],
@@ -2230,15 +2230,15 @@
    "method": "msprt",
    "metric_id": "19330000-0000-4000-8000-000000000021",
    "msprt_result": {
-    "always_valid_p_value": 0.965875791,
+    "always_valid_p_value": 0.9833780677,
     "boundary": 20.0,
     "can_stop": false,
     "evidence_strength": "inconclusive",
-    "lambda_ratio": 1.035329811
+    "lambda_ratio": 1.016902891
    },
    "recommended_action": "continue",
    "winsorization": null
   }
  },
- "engine_version": "1.22.0"
+ "engine_version": "1.23.0"
 }
