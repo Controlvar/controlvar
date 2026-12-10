@@ -283,9 +283,10 @@ by = [
 ]
 
 [[unit]]
-text = "Copies outside the database: backups, snapshots and point-in-time recovery (a restore brings the rows back), load-balancer, API and database server logs, exports and reports already downloaded, your warehouse and what it feeds, DynamoDB counters and the event processor's items where they are deployed, and SDK caches on devices and servers."
+text = "Copies outside the database: backups, snapshots and point-in-time recovery (a restore brings the rows back), load-balancer, API and database server logs, exports and reports already downloaded (a flag document from GET /api/v1/export/flags lists the user IDs of every ID-list segment), your warehouse and what it feeds, DynamoDB counters and the event processor's items where they are deployed, and SDK caches on devices and servers."
 by = [
     "test:backend/tests/unit/services/test_app_user_erase_inventory.py::test_the_erase_touches_no_cache_and_no_other_store",
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_an_admin_gets_the_document_as_a_file",
 ]
 
 [[unit]]

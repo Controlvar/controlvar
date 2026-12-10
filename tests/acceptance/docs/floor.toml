@@ -103,6 +103,7 @@ routes = [
   "/api/v1/experiments/{experiment_id}/unarchive",
   "/api/v1/export/experiments",
   "/api/v1/export/feature-flags",
+  "/api/v1/export/flags",
   "/api/v1/export/reports/experiments/{experiment_id}",
   "/api/v1/export/reports/overview",
   "/api/v1/export/variants",

@@ -207,6 +207,20 @@ DECIDER_CALLS = {
         "check_permission",
         "ResourceType.EXPERIMENT, Action.LIST",
     ),
+    # The flag document export (#2216): UPDATE on feature flags and on
+    # experiments (the permission that changes segments), both.
+    (
+        E + "export.py",
+        "_may_export_flag_document",
+        "can_act_on_feature_flag",
+        "None, Action.UPDATE",
+    ),
+    (
+        E + "export.py",
+        "_may_export_flag_document",
+        "check_permission",
+        "ResourceType.EXPERIMENT, Action.UPDATE",
+    ),
     (
         E + "feature_flags.py",
         "activate_feature_flag",

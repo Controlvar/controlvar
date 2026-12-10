@@ -21,6 +21,7 @@ the row links it.
 | Error reports from every SDK reaching automatic safety rollback | Only the JavaScript SDK (`reportError`) and the Python SDK (`report_error`) send error reports to `POST /api/v1/tracking/errors`; no other SDK has its own call for it, and neither OpenFeature provider has one of its own (its `client` property is the JavaScript or Python client, which does). See [Which errors count](../feature-flags/safety.md#which-errors-count). |
 | Every SDK retrying after a 429 | Only the JavaScript and Python SDKs retry, once, after the `Retry-After` the API sends (the JavaScript SDK waits up to its `timeoutMs`, the Python SDK up to 5 seconds). The two OpenFeature providers retry because they call those clients; no other SDK retries: a call that was answered `429` does not complete, and the Go SDK's error carries the header in `RetryAfter`. |
 | A segment edit that changes only the flags whose rules use the segment | It also changes every flag that requires one of those flags. |
+| Every flag and segment exported as one document, however many | The flag document export (`GET /api/v1/export/flags`, beta) holds at most 1,000 flags, 200 segments and 100,000 members of ID-list segments, in at most 5 MiB. Above any of these it answers `409` and sends no file; above the members or the size, the answer lists each ID-list segment's `id` and member count. |
 
 ## Experiments and results
 

@@ -94,7 +94,8 @@ again.
 - Rate-limit counters of requests whose path carries the id, for up to a minute.
 - Copies outside the database: backups, snapshots and point-in-time recovery (a restore
   brings the rows back), load-balancer, API and database server logs, exports and reports already
-  downloaded, your warehouse and what it feeds, DynamoDB counters and the event
+  downloaded (a flag document from `GET /api/v1/export/flags` lists the user IDs of every
+  ID-list segment), your warehouse and what it feeds, DynamoDB counters and the event
   processor's items where they are deployed, and SDK caches on devices and servers.
 
 ## Results afterwards

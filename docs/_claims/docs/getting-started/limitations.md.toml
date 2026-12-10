@@ -816,3 +816,11 @@ by = [
     "test:modules/backend/tests/unit/warehouse/test_mean_runs.py::test_a_run_says_neither_winsorization_nor_cuped_was_applied",
     "test:modules/backend/tests/unit/warehouse/test_mean_runs.py::test_a_warehouse_analysis_never_reads_the_variance_reduction_config",
 ]
+
+[[unit]]
+text = "Every flag and segment exported as one document, however many | The flag document export (GET /api/v1/export/flags, beta) holds at most 1,000 flags, 200 segments and 100,000 members of ID-list segments, in at most 5 MiB. Above any of these it answers 409 and sends no file; above the members or the size, the answer lists each ID-list segment's id and member count."
+by = [
+    "test:backend/tests/unit/services/test_flag_document.py::test_the_bounds",
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_too_many_members_names_each_list_and_its_count",
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_the_size_bound_is_on_the_bytes_served",
+]

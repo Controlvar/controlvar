@@ -2270,3 +2270,10 @@ by = [
     "test:backend/tests/unit/services/test_metric_library_has_no_reader.py::test_only_the_library_and_the_metric_writers_name_the_library",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
 ]
+
+[[unit]]
+text = "GET /api/v1/export/flags (beta) | #2216 | A new beta operation: every flag and segment as one document, format 1 (Data export)."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_an_admin_gets_the_document_as_a_file",
+    "test:backend/tests/unit/services/test_flag_document.py::test_the_export_is_a_beta_operation_with_the_document_as_its_answer",
+]

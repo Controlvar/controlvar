@@ -178,10 +178,11 @@ by = [
 ]
 
 [[unit]]
-text = "experiment (update) | Change, schedule, start, pause, complete, archive and annotate any experiment; trigger a bandit update; change LLM experiments; change segments and their members; change, archive and restore library metrics (beta); in the full profile, write the real-time counters."
+text = "experiment (update) | Change, schedule, start, pause, complete, archive and annotate any experiment; trigger a bandit update; change LLM experiments; change segments and their members; change, archive and restore library metrics (beta); with feature_flag (update), export every flag and segment as one document (beta); in the full profile, write the real-time counters."
 by = [
     "test:modules/backend/tests/integration/rbac/test_rbac_enforcement_routes.py::test_a_grant_admits_its_pair_and_only_its_pair",
     "test:backend/tests/integration/api/test_metric_library_access.py::test_status_by_route_and_caller",
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_the_export_needs_update_on_flags_and_on_experiments",
 ]
 
 [[unit]]
@@ -204,8 +205,9 @@ text = "feature_flag (read) | Every built-in role already has it."
 by = ["test:modules/backend/tests/integration/rbac/test_rbac_enforcement_routes.py::test_a_grant_admits_its_pair_and_only_its_pair"]
 
 [[unit]]
-text = "feature_flag (update) | Change any flag: on and off, targeting, values, rollout and rollout schedules, including bulk toggle, and its settings in each environment and promoting them (beta). It does not let anyone approve a change that an environment holds for approval. Also: create and use server-side SDK keys (API keys with the sdk:ruleset scope); assigning users in a batch with such a key also needs experiment (update)."
+text = "feature_flag (update) | Change any flag: on and off, targeting, values, rollout and rollout schedules, including bulk toggle, and its settings in each environment and promoting them (beta). It does not let anyone approve a change that an environment holds for approval. Also: create and use server-side SDK keys (API keys with the sdk:ruleset scope); assigning users in a batch with such a key also needs experiment (update). With experiment (update), export every flag and segment as one document (beta)."
 by = [
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_the_export_needs_update_on_flags_and_on_experiments",
     "test:modules/backend/tests/integration/rbac/test_rbac_enforcement_routes.py::test_a_grant_admits_its_pair_and_only_its_pair",
     "test:backend/tests/integration/api/test_flag_change_routes_access.py::test_bulk_toggle_follows_a_flag_update_grant",
     "test:backend/tests/integration/api/test_flag_change_routes_access.py::test_rollout_schedule_changes_follow_a_flag_update_grant",

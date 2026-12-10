@@ -8,7 +8,9 @@ This document describes the data export and reporting endpoints available under 
 
 Every export endpoint takes a user's access token, from `POST /api/v1/auth/login`, in the
 `Authorization: Bearer` header. Every role (ADMIN, DEVELOPER, ANALYST, VIEWER) may use
-them. Without a token they answer `401 Unauthorized`.
+them, except the flag document export, which needs the permission to change feature flags
+and experiments ([GET /api/v1/export/flags](#get-apiv1exportflags-beta)). Without a token
+they answer `401 Unauthorized`.
 
 The result columns (each variant's assignments, conversions, rate, p-value and
 significance, and each experiment's winner and recommendation) are the numbers
@@ -196,7 +198,9 @@ cmp -s from_results.json from_export.json && echo same
 
 ### GET /api/v1/export/feature-flags
 
-Download feature flag usage data.
+Download feature flag usage data. A usage report: it has no rules, values or segments. To
+download every flag and segment as one document, see
+[GET /api/v1/export/flags](#get-apiv1exportflags-beta).
 
 #### Query Parameters
 
@@ -235,6 +239,109 @@ cut -d, -f2,4,5 feature_flags.csv | sort
 It prints each flag's key, status and rollout percentage, among them the demo data's
 `beta_features`, `ACTIVE` at `100`. There is no status filter: to keep only the active
 flags, filter the file yourself.
+
+---
+
+### GET /api/v1/export/flags (beta)
+
+Download every flag, archived ones included, and every segment that is not archived, with
+the members of each ID-list segment, as one JSON document that another installation can
+import: format 1. The route is beta; what `format_version` 1 means does not change.
+
+It needs the permission to change feature flags and experiments, which superusers and the
+ADMIN and DEVELOPER roles have; ANALYST and VIEWER users get `403`. The file is sent as
+`controlvar-flags.json`, with `Cache-Control: no-store`. The request counts toward the
+export limit of 10 a minute.
+
+#### What the document holds
+
+```json
+{
+  "format": "controlvar-flags",
+  "format_version": 1,
+  "source": {"tool": "controlvar", "version": "0.51.0"},
+  "bucketing": {"rollout": "md5-mod100-v1", "split": "md5-mod100-split-v1"},
+  "conversion": null,
+  "segments": [
+    {"id": "0b9d6a1e-3c2f-4e5a-8b7c-1d2e3f4a5b6c", "name": "Beta testers",
+     "description": null, "kind": "id_list", "status": "active",
+     "members": ["user-1", "user-2"]}
+  ],
+  "flags": [
+    {"key": "dark-mode", "name": "Dark mode", "description": null, "tags": null,
+     "value_type": "boolean", "on_value": true, "off_value": false, "archived": false,
+     "prerequisites": [{"key": "theme", "is": "on"}],
+     "environments": {
+       "production": {"is_active": true, "rollout_percentage": 25,
+                      "targeting_rules": null, "split": null},
+       "staging": {"is_active": false, "rollout_percentage": 0,
+                   "targeting_rules": null, "split": null},
+       "development": {"is_active": false, "rollout_percentage": 0,
+                       "targeting_rules": null, "split": null}
+     }}
+  ]
+}
+```
+
+The file itself has its keys sorted at every level and is indented by two spaces; the
+example shows the fields in a readable order.
+
+- `format` is `controlvar-flags` and `format_version` is `1`.
+- `source` names the tool and release that wrote the file. `bucketing` names how users are
+  placed in a percentage (`md5-mod100-v1`) and in a split (`md5-mod100-split-v1`).
+  `conversion` is `null`.
+- Each segment has its `id`, `name`, `description`, `kind` and `status` (`active` or
+  `inactive`), and `rules` for a rules segment or `members` for an ID-list segment, never
+  both.
+- Each flag has its `key`, `name`, `description`, `tags`, `value_type`, `on_value`,
+  `off_value`, `archived` and `prerequisites` (the entries
+  `PUT /api/v1/feature-flags/{flag_id}/prerequisites` takes), and `environments`:
+  `production`, `staging` and `development`, each with `is_active`, `rollout_percentage`,
+  `targeting_rules` and `split`, as that environment serves them.
+- Not in it: a flag's id, owner, `default_value`, `variants` and overrides, and experiments,
+  rollout schedules, safety settings, API keys, users and the audit log.
+
+Flags are sorted by key, segments by id, prerequisites by key and members by their
+characters' codes, and there is no timestamp: two exports of the same flags and segments
+are byte-equal. The whole document is read in one snapshot, so a change made while it is
+read is in it whole or not at all.
+
+The file holds the user IDs of every ID-list segment. Erasing an app user's data does not
+reach a file already downloaded (see [Erase an app user's data](erase-user-data.md)).
+
+#### When it answers 409
+
+The export checks the document as an import would, and answers `409`, sending no file,
+when another installation could not import it. `detail` has `code` `not_importable`, a
+`message` and `problems`. Each problem names a flag by its `key`, a segment by its `id`,
+or the document itself, and lists its `reasons`, each a `code` and a `message`. A flag or
+segment whose own key or id would be refused is named by its place instead, such as
+`flags[3]`. A message names the field and why, never the field's value.
+
+```json
+{
+  "detail": {
+    "code": "not_importable",
+    "message": "Another installation could not import these flags and segments, so nothing was exported. Each problem names a flag or a segment and why.",
+    "problems": [
+      {"kind": "flag", "key": "old-banner", "reasons": [
+        {"code": "segment_missing",
+         "message": "environments.production.targeting_rules.groups[0].conditions[0].value: the segment it names is not in the document: it does not exist, or it is archived"}
+      ]}
+    ]
+  }
+}
+```
+
+| `code` | Why |
+|---|---|
+| `invalid` | Creating the flag or segment would refuse a field: the key rule, a value or split of the flag's type, the rules, a member ID. The message names the place. |
+| `segment_missing`, `segment_not_usable` | A rule names a segment the document does not hold (it does not exist, or it is archived), or one that is inactive or itself refused. Archived flags are checked too. |
+| `listed_twice`, `prerequisite_itself`, `boolean_prerequisite`, `off_value`, `value_not_served` | A prerequisite that `PUT /api/v1/feature-flags/{flag_id}/prerequisites` would refuse, checked against the flags of the document. |
+| `prerequisite_cycle`, `prerequisite_too_deep`, `prerequisite_reach` | The prerequisites make a cycle, a chain of more than 3 links, or let a flag reach more than 20 flags. |
+| `duplicate_key`, `duplicate_id` | Two flags with one key, or two segments with one id. |
+| `too_many_flags`, `too_many_segments`, `too_many_members` | More than 1,000 flags, 200 segments, or 100,000 members of ID-list segments in all. `too_many_members` lists each ID-list segment's `id` and `members` count. |
+| `too_large` | The file would be larger than the request body the API reads, 5 MiB (5,242,880 bytes). It lists each ID-list segment's `id` and `members` count too. |
 
 ---
 

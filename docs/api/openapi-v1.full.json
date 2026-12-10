@@ -10450,6 +10450,471 @@
         "title": "FlagChangeHistoryResponse",
         "type": "object"
       },
+      "FlagDocument": {
+        "additionalProperties": false,
+        "description": "Every flag and segment of an installation (format 1).",
+        "properties": {
+          "bucketing": {
+            "$ref": "#/components/schemas/FlagDocumentBucketing"
+          },
+          "conversion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlagDocumentConversion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null for a file Controlvar wrote."
+          },
+          "flags": {
+            "description": "Every flag, archived ones included, by key.",
+            "items": {
+              "$ref": "#/components/schemas/FlagDocumentFlag"
+            },
+            "title": "Flags",
+            "type": "array"
+          },
+          "format": {
+            "const": "controlvar-flags",
+            "title": "Format",
+            "type": "string"
+          },
+          "format_version": {
+            "const": 1,
+            "title": "Format Version",
+            "type": "integer"
+          },
+          "segments": {
+            "description": "The segments that are not archived, by id.",
+            "items": {
+              "$ref": "#/components/schemas/FlagDocumentSegment"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/FlagDocumentSource"
+          }
+        },
+        "required": [
+          "format",
+          "format_version",
+          "source",
+          "bucketing",
+          "conversion",
+          "segments",
+          "flags"
+        ],
+        "title": "FlagDocument",
+        "type": "object"
+      },
+      "FlagDocumentBucketing": {
+        "additionalProperties": false,
+        "description": "How the tool that wrote the document places users.",
+        "properties": {
+          "rollout": {
+            "description": "The function that places a user in a percentage: `md5-mod100-v1`.",
+            "title": "Rollout",
+            "type": "string"
+          },
+          "split": {
+            "description": "The function that places a user in a split: `md5-mod100-split-v1`.",
+            "title": "Split",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rollout",
+          "split"
+        ],
+        "title": "FlagDocumentBucketing",
+        "type": "object"
+      },
+      "FlagDocumentConversion": {
+        "additionalProperties": false,
+        "description": "What a converter left out or changed.",
+        "properties": {
+          "not_converted": {
+            "items": {
+              "$ref": "#/components/schemas/FlagDocumentNotConverted"
+            },
+            "title": "Not Converted",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/FlagDocumentWarning"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "not_converted",
+          "warnings"
+        ],
+        "title": "FlagDocumentConversion",
+        "type": "object"
+      },
+      "FlagDocumentEnvironment": {
+        "additionalProperties": false,
+        "description": "What a flag serves in one environment.",
+        "properties": {
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "rollout_percentage": {
+            "title": "Rollout Percentage",
+            "type": "integer"
+          },
+          "split": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "object"
+                        },
+                        {
+                          "type": "array"
+                        }
+                      ]
+                    },
+                    "weight": {
+                      "maximum": 100,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "weight"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 10,
+                "minItems": 3,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The environment's split; null for none.",
+            "title": "Split"
+          },
+          "targeting_rules": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The environment's targeting rules, as stored; null for none.",
+            "title": "Targeting Rules"
+          }
+        },
+        "required": [
+          "is_active",
+          "rollout_percentage",
+          "targeting_rules",
+          "split"
+        ],
+        "title": "FlagDocumentEnvironment",
+        "type": "object"
+      },
+      "FlagDocumentEnvironments": {
+        "additionalProperties": false,
+        "description": "A flag in each of the three environments.",
+        "properties": {
+          "development": {
+            "$ref": "#/components/schemas/FlagDocumentEnvironment"
+          },
+          "production": {
+            "$ref": "#/components/schemas/FlagDocumentEnvironment"
+          },
+          "staging": {
+            "$ref": "#/components/schemas/FlagDocumentEnvironment"
+          }
+        },
+        "required": [
+          "production",
+          "staging",
+          "development"
+        ],
+        "title": "FlagDocumentEnvironments",
+        "type": "object"
+      },
+      "FlagDocumentFlag": {
+        "additionalProperties": false,
+        "description": "One flag, named by its key.",
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "environments": {
+            "$ref": "#/components/schemas/FlagDocumentEnvironments"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "off_value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "object"
+              },
+              {
+                "type": "array"
+              }
+            ],
+            "title": "Off Value"
+          },
+          "on_value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "object"
+              },
+              {
+                "type": "array"
+              }
+            ],
+            "title": "On Value"
+          },
+          "prerequisites": {
+            "description": "The flags this flag requires, sorted by key.",
+            "items": {
+              "$ref": "#/components/schemas/Prerequisite"
+            },
+            "title": "Prerequisites",
+            "type": "array"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
+          "value_type": {
+            "title": "Value Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "description",
+          "tags",
+          "value_type",
+          "on_value",
+          "off_value",
+          "archived",
+          "prerequisites",
+          "environments"
+        ],
+        "title": "FlagDocumentFlag",
+        "type": "object"
+      },
+      "FlagDocumentNotConverted": {
+        "additionalProperties": false,
+        "description": "An item of another tool's file that a converter did not convert.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "key",
+          "reason"
+        ],
+        "title": "FlagDocumentNotConverted",
+        "type": "object"
+      },
+      "FlagDocumentSegment": {
+        "additionalProperties": false,
+        "description": "One segment. ``rules`` for a rules segment, ``members`` for an ID-list\nsegment; the other is absent.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "description": "The segment's id, as its rules name it.",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "rules",
+              "id_list"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "members": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An ID-list segment's user ids, sorted and each once; absent for a rules segment.",
+            "title": "Members"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rules": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A rules segment's rules; absent for an ID-list segment.",
+            "title": "Rules"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "inactive"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "kind",
+          "status"
+        ],
+        "title": "FlagDocumentSegment",
+        "type": "object"
+      },
+      "FlagDocumentSource": {
+        "additionalProperties": false,
+        "description": "The tool and release that wrote the document.",
+        "properties": {
+          "tool": {
+            "description": "`controlvar` for a file Controlvar wrote.",
+            "title": "Tool",
+            "type": "string"
+          },
+          "version": {
+            "description": "The release that wrote it.",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "version"
+        ],
+        "title": "FlagDocumentSource",
+        "type": "object"
+      },
+      "FlagDocumentWarning": {
+        "additionalProperties": false,
+        "description": "A converted item that differs from its source.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "warning": {
+            "title": "Warning",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "warning"
+        ],
+        "title": "FlagDocumentWarning",
+        "type": "object"
+      },
       "FlagEnvironmentPolicyUpdate": {
         "additionalProperties": false,
         "description": "An environment's approval setting to change (#2013).\n\nOnly the fields sent change. An explicit null answers 422, and so does a\nfield not listed here; an empty body changes nothing.",
@@ -31868,6 +32333,41 @@
           "Export",
           "Export"
         ]
+      }
+    },
+    "/api/v1/export/flags": {
+      "get": {
+        "description": "Download every flag, archived ones included, and every segment that is not archived, ID-list members included, as one JSON document (format 1). Two exports of the same flags and segments are byte-equal. Needs the permission to change feature flags and experiments. Answers 409, and sends nothing, when another installation could not import the document.",
+        "operationId": "export_flag_document_api_v1_export_flags_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagDocument"
+                }
+              }
+            },
+            "description": "The document, sent as the file controlvar-flags.json"
+          },
+          "403": {
+            "description": "Exporting the flag document needs the permission to change feature flags and experiments: the ADMIN and DEVELOPER roles, or a custom role or direct grant of both feature_flag (update) and experiment (update)."
+          },
+          "409": {
+            "description": "Another installation could not import the document: `code` `not_importable`, a `message`, and `problems`, each naming a flag by its key, a segment by its id, or the document, with its reasons. Nothing is sent."
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Export every flag and segment as one document (beta)",
+        "tags": [
+          "Export",
+          "Export"
+        ],
+        "x-stability": "beta"
       }
     },
     "/api/v1/export/reports/experiments/{experiment_id}": {

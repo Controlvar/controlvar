@@ -20,8 +20,11 @@ text = "Every export endpoint takes a user's access token, from POST /api/v1/aut
 by = ["docex:docs/api/data-export.md#\"ADMIN\""]
 
 [[unit]]
-text = "Every role (ADMIN, DEVELOPER, ANALYST, VIEWER) may use them."
-by = ["test:backend/tests/unit/services/test_export_columns_and_rules.py::test_every_role_may_use_the_exports"]
+text = "Every role (ADMIN, DEVELOPER, ANALYST, VIEWER) may use them, except the flag document export, which needs the permission to change feature flags and experiments (GET /api/v1/export/flags)."
+by = [
+    "test:backend/tests/unit/services/test_export_columns_and_rules.py::test_every_role_may_use_the_exports",
+    "test:backend/tests/integration/api/test_experiment_data_read_rule.py::test_every_shipped_role_keeps_its_answer_on_each_route",
+]
 
 [[unit]]
 text = "Without a token they answer 401 Unauthorized."
@@ -374,6 +377,14 @@ text = "Download feature flag usage data."
 by = ["docex:docs/api/data-export.md#beta_features,ACTIVE,100"]
 
 [[unit]]
+text = "A usage report: it has no rules, values or segments."
+by = ["test:backend/tests/unit/services/test_export_columns_and_rules.py::test_the_feature_flag_columns"]
+
+[[unit]]
+text = "To download every flag and segment as one document, see GET /api/v1/export/flags."
+by = ["exempt:navigation"]
+
+[[unit]]
 text = "flag_id | string | UUID of the feature flag"
 by = ["test:backend/tests/unit/services/test_export_columns_and_rules.py::test_the_feature_flag_columns"]
 
@@ -420,6 +431,190 @@ by = ["docex:docs/api/data-export.md#beta_features,ACTIVE,100"]
 [[unit]]
 text = "There is no status filter: to keep only the active flags, filter the file yourself."
 by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot"]
+
+[[unit]]
+text = "GET /api/v1/export/flags (beta)"
+by = ["test:backend/tests/unit/services/test_flag_document.py::test_the_export_is_a_beta_operation_with_the_document_as_its_answer"]
+
+[[unit]]
+text = "Download every flag, archived ones included, and every segment that is not archived, with the members of each ID-list segment, as one JSON document that another installation can import: format 1."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_archived_flags_are_in_it_and_archived_segments_are_not",
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_an_admin_gets_the_document_as_a_file",
+]
+
+[[unit]]
+text = "The route is beta; what format_version 1 means does not change."
+by = [
+    "test:backend/tests/unit/services/test_flag_document.py::test_the_export_is_a_beta_operation_with_the_document_as_its_answer",
+    "test:backend/tests/unit/services/test_flag_document.py::test_the_golden_document_parses_validates_and_is_written_back_byte_for_byte",
+]
+
+[[unit]]
+text = "It needs the permission to change feature flags and experiments, which superusers and the ADMIN and DEVELOPER roles have; ANALYST and VIEWER users get 403."
+by = [
+    "test:backend/tests/integration/api/test_experiment_data_read_rule.py::test_every_shipped_role_keeps_its_answer_on_each_route",
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_the_export_needs_update_on_flags_and_on_experiments",
+]
+
+[[unit]]
+text = "The file is sent as controlvar-flags.json, with Cache-Control: no-store."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_an_admin_gets_the_document_as_a_file",
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_the_200_is_never_stored_by_a_cache",
+]
+
+[[unit]]
+text = "The request counts toward the export limit of 10 a minute."
+by = ["test:backend/tests/unit/services/test_flag_document.py::test_the_export_shares_the_export_counter"]
+
+[[unit]]
+text = "What the document holds"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The file itself has its keys sorted at every level and is indented by two spaces; the example shows the fields in a readable order."
+by = ["test:backend/tests/integration/api/test_flag_document_export_api.py::test_two_exports_are_byte_equal_and_sorted"]
+
+[[unit]]
+text = "format is controlvar-flags and format_version is 1."
+by = [
+    "test:backend/tests/unit/services/test_flag_document.py::test_format_version_is_the_integer_one_and_nothing_else",
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_an_admin_gets_the_document_as_a_file",
+]
+
+[[unit]]
+text = "source names the tool and release that wrote the file."
+by = ["test:backend/tests/integration/api/test_flag_document_export_api.py::test_an_admin_gets_the_document_as_a_file"]
+
+[[unit]]
+text = "bucketing names how users are placed in a percentage (md5-mod100-v1) and in a split (md5-mod100-split-v1)."
+by = [
+    "test:backend/tests/unit/services/test_flag_document.py::test_the_bucketing_names_name_the_functions",
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_an_admin_gets_the_document_as_a_file",
+]
+
+[[unit]]
+text = "conversion is null."
+by = ["test:backend/tests/integration/api/test_flag_document_export_api.py::test_an_admin_gets_the_document_as_a_file"]
+
+[[unit]]
+text = "Each segment has its id, name, description, kind and status (active or inactive), and rules for a rules segment or members for an ID-list segment, never both."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_the_document_holds_exactly_these_fields",
+    "test:backend/tests/unit/services/test_flag_document.py::test_each_segment_kind_has_only_its_own_field",
+]
+
+[[unit]]
+text = "Each flag has its key, name, description, tags, value_type, on_value, off_value, archived and prerequisites (the entries PUT /api/v1/feature-flags/{flag_id}/prerequisites takes), and environments: production, staging and development, each with is_active, rollout_percentage, targeting_rules and split, as that environment serves them."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_the_document_holds_exactly_these_fields",
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_an_admin_gets_the_document_as_a_file",
+]
+
+[[unit]]
+text = "Not in it: a flag's id, owner, default_value, variants and overrides, and experiments, rollout schedules, safety settings, API keys, users and the audit log."
+by = ["test:backend/tests/integration/api/test_flag_document_export_api.py::test_the_document_holds_exactly_these_fields"]
+
+[[unit]]
+text = "Flags are sorted by key, segments by id, prerequisites by key and members by their characters' codes, and there is no timestamp: two exports of the same flags and segments are byte-equal."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_two_exports_are_byte_equal_and_sorted",
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_members_are_in_pythons_order_whatever_the_collation",
+]
+
+[[unit]]
+text = "The whole document is read in one snapshot, so a change made while it is read is in it whole or not at all."
+by = ["test:backend/tests/integration/api/test_flag_document_export_api.py::test_the_document_is_read_from_one_snapshot"]
+
+[[unit]]
+text = "The file holds the user IDs of every ID-list segment."
+by = ["test:backend/tests/integration/api/test_flag_document_export_api.py::test_an_admin_gets_the_document_as_a_file"]
+
+[[unit]]
+text = "Erasing an app user's data does not reach a file already downloaded (see Erase an app user's data)."
+by = ["test:backend/tests/unit/services/test_app_user_erase_inventory.py::test_the_erase_touches_no_cache_and_no_other_store"]
+
+[[unit]]
+text = "When it answers 409"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The export checks the document as an import would, and answers 409, sending no file, when another installation could not import it."
+by = ["test:backend/tests/integration/api/test_flag_document_export_api.py::test_an_archived_flag_on_an_archived_segment_and_a_legacy_flag_are_named"]
+
+[[unit]]
+text = "detail has code not_importable, a message and problems."
+by = ["test:backend/tests/integration/api/test_flag_document_export_api.py::test_an_archived_flag_on_an_archived_segment_and_a_legacy_flag_are_named"]
+
+[[unit]]
+text = "Each problem names a flag by its key, a segment by its id, or the document itself, and lists its reasons, each a code and a message."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_an_archived_flag_on_an_archived_segment_and_a_legacy_flag_are_named",
+    "test:backend/tests/unit/services/test_flag_document.py::test_the_segments_a_rule_names_are_checked_in_the_document",
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_too_many_members_names_each_list_and_its_count",
+]
+
+[[unit]]
+text = "A flag or segment whose own key or id would be refused is named by its place instead, such as flags[3]."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_a_key_the_key_rule_refuses_is_named_by_its_place",
+    "test:backend/tests/unit/services/test_flag_document.py::test_duplicate_keys_and_ids_are_named_by_their_place",
+]
+
+[[unit]]
+text = "A message names the field and why, never the field's value."
+by = ["test:backend/tests/unit/services/test_flag_document.py::test_no_sentinel_from_a_member_id_or_a_rule_value_reaches_a_problem"]
+
+[[unit]]
+text = "code | Why"
+by = ["exempt:label"]
+
+[[unit]]
+text = "invalid | Creating the flag or segment would refuse a field: the key rule, a value or split of the flag's type, the rules, a member ID. The message names the place."
+by = [
+    "test:backend/tests/unit/services/test_flag_document.py::test_each_entry_goes_through_the_validators_a_create_runs",
+    "test:backend/tests/unit/services/test_flag_document.py::test_the_member_rule",
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_a_key_the_key_rule_refuses_is_named_by_its_place",
+]
+
+[[unit]]
+text = "segment_missing, segment_not_usable | A rule names a segment the document does not hold (it does not exist, or it is archived), or one that is inactive or itself refused. Archived flags are checked too."
+by = [
+    "test:backend/tests/unit/services/test_flag_document.py::test_the_segments_a_rule_names_are_checked_in_the_document",
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_an_archived_flag_on_an_archived_segment_and_a_legacy_flag_are_named",
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_an_archived_flag_on_an_inactive_segment_is_named",
+]
+
+[[unit]]
+text = "listed_twice, prerequisite_itself, boolean_prerequisite, off_value, value_not_served | A prerequisite that PUT /api/v1/feature-flags/{flag_id}/prerequisites would refuse, checked against the flags of the document."
+by = [
+    "test:backend/tests/unit/services/test_flag_document.py::test_every_code_is_in_the_one_constant",
+    "test:backend/tests/unit/services/test_flag_document.py::test_a_required_value_equal_to_the_off_value_is_refused",
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_a_required_value_that_became_the_off_value_is_named",
+]
+
+[[unit]]
+text = "prerequisite_cycle, prerequisite_too_deep, prerequisite_reach | The prerequisites make a cycle, a chain of more than 3 links, or let a flag reach more than 20 flags."
+by = [
+    "test:backend/tests/unit/services/test_flag_document.py::test_the_prerequisite_graph_is_checked_with_the_routes_codes",
+    "test:backend/tests/unit/services/test_flag_document.py::test_the_graph_codes_are_the_prerequisite_routes_own",
+]
+
+[[unit]]
+text = "duplicate_key, duplicate_id | Two flags with one key, or two segments with one id."
+by = ["test:backend/tests/unit/services/test_flag_document.py::test_duplicate_keys_and_ids_are_named_by_their_place"]
+
+[[unit]]
+text = "too_many_flags, too_many_segments, too_many_members | More than 1,000 flags, 200 segments, or 100,000 members of ID-list segments in all. too_many_members lists each ID-list segment's id and members count."
+by = [
+    "test:backend/tests/unit/services/test_flag_document.py::test_the_bounds",
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_too_many_members_names_each_list_and_its_count",
+]
+
+[[unit]]
+text = "too_large | The file would be larger than the request body the API reads, 5 MiB (5,242,880 bytes). It lists each ID-list segment's id and members count too."
+by = ["test:backend/tests/integration/api/test_flag_document_export_api.py::test_the_size_bound_is_on_the_bytes_served"]
 
 [[unit]]
 text = "Report Endpoints"

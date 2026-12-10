@@ -903,6 +903,7 @@ EXCLUDED = {
     # /api/v1/export/*: one counter of 10 a minute
     "GET /api/v1/export/experiments": ALL_PASSES,
     "GET /api/v1/export/feature-flags": ALL_PASSES,
+    "GET /api/v1/export/flags": ALL_PASSES,
     "GET /api/v1/export/reports/experiments/{experiment_id}": ALL_PASSES,
     "GET /api/v1/export/reports/overview": ALL_PASSES,
     "GET /api/v1/export/variants": ALL_PASSES,
