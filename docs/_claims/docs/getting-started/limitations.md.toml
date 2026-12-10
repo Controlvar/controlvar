@@ -841,3 +841,18 @@ by = [
     "test:backend/tests/unit/services/test_flag_document_import.py::test_every_vector_case_survives_the_round_trip_or_its_flag_is_refused",
     "test:backend/tests/integration/api/test_flag_document_import_api.py::test_rebucketing_is_warned_on_exactly_the_flags_that_place_users",
 ]
+
+[[unit]]
+text = "Converting flags from another tool | LaunchDarkly only (beta), from its SDK data, which holds no names, descriptions, tags or scheduled changes: see Converting from LaunchDarkly. Another tool has no converter; the flag document is documented on the same page."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_fixtures_convert_to_a_document_the_import_reads",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_fixed_warning_comes_first",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_an_option_missing_or_wrong_exits_2",
+]
+
+[[unit]]
+text = "A converted LaunchDarkly rule answering as it did in LaunchDarkly | Four kinds of condition can answer differently: an attribute whose value is a list, a value of another type than the rule's, a version written with fewer than three parts or with a v before it, and an attribute that Controlvar also finds inside a nested object or under a user., device. or app. prefix. The converter's warning names them. A regular expression is not evaluated against a value longer than 256 characters: in a flag's rule the flag then evaluates disabled for that request unless a rule before it matches; in a segment's rule every flag using the segment does, whatever the order of the rules."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_named_differences",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_pattern_is_not_evaluated_against_a_value_longer_than_256_characters",
+]

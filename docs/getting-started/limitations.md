@@ -25,6 +25,8 @@ the row links it.
 | Importing a flag over its active rollout schedule | The flag document import (`POST /api/v1/feature-flags/import`, beta) refuses to replace a flag whose rollout schedule is active (`schedule_active`): pause or cancel the schedule first. |
 | Exporting and importing flags in the dashboard | API only: `GET /api/v1/export/flags` and `POST /api/v1/feature-flags/import`. |
 | The same users in a percentage after moving flags | Between Controlvar installations, yes: the key and the hash are kept. A document whose `bucketing` names other functions places users differently, and the import warns (`rebucketing`). |
+| Converting flags from another tool | LaunchDarkly only (beta), from its SDK data, which holds no names, descriptions, tags or scheduled changes: see [Converting from LaunchDarkly](../api/data-export.md#converting-from-launchdarkly-beta). Another tool has no converter; the flag document is documented on the same page. |
+| A converted LaunchDarkly rule answering as it did in LaunchDarkly | Four kinds of condition can answer differently: an attribute whose value is a list, a value of another type than the rule's, a version written with fewer than three parts or with a v before it, and an attribute that Controlvar also finds inside a nested object or under a `user.`, `device.` or `app.` prefix. The converter's warning names them. A regular expression is not evaluated against a value longer than 256 characters: in a flag's rule the flag then evaluates disabled for that request unless a rule before it matches; in a segment's rule every flag using the segment does, whatever the order of the rules. |
 
 ## Experiments and results
 

@@ -1,0 +1,747 @@
+{
+  "flags": {
+    "checkout-banner": {
+      "key": "checkout-banner",
+      "on": false,
+      "variations": [
+        true,
+        false
+      ],
+      "offVariation": 1,
+      "fallthrough": {
+        "variation": 1
+      },
+      "targets": [],
+      "contextTargets": [],
+      "rules": [
+        {
+          "id": "staff",
+          "variation": 0,
+          "clauses": [
+            {
+              "attribute": "email",
+              "op": "endsWith",
+              "values": [
+                "@example.com"
+              ],
+              "negate": false
+            }
+          ]
+        }
+      ],
+      "prerequisites": [],
+      "salt": "checkout-banner",
+      "trackEvents": false,
+      "trackEventsFallthrough": false,
+      "clientSide": false,
+      "version": 8,
+      "deleted": false
+    },
+    "new-search": {
+      "on": true,
+      "variations": [
+        true,
+        false
+      ],
+      "offVariation": 1,
+      "fallthrough": {
+        "variation": 0
+      },
+      "trackEvents": true,
+      "version": 3
+    },
+    "button-color": {
+      "on": true,
+      "variations": [
+        "grey",
+        "blue",
+        "green",
+        "red"
+      ],
+      "offVariation": 0,
+      "fallthrough": {
+        "variation": 1
+      },
+      "version": 2
+    },
+    "beta-tools": {
+      "on": true,
+      "variations": [
+        true,
+        false
+      ],
+      "offVariation": 1,
+      "fallthrough": {
+        "variation": 1
+      },
+      "rules": [
+        {
+          "id": "listed",
+          "variation": 0,
+          "clauses": [
+            {
+              "attribute": "key",
+              "op": "in",
+              "values": [
+                "user-4",
+                "user-3"
+              ]
+            }
+          ]
+        }
+      ],
+      "version": 1
+    },
+    "premium-features": {
+      "on": true,
+      "variations": [
+        true,
+        false
+      ],
+      "offVariation": 1,
+      "fallthrough": {
+        "variation": 1
+      },
+      "prerequisites": [
+        {
+          "key": "checkout-banner",
+          "variation": 0
+        }
+      ],
+      "rules": [
+        {
+          "id": "testers",
+          "variation": 0,
+          "clauses": [
+            {
+              "attribute": "",
+              "op": "segmentMatch",
+              "values": [
+                "beta-testers"
+              ]
+            }
+          ]
+        }
+      ],
+      "version": 4
+    },
+    "search-ranking": {
+      "on": false,
+      "variations": [
+        "standard",
+        "experimental"
+      ],
+      "offVariation": 0,
+      "fallthrough": {
+        "variation": 0
+      },
+      "rules": [
+        {
+          "id": "qa",
+          "variation": 1,
+          "clauses": [
+            {
+              "attribute": "email",
+              "op": "matches",
+              "values": [
+                "^qa-"
+              ]
+            }
+          ]
+        }
+      ],
+      "version": 5
+    },
+    "country-gate": {
+      "on": true,
+      "variations": [
+        true,
+        false
+      ],
+      "offVariation": 1,
+      "fallthrough": {
+        "variation": 1
+      },
+      "rules": [
+        {
+          "id": "allowed",
+          "variation": 0,
+          "clauses": [
+            {
+              "attribute": "country",
+              "op": "in",
+              "values": [
+                "XX",
+                "YY"
+              ],
+              "negate": true
+            },
+            {
+              "attribute": "",
+              "op": "segmentMatch",
+              "values": [
+                "internal-users"
+              ]
+            }
+          ]
+        }
+      ],
+      "version": 6
+    },
+    "client-flag": {
+      "on": true,
+      "variations": [
+        true,
+        false
+      ],
+      "offVariation": 1,
+      "fallthrough": {
+        "variation": 0
+      },
+      "clientSideAvailability": {
+        "usingEnvironmentId": true,
+        "usingMobileKey": false
+      },
+      "samplingRatio": 10,
+      "excludeFromSummaries": true,
+      "debugEventsUntilDate": 1700000000000,
+      "version": 1
+    },
+    "migration-flag": {
+      "on": false,
+      "variations": [
+        "off",
+        "dualwrite",
+        "shadow"
+      ],
+      "offVariation": 0,
+      "fallthrough": {
+        "variation": 1
+      },
+      "migration": {
+        "checkRatio": 5
+      },
+      "version": 1
+    },
+    "bucket-flag": {
+      "on": true,
+      "variations": [
+        true,
+        false
+      ],
+      "offVariation": 1,
+      "fallthrough": {
+        "rollout": {
+          "kind": "experiment",
+          "bucketBy": "email",
+          "seed": 42,
+          "variations": [
+            {
+              "variation": 0,
+              "weight": 50000
+            },
+            {
+              "variation": 1,
+              "weight": 50000,
+              "untracked": true
+            }
+          ]
+        }
+      },
+      "version": 1
+    },
+    "old-flag": {
+      "key": "old-flag",
+      "version": 9,
+      "deleted": true
+    },
+    "Checkout.V2": {
+      "on": true,
+      "variations": [
+        true,
+        false
+      ],
+      "offVariation": 1,
+      "fallthrough": {
+        "variation": 0
+      },
+      "version": 1
+    },
+    "NewCheckout": {
+      "on": true,
+      "variations": [
+        true,
+        false
+      ],
+      "offVariation": 1,
+      "fallthrough": {
+        "variation": 0
+      },
+      "version": 1
+    },
+    "date-gate": {
+      "on": true,
+      "variations": [
+        true,
+        false
+      ],
+      "offVariation": 1,
+      "fallthrough": {
+        "variation": 1
+      },
+      "rules": [
+        {
+          "id": "launch",
+          "variation": 0,
+          "clauses": [
+            {
+              "attribute": "signup",
+              "op": "after",
+              "values": [
+                1700000000000
+              ]
+            }
+          ]
+        }
+      ],
+      "version": 1
+    },
+    "prefix-not": {
+      "on": true,
+      "variations": [
+        true,
+        false
+      ],
+      "offVariation": 1,
+      "fallthrough": {
+        "variation": 1
+      },
+      "rules": [
+        {
+          "id": "not-test",
+          "variation": 0,
+          "clauses": [
+            {
+              "attribute": "email",
+              "op": "startsWith",
+              "values": [
+                "test-"
+              ],
+              "negate": true
+            }
+          ]
+        }
+      ],
+      "version": 1
+    },
+    "org-gate": {
+      "on": true,
+      "variations": [
+        true,
+        false
+      ],
+      "offVariation": 1,
+      "fallthrough": {
+        "variation": 1
+      },
+      "rules": [
+        {
+          "id": "orgs",
+          "variation": 0,
+          "clauses": [
+            {
+              "contextKind": "organization",
+              "attribute": "tier",
+              "op": "in",
+              "values": [
+                "gold"
+              ]
+            }
+          ]
+        }
+      ],
+      "version": 1
+    },
+    "odd-weights": {
+      "on": true,
+      "variations": [
+        true,
+        false
+      ],
+      "offVariation": 1,
+      "fallthrough": {
+        "rollout": {
+          "variations": [
+            {
+              "variation": 0,
+              "weight": 33333
+            },
+            {
+              "variation": 1,
+              "weight": 66667
+            }
+          ]
+        }
+      },
+      "version": 1
+    },
+    "rule-many-values": {
+      "on": true,
+      "variations": [
+        "a",
+        "b",
+        "c"
+      ],
+      "offVariation": 0,
+      "fallthrough": {
+        "variation": 0
+      },
+      "rules": [
+        {
+          "id": "spread",
+          "rollout": {
+            "variations": [
+              {
+                "variation": 1,
+                "weight": 50000
+              },
+              {
+                "variation": 2,
+                "weight": 50000
+              }
+            ]
+          },
+          "clauses": [
+            {
+              "attribute": "plan",
+              "op": "in",
+              "values": [
+                "pro"
+              ]
+            }
+          ]
+        }
+      ],
+      "version": 1
+    },
+    "no-off": {
+      "on": true,
+      "variations": [
+        true,
+        false
+      ],
+      "fallthrough": {
+        "variation": 0
+      },
+      "version": 1
+    },
+    "off-is-true": {
+      "on": true,
+      "variations": [
+        true,
+        false
+      ],
+      "offVariation": 0,
+      "fallthrough": {
+        "variation": 0
+      },
+      "version": 1
+    },
+    "mixed-types": {
+      "on": true,
+      "variations": [
+        "one",
+        2
+      ],
+      "offVariation": 0,
+      "fallthrough": {
+        "variation": 1
+      },
+      "version": 1
+    },
+    "requires-off": {
+      "on": true,
+      "variations": [
+        true,
+        false
+      ],
+      "offVariation": 1,
+      "fallthrough": {
+        "variation": 0
+      },
+      "prerequisites": [
+        {
+          "key": "checkout-banner",
+          "variation": 1
+        }
+      ],
+      "version": 1
+    },
+    "requires-refused": {
+      "on": true,
+      "variations": [
+        true,
+        false
+      ],
+      "offVariation": 1,
+      "fallthrough": {
+        "variation": 0
+      },
+      "prerequisites": [
+        {
+          "key": "no-off",
+          "variation": 0
+        }
+      ],
+      "version": 1
+    },
+    "attribute-path": {
+      "on": true,
+      "variations": [
+        true,
+        false
+      ],
+      "offVariation": 1,
+      "fallthrough": {
+        "variation": 1
+      },
+      "rules": [
+        {
+          "id": "city",
+          "variation": 0,
+          "clauses": [
+            {
+              "contextKind": "user",
+              "attribute": "/address/city",
+              "op": "in",
+              "values": [
+                "Lisbon"
+              ]
+            }
+          ]
+        }
+      ],
+      "version": 1
+    },
+    "unknown-operator": {
+      "on": true,
+      "variations": [
+        true,
+        false
+      ],
+      "offVariation": 1,
+      "fallthrough": {
+        "variation": 1
+      },
+      "rules": [
+        {
+          "id": "fancy",
+          "variation": 0,
+          "clauses": [
+            {
+              "attribute": "plan",
+              "op": "fancyMatch",
+              "values": [
+                "pro"
+              ]
+            }
+          ]
+        }
+      ],
+      "version": 1
+    },
+    "future-field": {
+      "on": true,
+      "variations": [
+        true,
+        false
+      ],
+      "offVariation": 1,
+      "fallthrough": {
+        "variation": 1
+      },
+      "scheduledChanges": [],
+      "version": 1
+    },
+    "uses-excluded": {
+      "on": true,
+      "variations": [
+        true,
+        false
+      ],
+      "offVariation": 1,
+      "fallthrough": {
+        "variation": 1
+      },
+      "rules": [
+        {
+          "id": "excluded",
+          "variation": 0,
+          "clauses": [
+            {
+              "attribute": "",
+              "op": "segmentMatch",
+              "values": [
+                "excluded-users"
+              ]
+            }
+          ]
+        }
+      ],
+      "version": 1
+    },
+    "too-deep-value": {
+      "on": true,
+      "variations": [
+        {
+          "a": {
+            "b": {
+              "c": {
+                "d": {
+                  "e": {
+                    "f": {
+                      "g": {
+                        "h": {
+                          "i": {
+                            "j": {
+                              "k": 1
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "plain": true
+        }
+      ],
+      "offVariation": 1,
+      "fallthrough": {
+        "variation": 0
+      },
+      "version": 1
+    },
+    "values-differ": {
+      "on": true,
+      "variations": [
+        "left",
+        "middle"
+      ],
+      "offVariation": 0,
+      "fallthrough": {
+        "variation": 1
+      },
+      "version": 1
+    },
+    "staging-flag": {
+      "on": true,
+      "variations": [
+        true,
+        false
+      ],
+      "offVariation": 1,
+      "fallthrough": {
+        "variation": 0
+      },
+      "version": 1
+    },
+    "retired-flag": {
+      "key": "retired-flag",
+      "version": 2,
+      "deleted": true
+    }
+  },
+  "segments": {
+    "beta-testers": {
+      "key": "beta-testers",
+      "rules": [
+        {
+          "id": "pro",
+          "clauses": [
+            {
+              "attribute": "plan",
+              "op": "in",
+              "values": [
+                "pro",
+                "team"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "staff",
+          "clauses": [
+            {
+              "attribute": "key",
+              "op": "startsWith",
+              "values": [
+                "staff-"
+              ]
+            }
+          ]
+        }
+      ],
+      "included": [],
+      "excluded": [],
+      "salt": "beta-testers",
+      "version": 2,
+      "deleted": false
+    },
+    "internal-users": {
+      "key": "internal-users",
+      "included": [
+        "user-9",
+        "user-5"
+      ],
+      "excluded": [],
+      "rules": [],
+      "version": 1
+    },
+    "excluded-users": {
+      "key": "excluded-users",
+      "included": [
+        "user-7"
+      ],
+      "excluded": [
+        "user-8"
+      ],
+      "version": 1
+    },
+    "big-users": {
+      "key": "big-users",
+      "unbounded": true,
+      "unboundedContextKind": "user",
+      "generation": 3,
+      "version": 1
+    },
+    "weighted-users": {
+      "key": "weighted-users",
+      "rules": [
+        {
+          "id": "half",
+          "weight": 50000,
+          "clauses": [
+            {
+              "attribute": "plan",
+              "op": "in",
+              "values": [
+                "pro"
+              ]
+            }
+          ]
+        }
+      ],
+      "version": 1
+    },
+    "gone-users": {
+      "key": "gone-users",
+      "version": 4,
+      "deleted": true
+    }
+  }
+}

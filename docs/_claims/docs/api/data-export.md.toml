@@ -1200,3 +1200,306 @@ by = [
     "test:backend/tests/integration/api/test_flag_document_import_api.py::test_an_export_imports_unchanged_then_into_an_empty_install_byte_for_byte",
     "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_refused_apply_writes_nothing",
 ]
+
+[[unit]]
+text = "Converting from LaunchDarkly (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "python -m backend.scripts.convert_flags launchdarkly converts LaunchDarkly's SDK data into a flag document, which the import then reads."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_convert_api.py::test_a_converted_document_dry_runs_applies_and_is_then_unchanged",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_fixtures_convert_to_a_document_the_import_reads",
+]
+
+[[unit]]
+text = "It runs on your machine and reads only the files you name; it sends nothing anywhere."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_converting_makes_no_network_call",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_converter_imports_nothing_else",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_no_module_of_the_api_imports_a_script",
+]
+
+[[unit]]
+text = "Controlvar does not need your LaunchDarkly SDK key: do not send it to Controlvar."
+by = ["exempt:advice"]
+
+[[unit]]
+text = "Fetch each environment's SDK data with that environment's SDK key, as LaunchDarkly's own SDK documentation does:"
+by = ["exempt:third-party"]
+
+[[unit]]
+text = "Then convert, naming the LaunchDarkly project and the Controlvar environment of each file:"
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "--production is required; --staging and --development are not, and an environment with no file is off for every flag."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_an_option_missing_or_wrong_exits_2",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_an_environment_comes_from_its_option",
+]
+
+[[unit]]
+text = "A file is the environment its option names, whatever the file is called."
+by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_an_environment_comes_from_its_option"]
+
+[[unit]]
+text = "--source is the project's key: each converted segment's id is made from it, so converting again gives the same ids, and two projects never share one."
+by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_segment_ids_name_the_source_project"]
+
+[[unit]]
+text = "Then run the import's dry run with controlvar-flags.json, and apply it."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "An environment that requires approval can make the import refuse a converted flag or segment with approval_required: see When it answers 409 or 422."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_change_a_protected_environment_holds_is_refused_not_held"]
+
+[[unit]]
+text = "The document goes to standard output."
+by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_stdout_is_the_document_and_two_runs_are_equal"]
+
+[[unit]]
+text = "Standard error has the notes: what was not converted, and what was converted with a difference, at most 100 lines; the document's conversion lists every one."
+by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_stderr_lists_at_most_100_notes"]
+
+[[unit]]
+text = "What converts:"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A flag keeps its key, and its name is its key."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_flag_is_named_by_its_key",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_key_is_never_rewritten",
+]
+
+[[unit]]
+text = "Its variations become its values (true and false, text, numbers, or JSON objects and arrays) and its off variation its off value."
+by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_the_mapping"]
+
+[[unit]]
+text = "Its targets, and a rule's key in [...] clause, become ID-list segments; Controlvar's rules match a user's ID only through a segment."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_mapping",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_fixture_serves_what_launchdarkly_serves",
+]
+
+[[unit]]
+text = "Targets come first."
+by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_the_mapping"]
+
+[[unit]]
+text = "Each rule becomes a rule, in order: its clauses must all match, a clause's values any one."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_fixture_serves_what_launchdarkly_serves",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_negated_in_contains_or_segment_match_converts",
+]
+
+[[unit]]
+text = "It serves its own value, or the off value, to a percentage of the users it matches."
+by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_a_rule_serves_one_value_to_a_percentage"]
+
+[[unit]]
+text = "The fallthrough becomes the environment's percentage, or a split of 3 to 10 values."
+by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_the_mapping"]
+
+[[unit]]
+text = "Prerequisites, and segments of included users or of rules."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_mapping",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_fixture_serves_what_launchdarkly_serves",
+]
+
+[[unit]]
+text = "A deleted flag or segment is skipped and counted."
+by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_deleted_items_are_skipped_and_counted"]
+
+[[unit]]
+text = "Every document carries this warning, first in conversion.warnings and on standard error:"
+by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_the_fixed_warning_comes_first"]
+
+[[unit]]
+text = "LaunchDarkly's SDK data holds no names, descriptions, tags or scheduled changes: each flag's name is its key, and nothing else of those is converted."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_fixed_warning_comes_first",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_flag_is_named_by_its_key",
+]
+
+[[unit]]
+text = "Percentages and splits place users differently than LaunchDarkly did."
+by = ["test:backend/tests/integration/api/test_flag_document_convert_api.py::test_a_converted_document_dry_runs_applies_and_is_then_unchanged"]
+
+[[unit]]
+text = "Three kinds of condition can answer differently than in LaunchDarkly: an attribute whose value is a list (a condition matches one of its items there, not here); a value of another type than the rule's (text against a number, a number against text, or true against 1); and a version written with fewer than three parts or with a v before it (2, 2.1 or v2.0.0)."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_named_differences",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_fixed_warning_comes_first",
+]
+
+[[unit]]
+text = "Controlvar also finds an attribute inside a nested object or under a user., device."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_named_differences",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_fixed_warning_comes_first",
+]
+
+[[unit]]
+text = "or app."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_named_differences",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_fixed_warning_comes_first",
+]
+
+[[unit]]
+text = "prefix, so a rule on country matches {\"user\": {\"country\": \"us\"}}; LaunchDarkly reads only the attribute named."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_named_differences",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_fixed_warning_comes_first",
+]
+
+[[unit]]
+text = "Converted with a warning: a rollout by another attribute (bucketBy), with a seed, or of kind experiment; a rule matching a regular expression (Controlvar reads RE2); and settings Controlvar has none of: event tracking, client-side availability, event sampling, migration settings, summary exclusion and debug events."
+by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_what_is_warned"]
+
+[[unit]]
+text = "Controlvar does not evaluate a regular expression against a value longer than 256 characters."
+by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_a_pattern_is_not_evaluated_against_a_value_longer_than_256_characters"]
+
+[[unit]]
+text = "In a flag's rule, such a request gets the flag disabled, with reason error, unless a rule before it matches."
+by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_a_pattern_is_not_evaluated_against_a_value_longer_than_256_characters"]
+
+[[unit]]
+text = "In a segment's rule, it gets every flag that uses the segment disabled, with reason error, whatever the order of the rules."
+by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_a_pattern_is_not_evaluated_against_a_value_longer_than_256_characters"]
+
+[[unit]]
+text = "Not converted, each with a sentence in conversion.not_converted:"
+by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_what_is_not_converted_and_why"]
+
+[[unit]]
+text = "In LaunchDarkly | Why"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A key that is not a Controlvar key, such as Checkout.V2 | Keys are never renamed: your code calls a flag by its key. Rename it in LaunchDarkly and in your code, then convert again."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_key_is_never_rewritten",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_what_is_not_converted_and_why",
+]
+
+[[unit]]
+text = "A flag missing from one of the files, or whose variations, off variation or prerequisites differ between them | A flag's values and prerequisites are the same in every Controlvar environment."
+by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_what_is_not_converted_and_why"]
+
+[[unit]]
+text = "Variations of more than one type, no off variation, or a boolean flag whose off value is not false | Controlvar's values have one type, an off value is required, and a boolean flag's off value is false."
+by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_what_is_not_converted_and_why"]
+
+[[unit]]
+text = "A context kind other than user, a clause on the context kind or on anonymous, or an attribute reference such as /address/city | Controlvar evaluates one user, by the attributes the request sends."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_what_is_not_converted_and_why",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_clause_without_an_equivalent_is_refused",
+]
+
+[[unit]]
+text = "before and after | No equivalent with the same meaning."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_what_is_not_converted_and_why",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_clause_without_an_equivalent_is_refused",
+]
+
+[[unit]]
+text = "A negated startsWith, endsWith, matches, number or version clause | No negated form with the same meaning. A negated in, contains or segmentMatch converts."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_clause_without_an_equivalent_is_refused",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_negated_in_contains_or_segment_match_converts",
+]
+
+[[unit]]
+text = "Weights that are not whole percentages, or a rule rolling out several values | A Controlvar rule serves one value to a whole percentage of the users it matches."
+by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_what_is_not_converted_and_why"]
+
+[[unit]]
+text = "A prerequisite on another flag's off variation | A Controlvar prerequisite requires a flag to be on."
+by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_what_is_not_converted_and_why"]
+
+[[unit]]
+text = "More than 10 segments in one environment's rules | A Controlvar flag uses at most 10 in each environment."
+by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_a_flag_using_more_than_10_segments_is_refused"]
+
+[[unit]]
+text = "A segment with excluded users, with both included users and rules, with a rule weight, or a big segment | A Controlvar segment holds a list of user IDs or rules, all of the users they match."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_what_is_not_converted_and_why",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_segment_of_both_users_and_rules_is_refused",
+]
+
+[[unit]]
+text = "A field the converter does not read | LaunchDarkly calls this format subject to change; check for a newer Controlvar release."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_an_unknown_field_refuses_its_item",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_field_every_flag_has_is_said_once",
+]
+
+[[unit]]
+text = "Anything else the import would refuse | The sentence names the import's codes."
+by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_what_controlvar_refuses_is_left_out_with_its_codes"]
+
+[[unit]]
+text = "A flag that requires, or uses, a flag or segment that is not converted is not converted either."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_flag_that_requires_a_left_out_flag_leaves_with_it",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_what_is_not_converted_and_why",
+]
+
+[[unit]]
+text = "Exit code | When"
+by = ["exempt:label"]
+
+[[unit]]
+text = "0 | The document was written."
+by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_stdout_is_the_document_and_two_runs_are_equal"]
+
+[[unit]]
+text = "2 | A file or an option cannot be read: a file is missing, the files are more than 16 MiB together, a file is not JSON, holds a number that is not finite or the same key twice in one object, nests more than 64 levels, or has no flags or no segments object; or Controlvar's settings cannot be loaded."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_an_option_missing_or_wrong_exits_2",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_file_that_cannot_be_read_exits_2",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_file_past_the_cap_is_not_parsed",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_files_together_are_capped",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_file_that_is_not_json_exits_2",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_file_without_both_objects_exits_2",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_settings_that_cannot_load_exit_2",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_caps",
+]
+
+[[unit]]
+text = "3 | The document would pass a bound of a flag document: 1,000 flags, 200 segments, 100,000 user IDs, 500 regular expressions (the values of matches clauses, flags' and segments' together; a segment's rule repeats each for every combination of its other clauses' values), or 5 MiB."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_segment_rule_counts_its_pattern_once_for_each_combination",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_bounds_come_before_any_flag_is_converted",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_too_many_user_ids_exits_3",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_too_many_segments_exits_3",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_501_regular_expressions_exit_3_before_any_flag_is_converted",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_500_regular_expressions_convert",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_document_larger_than_a_request_body_exits_3_and_writes_nothing",
+]
+
+[[unit]]
+text = "1 | The converter failed."
+by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_a_defect_exits_1_with_a_sentence_and_no_traceback"]
+
+[[unit]]
+text = "On 1, 2 and 3 nothing is written to standard output."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_an_option_missing_or_wrong_exits_2",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_file_that_cannot_be_read_exits_2",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_bounds_come_before_any_flag_is_converted",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_too_many_user_ids_exits_3",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_too_many_segments_exits_3",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_document_larger_than_a_request_body_exits_3_and_writes_nothing",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_defect_exits_1_with_a_sentence_and_no_traceback",
+]

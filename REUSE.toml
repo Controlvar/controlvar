@@ -6,8 +6,11 @@
 #   sdk/**  MIT          (sdk/LICENSE — the client SDKs and OpenFeature providers)
 #   **      Apache-2.0   (everything else: backend/, modules/, frontend/, docs/, ...)
 #
-# and one third-party file, MIT, by GitHub Inc.: GitHub's mark
-# (frontend/src/components/GitHubMark.tsx; NOTICE lists it).
+# and two third-party files: GitHub's mark, MIT, by GitHub Inc.
+# (frontend/src/components/GitHubMark.tsx), and LaunchDarkly's SDK test
+# harness evaluation cases, Apache-2.0, by Catamorphic, Co.
+# (backend/tests/unit/scripts/fixtures/launchdarkly/sdk-test-harness-server-side-eval.yml).
+# NOTICE lists both.
 #
 # `reuse lint` (in `make lint` and the `lint` CI job) checks that every file is
 # covered and that the licence texts in LICENSES/ match the identifiers used.
@@ -44,3 +47,14 @@ path = ["frontend/src/components/GitHubMark.tsx"]
 precedence = "closest"
 SPDX-FileCopyrightText = "GitHub Inc."
 SPDX-License-Identifier = "MIT"
+
+# LaunchDarkly's SDK test harness evaluation cases: the files of
+# data/data-files/server-side-eval in launchdarkly/sdk-test-harness at commit
+# 5d9bd5a882c49455916e37840f9f71bd2137a21f, joined into one file, comment lines
+# added, otherwise unchanged (Apache-2.0, Catamorphic, Co.). After the tables
+# above, so that it is the last matching table and wins for this one file.
+[[annotations]]
+path = ["backend/tests/unit/scripts/fixtures/launchdarkly/sdk-test-harness-server-side-eval.yml"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2021 Catamorphic, Co."
+SPDX-License-Identifier = "Apache-2.0"
