@@ -1218,7 +1218,9 @@ by = [
     "test:backend/tests/unit/scripts/test_convert_flags.py::test_converting_makes_no_network_call",
     "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_converter_imports_nothing_else",
     "test:backend/tests/unit/scripts/test_convert_flags.py::test_no_module_of_the_api_imports_a_script",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_converting_makes_no_network_call",
 ]
+count = 2
 
 [[unit]]
 text = "Controlvar does not need your LaunchDarkly SDK key: do not send it to Controlvar."
@@ -1250,10 +1252,12 @@ by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_segment_ids_n
 [[unit]]
 text = "Then run the import's dry run with controlvar-flags.json, and apply it."
 by = ["exempt:instruction"]
+count = 2
 
 [[unit]]
 text = "An environment that requires approval can make the import refuse a converted flag or segment with approval_required: see When it answers 409 or 422."
 by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_change_a_protected_environment_holds_is_refused_not_held"]
+count = 2
 
 [[unit]]
 text = "The document goes to standard output."
@@ -1266,6 +1270,7 @@ by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_stderr_lists_
 [[unit]]
 text = "What converts:"
 by = ["exempt:label"]
+count = 2
 
 [[unit]]
 text = "A flag keeps its key, and its name is its key."
@@ -1317,7 +1322,11 @@ by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_deleted_items
 
 [[unit]]
 text = "Every document carries this warning, first in conversion.warnings and on standard error:"
-by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_the_fixed_warning_comes_first"]
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_fixed_warning_comes_first",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_fixed_warning_comes_first",
+]
+count = 2
 
 [[unit]]
 text = "LaunchDarkly's SDK data holds no names, descriptions, tags or scheduled changes: each flag's name is its key, and nothing else of those is converted."
@@ -1376,7 +1385,11 @@ by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_a_pattern_is_
 
 [[unit]]
 text = "Not converted, each with a sentence in conversion.not_converted:"
-by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_what_is_not_converted_and_why"]
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_what_is_not_converted_and_why",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_what_is_not_converted_and_why",
+]
+count = 2
 
 [[unit]]
 text = "In LaunchDarkly | Why"
@@ -1446,7 +1459,11 @@ by = [
 
 [[unit]]
 text = "Anything else the import would refuse | The sentence names the import's codes."
-by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_what_controlvar_refuses_is_left_out_with_its_codes"]
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_what_controlvar_refuses_is_left_out_with_its_codes",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_what_controlvar_refuses_is_left_out_with_its_codes",
+]
+count = 2
 
 [[unit]]
 text = "A flag that requires, or uses, a flag or segment that is not converted is not converted either."
@@ -1458,10 +1475,15 @@ by = [
 [[unit]]
 text = "Exit code | When"
 by = ["exempt:label"]
+count = 2
 
 [[unit]]
 text = "0 | The document was written."
-by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_stdout_is_the_document_and_two_runs_are_equal"]
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_stdout_is_the_document_and_two_runs_are_equal",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_stdout_is_the_document_and_two_runs_are_equal",
+]
+count = 2
 
 [[unit]]
 text = "2 | A file or an option cannot be read: a file is missing, the files are more than 16 MiB together, a file is not JSON, holds a number that is not finite or the same key twice in one object, nests more than 64 levels, or has no flags or no segments object; or Controlvar's settings cannot be loaded."
@@ -1491,6 +1513,7 @@ by = [
 [[unit]]
 text = "1 | The converter failed."
 by = ["test:backend/tests/unit/scripts/test_convert_flags.py::test_a_defect_exits_1_with_a_sentence_and_no_traceback"]
+count = 2
 
 [[unit]]
 text = "On 1, 2 and 3 nothing is written to standard output."
@@ -1502,4 +1525,274 @@ by = [
     "test:backend/tests/unit/scripts/test_convert_flags.py::test_too_many_segments_exits_3",
     "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_document_larger_than_a_request_body_exits_3_and_writes_nothing",
     "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_defect_exits_1_with_a_sentence_and_no_traceback",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_file_that_is_not_a_client_api_answer_exits_2",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_bound_past_exits_3_before_any_flag_is_converted",
+]
+count = 2
+
+[[unit]]
+text = "Converting from Unleash (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "python -m backend.scripts.convert_flags unleash converts the answer of Unleash's client API into a flag document, which the import then reads."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_convert_api.py::test_a_converted_unleash_document_dry_runs_applies_and_is_then_unchanged",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_fixtures_convert_to_a_document_the_import_reads",
+]
+
+[[unit]]
+text = "It reads the answer Unleash's server-side SDKs read, not a file from Unleash's export."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_file_that_is_not_a_client_api_answer_exits_2"]
+
+[[unit]]
+text = "Unleash's API calls its export deprecated."
+by = ["exempt:third-party"]
+
+[[unit]]
+text = "Controlvar does not need your Unleash backend token: do not send it to Controlvar."
+by = ["exempt:advice"]
+
+[[unit]]
+text = "Fetch each environment's answer with a backend token of that environment:"
+by = ["exempt:third-party"]
+
+[[unit]]
+text = "Then convert, naming your Unleash instance and the Controlvar environment of each file:"
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "The options are LaunchDarkly's: --production is required, and an environment with no file is off for every flag."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_an_option_missing_or_wrong_exits_2",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_an_environment_comes_from_its_option",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_fixed_warning_comes_first",
+]
+
+[[unit]]
+text = "--source names the Unleash instance: each converted ID list's id is made from it, so converting again gives the same ids, and two instances never share one."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_list_ids_name_the_source"]
+
+[[unit]]
+text = "A list's id also comes from its strategy's place in the list, so reordering a flag's strategies gives their lists new ids."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_list_ids_name_the_source",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_list_ids_are_the_recipe",
+]
+
+[[unit]]
+text = "Every flag is a boolean flag, and keeps its Unleash name as its key."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_fixtures_convert_to_a_document_the_import_reads",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_flag_is_named_by_its_key",
+]
+
+[[unit]]
+text = "Keys are never renamed: your code calls a flag by its key."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_name_is_never_rewritten"]
+
+[[unit]]
+text = "A name with a dot or a capital letter, such as new.payment.flow or MyFeature, is not a Controlvar key, and such a flag is not converted: rename it in Unleash and in your code, then convert again."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_name_is_never_rewritten"]
+
+[[unit]]
+text = "Send Controlvar, as attributes, what your code sent in the properties of Unleash's context; Unleash's userId is the user's ID."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "enabled is whether the flag is on in that environment."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_fixture_serves_what_unleash_serves",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_an_environment_comes_from_its_option",
+]
+
+[[unit]]
+text = "Each strategy becomes a rule, in order, serving the flag to all the users it matches, or to its rollout percentage of them: default, userWithId and flexibleRollout."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_fixture_serves_what_unleash_serves",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_partial_strategy_before_another_is_refused",
+]
+
+[[unit]]
+text = "An empty list of strategies serves the flag to every user, as in Unleash."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_strategies_empty_missing_dropped_or_disabled"]
+
+[[unit]]
+text = "A strategy serving no one (a rollout of 0) is dropped."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_strategies_empty_missing_dropped_or_disabled",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_fixture_serves_what_unleash_serves",
+]
+
+[[unit]]
+text = "One serving every user makes the flag on for every user."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_fixture_serves_what_unleash_serves",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_stickiness_by_a_field_serves_only_users_who_send_it",
+]
+
+[[unit]]
+text = "A last strategy with no constraint and a rollout under 100 becomes the environment's percentage."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_flag_placing_users_is_placed"]
+
+[[unit]]
+text = "A flexibleRollout by another field serves only the users who send that field."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_stickiness_by_a_field_serves_only_users_who_send_it"]
+
+[[unit]]
+text = "Constraints: IN, NOT_IN, STR_CONTAINS, STR_STARTS_WITH, STR_ENDS_WITH, NUM_EQ, NUM_GT, NUM_GTE, NUM_LT, NUM_LTE, the five SEMVER_ operators and REGEX."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_fixture_serves_what_unleash_serves",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_numbers_and_versions_are_read_strictly",
+]
+
+[[unit]]
+text = "The values of IN, NOT_IN and the STR_ operators are trimmed and empty ones dropped, as Unleash reads them."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_values_are_trimmed_and_a_blank_one_is_refused"]
+
+[[unit]]
+text = "An inverted IN or STR_CONTAINS, and a NOT_IN, also match a user who does not send the field, as in Unleash."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_an_absent_attribute_matches_a_not_in_or_an_inverted_condition"]
+
+[[unit]]
+text = "userWithId's user IDs, and a constraint on userId with IN or NOT_IN, become ID-list segments; Controlvar's rules match a user's ID only through a segment."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_fixture_serves_what_unleash_serves",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_user_ids_are_split_as_unleash_splits_them",
+]
+
+[[unit]]
+text = "A segment's constraints are copied into each strategy that names it."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_both_forms_of_segments_give_the_same_document",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_fixture_serves_what_unleash_serves",
+]
+
+[[unit]]
+text = "Unleash sends segments in either of two forms, and both give the same document."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_both_forms_of_segments_give_the_same_document"]
+
+[[unit]]
+text = "A dependency on another flag being on becomes a prerequisite."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_dependency_becomes_a_prerequisite"]
+
+[[unit]]
+text = "Unleash's client API sends no descriptions or tags: each flag's name is its key, and neither is converted."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_fixed_warning_comes_first",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_flag_is_named_by_its_key",
+]
+
+[[unit]]
+text = "Percentages place users differently than Unleash did."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_fixed_warning_comes_first",
+    "test:backend/tests/integration/api/test_flag_document_convert_api.py::test_a_converted_unleash_document_dry_runs_applies_and_is_then_unchanged",
+]
+
+[[unit]]
+text = "Four kinds of condition can answer differently than in Unleash, which compares text: an attribute sent as a list, a number, or true or false; a version with a v before it (v1.2.3), which Controlvar reads and Unleash does not (a version with fewer than three parts, such as 2.1, is read by neither); a number written in another way (0x10, 1_000 or inf) or left empty, which the two read differently; and an attribute inside a nested object or with a user, device or app prefix, which Controlvar also finds (a rule on country matches {\"user\": {\"country\": \"us\"}} and user.country), while Unleash reads only the field named, or the same name in properties."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_named_differences",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_version_with_fewer_than_three_parts_is_read_by_neither",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_fixed_warning_comes_first",
+]
+
+[[unit]]
+text = "Converted with a warning: a percentage rollout at random or by another field (stickiness); a constraint matching a regular expression (Controlvar reads RE2); impression data; and a disabled strategy, which is not converted."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_what_is_warned"]
+
+[[unit]]
+text = "Controlvar does not evaluate a regular expression against a value longer than 256 characters; such a request gets the flag disabled, with reason error, unless a strategy before it matches."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_pattern_is_not_evaluated_against_a_value_longer_than_256_characters"]
+
+[[unit]]
+text = "In Unleash | Why"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A name that is not a Controlvar key, such as Checkout.V2 | Keys are never renamed."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_name_is_never_rewritten"]
+
+[[unit]]
+text = "A flag missing from one of the files, or in one of them twice | Fetch every environment's file at the same time, then convert again."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_what_is_not_converted_and_why"]
+
+[[unit]]
+text = "Dependencies that differ between the files | A flag's prerequisites are the same in every Controlvar environment."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_what_is_not_converted_and_why"]
+
+[[unit]]
+text = "Variants, of a flag or of a strategy | A converted flag is a boolean flag."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_what_is_not_converted_and_why"]
+
+[[unit]]
+text = "A strategy of another kind (remoteAddress, applicationHostname, a custom one), or an older gradual rollout above 0% | No equivalent with the same meaning."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_what_is_not_converted_and_why"]
+
+[[unit]]
+text = "A strategy serving a percentage of its users before another strategy | Unleash tries the next strategy for the others; Controlvar's first matching rule decides."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_partial_strategy_before_another_is_refused"]
+
+[[unit]]
+text = "A rollout by session (stickiness sessionId) | A Controlvar request carries no session."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_stickiness_by_a_field_serves_only_users_who_send_it"]
+
+[[unit]]
+text = "A constraint that ignores case, compares dates (DATE_AFTER, DATE_BEFORE) or addresses (IN_CIDR), or inverts STR_STARTS_WITH, STR_ENDS_WITH, a number, a version or REGEX | No equivalent with the same meaning."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_constraint_without_an_equivalent_is_refused"]
+
+[[unit]]
+text = "A constraint on environment, appName, sessionId, remoteAddress or currentTime | An Unleash SDK fills these in itself; a Controlvar request carries only what your code sends."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_constraint_without_an_equivalent_is_refused"]
+
+[[unit]]
+text = "A constraint on userId other than IN or NOT_IN, a value of spaces only, a number that is not a plain decimal, or a version that is not a full version | No rule with the same meaning."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_constraint_without_an_equivalent_is_refused",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_values_are_trimmed_and_a_blank_one_is_refused",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_numbers_and_versions_are_read_strictly",
+]
+
+[[unit]]
+text = "A strategy naming a segment that is not in the file | Unleash serves such a strategy to no one."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_segments_missing_or_unreadable_refuse_the_flag"]
+
+[[unit]]
+text = "A dependency on another flag being off, or on its variants | A Controlvar prerequisite requires a flag to be on."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_what_is_not_converted_and_why"]
+
+[[unit]]
+text = "A dependency on a flag that has dependencies of its own | Unleash serves such a flag to no one."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_dependency_cycle_or_chain_is_refused"]
+
+[[unit]]
+text = "No list of strategies, or every strategy disabled | Unleash serves a flag with no list of strategies to no one, and does not send a disabled strategy."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_strategies_empty_missing_dropped_or_disabled"]
+
+[[unit]]
+text = "A field the converter does not read | Check for a newer Controlvar release."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_an_unknown_field_refuses_its_feature",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_field_every_flag_has_is_said_once",
+]
+
+[[unit]]
+text = "A flag that depends on a flag that is not converted is not converted either."
+by = ["test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_dependency_cycle_or_chain_is_refused"]
+
+[[unit]]
+text = "2 | A file or an option cannot be read, as for LaunchDarkly, or a file has no features list, a version other than 1 or 2, or segments that is not a list."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_file_that_is_not_a_client_api_answer_exits_2",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_file_that_is_not_json_exits_2",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_file_past_the_cap_is_not_parsed",
+]
+
+[[unit]]
+text = "3 | The document would pass a bound of a flag document: 1,000 flags, 200 segments, 100,000 user IDs, or 5 MiB. A segment's constraints count once in each strategy that names it, and the files' constraints hold at most 100,000 constraints, 250,000 values, 5 MiB of values and 500 regular expressions."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_bound_past_exits_3_before_any_flag_is_converted",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_bounds_come_before_any_flag_is_converted",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_documents_own_pattern_bound_exits_3_too",
 ]

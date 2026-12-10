@@ -843,11 +843,13 @@ by = [
 ]
 
 [[unit]]
-text = "Converting flags from another tool | LaunchDarkly only (beta), from its SDK data, which holds no names, descriptions, tags or scheduled changes: see Converting from LaunchDarkly. Another tool has no converter; the flag document is documented on the same page."
+text = "Converting flags from another tool | LaunchDarkly and Unleash only (beta): LaunchDarkly from its SDK data, which holds no names, descriptions, tags or scheduled changes, and Unleash from its client API, which sends no descriptions or tags and gives boolean flags only. See Converting from LaunchDarkly and Converting from Unleash. Another tool has no converter; the flag document is documented on the same page."
 by = [
     "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_fixtures_convert_to_a_document_the_import_reads",
     "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_fixed_warning_comes_first",
     "test:backend/tests/unit/scripts/test_convert_flags.py::test_an_option_missing_or_wrong_exits_2",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_fixtures_convert_to_a_document_the_import_reads",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_fixed_warning_comes_first",
 ]
 
 [[unit]]
@@ -855,4 +857,12 @@ text = "A converted LaunchDarkly rule answering as it did in LaunchDarkly | Four
 by = [
     "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_named_differences",
     "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_pattern_is_not_evaluated_against_a_value_longer_than_256_characters",
+]
+
+[[unit]]
+text = "A converted Unleash rule answering as it did in Unleash | Four kinds of condition can answer differently: an attribute sent as a list, a number, or true or false; a version with a v before it; a number written in another way or left empty; and an attribute inside a nested object or with a user, device or app prefix. A version with fewer than three parts is read by neither. The converter's warning names them. A regular expression is not evaluated against a value longer than 256 characters; the flag then evaluates disabled for that request, unless a strategy before it matches."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_named_differences",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_version_with_fewer_than_three_parts_is_read_by_neither",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_pattern_is_not_evaluated_against_a_value_longer_than_256_characters",
 ]

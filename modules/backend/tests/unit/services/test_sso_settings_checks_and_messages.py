@@ -54,9 +54,11 @@ def test_sso_is_a_module_of_the_full_profile_under_apache_2():
     assert "modules/backend/app/services/sso_service.py" in manifest
     reuse = tomllib.loads((REPO / "REUSE.toml").read_text())
     # One rule for everything but the SDKs: modules/ included. The other
-    # tables are two third-party files, both pinned in
-    # test_front_door_facts.py: GitHub's mark (MIT) and LaunchDarkly's SDK
-    # test harness evaluation cases (Apache-2.0). None names a path under
+    # tables are three third-party files, all pinned in
+    # test_front_door_facts.py: GitHub's mark (MIT), LaunchDarkly's SDK test
+    # harness evaluation cases (Apache-2.0) and Unleash's client
+    # specification test cases (Apache-2.0,
+    # The authors of Unleash/client-specification). None names a path under
     # modules/.
     licences = {
         tuple(a["path"]): a["SPDX-License-Identifier"] for a in reuse["annotations"]
@@ -68,6 +70,9 @@ def test_sso_is_a_module_of_the_full_profile_under_apache_2():
         (
             "backend/tests/unit/scripts/fixtures/launchdarkly/"
             "sdk-test-harness-server-side-eval.yml",
+        ): "Apache-2.0",
+        (
+            "backend/tests/unit/scripts/fixtures/unleash/client-specification.txt",
         ): "Apache-2.0",
     }
     assert not [p for paths in licences for p in paths if p.startswith("modules")]
