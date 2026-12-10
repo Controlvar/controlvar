@@ -21,7 +21,8 @@ every list and total is read through ``search`` for it.
 * Link     ``library_metric_id`` on create, a draft's PUT and the visual
            editor's save: an id that names no library metric answers 422 at
            the metric's field and nothing is written; an archived one is
-           taken; a PUT that leaves it out clears it; a clone keeps it.
+           taken; a PUT that leaves it out clears it; a clone keeps it; a
+           metric with a guardrail keeps both.
 * Uses     by library metric and by experiment: each use's experiment, metric
            and ``differing_fields`` (empty, then exactly the changed fields,
            then empty again once reverted); ``experiment_count``; at most
@@ -691,6 +692,76 @@ def test_a_put_that_leaves_the_link_out_clears_it_and_a_clone_keeps_it(
     # The clone kept its own copy.
     read = client.get(f"{EXPERIMENTS}/{clone.json()['id']}", headers=auth(developer))
     assert _links(read.json()) == {library["name"]: library["id"]}
+
+
+#: A guardrail's settings (#2218), on a conversion metric so ``pause`` is taken.
+GUARDRAIL = {"max_harm_percent": 2.0, "action": "pause", "min_users": 500}
+
+
+def _links_and_guardrails(experiment: Dict[str, Any]) -> Dict[str, Any]:
+    """Each metric's link and its guardrail's settings (its last check left out)."""
+    return {
+        m["name"]: (
+            m["library_metric_id"],
+            {k: m["guardrail"][k] for k in GUARDRAIL} if m["guardrail"] else None,
+        )
+        for m in experiment["metrics"]
+    }
+
+
+@pytest.mark.regression
+def test_a_metric_with_a_guardrail_and_a_library_link_keeps_both(
+    client, developer, suffix
+):
+    """One metric may carry a guardrail and a library link at once: create,
+    ``GET``, the list, a draft's ``PUT`` and clone answer both, and neither
+    takes the other's place. Planted defects, each red here: the experiment's
+    answer leaving out the link of a metric that has a guardrail, and leaving
+    out the guardrail of a metric that has a link."""
+    library = _create(
+        client,
+        developer,
+        f"Checkout {suffix}",
+        event_name="checkout",
+        metric_type="conversion",
+    )
+    made = _experiment(
+        client,
+        developer,
+        suffix,
+        _copied(library, is_primary=True, guardrail=GUARDRAIL),
+        {"name": "Signup", "event_name": "signup"},
+    )
+    both = {library["name"]: (library["id"], GUARDRAIL), "Signup": (None, None)}
+    assert _links_and_guardrails(made) == both
+    url = f"{EXPERIMENTS}/{made['id']}"
+    read = client.get(url, headers=auth(developer))
+    assert read.status_code == 200, read.text
+    assert _links_and_guardrails(read.json()) == both
+    listed = client.get(
+        f"{EXPERIMENTS}/", params={"search": made["name"]}, headers=auth(developer)
+    )
+    assert listed.status_code == 200, listed.text
+    (item,) = [i for i in listed.json()["items"] if i["id"] == made["id"]]
+    assert _links_and_guardrails(item) == both
+
+    changed = {**GUARDRAIL, "max_harm_percent": 3.0}
+    put = client.put(
+        url,
+        json={
+            "metrics": [
+                _copied(library, is_primary=True, guardrail=changed),
+                {"name": "Signup", "event_name": "signup"},
+            ]
+        },
+        headers=auth(developer),
+    )
+    assert put.status_code == 200, put.text
+    both = {library["name"]: (library["id"], changed), "Signup": (None, None)}
+    assert _links_and_guardrails(put.json()) == both
+    clone = client.post(f"{url}/clone", headers=auth(developer))
+    assert clone.status_code == 201, clone.text
+    assert _links_and_guardrails(clone.json()) == both
 
 
 @pytest.mark.regression
