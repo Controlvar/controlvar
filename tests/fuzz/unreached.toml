@@ -476,8 +476,9 @@
 # Then #2497 gave each metric of the experiment create and update schemas a
 # guardrail (beta). As #1607 found, a change to the requests generated for one
 # operation changes the ids Schemathesis reuses from earlier answers in the
-# operations after it: the coverage phase of POST /api/v1/experiments/ sends
-# 984 requests where it sent 951, and the superuser pass now sends a
+# operations after it: the coverage phase sends POST /api/v1/experiments/ 33
+# more requests (1,005 against 972, counted from the report's cases), and the
+# superuser pass now sends a
 # POST /api/v1/experiments/{experiment_id}/complete that names an experiment
 # the coverage phase created and started (200), so it reaches it, and that
 # entry is gone. The viewer and sdk lists do not change. Read from
@@ -485,9 +486,9 @@
 # 4fe1d1f6, before #2497, it was not reached; on b4568774, 73e31fbc and
 # 3119ee98 it was, with the counts of fuzz.yml run 48275924999 on b4568774
 # (one listed but reached, no other change). The runs on 4fe1d1f6 and
-# b4568774 sent the same requests (row ids aside) and got the same answers up
-# to that coverage phase. The lists are 140 for superuser, 215 for viewer and
-# 9 for sdk.
+# b4568774 sent the same requests (method, path, query and body, ids aside)
+# and got the same status codes, in the same order, up to that coverage
+# phase. The lists are 140 for superuser, 215 for viewer and 9 for sdk.
 
 # Then #2013 let a superuser require approval for flag changes in an
 # environment: PUT /api/v1/environments/{environment}. The superuser pass
