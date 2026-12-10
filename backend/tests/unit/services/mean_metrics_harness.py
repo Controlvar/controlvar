@@ -94,6 +94,9 @@ AS_OF = datetime(2026, 1, 8, 9, 0, tzinfo=timezone.utc)
 #: The six views that read a metric beside ``/results`` itself.
 VIEWS = ("sequential", "bayesian", "sample_size", "daily", "live", "breakdown")
 
+#: The methods ``/cuped`` is pinned under on the dataset (``run_cuped``).
+CUPED_METHODS = ("none", "cuped", "winsorization")
+
 
 @dataclass(frozen=True)
 class DatasetUser:
@@ -128,6 +131,24 @@ def _arm(variant_id: str) -> List[DatasetUser]:
 SHARE_IS_NOT_THE_MEAN: Sequence[DatasetUser] = tuple(
     _arm(CONTROL_ID) + _arm(TREATMENT_ID)
 )
+
+
+def history_of(user: DatasetUser) -> Optional[tuple]:
+    """``(events, value total)`` of the user's events of the metric before
+    their assignment, for ``/cuped``; None for a user with none.
+
+    Every fifth user of each arm has history, the same users in both arms:
+    one to three events, each worth 8, plus 12 for a buyer of the high amount
+    and 6 for one of the low, so a buyer's history goes with their spend."""
+    index = int(user.user_id.rsplit("-", 1)[1])
+    if index % 5:
+        return None
+    events = 1 + (index // 5) % 3
+    extra = 0.0
+    if user.value is not None:
+        extra = 12.0 if user.value == max(SPEND[user.variant_id]) else 6.0
+    return events, 8.0 * events + extra
+
 
 #: Draws one arm of zero-inflated revenue: ``draw(rng, users)`` gives the
 #: number of buyers and each buyer's total.
@@ -579,5 +600,70 @@ def run_view(
         raise ValueError(f"no view {view!r}")
     assert session.unexpected == [], (
         f"{view} read something this harness does not answer: {session.unexpected}"
+    )
+    return output
+
+
+def install_cuped(session: ViewsSession, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``install``, and the readers ``/cuped`` calls itself: the assignments,
+    the converting users and each user's history (``history_of``)."""
+    install(session, monkeypatch)
+
+    def assignments(_db, experiment_id):
+        if str(experiment_id) != EXPERIMENT_ID:
+            session.record(f"assignments of {experiment_id}")
+            return {}
+        by_variant: Dict[str, Dict[str, datetime]] = {}
+        for user in SHARE_IS_NOT_THE_MEAN:
+            by_variant.setdefault(user.variant_id, {})[user.user_id] = (
+                user.assigned_at.replace(tzinfo=None)
+            )
+        return by_variant
+
+    def converting(_db, experiment_id, variant_id, events):
+        return {
+            user.user_id for user in _buyers(session, experiment_id, variant_id, events)
+        }
+
+    def history(_db, assigned_at, event_name, _lookback_days):
+        if event_name != EVENT:
+            session.record(f"history of {event_name}")
+            return {}, 0
+        found = {}
+        for user in SHARE_IS_NOT_THE_MEAN:
+            if user.user_id in assigned_at and history_of(user) is not None:
+                events, value = history_of(user)
+                found[user.user_id] = event_matching.CovariateHistory(events, value)
+        return found, 0
+
+    monkeypatch.setattr(results_module, "assignment_times", assignments)
+    monkeypatch.setattr(results_module, "converting_user_ids", converting)
+    monkeypatch.setattr(results_module, "covariate_history", history)
+
+
+def run_cuped(
+    method: str,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    winsorization_percentile: float = 95.0,
+) -> Any:
+    """``/cuped`` on ``SHARE_IS_NOT_THE_MEAN`` storing ``method`` (with
+    ``winsorization_percentile``), as the route computes it, with the fields
+    that are not a computed answer (``computed_at``, the engine version and
+    the analysis notice) set aside.  Asserts that nothing unexpected was read."""
+    session = ViewsSession(experiment())
+    session.experiment.variance_reduction_config = {
+        "method": method,
+        "covariate_lookback_days": 7,
+        "winsorization_percentile": winsorization_percentile,
+    }
+    install_cuped(session, monkeypatch)
+    output = results_module.get_cuped_results_data(
+        session.experiment.id, session
+    ).model_dump(mode="json")
+    for key in ("computed_at", "engine_version", "analysis_status", "analysis_notice"):
+        output.pop(key)
+    assert session.unexpected == [], (
+        f"/cuped read something this harness does not answer: {session.unexpected}"
     )
     return output

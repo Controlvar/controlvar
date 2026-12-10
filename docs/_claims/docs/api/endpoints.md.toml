@@ -3942,8 +3942,11 @@ text = "See CUPED Guide for full documentation."
 by = ["exempt:navigation"]
 
 [[unit]]
-text = "Returns, for each conversion metric and each treatment, the effect against the control adjusted for each user's own events before assignment, with the variance reduction and the share of users with history."
-by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_cuped_reports_every_treatment"]
+text = "Returns, for each metric and each treatment, the effect against the control adjusted for each user's own events before assignment, with the variance reduction and the share of users with history: a conversion metric's change in its conversion rate, a revenue, count, duration or custom metric's in its mean per assigned user."
+by = [
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_cuped_reports_every_treatment",
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_x2_a_mean_metric_is_compared_beside_a_conversion_metric",
+]
 
 [[unit]]
 text = "History counts only if the server received it before the user was assigned."

@@ -1467,7 +1467,7 @@
             "type": "string"
           },
           "engine_version": {
-            "default": "1.20.0",
+            "default": "1.21.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -1593,7 +1593,7 @@
             "type": "array"
           },
           "engine_version": {
-            "default": "1.20.0",
+            "default": "1.21.0",
             "description": "Statistics engine version that computed the current weights",
             "title": "Engine Version",
             "type": "string"
@@ -2029,7 +2029,7 @@
             "title": "Decision Reason"
           },
           "engine_version": {
-            "default": "1.20.0",
+            "default": "1.21.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -3173,7 +3173,7 @@
         "type": "object"
       },
       "CupedMetricResult": {
-        "description": "CUPED-adjusted comparison of one treatment with the control, on one metric.\n\nThe CUPED results endpoint returns one of these per (metric, treatment).\nA comparison that cannot be computed carries ``unavailable_reason`` and\nnull numbers; it is listed, never left out.",
+        "description": "CUPED-adjusted comparison of one treatment with the control, on one metric.\n\nThe CUPED results endpoint returns one of these per (metric, treatment).\nA comparison that cannot be computed carries ``unavailable_reason`` and\nnull numbers; it is listed, never left out.  A conversion metric's means\nare shares of users (``analysis`` ``proportion``); a revenue, count,\nduration or custom metric's are means per assigned user in the metric's\nown unit (``analysis`` ``mean``).",
         "properties": {
           "adjusted_ci_lower": {
             "anyOf": [
@@ -3208,7 +3208,7 @@
                 "type": "null"
               }
             ],
-            "description": "The control's conversion rate, adjusted for the covariate.",
+            "description": "The control's mean (its conversion rate, or its mean per assigned user; see analysis), adjusted for the covariate.",
             "title": "Adjusted Control Mean"
           },
           "adjusted_effect": {
@@ -3256,8 +3256,18 @@
                 "type": "null"
               }
             ],
-            "description": "The treatment's conversion rate, adjusted for the covariate.",
+            "description": "The treatment's mean (its conversion rate, or its mean per assigned user; see analysis), adjusted for the covariate.",
             "title": "Adjusted Treatment Mean"
+          },
+          "analysis": {
+            "default": "proportion",
+            "description": "How the metric is compared, as in the results' metrics. 'proportion' for a conversion metric: each mean is the share of users who converted, and the covariate is 1 for a user with history and 0 for one without. 'mean' for a revenue, count, duration or custom metric: each mean is the mean per assigned user (0 for a user with no value) and the effect is in the metric's unit per user; the covariate is the history's number of events for a count covariate metric, their value total for a revenue, duration or custom one, and 1 or 0 for a conversion one. Older servers computed conversion metrics only and do not send this field.",
+            "enum": [
+              "proportion",
+              "mean"
+            ],
+            "title": "Analysis",
+            "type": "string"
           },
           "control_sample_size": {
             "anyOf": [
@@ -3348,7 +3358,7 @@
                 "type": "null"
               }
             ],
-            "description": "The slope of the outcome on the covariate, pooled within arms; 0 when no user has covariate events (or every user has), and for 'none'.",
+            "description": "The slope of the outcome on the covariate, pooled within arms; 0 when the covariate does not vary within any arm (no user has covariate events, or every user has the same), and for 'none' and 'winsorization'.",
             "title": "Theta"
           },
           "treatment_sample_size": {
@@ -3372,7 +3382,7 @@
                 "type": "null"
               }
             ],
-            "description": "The treatment's conversion rate minus the control's, unadjusted.",
+            "description": "The treatment's mean minus the control's (conversion rates, or means per assigned user; see analysis), unadjusted.",
             "title": "Unadjusted Effect"
           },
           "unadjusted_se": {
@@ -3396,7 +3406,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null, or why this comparison was not computed: not_a_proportion_metric, winsorization_needs_mean_metric, fewer_than_2_units, no_variation, no_residual_variation, no_control_variant, no_treatment_variant, covariate_metric_not_found, metric_has_no_event_name or result_invalid.",
+            "description": "Null, or why this comparison was not computed: winsorization_needs_mean_metric, fewer_than_2_units, no_variation, no_residual_variation, no_control_variant, no_treatment_variant, covariate_metric_not_found, metric_has_no_event_name or result_invalid.",
             "title": "Unavailable Reason"
           },
           "variance_reduction_pct": {
@@ -3434,6 +3444,17 @@
             ],
             "description": "The treatment's name.",
             "title": "Variant Name"
+          },
+          "winsorization": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WinsorizationResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a revenue, count, duration or custom metric when the experiment's variance_reduction_config.method is 'winsorization': how each user's total was capped before the unadjusted comparison, the same object the results carry for the metric (see WinsorizationResult); with no control or no treatment it says fewer_than_2_users. Null for a conversion metric and under any other method."
           }
         },
         "required": [
@@ -3510,7 +3531,7 @@
             "title": "Covariate Lookback Days"
           },
           "engine_version": {
-            "default": "1.20.0",
+            "default": "1.21.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -16697,7 +16718,7 @@
         "type": "object"
       },
       "VarianceReductionConfig": {
-        "description": "Configuration for variance reduction on an experiment.\n\nThis config is stored as JSONB in the experiments table. The CUPED\nresults view reads it for ``cuped`` and ``cuped_plus``; with\n``winsorization`` every other results view caps each user's total of a\nrevenue, count, duration or custom metric (``mean_arms``).\n\nAttributes:\n    method: Which variance-reduction method to use.\n    covariate_metric_id: ID of one of the experiment's metrics whose event is\n        the history read as the covariate (CUPED and CUPED_PLUS only). Not\n        required: without it, each metric's own event before the user's\n        assignment is the history.\n    covariate_lookback_days: Number of days of pre-experiment data to use\n        when building the covariate (1–90, default 7).\n    winsorization_percentile: The percentile each user's total is capped\n        at when ``method`` is ``winsorization`` (50–100, default 99.0);\n        read only then.",
+        "description": "Configuration for variance reduction on an experiment.\n\nThis config is stored as JSONB in the experiments table. The CUPED\nresults view adjusts for each user's history with ``cuped`` and\n``cuped_plus``; with ``winsorization`` every results view, that one\nincluded, caps each user's total of a revenue, count, duration or custom\nmetric (``mean_arms``).\n\nAttributes:\n    method: Which variance-reduction method to use.\n    covariate_metric_id: ID of one of the experiment's metrics whose event is\n        the history read as the covariate (CUPED and CUPED_PLUS only). Not\n        required: without it, each metric's own event before the user's\n        assignment is the history.\n    covariate_lookback_days: Number of days of pre-experiment data to use\n        when building the covariate (1–90, default 7).\n    winsorization_percentile: The percentile each user's total is capped\n        at when ``method`` is ``winsorization`` (50–100, default 99.0);\n        read only then.",
         "properties": {
           "covariate_lookback_days": {
             "default": 7,
@@ -16716,7 +16737,7 @@
                 "type": "null"
               }
             ],
-            "description": "ID of one of the experiment's metrics whose event is the history read as the CUPED covariate: whether the user sent it in the covariate_lookback_days before their assignment. Used by 'cuped' and 'cuped_plus'. Not required: without it, each metric's own event before the user's assignment is the history.",
+            "description": "ID of one of the experiment's metrics whose event is the history read as the CUPED covariate: the user's events of it in the covariate_lookback_days before their assignment, read as 1 or 0 for a conversion metric and by this metric's type for a revenue, count, duration or custom metric. Used by 'cuped' and 'cuped_plus'. Not required: without it, each metric's own event before the user's assignment is the history.",
             "title": "Covariate Metric Id"
           },
           "method": {
@@ -29940,7 +29961,7 @@
     },
     "/api/v1/results/{experiment_id}/cuped": {
       "get": {
-        "description": "Get CUPED variance-reduced results for an experiment (#21, #217).\n\nFor each conversion metric and each treatment, the effect against the\ncontrol adjusted for each user's own events in the\n``covariate_lookback_days`` before their assignment.  History counts only\nif the server received it before the user was assigned.  Intervals use\nthe experiment's stored ``confidence_level`` and ``corrected_p_value`` its\n``correction_method``.  A comparison that cannot be computed is listed\nwith ``unavailable_reason``.\n\nThe method is read from the experiment's ``variance_reduction_config``:\n\n- ``none``          — No adjustment: the unadjusted effect, θ exactly 0.\n- ``cuped``         — CUPED adjustment.\n- ``cuped_plus``    — Computed as ``cuped`` (each row's ``method`` says so).\n- ``winsorization`` — Caps each user's total of a revenue, count,\n  duration or custom metric in the other results views, which say so in\n  ``winsorization``; this view lists a conversion metric with\n  ``unavailable_reason``, as it lists a mean metric.\n\nReturns 404 if the experiment does not exist.",
+        "description": "Get CUPED variance-reduced results for an experiment (#21, #217).\n\nFor each metric and each treatment, the effect against the control\nadjusted for each user's own events in the ``covariate_lookback_days``\nbefore their assignment.  History counts only if the server received it\nbefore the user was assigned.  A conversion metric compares the share of\nusers who converted, with history read as 1 or 0.  A revenue, count,\nduration or custom metric (``analysis`` ``mean``) compares the mean per\nassigned user, as ``/results`` reads it, with history read by the\ncovariate metric's type: its number of events for a count metric, their\nvalue total for a revenue, duration or custom metric, 1 or 0 for a\nconversion metric.  Intervals use the experiment's stored\n``confidence_level`` and ``corrected_p_value`` its ``correction_method``.\nA comparison that cannot be computed is listed with\n``unavailable_reason``.\n\nThe method is read from the experiment's ``variance_reduction_config``:\n\n- ``none``          — No adjustment: the unadjusted effect, θ exactly 0.\n- ``cuped``         — CUPED adjustment.\n- ``cuped_plus``    — Computed as ``cuped`` (each row's ``method`` says so).\n- ``winsorization`` — No adjustment, on each user's total capped as the\n  other results views cap it (each mean row's ``winsorization`` says\n  how); a conversion metric is listed with ``unavailable_reason``.\n\nOne CUPED computation of a revenue, count, duration or custom metric\nruns at a time per API process, as for segment results; another answers\n503 with ``Retry-After``.  Returns 404 if the experiment does not exist.",
         "operationId": "get_cuped_results_api_v1_results__experiment_id__cuped_get",
         "parameters": [
           {
@@ -29974,6 +29995,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Another CUPED computation of a revenue, count, duration or custom metric is running in the same API process. Retry after the Retry-After header."
           }
         },
         "security": [

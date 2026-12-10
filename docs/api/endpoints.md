@@ -2205,7 +2205,7 @@ See [CUPED Guide](cuped.md) for full documentation.
 ```text
 GET /api/v1/results/{experiment_id}/cuped
 ```
-Returns, for each conversion metric and each treatment, the effect against the control adjusted for each user's own events before assignment, with the variance reduction and the share of users with history. History counts only if the server received it before the user was assigned.
+Returns, for each metric and each treatment, the effect against the control adjusted for each user's own events before assignment, with the variance reduction and the share of users with history: a conversion metric's change in its conversion rate, a revenue, count, duration or custom metric's in its mean per assigned user. History counts only if the server received it before the user was assigned.
 
 It takes no query parameters: the method comes from the experiment's `variance_reduction_config`, the interval from its stored `confidence_level` and `corrected_p_value` from its stored `correction_method`. A comparison that cannot be computed is listed with `unavailable_reason`.
 

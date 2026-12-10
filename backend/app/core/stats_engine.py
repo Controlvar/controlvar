@@ -144,6 +144,14 @@ import numpy as np
 #: is below every positive total; each such view carries ``winsorization``.
 #: Before, the method was stored and capped nothing.  Under any other method,
 #: and for a conversion metric, the numbers are 1.19.0's.
+#: 1.21.0 (#2214): CUPED (``/cuped``) compares a revenue, count, duration or
+#: custom metric's mean per assigned user, on the values ``/results`` reads,
+#: with each user's history read by the covariate metric's type (its number
+#: of events for a count metric, their value total for a revenue, duration
+#: or custom metric, 1 or 0 for a conversion metric), where it listed such a
+#: metric without numbers; under ``winsorization`` its rows are unadjusted, on
+#: the values the other views cap.  Each row carries ``analysis`` and
+#: ``winsorization``.  A conversion metric gives 1.20.0's numbers.
 #:
 #: The rule: an engine-changing PR bumps ``ENGINE_VERSION`` to the next minor
 #: and appends it to ``RELEASED_ENGINE_VERSIONS`` ("frozen on main", in
@@ -155,7 +163,7 @@ import numpy as np
 #: path stamping ``engine_version`` returns, caches or persists: results and
 #: its snapshots, Bayesian, CUPED, sequential, and the bandit's state, history
 #: and status.  A revert of an engine-changing PR bumps again.
-ENGINE_VERSION: str = "1.20.0"
+ENGINE_VERSION: str = "1.21.0"
 
 #: Mask that keeps the derived seed inside the signed 64-bit range.
 _SEED_MASK = (1 << 63) - 1

@@ -130,10 +130,6 @@ by = [
 ]
 
 [[unit]]
-text = "CUPED on a revenue, count, duration or custom metric | CUPED does not analyse these metrics."
-by = ["test:backend/tests/integration/api/test_revenue_per_user_results.py::test_cuped_does_not_analyse_a_mean_metric"]
-
-[[unit]]
 text = "An estimate over a balanced experiment's groups for a revenue, count, duration or custom metric | GET /api/v1/results/{experiment_id}/balanced-groups gives none: overall is null with reason mean_metric. Its groups are each group's mean per user, as in a breakdown."
 by = [
     "test:backend/tests/integration/api/test_balanced_groups_results.py::test_a_mean_primary_metric_has_no_estimate",

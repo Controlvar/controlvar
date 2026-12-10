@@ -130,6 +130,9 @@ ENGINE_FINGERPRINTS: Dict[str, str] = {
     # metric's values when the experiment stores it, which no fixture here
     # runs: 1.19.0's entries.
     "1.20.0": "99d7a3cc572e1181cf24400c893b7fbe6889425247dc2f1a759171ca5db39f84",
+    # 1.21.0: CUPED compares a revenue, count, duration or custom metric,
+    # which no fixture here runs: 1.20.0's entries.
+    "1.21.0": "99d7a3cc572e1181cf24400c893b7fbe6889425247dc2f1a759171ca5db39f84",
 }
 
 # Two ids where the control sorts AFTER the treatment, so an engine that

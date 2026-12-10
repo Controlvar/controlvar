@@ -61,7 +61,30 @@ text = "A user with no history stays in the analysis with X = 0."
 by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_n1_users_with_no_history_stay_in_with_x_zero"]
 
 [[unit]]
-text = "Each arm's adjusted conversion rate is:"
+text = "For a revenue, count, duration or custom metric, Y is the user's value as GET /results/{id} reads it: the total of their events' values, or for a count metric their number of events, within the conversion window when the metric has one, and 0 for a user with none."
+by = [
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_cuped_reads_each_arms_values_as_results_does",
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_cuped_compares_a_mean_metric_on_the_values_results_reads",
+    "test:backend/tests/integration/api/test_cuped_of_a_mean_every_case.py::test_a_windowed_metric_is_read_inside_its_window",
+]
+
+[[unit]]
+text = "X is read by the type of the metric whose event is the history: for a count metric the number of the user's history events, for a revenue, duration or custom metric the total of their values, for a conversion metric 1 or 0."
+by = [
+    "test:backend/tests/unit/services/test_cuped_of_a_mean.py::test_the_covariate_is_read_by_the_covariate_metrics_type",
+    "test:backend/tests/integration/services/test_cuped_covariate_window.py::test_a_count_or_value_covariate_reads_only_history",
+]
+
+[[unit]]
+text = "A conversion metric's X is always 1 or 0, whatever the type of the metric whose event is the history."
+by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_a_conversion_metric_reads_history_as_1_or_0_whatever_the_covariate"]
+
+[[unit]]
+text = "Each row's analysis says which: proportion or mean."
+by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_x2_a_mean_metric_is_compared_beside_a_conversion_metric"]
+
+[[unit]]
+text = "Each arm's adjusted mean (for a conversion metric, its adjusted conversion rate) is:"
 by = ["exempt:label"]
 
 [[unit]]
@@ -76,12 +99,18 @@ by = [
 ]
 
 [[unit]]
-text = "overall mean(X) is the share of all assigned users with history, so the adjusted rates stay on the conversion-rate scale"
-by = ["test:backend/tests/unit/services/test_cuped_metric_result.py::test_s3_effect_equals_ols_and_se_matches_hc2"]
+text = "overall mean(X) is the mean of X over all assigned users (for a conversion metric, the share with history), so the adjusted means stay on the outcome's scale"
+by = [
+    "test:backend/tests/unit/services/test_cuped_metric_result.py::test_s3_effect_equals_ols_and_se_matches_hc2",
+    "test:backend/tests/unit/services/test_cuped_of_a_mean.py::test_theta_the_effect_and_the_means_are_ols",
+]
 
 [[unit]]
-text = "The adjusted effect is the treatment's adjusted rate minus the control's."
-by = ["test:backend/tests/unit/services/test_cuped_metric_result.py::test_s3_effect_equals_ols_and_se_matches_hc2"]
+text = "The adjusted effect is the treatment's adjusted mean minus the control's."
+by = [
+    "test:backend/tests/unit/services/test_cuped_metric_result.py::test_s3_effect_equals_ols_and_se_matches_hc2",
+    "test:backend/tests/unit/services/test_cuped_of_a_mean.py::test_theta_the_effect_and_the_means_are_ols",
+]
 
 [[unit]]
 text = "Its variance is each arm's residual variance over its size, so the more of the outcome the history explains, the narrower the interval."
@@ -117,8 +146,12 @@ text = "it can carry any experiment key, any flag key, or none."
 by = ["test:backend/tests/integration/services/test_cuped_covariate_window.py::test_w5_a_fanned_out_copy_counts_once"]
 
 [[unit]]
-text = "One event is enough; a user with three copies of the same purchase still has X = 1;"
+text = "For a conversion metric's X one event is enough; a user with three copies of the same purchase still has X = 1."
 by = ["test:backend/tests/integration/services/test_cuped_covariate_window.py::test_w5_a_fanned_out_copy_counts_once"]
+
+[[unit]]
+text = "A count or value X counts each stored event: a purchase stored once per key it was sent with counts that many times;"
+by = ["test:backend/tests/integration/services/test_cuped_covariate_window.py::test_w5_a_fanned_out_copy_is_counted_per_stored_row"]
 
 [[unit]]
 text = "History counts only if the server received it before the user was assigned."
@@ -320,8 +353,11 @@ text = "GET /api/v1/results/{experiment_id}/cuped"
 by = ["exempt:label"]
 
 [[unit]]
-text = "Returns one comparison per conversion metric and treatment, each against the control."
-by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_cuped_reports_every_treatment"]
+text = "Returns one comparison per metric and treatment, each against the control."
+by = [
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_cuped_reports_every_treatment",
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_x2_a_mean_metric_is_compared_beside_a_conversion_metric",
+]
 
 [[unit]]
 text = "It takes no query parameters: the method comes from the experiment, the interval uses the experiment's stored confidence_level, and corrected_p_value applies its stored correction_method across the metric's treatments (How results are judged)."
@@ -342,6 +378,14 @@ by = [
     "test:backend/tests/unit/api/test_cuped_api.py::TestCupedApiEndpoint::test_cuped_endpoint_requires_authentication",
     "test:backend/tests/integration/api/test_experiment_data_read_rule.py::test_every_shipped_role_keeps_its_answer_on_each_route",
     "test:backend/tests/integration/api/test_experiment_data_read_rule.py::test_no_base_role_is_refused_on_results_routes",
+]
+
+[[unit]]
+text = "One computation of a revenue, count, duration or custom metric runs at a time per API process, as for segment results; another answers 503 with a Retry-After header, and an experiment whose metrics are all conversion metrics is answered meanwhile."
+by = [
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_a_busy_slot_answers_503_for_a_mean_metric_only",
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_the_slot_is_free_again_after_a_failure",
+    "test:backend/tests/unit/api/test_cuped_api.py::TestCupedApiEndpoint::test_a_busy_computation_is_a_503_with_retry_after_and_no_snapshot",
 ]
 
 [[unit]]
@@ -392,8 +436,25 @@ text = "control_sample_size, treatment_sample_size | Users assigned to each, the
 by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_s6_sizes_and_conversions_are_the_results_routes"]
 
 [[unit]]
-text = "adjusted_control_mean, adjusted_treatment_mean | The two conversion rates, adjusted for history"
-by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_cuped_recovers_the_seeded_history"]
+text = "analysis | proportion for a conversion metric, mean for a revenue, count, duration or custom metric, as in GET /results/{id}"
+by = [
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_x2_a_mean_metric_is_compared_beside_a_conversion_metric",
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_cuped_compares_a_mean_metric_on_the_values_results_reads",
+]
+
+[[unit]]
+text = "winsorization | For a revenue, count, duration or custom metric under winsorization, how each user's total was capped: the object GET /results/{id} carries for the metric (Winsorization); null otherwise"
+by = [
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_winsorization_on_a_revenue_metric_compares_the_capped_values",
+    "test:backend/tests/unit/services/test_cuped_of_a_mean.py::test_a_reason_row_under_winsorization_carries_the_object",
+]
+
+[[unit]]
+text = "adjusted_control_mean, adjusted_treatment_mean | The two means, adjusted for history: conversion rates, or means per assigned user in the metric's unit"
+by = [
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_cuped_recovers_the_seeded_history",
+    "test:backend/tests/integration/api/test_cuped_of_a_mean_every_case.py::test_cuped_is_ols_on_each_users_history",
+]
 
 [[unit]]
 text = "adjusted_effect, adjusted_se | Treatment minus control, adjusted, and its standard error"
@@ -427,10 +488,11 @@ text = "variance_reduction_pct | 100 × (1 − adjusted variance / unadjusted va
 by = ["test:backend/tests/unit/services/test_cuped_metric_result.py::test_s1_planted_correlation_removes_60_to_68_percent"]
 
 [[unit]]
-text = "theta | The slope of the outcome on history, pooled within arms. 0 when no user (or every user) has history, and for none"
+text = "theta | The slope of the outcome on history, pooled within arms. 0 when history does not vary within any arm (no user has it, or every user has the same), and for none and winsorization"
 by = [
     "test:backend/tests/unit/services/test_cuped_metric_result.py::test_no_covariate_variation_gives_theta_zero_and_the_unadjusted_numbers",
     "test:backend/tests/unit/services/test_cuped_metric_result.py::test_adjust_false_is_the_method_none",
+    "test:backend/tests/unit/services/test_cuped_of_a_mean.py::test_winsorization_compares_the_capped_values_unadjusted",
 ]
 
 [[unit]]
@@ -513,10 +575,6 @@ text = "Value | Meaning"
 by = ["exempt:label"]
 
 [[unit]]
-text = "not_a_proportion_metric | The metric is not a conversion metric; this view computes conversion metrics only"
-by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_x2_a_mean_metric_is_listed_with_a_reason"]
-
-[[unit]]
 text = "winsorization_needs_mean_metric | The method is winsorization, which this view does not apply to a conversion metric"
 by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_winsorization_on_a_conversion_metric_is_a_reason_not_zeroed"]
 
@@ -528,7 +586,7 @@ by = [
 ]
 
 [[unit]]
-text = "no_variation | Neither arm's outcome varies (in each arm nobody, or everybody, converted): there is no standard error to compute"
+text = "no_variation | Neither arm's outcome varies (in each arm nobody, or everybody, converted, or every user's value is the same): there is no standard error to compute"
 by = ["test:backend/tests/unit/services/test_cuped_metric_result.py::test_no_variation_in_either_arm_is_a_reason"]
 
 [[unit]]
@@ -610,18 +668,19 @@ by = [
 ]
 
 [[unit]]
-text = "winsorization caps each user's total of a revenue, count, duration or custom metric in the other results views: see Winsorization."
+text = "winsorization caps each user's total of a revenue, count, duration or custom metric in every results view: see Winsorization."
 by = [
     "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
     "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
-    "test:backend/tests/integration/api/test_cuped_results_api.py::test_winsorization_on_a_revenue_metric_is_listed_as_not_a_proportion_metric",
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_winsorization_on_a_revenue_metric_compares_the_capped_values",
 ]
 
 [[unit]]
-text = "This view adjusts nothing for it: a conversion metric is listed with unavailable_reason: \"winsorization_needs_mean_metric\"."
+text = "This view compares such a metric on the capped totals without adjusting (theta is 0), and lists a conversion metric with unavailable_reason: \"winsorization_needs_mean_metric\"."
 by = [
     "test:backend/tests/integration/api/test_cuped_results_api.py::test_winsorization_on_a_conversion_metric_is_a_reason_not_zeroed",
-    "test:backend/tests/integration/api/test_cuped_results_api.py::test_winsorization_on_a_revenue_metric_is_listed_as_not_a_proportion_metric",
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_winsorization_on_a_revenue_metric_compares_the_capped_values",
+    "test:backend/tests/integration/api/test_cuped_of_a_mean_every_case.py::test_winsorization_is_unadjusted_on_the_values_results_caps",
 ]
 
 [[unit]]
@@ -722,6 +781,13 @@ by = [
     "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
     "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
     "test:backend/tests/integration/api/test_websocket_results.py::TestMeanMetricFieldsAreOnTheResultsStream::test_winsorization_is_on_the_stream_and_the_other_answers_do_not",
+]
+
+[[unit]]
+text = "/cuped | Every assigned user, as the results; its rows are not adjusted for history"
+by = [
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_winsorization_on_a_revenue_metric_compares_the_capped_values",
+    "test:backend/tests/integration/api/test_cuped_of_a_mean_every_case.py::test_winsorization_is_unadjusted_on_the_values_results_caps",
 ]
 
 [[unit]]

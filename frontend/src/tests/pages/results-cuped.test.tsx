@@ -14,7 +14,11 @@
  *    is_significant (never a comparison done here);
  *  - every comparison is listed, a reason row shows words and no numbers, and
  *    every reason the API documents has its fixed copy;
- *  - a failed load shows fixed copy and leaves the rest of the page alone.
+ *  - a mean metric's row (analysis "mean") is in amounts per user, a
+ *    conversion row and a row with no analysis (an older server) keep the
+ *    conversion text;
+ *  - a failed load shows fixed copy and leaves the rest of the page alone, and
+ *    a busy server (503) reads as busy.
  */
 import React from 'react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
@@ -126,6 +130,20 @@ function unavailable(metricId: string, name: string, variantId: string, vName: s
 }
 
 const T1 = computed('t1', 'green_button');
+
+/** A revenue metric's comparison: means per user, and a change in the metric's unit. */
+const MEAN_ROW = computed('t1', 'green_button', {
+  metric_id: 'm-revenue',
+  metric_name: 'Revenue',
+  analysis: 'mean',
+  winsorization: null,
+  adjusted_control_mean: 12.4,
+  adjusted_treatment_mean: 13.05,
+  adjusted_effect: 0.65,
+  adjusted_ci_lower: 0.12,
+  adjusted_ci_upper: 1.18,
+  unadjusted_effect: 0.71,
+});
 // Below 0.05 before correction, 0.03 after it, and the SERVER says not
 // significant: the page must show the server's answer, not compare a p-value.
 const T2 = computed('t2', 'red_button', {
@@ -151,8 +169,8 @@ function cuped(overrides: Record<string, unknown> = {}) {
     metrics: [
       T1,
       T2,
-      unavailable('m-time', 'Time on page', 't1', 'green_button', 'not_a_proportion_metric'),
-      unavailable('m-time', 'Time on page', 't2', 'red_button', 'not_a_proportion_metric'),
+      unavailable('m-time', 'Time on page', 't1', 'green_button', 'fewer_than_2_units'),
+      unavailable('m-time', 'Time on page', 't2', 'red_button', 'fewer_than_2_units'),
     ],
     computed_at: '2026-11-15T12:00:00+00:00',
     seed: null,
@@ -397,9 +415,9 @@ describe('the numbers are the API\'s', () => {
     const { panel } = await openLoaded();
     expect(screen.getByRole('heading', { name: 'CUPED-adjusted results Beta' })).toBeInTheDocument();
     expect(panel).toHaveTextContent(
-      'Beta: only conversion metrics are adjusted for now, so this tab may change when averages are added. ' +
-        'Its numbers are computed as the CUPED guide describes.',
+      'Beta: this tab may still change. Its numbers are computed as the CUPED guide describes.',
     );
+    expect(panel).not.toHaveTextContent(/only conversion metrics|when averages are added/);
     expect(panel).toHaveTextContent(
       'CUPED narrows each interval using what each user did in the 7 days before they were assigned. ' +
         'It needs that history: an event the server received after a user was assigned does not count for that user.',
@@ -547,9 +565,7 @@ describe('every comparison is listed', () => {
     await openLoaded();
     const table = screen.getByRole('table', { name: 'CUPED-adjusted results: Time on page' });
     const row = rowOf(table, 'green_button');
-    expect(cells(row)).toEqual([
-      'Not adjusted: only conversion metrics are adjusted for now. Its numbers without CUPED are on the Overview tab.',
-    ]);
+    expect(cells(row)).toEqual(['Not adjusted yet: the control or this variant has fewer than 2 users.']);
     expect(within(row).queryByRole('status')).toBeNull();
   });
 
@@ -585,15 +601,98 @@ describe('every comparison is listed', () => {
   });
 });
 
+// --- a revenue, count, duration or custom metric ----------------------------
+
+describe('a mean metric is read in its own unit', () => {
+  const revenueTable = () => screen.getByRole('table', { name: 'CUPED-adjusted results: Revenue' });
+
+  it('is a shape the API documents', () => {
+    expect(shapeErrors('CupedResultsResponse', cuped({ metrics: [MEAN_ROW] }))).toEqual([]);
+  });
+
+  it("shows a mean row's means, change and interval as amounts per user, never in percent", async () => {
+    install({ answer: () => cuped({ metrics: [MEAN_ROW] }) });
+    await openLoaded();
+    const table = revenueTable();
+    expect(within(table).getAllByRole('columnheader')[2]).toHaveTextContent(
+      'Mean per user with CUPED (variant / control)',
+    );
+    const [users, means, change, without, reduction, history] = cells(rowOf(table, 'green_button'));
+    expect(users).toBe('14,000 / 15,000');
+    expect(means).toBe('13.05 / 12.40');
+    expect(change).toMatch(/^\+0\.65 per user \(90% CI/);
+    expect(change).toContain('+0.12');
+    expect(change).toContain('+1.18');
+    expect(without).toBe('+0.71 per user');
+    // The confidence level is a percentage; no amount is.
+    for (const text of [means, change.replace(/90% (CI|confidence interval)/g, ''), without]) {
+      expect(text).not.toContain('%');
+      expect(text).not.toContain('percentage points');
+    }
+    // Variance reduction and coverage stay percentages.
+    expect(reduction).toBe('12.7%');
+    expect(history).toBe('9.9%');
+  });
+
+  it('keeps the conversion text for a conversion row, and for a row from an older server', async () => {
+    install({ answer: () => cuped({ metrics: [{ ...T1, analysis: 'proportion', winsorization: null }] }) });
+    const first = await openLoaded();
+    const named = cells(rowOf(purchaseTable(), 'green_button'));
+    first.view.unmount();
+
+    mockedApiFetch.mockReset();
+    install({ answer: () => cuped({ metrics: [T1] }) });
+    await openLoaded();
+    const older = cells(rowOf(purchaseTable(), 'green_button'));
+    expect(named).toEqual(older);
+    expect(older[1]).toBe('8.85% / 7.99%');
+    expect(older[2]).toMatch(/^\+0\.86 percentage points \(90% CI/);
+    expect(older[3]).toBe('+0.91 percentage points');
+  });
+
+  it('heads a table that mixes no units: a conversion metric and a mean metric each get their own', async () => {
+    install({ answer: () => cuped({ metrics: [T1, MEAN_ROW] }) });
+    const { panel } = await openLoaded();
+    expect(within(purchaseTable()).getAllByRole('columnheader')[2]).toHaveTextContent(
+      'Rate with CUPED (variant / control)',
+    );
+    expect(within(revenueTable()).getAllByRole('columnheader')[2]).toHaveTextContent(
+      'Mean per user with CUPED (variant / control)',
+    );
+    const violations = (await axe.run(panel, axeOptions)).violations.map((v) => v.id);
+    expect(violations).toEqual([]);
+  });
+
+  it('a busy server reads as busy, with Try again, never as a failure', async () => {
+    let busy = true;
+    install({
+      answer: () => {
+        if (busy) throw apiError(503, PLANTED);
+        return cuped({ metrics: [MEAN_ROW] });
+      },
+    });
+    await openTab();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Another CUPED computation is running on the server. Try again in a few seconds.');
+    expect(alert).not.toHaveTextContent('could not compute');
+    busy = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByTestId('cuped-results');
+    expect(revenueTable()).toBeInTheDocument();
+  });
+});
+
 describe('every reason the API documents has its fixed copy', () => {
   // The codes the API names for `unavailable_reason`, read from the stable
   // snapshot: a code added there with no copy here fails this file.
   const documented = documentedCupedReasonCodes();
 
   it('reads the codes out of the snapshot', () => {
-    expect(documented).toHaveLength(10);
+    expect(documented).toHaveLength(9);
     expect(documented).toContain('no_residual_variation');
     expect(documented).toContain('result_invalid');
+    // A revenue, count, duration or custom metric is compared, not listed with a reason.
+    expect(documented).not.toContain('not_a_proportion_metric');
   });
 
   it('has copy for exactly the documented codes, each beginning "Not adjusted"', () => {
@@ -631,6 +730,7 @@ describe('every reason the API documents has its fixed copy', () => {
 describe('a failed load shows fixed copy, never the server text, and leaves the page alone', () => {
   it.each([
     ['a 500', () => apiError(500, PLANTED), 'The server could not compute the CUPED results. Try again; if it keeps failing, check the API logs.'],
+    ['a 503', () => apiError(503, PLANTED), 'Another CUPED computation is running on the server. Try again in a few seconds.'],
     ['a 403', () => apiError(403, PLANTED), 'You do not have access to these results.'],
     ['a 404', () => apiError(404, PLANTED), 'No results were found for this experiment.'],
     ['a 422', () => apiError(422, PLANTED), 'The CUPED results could not be loaded.'],

@@ -48,7 +48,7 @@ from backend.app.models.user import User, UserRole
 from backend.app.services import experiment_retention as retention
 from backend.app.services.app_user_erasure import ERASED_TABLES, erase_app_user
 from backend.app.services.audit_service import AuditActor, AuditService
-from backend.app.services.event_matching import covariate_user_ids
+from backend.app.services.event_matching import covariate_history, covariate_user_ids
 from backend.app.services.holdout_results import holdout_results
 from backend.tests.integration.database.test_nothing_deletes_by_age import (
     _row,
@@ -794,6 +794,68 @@ def test_history_cuped_reads_is_kept(db, caplog, method, status):
             "uses CUPED",
         )
     ]
+
+
+def test_a_revenue_covariates_history_is_kept_with_its_values(db):
+    """CUPED reads a revenue, count, duration or custom covariate's history
+    as each user's number of events and their value total
+    (``covariate_history``). A due experiment's purchases, each with a value,
+    are history of a running CUPED experiment's users, dated at the edge of
+    its 90-day lookback (the longest a configuration accepts): the run keeps
+    them, and the totals CUPED reads are the same after it."""
+    world = World(db)
+    now = _now()
+    assigned = now - timedelta(days=5)
+    live = world.experiment(
+        ExperimentStatus.ACTIVE,
+        updated_at=now,
+        key="revenue-history",
+        created_at=assigned,
+        start_date=_naive(assigned),
+        method="cuped",
+        lookback=90,
+    )
+    world.assignments(live, 300, prefix="c", created_at=assigned)
+    due = world.experiment(updated_at=_due_at(now))
+    world.events(
+        due,
+        100,
+        prefix="c",
+        created_at=assigned - timedelta(days=90),
+        received_at=assigned - timedelta(days=90),
+    )
+    with db.begin() as conn:
+        conn.execute(
+            text(
+                f"UPDATE {SCHEMA}.events SET value = 12.5 "
+                "WHERE experiment_id = CAST(:e AS uuid)"
+            ),
+            {"e": str(due[0])},
+        )
+
+    def history() -> Tuple[int, int, float]:
+        with Session(db) as s:
+            times = dict(
+                s.execute(
+                    text(
+                        f"SELECT user_id, created_at FROM {SCHEMA}.assignments "
+                        "WHERE experiment_id = CAST(:e AS uuid)"
+                    ),
+                    {"e": str(live[0])},
+                ).all()
+            )
+            found, _ = covariate_history(s, times, "purchase", 90)
+            return (
+                len(found),
+                sum(h.events for h in found.values()),
+                sum(h.value for h in found.values()),
+            )
+
+    assert history() == (100, 100, 1250.0)
+    run = _run(now=now)
+    assert history() == (100, 100, 1250.0), "the run deleted history CUPED reads"
+    assert world.count("events", due) == 100
+    assert (run.outcome, run.complete) == (retention.HELD, True)
 
 
 def test_the_cuped_hold_reaches_back_from_the_earlier_of_created_and_start(db):

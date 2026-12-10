@@ -106,6 +106,10 @@ PIN_TABLES: Dict[Tuple[str, str], Dict[str, Any]] = {
         "services/test_mean_views_engine_bump.py",
         "MEAN_VIEW_PINS",
     ): mean_views.MEAN_VIEW_PINS,
+    (
+        "services/test_mean_views_engine_bump.py",
+        "CUPED_MEAN_PINS",
+    ): mean_views.CUPED_MEAN_PINS,
 }
 
 #: One digest per frozen version.  Append a line; never edit one.
@@ -175,6 +179,11 @@ FROZEN_DIGESTS: Dict[str, str] = {
     # every view's answer moved only by the new ``winsorization`` field,
     # null.
     "1.20.0": "126e85dd2d956727ddfbcbf0bdfae033e9b4f52476a10efe525744202df84aec",
+    # 1.21.0 (#2214): CUPED compares a revenue, count, duration or custom
+    # metric.  The nine tables before it carry 1.20.0's entries; its own
+    # table, CUPED_MEAN_PINS, whose first entry it is, pins /cuped's answer
+    # under none, cuped and winsorization.
+    "1.21.0": "8876b018d346a4383c955e898e6c4c90774b0a8a5f59f94ce3ffbae5cb2db1cb",
 }
 
 
@@ -203,6 +212,7 @@ FROZEN_VERSIONS: Tuple[str, ...] = (
     "1.18.0",
     "1.19.0",
     "1.20.0",
+    "1.21.0",
 )
 
 
