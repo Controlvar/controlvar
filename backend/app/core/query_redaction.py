@@ -14,7 +14,8 @@ must not end up in a log:
   ``token`` and the like, common spellings such as ``api_key``,
   ``password`` and ``jwt``, and ``context``, the end user's attributes that
   the SDKs send to ``GET /api/v1/feature-flags/evaluate/{key}`` and
-  ``GET /api/v1/feature-flags/user/{user_id}``). The name is compared without
+  ``GET /api/v1/feature-flags/user/{user_id}``, and the alert hook token
+  header's own name). The name is compared without
   regard to case, after percent-decoding, so ``CODE`` and ``%63ode`` are
   matched too.
 
@@ -55,6 +56,10 @@ REDACTED_QUERY_NAMES = frozenset(
         "jwt",
         # The end user's attributes on the flag-evaluation routes.
         "context",
+        # An alert hook's token is read from this header only; a sender that
+        # puts it in the query string by mistake is answered 401, and the
+        # value is not logged either (#2217).
+        "x-controlvar-alert-token",
     }
 )
 

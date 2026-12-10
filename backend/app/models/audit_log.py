@@ -125,6 +125,10 @@ class ActionType(str, Enum):
     # Safety Actions
     SAFETY_ROLLBACK = "safety_rollback"
     SAFETY_CONFIG_UPDATE = "safety_config_update"
+    # Alert hooks (#2217): an outside monitor's way to roll flags back.
+    ALERT_HOOK_CREATE = "alert_hook_create"
+    ALERT_HOOK_UPDATE = "alert_hook_update"
+    ALERT_HOOK_DELETE = "alert_hook_delete"
 
     # API key Actions
     API_KEY_CREATE = "api_key_create"
@@ -180,6 +184,8 @@ class EntityType(str, Enum):
     # A flag environment's approval setting (#2013); entity_name is the
     # environment's key.
     ENVIRONMENT = "environment"
+    # An alert hook (#2217).
+    ALERT_HOOK = "alert_hook"
 
 
 class AuditLog(Base, BaseModel):
@@ -309,6 +315,9 @@ class AuditLog(Base, BaseModel):
             ActionType.ROLE_DELETE: "deleted role",
             ActionType.SAFETY_ROLLBACK: "rolled back",
             ActionType.SAFETY_CONFIG_UPDATE: "updated safety config",
+            ActionType.ALERT_HOOK_CREATE: "created an alert hook",
+            ActionType.ALERT_HOOK_UPDATE: "changed an alert hook",
+            ActionType.ALERT_HOOK_DELETE: "deleted an alert hook",
             ActionType.API_KEY_CREATE: "created",
             ActionType.API_KEY_REVOKE: "revoked",
             ActionType.HOLDOUT_CREATE: "created",

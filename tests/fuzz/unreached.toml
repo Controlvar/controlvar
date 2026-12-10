@@ -502,6 +502,20 @@
 # ids reused by the operations after it, which only a run can say. The lists
 # are 140 for superuser, 216 for viewer and 9 for sdk.
 
+# Then the alert-hook receiver change added alert hooks (beta), six operations
+# under /api/v1/safety. POST /api/v1/safety/alerts/{hook_id} receives an
+# outside monitor's alert and takes the hook's own token, which no pass sends:
+# it answers 401, and 400 for a body that is not UTF-8, so neither pass
+# reaches it. The other five list, create, read, change and delete a hook, and
+# only a superuser may use them: the superuser pass reaches all five (200, 201
+# and 204), and the VIEWER role gets 403, so they are listed for the viewer
+# pass. None is an SDK route, so the sdk pass selects none. Read from
+# fuzz_check's evaluation of local runs of the superuser and viewer passes at
+# this seed on the change merged with 3119ee98 and the fix for #2497 above,
+# before #2013's environment route: no other entry moved there. With that
+# route as well, this is reasoning until the pull request's own fuzz run. The
+# lists are 141 for superuser, 222 for viewer and 9 for sdk.
+
 # --- superuser: the seeded demo administrator's bearer token ----------------
 
 [[unreached]]
@@ -868,6 +882,11 @@ reason = "Generated ids never name a stored row (404); the other requests fail v
 pass = "superuser"
 operation = "POST /api/v1/rollout-schedules/stages/{stage_id}/advance"
 reason = "Generated ids never name a stored row (404); the other requests fail validation (422)."
+
+[[unreached]]
+pass = "superuser"
+operation = "POST /api/v1/safety/alerts/{hook_id}"
+reason = "Receiving an alert takes the hook's own token, which no pass sends: it answers 401, and 400 for a body that is not UTF-8."
 
 [[unreached]]
 pass = "superuser"
@@ -1715,6 +1734,36 @@ reason = "The VIEWER role may not use it, so the role check answers 403, and a f
 pass = "viewer"
 operation = "POST /api/v1/safety/feature-flags/{feature_flag_id}/rollback"
 reason = "The VIEWER role may not use it, so the role check answers 403."
+
+[[unreached]]
+pass = "viewer"
+operation = "POST /api/v1/safety/alerts/{hook_id}"
+reason = "Receiving an alert takes the hook's own token, which no pass sends: it answers 401, and 400 for a body that is not UTF-8."
+
+[[unreached]]
+pass = "viewer"
+operation = "GET /api/v1/safety/alert-hooks"
+reason = "Only a superuser may use it, so the VIEWER role gets 403."
+
+[[unreached]]
+pass = "viewer"
+operation = "POST /api/v1/safety/alert-hooks"
+reason = "Only a superuser may use it, so the VIEWER role gets 403."
+
+[[unreached]]
+pass = "viewer"
+operation = "GET /api/v1/safety/alert-hooks/{hook_id}"
+reason = "Only a superuser may use it, so the VIEWER role gets 403."
+
+[[unreached]]
+pass = "viewer"
+operation = "PATCH /api/v1/safety/alert-hooks/{hook_id}"
+reason = "Only a superuser may use it, so the VIEWER role gets 403."
+
+[[unreached]]
+pass = "viewer"
+operation = "DELETE /api/v1/safety/alert-hooks/{hook_id}"
+reason = "Only a superuser may use it, so the VIEWER role gets 403."
 
 [[unreached]]
 pass = "viewer"

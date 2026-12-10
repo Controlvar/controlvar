@@ -70,6 +70,22 @@ describe('audit action labels (#221)', () => {
     }
   });
 
+  it("labels an alert hook's changes under Safety, and its actor (#2217)", () => {
+    const labelled = {
+      alert_hook_create: 'Alert hook created',
+      alert_hook_update: 'Alert hook changed',
+      alert_hook_delete: 'Alert hook deleted',
+    };
+    for (const [type, label] of Object.entries(labelled)) {
+      expect(actionTypes).toContain(type);
+      expect(actionLabel(type)).toBe(label);
+      expect(ACTIONS[type].group).toBe('Safety');
+    }
+    expect(actorLabel({ user_id: null, user_email: 'system:alert-hook' })).toBe(
+      'Alert hook (automatic)',
+    );
+  });
+
   it('labels the two entries of an app-user erase (#2042)', () => {
     const labelled = {
       app_user_erase_started: 'App user erase started',

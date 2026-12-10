@@ -52,6 +52,10 @@ CALLBACK = "/api/v1/auth/sso/oidc/okta/callback"
         pytest.param("context", marks=pytest.mark.regression),
         pytest.param("Context", marks=pytest.mark.regression),
         pytest.param("%63ontext", marks=pytest.mark.regression),
+        # The alert hook token header's name, sent as a query key (#2217).
+        "X-Controlvar-Alert-Token",
+        "x-controlvar-alert-token",
+        "X%2DCONTROLVAR-alert-token",
     ],
 )
 def test_a_listed_name_has_its_value_replaced_on_any_route(name):

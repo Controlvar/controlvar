@@ -92,6 +92,14 @@ AUDIT_VALUE_FIELDS: Dict[EntityType, Tuple[str, ...]] = {
     ),
     EntityType.MUTUAL_EXCLUSION_GROUP: ("name", "traffic_allocation", "status"),
     EntityType.SEGMENT: ("name", "status"),
+    # The token's digest is never one of them (#2217).
+    EntityType.ALERT_HOOK: (
+        "name",
+        "environment",
+        "flag_ids",
+        "rollback_percentage",
+        "is_active",
+    ),
 }
 
 #: Fields an update records by name only, under ``changed_fields``: the entry
@@ -129,6 +137,7 @@ AUDIT_NAME_ONLY_FIELDS: Dict[EntityType, Tuple[str, ...]] = {
     EntityType.HOLDOUT: ("description",),
     EntityType.MUTUAL_EXCLUSION_GROUP: ("description",),
     EntityType.SEGMENT: ("description", "rules"),
+    EntityType.ALERT_HOOK: (),
 }
 
 #: Child rows an update records by name only, like ``AUDIT_NAME_ONLY_FIELDS``:
@@ -241,6 +250,9 @@ WRITTEN_ACTION_TYPES: frozenset = frozenset(
         ActionType.SEGMENT_ARCHIVE,
         ActionType.SAFETY_ROLLBACK,
         ActionType.SAFETY_CONFIG_UPDATE,
+        ActionType.ALERT_HOOK_CREATE,
+        ActionType.ALERT_HOOK_UPDATE,
+        ActionType.ALERT_HOOK_DELETE,
         ActionType.APP_USER_ERASE_STARTED,
         ActionType.APP_USER_ERASED,
         ActionType.RETENTION_DELETE_STARTED,
@@ -307,6 +319,9 @@ SYSTEM_VISUAL_EDITOR = AuditActor(id=None, email="system:visual-editor")
 #: Deleting ended experiments' assignments and events by age (#2042): a run
 #: the platform starts on its own.
 SYSTEM_DATA_RETENTION = AuditActor(id=None, email="system:data-retention")
+#: An alert hook acting on an outside monitor's alert (#2217): the alert's
+#: sender signs nothing in, so the entry names the hook in its reason.
+SYSTEM_ALERT_HOOK = AuditActor(id=None, email="system:alert-hook")
 
 #: The reserved ``user_email`` values of the system actors.
 SYSTEM_ACTOR_EMAILS: frozenset = frozenset(
@@ -320,6 +335,7 @@ SYSTEM_ACTOR_EMAILS: frozenset = frozenset(
         SYSTEM_OPERATOR_CLI,
         SYSTEM_VISUAL_EDITOR,
         SYSTEM_DATA_RETENTION,
+        SYSTEM_ALERT_HOOK,
     )
 )
 

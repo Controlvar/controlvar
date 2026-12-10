@@ -29,8 +29,8 @@ from fastapi import APIRouter, FastAPI
 from fastapi.routing import APIRoute
 
 from backend.app.api import deps
+from backend.app.api.v1.endpoints import alert_hooks, flag_approvals
 from backend.app.api.v1.endpoints import experiments as experiment_routes
-from backend.app.api.v1.endpoints import flag_approvals
 from backend.app.api.v1.endpoints.flag_prerequisites import FlagPrerequisitesUpdate
 from backend.app.main import app
 from backend.app.schemas.experiment import ExperimentCreate, ExperimentUpdate
@@ -62,6 +62,10 @@ SUPERUSER = "exempt: superuser-only (Depends(get_current_superuser))"
 API_KEY = "exempt: an API-key evaluation that changes nothing"
 APPROVER = "calls can_approve_flag_change (after UPDATE on the request's flag)"
 REQUESTER_OR_SUPERUSER = "calls can_cancel_flag_change (the requester or a superuser)"
+ALERT_HOOK_TOKEN = (
+    "an alert hook's token (Depends(require_alert_hook)): rolls back only the "
+    "hook's own flags, as a superuser set them"
+)
 
 INVENTORY = {
     ("POST", "/api/v1/feature-flags/"): CREATE_GATE,
@@ -105,6 +109,11 @@ INVENTORY = {
     ("POST", "/api/v1/approval-requests/{request_id}/approve"): APPROVER,
     ("POST", "/api/v1/approval-requests/{request_id}/reject"): APPROVER,
     ("POST", "/api/v1/approval-requests/{request_id}/cancel"): REQUESTER_OR_SUPERUSER,
+    # Alert hooks (#2217): the receiver, and the routes that manage hooks.
+    ("POST", "/api/v1/safety/alerts/{hook_id}"): ALERT_HOOK_TOKEN,
+    ("POST", "/api/v1/safety/alert-hooks"): SUPERUSER,
+    ("PATCH", "/api/v1/safety/alert-hooks/{hook_id}"): SUPERUSER,
+    ("DELETE", "/api/v1/safety/alert-hooks/{hook_id}"): SUPERUSER,
 }
 
 
@@ -149,7 +158,13 @@ def test_the_inventory_is_exact():
         f"unclassified: {sorted(found - set(INVENTORY))}; "
         f"gone: {sorted(set(INVENTORY) - found)}"
     )
-    assert len(INVENTORY) == 32
+    assert len(INVENTORY) == 36
+
+
+def test_the_alert_receiver_is_under_safety():
+    """A receiver under a prefix this walk does not read would pass the
+    inventory unseen: its path is pinned here."""
+    assert app.url_path_for("receive_alert", hook_id="h") == "/api/v1/safety/alerts/h"
 
 
 @pytest.mark.parametrize(
@@ -161,6 +176,7 @@ def test_the_inventory_is_exact():
         "/api/v1/rollout-schedules/{schedule_id}",
         "/api/v1/safety/settings",
         "/api/v1/approval-requests/{request_id}/approve",
+        "/api/v1/safety/alerts/{hook_id}",
     ],
 )
 def test_a_mutating_route_under_each_prefix_is_seen(path):
@@ -198,6 +214,11 @@ def test_each_route_is_guarded_as_classified(key):
         assert "_refuse_unless_approver(db, found, current_user)" in source
     elif guard == REQUESTER_OR_SUPERUSER:
         assert "can_cancel_flag_change(current_user, found.requested_by)" in source
+    elif guard == ALERT_HOOK_TOKEN:
+        assert alert_hooks.require_alert_hook in calls
+        # No sign-in and no API key: the hook's token is the one credential.
+        assert deps.get_current_user not in calls
+        assert deps.get_api_key not in calls
     else:  # pragma: no cover - a typo in INVENTORY
         pytest.fail(f"unknown guard {guard!r}")
 

@@ -114,7 +114,8 @@ export function cancelConfirm(schedule: Pick<RolloutSchedule, 'name'>, flagPerce
 export function pausedNote(flagPercentage: number): string {
   return (
     `Paused. No stage starts or completes until you resume it, and the flag stays at ${flagPercentage}%. ` +
-    'A safety rollback pauses a schedule this way too: check Safety check on this page before you resume.'
+    'A safety rollback pauses a schedule this way too, by safety monitoring or an alert hook: ' +
+    "the flag's audit entry says which and why. Find out before you resume."
   );
 }
 

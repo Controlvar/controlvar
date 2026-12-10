@@ -23,9 +23,10 @@ entry after the change is committed again:
   commits or awaits: the change and its entries are committed after the
   block, together;
 * the five ``FeatureFlagService`` writers, the one ``FlagEnvironmentService``
-  writer and the ten ``RolloutService`` writers are called exactly seventeen
+  writer and the ten ``RolloutService`` writers are called exactly eighteen
   times in the application (``backend/app``, and ``modules/backend/app`` when
-  it is present), each with ``record=`` set to something other than ``None``.
+  it is present), each with ``record=`` set to something other than ``None``;
+  the eighteenth is the alert hook's pause of a flag's schedule (#2217).
   ``record`` defaults to ``None`` for the tests that call the services
   directly, so a route that leaves it out would save its change alone.
 
@@ -97,7 +98,7 @@ SERVICE_WRITERS = {
     "delete_rollout_stage",
     "manually_advance_stage",
 }
-SERVICE_WRITER_CALLS = 17
+SERVICE_WRITER_CALLS = 18
 
 
 def _tree(path: Path) -> ast.Module:
