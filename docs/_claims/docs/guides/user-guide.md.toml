@@ -1416,10 +1416,24 @@ by = [
 ]
 
 [[unit]]
-text = "It is set through the API only, on create or on a draft's PUT (A metric's guardrail); the dashboard does not show guardrails yet."
+text = "In the dashboard, tick Guardrail (beta) on the metric's row when you create the experiment, in either view, or in a draft's Edit variants and metrics, then give the threshold, the action and the users each variant needs; a draft's save sends each guardrail back unchanged unless you change it there."
 by = [
-    "test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail",
+    "test:frontend/src/tests/pages/experiment-new-guardrail.test.tsx::ticked: the metric carries the three settings as numbers, and the body is an ExperimentCreate",
+    "test:frontend/src/tests/pages/experiment-detail-guardrail.test.tsx::a save that changes only a name sends a stored %p back exactly, and the body is an ExperimentUpdate",
+    "test:frontend/src/tests/pages/experiment-detail-guardrail.test.tsx::a changed threshold is sent as the new number",
     "test:frontend/src/tests/components/experiment-design-payload.test.ts::a save that changes only a name keeps the metric’s guardrail, its settings only (#2218)",
+]
+
+[[unit]]
+text = "Through the API it is set on create or on a draft's PUT (A metric's guardrail)."
+by = ["test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail"]
+
+[[unit]]
+text = "The experiment page's Metrics card shows each metric's guardrail, its state in words and when it was last checked."
+by = [
+    "test:frontend/src/tests/pages/experiment-detail-guardrail.test.tsx::a metric with a guardrail has its line; one without has none",
+    "test:frontend/src/tests/pages/experiment-detail-guardrail.test.tsx::not measured, %s: its own sentence, never the no-breach words or colour",
+    "test:frontend/src/tests/pages/experiment-detail-guardrail.test.tsx::a checked state says when, in the page’s date format",
 ]
 
 [[unit]]

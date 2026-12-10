@@ -552,15 +552,6 @@ by = [
 ]
 
 [[unit]]
-text = "A guardrail (beta) on the dashboard, a metric's or a rollout schedule's, or a metric-based stage | The dashboard does not show guardrails yet, and offers no metric-based stage; use the API. See Guardrails and rollout guardrails."
-by = [
-    "test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail",
-    "test:frontend/src/tests/components/experiment-design-payload.test.ts::a save that changes only a name keeps the metric’s guardrail, its settings only (#2218)",
-    "test:frontend/src/tests/pages/feature-flag-rollout-schedule.test.tsx::never offers metric_based: the trigger select has exactly two options",
-    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_create_stores_the_guardrails_and_every_answer_carries_them",
-]
-
-[[unit]]
 text = "A rollout schedule's guardrail on a revenue, count, duration or custom metric | Not yet: a schedule's guardrail takes a conversion metric only, and any other type answers 422."
 by = [
     "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_each_refusal_answers_422_with_its_sentence",
@@ -771,10 +762,11 @@ text = "A guardrail that stops one variant | A guardrail's pause pauses the whol
 by = ["test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_conversion_harm_pauses_the_experiment_once_and_says_so"]
 
 [[unit]]
-text = "A guardrail from a template's or the AI design assistant's guardrail metrics | Their guardrail metrics are names only: they set no guardrail. Add one through the API."
+text = "A guardrail from a template's or the AI design assistant's guardrail metrics | Their guardrail metrics are names only: they set no guardrail. Add one on the metric's row in the dashboard or through the API."
 by = [
     "test:backend/tests/unit/services/test_experiment_template_service.py::TestTemplateStructure::test_all_templates_have_guardrail_metrics",
     "test:backend/tests/unit/db/test_guardrails_revision.py::test_only_these_files_read_or_write_the_table",
+    "test:frontend/src/tests/pages/experiment-new-guardrail.test.tsx::ticked: the metric carries the three settings as numbers, and the body is an ExperimentCreate",
 ]
 
 [[unit]]

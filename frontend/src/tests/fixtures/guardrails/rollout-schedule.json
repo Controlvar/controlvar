@@ -1,0 +1,104 @@
+{
+  "config_data": null,
+  "created_at": "2026-12-01T09:00:00",
+  "description": null,
+  "end_date": null,
+  "feature_flag_id": "flag-1",
+  "guardrails": [
+    {
+      "acted_at": null,
+      "action": "roll_back",
+      "action_result": null,
+      "checked_at": "2026-12-01T09:15:00",
+      "event_name": "purchase",
+      "id": "g-1",
+      "lower_is_better": false,
+      "max_harm_percent": 2,
+      "measured_stage_id": "s-1",
+      "metric_type": "conversion",
+      "min_users": 1000,
+      "name": "Checkout",
+      "reading": {
+        "control_largest_user_share": null,
+        "control_mean": 0.05,
+        "control_users": 312,
+        "margin": 0.001,
+        "newest_event_at": "2026-12-01T09:10:00",
+        "treatments": [
+          {
+            "breached": false,
+            "difference": null,
+            "largest_user_share": null,
+            "lower": null,
+            "mean": 0.05,
+            "relative_difference_percent": null,
+            "upper": null,
+            "users": 318,
+            "variant_name": "on"
+          }
+        ]
+      },
+      "reason": "too_few_users",
+      "state": "not_measured"
+    },
+    {
+      "acted_at": null,
+      "action": "alert",
+      "action_result": null,
+      "checked_at": null,
+      "event_name": "signup",
+      "id": "g-2",
+      "lower_is_better": false,
+      "max_harm_percent": 0.12345,
+      "measured_stage_id": null,
+      "metric_type": "conversion",
+      "min_users": 1000,
+      "name": "Signups",
+      "reading": null,
+      "reason": "not_checked_yet",
+      "state": "not_measured"
+    }
+  ],
+  "id": "sched-1",
+  "max_percentage": 100,
+  "min_stage_duration": null,
+  "name": "Gradual rollout",
+  "owner_id": "user-1",
+  "stages": [
+    {
+      "completed_date": null,
+      "created_at": "2026-12-01T09:00:00",
+      "description": null,
+      "id": "s-1",
+      "name": "Canary",
+      "rollout_schedule_id": "sched-1",
+      "stage_order": 1,
+      "start_date": null,
+      "started_at": null,
+      "status": "pending",
+      "target_percentage": 10,
+      "trigger_configuration": null,
+      "trigger_type": "manual",
+      "updated_at": "2026-12-01T09:00:00"
+    },
+    {
+      "completed_date": null,
+      "created_at": "2026-12-01T09:00:00",
+      "description": null,
+      "id": "s-2",
+      "name": "Half",
+      "rollout_schedule_id": "sched-1",
+      "stage_order": 2,
+      "start_date": null,
+      "started_at": null,
+      "status": "pending",
+      "target_percentage": 50,
+      "trigger_configuration": null,
+      "trigger_type": "metric_based",
+      "updated_at": "2026-12-01T09:00:00"
+    }
+  ],
+  "start_date": null,
+  "status": "draft",
+  "updated_at": "2026-12-01T09:00:00"
+}

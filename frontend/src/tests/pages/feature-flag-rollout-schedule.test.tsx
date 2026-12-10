@@ -313,7 +313,9 @@ describe('controls by status (C8)', () => {
     }
   });
 
-  it('never offers metric_based: the trigger select has exactly two options', async () => {
+  // #2218: metric-based is offered from stage 2 once the schedule has a guardrail
+  // (feature-flag-rollout-guardrails.test.tsx); a new form's stage 1 has two options.
+  it('a new schedule’s first stage offers two triggers: manual and time-based', async () => {
     install({ schedules: [] });
     await renderPage();
     fireEvent.click(screen.getByTestId('rollout-schedule-create'));

@@ -76,6 +76,13 @@ experiment in five steps:
   focuses the box. With a window on the primary metric, the **Estimate** step says that the
   estimate counts users, not their windows. The Review step's line for a metric with a window
   names it, as *conversion window 7 days*.
+- On **Details**, each metric's **Guardrail (beta)** box, beside **Lower is better**, opens its
+  threshold (a number from 0 to 100 with at most four digits after the point, required), the
+  action (**Alert only**, the default, or **Alert and pause the experiment**, which a revenue,
+  count, duration or custom metric cannot take) and the users each variant needs (1000 by
+  default). **Next** refuses anything else, saying which rule, and focuses its box. The Review
+  step gives each guardrail a line under its metric. A bandit offers no guardrail. See
+  [Guardrails](user-guide.md#guardrails-beta).
 - Only users who may create experiments see the form: ADMIN and DEVELOPER users,
   superusers, and in the full profile anyone whose custom role or direct grant gives
   `experiment (create)`. Anyone else sees a note saying so instead.

@@ -183,6 +183,10 @@ describe('formStateFromExperiment', () => {
         is_primary: true,
         lower_is_better: true,
         conversion_window_text: '168',
+        guardrail_on: true,
+        guardrail_threshold_text: '2.5',
+        guardrail_action: 'alert',
+        guardrail_min_users_text: '400',
         carried: {
           description: 'Order value',
           aggregation_method: 'sum',
@@ -200,6 +204,10 @@ describe('formStateFromExperiment', () => {
         is_primary: false,
         lower_is_better: true,
         conversion_window_text: '36',
+        guardrail_on: false,
+        guardrail_threshold_text: '',
+        guardrail_action: 'alert',
+        guardrail_min_users_text: '1000',
         carried: {
           description: 'Client errors',
           aggregation_method: 'median',

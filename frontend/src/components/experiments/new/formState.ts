@@ -48,6 +48,14 @@ import {
   SequentialConfigFormState,
   sequentialConfigProblems,
 } from '@/components/experiments/sequentialSettings';
+import {
+  BANDIT_NO_GUARDRAIL,
+  MetricGuardrailField,
+  metricGuardrailForm,
+  metricGuardrailRowProblem,
+  metricGuardrailSettings,
+  seedText,
+} from '@/utils/guardrails';
 import { plannedEffectFraction, plannedEffectProblem } from './estimate';
 import {
   balanceStateFromStored,
@@ -113,6 +121,19 @@ export interface MetricFormData {
    */
   conversion_window_text?: string;
   /**
+   * The metric's guardrail (beta, #2218), as the row's controls hold it. Each
+   * is optional: a row without them shows and saves the stored guardrail
+   * (`carried.guardrail`) unchanged, so a writer that builds rows of its own
+   * never erases one. Ticked, the threshold box must read as a number from 0
+   * to 100 and the users box as a whole number from 100 to 1,000,000; a box
+   * still holding the stored number's text sends that number back as stored.
+   * Unticked: a create sends no `guardrail` key, the design edit null.
+   */
+  guardrail_on?: boolean;
+  guardrail_threshold_text?: string;
+  guardrail_action?: GuardrailSettings['action'];
+  guardrail_min_users_text?: string;
+  /**
    * The stored fields this form does not show, kept as they were read so the
    * design edit sends them back unchanged (`buildDesignPayload`). Set only by
    * `formStateFromExperiment`, or by a pick from the metric library
@@ -163,10 +184,10 @@ export interface MetricCarried {
   expected_effect: number | null;
   event_value_path: string | null;
   /**
-   * The metric's guardrail settings (beta, #2218), as read, or null. No
-   * editor shows them, and a PUT replaces the metrics: a guardrail missing
-   * from `carried` is erased by any dashboard save of a draft. Clone copies
-   * it on the server.
+   * The metric's guardrail settings (beta, #2218), as read, or null. The row's
+   * guardrail controls start from them, and a PUT replaces the metrics: a row
+   * whose controls were never set sends these back, so a guardrail is erased
+   * only by unticking it. Clone copies it on the server.
    */
   guardrail: GuardrailSettings | null;
   /**
@@ -609,18 +630,61 @@ export function checkMetrics(metrics: MetricFormData[]): string | null {
   const names = metrics.map((m) => m.name.trim());
   if (new Set(names).size !== names.length) return 'Metric names must be unique.';
   if (!metrics.some((m) => m.is_primary)) return 'Choose a primary metric.';
-  return metricWindowProblem(metrics)?.message ?? null;
+  return metricWindowProblem(metrics)?.message ?? metricGuardrailProblem(metrics)?.message ?? null;
 }
 
 /**
  * The first metric whose conversion window cannot be saved, and the refusal
- * that names it, or null. `checkMetrics` returns the same words last, after
- * every other metric check, so a view that focuses the box compares its
- * message with this one.
+ * that names it, or null. `checkMetrics` returns the same words after every
+ * other metric check but the guardrail's, so a view that focuses the box
+ * compares its message with this one.
  */
 export function metricWindowProblem(metrics: MetricFormData[]): { index: number; message: string } | null {
   const index = metrics.findIndex((m) => !parseWindowHours(m.conversion_window_text).ok);
   return index < 0 ? null : { index, message: windowRefusal(metrics[index].name.trim()) };
+}
+
+/**
+ * The first metric whose guardrail cannot be saved (beta, #2218): its field
+ * and the fixed sentence, or null. `checkMetrics` returns the sentence last;
+ * a view that focuses the field compares its message with this one.
+ */
+export function metricGuardrailProblem(
+  metrics: MetricFormData[],
+): { index: number; field: MetricGuardrailField; message: string } | null {
+  for (let index = 0; index < metrics.length; index += 1) {
+    const problem = metricGuardrailRowProblem(metrics[index]);
+    if (problem) return { index, ...problem };
+  }
+  return null;
+}
+
+/**
+ * The metric field the form's metric refusal is about, when it is a field a
+ * view marks and focuses: a conversion window, then a guardrail's field, then
+ * a guardrail ticked on a bandit. Compare `message` with the refusal shown.
+ */
+export function metricFieldProblem(
+  state: Pick<ExperimentFormState, 'metrics'> & Partial<Pick<ExperimentFormState, 'type'>>,
+): { index: number; field: MetricField; message: string } | null {
+  const window = metricWindowProblem(state.metrics);
+  if (window) return { ...window, field: 'conversion_window_hours' };
+  const guardrail = metricGuardrailProblem(state.metrics);
+  if (guardrail) return guardrail;
+  const bandit = banditGuardrailProblem(state);
+  return bandit ? { ...bandit, field: 'guardrail_on' } : null;
+}
+
+/**
+ * A bandit with a ticked guardrail (the API refuses one): the first such
+ * metric and the sentence, or null. A state without `type` is not a bandit.
+ */
+export function banditGuardrailProblem(
+  state: Pick<ExperimentFormState, 'metrics'> & Partial<Pick<ExperimentFormState, 'type'>>,
+): { index: number; message: string } | null {
+  if (state.type !== 'bandit') return null;
+  const index = state.metrics.findIndex((m) => metricGuardrailForm(m).on);
+  return index < 0 ? null : { index, message: BANDIT_NO_GUARDRAIL };
 }
 
 /** Client-side mirror of the `ExperimentCreate` validators; returns the first problem. */
@@ -735,7 +799,7 @@ export function validateStep(step: FormStep, state: ExperimentFormState): string
     case 'type':
       return null;
     case 'details':
-      return checkName(state.name) ?? checkMetrics(state.metrics);
+      return checkName(state.name) ?? checkMetrics(state.metrics) ?? banditGuardrailProblem(state)?.message ?? null;
     case 'variants':
       return checkVariants(state.variants) ?? splitUrlProblem(state) ?? balanceSplitProblem(state);
     case 'estimate':
@@ -748,6 +812,7 @@ export function validateStep(step: FormStep, state: ExperimentFormState): string
     case 'review':
       return (
         validateForm(state.name, state.variants, state.metrics) ??
+        banditGuardrailProblem(state)?.message ??
         splitUrlProblem(state) ??
         balanceSplitProblem(state) ??
         bayesianConfigProblem(state) ??
@@ -824,6 +889,9 @@ export function buildCreatePayload(state: ExperimentFormState): CreateExperiment
       // Sent only when set, as a number; blank is no window, and no key.
       const typed = parseWindowHours(m.conversion_window_text);
       if (typed.ok && typed.hours !== null) metric.conversion_window_hours = typed.hours;
+      // Sent only when ticked, its three settings as numbers; unticked is no guardrail, and no key.
+      const guardrail = metricGuardrailForm(m).on ? metricGuardrailSettings({ ...m, guardrail_on: true }) : null;
+      if (guardrail) metric.guardrail = guardrail;
       // Only a row picked from the metric library (#2213) carries its copy's description and link.
       if (m.fromLibrary && m.carried?.library_metric_id) {
         if (m.carried.description) metric.description = m.carried.description;
@@ -900,6 +968,7 @@ function variantFromStored(variant: ExperimentVariant, visual: boolean): Variant
 }
 
 function metricFromStored(metric: ExperimentMetric, holdsPlannedEffect: boolean): MetricFormData {
+  const guardrail = metric.guardrail ?? null;
   return {
     name: metric.name,
     event_name: metric.event_name,
@@ -908,6 +977,11 @@ function metricFromStored(metric: ExperimentMetric, holdsPlannedEffect: boolean)
     lower_is_better: metric.lower_is_better === true,
     // Shown in its box, so a save sends it back unless it is changed there.
     conversion_window_text: metric.conversion_window_hours == null ? '' : String(metric.conversion_window_hours),
+    // Likewise the guardrail's controls (#2218): a box left as read sends the stored number.
+    guardrail_on: guardrail !== null,
+    guardrail_threshold_text: guardrail ? seedText(guardrail.max_harm_percent) : '',
+    guardrail_action: guardrail ? guardrail.action : 'alert',
+    guardrail_min_users_text: guardrail ? seedText(guardrail.min_users) : '1000',
     carried: {
       description: metric.description ?? null,
       aggregation_method: metric.aggregation_method ?? null,
@@ -999,8 +1073,9 @@ export function buildDesignPayload(state: ExperimentFormState): ExperimentDesign
       lower_is_better: m.lower_is_better === true,
       // Every save carries it: a PUT that leaves it out clears the stored window.
       conversion_window_hours: typed.ok ? typed.hours : null,
-      // Likewise the guardrail (#2218): sent back as read, or null.
-      guardrail: carried?.guardrail ?? null,
+      // Likewise the guardrail (#2218): as the row's controls hold it, its
+      // untouched boxes as read; a row without the controls sends it as read.
+      guardrail: metricGuardrailSettings(m),
       // The same for the library link (#2213): a metric added here has none.
       library_metric_id: carried?.library_metric_id ?? null,
     };
@@ -1027,7 +1102,13 @@ export type DesignField =
   | { list: 'metrics'; index: number; field: MetricField };
 
 /** A metric row's controls a refusal can be about. */
-export type MetricField = 'name' | 'event_name' | 'is_primary' | 'conversion_window_hours';
+export type MetricField =
+  | 'name'
+  | 'event_name'
+  | 'is_primary'
+  | 'conversion_window_hours'
+  | 'guardrail_on'
+  | MetricGuardrailField;
 
 export interface DesignProblem {
   message: string;
@@ -1063,6 +1144,8 @@ function metricProblemField(metrics: MetricFormData[]): DesignField {
   if (!metrics.some((m) => m.is_primary)) return { list: 'metrics', index: 0, field: 'is_primary' };
   const windowProblem = metricWindowProblem(metrics);
   if (windowProblem) return { list: 'metrics', index: windowProblem.index, field: 'conversion_window_hours' };
+  const guardrailProblem = metricGuardrailProblem(metrics);
+  if (guardrailProblem) return { list: 'metrics', index: guardrailProblem.index, field: guardrailProblem.field };
   return { list: 'metrics', index: 0, field: 'is_primary' };
 }
 
@@ -1070,11 +1153,11 @@ function metricProblemField(metrics: MetricFormData[]): DesignField {
  * The design edit's first problem, or null when it can be sent. In order:
  * at least two variants (Start refuses fewer, and a scheduled draft would be
  * started without that check), guided setup's variant checks, exactly one
- * control, guided setup's metric checks, exactly one primary. The API accepts
- * one variant, no metric, two controls and two primaries, so only this stops
- * them.
+ * control, guided setup's metric checks, exactly one primary, and, on a bandit
+ * (`bandit`), no ticked guardrail. The API accepts one variant, no metric, two
+ * controls and two primaries, so only this stops them.
  */
-export function checkDesign(state: ExperimentFormState): DesignProblem | null {
+export function checkDesign(state: ExperimentFormState, bandit = false): DesignProblem | null {
   const { variants, metrics } = state;
   if (variants.length < 2) return { message: TWO_VARIANTS, field: { list: 'variants', index: -1, field: 'add' } };
   const variantProblem = checkVariants(variants);
@@ -1093,6 +1176,8 @@ export function checkDesign(state: ExperimentFormState): DesignProblem | null {
   if (primaries.length > 1) {
     return { message: ONE_PRIMARY, field: { list: 'metrics', index: primaries[0], field: 'is_primary' } };
   }
+  const onBandit = bandit ? banditGuardrailProblem({ metrics, type: 'bandit' }) : null;
+  if (onBandit) return { message: onBandit.message, field: { list: 'metrics', index: onBandit.index, field: 'guardrail_on' } };
   return null;
 }
 

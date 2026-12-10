@@ -63,6 +63,37 @@ by = [
 ]
 
 [[unit]]
+text = "On Details, each metric's Guardrail (beta) box, beside Lower is better, opens its threshold (a number from 0 to 100 with at most four digits after the point, required), the action (Alert only, the default, or Alert and pause the experiment, which a revenue, count, duration or custom metric cannot take) and the users each variant needs (1000 by default)."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-guardrail.test.tsx::ticked: the metric carries the three settings as numbers, and the body is an ExperimentCreate",
+    "test:frontend/src/tests/pages/experiment-new-guardrail.test.tsx::a %s metric: pause is disabled and described by the sentence",
+    "test:frontend/src/tests/components/guardrails.test.ts::a threshold of \"%s\" is accepted",
+    "test:frontend/src/tests/components/guardrails.test.ts::a threshold of \"%s\" is refused",
+]
+
+[[unit]]
+text = "Next refuses anything else, saying which rule, and focuses its box."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-guardrail.test.tsx::refuses %s before sending: the box is focused, marked and described",
+    "test:frontend/src/tests/components/guardrails.test.ts::the refusal names both rules: .5 lacks a digit before the point, 0.00001 has five after it",
+]
+
+[[unit]]
+text = "The Review step gives each guardrail a line under its metric."
+by = ["test:frontend/src/tests/pages/experiment-new-guardrail.test.tsx::lists a metric’s guardrail on its line, and nothing for one without"]
+
+[[unit]]
+text = "A bandit offers no guardrail."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-guardrail.test.tsx::guided setup: no box, one line",
+    "test:frontend/src/tests/pages/experiment-new-guardrail.test.tsx::guided setup: switching to bandit with one ticked is refused at Next, and the box can be unticked",
+]
+
+[[unit]]
+text = "See Guardrails."
+by = ["exempt:navigation"]
+
+[[unit]]
 text = "With a window on the primary metric, the Estimate step says that the estimate counts users, not their windows."
 by = [
     "test:frontend/src/tests/pages/experiment-new-window.test.tsx::say so when the primary metric has a window",

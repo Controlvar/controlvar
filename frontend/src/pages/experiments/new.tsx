@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { ExperimentsService } from '@/services/experiments';
 import { PageTitle } from '@/components/PageTitle';
 import { AdvancedForm } from '@/components/experiments/new/AdvancedForm';
+import { metricFieldTestId } from '@/components/experiments/new/MetricsEditor';
 import { Wizard, NEW_EXPERIMENT_PATH } from '@/components/experiments/new/Wizard';
 import { navigateHard, useLeaveGuard } from '@/components/experiments/new/leaveGuard';
 import {
@@ -13,8 +14,9 @@ import {
   checkTargeting,
   configurationProblems,
   createInitialFormState,
+  banditGuardrailProblem,
   experimentFormReducer,
-  metricWindowProblem,
+  metricFieldProblem,
   sequentialConfigProblem,
   splitUrlProblem,
   validateForm,
@@ -93,16 +95,21 @@ export default function NewExperimentPage() {
     if (submittingRef.current) return;
     setError(null);
 
-    const problem = validateForm(state.name, state.variants, state.metrics) ?? splitUrlProblem(state);
+    const problem =
+      validateForm(state.name, state.variants, state.metrics) ??
+      banditGuardrailProblem(state)?.message ??
+      splitUrlProblem(state);
     if (problem) {
       setError({ message: problem });
       if (configurationProblems(state.variants).some((p) => p !== null)) {
         setRevealProblems((n) => n + 1);
       }
-      // A conversion window that cannot be saved: its box takes focus, where the view shows it.
-      const windowProblem = metricWindowProblem(state.metrics);
-      if (windowProblem && windowProblem.message === problem) {
-        document.querySelector<HTMLElement>(`[data-testid="metric-window-${windowProblem.index}"]`)?.focus();
+      // A conversion window or a guardrail field that cannot be saved: it takes focus, where the view shows it.
+      const fieldProblem = metricFieldProblem(state);
+      if (fieldProblem && fieldProblem.message === problem) {
+        document
+          .querySelector<HTMLElement>(`[data-testid="${metricFieldTestId(fieldProblem.field, fieldProblem.index)}"]`)
+          ?.focus();
       }
       return;
     }

@@ -106,7 +106,7 @@ Example: primary = checkout completion rate; secondary = cart abandonment rate, 
 
 ### Guardrail Metrics
 
-A guardrail metric is a secondary metric that must not get worse by more than a threshold. A metric's guardrail (beta), set through the API, is that threshold: `max_harm_percent`, a percentage of the control's value per user. The scheduler checks it while the experiment runs, and it alerts, or pauses the experiment, when a treatment is confidently worse than that. See [Guardrails](../guides/user-guide.md#guardrails-beta).
+A guardrail metric is a secondary metric that must not get worse by more than a threshold. A metric's guardrail (beta), set on the metric's row in the dashboard or through the API, is that threshold: `max_harm_percent`, a percentage of the control's value per user. The scheduler checks it while the experiment runs, and it alerts, or pauses the experiment, when a treatment is confidently worse than that. See [Guardrails](../guides/user-guide.md#guardrails-beta).
 
 Example guardrail: "Support ticket rate must not increase by more than 5%": a lower-is-better metric with `max_harm_percent` 5.
 

@@ -156,6 +156,14 @@ text = "Change a draft experiment's variants or metrics | Dashboard | API endpoi
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
+text = "Set a metric's guardrail on a draft experiment | Dashboard | Running experiments"
+by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
+text = "See a metric's guardrail and its last check | Dashboard | Running experiments"
+by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
 text = "Schedule a draft experiment's start and end dates | Dashboard | Running experiments"
 by = ["mechanism:dashboard-and-api"]
 
@@ -173,6 +181,14 @@ by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
 text = "Set a rollout schedule's own start and end dates, maximum percentage and minimum stage duration | Dashboard | Gradual rollouts"
+by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
+text = "Set a rollout schedule's guardrails and a metric-based stage | Dashboard | Gradual rollouts"
+by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
+text = "See a rollout schedule's guardrails and their last check | Dashboard | Gradual rollouts"
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]

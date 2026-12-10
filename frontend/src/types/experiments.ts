@@ -80,9 +80,10 @@ export interface ExperimentMetric {
    */
   conversion_window_hours?: number | null;
   /**
-   * Beta (#2218): the metric's guardrail and its last check, or null. Set
-   * through the API only; the dashboard does not show it yet, and its design
-   * edit sends the three settings back unchanged.
+   * Beta (#2218): the metric's guardrail and its last check, or null. Set on
+   * the metric's row in guided setup, the single-page form and a draft's
+   * design edit (which sends the three settings back unchanged unless they are
+   * edited), and shown with its last check on the experiment page.
    */
   guardrail?: MetricGuardrail | null;
   /**
@@ -208,6 +209,8 @@ export interface MetricInput {
   lower_is_better?: boolean;
   /** Sent only when the form has a window; without it the metric has none. */
   conversion_window_hours?: number;
+  /** Sent only when the row's guardrail is ticked (beta, #2218); without it the metric has none. */
+  guardrail?: GuardrailSettings;
   /** Beta (#2213): sent only for a metric picked from the metric library. */
   library_metric_id?: string;
 }
