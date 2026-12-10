@@ -6,7 +6,9 @@ One file per document, named by its kind, the ruleset's ``schema``, and the
 first 16 hex digits of the SHA-256 of the server's URL and the relay's key
 (:func:`tag`): a relay restarted against another server, or with another key
 (another environment), finds no file of the other's. The name is not the hash
-of a key the server would take.
+of a key the server would take. There is one ruleset file, of the schema the
+relay holds: once a ruleset of the other schema is written, the old one's file
+is removed.
 
 Each file holds the document as the server sent it, its ETag and the time the
 server last confirmed it (an answer of 200 or 304, on the wall clock), so the
@@ -17,8 +19,10 @@ one. A file is read only when it is a regular file of this user's with mode
 0600; any other, or one that cannot be read or holds no valid document, is
 ignored with a log line naming it, and the relay starts without it.
 
-The files hold every flag's rules, targeting values included, and the hashes
-of the environment's keys: keep the directory as you keep the key.
+The files hold every flag's rules, targeting values included, the values its
+split and rules serve, the flags it requires and the values it requires of
+them, and the hashes of the environment's keys: keep the directory as you keep
+the key.
 """
 
 from __future__ import annotations
@@ -95,9 +99,10 @@ class Store:
         document: Dict[str, Any],
         etag: Optional[str],
         confirmed_at: float,
-    ) -> None:
-        """Replace the file of *kind* whole. A failure is logged and the
-        relay goes on: the document is still held in memory."""
+    ) -> bool:
+        """Replace the file of *kind* whole; whether it was written. A failure
+        is logged and the relay goes on: the document is still held in
+        memory."""
         name = self.name(kind, schema)
         data = json.dumps(
             {
@@ -118,14 +123,27 @@ class Store:
                 os.fsync(handle.fileno())
             os.replace(temporary, os.path.join(self.directory, name))
             temporary = None
+            return True
         except OSError as exc:
             logger.warning("%s (%s, %s)", FILE_NOT_WRITTEN, name, type(exc).__name__)
+            return False
         finally:
             if temporary is not None:
                 try:
                     os.unlink(temporary)
                 except OSError:
                     pass
+
+    def present(self, kind: str, schema: Optional[int] = None) -> bool:
+        """Whether there is a file of *kind* (and *schema*), usable or not.
+        A link counts: it is not followed."""
+        try:
+            os.lstat(os.path.join(self.directory, self.name(kind, schema)))
+        except FileNotFoundError:
+            return False
+        except OSError:
+            return True
+        return True
 
     def read(self, kind: str, schema: Optional[int] = None) -> Optional[Stored]:
         """The file of *kind*, or None when there is none or it is not used."""
@@ -162,15 +180,17 @@ class Store:
             logger.warning("%s (%s)", FILE_IGNORED, name)
         return stored
 
-    def delete(self, kind: str) -> None:
-        """Remove every file of *kind* of this relay's, whatever its schema."""
+    def delete(self, kind: str, except_schema: Optional[int] = None) -> None:
+        """Remove every file of *kind* of this relay's, whatever its schema,
+        except *except_schema*'s when that is given."""
         suffix = f"-{self.tag}.json"
+        kept = None if except_schema is None else self.name(kind, except_schema)
         try:
             names = os.listdir(self.directory)
         except OSError:
             return
         for name in names:
-            if name.startswith(f"{kind}-") and name.endswith(suffix):
+            if name.startswith(f"{kind}-") and name.endswith(suffix) and name != kept:
                 try:
                     os.unlink(os.path.join(self.directory, name))
                 except OSError:

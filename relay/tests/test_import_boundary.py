@@ -10,6 +10,12 @@ sees a module that no test imports. A call to ``__import__`` or
 what it loads, and so is importing either by name or with ``import *`` from
 ``importlib`` or ``builtins``.
 
+From the evaluator the relay uses only the names in its ``__all__``, read from
+sdk/python/controlvar/evaluator.py: a name imported from it, and an attribute
+of the module however it was imported. A name it keeps to itself may change
+in any release of the SDK. ``import *`` from it and ``getattr`` on it are
+refused, because the scan cannot tell which names they reach.
+
 Reads files only, with the standard library and pytest: the relay leg of
 sdk-unit-tests.yml runs it with nothing else installed.
 """
@@ -20,7 +26,7 @@ import ast
 import re
 import sys
 from pathlib import Path
-from typing import List
+from typing import FrozenSet, List, Set
 
 import pytest
 
@@ -29,6 +35,7 @@ pytestmark = [pytest.mark.unit]
 RELAY = Path(__file__).resolve().parents[1]
 PACKAGE = RELAY / "controlvar_relay"
 REQUIREMENTS = RELAY / "requirements.txt"
+EVALUATOR_SOURCE = RELAY.parent / "sdk" / "python" / "controlvar" / "evaluator.py"
 
 #: The packages relay/requirements.txt pins: the only third-party imports.
 THIRD_PARTY = {"starlette", "uvicorn", "httpx"}
@@ -40,6 +47,69 @@ DYNAMIC = {"__import__", "import_module"}
 STAR_HIDES = {"importlib", "builtins"}
 
 _PIN = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)==([0-9][A-Za-z0-9.+!-]*)")
+
+
+def evaluator_names() -> FrozenSet[str]:
+    """The evaluator's ``__all__``, as its source writes it."""
+    tree = ast.parse(EVALUATOR_SOURCE.read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "__all__"
+            for target in node.targets
+        ):
+            return frozenset(ast.literal_eval(node.value))
+    raise AssertionError(f"no __all__ in {EVALUATOR_SOURCE}")
+
+
+PUBLIC = evaluator_names()
+
+
+def _not_public(source: str, filename: str) -> List[str]:
+    """Every use in *source* of an evaluator name outside its ``__all__``."""
+    tree = ast.parse(source, filename)
+    modules: Set[str] = set()
+    packages: Set[str] = set()
+    problems: List[str] = []
+    for node in ast.walk(tree):
+        where = f"{filename}:{getattr(node, 'lineno', 0)}"
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == EVALUATOR:
+                    if alias.asname:
+                        modules.add(alias.asname)
+                    else:
+                        packages.add("controlvar")
+        elif isinstance(node, ast.ImportFrom) and node.module == "controlvar":
+            for alias in node.names:
+                if alias.name == "evaluator":
+                    modules.add(alias.asname or alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module == EVALUATOR:
+            for alias in node.names:
+                if alias.name not in PUBLIC:
+                    problems.append(f"{where}: from {EVALUATOR} import {alias.name}")
+    for node in ast.walk(tree):
+        where = f"{filename}:{getattr(node, 'lineno', 0)}"
+        if isinstance(node, ast.Attribute):
+            base = node.value
+            on_module = isinstance(base, ast.Name) and base.id in modules
+            on_package = (
+                isinstance(base, ast.Attribute)
+                and base.attr == "evaluator"
+                and isinstance(base.value, ast.Name)
+                and base.value.id in packages
+            )
+            if (on_module or on_package) and node.attr not in PUBLIC:
+                problems.append(f"{where}: {EVALUATOR}.{node.attr}")
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "getattr"
+            and node.args
+            and isinstance(node.args[0], ast.Name)
+            and node.args[0].id in modules
+        ):
+            problems.append(f"{where}: getattr on {EVALUATOR}")
+    return problems
 
 
 def _allowed(module: str) -> bool:
@@ -93,7 +163,7 @@ def outside_the_boundary(source: str, filename: str = "<planted>") -> List[str]:
                 problems.append(
                     f"{where}: {name}(...) imports what the scan cannot see"
                 )
-    return problems
+    return problems + _not_public(source, filename)
 
 
 def relay_sources() -> List[Path]:
@@ -137,6 +207,14 @@ def test_the_relay_imports_only_what_its_environment_has():
         "from importlib import *",
         "from builtins import *",
         "__import__('backend')",
+        "from controlvar.evaluator import _valid_flag",
+        "from controlvar.evaluator import DEFER, _valid_group as group",
+        "from controlvar.evaluator import *",
+        "import controlvar.evaluator as e\ne._valid_flag({})",
+        "from controlvar import evaluator\nevaluator._valid_group({}, 0)",
+        "from controlvar import evaluator as ev\nev._MAX_DEPTH",
+        "import controlvar.evaluator\ncontrolvar.evaluator._WHITESPACE",
+        "import controlvar.evaluator as e\ngetattr(e, 'index_ruleset')",
     ],
 )
 def test_a_planted_import_outside_the_boundary_is_refused(source):
@@ -154,12 +232,22 @@ def test_a_planted_import_outside_the_boundary_is_refused(source):
         "import controlvar.evaluator",
         "from controlvar import evaluator",
         "from controlvar.evaluator import DEFER",
+        "from controlvar.evaluator import index_ruleset as index_schema_1",
+        "import controlvar.evaluator as e\ne.evaluate_group",
+        "import controlvar.evaluator\ncontrolvar.evaluator.in_rollout",
         "from . import settings",
         "from controlvar_relay import settings",
     ],
 )
 def test_the_boundary_allows_these(source):
     assert outside_the_boundary(source) == []
+
+
+def test_the_evaluators_public_names_are_read_from_its_source():
+    assert {"DEFER", "index_ruleset", "evaluate_group", "in_rollout"} <= PUBLIC
+    assert not any(name.startswith("_") for name in PUBLIC)
+    source = EVALUATOR_SOURCE.read_text(encoding="utf-8")
+    assert "def _valid_flag(" in source and "_valid_flag" not in PUBLIC
 
 
 def test_the_requirements_pin_exactly_the_packages_the_relay_may_import():
