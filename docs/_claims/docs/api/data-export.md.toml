@@ -568,6 +568,7 @@ by = ["test:backend/tests/unit/services/test_flag_document.py::test_no_sentinel_
 
 [[unit]]
 text = "code | Why"
+count = 2
 by = ["exempt:label"]
 
 [[unit]]
@@ -606,10 +607,14 @@ text = "duplicate_key, duplicate_id | Two flags with one key, or two segments wi
 by = ["test:backend/tests/unit/services/test_flag_document.py::test_duplicate_keys_and_ids_are_named_by_their_place"]
 
 [[unit]]
-text = "too_many_flags, too_many_segments, too_many_members | More than 1,000 flags, 200 segments, or 100,000 members of ID-list segments in all. too_many_members lists each ID-list segment's id and members count."
+text = "too_many_flags, too_many_segments, too_many_members, too_many_patterns | More than 1,000 flags, 200 segments, 100,000 members of ID-list segments in all, or 500 regex conditions in the rules of all flags and segments together. These are read first: past one, no other problem is listed. too_many_members lists each ID-list segment's id and members count, unless there are more than 200 segments."
 by = [
     "test:backend/tests/unit/services/test_flag_document.py::test_the_bounds",
     "test:backend/tests/integration/api/test_flag_document_export_api.py::test_too_many_members_names_each_list_and_its_count",
+    "test:backend/tests/unit/services/test_flag_document_import.py::test_bounds_first_past_one_no_entry_is_read",
+    "test:backend/tests/unit/services/test_flag_document_import.py::test_past_500_regex_conditions_no_entry_is_read_and_no_pattern_compiled",
+    "test:backend/tests/unit/services/test_flag_document_import.py::test_500_regex_conditions_are_read_and_each_compiled",
+    "test:backend/tests/unit/services/test_flag_document_import.py::test_the_patterns_bound_counts_every_flag_environment_and_segment",
 ]
 
 [[unit]]
@@ -893,3 +898,305 @@ by = [
 [[unit]]
 text = "The scope parameter of the experiment and variant exports takes only summary; events and assignments are reserved and answer 422."
 by = ["docex:docs/api/data-export.md#scope=events is not supported; the export is available with scope=summary only"]
+
+[[unit]]
+text = "A problem lists at most 20 reasons, and the whole answer at most 1,000; a problem with more has more_reasons, the count of the rest."
+by = [
+    "test:backend/tests/unit/services/test_flag_document_import.py::test_one_entry_builds_at_most_its_share_of_reasons",
+    "test:backend/tests/unit/services/test_flag_document_import.py::test_a_document_builds_at_most_its_total_of_reasons",
+]
+
+[[unit]]
+text = "POST /api/v1/feature-flags/import (beta)"
+by = ["test:backend/tests/unit/services/test_flag_document_import.py::test_the_import_is_a_beta_operation_whose_body_is_the_document"]
+
+[[unit]]
+text = "Import a flag document: the file GET /api/v1/export/flags writes, from this installation or another."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_an_export_imports_unchanged_then_into_an_empty_install_byte_for_byte"]
+
+[[unit]]
+text = "Send the file as it is, as application/json, for example with --data-binary @controlvar-flags.json."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_an_export_imports_unchanged_then_into_an_empty_install_byte_for_byte"]
+
+[[unit]]
+text = "The route is beta."
+by = ["test:backend/tests/unit/services/test_flag_document_import.py::test_the_import_is_a_beta_operation_whose_body_is_the_document"]
+
+[[unit]]
+text = "It needs the permission to create or change feature flags, which superusers and the ADMIN and DEVELOPER roles have; ANALYST and VIEWER users get 403, for a dry run too."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_who_may_import",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_viewer_is_refused_before_the_body_is_read",
+]
+
+[[unit]]
+text = "Each flag or segment the document holds that is not here, or is here and differs, also needs the caller's own permission for it: to create flags, to change that flag, or to create or change experiments for a segment."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_each_replaced_flag_is_checked_on_its_own",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_each_grant_admits_exactly_its_part",
+]
+
+[[unit]]
+text = "Without it, its row is refuse with the one reason not_permitted, and no changes or warnings, whether or not replace_existing is sent."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_row_the_caller_may_not_write_says_nothing_else",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_denied_row_hides_kind_status_and_archiving",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_flag_the_caller_may_not_change_is_refused_even_as_a_skip",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_denied_row_says_so_when_the_reasons_budget_is_spent",
+]
+
+[[unit]]
+text = "What it creates is owned by the user who imports."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_the_importer_owns_what_is_created"]
+
+[[unit]]
+text = "Run a dry run first, then apply:"
+by = ["exempt:advice"]
+
+[[unit]]
+text = "mode=dry_run lists what the import would do, and writes nothing."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_an_export_imports_unchanged_then_into_an_empty_install_byte_for_byte"]
+
+[[unit]]
+text = "mode=apply imports it all in one transaction, or nothing."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_failure_part_way_leaves_nothing",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_refused_apply_writes_nothing",
+]
+
+[[unit]]
+text = "replace_existing=true replaces a flag or segment that is here and differs; without it, such an item is left as it is, when the caller may change it."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_json_value_that_differs_only_as_true_from_1_is_a_change",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_segment_keeps_its_id_and_its_members",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_row_the_caller_may_not_write_says_nothing_else",
+]
+
+[[unit]]
+text = "mode is required."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_the_query_is_exactly_mode_and_replace_existing"]
+
+[[unit]]
+text = "Any other query parameter, or either one sent twice, answers 422."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_the_query_is_exactly_mode_and_replace_existing"]
+
+[[unit]]
+text = "The answer has mode, applied, import_id (named in the reason of its audit entries; null for a dry run), summary (how many rows have each action, and rebucketed), the document's own warnings, and items: a row per segment, then per flag, in the document's order."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_an_export_imports_unchanged_then_into_an_empty_install_byte_for_byte",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_dry_run_and_an_apply_list_the_same_rows",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_each_created_or_replaced_item_writes_its_own_entry",
+]
+
+[[unit]]
+text = "A row names a segment by its id and a flag by its key, or by its place, such as flags[3], when that is not valid."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_dry_run_and_an_apply_list_the_same_rows"]
+
+[[unit]]
+text = "It has an action, the fields it changes, and its reasons and warnings, each a code and a message."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_json_value_that_differs_only_as_true_from_1_is_a_change",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_an_active_schedule_refuses_a_replace_and_a_safety_rollback_is_named",
+]
+
+[[unit]]
+text = "action | What the import does"
+by = ["exempt:label"]
+
+[[unit]]
+text = "create | Creates it. A segment keeps its id."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_segment_keeps_its_id_and_its_members"]
+
+[[unit]]
+text = "replace | Sets every field as the document has it, staging, development and the prerequisites included."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_writer_that_drops_a_field_is_caught_before_the_commit",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_an_export_imports_unchanged_then_into_an_empty_install_byte_for_byte",
+]
+
+[[unit]]
+text = "unchanged | Nothing: it is here as the document has it."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_an_export_imports_unchanged_then_into_an_empty_install_byte_for_byte"]
+
+[[unit]]
+text = "skip | Nothing: it is here and differs, replace_existing is not true, and the caller may change it. changes names what a replace would set."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_json_value_that_differs_only_as_true_from_1_is_a_change",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_flag_the_caller_may_not_change_is_refused_even_as_a_skip",
+]
+
+[[unit]]
+text = "refuse | Nothing. An apply with a refused row imports nothing."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_refused_apply_writes_nothing"]
+
+[[unit]]
+text = "The import never deletes or renames a flag or a segment."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_flag_or_segment_not_in_the_document_is_kept"]
+
+[[unit]]
+text = "A replace of an ID-list segment sets its members as the file lists them: importing a file written before an app user's data was erased adds that user's ID back (see Erase an app user's data)."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_segment_keeps_its_id_and_its_members"]
+
+[[unit]]
+text = "When it answers 409 or 422"
+by = ["exempt:label"]
+
+[[unit]]
+text = "An apply with a refused row answers 409 and writes nothing."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_refused_apply_writes_nothing"]
+
+[[unit]]
+text = "detail has code import_refused, applied: false, a message, and the summary, warnings and items a dry run lists."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_dry_run_and_an_apply_list_the_same_rows"]
+
+[[unit]]
+text = "A row is refused for the export's codes above, a prerequisite or rule checked against this installation too, and for these:"
+by = [
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_prerequisites_are_checked_over_the_final_graph",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_rule_may_name_an_active_segment_of_this_install",
+]
+
+[[unit]]
+text = "unknown_flag | A prerequisite names a flag that is neither in the document nor here."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_prerequisites_are_checked_over_the_final_graph"]
+
+[[unit]]
+text = "cannot_change | A replace would change a flag's value type or whether it is archived, or a segment's kind or status."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_segment_keeps_its_id_and_its_members"]
+
+[[unit]]
+text = "segment_archived | A segment's id is an archived segment's here."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_an_archived_segment_is_never_recreated"]
+
+[[unit]]
+text = "schedule_active | A replace of a flag with an active rollout schedule: pause or cancel the schedule first."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_an_active_schedule_refuses_a_replace_and_a_safety_rollback_is_named"]
+
+[[unit]]
+text = "not_permitted | The caller may not create or change this flag or segment, whether or not replace_existing is sent. The row then lists no changes, no warnings and no other reason."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_each_replaced_flag_is_checked_on_its_own",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_each_grant_admits_exactly_its_part",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_row_the_caller_may_not_write_says_nothing_else",
+]
+
+[[unit]]
+text = "approval_required | An environment requires approval for flag changes, and an import cannot be sent for approval: a flag created on there, or a replace that changes what it serves; while any environment requires approval, a replace of a flag's values, archiving or prerequisites, a created flag with prerequisites, or a replace of a segment. Superusers included. See Approvals."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_change_a_protected_environment_holds_is_refused_not_held",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_only_what_a_protected_environment_holds_is_refused",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_each_route_behaves_as_classified_in_a_protected_production",
+]
+
+[[unit]]
+text = "invalid | Also: another request stored a flag or segment with this key or id while the import ran."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_key_taken_while_the_import_runs_refuses_that_flag"]
+
+[[unit]]
+text = "A body that is not a format 1 document answers 422, in the shape of every 422, and nothing is written: a field a level does not have, a missing field, an ID-list segment without members, a value_type other than boolean, string, number or json, a key or id twice (duplicate_key, duplicate_id, naming both places), a bound passed (too_many_flags, too_many_segments, too_many_members, or too_many_patterns past 500 regex conditions in all the rules together), or a format_version this release does not read (format_version_unknown, naming both versions)."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_an_id_list_without_members_is_refused_whole",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_key_twice_is_refused_whole_naming_both",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_later_format_version_names_both_versions",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_past_a_bound_nothing_else_is_read",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_500_regex_conditions_import_and_501_are_refused_whole",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_past_the_patterns_bound_no_pattern_is_compiled",
+    "test:backend/tests/unit/services/test_flag_document_import.py::test_an_unknown_value_type_is_refused_whole_and_never_repeated",
+    "test:backend/tests/unit/services/test_flag_document_import.py::test_an_unknown_field_is_named_by_its_object_never_by_its_name",
+]
+
+[[unit]]
+text = "The bounds are read first."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_past_a_bound_nothing_else_is_read",
+    "test:backend/tests/unit/services/test_flag_document_import.py::test_bounds_first_past_one_no_entry_is_read",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_past_the_patterns_bound_no_pattern_is_compiled",
+]
+
+[[unit]]
+text = "At most 100 places are listed; a last entry of type more_problems counts the rest."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_long_list_of_refusals_is_capped",
+    "test:backend/tests/unit/services/test_flag_document_import.py::test_the_refusal_lists_at_most_its_share_and_counts_the_rest",
+]
+
+[[unit]]
+text = "A row lists at most 20 reasons and 20 warnings; more_reasons and more_warnings count the rest."
+by = [
+    "test:backend/tests/unit/services/test_flag_document_import.py::test_one_entry_builds_at_most_its_share_of_reasons",
+    "test:backend/tests/unit/services/test_flag_document_import.py::test_a_row_lists_at_most_its_share_of_warnings",
+]
+
+[[unit]]
+text = "A body over 5 MiB answers 413, and more than 10 imports a minute answer 429."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_deep_body_and_a_large_one_are_refused",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_the_served_file_at_the_body_limit_is_read_and_one_byte_more_is_not",
+    "test:backend/tests/unit/services/test_flag_document_import.py::test_the_import_has_its_own_rate_limit",
+]
+
+[[unit]]
+text = "If an audit entry cannot be written, or the database ends the transaction, it answers 500 and nothing was changed."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_an_audit_entry_that_cannot_be_written_answers_500",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_failure_part_way_leaves_nothing",
+]
+
+[[unit]]
+text = "Warnings"
+by = ["exempt:label"]
+
+[[unit]]
+text = "code | When"
+by = ["exempt:label"]
+
+[[unit]]
+text = "rebucketing | The document places users with other functions than this installation (bucketing): a flag with a percentage from 1 to 99, or a split, reaches other users. summary.rebucketed counts them."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_rebucketing_is_warned_on_exactly_the_flags_that_place_users"]
+
+[[unit]]
+text = "turns_on | A replace turns a flag on in an environment where it is off."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_turning_a_flag_on_is_warned"]
+
+[[unit]]
+text = "raises_rollout | A replace raises a flag's or a rule's percentage in an environment where it is on."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_an_active_schedule_refuses_a_replace_and_a_safety_rollback_is_named"]
+
+[[unit]]
+text = "pattern | A rule uses a pattern, in a document another tool wrote."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_pattern_from_another_tool_is_warned"]
+
+[[unit]]
+text = "converted | The document's conversion lists what was not converted, or converted with a difference: their counts."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_no_answer_repeats_a_value_from_the_document"]
+
+[[unit]]
+text = "name_exists | A created segment has another segment's name here."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_segment_warnings"]
+
+[[unit]]
+text = "used_by_other_flags | A replaced segment is used by flags that are not in the document: their keys."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_segment_warnings"]
+
+[[unit]]
+text = "members_added | A replace adds user IDs to an ID-list segment: their count."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_segment_keeps_its_id_and_its_members"]
+
+[[unit]]
+text = "turns_on and raises_rollout name the flag's last safety rollback, if it had one: a file written before the rollback turns the flag back on, or raises it again."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_an_active_schedule_refuses_a_replace_and_a_safety_rollback_is_named"]
+
+[[unit]]
+text = "What it records"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Each flag and segment it creates or replaces writes the audit entries its own route writes, with the reason Imported (<import_id>): a flag's create or update, each changed environment, and its prerequisites; a segment's create or update, with its members counted, never listed."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_each_created_or_replaced_item_writes_its_own_entry"]
+
+[[unit]]
+text = "A dry run, and a refused apply, keep none."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_an_export_imports_unchanged_then_into_an_empty_install_byte_for_byte",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_refused_apply_writes_nothing",
+]

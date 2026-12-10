@@ -10753,6 +10753,12 @@
             "title": "Tags"
           },
           "value_type": {
+            "enum": [
+              "boolean",
+              "string",
+              "number",
+              "json"
+            ],
             "title": "Value Type",
             "type": "string"
           }
@@ -11346,6 +11352,284 @@
           "user_id"
         ],
         "title": "FlagEvaluationRequest",
+        "type": "object"
+      },
+      "FlagImportItem": {
+        "description": "One segment or flag of the document, in its order: named by its id or\nkey when that passed validation, otherwise by its place (``flags[12]``).",
+        "properties": {
+          "action": {
+            "enum": [
+              "create",
+              "replace",
+              "unchanged",
+              "skip",
+              "refuse"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "changes": {
+            "description": "The fields a replace sets, by name (`environments.staging.split`); for a skip, the fields a replace would set.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A segment's id.",
+            "title": "Id"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A flag's key.",
+            "title": "Key"
+          },
+          "kind": {
+            "enum": [
+              "segment",
+              "flag"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "more_reasons": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many more reasons there are, past the ones listed.",
+            "title": "More Reasons"
+          },
+          "more_warnings": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many more warnings there are, past the ones listed.",
+            "title": "More Warnings"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The entry's place, when its id or key is not valid.",
+            "title": "Position"
+          },
+          "reasons": {
+            "description": "Why the row is refused; empty for every other action.",
+            "items": {
+              "$ref": "#/components/schemas/FlagImportReason"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/FlagImportReason"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "action",
+          "changes",
+          "reasons",
+          "warnings"
+        ],
+        "title": "FlagImportItem",
+        "type": "object"
+      },
+      "FlagImportReason": {
+        "description": "Why a row is refused, or what it warns of: a code and a sentence that\nholds field names, validated keys and ids, and numbers only.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "FlagImportReason",
+        "type": "object"
+      },
+      "FlagImportRefused": {
+        "description": "The ``detail`` of an apply that was refused: nothing was written.",
+        "properties": {
+          "applied": {
+            "const": false,
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "code": {
+            "const": "import_refused",
+            "title": "Code",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FlagImportItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/FlagImportSummary"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/FlagImportReason"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "applied",
+          "summary",
+          "warnings",
+          "items"
+        ],
+        "title": "FlagImportRefused",
+        "type": "object"
+      },
+      "FlagImportReport": {
+        "description": "What an import did (``applied``), or would do (a dry run).",
+        "properties": {
+          "applied": {
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "import_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The import's id in the audit log; null for a dry run.",
+            "title": "Import Id"
+          },
+          "items": {
+            "description": "Each segment, then each flag, in the document's order.",
+            "items": {
+              "$ref": "#/components/schemas/FlagImportItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "dry_run",
+              "apply"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/FlagImportSummary"
+          },
+          "warnings": {
+            "description": "What the whole document warns of.",
+            "items": {
+              "$ref": "#/components/schemas/FlagImportReason"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "mode",
+          "applied",
+          "import_id",
+          "summary",
+          "warnings",
+          "items"
+        ],
+        "title": "FlagImportReport",
+        "type": "object"
+      },
+      "FlagImportSummary": {
+        "description": "How many rows have each action, and how many flags are re-bucketed.",
+        "properties": {
+          "create": {
+            "title": "Create",
+            "type": "integer"
+          },
+          "rebucketed": {
+            "title": "Rebucketed",
+            "type": "integer"
+          },
+          "refuse": {
+            "title": "Refuse",
+            "type": "integer"
+          },
+          "replace": {
+            "title": "Replace",
+            "type": "integer"
+          },
+          "skip": {
+            "title": "Skip",
+            "type": "integer"
+          },
+          "unchanged": {
+            "title": "Unchanged",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "create",
+          "replace",
+          "unchanged",
+          "skip",
+          "refuse",
+          "rebucketed"
+        ],
+        "title": "FlagImportSummary",
         "type": "object"
       },
       "FlagPrerequisites": {
@@ -20647,6 +20931,7 @@
           "description": {
             "anyOf": [
               {
+                "maxLength": 512,
                 "type": "string"
               },
               {
@@ -33120,6 +33405,105 @@
           "Feature Flags",
           "Feature Flags"
         ]
+      }
+    },
+    "/api/v1/feature-flags/import": {
+      "post": {
+        "description": "Import a flag document (format 1), the file `GET /api/v1/export/flags` writes, sent as it is (`--data-binary @controlvar-flags.json`). Run `mode=dry_run` first: it lists, for each segment and then each flag, `create`, `replace`, `unchanged`, `skip` or `refuse`, with the fields a replace sets and any reasons and warnings, and writes nothing. `mode=apply` imports all of it in one transaction, or nothing: an apply with a refused row answers 409. A flag or segment that exists here and differs is left as it is unless `replace_existing=true`. Nothing is ever deleted or renamed. Needs the permission to create or change feature flags; each created or replaced item is checked against its own permission. At most 1,000 flags, 200 segments, 100,000 ID-list members and 500 `regex` conditions in all the rules together; a body over 5 MiB answers 413; 10 requests a minute.",
+        "operationId": "import_flag_document_api_v1_feature_flags_import_post",
+        "parameters": [
+          {
+            "description": "`dry_run` lists what the import would do and writes nothing; `apply` imports, all or nothing. Required: there is no default.",
+            "in": "query",
+            "name": "mode",
+            "required": true,
+            "schema": {
+              "description": "`dry_run` lists what the import would do and writes nothing; `apply` imports, all or nothing. Required: there is no default.",
+              "enum": [
+                "dry_run",
+                "apply"
+              ],
+              "title": "Mode",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` replaces a flag or segment that exists here and differs; `false`, the default, leaves it as it is (`skip`).",
+            "in": "query",
+            "name": "replace_existing",
+            "required": false,
+            "schema": {
+              "default": "false",
+              "description": "`true` replaces a flag or segment that exists here and differs; `false`, the default, leaves it as it is (`skip`).",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "title": "Replace Existing",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlagDocument"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagImportReport"
+                }
+              }
+            },
+            "description": "What the import did, or would do: a row per segment and flag"
+          },
+          "401": {
+            "description": "Authentication failed"
+          },
+          "403": {
+            "description": "Importing a flag document needs the permission to create or change feature flags: the ADMIN and DEVELOPER roles, or a custom role or direct grant of feature_flag (create) or feature_flag (update). Nothing was imported."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagImportRefused"
+                }
+              }
+            },
+            "description": "An apply with a refused row: `code` `import_refused`, `applied: false`, and the rows. Nothing was written."
+          },
+          "413": {
+            "description": "The body is larger than 5 MiB"
+          },
+          "422": {
+            "description": "The query, or the document as a whole: not format 1, a `format_version` this release does not read, past a bound, or an id or key twice. At most 100 places are listed; a last `more_problems` entry counts the rest. Nothing was written."
+          },
+          "429": {
+            "description": "More than 10 imports a minute"
+          },
+          "500": {
+            "description": "Nothing was changed"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Import a flag document, with a dry run first (beta)",
+        "tags": [
+          "Feature Flags"
+        ],
+        "x-stability": "beta"
       }
     },
     "/api/v1/feature-flags/user/{user_id}": {

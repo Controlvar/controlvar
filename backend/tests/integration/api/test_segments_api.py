@@ -377,6 +377,25 @@ class TestUpdateSegment:
         assert response.status_code == 200, response.text
         assert response.json()["description"] == "New integration test description"
 
+    @pytest.mark.regression
+    def test_a_description_over_512_characters_is_refused_as_on_create(
+        self, admin_client
+    ):
+        """A change caps the description as a create does: 600 characters
+        were stored, and every flag document export then answered 409."""
+        seg = _create_segment(admin_client, "Long Description Segment")
+        response = admin_client.put(
+            f"/api/v1/segments/{seg['id']}", json={"description": "d" * 600}
+        )
+        assert response.status_code == 422, response.text
+        assert response.json()["detail"][0]["loc"] == ["body", "description"]
+        stored = admin_client.get(f"/api/v1/segments/{seg['id']}").json()
+        assert stored["description"] == "Integration test segment"
+        response = admin_client.put(
+            f"/api/v1/segments/{seg['id']}", json={"description": "d" * 512}
+        )
+        assert response.status_code == 200, response.text
+
     def test_developer_can_update_segment(
         self, admin_client, db_session, developer_user
     ):

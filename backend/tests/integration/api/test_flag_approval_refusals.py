@@ -6,7 +6,8 @@ read back in a session of the test's own:
 
 * every flag change route behaves as ``APPROVAL_CLASS``
   (``backend/tests/smoke/test_flag_approval_classes.py``) says, parametrized
-  over that table: a refused change answers 403 with its sentence, and the
+  over that table: a refused change answers 403 with its sentence (a flag
+  document import, 409 with its row refused, ``approval_required``), and the
   flag's rows, 50 users' answers and the ruleset's ETag are byte-identical (a
   poll that sends the ETag back answers 304); a route that applies answers
   what it answers with nothing protected;
@@ -63,6 +64,7 @@ from backend.app.models.safety import (
     SafetySettings,
 )
 from backend.app.models.user import User, UserRole
+from backend.app.services.flag_document_import import import_refusal_text
 from backend.tests.integration.key_environments import configure, environment_key
 from backend.tests.smoke.test_flag_approval_classes import (
     ALLOWED,
@@ -72,6 +74,7 @@ from backend.tests.smoke.test_flag_approval_classes import (
     BULK,
     FLAG_LEVEL_403,
     GATED_202,
+    IMPORT_409,
     NOT_SERVING,
     POLICY,
     REFUSED_403,
@@ -110,6 +113,47 @@ def rules(country: str = "US") -> Dict[str, Any]:
                 "conditions": [
                     {"attribute": "country", "operator": "equals", "value": country}
                 ],
+            }
+        ],
+    }
+
+
+def import_document(key: str) -> Dict[str, Any]:
+    """A flag document (#2216) that has the flag *key* on at 100% in
+    production, and off elsewhere."""
+    environment = {
+        "is_active": False,
+        "rollout_percentage": 0,
+        "targeting_rules": None,
+        "split": None,
+    }
+    return {
+        "format": "controlvar-flags",
+        "format_version": 1,
+        "source": {"tool": "controlvar", "version": "0.51.0"},
+        "bucketing": {"rollout": "md5-mod100-v1", "split": "md5-mod100-split-v1"},
+        "conversion": None,
+        "segments": [],
+        "flags": [
+            {
+                "key": key,
+                "name": "Imported",
+                "description": None,
+                "tags": None,
+                "value_type": "boolean",
+                "on_value": True,
+                "off_value": False,
+                "archived": False,
+                "prerequisites": [],
+                "environments": {
+                    "production": {
+                        **environment,
+                        "is_active": True,
+                        "rollout_percentage": 100,
+                    },
+                    "staging": dict(environment),
+                    "development": dict(environment),
+                },
             }
         ],
     }
@@ -387,7 +431,7 @@ ARCHIVED = FeatureFlagStatus.ARCHIVED
 
 #: The classes whose change is refused, and those whose change applies. The
 #: approval setting is refused to everyone but a superuser.
-REFUSING = {REFUSED_403, FLAG_LEVEL_403, BULK, ROLLOUT_403, POLICY}
+REFUSING = {REFUSED_403, FLAG_LEVEL_403, BULK, ROLLOUT_403, POLICY, IMPORT_409}
 APPLYING = {ALLOWED, ROLLOUT_ALLOWED, SYSTEM, NOT_SERVING, API_KEY, APPROVE}
 #: Held: answers 202 with an approval request.
 HELD = {GATED_202}
@@ -600,6 +644,15 @@ REQUESTS: Dict[Tuple[str, str], Tuple[str, Callable[[World], Tuple]]] = {
             None,
         ),
     ),
+    # A flag document (#2216) that replaces the flag at 100% in production.
+    ("POST", f"{F}/import"): (
+        "person",
+        lambda w: (
+            f"{F}/import",
+            import_document(w.flag.key),
+            {"mode": "apply", "replace_existing": "true"},
+        ),
+    ),
     ("POST", f"{R}/"): (
         "person",
         lambda w: (
@@ -760,6 +813,10 @@ def _what_changed(old: Dict[str, Any], new: Dict[str, Any]) -> str:
 def _expected_refusal(cls: str, key, world: World) -> str:
     if cls == POLICY:
         return "Not enough permissions"
+    if cls == IMPORT_409:
+        # The world's flag is on in production, so importing it off would be
+        # refused too.
+        return import_refusal_text("production", stored_on=True)
     if cls == FLAG_LEVEL_403:
         return gate.flag_level_refusal_text(["production"])
     if cls in (ROLLOUT_403, ROLLOUT_403_IF_ACTIVE):
@@ -893,6 +950,17 @@ def test_each_route_behaves_as_classified_in_a_protected_production(
         assert (body["succeeded"], body["failed"]) == (0, 1), body
         assert body["results"][0]["error"] == expected
         assert body["audit_log_ids"] == []
+    elif cls == IMPORT_409:
+        # The import holds nothing for approval: the row is refused, and the
+        # apply answers 409 with nothing written.
+        assert response.status_code == 409, (
+            f"{method} {path}: expected 409, got {response.status_code} {response.text}"
+        )
+        detail = response.json()["detail"]
+        assert (detail["code"], detail["applied"]) == ("import_refused", False)
+        (row,) = [r for r in detail["items"] if r.get("key") == world.flag.key]
+        assert row["action"] == "refuse", row
+        assert {"code": "approval_required", "message": expected} in row["reasons"]
     else:
         assert response.status_code == 403, (
             f"{method} {path}: expected 403, got {response.status_code}"

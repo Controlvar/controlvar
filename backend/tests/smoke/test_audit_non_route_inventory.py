@@ -269,6 +269,19 @@ SITES: Dict[Tuple[str, str, str], Tuple[int, object]] = {
         "turn_off_environment_settings",
         "flag_environment_settings update",
     ): (1, RouteReached()),
+    # --- importing a flag document (#2216) ------------------------------------
+    # A replaced flag's status, and its staging and development rows: the
+    # import route writes each entry in the same transaction.
+    (
+        "backend/app/services/flag_document_import.py",
+        "_write_flag",
+        "flag status",
+    ): (1, RouteReached()),
+    (
+        "backend/app/services/flag_document_import.py",
+        "_write_side_rows",
+        "flag_environment_settings insert",
+    ): (1, RouteReached()),
     # --- not on the audited event list --------------------------------------
     ("backend/app/api/deps.py", "_get_or_create_dev_user", "User()"): (1, DEV_USER),
     ("backend/app/api/deps_dev.py", "get_current_user_dev", "User()"): (1, DEV_USER),
@@ -394,6 +407,15 @@ DYNAMIC_SETATTR: Dict[Tuple[str, str, str], Tuple[int, str]] = {
         "FlagInEnvironment.__init__",
         "self",
     ): (1, "a read-only view of a flag in an environment, not a stored row"),
+    (
+        "backend/app/services/flag_document_import.py",
+        "_write_flag",
+        "flag",
+    ): (
+        1,
+        "a replaced flag's fields, as the imported document has them; the "
+        "import route writes its entries in the same transaction",
+    ),
     # --- rows of other tables ---------------------------------------------------
     ("backend/app/crud/base.py", "CRUDBase.update", "db_obj"): (
         1,
@@ -792,7 +814,7 @@ def test_the_sites_are_exact():
         f"{sorted((k, n) for k, n in found.items() if expected.get(k) != n)}; "
         f"gone: {sorted(k for k in expected if k not in found)}"
     )
-    assert sum(expected.values()) == 43
+    assert sum(expected.values()) == 45
 
 
 def test_every_dynamic_setattr_is_listed():
