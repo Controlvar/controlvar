@@ -126,6 +126,8 @@ nav:
   - Balance the Split Within Groups (beta): guides/balance-within-groups.md
   - Link Ids at Sign-In (beta): guides/identity.md
   - Live Results Streaming: websocket-streaming.md
+- Use cases:
+  - A Version-Gated Rollout Rolls Itself Back: use-cases/version-gated-rollout.md
 - LLM / AI Model Evaluation:
   - Overview: llm-evaluation/overview.md
   - Quick Start: llm-evaluation/quickstart.md

@@ -60,6 +60,7 @@ CONSUMERS = {
     "scripts/scale_stack.py",
     "scripts/synthetic_check.py",
     "tests/acceptance/docs/docs_runner/pacer.py",
+    "tests/acceptance/docs/journeys/version-gated-rollout.yaml",
     "tests/acceptance/showcase/capture/run.py",
     "tests/alb/rehearse.sh",
     "tests/ground_truth/driver.py",

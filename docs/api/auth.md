@@ -506,6 +506,7 @@ sign-in on:
 | `tests/llm/smoke.sh` | Seeded accounts that never turn it on |
 | `tests/acceptance/showcase/capture/run.py` | Seeded accounts that never turn it on |
 | `tests/acceptance/docs/docs_runner/pacer.py` | Seeded accounts that never turn it on |
+| `tests/acceptance/docs/journeys/version-gated-rollout.yaml` | Seeded accounts that never turn it on |
 | `backend/tests/performance/locustfiles/common.py` | Seeded accounts that never turn it on |
 | `modules/backend/tests/realistic/scenarios/multi_tenant_isolation.py` | Seeded accounts that never turn it on |
 
