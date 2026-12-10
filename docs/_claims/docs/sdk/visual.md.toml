@@ -9,7 +9,7 @@ text = "Not yet available"
 by = ["mechanism:visual-not-yet-available"]
 
 [[unit]]
-text = "The visual editor is not yet available in Controlvar, and no dashboard page offers this script yet."
+text = "The visual editor is not yet available in Controlvar, and only the page of a visual experiment (made through the API, or cloned from one) offers this script."
 by = ["mechanism:visual-not-yet-available"]
 
 [[unit]]
@@ -64,6 +64,13 @@ text = "data-require-consent | The script waits for controlvar.visual.consent() 
 by = [
     "test:frontend/tests/e2e/runtime/consent.runtime.spec.ts::before it, nothing is read, stored or sent; after it, the keys are exactly the ones the script writes",
     "test:sdk/visual/__tests__/consent.test.ts::before it, a tag that waits reads, stores and sends nothing; after it, the page is asked for",
+]
+
+[[unit]]
+text = "data-editor-origin | Your Controlvar dashboard's address. A visual editor link opens the editor on the page only when this is set."
+by = [
+    "test:sdk/visual/__tests__/editor-link.test.ts::opens the panel in a frame with no Referer and no ticket in its address",
+    "test:sdk/visual/__tests__/editor-link.test.ts::without data-editor-origin: removed and claimed, no frame, one console line",
 ]
 
 [[unit]]
