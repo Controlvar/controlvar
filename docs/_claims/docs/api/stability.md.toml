@@ -2178,3 +2178,23 @@ by = [
     "test:backend/tests/unit/services/test_ended_experiment_recommendation.py::test_a_sample_ratio_failure_keeps_its_reason_and_a_flat_result_gets_its_own",
     "test:backend/tests/integration/api/test_export_api.py::TestExportEqualsResults::test_a_completed_flat_experiment_is_inconclusive_in_all_three",
 ]
+
+[[unit]]
+text = "GET /api/v1/results/{experiment_id}/sequential, GET /api/v1/results/{experiment_id}, GET /api/v1/experiments/{experiment_id}/results | #2513 (engine 1.23.0) | For a conversion metric, the sequential analysis (/sequential, and sequential_testing in the results) uses the larger of the Agresti-Caffo variance of the difference in rates and the pooled variance, where it used the Agresti-Caffo variance alone, which is too small when the smaller arm of an uneven split runs low. Read often at an uneven split, it told experiments with no real difference that they could stop far more often than alpha allows: in one simulation of 2,000 such experiments at a 9:1 split read 1,344 times, 112 were told to stop for the smaller arm being lower, where the 99.9% band for chance is 73 in each direction; with the larger variance, 15. Some experiments that showed can_stop: true and recommended_action: \"stop_for_effect\" now show false and \"continue\", mostly early and with the smaller arm lower, and none that showed \"continue\" now shows a stop. An experiment can show \"continue\" after the upgrade where it showed a stop before, with no new data. lambda_ratio, always_valid_p_value, confidence_sequence and evidence_strength move where the pooled variance is the larger (uneven splits, rates near 50%, large differences in small samples): always_valid_p_value never falls, a label for an effect can only weaken, and a label toward no effect can move either way (inconclusive to moderate_for_null, or back). At a 50/50 split, of 2,000 simulated experiments each, 10% against 11.5% read 1,344 times stops for the effect in 1,439 where the old variance stopped 1,440; 10% against 11% read 1,344 times in 686 where it stopped 686; and 1% against 3% read 20 times in 1,882 where it stopped 1,882. At 9:1 when the smaller arm is worse, fewer stop: 10% against 8% stops 1,098 of 2,000, where the old variance, measured once on the same simulation, stopped 1,406, part of which were the old variance's early stops when the smaller arm read low. This holds at the default tau_squared (0.001), and in every case measured up to 0.03; with a tau_squared well above it, a small arm or few users between reads, neither variance keeps the error rate (#2514). A mean metric's numbers stay as they were. The response has the same fields, and analysis_status stays beta. /results serves no answer cached before the upgrade. The OpenAPI document changes only in the engine_version defaults. See Sequential Testing."
+by = [
+    "test:backend/tests/unit/stats_validation/test_sequential_many_looks.py::test_aa_experiments_stop_within_alpha_in_each_direction",
+    "test:backend/tests/unit/stats_validation/test_sequential_many_looks.py::test_the_bands_are_the_binomial_quantiles",
+    "test:backend/tests/unit/stats_validation/test_sequential_many_looks.py::test_the_larger_variance_only_removes_stops",
+    "test:backend/tests/unit/stats_validation/test_sequential_many_looks.py::test_power_at_an_even_split_is_kept",
+    "test:backend/tests/unit/stats_validation/test_sequential_many_looks.py::test_power_at_nine_to_one_when_the_small_arm_is_worse",
+    "test:backend/tests/unit/api/test_sequential_decisions.py::test_an_aa_path_at_a_nine_to_one_split_continues_where_it_used_to_stop",
+    "test:backend/tests/integration/api/test_unfiltered_results_pinned.py::test_only_the_sequential_numbers_moved_from_1_22_0",
+    "test:backend/tests/integration/api/test_unfiltered_results_pinned.py::test_the_unfiltered_answers_are_byte_identical",
+    "test:backend/tests/unit/services/test_engine_fingerprint.py::test_engine_output_matches_the_fingerprint_for_this_version",
+    "test:backend/tests/unit/services/test_engine_versions_frozen.py",
+    "test:backend/tests/unit/services/test_mean_views_engine_bump.py::test_a_views_answer_moves_only_with_an_engine_bump",
+    "test:backend/tests/unit/stats_validation/test_sequential_means_battery.py::test_aa_experiments_stop_within_alpha_in_each_direction",
+    "test:backend/tests/unit/scripts/test_openapi_dump_and_stability.py::test_the_results_cache_key_names_the_engine_and_a_finished_answer_lasts_a_day",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

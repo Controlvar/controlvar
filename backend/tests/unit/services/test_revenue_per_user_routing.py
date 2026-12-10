@@ -124,6 +124,10 @@ REVENUE_RESULTS_FINGERPRINTS: Dict[str, str] = {
     # 1.22.0: a completed or archived experiment is INCONCLUSIVE where it was
     # CONTINUE_TESTING; no fixture here is one, so 1.21.0's entries.
     "1.22.0": "3e62a8db9f08b6de51a3da68ef189cdcc3f8660659be503770a3fc7081cb6673",
+    # 1.23.0: a conversion metric's sequential analysis takes the larger of
+    # the Agresti-Caffo and the pooled variance (#2513); no fixture here
+    # runs it, so 1.22.0's entries.
+    "1.23.0": "3e62a8db9f08b6de51a3da68ef189cdcc3f8660659be503770a3fc7081cb6673",
 }
 
 

@@ -11,6 +11,8 @@ those counts:
 * 10% against 13% and against 7% at 10,000 users per arm, with their intervals;
 * the evidence strengths short of a stop, either way, answer ``continue``,
   ``strong_for_null`` included;
+* an A/A experiment at a 9:1 split, at the look where the Agresti-Caffo
+  variance alone told it to stop, answers ``continue`` (#2513);
 * the analysis's own alpha, and not the experiment's confidence level or
   correction method, sets the boundary;
 * the configuration's range for ``tau_squared`` and ``planned_looks``, and
@@ -22,6 +24,7 @@ from __future__ import annotations
 import math
 import uuid
 from datetime import datetime, timedelta, timezone
+from fractions import Fraction
 from typing import Any, Dict, Optional
 from unittest.mock import MagicMock, patch
 
@@ -175,6 +178,50 @@ def test_strong_for_null_is_not_a_stopping_rule(client):
 
 
 # ---------------------------------------------------------------------------
+# An uneven split read often (#2513)
+# ---------------------------------------------------------------------------
+
+#: An A/A path of ``test_sequential_many_looks.py`` (its 9:1 cell with the
+#: small arm as the treatment, path 13 at its seed), at look 30 of 1,344, the
+#: first at which the Agresti-Caffo variance alone told it to stop: 42 of 408
+#: against 0 of 38.  Both arms convert at 10%; the small arm has drawn no
+#: conversion yet.
+AA_PATH_AT_ITS_OLD_STOP = (42, 408, 0, 38)
+
+
+def _agresti_caffo_lambda(cs: int, cn: int, ts: int, tn: int) -> float:
+    """Lambda at tau^2 0.001 on the Agresti-Caffo variance alone, the rule
+    before #2513, written out here and not taken from the service."""
+    tau_squared = 0.001
+    pc, pt = Fraction(cs + 1, cn + 2), Fraction(ts + 1, tn + 2)
+    variance = float(pc * (1 - pc) / (cn + 2) + pt * (1 - pt) / (tn + 2))
+    delta = ts / tn - cs / cn
+    return math.sqrt(variance / (variance + tau_squared)) * math.exp(
+        tau_squared * delta**2 / (2 * variance * (variance + tau_squared))
+    )
+
+
+@pytest.mark.regression
+def test_an_aa_path_at_a_nine_to_one_split_continues_where_it_used_to_stop(client):
+    """#2513: the route answers ``continue`` where it answered ``stop_for_effect``.
+
+    On the Agresti-Caffo variance alone (V = 3697903/4410944000) these counts
+    give Lambda 21.017, past the boundary of 20: the advice was to stop an
+    experiment with no real difference.  The pooled variance, 95221/39008064,
+    is the larger, and with it Lambda is 1.5826586610855 (exact fractions for
+    V, 50-digit decimals for the rest, outside the product).
+    """
+    assert _agresti_caffo_lambda(*AA_PATH_AT_ITS_OLD_STOP) >= 20  # not vacuous
+    body = _get(client, AA_PATH_AT_ITS_OLD_STOP)
+    msprt = body["msprt_result"]
+    assert body["recommended_action"] == "continue"
+    assert msprt["can_stop"] is False
+    assert msprt["lambda_ratio"] == pytest.approx(1.5826586610854991, rel=1e-9)
+    interval = body["confidence_sequence"]
+    assert interval["lower"] <= 0.0 <= interval["upper"]
+
+
+# ---------------------------------------------------------------------------
 # Its own alpha
 # ---------------------------------------------------------------------------
 
@@ -259,14 +306,23 @@ SERIES = [
 
 #: Per look: lambda, always-valid p, lower and upper bound of the confidence
 #: sequence. Computed once, outside the product, with ``fractions.Fraction``
-#: for the Agresti-Caffo variance V of the difference (p~ = (x + 1) / (n + 2),
-#: V = p~c (1 - p~c) / (nc + 2) + p~t (1 - p~t) / (nt + 2)) and 50-digit
-#: ``decimal.Decimal`` for the rest: lambda = sqrt(V / (V + tau^2)) *
-#: exp(tau^2 * delta^2 / V / (2 (V + tau^2))), p = min(1, 1 / lambda), and the
-#: bounds delta -/+ sqrt(V (V + tau^2) / tau^2 * (2 ln(1 / alpha) + ln((V +
-#: tau^2) / V))) clipped to [-1, 1], with delta the observed difference.
+#: for the variance V of the difference, the larger of the Agresti-Caffo
+#: variance (p~ = (x + 1) / (n + 2), V_AC = p~c (1 - p~c) / (nc + 2) + p~t (1 -
+#: p~t) / (nt + 2)) and the pooled one (V_pool = (SSc + SSt) / (nc + nt - 2) *
+#: (1 / nc + 1 / nt), SS = x (n - x) / n), and 50-digit ``decimal.Decimal``
+#: for the rest: lambda = sqrt(V / (V + tau^2)) * exp(tau^2 * delta^2 / V / (2
+#: (V + tau^2))), p = min(1, 1 / lambda), and the bounds delta -/+ sqrt(V (V +
+#: tau^2) / tau^2 * (2 ln(1 / alpha) + ln((V + tau^2) / V))) clipped to [-1,
+#: 1], with delta the observed difference. At look 1 the pooled V = 1/330 is
+#: the larger (Agresti-Caffo's 1601/530604 gave lambda 78.338 before #2513;
+#: still a stop); at looks 2 to 5 Agresti-Caffo's is the larger.
 EXPECTED_LOOKS = [
-    (78.33823921434089, 0.012765157987070716, 0.02890091584079215, 0.37109908415920784),
+    (
+        76.386713021756895,
+        0.013091281984016963,
+        0.02848553873633849,
+        0.37151446126366151,
+    ),
     (
         11.286405925702027,
         0.08860216499237766,

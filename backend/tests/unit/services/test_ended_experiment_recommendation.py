@@ -605,6 +605,21 @@ ENDED_EXPERIMENT_PINS: Dict[str, Dict[str, str]] = {
         "completed-one-metric": "42c38e1a137b61e9efd20128093b4cdcccc4de47673bd638cda378b1ad109f3c",
         "completed-ship": "ef99328e7179fbc9e2bc2d64b97103ce729d8533f9be2a976ab4c44d1408a86d",
     },
+    # 1.23.0: a conversion metric's sequential analysis takes the larger of
+    # the Agresti-Caffo and the pooled variance (#2513); no fixture here
+    # runs it, so 1.22.0's entries.
+    "1.23.0": {
+        "archived-below-minimum-lower-is-better": (
+            "ef5791f0a2f3cc963abf1c27f3a461e51536947ebb4088b1f2f5303ebab47893"
+        ),
+        "archived-no-metrics": "cedf70d4bc29a7a11696ec7c0215522add47d0bf8c5f9fa52620b361bf729f64",
+        "archived-one-metric": "e856747f07ba12b58972c97e5dc211a426665cca9acdbc04a6479c3c4a749fb9",
+        "completed-flat": "abc7fdcee0906a08963325f2fe24d8c848966b097fe7759ada890cbf28bdd933",
+        "completed-keep-control": "d90bd02ba1314ad74581418af4129d378ef16aacf5222869ec3e14aa8306988c",
+        "completed-no-metrics": "d8d559c37d2c34a2eab6ad75151b57ef3ce37a677d7104d5e1ff74057e0e1dea",
+        "completed-one-metric": "42c38e1a137b61e9efd20128093b4cdcccc4de47673bd638cda378b1ad109f3c",
+        "completed-ship": "ef99328e7179fbc9e2bc2d64b97103ce729d8533f9be2a976ab4c44d1408a86d",
+    },
 }
 
 

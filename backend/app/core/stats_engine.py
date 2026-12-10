@@ -158,6 +158,13 @@ import numpy as np
 #: difference, or with a significantly better variant before every variant
 #: reached the minimum sample size, each with a reason that says so.  Every
 #: other answer is 1.21.0's.
+#: 1.23.0: a conversion metric's sequential analysis (``/sequential`` and the
+#: results' ``sequential_testing``) takes the larger of the Agresti-Caffo and
+#: the pooled variance of the difference, where it took Agresti-Caffo's alone
+#: (#2513): ``lambda_ratio``, ``always_valid_p_value``, ``evidence_strength``
+#: and the confidence sequence move where the pooled one is the larger, and
+#: some ``can_stop: true`` answers become ``false``, never the reverse.  A mean
+#: metric's numbers, and every other answer, are 1.22.0's.
 #:
 #: The rule: an engine-changing PR bumps ``ENGINE_VERSION`` to the next minor
 #: and appends it to ``RELEASED_ENGINE_VERSIONS`` ("frozen on main", in
@@ -169,7 +176,7 @@ import numpy as np
 #: path stamping ``engine_version`` returns, caches or persists: results and
 #: its snapshots, Bayesian, CUPED, sequential, and the bandit's state, history
 #: and status.  A revert of an engine-changing PR bumps again.
-ENGINE_VERSION: str = "1.22.0"
+ENGINE_VERSION: str = "1.23.0"
 
 #: Mask that keeps the derived seed inside the signed 64-bit range.
 _SEED_MASK = (1 << 63) - 1

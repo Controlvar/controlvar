@@ -136,6 +136,11 @@ ENGINE_FINGERPRINTS: Dict[str, str] = {
     # 1.22.0: a completed or archived experiment is INCONCLUSIVE where it was
     # CONTINUE_TESTING; no fixture here is one, so 1.21.0's entries.
     "1.22.0": "99d7a3cc572e1181cf24400c893b7fbe6889425247dc2f1a759171ca5db39f84",
+    # 1.23.0 (#2513): a conversion metric's sequential analysis takes the
+    # larger of the Agresti-Caffo and the pooled variance.  The dataset gains
+    # an uneven-split case (``msprt_uneven``, ``cs_uneven``) that this moves;
+    # without it the dataset still gives 1.22.0's 99d7a3cc.
+    "1.23.0": "4b2e2353c7cdecf8045e248015c451888b64e8089b62b105cc9f6a3486db9a64",
 }
 
 # Two ids where the control sorts AFTER the treatment, so an engine that
@@ -289,6 +294,12 @@ def _engine_outputs() -> Dict[str, Any]:
     outputs["sequential"] = {
         "msprt": seq.compute_msprt(120, 1000, 150, 1000),
         "cs": seq.compute_always_valid_ci(120, 1000, 150, 1000),
+        # An uneven split whose small arm has no conversion yet (1.23.0,
+        # #2513): the pooled variance is the larger, so Agresti-Caffo's alone
+        # gives another lambda and interval.  120/1000 against 150/1000 does
+        # not move between the two.
+        "msprt_uneven": seq.compute_msprt(42, 408, 0, 38),
+        "cs_uneven": seq.compute_always_valid_ci(42, 408, 0, 38),
         # The full analysis at a non-default alpha, 45 days into a 14-day
         # plan: pins the 1/alpha boundary, the empty alpha_spending (#232)
         # and the time-based case answering "continue", not futility.
