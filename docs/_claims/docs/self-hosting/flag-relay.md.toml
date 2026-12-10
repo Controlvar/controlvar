@@ -8,33 +8,50 @@ text = "Flag relay (beta)"
 by = ["exempt:label"]
 
 [[unit]]
-text = "The flag relay runs beside your applications and passes their SDK requests on to the Controlvar server."
+text = "The flag relay runs beside your applications."
 by = [
     "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
-    "test:backend/tests/integration/relay/test_relay_forwards_to_the_server.py::test_evaluate_and_user_through_the_relay_equal_the_servers_own",
+    "test:relay/tests/test_answers.py::test_every_vector_case_is_answered_locally_or_forwarded_once",
 ]
 
 [[unit]]
-text = "Each request keeps the application's own API key, and the application gets the server's answer."
+text = "It answers their flag checks from the Controlvar server's ruleset, also while it cannot reach the server, and passes their other SDK requests on to the server."
+by = [
+    "test:relay/tests/test_answers.py::test_every_vector_case_is_answered_locally_or_forwarded_once",
+    "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_each_flag_through_the_relay_is_the_servers_answer",
+    "test:relay/tests/test_store.py::test_a_relay_restarted_while_the_server_is_down_answers_from_its_files",
+    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+]
+
+[[unit]]
+text = "Each request it passes on keeps the application's own API key, and the application gets the server's answer."
 by = [
     "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
     "test:relay/tests/test_forwarding.py::test_a_request_without_a_key_is_forwarded_and_the_server_answers_it",
 ]
 
 [[unit]]
-text = "For now the relay only forwards: it answers no flag check itself, so while it cannot reach the server every request it forwards is answered 502 or 504."
-by = ["test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504"]
+text = "It answers a flag check only for an API key the server accepts, and only when it can be sure of the server's answer; it forwards every other check to the server."
+by = [
+    "test:relay/tests/test_answers.py::test_any_other_key_is_forwarded_and_the_server_answers",
+    "test:relay/tests/test_answers.py::test_every_vector_case_is_answered_locally_or_forwarded_once",
+    "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_each_flag_through_the_relay_is_the_servers_answer",
+]
 
 [[unit]]
-text = "A local-evaluation SDK that already holds the ruleset keeps answering from it, as it does when it cannot reach the server."
-by = ["test:relay/tests/test_local_sdk_through_the_relay.py::test_while_the_server_cannot_be_reached_a_local_sdk_keeps_its_ruleset"]
+text = "A flag the ruleset leaves to the server, such as one with a split or a rule with its own value (what the server still evaluates), is forwarded, so while the relay cannot reach the server it gets 502 or 504."
+by = [
+    "test:relay/tests/test_answers.py::test_every_vector_case_is_answered_locally_or_forwarded_once",
+    "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_each_flag_through_the_relay_is_the_servers_answer",
+    "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
+]
 
 [[unit]]
 text = "The relay runs from source; there is no image of it yet."
 by = ["test:backend/tests/unit/infrastructure/test_release_credential_scan.py::test_every_job_that_pushes_an_image_is_covered"]
 
 [[unit]]
-text = "What it forwards"
+text = "What it answers and forwards"
 by = ["exempt:label"]
 
 [[unit]]
@@ -127,27 +144,30 @@ by = [
 ]
 
 [[unit]]
-text = "GET /api/v1/feature-flags/evaluate/{flag_key} | Forwards it | 502 or 504"
+text = "GET /api/v1/feature-flags/evaluate/{flag_key} | Answers it from the ruleset, or forwards it | Answered from the ruleset it holds, or 502 or 504"
 by = [
-    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:relay/tests/test_answers.py::test_every_vector_case_is_answered_locally_or_forwarded_once",
+    "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_each_flag_through_the_relay_is_the_servers_answer",
+    "test:relay/tests/test_answers.py::test_each_edge_of_a_get_check",
     "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
-    "test:backend/tests/integration/relay/test_relay_forwards_to_the_server.py::test_evaluate_and_user_through_the_relay_equal_the_servers_own",
 ]
 
 [[unit]]
-text = "POST /api/v1/feature-flags/evaluate/{flag_key} | Forwards it | 502 or 504"
+text = "POST /api/v1/feature-flags/evaluate/{flag_key} | Answers it from the ruleset, or forwards it | Answered from the ruleset it holds, or 502 or 504"
 by = [
-    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:relay/tests/test_answers.py::test_every_vector_case_is_answered_locally_or_forwarded_once",
+    "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_each_flag_through_the_relay_is_the_servers_answer",
+    "test:relay/tests/test_answers.py::test_each_edge_of_a_post_check",
     "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
-    "test:backend/tests/integration/relay/test_relay_forwards_to_the_server.py::test_evaluate_and_user_through_the_relay_equal_the_servers_own",
 ]
 
 [[unit]]
-text = "GET /api/v1/feature-flags/user/{user_id} | Forwards it | 502 or 504"
+text = "GET /api/v1/feature-flags/user/{user_id} | Answers it from the ruleset, or forwards it | Answered from the ruleset it holds, or 502 or 504"
 by = [
-    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:relay/tests/test_answers.py::test_the_user_route_is_answered_when_every_active_flag_answers",
+    "test:relay/tests/test_answers.py::test_the_user_route_is_forwarded_when_one_active_flag_is_the_servers",
+    "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_the_user_route_through_the_relay_is_the_servers",
     "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
-    "test:backend/tests/integration/relay/test_relay_forwards_to_the_server.py::test_evaluate_and_user_through_the_relay_equal_the_servers_own",
 ]
 
 [[unit]]
@@ -199,6 +219,91 @@ by = [
 ]
 
 [[unit]]
+text = "An answer larger than 8 MiB (8,388,608 bytes) is not passed on: the relay answers 502."
+by = [
+    "test:relay/tests/test_forwarding.py::test_an_answer_one_byte_over_the_cap_is_502_and_read_no_further",
+    "test:relay/tests/test_forwarding.py::test_an_answer_of_exactly_the_cap_is_passed_on",
+    "test:relay/tests/test_forwarding.py::test_a_compressed_answer_that_inflates_past_the_cap_is_stopped",
+]
+
+[[unit]]
+text = "Nor is one compressed more than once, or with anything but gzip or deflate."
+by = [
+    "test:relay/tests/test_forwarding.py::test_an_answer_compressed_twice_or_otherwise_is_502",
+    "test:relay/tests/test_forwarding.py::test_an_answer_compressed_twice_is_502_and_never_decompressed",
+    "test:relay/tests/test_forwarding.py::test_one_layer_of_gzip_or_deflate_is_decompressed",
+]
+
+[[unit]]
+text = "Flag checks it answers itself"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The relay asks the server for its ruleset (GET /api/v1/sdk/ruleset) and for the list of API keys the server accepts (GET /api/v1/sdk/relay/keys), and answers a flag check itself when all of these hold:"
+by = [
+    "test:relay/tests/test_polls.py::test_each_poll_sends_the_relays_key_its_host_and_no_query",
+    "test:relay/tests/test_answers.py::test_every_vector_case_is_answered_locally_or_forwarded_once",
+]
+
+[[unit]]
+text = "it holds both, and they are no older than RELAY_MAX_STALE_SECONDS when that is set;"
+by = [
+    "test:relay/tests/test_answers.py::test_nothing_is_answered_without_both_documents",
+    "test:relay/tests/test_polls.py::test_past_the_stale_limit_nothing_is_answered_and_within_it_everything_is",
+]
+
+[[unit]]
+text = "the request carries one X-API-Key, and the key is in the list and not past its expiry;"
+by = [
+    "test:relay/tests/test_answers.py::test_any_other_key_is_forwarded_and_the_server_answers",
+    "test:relay/tests/test_answers.py::test_a_key_past_its_expiry_is_forwarded",
+    "test:relay/tests/test_answers.py::test_a_listed_key_is_answered_locally",
+]
+
+[[unit]]
+text = "the server would take the request as it is: a user id of 1 to 255 characters, a context that is a JSON object within the server's limits, and nothing else in the query or body;"
+by = [
+    "test:relay/tests/test_answers.py::test_each_edge_of_a_get_check",
+    "test:relay/tests/test_answers.py::test_each_edge_of_a_post_check",
+    "test:relay/tests/test_answers.py::test_each_edge_of_the_user_route",
+    "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_at_each_limit_the_relay_answers_as_the_server_does",
+    "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_the_relays_limits_are_the_servers",
+]
+
+[[unit]]
+text = "the ruleset answers the flag: for GET /api/v1/feature-flags/user/{user_id}, every active flag."
+by = [
+    "test:relay/tests/test_answers.py::test_every_vector_case_is_answered_locally_or_forwarded_once",
+    "test:relay/tests/test_answers.py::test_the_user_route_is_forwarded_when_one_active_flag_is_the_servers",
+    "test:relay/tests/test_answers.py::test_the_user_route_is_answered_when_every_active_flag_answers",
+]
+
+[[unit]]
+text = "Its answer is the server's: the same enabled, value, value_type and reason, in the same body."
+by = [
+    "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_each_flag_through_the_relay_is_the_servers_answer",
+    "test:relay/tests/test_answers.py::test_every_vector_case_is_answered_locally_or_forwarded_once",
+]
+
+[[unit]]
+text = "Anything else is forwarded, and the server answers it: the relay never answers 401 or 403 itself."
+by = [
+    "test:relay/tests/test_answers.py::test_any_other_key_is_forwarded_and_the_server_answers",
+    "test:relay/tests/test_answers.py::test_every_vector_case_is_answered_locally_or_forwarded_once",
+]
+
+[[unit]]
+text = "A key the relay's list does not hold yet, such as one created since its last poll, is forwarded until the next poll."
+by = ["test:relay/tests/test_local_sdk_through_the_relay.py::test_a_key_created_after_the_relays_last_poll_is_forwarded_then_answered_locally"]
+
+[[unit]]
+text = "GET /api/v1/sdk/ruleset is always forwarded: the relay never serves its own copy, and the server decides which keys may have it."
+by = [
+    "test:relay/tests/test_answers.py::test_the_ruleset_itself_is_always_the_servers_answer",
+    "test:backend/tests/integration/relay/test_relay_forwards_to_the_server.py::test_a_key_without_the_ruleset_scope_gets_the_servers_403_through_the_relay",
+]
+
+[[unit]]
 text = "Run it"
 by = ["exempt:label"]
 
@@ -207,7 +312,7 @@ text = "In a clone of this repository, with Python 3.11:"
 by = ["exempt:instruction"]
 
 [[unit]]
-text = "Then start it with your server's URL:"
+text = "Then start it with your server's URL and the relay's key:"
 by = ["exempt:instruction"]
 
 [[unit]]
@@ -219,89 +324,38 @@ text = "It has no rate limit of its own: put it behind your proxy, as you do the
 by = ["exempt:advice"]
 
 [[unit]]
-text = "Settings"
+text = "It serves at most 128 connections at once and answers 503 to more."
+by = ["test:relay/tests/test_forwarding.py::test_uvicorn_serves_a_bounded_number_of_requests_at_once"]
+
+[[unit]]
+text = "Its key"
 by = ["exempt:label"]
 
 [[unit]]
-text = "The relay reads these from its environment when it starts."
-by = ["test:relay/tests/test_settings.py::test_python_m_reads_the_process_environment"]
-
-[[unit]]
-text = "Setting | Default | What it is"
-by = ["exempt:label"]
-
-[[unit]]
-text = "CONTROLVAR_API_URL | none: required | The server's URL, http:// or https:// with a host and an optional port."
+text = "CONTROLVAR_SERVER_KEY is an API key with the sdk:ruleset scope, in the environment the relay serves, whose owner can change feature flags."
 by = [
-    "test:relay/tests/test_settings.py::test_the_server_url_and_the_host_it_gives",
-    "test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence",
+    "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_without_the_scope_the_relays_key_is_refused_403",
+    "test:relay/tests/test_polls.py::test_each_poll_sends_the_relays_key_its_host_and_no_query",
 ]
 
 [[unit]]
-text = "RELAY_SERVER_HOST | the host and port of CONTROLVAR_API_URL | The Host header every request to the server carries (The Host header)."
+text = "The relay sends it only on its own requests to the server, never on an application's."
 by = [
-    "test:relay/tests/test_settings.py::test_the_server_url_and_the_host_it_gives",
-    "test:relay/tests/test_settings.py::test_the_host_setting_replaces_the_host",
-    "test:relay/tests/test_forwarding.py::test_host_is_the_servers_own_unless_the_host_setting_names_another",
+    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:relay/tests/test_forwarding.py::test_a_request_without_a_key_is_forwarded_and_the_server_answers_it",
+    "test:relay/tests/test_reports.py::test_a_report_goes_under_the_relays_key_to_its_server_host",
 ]
 
 [[unit]]
-text = "RELAY_LISTEN | 127.0.0.1:8081 | The address and port the relay listens on."
+text = "Keep it as you keep the API's own secrets, and give the sdk:ruleset scope only to keys that stay on your servers: it reads every flag's rules."
+by = ["exempt:advice"]
+
+[[unit]]
+text = "A relay serves one environment, its key's: it answers only for keys of that environment, and forwards a key of another one."
 by = [
-    "test:relay/tests/test_settings.py::test_the_defaults",
-    "test:relay/tests/test_settings.py::test_the_other_settings",
+    "test:relay/tests/test_health.py::test_the_environment_is_the_key_lists",
+    "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_each_flag_through_the_relay_is_the_servers_answer",
 ]
-
-[[unit]]
-text = "RELAY_TIMEOUT_SECONDS | 10 | How long it waits for each step of a request to the server: connecting, sending, reading the answer."
-by = [
-    "test:relay/tests/test_settings.py::test_the_defaults",
-    "test:relay/tests/test_forwarding.py::test_the_timeout_setting_is_the_requests_timeout",
-]
-
-[[unit]]
-text = "CORS_ORIGINS | empty: no CORS headers | The sites a browser may call it from, separated by commas (Browsers)."
-by = [
-    "test:relay/tests/test_settings.py::test_the_defaults",
-    "test:relay/tests/test_settings.py::test_the_other_settings",
-    "test:relay/tests/test_cors.py::test_an_unlisted_sites_answer_has_no_cors_header",
-]
-
-[[unit]]
-text = "A value it cannot use stops it before it listens, with one of these lines on standard error and exit status 2:"
-by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
-
-[[unit]]
-text = "Setting | Line"
-by = ["exempt:label"]
-
-[[unit]]
-text = "CONTROLVAR_API_URL | CONTROLVAR_API_URL is required: the Controlvar server's URL, such as https://controlvar.example.com."
-by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
-
-[[unit]]
-text = "CONTROLVAR_API_URL | CONTROLVAR_API_URL must be an http:// or https:// URL with no user, path, query or fragment."
-by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
-
-[[unit]]
-text = "RELAY_SERVER_HOST | RELAY_SERVER_HOST must be a host name with an optional port, such as controlvar.example.com, with no scheme, path, user or space."
-by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
-
-[[unit]]
-text = "RELAY_LISTEN | RELAY_LISTEN must be a host and a port, such as 127.0.0.1:8081."
-by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
-
-[[unit]]
-text = "RELAY_TIMEOUT_SECONDS | RELAY_TIMEOUT_SECONDS must be a number of seconds above 0, such as 10."
-by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
-
-[[unit]]
-text = "CORS_ORIGINS | CORS_ORIGINS may not contain : list the sites instead."
-by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
-
-[[unit]]
-text = "CORS_ORIGINS | CORS_ORIGINS must be origins such as https://app.example.com, separated by commas, with no path."
-by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
 
 [[unit]]
 text = "Point an SDK at it"
@@ -331,6 +385,262 @@ text = "A key without the sdk:ruleset scope gets the server's 403 there, as it d
 by = ["test:backend/tests/integration/relay/test_relay_forwards_to_the_server.py::test_a_key_without_the_ruleset_scope_gets_the_servers_403_through_the_relay"]
 
 [[unit]]
+text = "A flag such an SDK sends to the server goes to the relay, which answers it or forwards it."
+by = [
+    "test:relay/tests/test_local_sdk_through_the_relay.py::test_a_key_created_after_the_relays_last_poll_is_forwarded_then_answered_locally",
+    "test:relay/tests/test_answers.py::test_every_vector_case_is_answered_locally_or_forwarded_once",
+]
+
+[[unit]]
+text = "How old its answers can be"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The relay asks the server again every 30 seconds, give or take 10% (RELAY_REFRESH_INTERVAL_SECONDS, at least 5 seconds), so a flag it answers itself serves a change within 33 seconds."
+by = [
+    "test:backend/tests/unit/sdk/test_kill_switch_numbers.py::test_the_flag_relays_timings_are_the_numbers_the_page_states",
+    "test:relay/tests/test_polls.py::test_the_delays_are_the_interval_with_jitter_and_an_exact_capped_backoff",
+    "test:relay/tests/test_polls.py::test_a_flag_turned_off_is_answered_off_after_the_next_poll",
+]
+
+[[unit]]
+text = "An SDK in server mode behind it keeps an answer for its cache lifetime, so it serves the change within 5 minutes 33 seconds with the defaults (Turning a flag off)."
+by = ["test:backend/tests/unit/sdk/test_kill_switch_numbers.py::test_the_flag_relays_timings_are_the_numbers_the_page_states"]
+
+[[unit]]
+text = "A local-evaluation SDK fetches the server's ruleset through the relay and keeps its own 33 seconds."
+by = [
+    "test:relay/tests/test_local_sdk_through_the_relay.py::test_the_sdks_conditional_refresh_gets_the_servers_304_and_keeps_its_ruleset",
+    "test:backend/tests/unit/sdk/test_kill_switch_numbers.py::test_the_flag_relays_timings_are_the_numbers_the_page_states",
+]
+
+[[unit]]
+text = "While the relay cannot reach the server it answers from the ruleset and key list it last got, with no time limit unless RELAY_MAX_STALE_SECONDS is set, and asks again later each time, up to 5 minutes apart, so once the server answers again a change can take up to 5 minutes more."
+by = [
+    "test:relay/tests/test_polls.py::test_with_no_stale_limit_the_relay_answers_however_old",
+    "test:relay/tests/test_polls.py::test_an_unreachable_server_keeps_what_is_held",
+    "test:relay/tests/test_polls.py::test_the_delays_are_the_interval_with_jitter_and_an_exact_capped_backoff",
+]
+
+[[unit]]
+text = "Past RELAY_MAX_STALE_SECONDS it answers no flag check itself and forwards every one."
+by = [
+    "test:relay/tests/test_polls.py::test_past_the_stale_limit_nothing_is_answered_and_within_it_everything_is",
+    "test:relay/tests/test_health.py::test_stale_within_the_limit_is_still_ready",
+]
+
+[[unit]]
+text = "If the server refuses the relay's key (401 or 403) or has no route the relay asks (404), the relay drops both, forwards every check, and asks again every 10 minutes."
+by = [
+    "test:relay/tests/test_polls.py::test_the_relays_key_refused_drops_both_documents_for_ten_minutes",
+    "test:relay/tests/test_polls.py::test_a_404_means_a_server_too_old_and_drops_both",
+]
+
+[[unit]]
+text = "While the server is down"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Nobody can turn a flag off while the server is down: the switch, the API and safety rollbacks run on the server."
+by = ["exempt:theory"]
+
+[[unit]]
+text = "The relay answers the flag checks it can, from what it holds, and every request it forwards gets 502 or 504."
+by = [
+    "test:relay/tests/test_polls.py::test_a_poll_held_open_does_not_hold_a_flag_check",
+    "test:relay/tests/test_store.py::test_a_relay_restarted_while_the_server_is_down_answers_from_its_files",
+    "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
+]
+
+[[unit]]
+text = "A key the server stops accepting meanwhile keeps getting the relay's answers until the relay reaches the server again; while the relay can reach it, until its next poll."
+by = [
+    "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_a_key_the_server_stops_accepting_is_forwarded_after_the_next_poll",
+    "test:relay/tests/test_polls.py::test_with_no_stale_limit_the_relay_answers_however_old",
+]
+
+[[unit]]
+text = "A key created meanwhile is forwarded, and gets 502 or 504."
+by = [
+    "test:relay/tests/test_local_sdk_through_the_relay.py::test_a_key_created_after_the_relays_last_poll_is_forwarded_then_answered_locally",
+    "test:relay/tests/test_answers.py::test_any_other_key_is_forwarded_and_the_server_answers",
+]
+
+[[unit]]
+text = "The data directory"
+by = ["exempt:label"]
+
+[[unit]]
+text = "With RELAY_DATA_DIR set, the relay keeps the ruleset and the key list there and reads them back when it starts, so a relay restarted while the server is down answers as before, its answers as old as the files."
+by = [
+    "test:relay/tests/test_store.py::test_a_relay_restarted_while_the_server_is_down_answers_from_its_files",
+    "test:relay/tests/test_store.py::test_a_304_rewrites_the_stored_time",
+]
+
+[[unit]]
+text = "Each file is written whole, with mode 0600; a file the relay cannot use is named in its log and left out."
+by = [
+    "test:relay/tests/test_store.py::test_each_document_is_kept_in_a_file_of_mode_0600_named_by_kind_schema_and_tag",
+    "test:relay/tests/test_store.py::test_a_write_cut_off_before_the_rename_leaves_the_old_file",
+    "test:relay/tests/test_store.py::test_a_file_the_relay_cannot_use_is_named_in_the_log_and_ignored",
+]
+
+[[unit]]
+text = "The files hold every flag's rules, the values in them included, and the hashes of the environment's API keys: keep the directory as you keep the key."
+by = ["test:relay/tests/test_store.py::test_each_document_is_kept_in_a_file_of_mode_0600_named_by_kind_schema_and_tag"]
+
+[[unit]]
+text = "Without it the relay keeps nothing, and after a restart answers no flag check itself until it reaches the server."
+by = ["test:relay/tests/test_store.py::test_without_a_data_directory_nothing_is_written"]
+
+[[unit]]
+text = "Reports"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The server counts every flag check it answers, and safety monitoring divides the errors applications report by that count."
+by = ["exempt:theory"]
+
+[[unit]]
+text = "Every minute, and once more when it stops, the relay sends the server the number of checks it answered itself (POST /api/v1/tracking/evaluations, under its own key); a check it forwards is counted by the server."
+by = [
+    "test:relay/tests/test_reports.py::test_n_checks_answered_locally_are_reported_as_n_and_forwarded_ones_never",
+    "test:relay/tests/test_polls.py::test_the_loop_polls_and_reports_on_their_own_timetables",
+    "test:relay/tests/test_reports.py::test_a_report_goes_under_the_relays_key_to_its_server_host",
+    "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_local_answers_are_reported_and_recorded_exactly",
+]
+
+[[unit]]
+text = "Each report is sent once."
+by = ["test:relay/tests/test_reports.py::test_a_report_is_sent_once_and_never_again"]
+
+[[unit]]
+text = "The server records at most 100,000 a minute for one key and flag, so above about 1,667 checks a second of one flag through one relay the rest are not counted, and that flag's error rate reads higher than it is: an automatic rollback can come sooner."
+by = [
+    "test:relay/tests/test_reports.py::test_what_the_server_did_not_record_is_counted_by_its_code",
+    "test:backend/tests/unit/services/test_sdk_evaluation_service.py::test_the_ceilings_are_the_specified_values",
+]
+
+[[unit]]
+text = "A relay whose key is not a production key gets every count back as environment, because the server records counts in production only; that is expected."
+by = [
+    "test:relay/tests/test_reports.py::test_a_non_production_relays_reports_all_come_back_environment",
+    "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_a_staging_relays_reports_come_back_environment_and_record_nothing",
+]
+
+[[unit]]
+text = "Health"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Path | Answer"
+by = ["exempt:label"]
+
+[[unit]]
+text = "GET /health/live | 200 while the relay runs"
+by = ["test:relay/tests/test_health.py::test_live_is_200_whatever_the_relay_holds"]
+
+[[unit]]
+text = "GET /health/ready | 200 while it holds a ruleset and a key list it may answer from, stale ones included; otherwise 503"
+by = [
+    "test:relay/tests/test_health.py::test_nothing_held_is_not_ready",
+    "test:relay/tests/test_health.py::test_stale_within_the_limit_is_still_ready",
+    "test:relay/tests/test_health.py::test_the_relays_key_refused_is_not_ready",
+    "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_the_relays_own_key_revoked_leaves_it_not_ready_with_no_files",
+]
+
+[[unit]]
+text = "GET /health | 200 with the fields below, or 503 when status is no_ruleset"
+by = [
+    "test:relay/tests/test_health.py::test_nothing_held_is_not_ready",
+    "test:relay/tests/test_health.py::test_ready_and_ok_once_both_documents_are_held",
+]
+
+[[unit]]
+text = "Field | What it is"
+by = ["exempt:label"]
+
+[[unit]]
+text = "status | ok; stale when the last poll failed and it answers from what it holds; no_ruleset when it has nothing it may answer from"
+by = [
+    "test:relay/tests/test_health.py::test_stale_within_the_limit_is_still_ready",
+    "test:relay/tests/test_health.py::test_nothing_held_is_not_ready",
+    "test:relay/tests/test_health.py::test_ready_and_ok_once_both_documents_are_held",
+]
+
+[[unit]]
+text = "flag_environment | The environment its key belongs to"
+by = [
+    "test:relay/tests/test_health.py::test_the_environment_is_the_key_lists",
+    "test:relay/tests/test_health.py::test_ready_and_ok_once_both_documents_are_held",
+]
+
+[[unit]]
+text = "ruleset_schema | The ruleset's format, 1"
+by = ["test:relay/tests/test_health.py::test_ready_and_ok_once_both_documents_are_held"]
+
+[[unit]]
+text = "ruleset_version | The ruleset's version, its ETag"
+by = ["test:relay/tests/test_health.py::test_ready_and_ok_once_both_documents_are_held"]
+
+[[unit]]
+text = "ruleset_age_seconds | Seconds since the server last confirmed the ruleset"
+by = [
+    "test:relay/tests/test_health.py::test_ready_and_ok_once_both_documents_are_held",
+    "test:relay/tests/test_health.py::test_stale_within_the_limit_is_still_ready",
+]
+
+[[unit]]
+text = "keys_age_seconds | Seconds since the server last confirmed the key list"
+by = ["test:relay/tests/test_health.py::test_ready_and_ok_once_both_documents_are_held"]
+
+[[unit]]
+text = "last_refresh_at | When a poll last succeeded"
+by = ["test:relay/tests/test_health.py::test_ready_and_ok_once_both_documents_are_held"]
+
+[[unit]]
+text = "last_error | The last poll's failure, one of the sentences under Troubleshooting, or null"
+by = [
+    "test:relay/tests/test_health.py::test_stale_within_the_limit_is_still_ready",
+    "test:relay/tests/test_health.py::test_the_relays_key_refused_is_not_ready",
+]
+
+[[unit]]
+text = "local_flags | Active flags it can answer itself"
+by = ["test:relay/tests/test_health.py::test_ready_and_ok_once_both_documents_are_held"]
+
+[[unit]]
+text = "remote_flags | Active flags it forwards"
+by = ["test:relay/tests/test_health.py::test_ready_and_ok_once_both_documents_are_held"]
+
+[[unit]]
+text = "answered_locally | Flag checks it answered since it started"
+by = ["test:relay/tests/test_health.py::test_health_counts_the_checks_it_answered_and_the_keys_it_did_not_know"]
+
+[[unit]]
+text = "forwarded_unlisted_key | Flag checks it forwarded because their key was not in its list"
+by = ["test:relay/tests/test_health.py::test_health_counts_the_checks_it_answered_and_the_keys_it_did_not_know"]
+
+[[unit]]
+text = "reports | Checks it reported: accepted; not recorded, by the server's reason: ceiling, environment, unknown_flag; and failed, never delivered"
+by = [
+    "test:relay/tests/test_reports.py::test_what_the_server_did_not_record_is_counted_by_its_code",
+    "test:relay/tests/test_reports.py::test_a_report_is_sent_once_and_never_again",
+    "test:relay/tests/test_health.py::test_ready_and_ok_once_both_documents_are_held",
+]
+
+[[unit]]
+text = "No field holds a key, part of one, a user id, a query or the server's URL."
+by = ["test:relay/tests/test_health.py::test_health_never_shows_a_key_a_hash_a_query_a_user_or_the_server"]
+
+[[unit]]
+text = "The health paths take no key, so anyone who can reach the relay can read them."
+by = [
+    "test:relay/tests/test_health.py::test_live_is_200_whatever_the_relay_holds",
+    "test:relay/tests/test_health.py::test_nothing_held_is_not_ready",
+]
+
+[[unit]]
 text = "The Host header"
 by = ["exempt:label"]
 
@@ -358,6 +668,146 @@ text = "Set it rather than adding the relay's name to the server's ALLOWED_HOSTS
 by = ["test:backend/tests/unit/core/test_config_allowed_hosts.py::TestDerivation::test_explicit_wins"]
 
 [[unit]]
+text = "Settings"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The relay reads these from its environment when it starts."
+by = ["test:relay/tests/test_settings.py::test_python_m_reads_the_process_environment"]
+
+[[unit]]
+text = "Setting | Default | What it is"
+by = ["exempt:label"]
+
+[[unit]]
+text = "CONTROLVAR_API_URL | none: required | The server's URL, http:// or https:// with a host and an optional port."
+by = [
+    "test:relay/tests/test_settings.py::test_the_server_url_and_the_host_it_gives",
+    "test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence",
+]
+
+[[unit]]
+text = "CONTROLVAR_SERVER_KEY | none: required | The relay's own API key (Its key)."
+by = [
+    "test:relay/tests/test_settings.py::test_the_defaults",
+    "test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence",
+]
+
+[[unit]]
+text = "RELAY_SERVER_HOST | the host and port of CONTROLVAR_API_URL | The Host header every request to the server carries (The Host header)."
+by = [
+    "test:relay/tests/test_settings.py::test_the_server_url_and_the_host_it_gives",
+    "test:relay/tests/test_settings.py::test_the_host_setting_replaces_the_host",
+    "test:relay/tests/test_forwarding.py::test_host_is_the_servers_own_unless_the_host_setting_names_another",
+]
+
+[[unit]]
+text = "RELAY_LISTEN | 127.0.0.1:8081 | The address and port the relay listens on."
+by = [
+    "test:relay/tests/test_settings.py::test_the_defaults",
+    "test:relay/tests/test_settings.py::test_the_other_settings",
+]
+
+[[unit]]
+text = "RELAY_TIMEOUT_SECONDS | 10 | How long it waits for each step of a request to the server: connecting, sending, reading the answer."
+by = [
+    "test:relay/tests/test_settings.py::test_the_defaults",
+    "test:relay/tests/test_forwarding.py::test_the_timeout_setting_is_the_requests_timeout",
+]
+
+[[unit]]
+text = "RELAY_REFRESH_INTERVAL_SECONDS | 30 | How often it asks the server for the ruleset and the key list (How old its answers can be)."
+by = [
+    "test:relay/tests/test_settings.py::test_the_defaults",
+    "test:relay/tests/test_settings.py::test_the_other_settings",
+    "test:relay/tests/test_polls.py::test_the_delays_are_the_interval_with_jitter_and_an_exact_capped_backoff",
+]
+
+[[unit]]
+text = "RELAY_MAX_STALE_SECONDS | none: no limit | How old a ruleset or key list it still answers from may be."
+by = [
+    "test:relay/tests/test_settings.py::test_the_defaults",
+    "test:relay/tests/test_polls.py::test_past_the_stale_limit_nothing_is_answered_and_within_it_everything_is",
+    "test:relay/tests/test_polls.py::test_with_no_stale_limit_the_relay_answers_however_old",
+]
+
+[[unit]]
+text = "RELAY_DATA_DIR | none: nothing kept | A directory for the ruleset and the key list (The data directory)."
+by = [
+    "test:relay/tests/test_settings.py::test_the_defaults",
+    "test:relay/tests/test_store.py::test_a_relay_restarted_while_the_server_is_down_answers_from_its_files",
+    "test:relay/tests/test_store.py::test_without_a_data_directory_nothing_is_written",
+]
+
+[[unit]]
+text = "CORS_ORIGINS | empty: no CORS headers | The sites a browser may call it from, separated by commas (Browsers)."
+by = [
+    "test:relay/tests/test_settings.py::test_the_defaults",
+    "test:relay/tests/test_settings.py::test_the_other_settings",
+    "test:relay/tests/test_cors.py::test_an_unlisted_sites_answer_has_no_cors_header",
+]
+
+[[unit]]
+text = "A value it cannot use stops it before it listens, with one of these lines on standard error and exit status 2:"
+by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
+
+[[unit]]
+text = "Setting | Line"
+by = ["exempt:label"]
+
+[[unit]]
+text = "CONTROLVAR_API_URL | CONTROLVAR_API_URL is required: the Controlvar server's URL, such as https://controlvar.example.com."
+by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
+
+[[unit]]
+text = "CONTROLVAR_API_URL | CONTROLVAR_API_URL must be an http:// or https:// URL with no user, path, query or fragment."
+by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
+
+[[unit]]
+text = "CONTROLVAR_SERVER_KEY | CONTROLVAR_SERVER_KEY is required: an API key with the sdk:ruleset scope, in the environment this relay serves."
+by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
+
+[[unit]]
+text = "CONTROLVAR_SERVER_KEY | CONTROLVAR_SERVER_KEY must be an API key: printable ASCII with no space."
+by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
+
+[[unit]]
+text = "RELAY_SERVER_HOST | RELAY_SERVER_HOST must be a host name with an optional port, such as controlvar.example.com, with no scheme, path, user or space."
+by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
+
+[[unit]]
+text = "RELAY_LISTEN | RELAY_LISTEN must be a host and a port, such as 127.0.0.1:8081."
+by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
+
+[[unit]]
+text = "RELAY_TIMEOUT_SECONDS | RELAY_TIMEOUT_SECONDS must be a number of seconds above 0, such as 10."
+by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
+
+[[unit]]
+text = "RELAY_REFRESH_INTERVAL_SECONDS | RELAY_REFRESH_INTERVAL_SECONDS must be a number of seconds of at least 5, such as 30."
+by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
+
+[[unit]]
+text = "RELAY_MAX_STALE_SECONDS | RELAY_MAX_STALE_SECONDS must be a number of seconds no lower than RELAY_REFRESH_INTERVAL_SECONDS."
+by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
+
+[[unit]]
+text = "RELAY_DATA_DIR | RELAY_DATA_DIR must be an existing directory, not a link, that the relay's user owns and can write and that group and others cannot write."
+by = [
+    "test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence",
+    "test:relay/tests/test_settings.py::test_the_data_directory_must_be_a_directory_only_the_relay_can_write",
+    "test:relay/tests/test_settings.py::test_the_data_directory_must_be_the_relays_own_and_not_a_link",
+]
+
+[[unit]]
+text = "CORS_ORIGINS | CORS_ORIGINS may not contain : list the sites instead."
+by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
+
+[[unit]]
+text = "CORS_ORIGINS | CORS_ORIGINS must be origins such as https://app.example.com, separated by commas, with no path."
+by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
+
+[[unit]]
 text = "Users' addresses and rate limits"
 by = ["exempt:label"]
 
@@ -375,6 +825,14 @@ by = ["test:backend/tests/unit/infrastructure/test_proxy_headers_trust.py::test_
 [[unit]]
 text = "When it trusts the relay, it counts each application's requests by the application's own address; otherwise every request through the relay counts as the relay's, and the applications behind it share one address's SDK rate limit."
 by = ["test:backend/tests/unit/middleware/test_rate_limiter.py::TestGetClientIp::test_it_uses_the_resolved_client_and_not_the_header"]
+
+[[unit]]
+text = "A flag check the relay answers itself never reaches the server, so neither the server's rate limits nor its DEMO_MODE, which refuses POST /api/v1/feature-flags/evaluate/{flag_key}, apply to it."
+by = [
+    "test:relay/tests/test_answers.py::test_a_listed_key_is_answered_locally",
+    "test:relay/tests/test_answers.py::test_every_vector_case_is_answered_locally_or_forwarded_once",
+    "test:backend/tests/unit/middleware/test_demo_mode_middleware.py::test_the_allow_list_is_eight_posts_under_the_api_prefix",
+]
 
 [[unit]]
 text = "Browsers"
@@ -413,20 +871,31 @@ text = "Logs"
 by = ["exempt:label"]
 
 [[unit]]
-text = "The relay logs one line per request: the method, the path as the table above writes it, the status and the time taken, such as GET /api/v1/feature-flags/evaluate/{flag_key} 200 12.3 ms."
-by = ["test:relay/tests/test_logs.py::test_a_forwarded_request_is_one_line_with_its_template"]
+text = "The relay logs one line per request: the method, the path as the table above writes it, the status, local when the relay answered the request itself or forwarded when it sent it to the server, and the time taken, such as GET /api/v1/feature-flags/evaluate/{flag_key} 200 local 0.4 ms."
+by = [
+    "test:relay/tests/test_logs.py::test_a_forwarded_request_is_one_line_with_its_template",
+    "test:relay/tests/test_logs.py::test_a_check_answered_from_the_ruleset_is_logged_local",
+]
 
 [[unit]]
 text = "A path not in the table is written (not listed)."
 by = ["test:relay/tests/test_logs.py::test_a_path_not_forwarded_is_logged_without_it"]
 
 [[unit]]
-text = "No line holds a flag key or user id from the path, the query or the API key."
+text = "A failed poll or report is logged with its path and the status or the error."
+by = ["test:relay/tests/test_logs.py::test_polls_and_reports_log_no_key_hash_or_server_url"]
+
+[[unit]]
+text = "No line holds a flag key or user id from the path, the query or an API key."
 by = [
     "test:relay/tests/test_logs.py::test_a_forwarded_request_is_one_line_with_its_template",
-    "test:relay/tests/test_logs.py::test_a_path_not_forwarded_is_logged_without_it",
-    "test:relay/tests/test_logs.py::test_a_failed_request_names_the_error_class_only",
+    "test:relay/tests/test_logs.py::test_a_check_answered_from_the_ruleset_is_logged_local",
+    "test:relay/tests/test_logs.py::test_polls_and_reports_log_no_key_hash_or_server_url",
 ]
+
+[[unit]]
+text = "When RELAY_DATA_DIR is not set it says so when it starts: RELAY_DATA_DIR is not set: the relay keeps nothing on disk, so after a restart it answers no flag check itself until it reaches the server."
+by = ["test:relay/tests/test_store.py::test_without_a_data_directory_nothing_is_written"]
 
 [[unit]]
 text = "Troubleshooting"
@@ -456,9 +925,92 @@ text = "502 The flag relay could not reach the Controlvar server. Nothing was se
 by = ["test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504"]
 
 [[unit]]
+text = "502 The Controlvar server's answer is larger than 8388608 bytes, the most the flag relay passes on. | Ask the server for less, or ask it directly."
+by = ["test:relay/tests/test_forwarding.py::test_an_answer_one_byte_over_the_cap_is_502_and_read_no_further"]
+
+[[unit]]
+text = "502 The Controlvar server's answer is compressed more than once, or not with gzip or deflate, so the flag relay does not pass it on. | Something between the relay and the server compressed the answer: point CONTROLVAR_API_URL at the server."
+by = ["test:relay/tests/test_forwarding.py::test_an_answer_compressed_twice_or_otherwise_is_502"]
+
+[[unit]]
+text = "503 from the relay | More than 128 connections at once: put the relay behind your proxy, or run more than one."
+by = ["test:relay/tests/test_forwarding.py::test_uvicorn_serves_a_bounded_number_of_requests_at_once"]
+
+[[unit]]
 text = "504 The Controlvar server did not answer the flag relay in time. The request may have been stored. | The request may have reached the server: send an event again only with its event_id (How events count)."
 by = ["test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504"]
 
 [[unit]]
 text = "The visual editor does not open on your page | The relay answers the editor's sign-in 404: set the script's data-api-url to the server, not the relay (Visual experiments)."
 by = ["test:relay/tests/test_paths.py::test_the_visual_editor_sign_in_is_answered_404_and_never_sent"]
+
+[[unit]]
+text = "/health last_error: The Controlvar server does not accept CONTROLVAR_SERVER_KEY (401): it is unknown, revoked or expired, or its owner is inactive. | Give the relay a key the server accepts (Its key). It forwards every check until then, and asks again every 10 minutes."
+by = [
+    "test:relay/tests/test_polls.py::test_the_relays_key_refused_drops_both_documents_for_ten_minutes",
+    "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_the_relays_own_key_revoked_leaves_it_not_ready_with_no_files",
+]
+
+[[unit]]
+text = "last_error: The Controlvar server refused CONTROLVAR_SERVER_KEY (403): it needs the sdk:ruleset scope and an owner who can change feature flags. | Give the key that scope, or use a key of a user who can change flags."
+by = [
+    "test:relay/tests/test_polls.py::test_the_relays_key_refused_drops_both_documents_for_ten_minutes",
+    "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_without_the_scope_the_relays_key_is_refused_403",
+]
+
+[[unit]]
+text = "last_error: The Controlvar server answered 404 to the relay's poll: the flag relay needs Controlvar 0.50.0 or later. | Upgrade the server."
+by = ["test:relay/tests/test_polls.py::test_a_404_means_a_server_too_old_and_drops_both"]
+
+[[unit]]
+text = "last_error: The Controlvar server sent a ruleset in a format this relay does not read: upgrade the relay. | Run the relay from the server's own release."
+by = [
+    "test:relay/tests/test_polls.py::test_a_ruleset_in_a_format_the_relay_does_not_read_is_dropped",
+    "test:relay/tests/test_polls.py::test_an_unknown_bucketing_is_dropped_too",
+]
+
+[[unit]]
+text = "last_error: The Controlvar server refused the relay's Host header (400): set RELAY_SERVER_HOST to the host the server answers on. | See The Host header."
+by = ["test:relay/tests/test_polls.py::test_a_transient_failure_keeps_what_is_held"]
+
+[[unit]]
+text = "last_error: The Controlvar server answered 429 to the relay's poll: the relay waits for its Retry-After. | The relay shares the server's rate limit with what else runs at its address (Users' addresses and rate limits)."
+by = ["test:relay/tests/test_polls.py::test_a_429_waits_for_its_retry_after_and_at_least_the_interval"]
+
+[[unit]]
+text = "last_error: The relay could not reach the Controlvar server. | The server is down, or CONTROLVAR_API_URL is wrong. The relay answers from what it holds."
+by = ["test:relay/tests/test_polls.py::test_an_unreachable_server_keeps_what_is_held"]
+
+[[unit]]
+text = "last_error: The Controlvar server did not answer the relay's poll in time. | The server is slow or the network is: see RELAY_TIMEOUT_SECONDS."
+by = ["test:relay/tests/test_polls.py::test_an_unreachable_server_keeps_what_is_held"]
+
+[[unit]]
+text = "last_error: The Controlvar server answered the relay's poll with an error. | Look in the server's logs. The relay answers from what it holds."
+by = [
+    "test:relay/tests/test_polls.py::test_a_transient_failure_keeps_what_is_held",
+    "test:relay/tests/test_polls.py::test_the_delays_are_the_interval_with_jitter_and_an_exact_capped_backoff",
+]
+
+[[unit]]
+text = "last_error: The Controlvar server's answer to the relay's poll is not a valid document. | Something between the relay and the server changed the answer: point CONTROLVAR_API_URL at the server."
+by = ["test:relay/tests/test_polls.py::test_a_transient_failure_keeps_what_is_held"]
+
+[[unit]]
+text = "last_error: The Controlvar server's answer to the relay's poll is larger than the relay reads. | The ruleset or the key list is larger than 8 MiB."
+by = ["test:relay/tests/test_polls.py::test_an_answer_over_the_cap_keeps_what_is_held"]
+
+[[unit]]
+text = "last_error: The relay's poll failed before it had an answer. | Look in the relay's log for the error."
+by = ["test:relay/tests/test_polls.py::test_an_unexpected_error_is_a_failed_cycle_never_a_crash"]
+
+[[unit]]
+text = "The log line A file in RELAY_DATA_DIR is not used: it is not a regular file of the relay's own with mode 0600, or holds no valid document. | The relay starts without it and writes a new one at its next poll."
+by = [
+    "test:relay/tests/test_store.py::test_a_file_the_relay_cannot_use_is_named_in_the_log_and_ignored",
+    "test:relay/tests/test_store.py::test_a_link_in_place_of_a_file_is_not_followed",
+]
+
+[[unit]]
+text = "The log line A file in RELAY_DATA_DIR could not be written or removed; the relay goes on with what it holds in memory. | Check the directory's space and permissions."
+by = ["test:relay/tests/test_store.py::test_a_write_cut_off_before_the_rename_leaves_the_old_file"]

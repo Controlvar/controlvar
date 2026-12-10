@@ -76,6 +76,14 @@ is also one the SDK sends to the server while it is on. Turning off a flag it re
 once its cached answer expires (5 minutes by default), not at the next refresh: turn the flag that
 requires it off too if it must stop sooner.
 
+## Through a flag relay (beta)
+
+A [flag relay](../self-hosting/flag-relay.md) asks the server for the ruleset every 30 seconds,
+give or take 10% (`RELAY_REFRESH_INTERVAL_SECONDS`, at least 5 seconds), so a flag it answers
+itself serves the change within 33 seconds. An SDK in server mode behind it keeps that answer for
+its cache lifetime: within 5 minutes 33 seconds with the defaults. A local-evaluation SDK pointed
+at a relay fetches the server's ruleset through it, so its own 33 seconds hold.
+
 ## While a client cannot reach the API
 
 | Client | What it serves |
@@ -85,6 +93,7 @@ requires it off too if it must stop sooner.
 | A React page rendered with a bootstrap | The answer it was rendered with, until it is reloaded, or for the life of a shared cache entry that serves it. |
 | Every other SDK | The cached answer until its lifetime ends; then the call fails, and the SDK answers as for any failure (see its page). |
 | Local evaluation | The last ruleset it loaded, with no time limit unless you set `maxStaleMs` / `max_stale_seconds`. A failed refresh is tried again later each time, up to 5 minutes apart, so once the API answers again a change can take up to 5 minutes more. A 401, 403 or 404 drops the ruleset at once: every flag then goes to the server, and the ruleset is asked for again every 10 minutes. |
+| A flag relay | Its answers from the last ruleset it got, with no time limit unless you set `RELAY_MAX_STALE_SECONDS`, also after a restart when it keeps `RELAY_DATA_DIR`. A failed poll is tried again later each time, up to 5 minutes apart, so once the API answers again a change can take up to 5 minutes more. A 401, 403 or 404 drops the ruleset at once: every flag check then goes to the server, and the relay asks again every 10 minutes. |
 
 With `@controlvar/js-sdk` 0.2.0 or `controlvar` 0.2.0 and earlier, set `cacheTtlMs` /
 `cache_ttl_seconds` (5 minutes by default) lower if these limits must hold: once those versions

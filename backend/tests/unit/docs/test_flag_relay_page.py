@@ -1,16 +1,18 @@
 """docs/self-hosting/flag-relay.md says what the flag relay does, word for word.
 
-The relay's path table, its fixed sentences, its settings and the headers it
-passes on are read from relay/controlvar_relay/ with ``ast`` (nothing is
-imported: the relay is not on the backend's path) and compared with the page,
-both ways:
+The relay's path table, its fixed sentences, its settings, its health fields
+and the headers and limits it uses are read from relay/controlvar_relay/ with
+``ast`` (nothing is imported: the relay is not on the backend's path) and
+compared with the page, both ways:
 
 * the page's path table is the relay's table, row for row, in its order;
 * every sentence the relay prints or answers is quoted on the page exactly,
   and every sentence the page quotes in code is one of them;
 * the settings table names exactly the variables the relay reads, with its
   defaults, and the refusal table gives each setting's own sentences;
-* the headers, CORS choices and body limit the page names are the relay's.
+* the health table names exactly the fields ``/health`` answers;
+* the headers, CORS choices, limits and log words the page names are the
+  relay's.
 """
 
 from __future__ import annotations
@@ -24,20 +26,49 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 PAGE = REPO_ROOT / "docs" / "self-hosting" / "flag-relay.md"
 RELAY = REPO_ROOT / "relay" / "controlvar_relay"
 
+#: The settings' refusals, in the order the page's refusal table gives them.
+REFUSALS = [
+    "API_URL_REQUIRED",
+    "API_URL_INVALID",
+    "SERVER_KEY_REQUIRED",
+    "SERVER_KEY_INVALID",
+    "SERVER_HOST_INVALID",
+    "LISTEN_INVALID",
+    "TIMEOUT_INVALID",
+    "REFRESH_INVALID",
+    "MAX_STALE_INVALID",
+    "DATA_DIR_INVALID",
+    "CORS_STAR",
+    "CORS_INVALID",
+]
 #: The relay's sentences a reader meets, by module and name.
 SENTENCES = {
     "app": ["NOT_FORWARDED"],
-    "forward": ["TOO_LARGE", "UNREACHABLE", "NO_ANSWER"],
-    "settings": [
-        "API_URL_REQUIRED",
-        "API_URL_INVALID",
-        "SERVER_HOST_INVALID",
-        "LISTEN_INVALID",
-        "TIMEOUT_INVALID",
-        "CORS_STAR",
-        "CORS_INVALID",
+    "forward": [
+        "TOO_LARGE",
+        "UNREACHABLE",
+        "NO_ANSWER",
+        "ANSWER_TOO_LARGE",
+        "ANSWER_CODING",
     ],
+    "settings": REFUSALS + ["POLL_HOST_REFUSED"],
+    "polls": [
+        "KEY_REFUSED_401",
+        "KEY_REFUSED_403",
+        "SERVER_TOO_OLD",
+        "RULESET_FORMAT",
+        "POLL_RATE_LIMITED",
+        "POLL_UNREACHABLE",
+        "POLL_NO_ANSWER",
+        "POLL_ERROR_STATUS",
+        "POLL_INVALID",
+        "POLL_TOO_LARGE",
+        "POLL_FAILED",
+    ],
+    "store": ["NOTHING_KEPT", "FILE_IGNORED", "FILE_NOT_WRITTEN"],
 }
+#: Every module of the relay's, each read for sentences left out of the list.
+MODULES = sorted(path.stem for path in RELAY.glob("*.py"))
 CODE_SPAN = re.compile(r"`([^`\n]+)`")
 
 
@@ -57,7 +88,7 @@ def _evaluate(node: ast.expr, known: Dict[str, Any]) -> Any:
             else part.value
             for part in node.values
         )
-    if isinstance(node, (ast.Tuple, ast.Set)):
+    if isinstance(node, (ast.Tuple, ast.Set, ast.List)):
         return tuple(_evaluate(element, known) for element in node.elts)
     if (
         isinstance(node, ast.Call)
@@ -104,6 +135,22 @@ def read_settings() -> List[str]:
     return names
 
 
+def health_fields() -> Tuple[List[str], List[str]]:
+    """The keys of the dict ``health.body`` returns, and of its ``reports``
+    (``Reporter.totals``: ``accepted``, the codes, ``failed``)."""
+    tree = ast.parse((RELAY / "health.py").read_text(encoding="utf-8"))
+    body = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "body"
+    )
+    returned = next(n for n in ast.walk(body) if isinstance(n, ast.Return))
+    assert isinstance(returned.value, ast.Dict)
+    fields = [key.value for key in returned.value.keys]
+    reports = ["accepted", *constants("reports")["CODES"], "failed"]
+    return fields, reports
+
+
 def page() -> str:
     return PAGE.read_text(encoding="utf-8")
 
@@ -134,28 +181,38 @@ def code_sentences() -> List[str]:
 
 def test_the_path_table_is_the_relays_table():
     paths = constants("paths")
+    actions = {
+        "Forwards it": paths["FORWARD"],
+        "Answers it from the ruleset, or forwards it": paths["ANSWER"],
+    }
     rows: List[Tuple[str, str, str]] = []
-    for cells in table_rows(section("What it forwards")):
+    for cells in table_rows(section("What it answers and forwards")):
         method, path = cells[0].strip("`").split(" ", 1)
-        action = paths["FORWARD"] if cells[1] == "Forwards it" else None
+        action = actions.get(cells[1])
         if cells[1].startswith("Answers `404`"):
             action = paths["REFUSE"]
         rows.append((method, path, action))
     assert rows == list(paths["PATHS"])
     assert len(rows) > 10
+    assert {action for _, _, action in rows} == {
+        paths["FORWARD"],
+        paths["ANSWER"],
+        paths["REFUSE"],
+    }
 
 
 def test_every_sentence_the_relay_gives_is_on_the_page_and_no_other():
     spans = set(CODE_SPAN.findall(page()))
     sentences = code_sentences()
-    assert len(sentences) == 11
+    assert len(sentences) == 33
     assert [s for s in sentences if s not in spans] == []
     quoted = {span for span in spans if " " in span and span.endswith(".")}
     assert sorted(quoted - set(sentences)) == []
 
 
 def test_no_sentence_of_the_relays_is_left_out_of_the_list_above():
-    for module in ("app", "forward", "settings"):
+    assert {"app", "forward", "settings", "polls", "store", "answers"} <= set(MODULES)
+    for module in MODULES:
         listed = set(SENTENCES.get(module, []))
         unlisted = [
             name
@@ -172,13 +229,20 @@ def test_the_settings_table_names_what_the_relay_reads_with_its_defaults():
     rows = {cells[0].strip("`"): cells for cells in table_rows(section("Settings"))}
     read = read_settings()
     assert sorted(rows) == sorted(read)
-    assert len(read) == 5
+    assert len(read) == 9
     defaults = constants("settings")
     assert rows["RELAY_LISTEN"][1] == f"`{defaults['DEFAULT_LISTEN']}`"
     assert (
         rows["RELAY_TIMEOUT_SECONDS"][1] == f"`{defaults['DEFAULT_TIMEOUT_SECONDS']:g}`"
     )
+    assert (
+        rows["RELAY_REFRESH_INTERVAL_SECONDS"][1]
+        == f"`{defaults['DEFAULT_REFRESH_INTERVAL_SECONDS']}`"
+    )
     assert rows["CONTROLVAR_API_URL"][1] == "none: required"
+    assert rows["CONTROLVAR_SERVER_KEY"][1] == "none: required"
+    assert rows["RELAY_MAX_STALE_SECONDS"][1] == "none: no limit"
+    assert rows["RELAY_DATA_DIR"][1] == "none: nothing kept"
 
 
 def test_the_refusal_table_gives_each_setting_its_own_sentences():
@@ -187,25 +251,47 @@ def test_the_refusal_table_gives_each_setting_its_own_sentences():
     rows = [
         (cells[0].strip("`"), cells[1].strip("`")) for cells in table_rows(refusals)
     ]
-    settings_sentences = [constants("settings")[n] for n in SENTENCES["settings"]]
+    settings_sentences = [constants("settings")[n] for n in REFUSALS]
     assert [line for _, line in rows] == settings_sentences
     assert all(line.split(" ", 1)[0] == name for name, line in rows)
 
 
-def test_the_headers_cors_and_limit_the_page_names_are_the_relays():
+def test_the_health_table_names_the_fields_health_answers():
+    fields, reports = health_fields()
+    tables = section("Health").split("\n\n")
+    named = next(t for t in tables if t.startswith("| Field |"))
+    assert [cells[0].strip("`") for cells in table_rows(named)] == fields
+    reports_row = next(cells for cells in table_rows(named) if cells[0] == "`reports`")
+    assert CODE_SPAN.findall(reports_row[1]) == reports
+    paths = [cells[0].strip("`") for cells in table_rows(section("Health"))]
+    assert paths == [f"GET {p.decode()}" for p in constants("health")["PATHS"]]
+    statuses = set(CODE_SPAN.findall(section("Health")))
+    health = constants("health")
+    assert {health["OK"], health["STALE"], health["NO_RULESET"]} <= statuses
+
+
+def test_the_headers_cors_limits_and_log_words_the_page_names_are_the_relays():
     forward = constants("forward")
     app = constants("app")
-    text = " ".join(section("What it forwards").split())
+    text = " ".join(section("What it answers and forwards").split())
     sentence = next(s for s in text.split(". ") if "of the request's headers only" in s)
     named = {span.lower() for span in CODE_SPAN.findall(sentence)}
     assert named == set(forward["FORWARDED_REQUEST_HEADERS"])
 
     limit = forward["MAX_BODY_BYTES"]
     assert f"{limit // 2**20} MiB ({limit:,} bytes)" in text
+    answer_limit = forward["MAX_ANSWER_BYTES"]
+    assert f"{answer_limit // 2**20} MiB ({answer_limit:,} bytes)" in text
+
+    concurrency = constants("__main__")["LIMIT_CONCURRENCY"]
+    assert f"at most {concurrency} connections at once" in " ".join(
+        section("Run it").split()
+    )
 
     browsers = set(CODE_SPAN.findall(section("Browsers")))
     assert set(app["CORS_METHODS"]) <= browsers
     assert {"Content-Type", "X-API-Key"} <= browsers & set(app["CORS_REQUEST_HEADERS"])
 
-    assert f"`{app['NOT_LISTED']}`" in section("Logs")
+    logs = set(CODE_SPAN.findall(section("Logs")))
+    assert {app["NOT_LISTED"], app["LOCAL"], app["FORWARDED"]} <= logs
     assert f"`{constants('settings')['DEFAULT_LISTEN']}`" in section("Run it")

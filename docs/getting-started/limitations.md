@@ -143,7 +143,12 @@ views a second is in that range.
 
 | What you might expect | What happens instead |
 |---|---|
-| Flag checks answered by the flag relay while the server is down | The [flag relay](../self-hosting/flag-relay.md) only forwards for now: while it cannot reach the server, every request it forwards is answered `502` or `504`. A local-evaluation SDK that already holds the ruleset keeps answering from it. |
+| Every flag check answered by the flag relay while the server is down | The [flag relay](../self-hosting/flag-relay.md) answers only the flags its ruleset lets it answer. A flag with a split, a rule with its own value, a prerequisite or an operator only the server evaluates is forwarded, so while the relay cannot reach the server it is answered `502` or `504`, as is every other request it forwards. A local-evaluation SDK that already holds the ruleset keeps answering from it. |
+| A key removed while the flag relay cannot reach the server stops working there at once | It keeps getting the relay's answers until the relay reaches the server again, unless `RELAY_MAX_STALE_SECONDS` is set. While the relay can reach the server, a removed key keeps them until the relay's next poll, about 30 seconds. |
+| A key created while the flag relay cannot reach the server answered by it | The relay forwards a key its list does not hold, so that key gets `502` or `504` until the relay reaches the server again. |
+| An API key's last use updated by every flag check | A check the flag relay answers itself never reaches the server, so it leaves the key's `last_used_at` as it was. |
+| Flag changes pushed to the flag relay | The relay polls the server, every 30 seconds by default; nothing is pushed to it. |
+| One flag relay for several environments | A relay answers only for the keys of its own key's environment, and forwards the others. Run one relay per environment. |
 | The flag relay as an image, in Docker Compose or in the Helm chart | It runs from source only, in a clone of this repository. |
 | The visual editor opened on a page whose script points at the flag relay | The relay answers the editor's sign-in `404`. Set the script's `data-api-url` to the server, not the relay. |
 
