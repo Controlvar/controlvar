@@ -11,13 +11,18 @@ caught. Two checks, because each misses what the other sees:
   ``__import__`` with a literal name included, naming the file and line;
 * (b) a fresh ``python -I`` that refuses those packages from a meta-path
   finder, then imports every module and computes one reference, one flag
-  bucket, one holdout bucket and one exclusion choice (an import inside a
-  function runs only when it is called). It has to be
+  bucket, one holdout bucket and one exclusion choice, and loads the shipped
+  journey key (an import inside a function runs only when it is called). It
+  has to be
   a fresh process: in this one ``backend`` is imported already, so a blocker
   here would refuse nothing.
 
 Adding ``from backend.app.core.consistent_hash import bucket_of`` to
 ``generator.py`` fails both.
+
+The journey checker (``tests/ground_truth/journey_check.py``) is an HTTP client,
+so it may import httpx too, and nothing else outside the standard library and
+the library: the same two checks hold it, with httpx allowed.
 """
 
 from __future__ import annotations
@@ -50,6 +55,20 @@ BLOCKED = (
     "aiohttp",
     "pytest",
     *NETWORK,
+)
+#: The shipped journey key the fresh interpreter loads.
+KEY = LIBRARY_ROOT / "journeys" / "version-gated-rollout.toml"
+#: The journey checker: the library, httpx and the standard library only.
+CHECKER = LIBRARY_ROOT / "journey_check.py"
+CHECKER_ALLOWED = set(sys.stdlib_module_names) | {"httpx", "ground_truth"}
+CHECKER_BLOCKED = (
+    "backend",
+    "modules",
+    "docs_runner",
+    "requests",
+    "urllib3",
+    "aiohttp",
+    "pytest",
 )
 
 
@@ -97,6 +116,7 @@ def test_the_scan_reads_every_module():
         "targeting",
         "holdout",
         "exclusion",
+        "journey",
     }
 
 
@@ -129,8 +149,8 @@ sys.meta_path.insert(0, Refuse())
 sys.path.insert(0, {root!r})
 
 from ground_truth import (
-    contract, exclusion, faults, generator, hashing, holdout, ledger, reference, seed,
-    targeting,
+    contract, exclusion, faults, generator, hashing, holdout, journey, ledger, reference,
+    seed, targeting,
 )
 
 assert seed.SEED >= 0
@@ -171,6 +191,8 @@ chosen = exclusion.choose(
     ["c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f", "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
      "7c8d9e0f-1a2b-4c3d-9e4f-5a6b7c8d9e0f"],
 )
+key = journey.load({key!r})
+rows = sum(len(moment.rows) for moment in key.moments)
 leaked = sorted(
     m for m in sys.modules
     if any(m == b or m.startswith(b + ".") for b in BLOCKED)
@@ -180,11 +202,12 @@ print("independent", len(plan.ops), comparison[0].p_value, srm)
 print("flag bucket", flag)
 print("holdout bucket", held)
 print("exclusion choice", chosen)
+print("journey rows", rows)
 """
 
 
 def test_a_fresh_interpreter_that_refuses_the_product_runs_the_library():
-    script = _SCRIPT.format(blocked=set(BLOCKED), root=str(LIBRARY_ROOT))
+    script = _SCRIPT.format(blocked=set(BLOCKED), root=str(LIBRARY_ROOT), key=str(KEY))
     result = subprocess.run(
         [sys.executable, "-I", "-c", script],
         capture_output=True,
@@ -201,3 +224,59 @@ def test_a_fresh_interpreter_that_refuses_the_product_runs_the_library():
     assert "exclusion choice 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d" in result.stdout, (
         result.stdout
     )
+    # The version-gated rollout's key: 53 rows over six moments read from the
+    # server, 15 from the history plan.
+    assert "journey rows 68\n" in result.stdout, result.stdout
+
+
+def test_the_checker_imports_only_the_standard_library_httpx_and_the_library():
+    offenders = [
+        f"{CHECKER.name}:{line} imports {name}"
+        for line, name in _imports(ast.parse(CHECKER.read_text(encoding="utf-8")))
+        if name.split(".")[0] not in CHECKER_ALLOWED
+    ]
+    assert offenders == []
+
+
+_CHECKER_SCRIPT = """
+import importlib.abc
+import sys
+
+BLOCKED = {blocked!r}
+
+
+class Refuse(importlib.abc.MetaPathFinder):
+    def find_spec(self, name, path=None, target=None):
+        if any(name == b or name.startswith(b + ".") for b in BLOCKED):
+            raise ImportError("the journey checker may not import " + name)
+        return None
+
+
+sys.meta_path.insert(0, Refuse())
+sys.path.insert(0, {root!r})
+
+import journey_check
+
+loaded = sorted(
+    m for m in sys.modules
+    if any(m == b or m.startswith(b + ".") for b in BLOCKED)
+)
+print("refused and loaded", loaded)
+print("checker exits", journey_check.EXIT_PASS, journey_check.EXIT_FAILED,
+      journey_check.EXIT_REFUSED, journey_check.EXIT_UNREACHABLE)
+"""
+
+
+def test_a_fresh_interpreter_that_refuses_the_product_imports_the_checker():
+    script = _CHECKER_SCRIPT.format(
+        blocked=set(CHECKER_BLOCKED), root=str(LIBRARY_ROOT)
+    )
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "refused and loaded []" in result.stdout, result.stdout
+    assert "checker exits 0 1 2 4" in result.stdout, result.stdout
