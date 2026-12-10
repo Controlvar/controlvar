@@ -99,6 +99,14 @@ regexes = [
   '''^SECRET-DETAIL-7f3a$''',
   # backend/tests/unit/schemas/test_auth_schemas.py
   '''^eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.\.\.$''',
+  # Each entry under the flag converter's vendored test file below is its
+  # sample data: a made-up identifier, not a credential.
+  # backend/tests/unit/scripts/fixtures/launchdarkly/sdk-test-harness-server-side-eval.yml
+  '''^flag-with-prereq1$''',
+  # backend/tests/unit/scripts/fixtures/launchdarkly/sdk-test-harness-server-side-eval.yml
+  '''^flag-with-prereq1-and-prereq2$''',
+  # backend/tests/unit/scripts/fixtures/launchdarkly/sdk-test-harness-server-side-eval.yml
+  '''^flag-with-prereq3$''',
   # backend/tests/unit/scripts/test_chart_kind_previous_fallback.py
   # backend/tests/unit/scripts/test_chart_kind_previous_public.py
   '''^c3R1YjpzdHVi$''',
