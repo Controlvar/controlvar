@@ -1337,6 +1337,11 @@ async def update_experiment(
             experiment whose `split_url_config` does not match its variants.
             An empty or repeating `metrics` is refused before the
             experiment's existence or its state is checked.
+            Also (#2415): a request sending `metrics` that leaves out or
+            renames the metric `variance_reduction_config.covariate_metric_id`
+            names (the config sent, else the stored one) while its method is
+            `cuped` or `cuped_plus`, at `["body", "metrics"]` with the type
+            `covariate_metric_removed`; nothing is written.
             Also (#1545): `visual_config: null` on a visual draft, and
             `visual_config` on a draft with a scheduled start, at
             `["body", "visual_config"]`; and, at the field the rule is about,
@@ -1349,6 +1354,11 @@ async def update_experiment(
 
     A variant sent without `visual_changes` keeps the page changes stored
     for the variant of the same name; `visual_changes: null` removes them.
+
+    A request sending `metrics` keeps the CUPED covariate
+    (`variance_reduction_config.covariate_metric_id`) on the new metric with
+    exactly the same name. Under `none` or `winsorization`, one that leaves
+    out or renames that metric stores `covariate_metric_id` as null.
     """
     return await _apply_experiment_update(
         db, experiment_id, experiment_in, current_user, cache_control
@@ -1568,7 +1578,7 @@ async def _apply_experiment_update(
                     {
                         "loc": ["body", err.field],
                         "msg": err.message,
-                        "type": "value_error",
+                        "type": err.error_type,
                     }
                 ],
             )
@@ -2605,6 +2615,8 @@ async def clone_experiment(
       name limit when the source's name is long
     - Be in DRAFT status
     - Have the same variants, metrics, and configuration as the original
+    - Have its CUPED covariate (`variance_reduction_config.covariate_metric_id`)
+      on its own copy of the metric the original's names
     - Have the current user as the owner
 
     This is useful for creating variations of existing experiments or repeating

@@ -14,10 +14,14 @@ metric, and the CUPED results listed every metric as
   metrics are created as Alpha, Mid, Zeta and saved as Mid, Zeta, Alpha, so
   pairing old and new metrics by position is wrong whether the old ones are
   read in name order or in the order they were created.
-* Names match exactly: a save that sends "alpha" or " Alpha " in place of
-  "Alpha" keeps the stored id as it is.
-* A save that leaves the covariate's metric out keeps the stored id as it is,
-  so it names none of the experiment's metrics.
+* Names match exactly, so a save that sends "alpha" or " Alpha " in place of
+  "Alpha" renames it. Under ``cuped`` and ``cuped_plus`` a save that leaves
+  out or renames the covariate's metric answers 422 at ``["body", "metrics"]``
+  with the type ``covariate_metric_removed`` and changes nothing; under
+  ``none`` and ``winsorization`` it answers 200 and stores the covariate as
+  null. Sending the config in the same request (another metric, a null
+  covariate, another method, or a null config) is the way out.
+* Every other refusal of an analysis config keeps the type ``value_error``.
 * A covariate that names none of the experiment's metrics is kept as it is,
   and the save answers 200. Ids match as the CUPED results read them,
   ``str(metric.id)``, so the upper-case form of a metric's id names no metric.
@@ -49,6 +53,10 @@ from backend.app.models.assignment import Assignment
 from backend.app.models.event import Event
 from backend.app.models.experiment import Experiment, ExperimentStatus
 from backend.app.models.user import User, UserRole
+from backend.app.services.experiment_service import (
+    BAYESIAN_CONFIG_CLEAR_MESSAGE,
+    COVARIATE_METRIC_REMOVED_MESSAGE,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.requires_db]
 
@@ -124,9 +132,10 @@ def headers(db_session):
     return {"Authorization": f"Bearer {create_local_access_token(user)}"}
 
 
-def _create(client, headers, suffix):
-    """A draft with the metrics CREATED, each with its own event, and CUPED
-    on with the covariate naming Alpha. Returns its id and Alpha's id."""
+def _create(client, headers, suffix, method="cuped", **config):
+    """A draft with the metrics CREATED, each with its own event, and
+    *method* (CUPED unless given) with the covariate naming Alpha, stored by
+    a PUT of the config alone. Returns its id and Alpha's id."""
     response = client.post(
         f"{EXPERIMENTS}/",
         headers=headers,
@@ -148,7 +157,7 @@ def _create(client, headers, suffix):
     assert response.status_code == 201, response.text
     experiment_id = response.json()["id"]
     alpha = _ids(_get(client, headers, experiment_id))["Alpha"]
-    _set_config(client, headers, experiment_id, alpha)
+    _set_config(client, headers, experiment_id, alpha, method, **config)
     return experiment_id, alpha
 
 
@@ -166,15 +175,16 @@ def _covariate(experiment):
     return experiment["variance_reduction_config"]["covariate_metric_id"]
 
 
-def _set_config(client, headers, experiment_id, covariate):
+def _set_config(client, headers, experiment_id, covariate, method="cuped", **config):
     """A PUT of the config alone: it stores the covariate as sent."""
     response = client.put(
         f"{EXPERIMENTS}/{experiment_id}",
         headers=headers,
         json={
             "variance_reduction_config": {
-                "method": "cuped",
+                "method": method,
                 "covariate_metric_id": covariate,
+                **config,
             }
         },
     )
@@ -237,40 +247,206 @@ def test_a_design_save_in_another_order_keeps_the_covariate_on_its_metric(
     assert ids["Alpha"] != alpha
 
 
+#: How a design save takes away the covariate's metric, Alpha: left out, or
+#: renamed by case or by spaces (each another metric: names match exactly).
+WITHOUT_ALPHA = {
+    "left out": {"order": ("Mid", "Zeta")},
+    "renamed alpha": {"rename": {"Alpha": "alpha"}},
+    "renamed spaced": {"rename": {"Alpha": " Alpha "}},
+}
+
+
+def _without_alpha(experiment, change):
+    """The design save *change* names, and the name it sends for Alpha."""
+    how = WITHOUT_ALPHA[change]
+    return _design_body(experiment, **how), how.get("rename", {}).get("Alpha")
+
+
 @pytest.mark.regression
-@pytest.mark.parametrize("renamed", ["alpha", " Alpha "])
-def test_a_metric_renamed_by_case_or_spaces_is_another_metric(client, headers, renamed):
-    experiment_id, alpha = _create(client, headers, uuid.uuid4().hex[:8])
+@pytest.mark.parametrize("method", ["cuped", "cuped_plus"])
+@pytest.mark.parametrize("change", list(WITHOUT_ALPHA))
+def test_a_design_save_without_the_covariate_metric_is_refused_under_cuped(
+    client, headers, method, change
+):
+    experiment_id, alpha = _create(client, headers, uuid.uuid4().hex[:8], method)
     before = _get(client, headers, experiment_id)
+    body, sent = _without_alpha(before, change)
+
+    response = client.put(f"{EXPERIMENTS}/{experiment_id}", headers=headers, json=body)
+
+    assert response.status_code == 422, response.text
+    for name_or_id in filter(None, ("Alpha", sent, alpha, alpha.upper())):
+        assert name_or_id not in response.text
+    assert response.json()["detail"] == [
+        {
+            "loc": ["body", "metrics"],
+            "msg": COVARIATE_METRIC_REMOVED_MESSAGE,
+            "type": "covariate_metric_removed",
+        }
+    ]
+    after = _get(client, headers, experiment_id)
+    assert _ids(after) == _ids(before)
+    assert after["variance_reduction_config"] == before["variance_reduction_config"]
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("method", ["none", "winsorization"])
+@pytest.mark.parametrize("change", list(WITHOUT_ALPHA))
+def test_a_design_save_without_the_covariate_metric_stores_null_under_other_methods(
+    client, headers, method, change
+):
+    experiment_id, _ = _create(
+        client,
+        headers,
+        uuid.uuid4().hex[:8],
+        method,
+        covariate_lookback_days=14,
+        winsorization_percentile=95.0,
+    )
+    before = _get(client, headers, experiment_id)
+    body, _ = _without_alpha(before, change)
+
+    _save(client, headers, experiment_id, body)
+
+    after = _get(client, headers, experiment_id)
+    config = after["variance_reduction_config"]
+    assert config["covariate_metric_id"] is None
+    assert config == {
+        "method": method,
+        "covariate_metric_id": None,
+        "covariate_lookback_days": 14,
+        "winsorization_percentile": 95.0,
+    }
+    assert sorted(_ids(after)) == sorted(metric["name"] for metric in body["metrics"])
+
+
+#: The config sent with a save that leaves Alpha out, under CUPED, and the
+#: config a fresh GET then gives; ``mid`` is Mid's id before and after.
+WAYS_OUT = {
+    "a null covariate": (
+        lambda mid: {"method": "cuped", "covariate_metric_id": None},
+        lambda config, mid: config["covariate_metric_id"] is None,
+    ),
+    "another metric": (
+        lambda mid: {"method": "cuped", "covariate_metric_id": mid},
+        lambda config, mid: config["covariate_metric_id"] == mid,
+    ),
+    "another method": (
+        lambda mid: {"method": "none"},
+        lambda config, mid: (
+            config["method"] == "none" and config["covariate_metric_id"] is None
+        ),
+    ),
+    "a null config": (lambda mid: None, lambda config, mid: config is None),
+}
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("way", list(WAYS_OUT))
+def test_the_config_sent_with_the_metrics_is_the_way_out(client, headers, way):
+    experiment_id, _ = _create(client, headers, uuid.uuid4().hex[:8])
+    before = _get(client, headers, experiment_id)
+    sent, expected = WAYS_OUT[way]
+    body, _ = _without_alpha(before, "left out")
 
     _save(
         client,
         headers,
         experiment_id,
-        _design_body(before, rename={"Alpha": renamed}),
+        {**body, "variance_reduction_config": sent(_ids(before)["Mid"])},
     )
 
     after = _get(client, headers, experiment_id)
-    assert renamed in _ids(after)
-    assert _covariate(after) == alpha
+    assert "Alpha" not in _ids(after)
+    assert _ids(after)["Mid"] != _ids(before)["Mid"]
+    config = after["variance_reduction_config"]
+    assert expected(config, _ids(after)["Mid"]), config
 
 
 @pytest.mark.regression
-def test_a_design_save_that_leaves_the_covariate_metric_out_keeps_an_id_naming_none(
-    client, headers
-):
-    experiment_id, _ = _create(client, headers, uuid.uuid4().hex[:8])
-    mid = _ids(_get(client, headers, experiment_id))["Mid"]
-    _set_config(client, headers, experiment_id, mid)
+def test_the_method_sent_decides_winsorization_naming_it_stores_null(client, headers):
+    """Stored under CUPED; the save sends winsorization still naming the
+    metric it leaves out: the method sent decides, so the covariate is stored
+    as null and the rest of the config sent is kept."""
+    experiment_id, alpha = _create(client, headers, uuid.uuid4().hex[:8])
     before = _get(client, headers, experiment_id)
+    body, _ = _without_alpha(before, "left out")
+    sent = {
+        "method": "winsorization",
+        "covariate_metric_id": alpha,
+        "covariate_lookback_days": 21,
+        "winsorization_percentile": 90.0,
+    }
 
-    _save(client, headers, experiment_id, _design_body(before, order=("Zeta", "Alpha")))
+    _save(client, headers, experiment_id, {**body, "variance_reduction_config": sent})
 
     after = _get(client, headers, experiment_id)
-    ids = _ids(after)
-    assert set(ids) == {"Zeta", "Alpha"}
-    assert _covariate(after) == mid
-    assert _covariate(after) not in ids.values()
+    assert after["variance_reduction_config"] == {**sent, "covariate_metric_id": None}
+    assert sorted(_ids(after)) == ["Mid", "Zeta"]
+
+
+@pytest.mark.regression
+def test_the_method_sent_decides_cuped_naming_it_is_refused(client, headers):
+    """Stored under winsorization; the save sends CUPED naming the metric it
+    leaves out: the method sent decides, so the save is refused and nothing
+    changes."""
+    experiment_id, alpha = _create(
+        client, headers, uuid.uuid4().hex[:8], "winsorization"
+    )
+    before = _get(client, headers, experiment_id)
+    body, _ = _without_alpha(before, "left out")
+    sent = {"method": "cuped", "covariate_metric_id": alpha}
+
+    response = client.put(
+        f"{EXPERIMENTS}/{experiment_id}",
+        headers=headers,
+        json={**body, "variance_reduction_config": sent},
+    )
+
+    assert response.status_code == 422, response.text
+    for name_or_id in ("Alpha", alpha, alpha.upper()):
+        assert name_or_id not in response.text
+    assert response.json()["detail"] == [
+        {
+            "loc": ["body", "metrics"],
+            "msg": COVARIATE_METRIC_REMOVED_MESSAGE,
+            "type": "covariate_metric_removed",
+        }
+    ]
+    after = _get(client, headers, experiment_id)
+    assert _ids(after) == _ids(before)
+    assert after["variance_reduction_config"] == before["variance_reduction_config"]
+
+
+@pytest.mark.regression
+def test_another_analysis_config_refusal_keeps_the_type_value_error(client, headers):
+    response = client.post(
+        f"{EXPERIMENTS}/",
+        headers=headers,
+        json={
+            "name": f"{PREFIX} bayesian {uuid.uuid4().hex[:8]}",
+            "experiment_type": "a_b",
+            "variants": VARIANTS,
+            "metrics": [{"name": "Alpha", "event_name": "alpha", "is_primary": True}],
+            "bayesian_enabled": True,
+        },
+    )
+    assert response.status_code == 201, response.text
+
+    response = client.put(
+        f"{EXPERIMENTS}/{response.json()['id']}",
+        headers=headers,
+        json={"bayesian_config": None},
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == [
+        {
+            "loc": ["body", "bayesian_config"],
+            "msg": BAYESIAN_CONFIG_CLEAR_MESSAGE,
+            "type": "value_error",
+        }
+    ]
 
 
 @pytest.mark.regression

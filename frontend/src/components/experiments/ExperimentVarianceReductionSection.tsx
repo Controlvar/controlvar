@@ -53,9 +53,10 @@ import {
  * - History is chosen here only: the new-experiment form has no metric ids.
  *   A design save moves the stored id to the new metric with its name, and a
  *   clone to its copy; a design save that leaves that metric out or renames
- *   it, or an id that named none already, leaves it naming none of the
- *   experiment's metrics. The section then says so, and a save keeps that id
- *   until another History is chosen.
+ *   it is refused under cuped or cuped_plus and stores null otherwise. So only
+ *   an id that named none already still names none of the experiment's
+ *   metrics. The section then says so, and a save keeps that id until another
+ *   History is chosen.
  * - What the user has not changed is read from the experiment as it stands,
  *   so an answer from another save on the page (a design save, say) shows at
  *   once.

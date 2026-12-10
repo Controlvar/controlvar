@@ -2360,3 +2360,16 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "PUT /api/v1/experiments/{experiment_id}, POST /api/v1/experiments/{experiment_id}/clone | #2415 | Not additive: under cuped or cuped_plus, a PUT whose metrics leaves out or renames the metric variance_reduction_config.covariate_metric_id names answers 422 at [\"body\", \"metrics\"] with the type covariate_metric_removed and changes nothing, where it answered 200 and kept an id that named none of the experiment's metrics; under none or winsorization it answers 200 and stores covariate_metric_id as null. A PUT that sends metrics keeps the covariate on the new metric with exactly the same name, and a clone points it at its copy of that metric, where both kept the old id. An id that names none of the experiment's metrics is kept as it is. The OpenAPI document changes in the descriptions of these two operations."
+by = [
+    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_clone_names_its_copy_of_the_covariate_metric",
+    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_design_save_in_another_order_keeps_the_covariate_on_its_metric",
+    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_design_save_without_the_covariate_metric_is_refused_under_cuped",
+    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_design_save_without_the_covariate_metric_stores_null_under_other_methods",
+    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_the_config_sent_with_the_metrics_is_the_way_out",
+    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_covariate_naming_no_metric_is_kept_by_a_design_save",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

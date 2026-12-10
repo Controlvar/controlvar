@@ -371,12 +371,21 @@ by = [
 ]
 
 [[unit]]
-text = "It still names none of the experiment's metrics when a design save leaves that metric out or renames it (even by case or spaces), or when it named none already (an id set through the API, say): the section then says so, and History has to be chosen again."
+text = "A design save that leaves that metric out or renames it (even by case or spaces) is refused under CUPED or CUPED+, and under any other method sets History back to each metric's own events."
 by = [
-    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_design_save_that_leaves_the_covariate_metric_out_keeps_an_id_naming_none",
-    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_metric_renamed_by_case_or_spaces_is_another_metric",
+    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_design_save_without_the_covariate_metric_is_refused_under_cuped",
+    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_design_save_without_the_covariate_metric_stores_null_under_other_methods",
+]
+
+[[unit]]
+text = "After a design save or a clone it names none of the experiment's metrics only when it named none before (an id set through the API, say): the section then says so, and History has to be chosen again."
+by = [
     "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_covariate_naming_no_metric_is_kept_by_a_design_save",
-    "test:frontend/src/tests/pages/experiment-detail-cuped.test.tsx::a design save on the page that replaces the metric ids shows the sentence at once, with no reload",
+    "test:backend/tests/unit/services/test_clone_keeps_analysis_settings.py::test_a_clone_keeps_every_analysis_setting",
+    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_design_save_in_another_order_keeps_the_covariate_on_its_metric",
+    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_clone_names_its_copy_of_the_covariate_metric",
+    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_design_save_without_the_covariate_metric_is_refused_under_cuped",
+    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_design_save_without_the_covariate_metric_stores_null_under_other_methods",
     "test:frontend/src/tests/pages/experiment-detail-cuped.test.tsx::%s: the sentence, no metric chosen, and a save keeps the id until another is chosen",
     "test:backend/tests/integration/api/test_cuped_results_api.py::test_x3_a_covariate_metric_that_is_not_the_experiments",
 ]
@@ -661,8 +670,11 @@ text = "no_control_variant / no_treatment_variant | The experiment has no contro
 by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_x2_no_control_and_no_treatment_are_reasons"]
 
 [[unit]]
-text = "covariate_metric_not_found | covariate_metric_id is not one of the experiment's metrics (after a PUT replaced them, say)"
-by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_x3_a_covariate_metric_that_is_not_the_experiments"]
+text = "covariate_metric_not_found | covariate_metric_id is not one of the experiment's metrics (an id set through the API, or one stored before a design save kept it on its metric, say)"
+by = [
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_x3_a_covariate_metric_that_is_not_the_experiments",
+    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_covariate_naming_no_metric_is_kept_by_a_design_save",
+]
 
 [[unit]]
 text = "metric_has_no_event_name | The metric whose event is the history has no event_name"
@@ -1009,3 +1021,26 @@ by = [
     "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_with_no_control_the_sample_size_plan_says_fewer_than_2_users",
     "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_daily_series_with_no_day_says_fewer_than_2_users",
 ]
+
+[[unit]]
+text = "A clone's covariate_metric_id names its own copy of the metric the original's names."
+by = ["test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_clone_names_its_copy_of_the_covariate_metric"]
+
+[[unit]]
+text = "A draft's PUT that sends metrics keeps it on the new metric with exactly the same name."
+by = [
+    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_design_save_in_another_order_keeps_the_covariate_on_its_metric",
+    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_design_save_with_a_config_naming_a_kept_metric_moves_it",
+]
+
+[[unit]]
+text = "Under cuped or cuped_plus, a PUT whose metrics leaves out or renames that metric answers 422 at [\"body\", \"metrics\"] with the type covariate_metric_removed and changes nothing; to remove or rename it, send variance_reduction_config in the same request with another covariate_metric_id, with covariate_metric_id null, or with another method."
+by = [
+    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_design_save_without_the_covariate_metric_is_refused_under_cuped",
+    "test:backend/tests/integration/services/test_cuped_covariate_refusal_writes_nothing.py::test_a_refused_design_save_flushes_and_changes_nothing",
+    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_the_config_sent_with_the_metrics_is_the_way_out",
+]
+
+[[unit]]
+text = "Under none or winsorization it is accepted and stores covariate_metric_id as null."
+by = ["test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_design_save_without_the_covariate_metric_stores_null_under_other_methods"]

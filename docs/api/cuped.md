@@ -166,10 +166,11 @@ page only, because a new experiment's metrics have no ids yet. Neither place off
 `cuped_plus`; one set through the API shows as **CUPED+ (computed as CUPED)** and is kept by
 a save that chooses no other method. A design save and a clone keep a stored
 `covariate_metric_id` on its metric: a design save moves it to the new metric with exactly the
-same name, and a clone to its copy of that metric. It still names none of the experiment's
-metrics when a design save leaves that metric out or renames it (even by case or spaces), or
-when it named none already (an id set through the API, say): the section then says so, and
-History has to be chosen again.
+same name, and a clone to its copy of that metric. A design save that leaves that metric out
+or renames it (even by case or spaces) is refused under CUPED or CUPED+, and under any other
+method sets History back to each metric's own events. After a design save or a clone it names
+none of the experiment's metrics only when it named none before (an id set through the API,
+say): the section then says so, and History has to be chosen again.
 
 The demo data creates `checkout_button_color` with the method `cuped` and a 7-day
 lookback. This reads the setting the experiment stores:
@@ -379,7 +380,7 @@ Three things can surprise:
 | `no_variation` | Neither arm's outcome varies (in each arm nobody, or everybody, converted, or every user's value is the same): there is no standard error to compute |
 | `no_residual_variation` | History predicts every user's outcome exactly in both arms, so the adjusted standard error would be 0 and no p-value can be given |
 | `no_control_variant` / `no_treatment_variant` | The experiment has no control, or no treatment; the row has no variant |
-| `covariate_metric_not_found` | `covariate_metric_id` is not one of the experiment's metrics (after a `PUT` replaced them, say) |
+| `covariate_metric_not_found` | `covariate_metric_id` is not one of the experiment's metrics (an id set through the API, or one stored before a design save kept it on its metric, say) |
 | `metric_has_no_event_name` | The metric whose event is the history has no `event_name` |
 | `result_invalid` | The counts were ones no sample could produce |
 
@@ -401,3 +402,11 @@ and `"Cannot update experiments in active status"` for anyone else who may chang
 experiments. To use another method,
 clone the experiment (`POST /api/v1/experiments/{id}/clone`): the copy is a new experiment,
 a draft, and takes it.
+
+A clone's `covariate_metric_id` names its own copy of the metric the original's names. A
+draft's `PUT` that sends `metrics` keeps it on the new metric with exactly the same name.
+Under `cuped` or `cuped_plus`, a `PUT` whose `metrics` leaves out or renames that metric
+answers `422` at `["body", "metrics"]` with the type `covariate_metric_removed` and changes
+nothing; to remove or rename it, send `variance_reduction_config` in the same request with
+another `covariate_metric_id`, with `covariate_metric_id` `null`, or with another method.
+Under `none` or `winsorization` it is accepted and stores `covariate_metric_id` as `null`.
