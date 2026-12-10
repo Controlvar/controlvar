@@ -21,6 +21,11 @@ What is held, each with the defect that fails it:
 * while Production requires approval the rollback and the pause still go
   ahead at once, and no approval request is filed (the act refused while
   approval is required: the flag kept at 20%, the schedule active);
+* an alert hook (#2217) acting on a flag whose schedule has a guardrail: the
+  next tick leaves the flag the alert rolled back where it is, and with
+  automatic rollbacks off the alert pauses that schedule and it stays paused
+  (the tick resuming it: ``20 != 5``; the alert's pause skipping a schedule
+  with a guardrail: ``'unchanged' != 'paused'``);
 * the rollback runs in its own transaction: one schedule rolled back and
   another advanced in the same tick, under a 2 s lock timeout (a second
   session inside the tick: ``LockNotAvailable``); a guardrail whose act
@@ -91,6 +96,7 @@ from backend.app.models.safety import (
     SafetyRollbackRecord,
     SafetySettings,
 )
+from backend.app.services import alert_hook_service
 from backend.app.services import rollout_guardrails as rg
 from backend.app.services import slack_notifier as slack_module
 from backend.app.services.notification_service import NotificationService
@@ -842,6 +848,76 @@ def test_a_pause_goes_ahead_while_production_requires_approval(
     assert _guardrail(sessions, world).action_result == "automatic_rollbacks_off"
     assert _records(sessions, world) == []
     assert _approval_requests(sessions, world) == 0
+
+
+def _alert_hook_acts(sessions, world, *, percentage: int, switch: bool, reason: str):
+    """An alert hook's act on the world's flag (``act_on_flag``, the
+    receiver's step for each covered flag); its outcome."""
+    session = sessions()
+    try:
+        return alert_hook_service.act_on_flag(
+            session, world["flag"], world["key"], percentage, switch, reason
+        ).outcome
+    finally:
+        session.close()
+
+
+@pytest.mark.regression
+def test_a_guardrail_does_not_raise_a_flag_an_alert_hook_rolled_back(
+    sessions, recording, automatic_rollbacks
+):
+    """An alert hook rolls back a flag whose schedule has a guardrail showing
+    no breach; the next tick leaves the flag where the alert put it and the
+    schedule paused."""
+    automatic_rollbacks(True)
+    world = _world(sessions, percentage=20)
+    _no_harm(sessions, world)
+    _tick(sessions, world)
+    assert _guardrail(sessions, world).state == "no_breach"
+
+    reason = "Alert a-1 from alert hook 'Monitor'"
+    outcome = _alert_hook_acts(
+        sessions, world, percentage=5, switch=True, reason=reason
+    )
+
+    assert outcome == "rolled_back"
+    (record,) = _records(sessions, world)
+    assert (record.trigger_type, record.trigger_reason) == ("alert_hook", reason)
+    assert _schedule_status(sessions, world) == RolloutScheduleStatus.PAUSED
+    _tick(sessions, world)
+    flag = _flag(sessions, world)
+    assert (flag.status, flag.rollout_percentage) == (FeatureFlagStatus.ACTIVE, 5)
+    assert _schedule_status(sessions, world) == RolloutScheduleStatus.PAUSED
+
+
+@pytest.mark.regression
+def test_an_alert_hook_pauses_a_guarded_schedule_with_automatic_rollbacks_off(
+    sessions, recording, automatic_rollbacks
+):
+    """With automatic rollbacks off an alert hook rolls nothing back and
+    pauses the flag's active schedule, one with a guardrail; the next tick
+    keeps it paused and the flag where it was."""
+    automatic_rollbacks(False)
+    world = _world(sessions, percentage=20)
+    _no_harm(sessions, world)
+    _tick(sessions, world)
+    assert _guardrail(sessions, world).state == "no_breach"
+
+    reason = "Alert a-2 from alert hook 'Monitor'"
+    outcome = _alert_hook_acts(
+        sessions, world, percentage=5, switch=False, reason=reason
+    )
+
+    assert outcome == "paused"
+    assert _schedule_status(sessions, world) == RolloutScheduleStatus.PAUSED
+    (entry,) = _entries(sessions, world, "feature_flag_update")
+    assert entry.user_email == "system:alert-hook"
+    assert entry.reason == f"rollout schedule paused: {reason}"
+    assert _records(sessions, world) == []
+    _tick(sessions, world)
+    flag = _flag(sessions, world)
+    assert (flag.status, flag.rollout_percentage) == (FeatureFlagStatus.ACTIVE, 20)
+    assert _schedule_status(sessions, world) == RolloutScheduleStatus.PAUSED
 
 
 def test_an_alert_only_guardrail_changes_nothing(
