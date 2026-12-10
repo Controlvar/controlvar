@@ -743,22 +743,27 @@ ORDER_VALUE_CUPED = re.compile(
 def test_the_cuped_tab_s_order_value_row_is_the_page_s():
     """Order value with CUPED, as the page gives it, is the CUPED tab's Order
     value row, which the walk reads on screen: a change and interval per
-    user, the variance reduction, and not significant at the corrected p."""
+    user and the variance reduction in the row's name, and "not significant"
+    at the corrected p in its badge (a status, so never part of the name)."""
     found = ORDER_VALUE_CUPED.search(_flat())
     assert found, "the page does not give Order value with CUPED"
-    cuped = _step("cuped-tab")["expect"]["aria"]
-    (row,) = [
-        line
-        for line in cuped.splitlines()
-        if line.strip().startswith("- row /") and "per user" in line
+    lines = [line.strip() for line in _step("cuped-tab")["expect"]["aria"].splitlines()]
+    (at,) = [
+        i
+        for i, line in enumerate(lines)
+        if line.startswith("- row /") and "per user" in line
     ]
+    row = lines[at]
     for value in (
         f"{found['change']} per user",
         f"{found['lower']} to {found['upper']}",
-        f"{found['reduction']}%",
-        f"Not Significant (corrected p={found['p']})",
+        f" {found['reduction']}% ",
     ):
         assert re.escape(value).replace("\\ ", " ") in row, value
+    assert lines[at + 1 : at + 3] == [
+        "- cell:",
+        f"- status: Not Significant (corrected p={found['p']})",
+    ]
 
 
 # ---------------------------------------------------------------------------

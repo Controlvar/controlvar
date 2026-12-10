@@ -33,7 +33,7 @@ returning shoppers whose purchases in the week before say a lot about whether th
 | Primary metric | Purchase: the share of shoppers who begin checkout and buy (`purchase`) | what the change is meant to move |
 | Secondary metric | Order value: each shopper's purchases added up, averaged over every shopper in the arm | a shorter checkout should not lower what shoppers spend |
 | Analysis | 95% confidence; Fisher's exact test on Purchase, a permutation test of Welch's t on Order value | the product's tests for a share and for a mean |
-| CUPED | on Purchase, from each shopper's purchases in the 7 days before they were assigned | a returning shopper's recent purchases predict whether they buy now, so taking them into account narrows the interval |
+| CUPED | on Purchase and Order value, both from each shopper's purchases in the 7 days before they were assigned | a returning shopper's recent purchases predict whether they buy now, so taking them into account narrows the interval |
 
 ## Before you start {#before-you-start}
 
@@ -85,8 +85,8 @@ Load the plan with the history loader, which is for a development database only:
 python backend/scripts/load_demo_history.py --plan /tmp/shoplab-checkout-plan.jsonl
 ```
 
-It moves every time in the plan by whole weeks, so that the plan's last day is yesterday (UTC), and
-loads it in one transaction. It refuses an experiment that already has assignments, which is why
+It moves every time in the plan by whole weeks, so that the plan's last day is yesterday (UTC) or
+up to six days before it, and loads it in one transaction. It refuses an experiment that already has assignments, which is why
 ShopLab was seeded again without its history first.
 
 You will see `516 assignments, 1862 events (exposures included)` for the checkout test and
@@ -249,7 +249,7 @@ Purchase needs, and Order value's difference rests on one order.
 
 ## What this use case covers {#covered}
 
-- CUPED on a conversion metric ([CUPED](../api/cuped.md)).
+- CUPED on a conversion metric and a revenue metric ([CUPED](../api/cuped.md)).
 - A conversion metric's interval, Newcombe's from each variant's Wilson interval, and a revenue
   metric's, Welch's ([API endpoints](../api/endpoints.md)).
 - A breakdown by a context attribute through the API.

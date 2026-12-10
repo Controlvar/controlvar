@@ -222,17 +222,22 @@ steps:
         name: CUPED (beta)
     expect:
       aria: |
-        - tab "CUPED (beta)" [selected]
+        - tablist "Results sections":
+          - tab "CUPED (beta)" [selected]
         - tabpanel:
           - region "CUPED-adjusted results":
             - heading /CUPED-adjusted results/ [level=3]
             - paragraph: "Method: CUPED."
             - table /CUPED-adjusted results. Order value/:
               - rowgroup:
-                - row /one_page vs standard 265 \/ 251 78\.34 \/ 51\.44 \+26\.90 per user .*−5\.27 to \+59\.07.* \+25\.96 per user 2\.6% 33\.1% Not Significant \(corrected p=0\.101\)/
+                - row /one_page vs standard 265 \/ 251 78\.34 \/ 51\.44 \+26\.90 per user .*−5\.27 to \+59\.07.* \+25\.96 per user 2\.6% 33\.1%/:
+                  - cell:
+                    - status: Not Significant (corrected p=0.101)
             - table /CUPED-adjusted results. Purchase/:
               - rowgroup:
-                - row /one_page vs standard 265 \/ 251 64\.85% \/ 56\.63% \+8\.22 percentage points .*\+0\.73 to \+15\.72.* \+7\.56 percentage points 20\.8% 33\.1% Significant/
+                - row /one_page vs standard 265 \/ 251 64\.85% \/ 56\.63% \+8\.22 percentage points .*\+0\.73 to \+15\.72.* \+7\.56 percentage points 20\.8% 33\.1%/:
+                  - cell:
+                    - status: Significant (corrected p=0.032)
     fail: the CUPED tab does not show Purchase with CUPED at the page's rates, change, interval, variance reduction and history, or Order value with CUPED at the page's change, interval, variance reduction and p-value
   - id: devices
     doc: devices

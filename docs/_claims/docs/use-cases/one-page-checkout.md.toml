@@ -108,7 +108,7 @@ by = [
 ]
 
 [[unit]]
-text = "CUPED | on Purchase, from each shopper's purchases in the 7 days before they were assigned | a returning shopper's recent purchases predict whether they buy now, so taking them into account narrows the interval"
+text = "CUPED | on Purchase and Order value, both from each shopper's purchases in the 7 days before they were assigned | a returning shopper's recent purchases predict whether they buy now, so taking them into account narrows the interval"
 by = [
     "journey:one-page-checkout#check",
     "journey:one-page-checkout#cuped-tab",
@@ -205,7 +205,7 @@ by = [
 ]
 
 [[unit]]
-text = "It moves every time in the plan by whole weeks, so that the plan's last day is yesterday (UTC), and loads it in one transaction."
+text = "It moves every time in the plan by whole weeks, so that the plan's last day is yesterday (UTC) or up to six days before it, and loads it in one transaction."
 by = [
     "test:backend/tests/unit/scripts/test_load_demo_history.py::test_the_move_is_whole_weeks_and_keeps_every_weekday",
     "test:backend/tests/unit/scripts/test_load_demo_history.py::test_a_failure_while_writing_leaves_nothing_written",
@@ -663,7 +663,7 @@ text = "What this use case covers"
 by = ["exempt:label"]
 
 [[unit]]
-text = "CUPED on a conversion metric (CUPED)."
+text = "CUPED on a conversion metric and a revenue metric (CUPED)."
 by = ["exempt:navigation"]
 
 [[unit]]
