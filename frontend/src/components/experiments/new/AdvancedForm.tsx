@@ -1,7 +1,13 @@
 import React from 'react';
 import Link from 'next/link';
 import { TargetingRuleBuilder } from '@/components/targeting';
-import { ExperimentFormAction, ExperimentFormState, metricWindowProblem } from './formState';
+import {
+  ExperimentFormAction,
+  ExperimentFormState,
+  metricWindowProblem,
+  sequentialConfigOf,
+  varianceReductionOf,
+} from './formState';
 import { BasicInfoFields } from './BasicInfoFields';
 import { BANDIT_ALLOCATION_LINE, ExperimentTypeField } from './ExperimentTypeField';
 import { VariantsEditor } from './VariantsEditor';
@@ -11,7 +17,8 @@ import { TargetingProblems } from './TargetingProblems';
 import { BalanceUnavailable, BalanceWithinFields, splitProblemShown } from './BalanceWithinFields';
 import { BALANCE_BANDIT_LINE, BALANCE_SPLIT_URL_LINE } from './balanceWithin';
 import { SplitUrlFields } from './SplitUrlFields';
-import { AnalysisSettingsFields } from './AnalysisSettingsFields';
+import { AnalysisSettingsFields, VarianceReductionFields } from './AnalysisSettingsFields';
+import { createVarianceReductionClause } from '@/components/experiments/varianceReduction';
 import { correctionName, formatConfidence } from '@/components/results/shared/analysisSettings';
 import { formatEffect, plannedEffectFraction, plannedEffectProblem } from './estimate';
 
@@ -44,7 +51,7 @@ interface AdvancedFormProps {
   onSubmit: (e: React.FormEvent) => void;
   /** Changed each time a create was refused before sending; see `VariantsEditor`. */
   revealProblems?: number;
-  /** Changed each time a create was refused for an Advanced Bayesian setting; see `AnalysisSettingsFields`. */
+  /** Changed each time a create was refused for an Advanced Bayesian or sequential setting; see `AnalysisSettingsFields`. */
   revealBayesianProblems?: number;
   /** True when the API lists the split_url module: the type list then offers Split URL (#1961). */
   splitUrl?: boolean;
@@ -70,6 +77,8 @@ export function AdvancedForm({
     windowProblem && foot && error?.message === windowProblem.message
       ? { index: windowProblem.index, field: 'conversion_window_hours' as const }
       : null;
+  // CUPED or winsorization in the summary (#2281); nothing under None.
+  const varianceClause = createVarianceReductionClause(varianceReductionOf(state));
 
   const focusKey = () => {
     const key = document.getElementById('experiment-key');
@@ -138,6 +147,7 @@ export function AdvancedForm({
             : `${correctionName(state.correctionMethod)} correction`}
           {state.bayesianEnabled && ', Bayesian analysis on'}
           {state.sequentialEnabled && ', Sequential testing (beta) on'}
+          {varianceClause && `, ${varianceClause}`}
         </summary>
         <div className="mt-4">
           <AnalysisSettingsFields
@@ -148,8 +158,12 @@ export function AdvancedForm({
             bayesianEnabled={state.bayesianEnabled}
             bayesianConfig={state.bayesianConfig}
             sequentialEnabled={state.sequentialEnabled}
+            sequentialConfig={sequentialConfigOf(state)}
             revealProblems={revealBayesianProblems}
           />
+          <div className="mt-4">
+            <VarianceReductionFields value={varianceReductionOf(state)} dispatch={dispatch} />
+          </div>
         </div>
       </details>
 

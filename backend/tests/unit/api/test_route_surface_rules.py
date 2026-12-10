@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 
 from backend.app.api import deps, sdk_scope
 from backend.app.api.read_scope import get_current_reader
+from backend.app.api.v1.endpoints import alert_hooks
 from backend.app.core.config import settings
 from backend.app.core.security import create_local_access_token, decode_local_token
 from backend.app.main import app
@@ -89,14 +90,44 @@ def test_every_safety_read_takes_any_signed_in_user_and_every_write_a_superuser(
         for method, path, ctx in _contexts()
         if path.startswith("/api/v1/safety")
     }
-    reads = {key for key in routes if key[0] == "GET"}
-    writes = {key for key in routes if key[0] != "GET"}
+    # The alert hook routes (#2217) follow rules of their own, below.
+    hooks = {key for key in routes if key[1].startswith(ALERT_HOOK_PATHS)}
+    reads = {key for key in routes if key[0] == "GET" and key not in hooks}
+    writes = {key for key in routes if key[0] != "GET" and key not in hooks}
     assert len(reads) == 3 and len(writes) == 3, sorted(routes)
     for key in reads:
         assert deps.get_current_active_user in routes[key], key
         assert deps.get_current_superuser not in routes[key], key
     for key in writes:
         assert deps.get_current_superuser in routes[key], key
+
+
+#: The alert hook routes (#2217): the receiver, and the five that manage hooks.
+ALERT_HOOK_PATHS = ("/api/v1/safety/alerts/", "/api/v1/safety/alert-hooks")
+RECEIVER = ("POST", "/api/v1/safety/alerts/{hook_id}")
+
+
+def test_managing_alert_hooks_takes_a_superuser_and_an_alert_takes_its_token():
+    routes = {
+        (method, path): set(_calls(ctx.dependant))
+        for method, path, ctx in _contexts()
+        if path.startswith(ALERT_HOOK_PATHS)
+    }
+    assert set(routes) == {
+        RECEIVER,
+        ("POST", "/api/v1/safety/alert-hooks"),
+        ("GET", "/api/v1/safety/alert-hooks"),
+        ("GET", "/api/v1/safety/alert-hooks/{hook_id}"),
+        ("PATCH", "/api/v1/safety/alert-hooks/{hook_id}"),
+        ("DELETE", "/api/v1/safety/alert-hooks/{hook_id}"),
+    }
+    for key, calls in routes.items():
+        if key == RECEIVER:
+            assert alert_hooks.require_alert_hook in calls
+            assert deps.get_current_user not in calls
+            assert deps.get_api_key not in calls
+        else:
+            assert deps.get_current_superuser in calls, key
 
 
 def test_the_experiments_collection_url_ends_with_a_slash():

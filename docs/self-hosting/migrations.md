@@ -1833,8 +1833,8 @@ This revision adds the table `alert_hooks`, one row per alert hook: its name,
 which is unique, its environment (`production`, `staging` or `development`;
 `production` unless set), the flags it covers, the percentage it rolls them
 back to (0 to 100; 0 unless set), whether it is active, and what it last
-received. The table is empty after the upgrade, and nothing reads or writes
-it yet.
+received. The table is empty after the upgrade, and only the alert hook
+routes read and write it.
 
 This upgrade takes no lock on an existing table: the table references none.
 Its one wait, behind another session that is creating a table of the same

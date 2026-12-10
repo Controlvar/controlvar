@@ -17,7 +17,8 @@ tests hold the parts of the page that copy something the script defines:
   values, its visit length, its data-collect values and the server's limits;
 * while the visual editor is not yet available, the page says so and is not
   in the navigation, the limitations page's lines about the script sit under a
-  heading that says so, and nothing in the dashboard loads the script;
+  heading that says so, and nothing in the dashboard names the script but the
+  module that writes a visual experiment's site tag and its test;
 * no page and no dashboard source says no IP address is stored anywhere.
 
 Reads files only (no git), so it runs the same in core_build's copy.
@@ -46,6 +47,11 @@ DETAILS_HEADER = (
 )
 MKDOCS = REPO_ROOT / "mkdocs.yml"
 FRONTEND_SRC = REPO_ROOT / "frontend" / "src"
+#: The dashboard files that name the script: the site tag's module and its test.
+SITE_TAG_FILES = [
+    "frontend/src/tests/utils/siteTag.test.ts",
+    "frontend/src/utils/siteTag.ts",
+]
 
 NOT_YET = "The visual editor is not yet available"
 LIMITATIONS_HEADING = "## Visual experiments (not yet available)"
@@ -214,7 +220,9 @@ def _dashboard_files_naming_the_script() -> List[str]:
 def test_the_page_says_not_yet_available_nothing_offers_the_script_and_no_nav_lists_it():
     assert NOT_YET in PAGE.read_text(encoding="utf-8")
     assert "sdk/visual.md" not in MKDOCS.read_text(encoding="utf-8")
-    assert _dashboard_files_naming_the_script() == []
+    # Only the module that writes a visual experiment's site tag as text, and
+    # its own test, name the script.
+    assert _dashboard_files_naming_the_script() == SITE_TAG_FILES
 
 
 def test_the_limitations_lines_sit_under_a_heading_that_says_not_yet_available():

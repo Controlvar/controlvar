@@ -1,4 +1,7 @@
 [
+  "alert_hook_create",
+  "alert_hook_delete",
+  "alert_hook_update",
   "api_key_create",
   "api_key_revoke",
   "app_user_erase_started",

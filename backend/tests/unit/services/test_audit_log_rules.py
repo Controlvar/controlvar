@@ -92,6 +92,7 @@ def test_the_entity_types():
         "data_retention",
         # #2013: an environment's approval setting.
         "environment",
+        "alert_hook",
     }
 
 

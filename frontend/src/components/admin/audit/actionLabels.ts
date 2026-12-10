@@ -102,6 +102,9 @@ export const ACTIONS: Readonly<Record<string, { label: string; group: ActionGrou
   segment_archive: { label: 'Segment archived', group: 'Holdouts, groups and segments' },
   safety_rollback: { label: 'Safety rollback', group: 'Safety' },
   safety_config_update: { label: 'Safety settings changed', group: 'Safety' },
+  alert_hook_create: { label: 'Alert hook created', group: 'Safety' },
+  alert_hook_update: { label: 'Alert hook changed', group: 'Safety' },
+  alert_hook_delete: { label: 'Alert hook deleted', group: 'Safety' },
 };
 
 /** The label for an action type; an unknown type (an older entry) shows as itself. */
@@ -153,6 +156,7 @@ export const SYSTEM_ACTORS: Readonly<Record<string, string>> = {
   'system:operator-cli': 'Operator command',
   'system:visual-editor': 'Visual editor',
   'system:data-retention': 'Data retention',
+  'system:alert-hook': 'Alert hook',
 };
 
 /**

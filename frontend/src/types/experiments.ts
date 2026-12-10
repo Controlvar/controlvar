@@ -3,7 +3,7 @@
  * `backend/app/schemas/experiment.py` (`ExperimentResponse`, `ExperimentCreate`,
  * `VariantResponse`, `MetricResponse`) — do not rename them client-side.
  */
-import { CorrectionMethod } from './results';
+import { CorrectionMethod, VarianceReductionMethod } from './results';
 
 export type ExperimentStatus = 'draft' | 'active' | 'paused' | 'completed' | 'archived';
 export type ExperimentType = 'a_b' | 'mv' | 'split_url' | 'bandit';
@@ -276,6 +276,36 @@ export interface BayesianConfigInput {
   credible_level: number;
 }
 
+/**
+ * `VarianceReductionConfig` as the dashboard sends it (#2281). The new
+ * experiment form sends the method and the one setting that method reads; a
+ * draft's page sends all four keys, because a PUT replaces the stored setting
+ * whole. The API refuses a lookback outside 1 to 90 days and a percentile
+ * outside 50 to 100. A type, not an interface, so it is also an
+ * `Experiment['variance_reduction_config']`.
+ */
+export type VarianceReductionConfigInput = {
+  method: VarianceReductionMethod;
+  covariate_metric_id?: string | null;
+  covariate_lookback_days?: number;
+  winsorization_percentile?: number;
+};
+
+/**
+ * `SequentialTestingConfigInput` as the dashboard sends it (#2282). The new
+ * experiment form sends only alpha and tau²; a draft's page sends all five
+ * keys, because a PUT replaces the stored config whole. The API refuses an
+ * alpha outside (0, 0.2] and a tau² outside (0, 1]. A type, not an interface,
+ * so it is also an `Experiment['sequential_testing_config']`.
+ */
+export type SequentialTestingConfigInput = {
+  method?: 'msprt' | 'always_valid';
+  alpha?: number;
+  tau_squared?: number;
+  spending_function?: 'obrien_fleming' | 'pocock';
+  planned_looks?: number;
+};
+
 /** `ExperimentCreate` */
 export interface CreateExperimentRequest {
   name: string;
@@ -297,11 +327,16 @@ export interface CreateExperimentRequest {
   bayesian_enabled?: boolean;
   /** Sent only with `bayesian_enabled`, and only when a field differs from the API's default. */
   bayesian_config?: BayesianConfigInput;
-  /**
-   * Sent only when true, and never with a `sequential_testing_config`: the
-   * sequential analysis then uses the API's defaults (beta).
-   */
+  /** Sent only when true (beta). */
   sequential_testing_enabled?: boolean;
+  /**
+   * Sent only with `sequential_testing_enabled`, and only when alpha or tau²
+   * differs from the API's default, as those two keys: the API stores the
+   * other three at their defaults.
+   */
+  sequential_testing_config?: SequentialTestingConfigInput;
+  /** Sent only when a method other than None is chosen: with None the body is the one sent before. */
+  variance_reduction_config?: VarianceReductionConfigInput;
   /** Sent only when balancing is on. */
   balance_within?: BalanceWithin;
   /**

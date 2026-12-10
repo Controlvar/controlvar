@@ -470,6 +470,435 @@
         "title": "AggregationPeriod",
         "type": "string"
       },
+      "AlertFlagResult": {
+        "description": "What one alert did to one covered flag.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "`rolled_back` (turned off, or lowered to the hook's percentage); `paused` (nothing to lower, its active rollout schedules paused); `unchanged`; `failed` (send the alert again); `skipped` (the hook is inactive).",
+            "enum": [
+              "rolled_back",
+              "paused",
+              "unchanged",
+              "failed",
+              "skipped"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "paused_schedules": {
+            "description": "The ids of the rollout schedules this alert paused.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Paused Schedules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "outcome"
+        ],
+        "title": "AlertFlagResult",
+        "type": "object"
+      },
+      "AlertHookAlert": {
+        "additionalProperties": false,
+        "description": "An alert sent to an alert hook.",
+        "properties": {
+          "alert_id": {
+            "description": "The same for every copy of one alert: a copy the hook has already acted on changes nothing.",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "title": "Alert Id",
+            "type": "string"
+          },
+          "status": {
+            "description": "`triggered` acts on the hook's flags; `resolved` changes nothing.",
+            "enum": [
+              "triggered",
+              "resolved"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional. Kept in the hook's `last_result` only, cut to 200 characters; never refused.",
+            "title": "Title"
+          }
+        },
+        "required": [
+          "status",
+          "alert_id"
+        ],
+        "title": "AlertHookAlert",
+        "type": "object"
+      },
+      "AlertHookAnswer": {
+        "description": "The answer to an alert.",
+        "properties": {
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/AlertFlagResult"
+            },
+            "title": "Flags",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "acted",
+              "duplicate",
+              "resolved",
+              "inactive",
+              "automatic_rollbacks_off",
+              "no_flags",
+              "partial"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "message"
+        ],
+        "title": "AlertHookAnswer",
+        "type": "object"
+      },
+      "AlertHookCreate": {
+        "additionalProperties": false,
+        "description": "A new alert hook.",
+        "properties": {
+          "environment": {
+            "default": "production",
+            "description": "Only `production` is accepted.",
+            "title": "Environment",
+            "type": "string"
+          },
+          "flag_keys": {
+            "description": "The keys of the flags the hook covers, 1 to 100; each must be a flag's key. Stored as the flags' ids: a renamed flag stays covered.",
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Flag Keys",
+            "type": "array"
+          },
+          "is_active": {
+            "default": true,
+            "description": "An inactive hook checks the token and the alert, records the result, and changes nothing.",
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Unique; no control character or `<`, `>`, `&`.",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "rollback_percentage": {
+            "default": 0,
+            "description": "What an alert rolls each covered flag back to: 0 turns it off, 1-100 lowers its rollout to that percentage.",
+            "maximum": 100,
+            "minimum": 0,
+            "title": "Rollback Percentage",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "flag_keys"
+        ],
+        "title": "AlertHookCreate",
+        "type": "object"
+      },
+      "AlertHookCreated": {
+        "description": "A new alert hook, with its token: shown this once.",
+        "properties": {
+          "automatic_rollbacks_enabled": {
+            "description": "Whether automatic rollbacks are on (Admin, Safety). While they are off, an alert pauses the covered flags' rollout schedules and rolls nothing back.",
+            "title": "Automatic Rollbacks Enabled",
+            "type": "boolean"
+          },
+          "covered_flags": {
+            "description": "The flags the hook covers now, by key order; a deleted flag drops out.",
+            "items": {
+              "$ref": "#/components/schemas/CoveredFlag"
+            },
+            "title": "Covered Flags",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "last_received_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Received At"
+          },
+          "last_result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last alert the hook received: `outcome`, `alert_id`, `status`, `title` and `flags`.",
+            "title": "Last Result"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rollback_percentage": {
+            "title": "Rollback Percentage",
+            "type": "integer"
+          },
+          "token": {
+            "description": "Send it in the `X-Controlvar-Alert-Token` header. Shown once: only its digest is stored.",
+            "title": "Token",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "url_path": {
+            "description": "Where alerts go: append it to the API's address, exactly as given.",
+            "title": "Url Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "environment",
+          "rollback_percentage",
+          "is_active",
+          "covered_flags",
+          "url_path",
+          "automatic_rollbacks_enabled",
+          "created_at",
+          "updated_at",
+          "token"
+        ],
+        "title": "AlertHookCreated",
+        "type": "object"
+      },
+      "AlertHookResponse": {
+        "description": "An alert hook. Its token is never shown again after it is created.",
+        "properties": {
+          "automatic_rollbacks_enabled": {
+            "description": "Whether automatic rollbacks are on (Admin, Safety). While they are off, an alert pauses the covered flags' rollout schedules and rolls nothing back.",
+            "title": "Automatic Rollbacks Enabled",
+            "type": "boolean"
+          },
+          "covered_flags": {
+            "description": "The flags the hook covers now, by key order; a deleted flag drops out.",
+            "items": {
+              "$ref": "#/components/schemas/CoveredFlag"
+            },
+            "title": "Covered Flags",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "last_received_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Received At"
+          },
+          "last_result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last alert the hook received: `outcome`, `alert_id`, `status`, `title` and `flags`.",
+            "title": "Last Result"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rollback_percentage": {
+            "title": "Rollback Percentage",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "url_path": {
+            "description": "Where alerts go: append it to the API's address, exactly as given.",
+            "title": "Url Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "environment",
+          "rollback_percentage",
+          "is_active",
+          "covered_flags",
+          "url_path",
+          "automatic_rollbacks_enabled",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "AlertHookResponse",
+        "type": "object"
+      },
+      "AlertHookUpdate": {
+        "additionalProperties": false,
+        "description": "A change to an alert hook: only the fields sent change.\n\n``environment`` cannot change (422), and no field may be sent as null.",
+        "properties": {
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Cannot change: an alert hook acts in production only.",
+            "title": "Environment"
+          },
+          "flag_keys": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Replaces the covered flags.",
+            "title": "Flag Keys"
+          },
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unique.",
+            "title": "Name"
+          },
+          "rollback_percentage": {
+            "anyOf": [
+              {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rollback Percentage"
+          }
+        },
+        "title": "AlertHookUpdate",
+        "type": "object"
+      },
       "AliasRequest": {
         "description": "Body of ``POST /api/v1/tracking/alias``: link an anonymous id to a\nknown user id (#449).\n\nEach id is 1 to 255 characters of text the database can store, and is\ncompared exactly. Refused with a 422 before anything is read or written:\na missing, empty, over-long or unstorable field; either field exactly\n``anonymous`` or ``anon``; two equal ids. No message repeats an id.",
         "example": {
@@ -4336,6 +4765,26 @@
         ],
         "title": "CounterType",
         "type": "string"
+      },
+      "CoveredFlag": {
+        "description": "A flag a hook covers now.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key"
+        ],
+        "title": "CoveredFlag",
+        "type": "object"
       },
       "CreateInviteRequest": {
         "description": "Payload for sending a workspace invite.\n\n``email`` is trimmed and must be ASCII, at most 255 characters (the column width) and shaped\n``local@domain`` (exactly one ``@``, no whitespace). Deliberately not\n``EmailStr``: that refuses special-use domains such as ``corp.local`` and\n``int.test``, which accounts can legitimately have. Who may accept the\ninvite is decided when it is accepted, not here.",
@@ -38604,6 +39053,334 @@
         "summary": "Add a stage to a rollout schedule",
         "tags": [
           "Rollout Schedules"
+        ]
+      }
+    },
+    "/api/v1/safety/alert-hooks": {
+      "get": {
+        "description": "Every alert hook, by name. No token is ever shown again.",
+        "operationId": "list_alert_hooks_api_v1_safety_alert_hooks_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AlertHookResponse"
+                  },
+                  "title": "Response List Alert Hooks Api V1 Safety Alert Hooks Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "The caller is not a superuser"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List the alert hooks (beta)",
+        "tags": [
+          "Safety"
+        ],
+        "x-stability": "beta"
+      },
+      "post": {
+        "description": "Create an alert hook over flags given by key. The answer carries the\nhook's token once (`Cache-Control: no-store`); only its digest is kept.\nSend alerts to `url_path` with the token in the `X-Controlvar-Alert-Token`\nheader.",
+        "operationId": "create_alert_hook_api_v1_safety_alert_hooks_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertHookCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertHookCreated"
+                }
+              }
+            },
+            "description": "The hook, with its token: shown this once"
+          },
+          "403": {
+            "description": "The caller is not a superuser"
+          },
+          "409": {
+            "description": "Another alert hook has this name"
+          },
+          "422": {
+            "description": "The request is not in the documented form, a key is no flag's, or the environment is not production"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Create an alert hook (beta)",
+        "tags": [
+          "Safety"
+        ],
+        "x-stability": "beta"
+      }
+    },
+    "/api/v1/safety/alert-hooks/{hook_id}": {
+      "delete": {
+        "description": "Delete an alert hook: its URL and token answer 401 from then on.",
+        "operationId": "delete_alert_hook_api_v1_safety_alert_hooks__hook_id__delete",
+        "parameters": [
+          {
+            "description": "The alert hook",
+            "in": "path",
+            "name": "hook_id",
+            "required": true,
+            "schema": {
+              "description": "The alert hook",
+              "format": "uuid",
+              "title": "Hook Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "The caller is not a superuser"
+          },
+          "404": {
+            "description": "No such alert hook"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Delete an alert hook (beta)",
+        "tags": [
+          "Safety"
+        ],
+        "x-stability": "beta"
+      },
+      "get": {
+        "description": "One alert hook, with the last alert it received.",
+        "operationId": "get_alert_hook_api_v1_safety_alert_hooks__hook_id__get",
+        "parameters": [
+          {
+            "description": "The alert hook",
+            "in": "path",
+            "name": "hook_id",
+            "required": true,
+            "schema": {
+              "description": "The alert hook",
+              "format": "uuid",
+              "title": "Hook Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertHookResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "The caller is not a superuser"
+          },
+          "404": {
+            "description": "No such alert hook"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get an alert hook (beta)",
+        "tags": [
+          "Safety"
+        ],
+        "x-stability": "beta"
+      },
+      "patch": {
+        "description": "Change the fields sent: `name`, `flag_keys`, `rollback_percentage`,\n`is_active`. The environment cannot change.",
+        "operationId": "update_alert_hook_api_v1_safety_alert_hooks__hook_id__patch",
+        "parameters": [
+          {
+            "description": "The alert hook",
+            "in": "path",
+            "name": "hook_id",
+            "required": true,
+            "schema": {
+              "description": "The alert hook",
+              "format": "uuid",
+              "title": "Hook Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertHookUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertHookResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "The caller is not a superuser"
+          },
+          "404": {
+            "description": "No such alert hook"
+          },
+          "409": {
+            "description": "Another alert hook has this name"
+          },
+          "422": {
+            "description": "The request is not in the documented form, a key is no flag's, or it names the environment"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Change an alert hook (beta)",
+        "tags": [
+          "Safety"
+        ],
+        "x-stability": "beta"
+      }
+    },
+    "/api/v1/safety/alerts/{hook_id}": {
+      "post": {
+        "description": "An outside monitor's alert for one alert hook, with the hook's token in\nthe `X-Controlvar-Alert-Token` header.\n\n`triggered` rolls each flag the hook covers back to the hook's\npercentage (0 turns it off) and pauses its active rollout schedules; with\nautomatic rollbacks off it only pauses the schedules. A copy of an alert\nthe hook has acted on (the same `alert_id`) changes nothing. `resolved`\nchanges nothing. The flags and the percentage are the hook's, never the\nalert's.",
+        "operationId": "receive_alert_api_v1_safety_alerts__hook_id__post",
+        "parameters": [
+          {
+            "description": "The alert hook's id, from its `url_path`",
+            "in": "path",
+            "name": "hook_id",
+            "required": true,
+            "schema": {
+              "description": "The alert hook's id, from its `url_path`",
+              "title": "Hook Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The hook's token, as its create answer gave it",
+            "in": "header",
+            "name": "X-Controlvar-Alert-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The hook's token, as its create answer gave it",
+              "title": "X-Controlvar-Alert-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertHookAlert"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertHookAnswer"
+                }
+              }
+            },
+            "description": "What the alert did to each flag the hook covers"
+          },
+          "401": {
+            "description": "The alert hook or its token was not recognised."
+          },
+          "422": {
+            "description": "The alert is not in the documented form"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertHookAnswer"
+                }
+              }
+            },
+            "description": "Some flags could not be changed; the alert was not recorded, so sending it again finishes the rest"
+          }
+        },
+        "summary": "Receive an alert for an alert hook",
+        "tags": [
+          "Safety"
         ]
       }
     },

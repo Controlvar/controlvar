@@ -1239,6 +1239,36 @@
         "summary": "Add a stage to a rollout schedule"
       }
     },
+    "/api/v1/safety/alert-hooks": {
+      "get": {
+        "operationId": "list_alert_hooks_api_v1_safety_alert_hooks_get",
+        "summary": "List the alert hooks (beta)"
+      },
+      "post": {
+        "operationId": "create_alert_hook_api_v1_safety_alert_hooks_post",
+        "summary": "Create an alert hook (beta)"
+      }
+    },
+    "/api/v1/safety/alert-hooks/{hook_id}": {
+      "delete": {
+        "operationId": "delete_alert_hook_api_v1_safety_alert_hooks__hook_id__delete",
+        "summary": "Delete an alert hook (beta)"
+      },
+      "get": {
+        "operationId": "get_alert_hook_api_v1_safety_alert_hooks__hook_id__get",
+        "summary": "Get an alert hook (beta)"
+      },
+      "patch": {
+        "operationId": "update_alert_hook_api_v1_safety_alert_hooks__hook_id__patch",
+        "summary": "Change an alert hook (beta)"
+      }
+    },
+    "/api/v1/safety/alerts/{hook_id}": {
+      "post": {
+        "operationId": "receive_alert_api_v1_safety_alerts__hook_id__post",
+        "summary": "Receive an alert for an alert hook"
+      }
+    },
     "/api/v1/safety/feature-flags/{feature_flag_id}/check": {
       "get": {
         "operationId": "check_feature_flag_safety_api_v1_safety_feature_flags__feature_flag_id__check_get",

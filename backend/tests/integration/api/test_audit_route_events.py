@@ -2343,6 +2343,107 @@ def test_saving_the_global_safety_settings_writes_one_entry(
             db_session.commit()
 
 
+# --- #2217: alert hooks -----------------------------------------------------------
+
+
+def test_alert_hook_changes_and_alerts_write_their_entries(
+    client, fresh, db_session, superuser
+):
+    """Create, change and delete write one ``alert_hook_*`` entry each, by the
+    superuser, holding neither the token nor its digest; an alert writes the
+    rollback's entry by ``system:alert-hook``."""
+    from backend.app.models.alert_hook import AlertHook
+    from backend.app.models.safety import SafetyRollbackRecord, SafetySettings
+
+    flag = _flag(db_session, status=FeatureFlagStatus.ACTIVE)
+    flag.rollout_percentage = 50
+    db_session.commit()
+    settings_row = db_session.query(SafetySettings).first()
+    switch_before = (
+        None if settings_row is None else settings_row.enable_automatic_rollbacks
+    )
+    if settings_row is None:
+        db_session.add(SafetySettings(enable_automatic_rollbacks=True))
+    else:
+        settings_row.enable_automatic_rollbacks = True
+    db_session.commit()
+    h = _auth(superuser)
+    hooks = f"{V1}/safety/alert-hooks"
+    try:
+        w = Written(fresh)
+        response = client.post(
+            hooks,
+            json={
+                "name": f"{P} hook",
+                "flag_keys": [flag.key],
+                "rollback_percentage": 10,
+            },
+            headers=h,
+        )
+        assert response.status_code == 201, response.text
+        created = response.json()
+        hook_id = created["id"]
+        created_row = _one(w, "alert_hook_create", "alert_hook", hook_id, superuser)
+        assert created_row.entity_name == f"{P} hook"
+        session = fresh()
+        try:
+            digest = session.get(AlertHook, uuid.UUID(hook_id)).token_hash
+        finally:
+            session.close()
+
+        w = Written(fresh)
+        response = client.patch(
+            f"{hooks}/{hook_id}", json={"rollback_percentage": 20}, headers=h
+        )
+        assert response.status_code == 200, response.text
+        changed = _one(w, "alert_hook_update", "alert_hook", hook_id, superuser)
+        assert _values(changed) == (
+            {"rollback_percentage": 10},
+            {"rollback_percentage": 20},
+        )
+
+        w = Written(fresh)
+        response = client.post(
+            created["url_path"],
+            json={"alert_id": f"{P}-1", "status": "triggered", "title": f"{P} title"},
+            headers={"X-Controlvar-Alert-Token": created["token"]},
+        )
+        assert response.status_code == 200, response.text
+        rows = w.rows()
+        assert [(r.action_type, r.user_email, r.user_id) for r in rows] == [
+            ("safety_rollback", "system:alert-hook", None)
+        ]
+        assert rows[0].reason == f"Alert {P}-1 from alert hook '{P} hook'"
+        assert f"{P} title" not in json.dumps([r.to_dict() for r in rows])
+
+        w = Written(fresh)
+        response = client.delete(f"{hooks}/{hook_id}", headers=h)
+        assert response.status_code == 204, response.text
+        deleted = _one(w, "alert_hook_delete", "alert_hook", hook_id, superuser)
+
+        for entry in (created_row, changed, deleted):
+            for column in (entry.old_value, entry.new_value, entry.reason):
+                assert created["token"] not in (column or "")
+                assert digest not in (column or "")
+    finally:
+        db_session.rollback()
+        db_session.query(SafetyRollbackRecord).filter(
+            SafetyRollbackRecord.feature_flag_id == flag.id
+        ).delete(synchronize_session=False)
+        db_session.query(AuditLog).filter(
+            AuditLog.entity_name.like(f"{P}%") | AuditLog.entity_id.in_([flag.id])
+        ).delete(synchronize_session=False)
+        db_session.query(AlertHook).filter(AlertHook.name.like(f"{P}%")).delete(
+            synchronize_session=False
+        )
+        row = db_session.query(SafetySettings).first()
+        if switch_before is None:
+            db_session.query(SafetySettings).delete()
+        else:
+            row.enable_automatic_rollbacks = switch_before
+        db_session.commit()
+
+
 # --- G7: who reads the log (the role rules are in test_audit_log_reads.py) ----
 
 

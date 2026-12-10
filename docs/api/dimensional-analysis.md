@@ -59,8 +59,8 @@ counted under other.
 To break results down by an attribute, send it in the user's attributes when you assign
 them: `context` on the API, `user_attributes` in the Python SDK and `attributes` in the
 JavaScript and React SDKs. The events you track then need no properties. The dashboard's
-**Breakdowns** tab offers `platform`, `country` and `user_tier`; any other key works
-through the API.
+**Breakdowns** tab offers `platform`, `country` and `user_tier`, and on a visual experiment
+the website details instead; any other key works through the API.
 
 Run the commands on this page in one terminal, in order, against the stack from the
 [Quick Start](../getting-started/quick-start.md). Each uses the shell variables set by the

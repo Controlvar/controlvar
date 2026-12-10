@@ -19,9 +19,10 @@ text = "No API edits or deletes an entry."
 by = ["test:backend/tests/smoke/test_audit_inventory.py::test_the_inventory_is_exact"]
 
 [[unit]]
-text = "It records the changes people make through the API: creating, changing and deleting feature flags and experiments, turning flags on and off, starting, pausing and completing experiments, rollout schedule changes, API keys, holdouts, mutual exclusion groups, segments, creating and deleting users, changes to a user's name, email address, username, password, role, superuser flag or active status, signing in with a password or through Cognito (POST /auth/token; a sign-in through the Cognito Hosted UI does not pass through the API and is not recorded), safety rollbacks and saves of the global safety settings, and erasing one app user's data."
+text = "It records the changes people make through the API: creating, changing and deleting feature flags and experiments, turning flags on and off, starting, pausing and completing experiments, rollout schedule changes, API keys, holdouts, mutual exclusion groups, segments, creating and deleting users, changes to a user's name, email address, username, password, role, superuser flag or active status, signing in with a password or through Cognito (POST /auth/token; a sign-in through the Cognito Hosted UI does not pass through the API and is not recorded), safety rollbacks, saves of the global safety settings, alert hooks created, changed and deleted, and erasing one app user's data."
 by = [
     "test:backend/tests/integration/api/test_audit_route_events.py::test_a_changed_name_email_username_or_password_writes_one_user_update",
+    "test:backend/tests/integration/api/test_audit_route_events.py::test_alert_hook_changes_and_alerts_write_their_entries",
     "test:backend/tests/integration/api/test_audit_route_events.py::test_an_app_user_erase_writes_a_start_and_a_final_entry",
     "test:backend/tests/integration/api/test_audit_route_events.py::test_saving_the_global_safety_settings_writes_one_entry",
     "test:backend/tests/integration/api/test_audit_route_events.py::test_flag_create",
@@ -59,8 +60,9 @@ by = [
 ]
 
 [[unit]]
-text = "It also records the changes the platform makes on its own: scheduled experiment starts and ends, rollout stages the rollout scheduler starts, rollbacks the safety monitor makes, a user's first Cognito or SSO sign-in, and role changes Cognito group sync and SSO sign-in make."
+text = "It also records the changes the platform makes on its own: scheduled experiment starts and ends, rollout stages the rollout scheduler starts, rollbacks the safety monitor makes, the rollbacks and rollout schedule pauses an alert hook makes on an outside monitor's alert, a user's first Cognito or SSO sign-in, and role changes Cognito group sync and SSO sign-in make."
 by = [
+    "test:backend/tests/integration/api/test_alert_hook_receiver.py::test_an_alert_rolls_back_and_pauses_each_covered_flag",
     "test:backend/tests/integration/services/test_audit_service_sites.py",
     "test:backend/tests/smoke/test_audit_non_route_inventory.py::test_the_sites_are_exact",
 ]
@@ -856,6 +858,22 @@ by = [
 ]
 
 [[unit]]
+text = "safety_rollback | feature_flag | An alert hook's rollback (POST /safety/alerts/{hook_id}), by system:alert-hook, with trigger_type alert_hook and the reason Alert <alert_id> from alert hook '<name>'. A schedule the alert pauses on a flag with nothing to lower is a feature_flag_update by system:alert-hook, reason rollout schedule paused: and the same words. The alert's title is in neither"
+by = [
+    "test:backend/tests/integration/api/test_alert_hook_receiver.py::test_an_alert_rolls_back_and_pauses_each_covered_flag",
+    "test:backend/tests/integration/api/test_audit_route_events.py::test_alert_hook_changes_and_alerts_write_their_entries",
+]
+
+[[unit]]
+text = "alert_hook_create, alert_hook_update, alert_hook_delete | alert_hook | POST /safety/alert-hooks, PATCH /safety/alert-hooks/{id} and DELETE /safety/alert-hooks/{id} (beta), by the calling superuser. old_value and new_value are {\"name\", \"environment\", \"flag_ids\", \"rollback_percentage\", \"is_active\"}, an update's only what changed; never the hook's token or its digest"
+by = [
+    "test:backend/tests/integration/api/test_audit_route_events.py::test_alert_hook_changes_and_alerts_write_their_entries",
+    "test:backend/tests/integration/api/test_alert_hook_management.py::test_create_answers_the_token_once",
+    "test:backend/tests/integration/api/test_alert_hook_management.py::test_patch_changes_only_what_is_sent",
+    "test:backend/tests/integration/api/test_alert_hook_management.py::test_delete_ends_the_hook",
+]
+
+[[unit]]
 text = "experiment_start, experiment_complete | experiment | The experiment scheduler starts an experiment at its start date or scheduled resume, or completes it at its end date (also when POST /experiments/schedules/process runs it). reason is scheduled start, scheduled resume or scheduled end"
 by = [
     "test:backend/tests/unit/services/test_audit_log_rules.py::test_the_scheduler_records_a_start_a_resume_and_an_end_with_their_reasons",
@@ -1100,6 +1118,13 @@ text = "system:visual-editor | The visual editor's sign-in: each editor link tha
 by = [
     "test:backend/tests/integration/services/test_audit_service_sites.py::test_the_reserved_actors_are_exactly_these",
     "test:backend/tests/integration/api/test_visual_editor_sign_in.py::test_each_case_writes_exactly_its_audit_entries",
+]
+
+[[unit]]
+text = "system:alert-hook | An alert hook: each flag it rolls back and each rollout schedule it pauses on an outside monitor's alert; reason names the alert and the hook"
+by = [
+    "test:backend/tests/integration/services/test_audit_service_sites.py::test_the_reserved_actors_are_exactly_these",
+    "test:backend/tests/integration/api/test_alert_hook_receiver.py::test_an_alert_rolls_back_and_pauses_each_covered_flag",
 ]
 
 [[unit]]

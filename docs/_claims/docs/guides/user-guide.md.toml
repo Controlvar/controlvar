@@ -2072,8 +2072,12 @@ by = [
 ]
 
 [[unit]]
-text = "The method is set through the API when the experiment is created or while it is a draft."
-by = ["test:backend/tests/integration/api/test_experiment_analysis_settings_fixed.py::test_a_draft_takes_each_analysis_setting"]
+text = "The method is chosen under Variance reduction (beta) when the experiment is created, or under CUPED and winsorization on its page while it is a draft, where its history is chosen too; the API sets it as well."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-cuped.test.tsx::%s: CUPED with 14 days and Winsorization at 95 add exactly one key, last",
+    "test:frontend/src/tests/pages/experiment-detail-cuped.test.tsx::sends all four keys: the chosen method, history and lookback, and the percentile as stored",
+    "test:backend/tests/integration/api/test_experiment_analysis_settings_fixed.py::test_a_draft_takes_each_analysis_setting",
+]
 
 [[unit]]
 text = "The same numbers are at:"

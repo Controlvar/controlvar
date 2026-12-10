@@ -197,8 +197,10 @@ text = "The events you track then need no properties."
 by = ["test:backend/tests/integration/api/test_breakdown_one_segment_per_user.py::test_the_sdk_path_puts_each_converter_in_its_assignment_context_segment"]
 
 [[unit]]
-text = "The dashboard's Breakdowns tab offers platform, country and user_tier; any other key works through the API."
+text = "The dashboard's Breakdowns tab offers platform, country and user_tier, and on a visual experiment the website details instead; any other key works through the API."
 by = [
+    "test:frontend/src/tests/components/WebsiteBreakdowns.test.tsx::a visual experiment offers exactly the website details, by their names, in the dashboard's order",
+    "test:frontend/src/tests/components/WebsiteBreakdowns.test.tsx::any other experiment offers what it always did, and no website detail",
     "test:frontend/src/tests/components/ResultsDashboard.test.tsx::fetches breakdown and renders SegmentComparisonTable when a dimension is selected",
     "test:frontend/src/tests/components/ResultsDashboard.test.tsx::calls getResults with breakdown param when a dimension is selected",
     "test:frontend/src/tests/components/BreakdownSelector.test.tsx::calls onChange with the dimension string when a dimension is selected",
@@ -406,7 +408,10 @@ by = ["test:backend/tests/integration/api/test_revenue_breakdown_mean_per_user.p
 
 [[unit]]
 text = "The Breakdowns tab heads the column with the metric's value per user, such as Revenue per user."
-by = ["test:frontend/src/tests/components/SegmentComparisonTable.mean.test.tsx::heads the column with the metric's per-user label and shows amounts (C1)"]
+by = [
+    "test:frontend/src/tests/components/SegmentComparisonTable.mean.test.tsx::heads the column with the metric's per-user label and shows amounts (C1)",
+    "test:frontend/src/tests/components/WebsiteBreakdowns.test.tsx::heads the values with the metric's per-user label and shows amounts, over every group and one",
+]
 
 [[unit]]
 text = "GET /api/v1/experiments/{experiment_id}/segmented-results/"

@@ -197,18 +197,18 @@ WITNESSES: Dict[str, str] = {
     "Turn on sequential testing (beta) when creating an experiment": (
         "analysis-sequential"
     ),
-    # #1454 (C13): an existing draft's switch and its alpha: reserved; no
-    # screen planned.
+    # #2282: a draft's page turns it on or off and sets alpha and tau²; the
+    # witness is that page's form.
     "Turn sequential testing (beta) on or off for an existing draft, and set its "
     "alpha": "experiment-sequential-settings",
-    # Reserved (#2285): the screen is not built; the id is not in any source file.
-    # A pull request that builds one adds the id and flips its row.
+    # #2279: the Edit user dialog.
     "Set another user's password; change their name, email, username and superuser flag": (
         "user-edit-form"
     ),
+    # #2281: the new-experiment form and a draft's page set the method and the
+    # value it reads; only a draft's page chooses the history. The witnesses are
+    # the draft page's form and, under Winsorization, its percentile group.
     "Turn CUPED on, and choose its covariate and lookback": ("cuped-settings-form"),
-    # Reserved: no screen sets the method or its percentile; the id is not in
-    # any source file. A pull request that builds one adds the id and flips its row.
     "Turn winsorization on, and choose its percentile": ("winsorization-settings-form"),
     "Read the change history of one flag, experiment or person": ("item-history-link"),
     "Write notes and learnings on an experiment": ("experiment-notes"),
@@ -1337,6 +1337,16 @@ STALE: Tuple[Tuple[str, str], ...] = (
         r"power calculator (page )?plans? conversion rates only",
         "#2284: the Power Calculator plans a mean per user too (Metric Type)",
     ),
+    # #2281: the new-experiment form and a draft's page set CUPED and winsorization.
+    (
+        r"the method is set through the api",
+        "#2281: the new-experiment form and a draft's page set the method; the API is the other way",
+    ),
+    # #2282: the new-experiment form sends alpha and tau² once they leave their defaults.
+    (
+        r"sends sequential_testing_enabled: true and no sequential_testing_config",
+        "#2282: the new-experiment form sends alpha and tau² once one leaves its default",
+    ),
 )
 
 _DROP = frozenset("*`")
@@ -1471,6 +1481,12 @@ def test_no_page_repeats_a_removed_dashboard_claim():
         "The dashboard's Power Calculator plans conversion rates only. Through the API, send",
         "This tab and the\nPower Calculator page plan conversion rates only.",
         "The Power Calculator plans conversion rates only,\nso it cannot plan a count metric either.",
+        # #2281: user-guide.md's CUPED section.
+        "and the share of users with history. The method is set through the API when the experiment is\n"
+        "created or while it is a draft.",
+        # #2282: sequential-testing.md's dashboard paragraph.
+        "**Analysis settings**. The dashboard then sends `sequential_testing_enabled: true` and no\n"
+        "`sequential_testing_config`.",
     ],
 )
 def test_the_sweep_catches_the_removed_wording(removed):

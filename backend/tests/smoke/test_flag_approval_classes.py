@@ -55,7 +55,7 @@ ROLLOUT_403 = "ROLLOUT_403"
 ROLLOUT_403_IF_ACTIVE = "ROLLOUT_403_IF_ACTIVE"
 #: Rollout routes that serve nothing new: create, delete, pause, cancel.
 ROLLOUT_ALLOWED = "ROLLOUT_ALLOWED"
-#: A superuser's rollback: never waits.
+#: A superuser's rollback, and an alert hook's: never waits.
 SYSTEM = "SYSTEM"
 #: Changes nothing an environment serves.
 NOT_SERVING = "NOT_SERVING"
@@ -101,6 +101,11 @@ APPROVAL_CLASS = {
     ("POST", f"{S}/settings"): NOT_SERVING,
     ("POST", f"{S}/feature-flags/{{feature_flag_id}}/config"): NOT_SERVING,
     ("POST", f"{S}/feature-flags/{{feature_flag_id}}/rollback"): SYSTEM,
+    # Alert hooks (#2217): an alert never waits; managing hooks serves nothing.
+    ("POST", f"{S}/alerts/{{hook_id}}"): SYSTEM,
+    ("POST", f"{S}/alert-hooks"): NOT_SERVING,
+    ("PATCH", f"{S}/alert-hooks/{{hook_id}}"): NOT_SERVING,
+    ("DELETE", f"{S}/alert-hooks/{{hook_id}}"): NOT_SERVING,
     ("POST", "/api/v1/approval-requests/{request_id}/approve"): APPROVE,
     ("POST", "/api/v1/approval-requests/{request_id}/reject"): NOT_SERVING,
     ("POST", "/api/v1/approval-requests/{request_id}/cancel"): NOT_SERVING,
@@ -116,8 +121,8 @@ CLASS_COUNTS = {
     ROLLOUT_403: 2,
     ROLLOUT_403_IF_ACTIVE: 3,
     ROLLOUT_ALLOWED: 5,
-    SYSTEM: 1,
-    NOT_SERVING: 4,
+    SYSTEM: 2,
+    NOT_SERVING: 7,
     API_KEY: 1,
     APPROVE: 1,
     POLICY: 1,

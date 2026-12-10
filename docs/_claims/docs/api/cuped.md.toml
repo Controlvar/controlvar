@@ -34,6 +34,13 @@ by = [
 ]
 
 [[unit]]
+text = "The method is set in the dashboard when the experiment is created, or on its page while it is a draft: see Choosing the method."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-cuped.test.tsx::%s: CUPED with 14 days and Winsorization at 95 add exactly one key, last",
+    "test:frontend/src/tests/pages/experiment-detail-cuped.test.tsx::sends all four keys: the chosen method, history and lookback, and the percentile as stored",
+]
+
+[[unit]]
 text = "Reference: Deng, Xu, Kohavi & Walker — Improving the sensitivity of online controlled experiments by utilizing pre-experiment data (WSDM 2013)."
 by = ["exempt:third-party"]
 
@@ -317,6 +324,62 @@ by = ["exempt:label"]
 [[unit]]
 text = "cuped_plus is currently computed as cuped: the response's top-level method says cuped_plus, and each row's method says cuped."
 by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_em6_cuped_plus_is_computed_as_cuped"]
+
+[[unit]]
+text = "In the dashboard, the new-experiment form has Variance reduction (beta) after its analysis settings: None, CUPED (beta) with its History before assignment (days), or Winsorization with its Cap at percentile."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-cuped.test.tsx::%s: None by default, labelled, explains itself, and links to how CUPED works",
+    "test:frontend/src/tests/pages/experiment-new-cuped.test.tsx::CUPED asks for the lookback, 7 by default, and says each metric reads its own history",
+    "test:frontend/src/tests/pages/experiment-new-cuped.test.tsx::Winsorization asks for the percentile, 99 by default",
+]
+
+[[unit]]
+text = "A draft's page has a CUPED and winsorization section that sets the same, and for CUPED its History: each metric's own events, or one of the experiment's metrics."
+by = [
+    "test:frontend/src/tests/pages/experiment-detail-cuped.test.tsx::sends all four keys: the chosen method, history and lookback, and the percentile as stored",
+    "test:frontend/src/tests/pages/experiment-detail-cuped.test.tsx::History \"Each metric's own events\" is sent as null, never an empty string",
+    "test:frontend/src/tests/pages/experiment-detail-cuped.test.tsx::nothing stored: the API defaults go with the change",
+]
+
+[[unit]]
+text = "The section's form is offered to whoever may change the experiment; everyone else reads the setting there."
+by = [
+    "test:frontend/src/tests/pages/experiment-detail-cuped.test.tsx::%s sees the form on a draft, and its percentile under Winsorization",
+    "test:frontend/src/tests/pages/experiment-detail-cuped.test.tsx::%s loads the page, reads the setting, sees no form and sends nothing to the route",
+]
+
+[[unit]]
+text = "History is chosen on a draft's page only, because a new experiment's metrics have no ids yet."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-cuped.test.tsx::CUPED asks for the lookback, 7 by default, and says each metric reads its own history",
+    "test:frontend/src/tests/pages/experiment-new-cuped.test.tsx::%s: CUPED with 14 days and Winsorization at 95 add exactly one key, last",
+]
+
+[[unit]]
+text = "Neither place offers cuped_plus; one set through the API shows as CUPED+ (computed as CUPED) and is kept by a save that chooses no other method."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-cuped.test.tsx::%s: None by default, labelled, explains itself, and links to how CUPED works",
+    "test:frontend/src/tests/pages/experiment-detail-cuped.test.tsx::CUPED+ is not offered when it is not stored",
+    "test:frontend/src/tests/pages/experiment-detail-cuped.test.tsx::a stored cuped_plus is offered as its own entry and kept by a save that changes only the lookback",
+]
+
+[[unit]]
+text = "A design save and a clone keep a stored covariate_metric_id on its metric: a design save moves it to the new metric with exactly the same name, and a clone to its copy of that metric."
+by = [
+    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_design_save_in_another_order_keeps_the_covariate_on_its_metric",
+    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_clone_names_its_copy_of_the_covariate_metric",
+]
+
+[[unit]]
+text = "It still names none of the experiment's metrics when a design save leaves that metric out or renames it (even by case or spaces), or when it named none already (an id set through the API, say): the section then says so, and History has to be chosen again."
+by = [
+    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_design_save_that_leaves_the_covariate_metric_out_keeps_an_id_naming_none",
+    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_metric_renamed_by_case_or_spaces_is_another_metric",
+    "test:backend/tests/integration/api/test_cuped_covariate_follows_its_metric.py::test_a_covariate_naming_no_metric_is_kept_by_a_design_save",
+    "test:frontend/src/tests/pages/experiment-detail-cuped.test.tsx::a design save on the page that replaces the metric ids shows the sentence at once, with no reload",
+    "test:frontend/src/tests/pages/experiment-detail-cuped.test.tsx::%s: the sentence, no metric chosen, and a save keeps the id until another is chosen",
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_x3_a_covariate_metric_that_is_not_the_experiments",
+]
 
 [[unit]]
 text = "The demo data creates checkout_button_color with the method cuped and a 7-day lookback."

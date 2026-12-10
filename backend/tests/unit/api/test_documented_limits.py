@@ -641,6 +641,7 @@ DELETE_SITES = {
         "backend/app/crud/base.py::CRUDBase.remove": 1,
         "backend/app/db/bootstrap.py::prune_redundant_revisions": 2,
         "backend/app/routers/api_key_routes.py::delete_api_key": 1,
+        "backend/app/services/alert_hook_service.py::delete_hook": 1,
         "backend/app/services/audience_service.py::AudienceService.remove_members": 1,
         "backend/app/services/feature_flag_service.py::FeatureFlagService.delete_feature_flag": 2,
         "backend/app/services/flag_prerequisite_writes.py::replace_prerequisites": 1,
