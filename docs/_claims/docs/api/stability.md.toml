@@ -2198,3 +2198,14 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "GET /api/v1/feature-flags/evaluate/{flag_key} | #2425 | An empty user_id answers 422 at [\"query\", \"user_id\"] (string_too_short), as POST does, in every environment, and nothing is recorded; it answered 200. 401 first; 422 before 404. Whitespace ids unchanged. OpenAPI: minLength 1 only."
+by = [
+    "test:backend/tests/integration/api/test_evaluate_user_id_refused.py::test_an_empty_id_answers_422_and_nothing_is_recorded",
+    "test:backend/tests/integration/api/test_evaluate_user_id_refused.py::test_an_empty_id_is_refused_before_an_unknown_flag_key",
+    "test:backend/tests/integration/api/test_evaluate_user_id_refused.py::test_an_empty_id_without_a_key_answers_401",
+    "test:backend/tests/integration/api/test_evaluate_user_id_refused.py::test_a_whitespace_id_is_still_answered",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
