@@ -152,6 +152,12 @@ import numpy as np
 #: metric without numbers; under ``winsorization`` its rows are unadjusted, on
 #: the values the other views cap.  Each row carries ``analysis`` and
 #: ``winsorization``.  A conversion metric gives 1.20.0's numbers.
+#: 1.22.0: a completed or archived experiment has the recommendation
+#: ``INCONCLUSIVE`` where it had ``CONTINUE_TESTING``: with no assignments
+#: stored (none were made, or they have been deleted), with no significant
+#: difference, or with a significantly better variant before every variant
+#: reached the minimum sample size, each with a reason that says so.  Every
+#: other answer is 1.21.0's.
 #:
 #: The rule: an engine-changing PR bumps ``ENGINE_VERSION`` to the next minor
 #: and appends it to ``RELEASED_ENGINE_VERSIONS`` ("frozen on main", in
@@ -163,7 +169,7 @@ import numpy as np
 #: path stamping ``engine_version`` returns, caches or persists: results and
 #: its snapshots, Bayesian, CUPED, sequential, and the bandit's state, history
 #: and status.  A revert of an engine-changing PR bumps again.
-ENGINE_VERSION: str = "1.21.0"
+ENGINE_VERSION: str = "1.22.0"
 
 #: Mask that keeps the derived seed inside the signed 64-bit range.
 _SEED_MASK = (1 << 63) - 1

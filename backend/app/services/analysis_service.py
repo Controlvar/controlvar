@@ -312,6 +312,46 @@ class AnalysisService:
         summary.update(
             self._summarise_decision(experiment, metrics, sample_size_adequate)
         )
+        # A completed or archived experiment assigns no more users, so more data
+        # will not come and CONTINUE_TESTING would be wrong advice. It is
+        # INCONCLUSIVE instead, with a reason for each case: no assignment
+        # stored (none were made, or they have been deleted); no significant
+        # difference; a significantly better variant before every variant
+        # reached the minimum sample size, whose sentence comes from
+        # _winner_sentence, as in _summarise_decision (no reason is read or
+        # edited). has_winner and winning_variant_id are left alone. Here and
+        # not in _summarise_decision, which the segment results also call: a
+        # segment's answer is unchanged. A failed sample-ratio check below
+        # still gives its own reason; with no assignment it is None.
+        status = str(getattr(experiment.status, "value", experiment.status)).lower()
+        ended_reason = None
+        if status in ("completed", "archived") and summary["total_users"] == 0:
+            ended_reason = (
+                f"No assignments are stored for this {status} experiment: none "
+                "were made, or they have been deleted."
+            )
+        elif (
+            status in ("completed", "archived")
+            and summary["recommendation"] == "CONTINUE_TESTING"
+            and metrics
+        ):
+            primary = self._primary_result(metrics)
+            assigned = sum(v["sample_size"] for v in primary["variants"])
+            if summary["has_winner"]:
+                ended_reason = (
+                    f"{self._winner_sentence(primary)} This experiment ended "
+                    "before every variant reached the minimum sample size, so "
+                    "this result is not enough to ship on. Clone it to test again."
+                )
+            elif assigned > 0:
+                ended_reason = (
+                    f"No statistically significant difference on "
+                    f"{primary['metric_name']} ({assigned} users assigned), and "
+                    "this experiment has ended. Clone it to test again."
+                )
+        if ended_reason is not None:
+            summary["recommendation"] = "INCONCLUSIVE"
+            summary["recommendation_reason"] = ended_reason
         # A failed sample-ratio check overrides the recommendation (#880).
         # Here rather than in the endpoint, so that /results, the data export
         # and the report, which all read this dict, give the same answer.
@@ -591,6 +631,46 @@ class AnalysisService:
         return all(v["sample_size"] >= minimum for v in raw["variant_results"])
 
     @staticmethod
+    def _primary_result(metrics: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """The result of the metric marked primary, else the first one."""
+        return next((m for m in metrics if m["is_primary"]), metrics[0])
+
+    @staticmethod
+    def _winner_sentence(primary: Dict[str, Any]) -> str:
+        """The sentence naming the winner of a metric result that has one.
+
+        For a lower-is-better metric it gives the improvement as a positive
+        figure and says that lower is better. It always ends in a full stop,
+        so a caller can add a sentence after it.
+        """
+        winner_id = primary["winning_variant_id"]
+        winner = next(v for v in primary["variants"] if v["variant_id"] == winner_id)
+        pct = winner["relative_improvement_pct"]
+        p = (
+            winner["adjusted_p_value"]
+            if winner["adjusted_p_value"] is not None
+            else winner["p_value"]
+        )
+        if primary.get("lower_is_better", False) is True:
+            # The figure is the fall, so it is positive in the good
+            # direction; never "-20.0% improvement".
+            return (
+                f"{winner['variant_name']} shows "
+                f"{abs(pct):.1f}% improvement on {primary['metric_name']} "
+                f"(p={p:.4f}): it fell by {abs(pct):.1f}%, and lower is "
+                "better for this metric."
+                if pct is not None and p is not None
+                else f"{winner['variant_name']} is significantly better on "
+                f"{primary['metric_name']}, where lower is better."
+            )
+        return (
+            f"{winner['variant_name']} shows "
+            f"{pct:.1f}% improvement on {primary['metric_name']} (p={p:.4f})."
+            if pct is not None and p is not None
+            else f"{winner['variant_name']} is significantly better on {primary['metric_name']}."
+        )
+
+    @staticmethod
     def _summarise_decision(
         experiment: Experiment,
         metrics: List[Dict[str, Any]],
@@ -619,38 +699,11 @@ class AnalysisService:
                 "recommendation": "CONTINUE_TESTING",
                 "recommendation_reason": "No metrics are defined for this experiment yet.",
             }
-        primary = next((m for m in metrics if m["is_primary"]), metrics[0])
+        primary = AnalysisService._primary_result(metrics)
         lower_is_better = primary.get("lower_is_better", False) is True
         winner_id = primary["winning_variant_id"]
         if winner_id:
-            winner = next(
-                v for v in primary["variants"] if v["variant_id"] == winner_id
-            )
-            pct = winner["relative_improvement_pct"]
-            p = (
-                winner["adjusted_p_value"]
-                if winner["adjusted_p_value"] is not None
-                else winner["p_value"]
-            )
-            if lower_is_better:
-                # The figure is the fall, so it is positive in the good
-                # direction; never "-20.0% improvement".
-                reason = (
-                    f"{winner['variant_name']} shows "
-                    f"{abs(pct):.1f}% improvement on {primary['metric_name']} "
-                    f"(p={p:.4f}): it fell by {abs(pct):.1f}%, and lower is "
-                    "better for this metric."
-                    if pct is not None and p is not None
-                    else f"{winner['variant_name']} is significantly better on "
-                    f"{primary['metric_name']}, where lower is better."
-                )
-            else:
-                reason = (
-                    f"{winner['variant_name']} shows "
-                    f"{pct:.1f}% improvement on {primary['metric_name']} (p={p:.4f})."
-                    if pct is not None and p is not None
-                    else f"{winner['variant_name']} is significantly better on {primary['metric_name']}."
-                )
+            reason = AnalysisService._winner_sentence(primary)
             if not sample_size_adequate:
                 return {
                     "has_winner": True,

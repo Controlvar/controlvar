@@ -545,6 +545,9 @@ VALUE_RESULTS_FINGERPRINTS: Dict[str, str] = {
     # 1.21.0: CUPED compares a revenue, count, duration or custom metric,
     # which no fixture here runs: 1.20.0's entries.
     "1.21.0": "91e20f3464393510a306f69a8dc1df666e5a49a7124005f376559a71e00da685",
+    # 1.22.0: a completed or archived experiment is INCONCLUSIVE where it was
+    # CONTINUE_TESTING; no fixture here is one, so 1.21.0's entries.
+    "1.22.0": "91e20f3464393510a306f69a8dc1df666e5a49a7124005f376559a71e00da685",
 }
 
 

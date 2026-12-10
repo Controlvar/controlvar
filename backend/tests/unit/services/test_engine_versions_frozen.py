@@ -49,6 +49,7 @@ from backend.app.core.stats_engine import ENGINE_VERSION
 from backend.tests.unit.services import (
     test_binomial_metric_result_characterisation as characterisation,
 )
+from backend.tests.unit.services import test_ended_experiment_recommendation as ended
 from backend.tests.unit.services import test_engine_fingerprint as engine_fingerprint
 from backend.tests.unit.services import (
     test_lower_is_better_fingerprint as lower_is_better,
@@ -110,6 +111,10 @@ PIN_TABLES: Dict[Tuple[str, str], Dict[str, Any]] = {
         "services/test_mean_views_engine_bump.py",
         "CUPED_MEAN_PINS",
     ): mean_views.CUPED_MEAN_PINS,
+    (
+        "services/test_ended_experiment_recommendation.py",
+        "ENDED_EXPERIMENT_PINS",
+    ): ended.ENDED_EXPERIMENT_PINS,
 }
 
 #: One digest per frozen version.  Append a line; never edit one.
@@ -184,6 +189,10 @@ FROZEN_DIGESTS: Dict[str, str] = {
     # table, CUPED_MEAN_PINS, whose first entry it is, pins /cuped's answer
     # under none, cuped and winsorization.
     "1.21.0": "8876b018d346a4383c955e898e6c4c90774b0a8a5f59f94ce3ffbae5cb2db1cb",
+    # 1.22.0: 1.21.0's entries, plus ENDED_EXPERIMENT_PINS, a table whose
+    # first entry it is (a completed or archived experiment is INCONCLUSIVE
+    # where it was CONTINUE_TESTING).
+    "1.22.0": "b8ee1f942984876abfec7851db7d8c44a8c441cdf67e39fc9d9b16b939bd9094",
 }
 
 
@@ -213,6 +222,7 @@ FROZEN_VERSIONS: Tuple[str, ...] = (
     "1.19.0",
     "1.20.0",
     "1.21.0",
+    "1.22.0",
 )
 
 

@@ -304,9 +304,12 @@ Shows at a glance:
   least the primary metric's minimum sample size (100 users unless the metric sets another):
   until then a significantly better variant is shown as *Leading*, and the recommendation is
   CONTINUE TESTING, with the reason "Not every variant has reached the minimum sample size
-  yet". *Planned sample* is the sample in the plan the Sample Size tab shows before you
-  change anything, while the recommendation uses its own minimum of 100 users per variant, so
-  SHIP VARIANT beside a *Planned sample* of *Not yet* is not a contradiction.
+  yet". Once the experiment is completed or archived, it is INCONCLUSIVE instead, with the
+  reason "This experiment ended before every variant reached the minimum sample size, so this
+  result is not enough to ship on. Clone it to test again." *Planned sample* is the sample in
+  the plan the Sample Size tab shows before you change anything, while the recommendation
+  uses its own minimum of 100 users per variant, so SHIP VARIANT beside a *Planned sample* of
+  *Not yet* is not a contradiction.
 - **Recommendation**: SHIP VARIANT / KEEP CONTROL / CONTINUE TESTING / INCONCLUSIVE
 - **Impact on the primary metric**: one line per treatment, its impact with its interval, for
   example "One page: +124 converting users (95% CI +40 to +208)", followed by ", not
@@ -367,7 +370,7 @@ results carry none, a line says it could not be computed. The method is describe
 | **SHIP VARIANT** | Treatment is significantly better | Deploy the treatment to all users |
 | **KEEP CONTROL** | Control is significantly better | Do not ship the treatment |
 | **CONTINUE TESTING** | Not enough data yet | Wait for more data before deciding |
-| **INCONCLUSIVE** | The sample-ratio check failed: users were not split the way the traffic allocation says, so the numbers cannot be trusted | Do not ship on these results. Find and fix the cause of the uneven split, then run the experiment again |
+| **INCONCLUSIVE** | These results cannot support a decision, and more data will not change that: the sample-ratio check failed, or the experiment is completed or archived with no assignments stored, with no significant difference, or with a significantly better variant but not every variant at the minimum sample size. The reason says which | Do not ship on these results. After a failed check, find and fix the cause of the uneven split, then run the experiment again. For an ended experiment, clone it to test again, and if its assignments have been deleted, use the results you saved |
 
 #### Metric Comparison Table
 

@@ -934,8 +934,17 @@ by = [
 ]
 
 [[unit]]
-text = "Planned sample is the sample in the plan the Sample Size tab shows before you change anything, while the recommendation uses its own minimum of 100 users per variant, so SHIP VARIANT beside a Planned sample of Not yet is not a contradiction."
-by = ["journey:experiment-results#results-page"]
+text = "Once the experiment is completed or archived, it is INCONCLUSIVE instead, with the reason \"This experiment ended before every variant reached the minimum sample size, so this result is not enough to ship on."
+by = [
+    "test:backend/tests/unit/services/test_ended_experiment_recommendation.py::test_an_ended_experiment_with_a_winner_below_the_minimum_is_inconclusive",
+]
+
+[[unit]]
+text = "Clone it to test again.\" Planned sample is the sample in the plan the Sample Size tab shows before you change anything, while the recommendation uses its own minimum of 100 users per variant, so SHIP VARIANT beside a Planned sample of Not yet is not a contradiction."
+by = [
+    "journey:experiment-results#results-page",
+    "test:backend/tests/unit/services/test_ended_experiment_recommendation.py::test_an_ended_experiment_with_a_winner_below_the_minimum_is_inconclusive",
+]
 
 [[unit]]
 text = "Recommendation: SHIP VARIANT / KEEP CONTROL / CONTINUE TESTING / INCONCLUSIVE"
@@ -1127,10 +1136,13 @@ by = [
 ]
 
 [[unit]]
-text = "INCONCLUSIVE | The sample-ratio check failed: users were not split the way the traffic allocation says, so the numbers cannot be trusted | Do not ship on these results. Find and fix the cause of the uneven split, then run the experiment again"
+text = "INCONCLUSIVE | These results cannot support a decision, and more data will not change that: the sample-ratio check failed, or the experiment is completed or archived with no assignments stored, with no significant difference, or with a significantly better variant but not every variant at the minimum sample size. The reason says which | Do not ship on these results. After a failed check, find and fix the cause of the uneven split, then run the experiment again. For an ended experiment, clone it to test again, and if its assignments have been deleted, use the results you saved"
 by = [
     "journey:experiment-results#ratio-results-api",
     "journey:experiment-results#ratio-results-page",
+    "test:backend/tests/unit/services/test_ended_experiment_recommendation.py::test_an_ended_experiment_with_no_assignments_stored_is_inconclusive",
+    "test:backend/tests/unit/services/test_ended_experiment_recommendation.py::test_an_ended_experiment_with_no_significant_difference_is_inconclusive",
+    "test:backend/tests/unit/services/test_ended_experiment_recommendation.py::test_an_ended_experiment_with_a_winner_below_the_minimum_is_inconclusive",
 ]
 
 [[unit]]

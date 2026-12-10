@@ -2160,3 +2160,21 @@ by = [
     "test:backend/tests/unit/services/test_mean_views_engine_bump.py::test_cupeds_answer_on_a_mean_moves_only_with_an_engine_bump",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "GET /api/v1/results/{experiment_id}, GET /api/v1/experiments/{experiment_id}/results, GET /api/v1/export/experiments, GET /api/v1/export/reports/experiments/{experiment_id} | engine 1.22.0 | For a completed or archived experiment, summary.recommendation is INCONCLUSIVE where it was CONTINUE_TESTING in three cases, each with its own reason. With no assignments stored: \"No assignments are stored for this completed experiment: none were made, or they have been deleted.\" (\"archived\" for an archived experiment). With no significant difference on the primary metric, for example: \"No statistically significant difference on purchase (10000 users assigned), and this experiment has ended. Clone it to test again.\" With a significantly better variant before every variant reached the minimum sample size: the variant's sentence, then \"This experiment ended before every variant reached the minimum sample size, so this result is not enough to ship on. Clone it to test again.\"; has_winner and winning_variant_id still name it. The export's column says the same. This narrows #880's \"When srm is null (a bandit, fewer than two variants, no assignments, or a check that could not run) the recommendation is unchanged\": with no assignments srm is still null, and the recommendation of a completed or archived experiment changes. A failed sample-ratio check still gives its own reason, and a segment's results are unchanged. Every other result is unchanged; an operation that reports engine_version reports 1.22.0. The engine version becomes 1.22.0, so /results serves no answer cached before the upgrade. The OpenAPI document changes only in the four engine_version defaults, in both snapshots."
+by = [
+    "test:backend/tests/unit/services/test_ended_experiment_recommendation.py::test_an_ended_experiment_with_no_assignments_stored_is_inconclusive",
+    "test:backend/tests/unit/services/test_ended_experiment_recommendation.py::test_a_segment_of_an_ended_experiment_keeps_its_answer",
+    "test:backend/tests/unit/services/test_ended_experiment_recommendation.py::test_the_answer_of_an_ended_experiment_is_pinned",
+    "test:backend/tests/integration/api/test_export_api.py::TestExportEqualsResults::test_a_completed_experiment_with_no_assignments_is_inconclusive_in_all_three",
+    "test:backend/tests/integration/api/test_unfiltered_results_pinned.py::test_the_unfiltered_answers_are_byte_identical",
+    "test:backend/tests/unit/services/test_engine_versions_frozen.py",
+    "test:backend/tests/unit/scripts/test_openapi_dump_and_stability.py::test_the_results_cache_key_names_the_engine_and_a_finished_answer_lasts_a_day",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+    "test:backend/tests/unit/services/test_ended_experiment_recommendation.py::test_an_ended_experiment_with_no_significant_difference_is_inconclusive",
+    "test:backend/tests/unit/services/test_ended_experiment_recommendation.py::test_an_ended_experiment_with_a_winner_below_the_minimum_is_inconclusive",
+    "test:backend/tests/unit/services/test_ended_experiment_recommendation.py::test_a_sample_ratio_failure_keeps_its_reason_and_a_flat_result_gets_its_own",
+    "test:backend/tests/integration/api/test_export_api.py::TestExportEqualsResults::test_a_completed_flat_experiment_is_inconclusive_in_all_three",
+]
