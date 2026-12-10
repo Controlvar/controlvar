@@ -314,6 +314,11 @@ class World:
                 "journeys": {j: {"word": "PASS", "step": 0} for j in DEMO_JOURNEYS},
             },
         }
+        #: The docs-journeys run's artifact list as a test sets it; None lists
+        #: each verdicts artifact the world holds (one whose download fails
+        #: included) and the run directory, as a run does.
+        self.listing: Optional[Dict[str, Any]] = None
+        self.listing_fails = False
         self.cases = list(GOOD_CASES)
         self.jest_cases = list(JEST_CASES)
         self.report_cases = copy.deepcopy(SUITE_CASES)
@@ -628,6 +633,11 @@ class World:
             assert not path.endswith("/logs"), f"a log is never read through gh: {args}"
             if path.startswith("actions/workflows/") and "/runs?" in path:
                 return json.dumps(self.list_runs(path))
+            journeys_run = self.ids["docs-journeys.yml"]
+            if path == f"actions/runs/{journeys_run}/artifacts?per_page=100":
+                if self.artifact_listing is None:
+                    raise rc.GhError(f"gh api {path} failed (exit 1)")
+                return json.dumps(self.artifact_listing)
             if path.startswith("contents/sdk?ref="):
                 trees = self.trees.get(path.split("=", 1)[1])
                 if trees is None:
@@ -659,6 +669,19 @@ class World:
                 (dest / file_name).write_text(text)
             return ""
         raise AssertionError(f"not a read: gh {args}")
+
+    @property
+    def artifact_listing(self) -> Optional[Dict[str, Any]]:
+        if self.listing_fails:
+            return None
+        if self.listing is not None:
+            return self.listing
+        run_id = self.ids["docs-journeys.yml"]
+        names = list(self.verdicts) + [f"docs-journeys-{run_id}"]
+        return {
+            "total_count": len(names),
+            "artifacts": [{"name": n, "expired": False} for n in names],
+        }
 
     def artifact(self, run_id: int, name: str) -> Optional[Dict[str, str]]:
         if (run_id, name) in self.artifacts:
@@ -1276,6 +1299,151 @@ def test_verdicts_at_another_commit_fail(world):
 def test_missing_demo_verdicts_fail(world):
     world.verdicts[rc.DEMO_VERDICTS] = None
     _fails(world, f"{rc.DEMO_VERDICTS} of run")
+
+
+# The quiet job (Quiet demo journeys) uploads docs-journeys-quiet-verdicts only
+# when tests/ground_truth/journeys/quiet-demo.txt lists a journey; with none
+# listed it walks nothing and uploads nothing.
+QUIET_JOURNEY = "quiet-tour"
+
+
+def _quiet_world(world: World) -> None:
+    """A run whose quiet job walked one journey, which has its file."""
+    (world.root / rc.JOURNEYS / f"{QUIET_JOURNEY}.yaml").write_text("guide: q\n")
+    world.verdicts[rc.QUIET_VERDICTS] = {
+        "date": "2026-11-01",
+        "sha": RC,
+        "run_link": "",
+        "published": {"ref": "", "sha": ""},
+        "journeys": {QUIET_JOURNEY: {"word": "PASS", "step": 0}},
+    }
+
+
+def _downloaded(world: World) -> List[str]:
+    return [c[c.index("-n") + 1] for c in world.calls if c[:2] == ["run", "download"]]
+
+
+def test_a_run_whose_quiet_job_walked_nothing_passes_e2_without_its_artifact(world):
+    """The list is empty: the run lists no quiet artifact, and E2 neither asks
+    for one nor misses one."""
+    code, text = world.main()
+    assert code == 0, text
+    assert rc.QUIET_VERDICTS not in _downloaded(world)
+    walked = len(JOURNEYS) + len(DEMO_JOURNEYS)
+    assert f"{walked}/{walked} PASS" in text
+
+
+def test_the_quiet_jobs_journeys_join_the_others(world):
+    _quiet_world(world)
+    out = world.tmp / "record"
+    code, text = world.main(out=out)
+    assert code == 0, text
+    assert _downloaded(world).count(rc.QUIET_VERDICTS) == 1
+    walked = len(JOURNEYS) + len(DEMO_JOURNEYS) + 1
+    assert f"{walked}/{walked} PASS" in text
+    assert json.loads(
+        (out / "verdicts" / rc.QUIET_VERDICTS / "verdicts.json").read_text()
+    )
+
+
+def test_a_listed_journey_with_no_quiet_verdict_did_not_run(world):
+    """Its file is there; the quiet job's artifact does not have it (and the
+    demo job, which deselects it, does not either)."""
+    _quiet_world(world)
+    world.verdicts[rc.QUIET_VERDICTS]["journeys"] = {}
+    _fails(world, f"journey {QUIET_JOURNEY} did not run")
+
+
+def test_a_quiet_journey_with_no_quiet_artifact_did_not_run(world):
+    _quiet_world(world)
+    del world.verdicts[rc.QUIET_VERDICTS]
+    _fails(world, f"journey {QUIET_JOURNEY} did not run")
+
+
+def test_a_journey_in_the_demo_and_quiet_verdicts_is_reported_twice(world):
+    _quiet_world(world)
+    world.verdicts[rc.QUIET_VERDICTS]["journeys"]["demo-tour"] = {
+        "word": "PASS",
+        "step": 0,
+    }
+    _fails(world, "journey demo-tour is reported twice")
+
+
+@pytest.mark.parametrize("word", ["PARTIAL", "FAIL"])
+def test_a_quiet_journey_that_is_not_pass_fails(world, word):
+    _quiet_world(world)
+    world.verdicts[rc.QUIET_VERDICTS]["journeys"][QUIET_JOURNEY] = {
+        "word": word,
+        "step": 2,
+    }
+    _fails(world, f"journey {QUIET_JOURNEY} is {word} at step 2")
+
+
+def test_a_listed_quiet_artifact_that_cannot_be_read_fails(world):
+    """Listed, it must be read: one that cannot be downloaded is not taken for
+    a run that walked nothing."""
+    _quiet_world(world)
+    world.verdicts[rc.QUIET_VERDICTS] = None
+    _fails(world, f"{rc.QUIET_VERDICTS} of run")
+
+
+def test_an_expired_quiet_artifact_is_listed_and_fails(world):
+    _quiet_world(world)
+    names = [rc.JOURNEY_VERDICTS, rc.DEMO_VERDICTS, rc.QUIET_VERDICTS]
+    world.listing = {
+        "total_count": 3,
+        "artifacts": [
+            {"name": name, "expired": name == rc.QUIET_VERDICTS} for name in names
+        ],
+    }
+    world.verdicts[rc.QUIET_VERDICTS] = None
+    _fails(world, f"{rc.QUIET_VERDICTS} of run")
+
+
+def test_quiet_verdicts_at_another_commit_fail(world):
+    _quiet_world(world)
+    world.verdicts[rc.QUIET_VERDICTS]["sha"] = OLD
+    _fails(world, f"{rc.QUIET_VERDICTS} is at {OLD[:12]}, not the RC")
+
+
+def test_a_run_whose_artifacts_cannot_be_listed_fails_e2(world):
+    world.listing_fails = True
+    _fails(world, "cannot be listed (GhError)")
+
+
+@pytest.mark.parametrize(
+    "listing",
+    [{"artifacts": "x"}, {"total_count": 200, "artifacts": []}, []],
+    ids=["malformed", "more-than-a-page", "not-an-object"],
+)
+def test_an_artifact_list_it_cannot_trust_fails_e2(world, listing):
+    world.listing = listing
+    _fails(world, "cannot be listed (EvidenceError)")
+
+
+def test_the_quiet_job_must_have_run(world):
+    """Its job is required whatever the list holds: a run without it fails,
+    and so does one in which it was skipped."""
+    run = world.ids["docs-journeys.yml"]
+    names = [
+        n for n in rc.REQUIRED_JOBS["docs-journeys.yml"] if n != "Quiet demo journeys"
+    ]
+    world.set_jobs(run, [_job(n) for n in names])
+    _fails(world, "job 'Quiet demo journeys' did not run")
+
+
+def test_a_skipped_quiet_job_fails(world):
+    run = world.ids["docs-journeys.yml"]
+    names = list(rc.REQUIRED_JOBS["docs-journeys.yml"])
+    world.set_jobs(
+        run,
+        [
+            _job(n, "skipped" if n == "Quiet demo journeys" else "success")
+            for n in names
+        ],
+    )
+    _fails(world, "job 'Quiet demo journeys' skipped")
+    assert not [key for key in rc.ALLOWED_SKIPS if key[0] == "docs-journeys.yml"]
 
 
 # ---------------------------------------------------------------------------

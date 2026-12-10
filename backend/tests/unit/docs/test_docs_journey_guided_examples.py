@@ -55,6 +55,7 @@ if str(RUNNER_ROOT) not in sys.path:
 from docs_runner import commands, guide, loader, registry, traffic, values
 
 from backend.scripts import seed_shoplab
+from backend.tests.unit.scripts.test_docs_journeys_workflow import quiet_stems
 
 PAGE = "guides/guided-examples.md"
 PAGE_PATH = REPO_ROOT / "docs" / PAGE
@@ -338,17 +339,20 @@ def test_a_step_whose_journey_steps_check_nothing_is_red():
 # ---------------------------------------------------------------------------
 # The journey as the runner reads it
 # ---------------------------------------------------------------------------
-def test_the_journey_loads_runs_every_step_and_is_last_in_the_demo_job():
+def test_the_journey_loads_runs_every_step_and_runs_after_demo_shoplab():
     journey = loader.load(JOURNEY, loader.context_for(REPO_ROOT))
     assert "guided-examples" in registry.EVERY_STEP_RUN
     assert all(step.not_run is None and step.do.kind != "ref" for step in journey.steps)
+    # The demo job's journeys: the demo-local ones but those the quiet job walks.
     demo = sorted(
         path.stem
         for path in (RUNNER_ROOT / "journeys").glob("*.yaml")
         if yaml.safe_load(path.read_text(encoding="utf-8")).get("stack") == "demo-local"
+        and path.stem not in quiet_stems()
     )
     # After demo-shoplab, on the counts it leaves; only version-gated-rollout,
     # which counts nothing on ShopLab, runs after it.
+    assert demo.index("demo-shoplab") < demo.index("guided-examples")
     assert demo[-2:] == ["guided-examples", "version-gated-rollout"]
 
 

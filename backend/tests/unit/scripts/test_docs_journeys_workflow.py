@@ -32,7 +32,23 @@ pinned rather than reviewed once:
   prerequisites say, under a timeout; it holds only ``contents: read`` and
   uploads its verdicts under a name of its own, and the journeys job's walk
   sets neither variable, so it never runs a demo journey;
-* the report job waits for both jobs, runs when either wrote verdicts,
+* the demo job walks every demo-local journey but those
+  ``tests/ground_truth/journeys/quiet-demo.txt`` lists, deselected by node ids
+  relative to the runner's ini file (a real ``pytest --collect-only`` with the
+  job's own arguments holds this);
+* the quiet job (Quiet demo journeys) has no job-level condition, holds only
+  ``contents: read``, sets the experiment scheduler's interval to one minute
+  and records nothing. With journeys listed it walks exactly those, with the
+  demo job's scan, summary and uploads under names of its own, and its
+  ``verdicts`` output is the walk's; with none it starts the demo, runs
+  ``demo/quiet-local.sh``, checks with its own literals that no traffic source
+  is running (first), that the app key files did not change, that ShopLab's
+  four experiments have no users and that the scheduler runs every minute,
+  printing every check that fails, stops the demo, uploads nothing, and its
+  output is ``none``, written by its last step alone, which runs only when
+  every step before it passed, the demo's stop included; the key files' sums
+  are coreutils' ``sha256sum``, never perl's ``shasum``;
+* the report job waits for the three jobs, runs when any wrote verdicts,
   downloads each job's verdicts only when that job wrote them, and reads them
   together (``--verdicts-dir``);
 * nothing from the run directory leaves the job unless the runner's scan of it
@@ -53,7 +69,7 @@ pinned rather than reviewed once:
   run not cancelled as a whole (``!cancelled()``: a report that failed, was
   cancelled or was skipped is what it is for); it holds only ``contents: read``
   and ``issues: write``; it hands ``docs_journeys_report.py alarm`` the report
-  job's result and both jobs' ``verdicts`` outputs, each by the exact
+  job's result and the three jobs' ``verdicts`` outputs, each by the exact
   reference written here (a misspelt one is an empty string and no error);
   its one posting step has the report's name and condition and loops over the
   alarm's own ``posts/``, and no other job posts; every ``needs.<job>`` reference
@@ -64,7 +80,12 @@ pinned rather than reviewed once:
   report job's ``success`` as a report that decided;
 * the two posting steps, run under ``bash -e`` with a fake ``gh`` first on
   ``PATH``, make exactly the ``gh`` calls each post asks for: the alarm closes
-  its issue without a comment, and an unknown action fails the step.
+  its issue without a comment, and an unknown action fails the step;
+* the quiet job's check, run from a script file as a run step is, against
+  stand-in processes, a fake ``python3`` and a real ``sha256sum``, fails on each
+  traffic source left running, naming it, and prints every check that fails;
+  its ShopLab program, run against a local stand-in API, counts the four
+  experiments' users.
 
 Every rule is also planted against the real workflow below, so a rule that
 stops firing fails here.
@@ -73,12 +94,15 @@ stops firing fails here.
 from __future__ import annotations
 
 import copy
+import http.server
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -102,13 +126,63 @@ SOURCE = "${{ runner.temp }}/published-source"
 JOB_PERMISSIONS = {
     "journeys": {"contents": "read", "deployments": "read"},
     "demo": {"contents": "read"},
+    "quiet": {"contents": "read"},
     "report": {"contents": "read", "issues": "write", "actions": "read"},
     "report-alarm": {"contents": "read", "issues": "write"},
 }
 #: The jobs that walk journeys, each with its walk step's name.
-WALKING_JOBS = {"journeys": "Walk the journeys", "demo": "Walk the demo journeys"}
+WALKING_JOBS = {
+    "journeys": "Walk the journeys",
+    "demo": "Walk the demo journeys",
+    "quiet": "Walk the quiet demo journeys",
+}
 WALK = "Walk the journeys"
 WALK_RUN = "python -m pytest -c tests/acceptance/docs/pytest.ini tests/acceptance/docs"
+#: The journeys walked with no live traffic, one name per line, # comments.
+QUIET_LIST = REPO_ROOT / "tests" / "ground_truth" / "journeys" / "quiet-demo.txt"
+#: How each step that reads the list reads it: comments dropped, words split,
+#: no glob, and a word that is not a journey name refused.
+LIST_READ = [
+    "set -euo pipefail",
+    "set -f",
+    "set --",
+    "STEMS=\"$(sed -e 's/#.*//' tests/ground_truth/journeys/quiet-demo.txt)\"",
+    "for STEM in $STEMS; do",
+    'case "$STEM" in',
+    "*[!a-z0-9-]*)",
+]
+
+
+def _refused(title: str) -> List[str]:
+    return [
+        f"printf '%s\\n' '::error title={title}::quiet-demo.txt holds a line that is"
+        " not a journey name'",
+        "exit 1",
+        ";;",
+        "esac",
+    ]
+
+
+#: The demo job's walk: every demo-local journey but the listed ones. Under
+#: -c a node id is relative to the ini file's directory, so the deselect is
+#: test_journeys.py::..., never the path from the repository root.
+DEMO_WALK_LINES = (
+    LIST_READ
+    + _refused("Demo journeys")
+    + [
+        'set -- "$@" --deselect "test_journeys.py::test_journey[$STEM]"',
+        "done",
+        WALK_RUN + ' "$@"',
+    ]
+)
+
+
+def quiet_stems(text: Optional[str] = None) -> List[str]:
+    """The journeys quiet-demo.txt lists, read as the workflow's steps read it."""
+    text = QUIET_LIST.read_text(encoding="utf-8") if text is None else text
+    return [word for line in text.splitlines() for word in line.split("#")[0].split()]
+
+
 WALK_ENV = {
     "DOCS_JOURNEY_RUN_DIR": RUN_DIR,
     "DOCS_JOURNEY_PUBLISHED_SOURCE": SOURCE,
@@ -134,10 +208,109 @@ DEMO_SETUP = [
 DEMO_VERDICTS = "docs-journeys-demo-verdicts"
 #: The demo job's timeout: above the bounds inside the job, so each of them
 #: stops first (setup-local.sh 900 s, the stack's wait 600 s, the rollout
-#: story's 2,400 s, the other journeys about 2 minutes). Measured 10 min 16 s
-#: with the story (docs-journeys run 38449944644). A change is a new
-#: measurement, made here and in the workflow's comment together.
+#: story's 2,400 s, version-gated-rollout's step bounds, the other journeys
+#: about 2 minutes). Measured 10 min 16 s with the story (docs-journeys run
+#: 38449944644), about 57 minutes with version-gated-rollout's worst case
+#: worked out from its bounds. A change is a new measurement, made here and in
+#: the workflow's comment together.
 DEMO_TIMEOUT_MINUTES = 75
+
+QUIET = "quiet"
+QUIET_NAME = "Quiet demo journeys"
+QUIET_VERDICTS = "docs-journeys-quiet-verdicts"
+#: Its timeout: the walk's bounds (setup-local.sh 900 s, the stack's wait
+#: 600 s, then the listed journeys), or the smoke path's step timeouts (15 + 3
+#: x 5 minutes). Not measured yet.
+QUIET_TIMEOUT_MINUTES = 60
+#: The job's environment, for every step: the experiment scheduler every
+#: minute (setup-local.sh sets the other three), the demo-local stack alone,
+#: nothing recorded.
+QUIET_ENV = {
+    "EXPERIMENT_SCHEDULER_INTERVAL_MINUTES": "1",
+    "DOCS_JOURNEY_STACKS": "demo-local",
+    "DOCS_JOURNEY_DEMO_LOCAL": "1",
+    "DOCS_JOURNEY_RECORD_VIDEO": "0",
+    "DOCS_JOURNEY_TIMEOUT_MS": "30000",
+    "PYTHONDONTWRITEBYTECODE": "1",
+}
+#: ``none`` from the smoke path's last step, else the walk's ``written``.
+QUIET_OUTPUTS = {
+    "verdicts": "${{ steps.smoke.outputs.verdicts || steps.verdicts.outputs.written }}"
+}
+LIST_STEP = "Read the quiet list"
+SMOKE_IF = "steps.list.outputs.path == 'smoke'"
+WALK_IF = "steps.list.outputs.path == 'walk'"
+CHECK = "No live traffic"
+#: The smoke path's last step, the only one that writes ``none``. Its
+#: condition has no status function, so it runs only when every step before
+#: it passed, the demo's stop included; after any failure the output is empty
+#: and the alarm opens.
+SMOKE = "Smoke path passed"
+SMOKE_RUN = "printf 'verdicts=none\\n' >> \"$GITHUB_OUTPUT\""
+#: The quiet job's steps, in order, each with its condition.
+QUIET_SHAPE = [
+    ("actions/checkout@v7", ""),
+    ("actions/setup-python@v7", ""),
+    ("actions/setup-node@v7", ""),
+    (LIST_STEP, ""),
+    ("Start the demo", SMOKE_IF),
+    ("Stop the live traffic", SMOKE_IF),
+    (CHECK, SMOKE_IF),
+    ("Stop the demo", f"always() && {SMOKE_IF}"),
+    (SMOKE, SMOKE_IF),
+    ("Install the runner and Chromium", WALK_IF),
+    ("Walk the quiet demo journeys", WALK_IF),
+    ("Run directory scanned", f"always() && {WALK_IF}"),
+    ("Step summary", "always() && steps.scanned.outputs.clean == 'true'"),
+    ("Verdicts written", "always() && steps.scanned.outputs.recorded == 'true'"),
+    ("Upload the verdicts", "always() && steps.verdicts.outputs.written == 'true'"),
+    ("Upload the run directory", "always() && steps.scanned.outputs.clean == 'true'"),
+]
+LIST_LINES = (
+    LIST_READ
+    + _refused("Quiet demo journeys")
+    + [
+        'set -- "$@" "$STEM"',
+        "done",
+        "printf 'quiet demo journeys listed: %s\\n' \"$#\"",
+        'if [ "$#" -eq 0 ]; then',
+        "printf 'path=smoke\\n' >> \"$GITHUB_OUTPUT\"",
+        "else",
+        "printf 'path=walk\\n' >> \"$GITHUB_OUTPUT\"",
+        "fi",
+    ]
+)
+#: The walk: exactly the listed journeys, as node ids from the repository root
+#: (a positional argument is relative to where the run starts).
+QUIET_WALK_LINES = (
+    LIST_READ
+    + _refused("Quiet demo journeys")
+    + [
+        'set -- "$@" "tests/acceptance/docs/test_journeys.py::test_journey[$STEM]"',
+        "done",
+        'python -m pytest -c tests/acceptance/docs/pytest.ini "$@"',
+    ]
+)
+STOP_TRAFFIC_LINES = [
+    "set -euo pipefail",
+    'sha256sum demo/shoplab/.api_key demo/streampulse/.api_key > "$RUNNER_TEMP/quiet-keys.sha256"',
+    "./demo/quiet-local.sh",
+]
+#: setup-local.sh's three traffic commands, which the check looks for first.
+TRAFFIC = (
+    "demo/shoplab/simulator/traffic.py",
+    "demo/streampulse/simulator/traffic.py",
+    "backend/scripts/simulate_live_events.py",
+)
+#: The check's lines that must be there, in this order: the three process
+#: checks first, then the key files, ShopLab's experiments and the interval.
+CHECK_ORDER = [f"if pgrep -f '{command}' > /dev/null; then" for command in TRAFFIC] + [
+    'if sha256sum --check --status "$RUNNER_TEMP/quiet-keys.sha256"; then',
+    "if ! python3 -c '",
+    "if grep -qF 'Experiment scheduler started with 1 minute interval'"
+    " demo/.logs/backend.log; then",
+    'if [ "$FAILED" -ne 0 ]; then',
+]
 #: The report job's downloads: each job's verdicts, when that job wrote them.
 REPORT_DOWNLOADS = [
     (
@@ -149,6 +322,11 @@ REPORT_DOWNLOADS = [
         "needs.demo.outputs.verdicts == 'true'",
         DEMO_VERDICTS,
         "${{ runner.temp }}/verdicts/demo",
+    ),
+    (
+        "needs.quiet.outputs.verdicts == 'true'",
+        QUIET_VERDICTS,
+        "${{ runner.temp }}/verdicts/quiet",
     ),
 ]
 REPORT_READS = '--verdicts-dir "$RUNNER_TEMP/verdicts"'
@@ -176,8 +354,10 @@ POST = "Post to the docs-journey-failure issues"
 POST_IF = "github.event_name == 'schedule' && github.ref == 'refs/heads/main'"
 REPORT_IF = (
     "always() && (needs.journeys.outputs.verdicts == 'true' ||"
-    " needs.demo.outputs.verdicts == 'true')"
+    " needs.demo.outputs.verdicts == 'true' ||"
+    " needs.quiet.outputs.verdicts == 'true')"
 )
+REPORT_NEEDS = ["journeys", "demo", "quiet"]
 RENDERED_BODY = '"$DIR/body.md"'
 RENDERED_TITLE = '"$(head -n 1 "$DIR/title.txt")"'
 SUMMARY_LINE = (
@@ -189,6 +369,13 @@ CLOSE_LINE = (
 )
 RETENTION = "${{ startsWith(github.ref, 'refs/tags/v') && 90 || 14 }}"
 SCANNED = "Run directory scanned"
+#: When each walking job checks its scan: always, and in the quiet job only
+#: when it walked (with none listed it has no run directory to scan).
+SCAN_IF = {
+    "journeys": "always()",
+    "demo": "always()",
+    "quiet": "always() && steps.list.outputs.path == 'walk'",
+}
 #: The scan ran and removed nothing: the run directory may leave the job.
 CLEAN_IF = "always() && steps.scanned.outputs.clean == 'true'"
 #: The scan ran: verdicts.json (scanned, and FAIL for a journey it caught) may.
@@ -232,7 +419,7 @@ ALARM_JOB = "report-alarm"
 #: Every run not cancelled as a whole: not success(), which would skip the
 #: alarm exactly when the report failed, was cancelled or was skipped.
 ALARM_IF = "${{ !cancelled() }}"
-ALARM_NEEDS = ["journeys", "demo", "report"]
+ALARM_NEEDS = ["journeys", "demo", "quiet", "report"]
 #: The alarm reads one listing, retried inside the script's budget like the
 #: report's reads (test_docs_journeys_report.py pins the budget against it).
 ALARM_TIMEOUT_MINUTES = 10
@@ -246,12 +433,14 @@ ALARM_ENV = {
     "REPORT_RESULT": "${{ needs.report.result }}",
     "JOURNEYS_VERDICTS": "${{ needs.journeys.outputs.verdicts }}",
     "DEMO_VERDICTS": "${{ needs.demo.outputs.verdicts }}",
+    "QUIET_VERDICTS": "${{ needs.quiet.outputs.verdicts }}",
 }
 ALARM_RUN = (
     "python3 scripts/docs_journeys_report.py alarm"
     ' --report-result "$REPORT_RESULT"'
     ' --journeys-verdicts "$JOURNEYS_VERDICTS"'
     ' --demo-verdicts "$DEMO_VERDICTS"'
+    ' --quiet-verdicts "$QUIET_VERDICTS"'
     ' --event "$EVENT" --ref "$REF" --out "$RUNNER_TEMP/docs-alarm"'
 )
 #: What the report and the alarm check out: the scripts and the templates.
@@ -336,10 +525,15 @@ def demo_problems(doc: Dict[Any, Any]) -> List[str]:
         )
     steps = _job_steps(doc, "demo")
     walk = _in_job(doc, "demo", DEMO_WALK)
-    if walk is None or walk.get("run") != WALK_RUN or walk.get("env") != DEMO_WALK_ENV:
+    if (
+        walk is None
+        or _lines(walk) != DEMO_WALK_LINES
+        or walk.get("env") != DEMO_WALK_ENV
+    ):
         found.append(
             "the demo journeys do not run the runner's pytest root on the"
-            " demo-local stack alone, unrecorded, with its run directory"
+            " demo-local stack alone, unrecorded, with its run directory, less"
+            " the journeys quiet-demo.txt lists"
         )
     names = [step.get("name") for step in steps]
     for uses, settings in DEMO_SETUP:
@@ -387,7 +581,107 @@ def demo_problems(doc: Dict[Any, Any]) -> List[str]:
         )
     decide = _in_job(doc, "report", "Decide and render") or {}
     if REPORT_READS not in str(decide.get("run") or ""):
-        found.append("the report job does not read both jobs' verdicts together")
+        found.append("the report job does not read the jobs' verdicts together")
+    return found
+
+
+def quiet_problems(doc: Dict[Any, Any]) -> List[str]:
+    """The quiet job's own rules: both paths, chosen by the list."""
+    job = doc["jobs"].get(QUIET)
+    if job is None:
+        return [f"there is no {QUIET} job"]
+    found: List[str] = []
+    if job.get("name") != QUIET_NAME:
+        found.append(f"the quiet job is not named {QUIET_NAME!r}")
+    # A job-level condition can leave the job skipped, and a skipped job is not
+    # a pass for a release (scripts/rc_evidence.py).
+    if "if" in job:
+        found.append("the quiet job has a job-level condition")
+    if "needs" in job:
+        found.append("the quiet job waits for another job")
+    if job.get("timeout-minutes") != QUIET_TIMEOUT_MINUTES:
+        found.append(f"the quiet job has no timeout of {QUIET_TIMEOUT_MINUTES} minutes")
+    if job.get("env") != QUIET_ENV:
+        found.append(
+            "the quiet job's environment is not the scheduler's one-minute interval"
+            f" on the demo-local stack alone, unrecorded: {job.get('env')}"
+        )
+    if job.get("outputs") != QUIET_OUTPUTS:
+        found.append(
+            "the quiet job's verdicts output is not the check's or the walk's:"
+            f" {job.get('outputs')}"
+        )
+    steps = _job_steps(doc, QUIET)
+    shape = [(s.get("name") or s.get("uses"), _condition(s)) for s in steps]
+    if shape != QUIET_SHAPE:
+        found.append(f"the quiet job's steps are {shape}")
+    for uses, settings in [("actions/checkout@v7", {"persist-credentials": False})] + [
+        (uses, settings) for uses, settings in DEMO_SETUP
+    ]:
+        step = next((s for s in steps if s.get("uses") == uses), None)
+        if step is None or (step.get("with") or {}) != settings:
+            found.append(f"the quiet job does not use {uses} with {settings}")
+    listing = _in_job(doc, QUIET, LIST_STEP) or {}
+    if listing.get("id") != "list" or _lines(listing) != LIST_LINES:
+        found.append("the quiet job does not choose its path by quiet-demo.txt")
+    start = _in_job(doc, QUIET, "Start the demo") or {}
+    if start.get("run") != "./demo/setup-local.sh":
+        found.append("the quiet job does not start the demo with ./demo/setup-local.sh")
+    stop = _in_job(doc, QUIET, "Stop the live traffic") or {}
+    if _lines(stop) != STOP_TRAFFIC_LINES:
+        found.append("the quiet job does not run ./demo/quiet-local.sh")
+    teardown = _in_job(doc, QUIET, "Stop the demo") or {}
+    if teardown.get("run") != "./demo/teardown-local.sh":
+        found.append(
+            "the quiet job does not stop the demo with ./demo/teardown-local.sh"
+        )
+    check = _in_job(doc, QUIET, CHECK) or {}
+    lines = _lines(check)
+    smoke = _in_job(doc, QUIET, SMOKE) or {}
+    if (
+        smoke.get("id") != "smoke"
+        or smoke.get("run") != SMOKE_RUN
+        or _condition(smoke) != SMOKE_IF
+    ):
+        found.append(
+            "the quiet job's output is not written by its last smoke step alone,"
+            " which runs only when every step before it passed"
+        )
+    at = [lines.index(line) if line in lines else -1 for line in CHECK_ORDER]
+    if -1 in at or at != sorted(at):
+        found.append(
+            "the quiet job's check does not look for the three traffic sources first,"
+            " then the key files, ShopLab's experiments and the scheduler's interval"
+        )
+    if lines and lines[0] != "set -euo pipefail":
+        found.append("the quiet job's check does not start with set -euo pipefail")
+    for command in TRAFFIC:
+        named = f"printf '%s\\n' '::error title={QUIET_NAME}::still running: {command}'"
+        if named not in lines:
+            found.append(f"the quiet job's check does not name {command} when it runs")
+    for step in steps:
+        if re.search(r"\bshasum\b", str(step.get("run") or "")):
+            found.append(f"{step.get('name')!r} sums with perl's shasum, not sha256sum")
+        if "verdicts=none" in str(step.get("run") or "") and step is not smoke:
+            found.append(f"{step.get('name')!r} writes the quiet job's output none")
+    walk = _in_job(doc, QUIET, WALKING_JOBS[QUIET]) or {}
+    if _lines(walk) != QUIET_WALK_LINES or walk.get("env") != {
+        "DOCS_JOURNEY_RUN_DIR": RUN_DIR
+    }:
+        found.append("the quiet job does not walk exactly the listed journeys")
+    install = _in_job(doc, QUIET, "Install the runner and Chromium") or {}
+    if _lines(install) != INSTALL_LINES:
+        found.append("the quiet job does not install the runner as the demo job does")
+    names = {
+        (s.get("with") or {}).get("path"): (s.get("with") or {}).get("name")
+        for s in steps
+        if "upload-artifact" in str(s.get("uses") or "")
+    }
+    if names != {
+        VERDICTS_PATH: QUIET_VERDICTS,
+        RUN_DIR: "docs-journeys-quiet-${{ github.run_id }}",
+    }:
+        found.append(f"the quiet job's uploads are {names}")
     return found
 
 
@@ -514,9 +808,12 @@ def workflow_problems(doc: Dict[Any, Any], text: str) -> List[str]:
                 found.append(f"{job_id}: {name!r} carries continue-on-error")
     if _condition(jobs.get("report") or {}) != REPORT_IF:
         found.append("the report job does not run only after verdicts were written")
-    if (jobs.get("report") or {}).get("needs") != ["journeys", "demo"]:
-        found.append("the report job does not wait for the journeys and the demo")
+    if (jobs.get("report") or {}).get("needs") != REPORT_NEEDS:
+        found.append(
+            "the report job does not wait for the journeys, demo and quiet jobs"
+        )
     found.extend(demo_problems(doc))
+    found.extend(quiet_problems(doc))
     found.extend(alarm_problems(doc))
     found.extend(needs_problems(doc))
 
@@ -559,7 +856,7 @@ def workflow_problems(doc: Dict[Any, Any], text: str) -> List[str]:
         if (
             scanned is None
             or scanned.get("id") != "scanned"
-            or _condition(scanned) != "always()"
+            or _condition(scanned) != SCAN_IF[job]
             or _lines(scanned) != SCANNED_LINES
             or walk_name not in names
             or names.index(SCANNED) < names.index(walk_name)
@@ -568,6 +865,13 @@ def workflow_problems(doc: Dict[Any, Any], text: str) -> List[str]:
                 f"{job}: the run directory's secret-scan.json is not checked after"
                 " the walk"
             )
+        for index, step in enumerate(_job_steps(doc, job)):
+            if (
+                "upload-artifact" in str(step.get("uses") or "")
+                and SCANNED in names
+                and index < names.index(SCANNED)
+            ):
+                found.append(f"{job}: an upload runs before the run directory's scan")
         for name, condition in AFTER_SCAN.items():
             if name == RECORDINGS and job != "journeys":
                 continue
@@ -580,8 +884,9 @@ def workflow_problems(doc: Dict[Any, Any], text: str) -> List[str]:
                 found.append(
                     f"{job}: {name} runs before the run directory's scan is checked"
                 )
-    if _in_job(doc, "demo", RECORDINGS) is not None:
-        found.append("the demo job checks recordings it never makes")
+    for job in ("demo", QUIET):
+        if _in_job(doc, job, RECORDINGS) is not None:
+            found.append(f"the {job} job checks recordings it never makes")
     for index, step in enumerate(steps_of(doc)):
         settings = step.get("with") or {}
         name = step.get("name") or f"step {index + 1}"
@@ -826,6 +1131,70 @@ def _alarm_step(name, change):
         return doc, text
 
     return plant
+
+
+def _quiet_step(name, change):
+    def plant(doc, text):
+        change(_in_job(doc, QUIET, name))
+        return doc, text
+
+    return plant
+
+
+def _quiet_replace(name, old, new):
+    """Replace *old* in the quiet job's step *name* (it must be there)."""
+
+    def change(step):
+        assert old in step["run"], old
+        step["run"] = step["run"].replace(old, new, 1)
+
+    return _quiet_step(name, change)
+
+
+def _quiet_env(key, value):
+    def plant(doc, text):
+        env = dict(doc["jobs"][QUIET]["env"])
+        if value is None:
+            env.pop(key)
+        else:
+            env[key] = value
+        doc["jobs"][QUIET]["env"] = env
+        return doc, text
+
+    return plant
+
+
+def _quiet_move(name, before):
+    """Move the quiet job's step *name* to just before step *before*."""
+
+    def plant(doc, text):
+        steps = doc["jobs"][QUIET]["steps"]
+        step = steps.pop(steps.index(_in_job(doc, QUIET, name)))
+        steps.insert(steps.index(_in_job(doc, QUIET, before)), step)
+        return doc, text
+
+    return plant
+
+
+#: The check's first process check, as a block of its script.
+FIRST_PGREP = (
+    "if pgrep -f 'demo/shoplab/simulator/traffic.py' > /dev/null; then\n"
+    "  printf '%s\\n' '::error title=Quiet demo journeys::still running:"
+    " demo/shoplab/simulator/traffic.py'\n"
+    "  FAILED=1\n"
+    "else\n"
+    "  printf '%s\\n' 'not running: demo/shoplab/simulator/traffic.py'\n"
+    "fi\n"
+)
+
+
+def _pgrep_last(step):
+    """The plant: the first process check moved after the others."""
+    assert FIRST_PGREP in step["run"]
+    run = step["run"].replace(FIRST_PGREP, "", 1)
+    step["run"] = run.replace(
+        'if [ "$FAILED" -ne 0 ]', FIRST_PGREP + 'if [ "$FAILED" -ne 0 ]', 1
+    )
 
 
 VIDEO = {"description": "x", "type": "boolean", "default": False}
@@ -1325,7 +1694,7 @@ PLANTS: List[tuple] = [
     (
         "report-waits-for-the-journeys-only",
         _set(["jobs", "report", "needs"], "journeys"),
-        "wait for the journeys and the demo",
+        "wait for the journeys, demo and quiet jobs",
     ),
     (
         "report-only-after-the-journeys-verdicts",
@@ -1352,7 +1721,7 @@ PLANTS: List[tuple] = [
             '--verdicts-dir "$RUNNER_TEMP/verdicts"',
             '--verdicts "$RUNNER_TEMP/verdicts/journeys/verdicts.json"',
         ),
-        "read both jobs' verdicts together",
+        "read the jobs' verdicts together",
     ),
     (
         "annotation-with-a-value",
@@ -1522,6 +1891,305 @@ PLANTS: List[tuple] = [
         "walk-continue-on-error-false",
         _step_set(WALK, "continue-on-error", False),
         f"journeys: {WALK!r} carries continue-on-error",
+    ),
+    # --- the quiet job and its wiring ---------------------------------------
+    (
+        "report-does-not-wait-for-the-quiet-job",
+        _set(["jobs", "report", "needs"], ["journeys", "demo"]),
+        "wait for the journeys, demo and quiet jobs",
+    ),
+    (
+        "report-not-after-the-quiet-verdicts",
+        _set(
+            ["jobs", "report", "if"],
+            "always() && (needs.journeys.outputs.verdicts == 'true' ||"
+            " needs.demo.outputs.verdicts == 'true')",
+        ),
+        "after verdicts",
+    ),
+    (
+        "report-drops-the-quiet-verdicts",
+        _report_download(2, lambda steps, step: steps.remove(step)),
+        "download each job's verdicts",
+    ),
+    (
+        "alarm-does-not-wait-for-the-quiet-job",
+        _set(["jobs", ALARM_JOB, "needs"], ["journeys", "demo", "report"]),
+        "reads needs.quiet, which it does not wait for",
+    ),
+    (
+        "alarm-without-the-quiet-verdicts",
+        _alarm_step(ALARM_DECIDE, lambda s: s["env"].pop("QUIET_VERDICTS")),
+        "the alarm's environment",
+    ),
+    (
+        "alarm-quiet-output-misspelt",
+        _alarm_env("QUIET_VERDICTS", "${{ needs.quiet.outputs.verdict }}"),
+        "needs.quiet.outputs.verdict, which quiet does not declare",
+    ),
+    (
+        "alarm-not-handed-the-quiet-verdicts",
+        _alarm_step(
+            ALARM_DECIDE,
+            lambda s: s.update(
+                {"run": s["run"].replace(' --quiet-verdicts "$QUIET_VERDICTS"', "")}
+            ),
+        ),
+        "not decided by docs_journeys_report.py alarm",
+    ),
+    (
+        "quiet-job-dropped",
+        lambda doc, text: (doc["jobs"].pop(QUIET) and doc, text),
+        "there is no quiet job",
+    ),
+    (
+        "quiet-job-condition",
+        _set(["jobs", QUIET, "if"], "github.event_name == 'schedule'"),
+        "the quiet job has a job-level condition",
+    ),
+    (
+        "quiet-job-continues-on-error",
+        _set(["jobs", QUIET, "continue-on-error"], True),
+        "quiet carries continue-on-error",
+    ),
+    (
+        "quiet-check-continues-on-error",
+        _quiet_step(CHECK, lambda s: s.update({"continue-on-error": True})),
+        f"quiet: {CHECK!r} carries continue-on-error",
+    ),
+    (
+        "quiet-may-write-contents",
+        _set(["jobs", QUIET, "permissions"], {"contents": "write"}),
+        "quiet's permissions",
+    ),
+    (
+        "quiet-without-the-scheduler-interval",
+        _quiet_env("EXPERIMENT_SCHEDULER_INTERVAL_MINUTES", None),
+        "the quiet job's environment",
+    ),
+    (
+        "quiet-records",
+        _quiet_env("DOCS_JOURNEY_RECORD_VIDEO", "1"),
+        "the quiet job's environment",
+    ),
+    (
+        "quiet-runs-every-stack",
+        _quiet_env("DOCS_JOURNEY_STACKS", None),
+        "the quiet job's environment",
+    ),
+    (
+        "quiet-output-only-the-walks",
+        _set(
+            ["jobs", QUIET, "outputs"],
+            {"verdicts": "${{ steps.verdicts.outputs.written }}"},
+        ),
+        "verdicts output is not the check's or the walk's",
+    ),
+    (
+        "quiet-output-none-whatever-ran",
+        _set(
+            ["jobs", QUIET, "outputs"],
+            {"verdicts": "${{ steps.verdicts.outputs.written || 'none' }}"},
+        ),
+        "verdicts output is not the check's or the walk's",
+    ),
+    (
+        "quiet-walk-writes-none",
+        _quiet_replace(
+            "Verdicts written",
+            "printf 'written=true\\n' >> \"$GITHUB_OUTPUT\"",
+            "printf 'written=true\\n' >> \"$GITHUB_OUTPUT\"\n"
+            "printf 'verdicts=none\\n' >> \"$GITHUB_OUTPUT\"",
+        ),
+        "'Verdicts written' writes the quiet job's output none",
+    ),
+    (
+        "quiet-list-not-read",
+        _quiet_replace(LIST_STEP, "printf 'path=walk\\n'", "printf 'path=smoke\\n'"),
+        "does not choose its path by quiet-demo.txt",
+    ),
+    (
+        "quiet-list-takes-any-word",
+        _quiet_replace(LIST_STEP, "*[!a-z0-9-]*)", "*[!a-z0-9-/.]*)"),
+        "does not choose its path by quiet-demo.txt",
+    ),
+    (
+        "quiet-walks-every-journey",
+        _quiet_replace(
+            WALKING_JOBS[QUIET],
+            'pytest.ini "$@"',
+            'pytest.ini tests/acceptance/docs "$@"',
+        ),
+        "does not walk exactly the listed journeys",
+    ),
+    (
+        "quiet-walks-from-the-ini-directory",
+        _quiet_replace(
+            WALKING_JOBS[QUIET],
+            '"tests/acceptance/docs/test_journeys.py::test_journey[$STEM]"',
+            '"test_journeys.py::test_journey[$STEM]"',
+        ),
+        "does not walk exactly the listed journeys",
+    ),
+    (
+        "demo-deselects-from-the-repository-root",
+        _demo_step(
+            lambda s: s.get("name") == DEMO_WALK,
+            lambda s: s.update(
+                {
+                    "run": s["run"].replace(
+                        '"test_journeys.py::',
+                        '"tests/acceptance/docs/test_journeys.py::',
+                    )
+                }
+            ),
+        ),
+        "less the journeys quiet-demo.txt lists",
+    ),
+    (
+        "demo-walks-the-quiet-journeys-too",
+        _demo_step(
+            lambda s: s.get("name") == DEMO_WALK,
+            lambda s: s.update({"run": WALK_RUN}),
+        ),
+        "less the journeys quiet-demo.txt lists",
+    ),
+    (
+        "quiet-script-not-run",
+        _quiet_replace("Stop the live traffic", "./demo/quiet-local.sh", "true"),
+        "does not run ./demo/quiet-local.sh",
+    ),
+    (
+        "quiet-key-files-not-noted",
+        _quiet_replace(
+            "Stop the live traffic",
+            "demo/shoplab/.api_key demo/streampulse/.api_key",
+            "demo/shoplab/.api_key",
+        ),
+        "does not run ./demo/quiet-local.sh",
+    ),
+    (
+        "check-literal-removed",
+        _quiet_replace(
+            CHECK,
+            "if pgrep -f 'demo/streampulse/simulator/traffic.py' > /dev/null; then",
+            "if false; then",
+        ),
+        "does not look for the three traffic sources first",
+    ),
+    (
+        "check-names-another-source",
+        _quiet_replace(
+            CHECK,
+            "still running: backend/scripts/simulate_live_events.py'",
+            "still running: a traffic source'",
+        ),
+        "does not name backend/scripts/simulate_live_events.py when it runs",
+    ),
+    (
+        "check-pgrep-after-another-check",
+        _quiet_step(CHECK, _pgrep_last),
+        "does not look for the three traffic sources first",
+    ),
+    (
+        "check-users-not-counted",
+        _quiet_replace(CHECK, "if ! python3 -c '", "if ! true || python3 -c '"),
+        "does not look for the three traffic sources first",
+    ),
+    (
+        "check-interval-not-read",
+        _quiet_replace(
+            CHECK,
+            "if grep -qF 'Experiment scheduler started with 1 minute interval'",
+            "if grep -qF 'started with 1 minute interval'",
+        ),
+        "does not look for the three traffic sources first",
+    ),
+    (
+        "key-check-with-perl-shasum",
+        _quiet_replace(CHECK, "if sha256sum --check", "if shasum -a 256 --check"),
+        "'No live traffic' sums with perl's shasum, not sha256sum",
+    ),
+    (
+        "keys-noted-with-perl-shasum",
+        _quiet_replace(
+            "Stop the live traffic", "sha256sum demo/", "shasum -a 256 demo/"
+        ),
+        "'Stop the live traffic' sums with perl's shasum, not sha256sum",
+    ),
+    (
+        "smoke-step-renamed",
+        _quiet_step(SMOKE, lambda s: s.update({"id": "passed"})),
+        "is not written by its last smoke step alone",
+    ),
+    (
+        "smoke-output-even-after-a-failed-stop",
+        _quiet_step(SMOKE, lambda s: s.update({"if": f"always() && {SMOKE_IF}"})),
+        "is not written by its last smoke step alone",
+    ),
+    (
+        "smoke-output-unless-cancelled",
+        _quiet_step(SMOKE, lambda s: s.update({"if": f"!cancelled() && {SMOKE_IF}"})),
+        "is not written by its last smoke step alone",
+    ),
+    (
+        "smoke-output-before-the-stop",
+        _quiet_move(SMOKE, "Stop the demo"),
+        "the quiet job's steps are",
+    ),
+    (
+        "check-writes-none-again",
+        _quiet_replace(
+            CHECK,
+            "  exit 1\nfi\n",
+            "  exit 1\nfi\nprintf 'verdicts=none\\n' >> \"$GITHUB_OUTPUT\"\n",
+        ),
+        f"{CHECK!r} writes the quiet job's output none",
+    ),
+    (
+        "check-on-every-path",
+        _quiet_step(CHECK, lambda s: s.pop("if")),
+        "the quiet job's steps are",
+    ),
+    (
+        "teardown-only-after-a-pass",
+        _quiet_step("Stop the demo", lambda s: s.update({"if": SMOKE_IF})),
+        "the quiet job's steps are",
+    ),
+    (
+        "quiet-upload-before-the-scan",
+        _quiet_move("Upload the verdicts", SCANNED),
+        "quiet: an upload runs before the run directory's scan",
+    ),
+    (
+        "quiet-scan-on-the-smoke-path-too",
+        _quiet_step(SCANNED, lambda s: s.update({"if": "always()"})),
+        "quiet: the run directory's secret-scan.json is not checked",
+    ),
+    (
+        "quiet-verdicts-under-the-demo-name",
+        _quiet_step(
+            "Upload the verdicts", lambda s: s["with"].update({"name": DEMO_VERDICTS})
+        ),
+        "the quiet job's uploads are",
+    ),
+    (
+        "quiet-run-directory-unscanned",
+        _quiet_step("Upload the run directory", lambda s: s.update({"if": "always()"})),
+        "uploaded without a clean scan",
+    ),
+    (
+        "quiet-job-posts",
+        _add_step(
+            QUIET,
+            {
+                "name": POST,
+                "if": POST_IF,
+                "run": 'gh issue comment 1 --repo "$GITHUB_REPOSITORY"'
+                ' --body-file "$DIR/body.md"',
+            },
+        ),
+        "quiet posts, and is not a posting job",
     ),
 ]
 
@@ -1725,20 +2393,21 @@ ISSUE_LIST = [
 
 
 def run_alarm_job(
-    tmp_path: Path, night: Tuple[str, str, str], issues: List[Dict[str, Any]]
+    tmp_path: Path, night: Tuple[str, str, str, str], issues: List[Dict[str, Any]]
 ) -> Tuple[int, List[List[str]]]:
     """The alarm job's decide step, then its posting step, as a scheduled run
     on main runs them: each name the decide step's ``env`` maps, with the
     value GitHub would give it."""
     doc, _ = real()
     decide = _in_job(doc, ALARM_JOB, ALARM_DECIDE)
-    report_result, journeys, demo = night
+    report_result, journeys, demo, quiet = night
     given = {
         "EVENT": "schedule",
         "REF": "refs/heads/main",
         "REPORT_RESULT": report_result,
         "JOURNEYS_VERDICTS": journeys,
         "DEMO_VERDICTS": demo,
+        "QUIET_VERDICTS": quiet,
     }
     assert set(given) == set(decide["env"]) - {"GH_TOKEN"}
     step_env = {
@@ -1754,7 +2423,7 @@ def run_alarm_job(
 def test_the_alarm_job_opens_the_alarm_when_the_report_failed(tmp_path):
     """The decide step's posts are what the posting step reads: one open,
     titled from the template, labelled, its body the rendered file."""
-    code, calls = run_alarm_job(tmp_path, ("failure", "true", "true"), [])
+    code, calls = run_alarm_job(tmp_path, ("failure", "true", "true", "none"), [])
     opened = f"{tmp_path}/runner/docs-alarm/posts/01/"
     assert code == 0
     assert calls == [ISSUE_LIST, label_create(), issue_create(opened, ALARM_TITLE)]
@@ -1762,14 +2431,26 @@ def test_the_alarm_job_opens_the_alarm_when_the_report_failed(tmp_path):
     assert f"https://github.com/{FAKE_REPOSITORY}/actions/runs/37456943504" in body
 
 
-def test_the_alarm_job_closes_the_alarm_on_a_healthy_run(tmp_path):
+@pytest.mark.parametrize("quiet", ["true", "none"])
+def test_the_alarm_job_closes_the_alarm_on_a_healthy_run(tmp_path, quiet):
     alarm = {
         "number": 90,
         "title": ALARM_TITLE,
         "author": {"login": "app/github-actions"},
     }
-    code, calls = run_alarm_job(tmp_path, ("success", "true", "true"), [alarm])
+    code, calls = run_alarm_job(tmp_path, ("success", "true", "true", quiet), [alarm])
     assert (code, calls) == (0, [ISSUE_LIST, close("90")])
+
+
+def test_the_alarm_job_opens_the_alarm_when_the_quiet_job_wrote_nothing(tmp_path):
+    """A failed check, or a walk that wrote no verdicts, leaves the quiet
+    job's output empty: no other job files an issue for it, so the alarm does."""
+    code, calls = run_alarm_job(tmp_path, ("success", "true", "true", ""), [])
+    opened = f"{tmp_path}/runner/docs-alarm/posts/01/"
+    assert (code, calls) == (
+        0,
+        [ISSUE_LIST, label_create(), issue_create(opened, ALARM_TITLE)],
+    )
 
 
 @pytest.mark.parametrize("job", sorted(POSTING_JOBS))
@@ -1817,6 +2498,494 @@ def test_the_run_of_the_alarms_posting_step_fires_on_a_planted_defect(tmp_path, 
     write_post(root, 4, action="reopen\n")
     assert run_posting(tmp_path, script) == (1, alarm_calls(dirs))
     assert run_posting(tmp_path, planted) != (1, alarm_calls(dirs))
+
+
+# ---------------------------------------------------------------------------
+# The quiet job, run: its list, its check, its ShopLab program, and the node
+# ids both walks hand pytest
+# ---------------------------------------------------------------------------
+RUNNER_ROOT = REPO_ROOT / "tests" / "acceptance" / "docs"
+#: A stand-in traffic source: its command line ends with the real command.
+SOURCE = """
+import os, time
+open(os.environ["READY"], "w").write("ready")
+while True:
+    time.sleep(0.2)
+"""
+
+
+def _quiet_run(name: str) -> str:
+    doc, _ = real()
+    return _in_job(doc, QUIET, name)["run"]
+
+
+def run_step_file(
+    tmp_path: Path, root: Path, script: str, env: Dict[str, str]
+) -> subprocess.CompletedProcess:
+    """A step's script as the runner runs it: written to a file and run by
+    ``bash --noprofile --norc -eo pipefail <file>`` from the checkout's root."""
+    path = tmp_path / "step.sh"
+    path.write_text(script)
+    return subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", str(path)],
+        cwd=root,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+
+def _listed(root: Path, text: str) -> None:
+    target = root / "tests" / "ground_truth" / "journeys" / "quiet-demo.txt"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text)
+
+
+@pytest.mark.parametrize(
+    "text, path",
+    [
+        ("", "smoke"),
+        ("# a comment only\n\n   \n", "smoke"),
+        ("demo-guide\n", "walk"),
+        ("# two\ndemo-guide  # the first\none-page-checkout\n", "walk"),
+    ],
+    ids=["empty", "comments", "one", "two"],
+)
+def test_the_list_step_chooses_the_path_by_the_list(tmp_path, text, path):
+    root = tmp_path / "repo"
+    _listed(root, text)
+    output = tmp_path / "github_output"
+    output.write_text("")
+    done = run_step_file(
+        tmp_path,
+        root,
+        _quiet_run(LIST_STEP),
+        {"PATH": "/usr/bin:/bin", "GITHUB_OUTPUT": str(output)},
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert output.read_text() == f"path={path}\n"
+    assert f"quiet demo journeys listed: {len(quiet_stems(text))}\n" in done.stdout
+
+
+def test_the_list_as_it_stands_takes_the_smoke_path(tmp_path):
+    root = tmp_path / "repo"
+    _listed(root, QUIET_LIST.read_text(encoding="utf-8"))
+    output = tmp_path / "github_output"
+    output.write_text("")
+    done = run_step_file(
+        tmp_path,
+        root,
+        _quiet_run(LIST_STEP),
+        {"PATH": "/usr/bin:/bin", "GITHUB_OUTPUT": str(output)},
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert output.read_text() == (
+        "path=smoke\n" if not quiet_stems() else "path=walk\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "text", ["../demo-guide\n", "demo_guide\n", "*\n", "Demo-Guide\n", "a/b\n"]
+)
+def test_the_list_step_refuses_a_line_that_is_not_a_journey_name(tmp_path, text):
+    root = tmp_path / "repo"
+    _listed(root, text)
+    (root / "decoy").mkdir()
+    output = tmp_path / "github_output"
+    output.write_text("")
+    done = run_step_file(
+        tmp_path,
+        root,
+        _quiet_run(LIST_STEP),
+        {"PATH": "/usr/bin:/bin", "GITHUB_OUTPUT": str(output)},
+    )
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert (
+        "::error title=Quiet demo journeys::quiet-demo.txt holds a line" in done.stdout
+    )
+    assert output.read_text() == ""
+
+
+class QuietCheck:
+    """A checkout the check reads: the two key files with their noted sums,
+    the API's log, a fake ``python3`` first on PATH standing for the ShopLab
+    program (it never reaches an API), and stand-in traffic sources."""
+
+    def __init__(self, tmp_path: Path):
+        self.tmp = tmp_path
+        self.root = tmp_path / "repo"
+        for app in ("shoplab", "streampulse"):
+            (self.root / "demo" / app).mkdir(parents=True)
+            (self.root / "demo" / app / ".api_key").write_text(
+                f"eptk_{app}_0123456789\n"
+            )
+        (self.root / "demo" / ".logs").mkdir()
+        self.log(True)
+        self.runner = tmp_path / "runner"
+        self.runner.mkdir()
+        self.bin = tmp_path / "bin"
+        self.bin.mkdir()
+        self.users(0)
+        self.output = tmp_path / "github_output"
+        self.output.write_text("")
+        self.started: List[subprocess.Popen] = []
+        # The sums, noted by the line of "Stop the live traffic" that notes them.
+        (note,) = [line for line in STOP_TRAFFIC_LINES if "quiet-keys.sha256" in line]
+        subprocess.run(
+            ["bash", "-e", "-c", note], cwd=self.root, env=self.env(), check=True
+        )
+
+    def log(self, interval_line: bool) -> None:
+        lines = ["INFO Rollout scheduler started with 1 minute interval"]
+        if interval_line:
+            lines.append("INFO Experiment scheduler started with 1 minute interval")
+        (self.root / "demo" / ".logs" / "backend.log").write_text(
+            "\n".join(lines) + "\n"
+        )
+
+    def users(self, status: int) -> None:
+        fake = self.bin / "python3"
+        fake.write_text(
+            f"#!/bin/sh\nprintf '%s\\n' 'shoplab_hero_banner: 0 users'\nexit {status}\n"
+        )
+        fake.chmod(0o755)
+
+    def source(self, command: str) -> None:
+        ready = self.tmp / f"ready-{len(self.started)}"
+        process = subprocess.Popen(
+            [sys.executable, "-c", SOURCE, command, "--rate", "3"],
+            env={"PATH": "/usr/bin:/bin", "READY": str(ready)},
+            start_new_session=True,
+        )
+        self.started.append(process)
+        deadline = time.monotonic() + 10
+        while not ready.exists():
+            assert time.monotonic() < deadline, f"{command} never started"
+            time.sleep(0.05)
+
+    def env(self) -> Dict[str, str]:
+        # sha256sum is coreutils' on the runner (/usr/bin); macOS keeps its
+        # own in /sbin.
+        path = os.pathsep.join(
+            [str(self.bin), "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+        )
+        env = {
+            "PATH": path,
+            "HOME": str(self.tmp),
+            "RUNNER_TEMP": str(self.runner),
+            "GITHUB_OUTPUT": str(self.output),
+        }
+        # The ShopLab program is never the real one here: it would ask
+        # http://localhost:8000.
+        assert shutil.which("python3", path=env["PATH"]) == str(self.bin / "python3")
+        assert shutil.which("sha256sum", path=env["PATH"]), "no sha256sum"
+        return env
+
+    def run(self) -> subprocess.CompletedProcess:
+        return run_step_file(self.tmp, self.root, _quiet_run(CHECK), self.env())
+
+
+@pytest.fixture
+def quiet_check(tmp_path: Path):
+    made = QuietCheck(tmp_path)
+    yield made
+    for process in made.started:
+        try:
+            os.killpg(process.pid, 9)
+        except ProcessLookupError:
+            pass
+        process.wait(timeout=10)
+
+
+def test_the_check_passes_with_nothing_moving_and_leaves_the_output_alone(
+    quiet_check,
+):
+    """The output is the smoke path's last step's, written only once the
+    demo's stop has passed too."""
+    done = quiet_check.run()
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert quiet_check.output.read_text() == ""
+    for command in TRAFFIC:
+        assert f"not running: {command}\n" in done.stdout
+    assert "unchanged: demo/shoplab/.api_key and demo/streampulse/.api_key" in (
+        done.stdout
+    )
+    assert "the experiment scheduler runs every minute" in done.stdout
+    assert "::error" not in done.stdout
+
+
+@pytest.mark.parametrize("command", TRAFFIC)
+def test_a_traffic_source_left_running_fails_the_check_by_name(quiet_check, command):
+    """The tamper dispatch's red, here: one source left running. The other
+    checks still run and print, and the output stays empty."""
+    quiet_check.source(command)
+    done = quiet_check.run()
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert f"::error title=Quiet demo journeys::still running: {command}\n" in (
+        done.stdout
+    )
+    assert done.stdout.count("::error") == 1, done.stdout
+    assert "unchanged: demo/shoplab/.api_key" in done.stdout
+    assert quiet_check.output.read_text() == ""
+
+
+def test_every_failing_check_is_printed_before_the_step_fails(quiet_check):
+    for command in TRAFFIC:
+        quiet_check.source(command)
+    (quiet_check.root / "demo" / "shoplab" / ".api_key").write_text("eptk_new_one\n")
+    quiet_check.users(1)
+    quiet_check.log(False)
+    done = quiet_check.run()
+    assert done.returncode == 1, done.stdout + done.stderr
+    errors = [line for line in done.stdout.splitlines() if line.startswith("::error")]
+    assert errors == [
+        f"::error title=Quiet demo journeys::still running: {command}"
+        for command in TRAFFIC
+    ] + [
+        "::error title=Quiet demo journeys::an app key file changed:"
+        " demo/shoplab/.api_key or demo/streampulse/.api_key",
+        "::error title=Quiet demo journeys::ShopLab experiments are not four with no"
+        " users each",
+        "::error title=Quiet demo journeys::the experiment scheduler did not start"
+        " with a 1 minute interval",
+    ]
+    assert quiet_check.output.read_text() == ""
+
+
+def test_a_process_holding_the_checks_lines_as_arguments_is_found(quiet_check):
+    """Why the check runs from a script file: pgrep -f finds any process whose
+    command line holds a pattern, here a stand-in with the check's own text as
+    an argument, as ``bash -c`` holding these lines would. Linux's pgrep, where
+    the job runs, leaves out only itself, so such a shell would find itself."""
+    quiet_check.source(_quiet_run(CHECK))
+    done = quiet_check.run()
+    assert done.returncode == 1
+    for command in TRAFFIC:
+        assert f"still running: {command}" in done.stdout
+
+
+class FakeApi(http.server.BaseHTTPRequestHandler):
+    """The four answers the ShopLab program reads: a sign-in, the experiments
+    list and each experiment's results. Anything else, or a request without
+    the token, is a 404 or a 401."""
+
+    experiments: List[Tuple[str, str, int]] = []
+
+    def log_message(self, *args: Any) -> None:
+        return None
+
+    def _answer(self, status: int, body: Any) -> None:
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("content-length") or 0)
+        body = json.loads(self.rfile.read(length) or b"{}")
+        if self.path == "/api/v1/auth/login" and body == {
+            "email": "admin@demo.com",
+            "password": "Demo1234!",
+        }:
+            self._answer(200, {"access_token": "made-up-token"})
+        else:
+            self._answer(401, {})
+
+    def do_GET(self) -> None:
+        if self.headers.get("authorization") != "Bearer made-up-token":
+            self._answer(401, {})
+        elif (
+            self.path == "/api/v1/experiments/?search=ShopLab&limit=100&skip_cache=true"
+        ):
+            items = [{"id": i, "key": k} for k, i, _ in self.experiments]
+            self._answer(200, {"items": items, "total": len(items)})
+        elif self.path.startswith("/api/v1/results/") and self.path.endswith(
+            "?use_cache=false"
+        ):
+            wanted = self.path[len("/api/v1/results/") : -len("?use_cache=false")]
+            users = [u for _, i, u in self.experiments if i == wanted]
+            if users:
+                self._answer(200, {"summary": {"total_users": users[0]}})
+            else:
+                self._answer(404, {})
+        else:
+            self._answer(404, {})
+
+
+def _shoplab_program() -> str:
+    run = _quiet_run(CHECK)
+    program = run.split("if ! python3 -c '\n", 1)[1].split("\n'; then", 1)[0]
+    assert program.count('"http://localhost:8000/api/v1"') == 1
+    return program
+
+
+def _ask(experiments: List[Tuple[str, str, int]]) -> subprocess.CompletedProcess:
+    handler = type("Api", (FakeApi,), {"experiments": experiments})
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        program = _shoplab_program().replace(
+            '"http://localhost:8000/api/v1"',
+            f'"http://127.0.0.1:{server.server_address[1]}/api/v1"',
+        )
+        return subprocess.run(
+            [sys.executable, "-c", program],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def _shoplab(users: Dict[str, int]) -> List[Tuple[str, str, int]]:
+    return [(key, f"id-{n}", count) for n, (key, count) in enumerate(users.items())]
+
+
+def test_the_shoplab_program_reads_the_seeds_four_experiments():
+    from backend.scripts import seed_shoplab
+
+    keys = re.search(r"^KEYS = \((.*)\)$", _shoplab_program(), re.M).group(1)
+    assert [k.strip().strip('"') for k in keys.split(",")] == list(
+        seed_shoplab.EXPERIMENT_KEYS
+    )
+
+
+def test_the_shoplab_program_passes_four_experiments_with_no_users():
+    from backend.scripts import seed_shoplab
+
+    done = _ask(_shoplab(dict.fromkeys(seed_shoplab.EXPERIMENT_KEYS, 0)))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.stdout.splitlines() == [
+        f"{key}: 0 users" for key in seed_shoplab.EXPERIMENT_KEYS
+    ]
+
+
+def test_the_shoplab_program_fails_on_an_experiment_with_users():
+    from backend.scripts import seed_shoplab
+
+    users = dict.fromkeys(seed_shoplab.EXPERIMENT_KEYS, 0)
+    users["shoplab_checkout_flow"] = 3
+    done = _ask(_shoplab(users))
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "shoplab_checkout_flow: 3 users" in done.stdout
+
+
+@pytest.mark.parametrize("change", ["missing", "twice"])
+def test_the_shoplab_program_fails_unless_each_key_is_there_once(change):
+    from backend.scripts import seed_shoplab
+
+    experiments = _shoplab(dict.fromkeys(seed_shoplab.EXPERIMENT_KEYS, 0))
+    if change == "missing":
+        experiments = experiments[1:]
+    else:
+        experiments.append((experiments[0][0], "id-again", 0))
+    done = _ask(experiments)
+    assert done.returncode == 1, done.stdout + done.stderr
+    count = 0 if change == "missing" else 2
+    assert f"shoplab_hero_banner: {count} experiments with this key, not 1" in (
+        done.stdout
+    )
+
+
+def _demo_local_stems() -> List[str]:
+    return sorted(
+        path.stem
+        for path in (RUNNER_ROOT / "journeys").glob("*.yaml")
+        if _load(path).get("stack") == "demo-local"
+    )
+
+
+STUB = """import pytest
+
+STEMS = {stems!r}
+
+
+@pytest.mark.parametrize("journey_file", STEMS, ids=STEMS)
+def test_journey(journey_file):
+    pass
+"""
+
+
+def _collected(tmp_path: Path, script: str, listed: str) -> List[str]:
+    """The node ids a walk step's real arguments collect: the step runs, its
+    ``python`` adds --collect-only to them, over a copy of the runner's
+    pytest.ini and a stub test file parametrised by the demo-local journeys."""
+    root = tmp_path / "repo"
+    here = root / "tests" / "acceptance" / "docs"
+    here.mkdir(parents=True)
+    shutil.copy(RUNNER_ROOT / "pytest.ini", here / "pytest.ini")
+    (here / "test_journeys.py").write_text(STUB.format(stems=_demo_local_stems()))
+    _listed(root, listed)
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "python").write_text(
+        '#!/bin/sh\nexec "$REAL_PYTHON" "$@" --collect-only -q\n'
+    )
+    (fake / "python").chmod(0o755)
+    done = run_step_file(
+        tmp_path,
+        root,
+        script,
+        {
+            "PATH": f"{fake}{os.pathsep}/usr/bin{os.pathsep}/bin",
+            "HOME": str(tmp_path),
+            "REAL_PYTHON": sys.executable,
+            "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+            "PYTHONDONTWRITEBYTECODE": "1",
+        },
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    prefix = "test_journeys.py::test_journey["
+    return [
+        line[len(prefix) : -1]
+        for line in done.stdout.splitlines()
+        if line.startswith(prefix) and line.endswith("]")
+    ]
+
+
+def _demo_walk() -> str:
+    doc, _ = real()
+    return _in_job(doc, "demo", DEMO_WALK)["run"]
+
+
+def test_the_demo_walk_collects_every_demo_journey_with_the_list_as_it_stands(tmp_path):
+    collected = _collected(tmp_path, _demo_walk(), QUIET_LIST.read_text())
+    assert collected == [s for s in _demo_local_stems() if s not in quiet_stems()]
+    assert collected, "the demo walk collected nothing"
+
+
+LISTED = "# two of them\ndemo-guide\ndemo-streampulse  # and this one\n"
+
+
+def test_the_demo_walk_leaves_out_the_listed_journeys(tmp_path):
+    collected = _collected(tmp_path, _demo_walk(), LISTED)
+    assert collected == [
+        s for s in _demo_local_stems() if s not in ("demo-guide", "demo-streampulse")
+    ]
+
+
+def test_the_quiet_walk_collects_exactly_the_listed_journeys(tmp_path):
+    collected = _collected(tmp_path, _quiet_run(WALKING_JOBS[QUIET]), LISTED)
+    assert collected == ["demo-guide", "demo-streampulse"]
+
+
+def test_a_deselect_by_the_path_from_the_repository_root_deselects_nothing(tmp_path):
+    """Why the demo walk's node ids are relative to the ini file's directory:
+    the other form, which reads as right, leaves the quiet journeys in the demo
+    job too."""
+    planted = _demo_walk().replace(
+        '"test_journeys.py::', '"tests/acceptance/docs/test_journeys.py::'
+    )
+    assert planted != _demo_walk()
+    assert _collected(tmp_path, planted, LISTED) == _demo_local_stems()
 
 
 def test_the_release_checklist_dispatches_the_journeys_after_the_docs_deploy():

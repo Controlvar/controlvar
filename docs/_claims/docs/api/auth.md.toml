@@ -1213,6 +1213,10 @@ text = ".github/workflows/compose-production.yml | Seeded accounts that never tu
 by = ["mechanism:password-sign-ins"]
 
 [[unit]]
+text = ".github/workflows/docs-journeys.yml | Seeded accounts that never turn it on"
+by = ["mechanism:password-sign-ins"]
+
+[[unit]]
 text = ".github/workflows/pr-qa-gate.yml | Seeded accounts that never turn it on"
 by = ["mechanism:password-sign-ins"]
 
