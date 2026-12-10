@@ -36,6 +36,15 @@ experiment in five steps:
   it is off by default. Like those two, it cannot be changed once the experiment leaves
   draft. The Review step's **Analysis** row then ends **Sequential testing
   (beta) on**, as does the single-page form's **Analysis settings** summary.
+- After them, **Variance reduction (beta)** is **None** by default. **CUPED (beta)** asks for
+  **History before assignment (days)** (1 to 90; 7 by default) and reads each metric's own
+  events as its history; another metric's events are chosen on the experiment's page while it
+  is a draft. **Winsorization** asks for **Cap at percentile** (50 to 100; 99 by default).
+  **Next** refuses a value outside those, at its field. The choice is saved as
+  `variance_reduction_config` ([CUPED](../api/cuped.md#choosing-the-method)) and cannot be
+  changed once the experiment leaves draft. The Review step's **Analysis** row then ends
+  **CUPED (beta) on** or, say, **Winsorization at the 95th percentile**, as does the
+  single-page form's **Analysis settings** summary.
 - The rest of the step is the estimate. Its **minimum detectable effect** is saved with
   the experiment, as the primary metric's `expected_effect` (10% is saved as `0.1`), and
   the results page's **Planned sample** plans the sample for it; leave it blank and the

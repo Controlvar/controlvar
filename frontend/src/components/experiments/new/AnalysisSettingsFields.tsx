@@ -8,6 +8,22 @@ import {
 } from '@/components/results/shared/analysisSettings';
 import { docsUrl } from '@/services/docs';
 import {
+  CREATE_HISTORY_LINE,
+  CREATE_METHODS,
+  CreateMethod,
+  createVarianceReductionProblem,
+  LOOKBACK_HELP,
+  LOOKBACK_LABEL,
+  PERCENTILE_HELP,
+  PERCENTILE_LABEL,
+  VarianceReductionField,
+  VarianceReductionFormState,
+  VR_HELP,
+  VR_HELP_LINK,
+  VR_LABEL,
+  VR_METHOD_LABELS,
+} from '@/components/experiments/varianceReduction';
+import {
   BAYESIAN_FIELD_LABELS,
   BAYESIAN_NUMBER_FIELDS,
   BayesianConfigFormState,
@@ -121,6 +137,11 @@ interface AnalysisSettingsFieldsProps {
  * is left exactly as it was: video 9 frames `div:has(> #analysis-bayesian)`.
  * Advanced Bayesian settings (#442) is a block of its own between the two,
  * shown only while the Bayesian box is ticked, for the same reason.
+ *
+ * Variance reduction (#2281) is `VarianceReductionFields`, which both views
+ * mount right after this fieldset: the fieldset keeps exactly the children
+ * video 9 frames (one `div.grid`, then the Bayesian and sequential blocks),
+ * and the sequential block stays its last.
  */
 export function AnalysisSettingsFields({
   confidenceLevel,
@@ -256,6 +277,145 @@ export function AnalysisSettingsFields({
         </div>
       </div>
     </fieldset>
+  );
+}
+
+/** Each variance reduction field's element id (and test id); its help and error add `-help` and `-error`. */
+export const VARIANCE_REDUCTION_FIELD_IDS: Record<'method' | VarianceReductionField, string> = {
+  method: 'analysis-variance-reduction',
+  lookback: 'analysis-cuped-lookback',
+  percentile: 'analysis-winsorization-percentile',
+};
+
+/**
+ * Moves focus to a variance reduction field that refused Next or Create. The
+ * single-page form keeps it inside its collapsed Analysis settings: that is
+ * opened first.
+ */
+export function focusVarianceReductionField(field: VarianceReductionField): void {
+  const element = document.getElementById(VARIANCE_REDUCTION_FIELD_IDS[field]);
+  const section = element?.closest('details');
+  if (section && !section.open) section.open = true;
+  element?.focus();
+}
+
+interface VarianceReductionFieldsProps {
+  value: VarianceReductionFormState;
+  dispatch: React.Dispatch<ExperimentFormAction>;
+}
+
+/**
+ * Variance reduction (beta, #2281): None, CUPED (beta) or Winsorization, and
+ * the one value each reads. Both views mount it right after
+ * `AnalysisSettingsFields`, outside its fieldset (see there). CUPED reads each
+ * metric's own events as history here: a new experiment's metrics have no ids
+ * yet, so another metric is chosen on the experiment's page while it is a
+ * draft. A value is checked as it is typed; a problem is shown under its field
+ * and blocks Next and Create.
+ */
+export function VarianceReductionFields({ value, dispatch }: VarianceReductionFieldsProps) {
+  const problem = createVarianceReductionProblem(value);
+  const ids = VARIANCE_REDUCTION_FIELD_IDS;
+  return (
+    <div className="space-y-3" data-testid="analysis-variance-reduction-block">
+      <div>
+        <label htmlFor={ids.method} className="block text-sm font-medium text-slate-700 mb-1">
+          {VR_LABEL}
+        </label>
+        <select
+          id={ids.method}
+          value={value.method}
+          onChange={(e) => dispatch({ type: 'setVarianceReductionMethod', method: e.target.value as CreateMethod })}
+          aria-describedby={`${ids.method}-help`}
+          className={wizardInputClass}
+          data-testid={ids.method}
+        >
+          {CREATE_METHODS.map((method) => (
+            <option key={method} value={method}>
+              {VR_METHOD_LABELS[method]}
+            </option>
+          ))}
+        </select>
+        <p id={`${ids.method}-help`} className="text-xs text-slate-600 mt-1">
+          {VR_HELP}{' '}
+          <a href={docsUrl('api/cuped')} className="text-blue-700 underline hover:text-blue-900">
+            {VR_HELP_LINK}
+          </a>
+        </p>
+      </div>
+      {value.method === 'cuped' && (
+        <div className="pl-6 space-y-2">
+          <VarianceReductionNumber
+            field="lookback"
+            label={LOOKBACK_LABEL}
+            help={LOOKBACK_HELP}
+            value={value.lookback}
+            problem={problem?.field === 'lookback' ? problem.message : null}
+            dispatch={dispatch}
+          />
+          <p className="text-xs text-slate-600" data-testid="analysis-cuped-history-line">
+            {CREATE_HISTORY_LINE}
+          </p>
+        </div>
+      )}
+      {value.method === 'winsorization' && (
+        <div className="pl-6">
+          <VarianceReductionNumber
+            field="percentile"
+            label={PERCENTILE_LABEL}
+            help={PERCENTILE_HELP}
+            value={value.percentile}
+            problem={problem?.field === 'percentile' ? problem.message : null}
+            dispatch={dispatch}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function VarianceReductionNumber({
+  field,
+  label,
+  help,
+  value,
+  problem,
+  dispatch,
+}: {
+  field: VarianceReductionField;
+  label: string;
+  help: string;
+  value: string;
+  problem: string | null;
+  dispatch: React.Dispatch<ExperimentFormAction>;
+}) {
+  const id = VARIANCE_REDUCTION_FIELD_IDS[field];
+  return (
+    <div>
+      <label htmlFor={id} className="block text-sm font-medium text-slate-700 mb-1">
+        {label}
+      </label>
+      <input
+        id={id}
+        type="number"
+        step={field === 'lookback' ? '1' : 'any'}
+        inputMode={field === 'lookback' ? 'numeric' : 'decimal'}
+        value={value}
+        onChange={(e) => dispatch({ type: 'setVarianceReductionField', field, value: e.target.value })}
+        aria-invalid={problem ? true : undefined}
+        aria-describedby={problem ? `${id}-help ${id}-error` : `${id}-help`}
+        className={`${wizardInputClass} ${problem ? 'border-red-600' : ''}`}
+        data-testid={id}
+      />
+      <p id={`${id}-help`} className="text-xs text-slate-600 mt-1">
+        {help}
+      </p>
+      {problem && (
+        <p id={`${id}-error`} className="text-xs text-red-700 mt-1" data-testid={`${id}-error`}>
+          {problem}
+        </p>
+      )}
+    </div>
   );
 }
 

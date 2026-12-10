@@ -17,7 +17,11 @@ import {
   metricWindowProblem,
   splitUrlProblem,
   validateForm,
+  varianceReductionOf,
+  varianceReductionProblem,
 } from '@/components/experiments/new/formState';
+import { focusVarianceReductionField } from '@/components/experiments/new/AnalysisSettingsFields';
+import { createVarianceReductionProblem } from '@/components/experiments/varianceReduction';
 import { useModule } from '@/contexts/ModulesContext';
 import { MODULES } from '@/services/modules';
 import { useOptionalAuth } from '@/contexts/AuthContext';
@@ -108,6 +112,16 @@ export default function NewExperimentPage() {
     if (bayesianProblem) {
       setError({ message: bayesianProblem });
       setRevealBayesian((n) => n + 1);
+      return;
+    }
+
+    // A CUPED lookback or a winsorization percentile the API would refuse
+    // (#2281): said beside its field, which takes focus, and nothing is sent.
+    const varianceProblem = varianceReductionProblem(state);
+    if (varianceProblem) {
+      setError({ message: varianceProblem });
+      const field = createVarianceReductionProblem(varianceReductionOf(state));
+      if (field) focusVarianceReductionField(field.field);
       return;
     }
 
