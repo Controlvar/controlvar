@@ -154,6 +154,9 @@ INVENTORY = {
             A.FEATURE_FLAG_PROMOTE, A.FEATURE_FLAG_UPDATE, A.APPROVAL_REQUEST_CREATE
         )
     ),
+    # A superuser's change of an environment's approval setting (#2013); an
+    # empty or same-value body writes none.
+    ("PUT", f"{V1}/environments/{{environment}}"): Audited(A.ENVIRONMENT_POLICY_UPDATE),
     # --- approval requests (#2013) --------------------------------------------
     # Approving applies the change: its own entries, as the environment PUT or
     # the promotion writes them, and the approval's; or the failure's.
@@ -397,7 +400,7 @@ def test_the_inventory_is_exact():
         f"unclassified: {sorted(found - set(INVENTORY))}; "
         f"gone: {sorted(set(INVENTORY) - found)}"
     )
-    assert len(INVENTORY) == 130
+    assert len(INVENTORY) == 131
 
 
 #: Where a flag's settings per environment are changed (#2011).

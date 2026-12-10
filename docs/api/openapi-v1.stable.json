@@ -8215,6 +8215,28 @@
         "title": "FlagChangeHistoryResponse",
         "type": "object"
       },
+      "FlagEnvironmentPolicyUpdate": {
+        "additionalProperties": false,
+        "description": "An environment's approval setting to change (#2013).\n\nOnly the fields sent change. An explicit null answers 422, and so does a\nfield not listed here; an empty body changes nothing.",
+        "properties": {
+          "approver_role": {
+            "description": "Who approves here besides superusers: `ADMIN`, or `DEVELOPER` (developers and admins).",
+            "enum": [
+              "ADMIN",
+              "DEVELOPER"
+            ],
+            "title": "Approver Role",
+            "type": "string"
+          },
+          "requires_approval": {
+            "description": "Whether a change to what this environment serves waits for an approver.",
+            "title": "Requires Approval",
+            "type": "boolean"
+          }
+        },
+        "title": "FlagEnvironmentPolicyUpdate",
+        "type": "object"
+      },
       "FlagEnvironmentRead": {
         "description": "One of the installation's three flag environments.",
         "properties": {
@@ -22037,6 +22059,82 @@
           }
         ],
         "summary": "List the flag environments (beta)",
+        "tags": [
+          "Feature Flags"
+        ],
+        "x-stability": "beta"
+      }
+    },
+    "/api/v1/environments/{environment}": {
+      "put": {
+        "description": "Change whether an environment requires approval for flag changes (beta).\n\nSuperusers only. `requires_approval` turns approval on or off there, and\n`approver_role` says who approves besides superusers: `ADMIN`, or\n`DEVELOPER` (developers and admins). Only the fields sent change. An\nempty body, or values the environment already has, changes nothing and\nrecords nothing. An unknown field or a null answers 422.\n\nThe next change to what the environment serves reads the new setting.\nNothing else changes: no flag and no approval request. A request already\nwaiting stays waiting, and after approval is turned off it is still\ndecided by the approvers this setting names.\n\nThe setting and its `environment_policy_update` audit entry are saved\ntogether: if the entry cannot be written, nothing is changed and the\nrequest answers 500.\n\nRaises:\n    HTTPException 403: The user is not a superuser\n    HTTPException 422: The environment or the body is not valid\n    HTTPException 500: Nothing was changed",
+        "operationId": "update_environment_policy_api_v1_environments__environment__put",
+        "parameters": [
+          {
+            "description": "The environment",
+            "in": "path",
+            "name": "environment",
+            "required": true,
+            "schema": {
+              "description": "The environment",
+              "enum": [
+                "production",
+                "staging",
+                "development"
+              ],
+              "title": "Environment",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlagEnvironmentPolicyUpdate",
+                "description": "The approval setting to change"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagEnvironmentRead"
+                }
+              }
+            },
+            "description": "The environment, with its approval setting as stored"
+          },
+          "401": {
+            "description": "Authentication failed"
+          },
+          "403": {
+            "description": "Not enough permissions: only a superuser may change it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "The setting or its audit entry could not be saved; nothing was changed"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Change whether an environment requires approval for flag changes (beta)",
         "tags": [
           "Feature Flags"
         ],

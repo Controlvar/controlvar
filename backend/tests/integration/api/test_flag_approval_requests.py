@@ -1,8 +1,8 @@
 """Approval requests: a change held for approval, and its approval (#2013).
 
 The real routes on Postgres, signed in with local tokens, the policy written
-through the model (nothing can turn approval on through the API yet), read
-back in a session of the test's own:
+through the model (the policy's own PUT is test_flag_environment_policy.py's),
+read back in a session of the test's own:
 
 * per environment: what is held where, and what applies;
 * "a change" is judged exactly, and is held only when an approval would

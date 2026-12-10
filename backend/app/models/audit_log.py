@@ -69,6 +69,9 @@ class ActionType(str, Enum):
     APPROVAL_REQUEST_REJECT = "approval_request_reject"
     APPROVAL_REQUEST_CANCEL = "approval_request_cancel"
     APPROVAL_REQUEST_FAIL = "approval_request_fail"
+    # Whether an environment requires approval for flag changes, and who
+    # approves there, changed by a superuser (#2013).
+    ENVIRONMENT_POLICY_UPDATE = "environment_policy_update"
 
     # Experiment Actions
     EXPERIMENT_CREATE = "experiment_create"
@@ -174,6 +177,9 @@ class EntityType(str, Enum):
     APP_USER = "app_user"
     # A run deleting ended experiments' assignments and events by age (#2042).
     DATA_RETENTION = "data_retention"
+    # A flag environment's approval setting (#2013); entity_name is the
+    # environment's key.
+    ENVIRONMENT = "environment"
 
 
 class AuditLog(Base, BaseModel):
@@ -268,6 +274,7 @@ class AuditLog(Base, BaseModel):
             ActionType.APPROVAL_REQUEST_REJECT: "rejected a change",
             ActionType.APPROVAL_REQUEST_CANCEL: "cancelled a change request",
             ActionType.APPROVAL_REQUEST_FAIL: "failed a change request",
+            ActionType.ENVIRONMENT_POLICY_UPDATE: "changed the approval setting",
             ActionType.EXPERIMENT_CREATE: "created",
             ActionType.EXPERIMENT_UPDATE: "updated",
             ActionType.EXPERIMENT_DELETE: "deleted",

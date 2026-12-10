@@ -1,8 +1,8 @@
 """While an environment requires approval, what is refused is refused (#2013).
 
 The real routes on Postgres, signed in with local tokens, the policy written
-through the model (nothing can turn approval on through the API yet), read
-back in a session of the test's own:
+through the model (the policy's own PUT is test_flag_environment_policy.py's),
+read back in a session of the test's own:
 
 * every flag change route behaves as ``APPROVAL_CLASS``
   (``backend/tests/smoke/test_flag_approval_classes.py``) says, parametrized
@@ -71,6 +71,7 @@ from backend.tests.smoke.test_flag_approval_classes import (
     FLAG_LEVEL_403,
     GATED_202,
     NOT_SERVING,
+    POLICY,
     REFUSED_403,
     ROLLOUT_403,
     ROLLOUT_403_IF_ACTIVE,
@@ -85,7 +86,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.requires_db]
 #
 # The policy is one global table, so every test that protects an environment
 # leaves it empty again (``remove_what_the_test_created``). Rows are written
-# through the models: nothing can turn approval on through the API yet.
+# through the models; the policy's own PUT is test_flag_environment_policy.py's.
 
 SCHEMA = "test_experimentation"
 V1 = "/api/v1"
@@ -379,8 +380,9 @@ ACTIVE = FeatureFlagStatus.ACTIVE
 INACTIVE = FeatureFlagStatus.INACTIVE
 ARCHIVED = FeatureFlagStatus.ARCHIVED
 
-#: The classes whose change is refused, and those whose change applies.
-REFUSING = {REFUSED_403, FLAG_LEVEL_403, BULK, ROLLOUT_403}
+#: The classes whose change is refused, and those whose change applies. The
+#: approval setting is refused to everyone but a superuser.
+REFUSING = {REFUSED_403, FLAG_LEVEL_403, BULK, ROLLOUT_403, POLICY}
 APPLYING = {ALLOWED, ROLLOUT_ALLOWED, SYSTEM, NOT_SERVING, API_KEY, APPROVE}
 #: Held: answers 202 with an approval request.
 HELD = {GATED_202}
@@ -574,6 +576,14 @@ REQUESTS: Dict[Tuple[str, str], Tuple[str, Callable[[World], Tuple]]] = {
             None,
         ),
     ),
+    ("PUT", "/api/v1/environments/{environment}"): (
+        "person",
+        lambda w: (
+            "/api/v1/environments/production",
+            {"requires_approval": False},
+            None,
+        ),
+    ),
     ("POST", f"{R}/"): (
         "person",
         lambda w: (
@@ -704,6 +714,8 @@ def _what_changed(old: Dict[str, Any], new: Dict[str, Any]) -> str:
 
 
 def _expected_refusal(cls: str, key, world: World) -> str:
+    if cls == POLICY:
+        return "Not enough permissions"
     if cls == FLAG_LEVEL_403:
         return gate.flag_level_refusal_text(["production"])
     if cls in (ROLLOUT_403, ROLLOUT_403_IF_ACTIVE):
@@ -729,12 +741,14 @@ def _refused_here(cls: str, status: str) -> bool:
 
 
 #: R1 runs as a DEVELOPER who is not a superuser; the refused cells also as an
-#: ADMIN who is not one, and as a superuser: the gate does not ask who.
+#: ADMIN who is not one, and as a superuser: the gate does not ask who. The
+#: approval setting is the superuser's own, so its cell has no superuser.
 PERSONA_CELLS = [
     (persona, *cell)
     for cell in _cells()
     for persona in ("developer", "admin", "superuser")
-    if persona == "developer" or _refused_here(cell[1], cell[2])
+    if persona == "developer"
+    or (_refused_here(cell[1], cell[2]) and (cell[1], persona) != (POLICY, "superuser"))
 ]
 
 
@@ -826,6 +840,16 @@ def test_each_route_behaves_as_classified_in_a_protected_production(
     poll = client.get(RULESET, headers={**world.ruleset, "If-None-Match": before[2]})
     assert poll.status_code == 304
     assert requests_of(fresh, [world.flag.id]) == []
+    if cls == POLICY:
+        session = fresh()
+        try:
+            (policy,) = session.query(FlagEnvironmentPolicy).all()
+            assert (policy.environment, policy.requires_approval) == (
+                "production",
+                True,
+            ), "approval turned off by a user who is not a superuser"
+        finally:
+            session.close()
     if key[1] in (f"{F}/", F):
         session = fresh()
         try:

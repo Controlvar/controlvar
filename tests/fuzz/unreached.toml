@@ -406,7 +406,7 @@
 # from the following reasoning before the pull request's own fuzz run.
 # GET /api/v1/approval-requests answers 200 to every account, so it needs no
 # entry. The other four name a request by id, and no environment requires
-# approval in the stack (nothing can turn it on yet), so no request is ever
+# approval in the stack (no pass turns it on: see below), so no request is ever
 # filed: GET /api/v1/approval-requests/{request_id} and the approve, reject
 # and cancel POSTs answer 404 for every generated id, before any permission
 # check, and 422 for a body that fails validation. They are listed for the
@@ -489,6 +489,18 @@
 # b4568774 sent the same requests (method, path, query and body, ids aside)
 # and got the same status codes, in the same order, up to that coverage
 # phase. The lists are 140 for superuser, 215 for viewer and 9 for sdk.
+
+# Then #2013 let a superuser require approval for flag changes in an
+# environment: PUT /api/v1/environments/{environment}. The superuser pass
+# leaves it out (exclusions.toml): one request that turns approval on would
+# hold or refuse every flag change sent after it, so what the pass reaches
+# would depend on the order of its requests. So no environment requires
+# approval in the stack, and the entries above that say so still hold. Only a
+# superuser may use it: the viewer pass gets 403 for every request, so it is
+# listed for that pass. It is not an SDK route. This is reasoning, before the
+# pull request's own fuzz run; as #1607 found, a new operation can change the
+# ids reused by the operations after it, which only a run can say. The lists
+# are 140 for superuser, 216 for viewer and 9 for sdk.
 
 # --- superuser: the seeded demo administrator's bearer token ----------------
 
@@ -1553,6 +1565,11 @@ reason = "Generated ids never name a stored row (404); the other requests fail v
 pass = "viewer"
 operation = "PUT /api/v1/feature-flags/{flag_id}/prerequisites"
 reason = "Generated ids never name a stored row (404); the other requests fail validation (422)."
+
+[[unreached]]
+pass = "viewer"
+operation = "PUT /api/v1/environments/{environment}"
+reason = "Only a superuser may change an environment's approval setting, so the VIEWER gets 403 for every request."
 
 [[unreached]]
 pass = "viewer"

@@ -387,6 +387,12 @@
         "summary": "List the flag environments (beta)"
       }
     },
+    "/api/v1/environments/{environment}": {
+      "put": {
+        "operationId": "update_environment_policy_api_v1_environments__environment__put",
+        "summary": "Change whether an environment requires approval for flag changes (beta)"
+      }
+    },
     "/api/v1/environments/{environment}/feature-flag-settings": {
       "get": {
         "operationId": "get_environment_flag_settings_api_v1_environments__environment__feature_flag_settings_get",

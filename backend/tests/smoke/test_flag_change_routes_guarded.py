@@ -86,6 +86,8 @@ INVENTORY = {
     ): FLAG_RULE,
     # The flags a flag requires (#2014): a change of who gets the flag.
     ("PUT", "/api/v1/feature-flags/{flag_id}/prerequisites"): UPDATE_GATE,
+    # Whether an environment requires approval (#2013): a superuser's alone.
+    ("PUT", "/api/v1/environments/{environment}"): SUPERUSER,
     ("POST", "/api/v1/rollout-schedules/"): ROLLOUT_RULE,
     ("PUT", "/api/v1/rollout-schedules/{schedule_id}"): ROLLOUT_RULE,
     ("DELETE", "/api/v1/rollout-schedules/{schedule_id}"): ROLLOUT_RULE,
@@ -147,7 +149,7 @@ def test_the_inventory_is_exact():
         f"unclassified: {sorted(found - set(INVENTORY))}; "
         f"gone: {sorted(set(INVENTORY) - found)}"
     )
-    assert len(INVENTORY) == 31
+    assert len(INVENTORY) == 32
 
 
 @pytest.mark.parametrize(

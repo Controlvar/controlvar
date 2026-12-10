@@ -61,8 +61,10 @@ pytestmark = [pytest.mark.unit]
 #: #2014 added 2 to both: the body of a flag's prerequisites PUT
 #: (FlagPrerequisitesUpdate) and its entry (Prerequisite).
 #: #2218 added 1 to both: a metric's guardrail (GuardrailSettings).
-CORE_MODEL_COUNT = 109
-FULL_MODEL_COUNT = 153
+#: #2013 then added 1 more to both: an environment's approval setting
+#: (FlagEnvironmentPolicyUpdate).
+CORE_MODEL_COUNT = 110
+FULL_MODEL_COUNT = 154
 
 #: ``(model, field)`` pairs that a ``mode="before"`` field validator covers.
 #: #2011 added 2: FlagEnvironmentUpdate's is_active and rollout_percentage.
@@ -87,11 +89,13 @@ FULL_MODEL_COUNT = 153
 #: RolloutStageUpdate (4: their name had one). And 6 more to the full profile:
 #: name and description on CreateWorkspaceRequest and UpdateWorkspaceRequest
 #: (4), and description on CustomRoleCreate and CustomRoleUpdate (2). #2013
-#: added 2 to both: the comment on ApprovalDecision and RejectionDecision.
+#: added 2 to both: the comment on ApprovalDecision and RejectionDecision,
+#: then 2 more: FlagEnvironmentPolicyUpdate's requires_approval and
+#: approver_role.
 #: #2218 added 3 to both: GuardrailSettings' max_harm_percent, action and
 #: min_users.
-CORE_BEFORE_COUNT = 105
-FULL_BEFORE_COUNT = 112
+CORE_BEFORE_COUNT = 107
+FULL_BEFORE_COUNT = 114
 
 PROBES = ({}, [], False, None)
 

@@ -41,6 +41,7 @@ export const ACTIONS: Readonly<Record<string, { label: string; group: ActionGrou
   approval_request_reject: { label: 'Approval request rejected', group: 'Flags' },
   approval_request_cancel: { label: 'Approval request cancelled', group: 'Flags' },
   approval_request_fail: { label: 'Approval request failed', group: 'Flags' },
+  environment_policy_update: { label: 'Approval setting changed', group: 'Flags' },
   toggle_enable: { label: 'Flag turned on', group: 'Flags' },
   toggle_disable: { label: 'Flag turned off', group: 'Flags' },
   experiment_create: { label: 'Experiment created', group: 'Experiments' },
@@ -131,6 +132,7 @@ export const ENTITY_LABELS: Readonly<Record<string, string>> = {
   safety_config: 'Safety settings',
   app_user: 'App user',
   data_retention: 'Data retention',
+  environment: 'Environment',
 };
 
 /** The label for an entity type; an unknown one shows as itself. */
