@@ -9,17 +9,27 @@ A scenario states every value a ``traffic.py --scenario NAME`` run plants:
 * the arrival rhythm (``rhythm.py``) and the history volume, so many visitors
   over so many days;
 * the global holdout's salt and percentage, whose users a history plan
-  leaves out.
+  leaves out;
+* whale orders: the share of orders worth the median times a multiple;
+* returning shoppers' purchases before the period: for each checkout arm, the
+  chance that a returning shopper who begins checkout bought in the days
+  before, given whether they buy now, the window those purchases fall in and
+  how many there are.
 
 ``baseline`` is the storefront as seeded, and ``traffic.py``'s module
 constants are bound to its values. ``backend/scripts/seed_shoplab.py`` holds
 the same rates and allocations, and the demo holdout is
 ``backend/scripts/seed_streampulse.py``'s; a unit test holds each copy equal.
+``checkout-returning`` is the checkout test a variance-reduced analysis reads:
+a small lift, returning shoppers with purchases in the week before, and a few
+whale orders.
 
 Refused when a scenario is made, so at import (``ValueError``): a rate outside
 [0, 1], an arm's rate for a variant its experiment does not have or a variant
-with no rate, allocations that do not add up to 100, and an exclusion group
-(ShopLab has none).
+with no rate, allocations that do not add up to 100, an exclusion group
+(ShopLab has none), whale orders whose multiple is outside 20-50, returning
+history that does not name each checkout arm once, and a history window that
+does not lie between 1 and 7 days before the checkout assignment.
 
 Standard library only. ``traffic.py`` loads this file by its path as
 ``shoplab_scenarios``, and this file loads ``rhythm.py`` the same way, as
@@ -32,7 +42,7 @@ from __future__ import annotations
 import importlib.util
 import math
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType, ModuleType
 from typing import Any, Mapping
@@ -114,6 +124,22 @@ class Scenario:
     holdout_percentage: float
     #: Experiments of a mutual exclusion group: none for ShopLab.
     exclusion_group: tuple[str, ...] = ()
+    #: The share of orders that are whale orders, worth ``order_value_median``
+    #: times ``whale_multiple`` (20-50) instead of a lognormal draw. At 0 the
+    #: walk takes no draw for it.
+    whale_share: float = 0.0
+    whale_multiple: float = 0.0
+    #: Checkout arm -> (P if they buy, P if they do not): the chance that a
+    #: returning shopper who begins checkout made purchases before the period,
+    #: in a history plan. Empty: no history. For history that says nothing
+    #: about the arm, choose them so that P(buy) x the first + (1 - P(buy)) x
+    #: the second is the same in both arms, with the two as far apart in both.
+    returning_history: Mapping[str, tuple[float, float]] = field(default_factory=dict)
+    #: Those purchases fall this many days before the checkout assignment, in
+    #: whole seconds.
+    history_window: tuple[float, float] = (1.0, 6.5)
+    #: Weights of 1, 2, ... purchases for a shopper with history.
+    history_orders: tuple[float, ...] = (1.0,)
 
     def __post_init__(self) -> None:
         name = self.name
@@ -135,6 +161,12 @@ class Scenario:
             self, "flag_rollouts", MappingProxyType(dict(self.flag_rollouts))
         )
         object.__setattr__(self, "exclusion_group", tuple(self.exclusion_group))
+        history = {
+            str(arm): tuple(pair) for arm, pair in dict(self.returning_history).items()
+        }
+        object.__setattr__(self, "returning_history", MappingProxyType(history))
+        object.__setattr__(self, "history_window", tuple(self.history_window))
+        object.__setattr__(self, "history_orders", tuple(self.history_orders))
 
         if tuple(allocations) != tuple(ARM_METRICS):
             raise ValueError(
@@ -210,6 +242,41 @@ class Scenario:
                 f"scenario {name!r}: ShopLab has no exclusion group, so a scenario"
                 " states none"
             )
+        _share(name, "whale_share", self.whale_share)
+        if self.whale_share > 0 and not 20 <= self.whale_multiple <= 50:
+            raise ValueError(
+                f"scenario {name!r}: a whale order is the median times 20-50, not"
+                f" {self.whale_multiple!r}"
+            )
+        checkout_arms = [variant for variant, _ in allocations[CHECKOUT_KEY]]
+        if history and sorted(history) != sorted(checkout_arms):
+            raise ValueError(
+                f"scenario {name!r}: returning history names each checkout arm"
+                f" {checkout_arms} once, not {sorted(history)}"
+            )
+        for arm, pair in history.items():
+            if len(pair) != 2:
+                raise ValueError(
+                    f"scenario {name!r}: {arm}'s returning history is (P if they buy,"
+                    " P if they do not)"
+                )
+            for label, p in zip(("buy", "do not buy"), pair):
+                _share(name, f"{arm}'s history if they {label}", p)
+        low, high = self.history_window
+        if not 1.0 <= low < high < 7.0:
+            raise ValueError(
+                f"scenario {name!r}: the history window lies between 1 and 7 days"
+                f" before the checkout assignment, not {self.history_window!r}"
+            )
+        if not self.history_orders or any(
+            isinstance(w, bool) or not isinstance(w, (int, float)) or not w >= 0
+            for w in self.history_orders
+        ):
+            raise ValueError(
+                f"scenario {name!r}: history_orders are weights of 1, 2, ... purchases"
+            )
+        if not sum(self.history_orders) > 0:
+            raise ValueError(f"scenario {name!r}: history_orders add up to above 0")
 
 
 BASELINE = Scenario(
@@ -251,5 +318,38 @@ BASELINE = Scenario(
     holdout_percentage=2,
 )
 
-#: Every scenario, by name. Only ``baseline`` ships today.
-SCENARIOS: Mapping[str, Scenario] = MappingProxyType({BASELINE.name: BASELINE})
+#: The checkout test a variance-reduced analysis reads. One page lifts purchases from
+#: 59.5% to 66% of shoppers who begin checkout: at 4,000 visitors over 14 days the
+#: plain interval usually crosses zero (124 of seeds 1-200). A returning shopper who
+#: begins checkout bought in the 1-6.5 days before with probability 0.95 if they buy
+#: now and 0.24 if not (standard), 0.904 and 0.194 (one page). P(history) = P(buy) x
+#: 0.95 + (1 - P(buy)) x 0.24 at the arm's rate is 0.66245 for standard and 0.66260
+#: for one page, and the two probabilities are 0.71 apart in both arms, so a persona's
+#: purchase shift moves both arms' shares alike: the history says nothing about the
+#: arm, as a habit formed before the test would. They made 1, 2 or 3 such purchases
+#: (weights 0.7, 0.2, 0.1). One order in 200 is a whale worth 50 times the median
+#: order. The other rates are the storefront's.
+CHECKOUT_RETURNING = replace(
+    BASELINE,
+    name="checkout-returning",
+    summary=(
+        "The storefront as seeded, with a small checkout lift, returning shoppers"
+        " who bought in the week before, and whale orders."
+    ),
+    arm_rates={
+        **BASELINE.arm_rates,
+        CHECKOUT_KEY: {"standard": 0.595, "one_page": 0.66},
+    },
+    history_visitors=4000,
+    history_days=14,
+    whale_share=0.005,
+    whale_multiple=50.0,
+    returning_history={"standard": (0.95, 0.24), "one_page": (0.904, 0.194)},
+    history_window=(1.0, 6.5),
+    history_orders=(0.7, 0.2, 0.1),
+)
+
+#: Every scenario, by name.
+SCENARIOS: Mapping[str, Scenario] = MappingProxyType(
+    {BASELINE.name: BASELINE, CHECKOUT_RETURNING.name: CHECKOUT_RETURNING}
+)

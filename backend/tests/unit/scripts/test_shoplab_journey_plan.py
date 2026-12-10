@@ -81,8 +81,8 @@ def plan_1() -> list[dict]:
 # ---------------------------------------------------------------------------
 
 
-def test_baseline_is_the_only_scenario_and_the_generator_constants_are_its_values():
-    assert list(traffic._scenarios.SCENARIOS) == ["baseline"]
+def test_the_scenarios_are_baseline_and_checkout_returning_and_the_constants_are_baselines():
+    assert list(traffic._scenarios.SCENARIOS) == ["baseline", "checkout-returning"]
     rates = BASELINE.arm_rates
     old = {
         "HERO_CTA_RATE": dict(rates[traffic.HERO_KEY]),
