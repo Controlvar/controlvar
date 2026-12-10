@@ -383,6 +383,10 @@ NOT_DOCS_TESTS = {
     # the same check (scripts/check_legacy_name.py) on every pull request,
     # docs-only ones too.
     "backend/tests/smoke/test_legacy_name.py": "the lint job runs the same check",
+    # Holds the ground-truth library's CUPED copy to the docs runner's CUPED
+    # oracles, imported from tests/acceptance/docs/docs_runner (a path with a
+    # quoted "docs" segment); it opens no page.
+    "backend/tests/unit/ground_truth/test_journey_cuped.py": "imports tests/acceptance/docs/docs_runner, never docs-only; reads nothing under docs/",
 }
 # A Jest test that reads docs/ runs on a docs-only change as its Python twin
 # (JEST_TWINS below).

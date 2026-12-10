@@ -11,9 +11,9 @@ caught. Two checks, because each misses what the other sees:
   ``__import__`` with a literal name included, naming the file and line;
 * (b) a fresh ``python -I`` that refuses those packages from a meta-path
   finder, then imports every module and computes one reference, one flag
-  bucket, one holdout bucket and one exclusion choice, and loads the shipped
-  journey key (an import inside a function runs only when it is called). It
-  has to be
+  bucket, one holdout bucket, one exclusion choice, one CUPED comparison and
+  one Newcombe interval, and loads the shipped journey key (an import inside
+  a function runs only when it is called). It has to be
   a fresh process: in this one ``backend`` is imported already, so a blocker
   here would refuse nothing.
 
@@ -117,6 +117,7 @@ def test_the_scan_reads_every_module():
         "holdout",
         "exclusion",
         "journey",
+        "cuped",
     }
 
 
@@ -149,8 +150,8 @@ sys.meta_path.insert(0, Refuse())
 sys.path.insert(0, {root!r})
 
 from ground_truth import (
-    contract, exclusion, faults, generator, hashing, holdout, journey, ledger, reference,
-    seed, targeting,
+    contract, cuped, exclusion, faults, generator, hashing, holdout, journey, ledger,
+    reference, seed, targeting,
 )
 
 assert seed.SEED >= 0
@@ -193,6 +194,11 @@ chosen = exclusion.choose(
 )
 key = journey.load({key!r})
 rows = sum(len(moment.rows) for moment in key.moments)
+# Control 5 users (2 convert, 1 with history), treatment 5 (3, 3): theta 9/10.
+shoppers = [("c", 1, 1), ("c", 0, 1)] + [("c", 0, 0)] * 3
+shoppers += [("t", 1, 1)] * 3 + [("t", 0, 0)] * 2
+adjusted = cuped.compare(shoppers, "c", "t", 0.95)
+interval = reference.newcombe_interval(251, 143, 265, 171, 0.95)
 leaked = sorted(
     m for m in sys.modules
     if any(m == b or m.startswith(b + ".") for b in BLOCKED)
@@ -203,6 +209,8 @@ print("flag bucket", flag)
 print("holdout bucket", held)
 print("exclusion choice", chosen)
 print("journey rows", rows)
+print("cuped theta", round(adjusted.theta, 12))
+print("newcombe", [round(end, 6) for end in interval])
 """
 
 
@@ -227,6 +235,10 @@ def test_a_fresh_interpreter_that_refuses_the_product_runs_the_library():
     # The version-gated rollout's key: 53 rows over six moments read from the
     # server, 15 from the history plan.
     assert "journey rows 68\n" in result.stdout, result.stdout
+    # The CUPED copy's pooled slope on a case worked by hand, and Newcombe's
+    # interval at ShopLab's seed-1 checkout counts.
+    assert "cuped theta 0.9\n" in result.stdout, result.stdout
+    assert "newcombe [-0.008619, 0.158428]\n" in result.stdout, result.stdout
 
 
 def test_the_checker_imports_only_the_standard_library_httpx_and_the_library():

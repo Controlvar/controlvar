@@ -3,12 +3,17 @@ and the judging of what a server answered against it.
 
 A key is a TOML file (``tests/ground_truth/journeys/<slug>.toml``). Its top
 level names the ``journey`` (a slug, never a number), the ``app``, a
-``title``, the ``flag`` it reads, the profiles it ``applies_to`` (``core``,
+``title``, what it reads, the profiles it ``applies_to`` (``core``,
 ``full``), an optional ``not_applicable`` table (profile -> the reason the
-journey does not run there) and the ``features`` it shows. An optional
-``[planted]`` table copies the scenario a history plan was generated from
-(``scenario``, ``seed``, ``days``, ``version``, ``previous``, ``release``,
-``knots``). Then one ``[[moment]]`` per point the journey is read at:
+journey does not run there) and the ``features`` it shows. What it reads is
+exactly one of a ``flag`` (its key) and an ``[experiment]`` table: the
+experiment's ``key``, a ``search`` fragment of its name (the experiments list
+searches names and descriptions, never keys), and the ``confidence_level``
+and ``correction_method`` it is analysed with. An optional ``[planted]``
+table copies the scenario a history plan was generated from (``scenario``,
+``seed``, ``days``, and for an adoption curve ``version``, ``previous``,
+``release`` and ``knots``, all four or none). Then one ``[[moment]]`` per
+point the journey is read at:
 ``name``, ``source`` (``api``: read from a running server; ``plan``: read from
 the history plan), an optional ``daily``, an optional ``settle_seconds`` (at
 most 600: how long the checker re-reads the moment's schedule row while a
@@ -16,7 +21,12 @@ background scheduler may still be moving it, before it reads the rest), and
 its rows (``[[moment.row]]``).
 
 Every row has an ``id``, a ``kind``, the ``feature`` it asserts, a
-``tolerance`` (``"exact"``, the only one) and its kind's fields:
+``tolerance`` and its kind's fields. The tolerance is ``"exact"``; a
+``results`` or ``cuped`` row may instead give a number above 0 and at most
+``MAX_TOLERANCE`` (1e-6), within which each computed number must lie,
+relative to the larger of 1 and the expected value (counts, flags and names
+stay exact). Below 1 it is therefore absolute, and cannot tell apart values
+smaller than itself (``near``). The kinds:
 
 * ``flag``: ``status``, ``rollout_percentage`` and ``rules``, the targeting
   rules as groups of ``[attribute, operator, value]`` conditions (groups joined
@@ -34,12 +44,36 @@ Every row has an ``id``, a ``kind``, the ``feature`` it asserts, a
   ``user`` with ``context``: ``enabled`` and ``reason`` (``targeting_rule``,
   ``rollout`` or ``inactive``);
 * ``plan_share``: on ``day`` of the history plan, the devices that ``arrived``
-  and those of them ``on_version`` (the planted version).
+  and those of them ``on_version`` (the planted version);
+* ``results``: what ``GET /api/v1/results/{id}?use_cache=false`` answers for
+  ``metric`` (its name), ``treatment`` against ``control``: each arm's users
+  and, for a ``conversion`` metric, its converting users; the treatment's
+  ``absolute_difference`` and its interval; for a conversion metric its
+  ``p_value``, ``adjusted_p_value`` and ``is_significant``; and the response's
+  confidence level and correction. ``event`` is the metric's event and
+  ``metric_type`` one of ``conversion``, ``revenue`` and ``count``;
+* ``cuped``: what ``GET /api/v1/results/{id}/cuped`` answers for ``metric``,
+  ``treatment`` against ``control``, with ``event`` the outcome's event and
+  ``covariate_event`` the history's, read over ``lookback_days``: every
+  number of the comparison, its ``unavailable_reason``, the two sample sizes,
+  and the response's confidence level, correction and lookback.
+
+A ``results`` or ``cuped`` row holds no numbers: what the server must answer
+is computed from the history plan the journey loaded (``expected``), with
+``reference`` (the difference and Fisher's p by ``reference.compare``, a
+proportion's interval by ``reference.newcombe_interval``, a mean's by
+``reference.welch``) and ``cuped``. The plan is read as the loader writes it:
+each ``assign`` line is one user's assignment, each ``event`` line with an
+``exp`` is tagged with that experiment, and a line with ``exp`` null is
+untagged history. A metric's conversion window is not modelled.
 
 ``load`` refuses a key that could pass while asserting nothing: an unknown
 field at any level, no moments or a moment with no rows, a declared feature no
-row asserts or a row asserting an undeclared one, a row with no tolerance,
-duplicate ids, an unknown kind, a reason outside the three. ``judge`` prints
+row asserts or a row asserting an undeclared one, a row with no tolerance or
+one outside its bound, duplicate ids, an unknown kind, a reason outside the
+three, a key that reads both a flag and an experiment or neither, and a row
+of a kind the key cannot read (a flag row in an experiment's key, a
+``results`` row in a flag's). ``judge`` prints
 PASS or FAIL per row with the field that differs and "N of N assertions"; a
 moment with nothing judged fails, and so does a profile the journey does not
 apply to, unless ``not_applicable`` gives the reason (then it is counted apart,
@@ -47,8 +81,9 @@ and passes). A ``daily`` moment needs the live tail's start and end: a tail
 that spans two UTC dates fails every row of it rather than judge it.
 
 ``flag_answer`` is who a flag serves, from the flag hash (``hashing``);
-``plan_adoption`` reads a history plan's adoption per day. Standard library
-only, like the rest of the library.
+``plan_adoption`` reads a history plan's adoption per day, and
+``plan_experiment`` one experiment's users and events. The standard library,
+and the library's own ``reference`` and ``cuped`` for the computed kinds.
 """
 
 from __future__ import annotations
@@ -59,15 +94,22 @@ import re
 import tomllib
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from ground_truth import hashing
+from ground_truth import cuped, hashing, reference
 
 PROFILES = ("core", "full")
 SOURCES = ("api", "plan")
 TOLERANCES = ("exact",)
+#: The kinds whose expected values are computed from the plan, and so may
+#: take a numeric tolerance.
+COMPUTED_KINDS = ("results", "cuped")
+#: The widest numeric tolerance a computed row may give.
+MAX_TOLERANCE = 1e-6
+#: The metric types a ``results`` row reads, and how each is analysed.
+METRIC_TYPES = ("conversion", "revenue", "count")
 REASONS = ("targeting_rule", "rollout", "inactive")
 #: The id the server gives the safety config it answers when none is stored.
 NIL_ID = "00000000-0000-0000-0000-000000000000"
@@ -158,12 +200,64 @@ KINDS: Mapping[str, Mapping[str, Any]] = {
         "reason": _is_text,
     },
     "plan_share": {"day": _is_int, "arrived": _is_int, "on_version": _is_int},
+    "results": {
+        "metric": _is_text,
+        "event": _is_text,
+        "metric_type": _is_text,
+        "control": _is_text,
+        "treatment": _is_text,
+    },
+    "cuped": {
+        "metric": _is_text,
+        "event": _is_text,
+        "covariate_event": _is_text,
+        "lookback_days": _is_int,
+        "control": _is_text,
+        "treatment": _is_text,
+    },
 }
 #: The kinds a moment of each source may hold.
 SOURCE_KINDS = {
-    "api": ("flag", "schedule", "safety_config", "audit", "evaluate"),
+    "api": (
+        "flag",
+        "schedule",
+        "safety_config",
+        "audit",
+        "evaluate",
+        "results",
+        "cuped",
+    ),
     "plan": ("plan_share",),
 }
+#: The kinds a key that reads a flag may hold; the rest of the api kinds
+#: need its ``[experiment]``.
+FLAG_KINDS = ("flag", "schedule", "safety_config", "audit", "evaluate", "plan_share")
+#: The fields of a ``results`` row judged for a metric analysed as a mean
+#: (its p-value is a permutation test's, which no tolerance of 1e-6 can hold).
+RESULTS_MEAN_JUDGED = (
+    "confidence_level",
+    "correction_method",
+    "control_users",
+    "treatment_users",
+    "absolute_difference",
+    "absolute_difference_ci",
+)
+#: The numbers of one CUPED comparison, as the route names them.
+CUPED_NUMBERS = (
+    "theta",
+    "adjusted_control_mean",
+    "adjusted_treatment_mean",
+    "adjusted_effect",
+    "adjusted_se",
+    "adjusted_p_value",
+    "adjusted_ci_lower",
+    "adjusted_ci_upper",
+    "unadjusted_effect",
+    "unadjusted_se",
+    "corrected_p_value",
+    "variance_reduction_pct",
+    "covariate_coverage_pct",
+)
 #: The fields judged against the server's answer; the rest say what to ask.
 JUDGED: Mapping[str, tuple[str, ...]] = {
     "flag": ("status", "rollout_percentage", "rules"),
@@ -184,6 +278,26 @@ JUDGED: Mapping[str, tuple[str, ...]] = {
     ),
     "evaluate": ("enabled", "reason"),
     "plan_share": ("arrived", "on_version"),
+    # A conversion metric's; a mean's are RESULTS_MEAN_JUDGED.
+    "results": (
+        *RESULTS_MEAN_JUDGED,
+        "control_conversions",
+        "treatment_conversions",
+        "p_value",
+        "adjusted_p_value",
+        "is_significant",
+    ),
+    "cuped": (
+        "confidence_level",
+        "correction_method",
+        "covariate_lookback_days",
+        "covariate_event_name",
+        "control_sample_size",
+        "treatment_sample_size",
+        *CUPED_NUMBERS,
+        "is_significant",
+        "unavailable_reason",
+    ),
 }
 ROW_FIELDS = ("id", "kind", "feature", "tolerance")
 MOMENT_FIELDS = {
@@ -199,23 +313,33 @@ PLANTED_FIELDS = {
     "scenario": _is_text,
     "seed": _is_int,
     "days": _is_int,
+}
+#: An adoption curve's fields of ``[planted]``: all four or none.
+ADOPTION_FIELDS = {
     "version": _is_text,
     "previous": _is_text,
     "release": _is_int,
     "knots": None,
+}
+EXPERIMENT_FIELDS = {
+    "key": _is_text,
+    "search": _is_text,
+    "confidence_level": _is_number,
+    "correction_method": _is_text,
 }
 TOP_FIELDS = (
     "journey",
     "app",
     "title",
     "flag",
+    "experiment",
     "applies_to",
     "not_applicable",
     "features",
     "planted",
     "moment",
 )
-OPTIONAL_TOP = ("not_applicable", "planted")
+OPTIONAL_TOP = ("not_applicable", "planted", "flag", "experiment")
 
 
 # -- the key ------------------------------------------------------------------
@@ -226,7 +350,8 @@ class Row:
     id: str
     kind: str
     feature: str
-    tolerance: str
+    #: ``"exact"``, or for a computed kind a number up to MAX_TOLERANCE.
+    tolerance: str | float
     fields: Mapping[str, Any]
 
 
@@ -238,16 +363,32 @@ class Moment:
     rows: tuple[Row, ...]
     settle_seconds: int = 0
 
+    @property
+    def computed(self) -> bool:
+        """Whether a row's expected values come from the history plan."""
+        return any(r.kind in COMPUTED_KINDS for r in self.rows)
+
 
 @dataclass(frozen=True)
 class Planted:
     scenario: str
     seed: int
     days: int
-    version: str
-    previous: str
-    release: int
-    knots: tuple[tuple[float, float], ...]
+    #: None for a plan with no adoption curve.
+    version: str | None = None
+    previous: str | None = None
+    release: int | None = None
+    knots: tuple[tuple[float, float], ...] = ()
+
+
+@dataclass(frozen=True)
+class Experiment:
+    """The experiment a key reads: found by ``search``, then by ``key``."""
+
+    key: str
+    search: str
+    confidence_level: float
+    correction_method: str
 
 
 @dataclass(frozen=True)
@@ -255,12 +396,14 @@ class Key:
     journey: str
     app: str
     title: str
-    flag: str
+    #: Exactly one of ``flag`` and ``experiment`` is set.
+    flag: str | None
     applies_to: tuple[str, ...]
     not_applicable: Mapping[str, str]
     features: tuple[str, ...]
     planted: Planted | None
     moments: tuple[Moment, ...]
+    experiment: Experiment | None = None
 
     def moment(self, name: str) -> Moment:
         for moment in self.moments:
@@ -310,18 +453,35 @@ def _profiles(where: str, value: Any) -> tuple[str, ...]:
 def _planted(data: Any) -> Planted:
     if not isinstance(data, dict):
         raise JourneyRefused("[planted] is a table")
-    _unknown("[planted]", data, PLANTED_FIELDS)
+    _unknown("[planted]", data, (*PLANTED_FIELDS, *ADOPTION_FIELDS))
     values = {
         name: _require("[planted]", data, name, check)
         for name, check in PLANTED_FIELDS.items()
     }
+    if values["days"] < 1:
+        raise JourneyRefused("[planted]: 'days' is at least 1")
+    given = [name for name in ADOPTION_FIELDS if name in data]
+    if not given:
+        return Planted(**values)
+    if len(given) != len(ADOPTION_FIELDS):
+        missing = [name for name in ADOPTION_FIELDS if name not in data]
+        raise JourneyRefused(
+            f"[planted] lacks {missing[0]!r}: an adoption curve gives"
+            f" {', '.join(ADOPTION_FIELDS)}, all four"
+        )
+    values.update(
+        {
+            name: _require("[planted]", data, name, check)
+            for name, check in ADOPTION_FIELDS.items()
+        }
+    )
     knots = values["knots"]
     if not isinstance(knots, list) or not all(
         isinstance(k, list) and len(k) == 2 and all(_is_number(v) for v in k)
         for k in knots
     ):
         raise JourneyRefused("[planted]: 'knots' are [day, share] pairs")
-    if values["days"] < 1 or values["release"] < 0:
+    if values["release"] < 0:
         raise JourneyRefused("[planted]: 'days' is at least 1, 'release' at least 0")
     return Planted(
         scenario=values["scenario"],
@@ -331,6 +491,47 @@ def _planted(data: Any) -> Planted:
         previous=values["previous"],
         release=values["release"],
         knots=tuple((float(d), float(s)) for d, s in knots),
+    )
+
+
+def _experiment(data: Any) -> Experiment:
+    if not isinstance(data, dict):
+        raise JourneyRefused("[experiment] is a table")
+    _unknown("[experiment]", data, EXPERIMENT_FIELDS)
+    values = {
+        name: _require("[experiment]", data, name, check)
+        for name, check in EXPERIMENT_FIELDS.items()
+    }
+    if not 0 < values["confidence_level"] < 1:
+        raise JourneyRefused(
+            "[experiment]: 'confidence_level' is strictly between 0 and 1"
+        )
+    if values["correction_method"] not in reference.CORRECTION_METHODS:
+        raise JourneyRefused(
+            f"[experiment]: 'correction_method' is one of"
+            f" {', '.join(reference.CORRECTION_METHODS)}"
+        )
+    return Experiment(
+        key=values["key"],
+        search=values["search"],
+        confidence_level=float(values["confidence_level"]),
+        correction_method=values["correction_method"],
+    )
+
+
+def _tolerance(where: str, kind: str, value: Any) -> str | float:
+    """``"exact"``, or for a computed kind a number in (0, MAX_TOLERANCE]."""
+    if value in TOLERANCES and isinstance(value, str):
+        return value
+    if kind in COMPUTED_KINDS:
+        if _is_number(value) and 0 < value <= MAX_TOLERANCE:
+            return float(value)
+        raise JourneyRefused(
+            f"{where}: tolerance {value!r} is 'exact' or a number above 0 and at"
+            f" most {MAX_TOLERANCE:g}"
+        )
+    raise JourneyRefused(
+        f"{where}: tolerance {value!r} is not one of {', '.join(TOLERANCES)}"
     )
 
 
@@ -351,11 +552,7 @@ def _row(moment: str, source: str, data: Any, planted: Planted | None) -> Row:
     _unknown(where, data, (*ROW_FIELDS, *KINDS[kind]))
     if "tolerance" not in data:
         raise JourneyRefused(f"{where} has no tolerance")
-    if data["tolerance"] not in TOLERANCES:
-        raise JourneyRefused(
-            f"{where}: tolerance {data['tolerance']!r} is not one of"
-            f" {', '.join(TOLERANCES)}"
-        )
+    tolerance = _tolerance(where, kind, data["tolerance"])
     feature = _require(where, data, "feature", _is_text)
     fields = {
         name: _require(where, data, name, check) for name, check in KINDS[kind].items()
@@ -368,7 +565,18 @@ def _row(moment: str, source: str, data: Any, planted: Planted | None) -> Row:
         planted is None or not 0 <= fields["day"] < planted.days
     ):
         raise JourneyRefused(f"{where}: day {fields['day']} is not a day of the plan")
-    return Row(row_id, kind, feature, data["tolerance"], fields)
+    if kind == "plan_share" and planted.version is None:
+        raise JourneyRefused(f"{where}: [planted] names no version to count")
+    if kind == "results" and fields["metric_type"] not in METRIC_TYPES:
+        raise JourneyRefused(
+            f"{where}: metric_type {fields['metric_type']!r} is not one of"
+            f" {', '.join(METRIC_TYPES)}"
+        )
+    if kind == "cuped" and not 1 <= fields["lookback_days"] <= 90:
+        raise JourneyRefused(f"{where}: 'lookback_days' is from 1 to 90")
+    if kind in COMPUTED_KINDS and fields["control"] == fields["treatment"]:
+        raise JourneyRefused(f"{where}: the treatment is the control")
+    return Row(row_id, kind, feature, tolerance, fields)
 
 
 def _moment(data: Any, planted: Planted | None) -> Moment:
@@ -416,8 +624,15 @@ def parse(data: Mapping[str, Any]) -> Key:
         or _NUMBER.fullmatch(slug)
     ):
         raise JourneyRefused(f"journey is a slug, never a number ({slug!r})")
-    for name in ("app", "title", "flag"):
+    for name in ("app", "title"):
         _require("the key", data, name, _is_text)
+    if ("flag" in data) == ("experiment" in data):
+        raise JourneyRefused(
+            "the key reads exactly one of 'flag' and 'experiment'"
+            + (", not both" if "flag" in data else "; it names neither")
+        )
+    flag = _require("the key", data, "flag", _is_text) if "flag" in data else None
+    experiment = _experiment(data["experiment"]) if "experiment" in data else None
     applies_to = _profiles("applies_to", data["applies_to"])
     not_applicable = data.get("not_applicable", {})
     if not isinstance(not_applicable, dict):
@@ -453,6 +668,17 @@ def parse(data: Mapping[str, Any]) -> Key:
         if row.id in seen:
             raise JourneyRefused(f"row id {row.id!r} appears twice")
         seen.add(row.id)
+        if flag is not None and row.kind not in FLAG_KINDS:
+            raise JourneyRefused(
+                f"row {row.id!r}: a {row.kind!r} row needs the key's [experiment]"
+            )
+        if experiment is not None and row.kind not in (*COMPUTED_KINDS, "plan_share"):
+            raise JourneyRefused(f"row {row.id!r}: a {row.kind!r} row needs a 'flag'")
+        if row.kind in COMPUTED_KINDS and planted is None:
+            raise JourneyRefused(
+                f"row {row.id!r} is computed from the history plan, but the key"
+                " plants nothing"
+            )
         if row.feature not in features:
             raise JourneyRefused(
                 f"row {row.id!r} asserts feature {row.feature!r}, which the key"
@@ -468,12 +694,13 @@ def parse(data: Mapping[str, Any]) -> Key:
         journey=slug,
         app=data["app"],
         title=data["title"],
-        flag=data["flag"],
+        flag=flag,
         applies_to=applies_to,
         not_applicable=dict(not_applicable),
         features=tuple(features),
         planted=planted,
         moments=moments,
+        experiment=experiment,
     )
 
 
@@ -594,6 +821,263 @@ def plan_adoption(
         shares[day][0] += 1
         shares[day][1] += on
     return [(day, arrived, on) for day, (arrived, on) in enumerate(shares)]
+
+
+@dataclass(frozen=True)
+class PlanExperiment:
+    """One experiment of a history plan, as the loader writes it: who is
+    assigned to which variant and when, the events tagged with the
+    experiment, and every event of each user (any tag or none, history
+    included) with its time."""
+
+    key: str
+    #: variant -> user -> the time of their assignment
+    assigned: Mapping[str, Mapping[str, datetime]]
+    #: user -> (event name, value) of each event tagged with the experiment
+    tagged: Mapping[str, tuple[tuple[str, float | None], ...]]
+    #: user -> (event name, time) of each of their events
+    events: Mapping[str, tuple[tuple[str, datetime], ...]]
+
+    def variants(self, control: str) -> list[str]:
+        """The variants with an assignment, *control* first; refused when
+        the plan assigns nobody to *control*."""
+        self._users(control)
+        return [control, *sorted(v for v in self.assigned if v != control)]
+
+    def _users(self, variant: str) -> list[str]:
+        if variant not in self.assigned:
+            raise JourneyRefused(
+                f"the plan assigns nobody to variant {variant!r} of {self.key}"
+            )
+        return sorted(self.assigned[variant])
+
+    def per_user(self, variant: str, event: str, metric_type: str) -> list[float]:
+        """Each assigned user's value: for a ``conversion`` metric 1 if they
+        have an *event* tagged with the experiment, else 0; for ``count`` the
+        number of those events; for ``revenue`` the total of their values."""
+        values = []
+        for user in self._users(variant):
+            mine = [value for name, value in self.tagged.get(user, ()) if name == event]
+            if metric_type == "conversion":
+                values.append(1.0 if mine else 0.0)
+            elif metric_type == "count":
+                values.append(float(len(mine)))
+            else:
+                values.append(math.fsum(v for v in mine if v is not None))
+        return values
+
+    def cuped_rows(
+        self, event: str, covariate_event: str, lookback_days: int
+    ) -> list[tuple[str, int, int]]:
+        """``(variant, x, y)`` for every assigned user of every variant: ``y``
+        1 if they have an *event* tagged with the experiment, ``x`` 1 if any
+        *covariate_event* of theirs, tagged or not, happened in
+        ``[assigned - lookback_days, assigned)``."""
+        window = timedelta(days=lookback_days)
+        rows = []
+        for variant in sorted(self.assigned):
+            for user, assigned in sorted(self.assigned[variant].items()):
+                y = any(name == event for name, _ in self.tagged.get(user, ()))
+                x = any(
+                    name == covariate_event and assigned - window <= at < assigned
+                    for name, at in self.events.get(user, ())
+                )
+                rows.append((variant, int(x), int(y)))
+        return rows
+
+
+def _plan_time(record: Mapping[str, Any], number: int) -> datetime:
+    try:
+        at = datetime.fromisoformat(record["at"])
+    except (KeyError, TypeError, ValueError):
+        raise JourneyRefused(f"plan line {number} has no time") from None
+    if at.tzinfo is None:
+        raise JourneyRefused(f"plan line {number} has a time with no zone")
+    return at
+
+
+def plan_experiment(
+    lines: Iterable[str], experiment_key: str, *, expect: Mapping[str, Any]
+) -> PlanExperiment:
+    """The users and events of *experiment_key* in a history plan.
+
+    *expect* is what the start line must say (``Key.plan_start``). Refused,
+    as the loader refuses them: a plan with no start or no end line, an end
+    whose counts are not the lines', a user assigned twice to the experiment,
+    an event tagged with it for a user it has not assigned or before their
+    assignment; and a plan that assigns nobody to it.
+    """
+    records = _plan_records(lines)
+    if not records or records[0].get("kind") != "start":
+        raise JourneyRefused("the plan has no start line")
+    for name, wanted in expect.items():
+        if records[0].get(name) != wanted:
+            raise JourneyRefused(
+                f"the plan's start line says {name} {records[0].get(name)!r}; the"
+                f" key says {wanted!r}"
+            )
+    if records[-1].get("kind") != "end" or len(records) < 2:
+        raise JourneyRefused("the plan has no end line: it was cut short")
+    counts = records[-1].get("counts")
+    for kind in ("assign", "event", "history_only"):
+        found = sum(1 for r in records if r.get("kind") == kind)
+        if not isinstance(counts, dict) or counts.get(kind, 0) != found:
+            raise JourneyRefused(f"the plan's end line does not count its {kind} lines")
+    assigned: dict[str, dict[str, datetime]] = {}
+    when: dict[str, datetime] = {}
+    tagged: dict[str, list[tuple[str, float | None]]] = {}
+    events: dict[str, list[tuple[str, datetime]]] = {}
+    for number, record in enumerate(records, 1):
+        kind = record.get("kind")
+        if kind == "assign" and record.get("exp") == experiment_key:
+            user, variant = record.get("user"), record.get("variant")
+            if not _is_text(user) or not _is_text(variant):
+                raise JourneyRefused(f"plan line {number} has no user or variant")
+            if user in when:
+                raise JourneyRefused(
+                    f"plan line {number} assigns {user} to {experiment_key} twice"
+                )
+            when[user] = _plan_time(record, number)
+            assigned.setdefault(variant, {})[user] = when[user]
+    for number, record in enumerate(records, 1):
+        if record.get("kind") != "event":
+            continue
+        user, name = record.get("user"), record.get("name")
+        if not _is_text(user) or not _is_text(name):
+            raise JourneyRefused(f"plan line {number} has no user or event name")
+        at = _plan_time(record, number)
+        events.setdefault(user, []).append((name, at))
+        if record.get("exp") == experiment_key:
+            if user not in when or at < when[user]:
+                raise JourneyRefused(
+                    f"plan line {number} tags an event with {experiment_key} before"
+                    f" {user} is assigned to it"
+                )
+            value = record.get("value")
+            value = float(value) if _is_number(value) else None
+            tagged.setdefault(user, []).append((name, value))
+    if not assigned:
+        raise JourneyRefused(f"the plan assigns nobody to {experiment_key}")
+    return PlanExperiment(
+        key=experiment_key,
+        assigned=assigned,
+        tagged={u: tuple(v) for u, v in tagged.items()},
+        events={u: tuple(v) for u, v in events.items()},
+    )
+
+
+def expected_results(
+    plan: PlanExperiment, row: Row, experiment: Experiment
+) -> dict[str, Any]:
+    """What ``GET /results/{id}`` must answer for a ``results`` row."""
+    f = row.fields
+    level, method = experiment.confidence_level, experiment.correction_method
+    values = {
+        v: plan.per_user(v, f["event"], f["metric_type"])
+        for v in plan.variants(f["control"])
+    }
+    control, treatment = values[f["control"]], values.get(f["treatment"])
+    if treatment is None:
+        plan.per_user(f["treatment"], f["event"], f["metric_type"])  # refuses
+    found: dict[str, Any] = {
+        "confidence_level": level,
+        "correction_method": method,
+        "control_users": len(control),
+        "treatment_users": len(treatment),
+    }
+    if f["metric_type"] == "conversion":
+        (mine,) = [
+            c
+            for c in reference.compare(values, "proportion", method, level)
+            if c.variant == f["treatment"]
+        ]
+        converted_c, converted_t = (
+            round(math.fsum(control)),
+            round(math.fsum(treatment)),
+        )
+        found.update(
+            control_conversions=converted_c,
+            treatment_conversions=converted_t,
+            absolute_difference=mine.absolute_difference,
+            absolute_difference_ci=list(
+                reference.newcombe_interval(
+                    len(control), converted_c, len(treatment), converted_t, level
+                )
+            ),
+            p_value=mine.p_value,
+            adjusted_p_value=mine.adjusted_p_value,
+            is_significant=mine.is_significant,
+        )
+    else:
+        welch = reference.welch(control, treatment, level)
+        interval = welch.absolute_difference_ci
+        found.update(
+            absolute_difference=welch.absolute_difference,
+            absolute_difference_ci=None if interval is None else list(interval),
+        )
+    return found
+
+
+def expected_cuped(
+    plan: PlanExperiment, row: Row, experiment: Experiment
+) -> dict[str, Any]:
+    """What ``GET /results/{id}/cuped`` must answer for a ``cuped`` row."""
+    f = row.fields
+    level, method = experiment.confidence_level, experiment.correction_method
+    rows = plan.cuped_rows(f["event"], f["covariate_event"], f["lookback_days"])
+    variants = plan.variants(f["control"])
+    if f["treatment"] not in variants:
+        plan.per_user(f["treatment"], f["event"], "conversion")  # refuses
+    treatments = [v for v in variants if v != f["control"]]
+    answers: dict[str, cuped.Comparison | cuped.CupedRefused] = {}
+    for variant in treatments:
+        try:
+            answers[variant] = cuped.compare(rows, f["control"], variant, level)
+        except cuped.CupedRefused as refused:
+            answers[variant] = refused
+    p_values = [
+        a.adjusted_p_value if isinstance(a, cuped.Comparison) else None
+        for a in answers.values()
+    ]
+    corrected = dict(zip(answers, reference.adjust(p_values, method)))
+    mine = answers[f["treatment"]]
+    found: dict[str, Any] = {
+        "confidence_level": level,
+        "correction_method": method,
+        "covariate_lookback_days": f["lookback_days"],
+        "covariate_event_name": f["covariate_event"],
+        "control_sample_size": len(plan.assigned[f["control"]]),
+        "treatment_sample_size": len(plan.assigned[f["treatment"]]),
+    }
+    if isinstance(mine, cuped.CupedRefused):
+        found.update(dict.fromkeys(CUPED_NUMBERS))
+        found.update(is_significant=False, unavailable_reason=mine.reason)
+        return found
+    q = corrected[f["treatment"]]
+    decisive = q if q is not None else mine.adjusted_p_value
+    found.update({name: getattr(mine, name, None) for name in CUPED_NUMBERS})
+    found.update(
+        corrected_p_value=q,
+        is_significant=decisive < 1 - level,
+        unavailable_reason=None,
+    )
+    return found
+
+
+def expected(key: Key, moment: Moment, lines: Iterable[str]) -> dict[str, Any]:
+    """Row id -> what the server must answer, for each ``results`` and
+    ``cuped`` row of *moment*, computed from the history plan *lines*."""
+    rows = [r for r in moment.rows if r.kind in COMPUTED_KINDS]
+    if not rows:
+        return {}
+    if key.experiment is None:
+        raise JourneyRefused("the key reads no experiment")
+    plan = plan_experiment(lines, key.experiment.key, expect=key.plan_start())
+    found = {}
+    for row in rows:
+        compute = expected_results if row.kind == "results" else expected_cuped
+        found[row.id] = compute(plan, row, key.experiment)
+    return found
 
 
 # -- what the server answered -------------------------------------------------
@@ -741,6 +1225,77 @@ def observe_evaluate(body: Any) -> Mapping[str, Any] | Unread:
     return {"enabled": body.get("enabled"), "reason": body.get("reason")}
 
 
+def _named(items: Any, **wanted: str) -> list[dict[str, Any]]:
+    return [
+        item
+        for item in (items if isinstance(items, list) else [])
+        if isinstance(item, dict) and all(item.get(k) == v for k, v in wanted.items())
+    ]
+
+
+def observe_results(body: Any, row: Row) -> Mapping[str, Any] | Unread:
+    """A ``results`` row's fields from ``GET /results/{id}``: the metric named
+    by the row, its control and treatment found by name, once each."""
+    if not isinstance(body, dict):
+        return Unread("the results answered no object")
+    metric = row.fields["metric"]
+    metrics = _named(body.get("metrics"), metric_name=metric)
+    if len(metrics) != 1:
+        return Unread(f"the results list {len(metrics)} metrics named {metric!r}")
+    arms = {}
+    for arm in ("control", "treatment"):
+        name = row.fields[arm]
+        found = _named(metrics[0].get("variants"), variant_name=name)
+        if len(found) != 1:
+            return Unread(
+                f"metric {metric!r} lists {len(found)} variants named {name!r}"
+            )
+        arms[arm] = found[0]
+    treatment = arms["treatment"]
+    interval = treatment.get("absolute_difference_ci")
+    return {
+        "confidence_level": body.get("confidence_level"),
+        "correction_method": body.get("correction_method"),
+        "control_users": arms["control"].get("sample_size"),
+        "treatment_users": treatment.get("sample_size"),
+        "control_conversions": arms["control"].get("conversions"),
+        "treatment_conversions": treatment.get("conversions"),
+        "absolute_difference": treatment.get("absolute_difference"),
+        "absolute_difference_ci": list(interval)
+        if isinstance(interval, (list, tuple))
+        else interval,
+        "p_value": treatment.get("p_value"),
+        "adjusted_p_value": treatment.get("adjusted_p_value"),
+        "is_significant": treatment.get("is_significant"),
+    }
+
+
+def observe_cuped(body: Any, row: Row) -> Mapping[str, Any] | Unread:
+    """A ``cuped`` row's fields from ``GET /results/{id}/cuped``: the one
+    comparison of the row's metric and treatment."""
+    if not isinstance(body, dict):
+        return Unread("the CUPED results answered no object")
+    metric, treatment = row.fields["metric"], row.fields["treatment"]
+    found = _named(body.get("metrics"), metric_name=metric, variant_name=treatment)
+    if len(found) != 1:
+        return Unread(
+            f"the CUPED results list {len(found)} comparisons of {metric!r} for"
+            f" {treatment!r}"
+        )
+    (entry,) = found
+    return {
+        "confidence_level": body.get("confidence_level"),
+        "correction_method": body.get("correction_method"),
+        "covariate_lookback_days": body.get("covariate_lookback_days"),
+        **{
+            name: entry.get(name)
+            for name in JUDGED["cuped"]
+            if name not in ("confidence_level", "correction_method")
+            and name != "covariate_lookback_days"
+        },
+    }
+
+
 def observe_plan(
     moment: Moment, shares: Sequence[tuple[int, int, int]]
 ) -> dict[str, Mapping[str, Any]]:
@@ -793,13 +1348,66 @@ class Verdict:
         return not self.problems
 
 
-def judge_row(row: Row, observation: Mapping[str, Any] | Unread) -> Verdict:
+def near(expected: Any, observed: Any, tolerance: str | float) -> bool:
+    """``same``, except that with a numeric *tolerance* an expected float
+    passes when the answer is within ``tolerance * max(1, |expected|)`` of
+    it (each end of an interval alike). Counts, booleans, names and nulls
+    stay exact.
+
+    Below 1 the tolerance is absolute, so it cannot tell apart values
+    smaller than itself: at 1e-6 an expected p-value of 4e-7 accepts 0. A
+    key whose numbers are that small gives a smaller tolerance, or
+    ``exact``."""
+    if isinstance(tolerance, str):
+        return same(expected, observed)
+    if isinstance(expected, list) or isinstance(observed, list):
+        return (
+            isinstance(expected, list)
+            and isinstance(observed, list)
+            and len(expected) == len(observed)
+            and all(near(e, o, tolerance) for e, o in zip(expected, observed))
+        )
+    if (
+        isinstance(expected, float)
+        and _is_number(expected)
+        and _is_number(observed)
+        and not isinstance(observed, bool)
+    ):
+        return abs(observed - expected) <= tolerance * max(1.0, abs(expected))
+    return same(expected, observed)
+
+
+def judged_fields(row: Row) -> tuple[str, ...]:
+    """The fields of *row* judged against the server's answer."""
+    if row.kind == "results" and row.fields["metric_type"] != "conversion":
+        return RESULTS_MEAN_JUDGED
+    return JUDGED[row.kind]
+
+
+def judge_row(
+    row: Row,
+    observation: Mapping[str, Any] | Unread,
+    expected: Mapping[str, Any] | None = None,
+) -> Verdict:
+    """*row* against what the server answered. A ``results`` or ``cuped``
+    row is judged against *expected* (``expected``'s answer for it), every
+    other row against its own fields."""
     if isinstance(observation, Unread):
         return Verdict(row.id, (observation.reason,))
+    if row.kind in COMPUTED_KINDS:
+        if expected is None:
+            return Verdict(
+                row.id, ("no expected value: the history plan was not read",)
+            )
+        want: Mapping[str, Any] = expected
+    else:
+        want = row.fields
+    within = "" if isinstance(row.tolerance, str) else f" (within {row.tolerance:g})"
     problems = tuple(
-        f"{name} expected {_show(row.fields[name])}, got {_show(observation.get(name))}"
-        for name in JUDGED[row.kind]
-        if not same(row.fields[name], observation.get(name))
+        f"{name} expected {_show(want.get(name))}, got"
+        f" {_show(observation.get(name))}{within}"
+        for name in judged_fields(row)
+        if not near(want.get(name), observation.get(name), row.tolerance)
     )
     return Verdict(row.id, problems)
 
@@ -828,10 +1436,12 @@ def judge(
     *,
     profile: str,
     tail: tuple[datetime, datetime] | None = None,
+    expected_values: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> Report:
     """Every row of *moment* against *observations* (row id -> what the server
     answered), as lines to print and an exit code: 0 when every row passed or
-    the journey is not applicable on *profile* for a stated reason, else 1."""
+    the journey is not applicable on *profile* for a stated reason, else 1.
+    *expected_values* holds ``expected``'s answer for each computed row."""
     report = Report(lines=[f"{key.journey}: moment {moment.name} on {profile}"])
     if profile not in key.applies_to:
         reason = key.not_applicable.get(profile)
@@ -858,7 +1468,11 @@ def judge(
         if split:
             verdict = Verdict(row.id, (DAILY_SPLIT,))
         else:
-            verdict = judge_row(row, observations.get(row.id, Unread("not read")))
+            verdict = judge_row(
+                row,
+                observations.get(row.id, Unread("not read")),
+                (expected_values or {}).get(row.id),
+            )
         report.verdicts.append(verdict)
         if verdict.passed:
             report.lines.append(f"PASS {row.id}")

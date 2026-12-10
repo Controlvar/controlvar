@@ -8,20 +8,34 @@ against the history plan the journey loaded (#2381).
 * **No default URL**: ``--api-url`` is required, and refused with a user, a
   path, a query or a fragment in it.
 * **Credentials from the environment only**: the admin token from
-  ``CONTROLVAR_JOURNEY_TOKEN`` (the flag, schedule, safety and audit reads)
-  and the app's API key from ``CONTROLVAR_JOURNEY_API_KEY`` (flag
-  evaluations), never from argv or a file. A moment read from the server
-  without both, or with either not printable ASCII, exits 2 before any
-  connection. Each goes only into its request header; no output, URL or
-  message carries either. No proxy or other setting is taken from the
-  environment (``trust_env=False``).
+  ``CONTROLVAR_JOURNEY_TOKEN`` (every read but evaluations) and the app's API
+  key from ``CONTROLVAR_JOURNEY_API_KEY`` (flag evaluations), never from argv
+  or a file. A moment read from the server needs the token, and the app key
+  only when it has an ``evaluate`` row; one it needs that is missing, or
+  either not printable ASCII, exits 2 before any connection. Each goes only
+  into its request header; no output, URL or message carries either. No proxy
+  or other setting is taken from the environment (``trust_env=False``).
 * **GET only**: ``/api/v1/feature-flags/?search=``, ``/feature-flags/{id}``,
   ``/rollout-schedules/?feature_flag_id=``,
   ``/safety/feature-flags/{id}/config``,
-  ``/audit-logs/entity/feature_flag/{id}`` and
-  ``/feature-flags/evaluate/{key}``. Each evaluation is recorded by the server
-  as a flag evaluation (with its latency, and a rule match when one matched),
-  as an app's are.
+  ``/audit-logs/entity/feature_flag/{id}``,
+  ``/feature-flags/evaluate/{key}``, ``/experiments/?search=``,
+  ``/results/{id}?use_cache=false`` and ``/results/{id}/cuped``. Each
+  evaluation is recorded by the server as a flag evaluation (with its
+  latency, and a rule match when one matched), as an app's are.
+* **The experiment is found by name, then by key**: the experiments list
+  searches names and descriptions, never keys, so the key's ``search``
+  fragment is sent and exactly one listed item must have the key's ``key``.
+  None, two or more, or a search that matched more than the page holds,
+  exits 2 naming the count; the search alone is never trusted.
+* **Results are read uncached**: ``use_cache=false``, because the server
+  keeps a computed answer for 5 minutes while the experiment runs and a day
+  once it is paused, so a cached answer can predate the data. The CUPED route
+  keeps none.
+* **Expected numbers come from the plan**: a moment with a ``results`` or
+  ``cuped`` row needs ``--plan``, the history plan the journey loaded; what
+  the server must answer is computed from it (``journey.expected``) before
+  any connection, so a refused plan exits 2 having read nothing.
 * **Paced** under 200 requests a minute (``MIN_INTERVAL``): the checker shares
   the dashboard's 300-a-minute counter.
 * **Settling**: a moment with ``settle_seconds`` has its schedule re-read every
@@ -35,7 +49,8 @@ against the history plan the journey loaded (#2381).
 
 Exit status: 0 every row passed (or the journey is not applicable on the
 profile, for a stated reason), 1 a row failed, 2 refused (the key, the
-arguments, the ledger or the plan), 4 unreachable.
+arguments, the ledger, the plan, or no single experiment with the key), 4
+unreachable.
 
 Imports the library, httpx and the standard library; nothing from ``backend``.
 It puts its own directory on ``sys.path``, so ``python -I`` runs it.
@@ -80,6 +95,9 @@ SCHEDULES = "/api/v1/rollout-schedules/"
 SAFETY = "/api/v1/safety/feature-flags/{id}/config"
 AUDIT = "/api/v1/audit-logs/entity/feature_flag/{id}"
 EVALUATE = "/api/v1/feature-flags/evaluate/{key}"
+EXPERIMENTS = "/api/v1/experiments/"
+RESULTS = "/api/v1/results/{id}"
+CUPED = "/api/v1/results/{id}/cuped"
 #: An id the checker puts in a path: what the server's UUIDs look like.
 _ID = re.compile(r"[0-9A-Fa-f-]{1,64}")
 #: What a credential may hold: a header value httpx can send as it is.
@@ -90,21 +108,27 @@ class Unreachable(Exception):
     """A request got no answer; the message names the route only."""
 
 
+class NotFound(Exception):
+    """No single experiment has the key's key; the message gives the count."""
+
+
 class Reader:
     """The reads one moment needs, each made once, paced, GET only."""
 
     def __init__(
         self,
         client: httpx.Client,
-        flag_key: str,
+        flag_key: str | None,
         *,
         token: str,
         api_key: str,
+        experiment: journey.Experiment | None = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._client = client
         self._flag_key = flag_key
+        self._experiment = experiment
         self._token = token
         self._api_key = api_key
         self._clock = clock
@@ -231,6 +255,57 @@ class Reader:
             return entries
         return journey.observe_audit(entries, schedule.get("id"))
 
+    def experiment_id(self) -> str | journey.Unread:
+        """The id of the one experiment whose ``key`` is the key's, among
+        those the name search lists; ``NotFound`` when there is not exactly
+        one, or the search matched more than the page holds."""
+        return self._once("experiment", self._read_experiment)
+
+    def _read_experiment(self) -> str | journey.Unread:
+        wanted = self._experiment
+        page = self._admin(EXPERIMENTS, EXPERIMENTS, {"search": wanted.search})
+        if isinstance(page, journey.Unread):
+            return page
+        items = page.get("items") if isinstance(page, dict) else None
+        items = items if isinstance(items, list) else []
+        found = [i for i in items if isinstance(i, dict) and i.get("key") == wanted.key]
+        total = page.get("total") if isinstance(page, dict) else None
+        if isinstance(total, int) and total > len(items):
+            raise NotFound(
+                f"GET {EXPERIMENTS} matched {total} experiments for search"
+                f" {wanted.search!r}, more than its page of {len(items)}: the key's"
+                " search must narrow it"
+            )
+        if len(found) != 1:
+            raise NotFound(
+                f"GET {EXPERIMENTS} lists {len(found)} experiments with key"
+                f" {wanted.key} (search {wanted.search!r}); exactly one is needed"
+            )
+        experiment_id = found[0].get("id")
+        if not isinstance(experiment_id, str) or not _ID.fullmatch(experiment_id):
+            return journey.Unread(f"GET {EXPERIMENTS} answered no experiment id")
+        return experiment_id
+
+    def results(self) -> Any:
+        return self._once("results", self._read_results)
+
+    def _read_results(self) -> Any:
+        experiment_id = self.experiment_id()
+        if isinstance(experiment_id, journey.Unread):
+            return experiment_id
+        return self._admin(
+            RESULTS, RESULTS.format(id=experiment_id), {"use_cache": "false"}
+        )
+
+    def cuped(self) -> Any:
+        return self._once("cuped", self._read_cuped)
+
+    def _read_cuped(self) -> Any:
+        experiment_id = self.experiment_id()
+        if isinstance(experiment_id, journey.Unread):
+            return experiment_id
+        return self._admin(CUPED, CUPED.format(id=experiment_id))
+
     def evaluate(self, user: str, context: Mapping[str, Any]) -> Any:
         params = {
             "user_id": user,
@@ -286,6 +361,20 @@ class Reader:
             elif row.kind == "evaluate":
                 observations[row.id] = self.evaluate(
                     row.fields["user"], row.fields["context"]
+                )
+            elif row.kind == "results":
+                body = self.results()
+                observations[row.id] = (
+                    body
+                    if isinstance(body, journey.Unread)
+                    else journey.observe_results(body, row)
+                )
+            elif row.kind == "cuped":
+                body = self.cuped()
+                observations[row.id] = (
+                    body
+                    if isinstance(body, journey.Unread)
+                    else journey.observe_cuped(body, row)
                 )
             else:
                 observations[row.id] = journey.Unread(
@@ -393,22 +482,17 @@ def main(
     token = api_key = ""
     if moment.source == "api":
         token = environ.get(TOKEN_VARIABLE, "")
-        api_key = environ.get(API_KEY_VARIABLE, "")
-        missing = [
-            name
-            for name, value in ((TOKEN_VARIABLE, token), (API_KEY_VARIABLE, api_key))
-            if not value
-        ]
+        needed = [(TOKEN_VARIABLE, token)]
+        if any(row.kind == "evaluate" for row in moment.rows):
+            api_key = environ.get(API_KEY_VARIABLE, "")
+            needed.append((API_KEY_VARIABLE, api_key))
+        missing = [name for name, value in needed if not value]
         if missing:
             return refuse(
                 f"set {' and '.join(missing)}: the checker takes its credentials"
                 " from the environment only"
             )
-        unusable = [
-            name
-            for name, value in ((TOKEN_VARIABLE, token), (API_KEY_VARIABLE, api_key))
-            if not _CREDENTIAL.fullmatch(value)
-        ]
+        unusable = [name for name, value in needed if not _CREDENTIAL.fullmatch(value)]
         if unusable:
             return refuse(
                 f"{' and '.join(unusable)} must be printable ASCII with no spaces"
@@ -423,6 +507,20 @@ def main(
             return refuse(f"the ledger is refused: {exc}")
         except (OSError, UnicodeDecodeError) as exc:
             return refuse(f"the ledger cannot be read ({type(exc).__name__})")
+
+    expected_values: Mapping[str, Any] = {}
+    if moment.source == "api" and moment.computed:
+        if args.plan is None:
+            return refuse(
+                f"moment {moment.name} is checked against the history plan: give --plan"
+            )
+        try:
+            with open(args.plan, encoding="utf-8") as stream:
+                expected_values = journey.expected(key, moment, stream)
+        except journey.JourneyRefused as exc:
+            return refuse(f"the plan is refused: {exc}")
+        except (OSError, UnicodeDecodeError) as exc:
+            return refuse(f"the plan cannot be read ({type(exc).__name__})")
 
     if moment.source == "plan":
         if args.plan is None:
@@ -448,15 +546,30 @@ def main(
             trust_env=False,
         ) as client:
             reader = Reader(
-                client, key.flag, token=token, api_key=api_key, clock=clock, sleep=sleep
+                client,
+                key.flag,
+                token=token,
+                api_key=api_key,
+                experiment=key.experiment,
+                clock=clock,
+                sleep=sleep,
             )
             try:
                 observations = reader.observe(moment)
             except Unreachable as exc:
                 err.write(f"unreachable: {exc}\n")
                 return EXIT_UNREACHABLE
+            except NotFound as exc:
+                return refuse(str(exc))
 
-    report = journey.judge(key, moment, observations, profile=args.profile, tail=tail)
+    report = journey.judge(
+        key,
+        moment,
+        observations,
+        profile=args.profile,
+        tail=tail,
+        expected_values=expected_values,
+    )
     out.writelines(line + "\n" for line in report.lines)
     return report.exit_code
 

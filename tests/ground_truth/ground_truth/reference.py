@@ -22,8 +22,12 @@ Written from the docs, not from the product:
 * the sample-ratio check is Pearson's chi-square of the assignment counts
   against the allocation (``docs/guides/user-guide.md``, "Sample Ratio Check").
 
-A proportion's interval (Newcombe's), the Bayesian and the sequential fields
-are not computed here.
+``compare`` leaves a proportion's interval None; ``newcombe_interval``
+computes it, Newcombe's interval built from each variant's Wilson score
+interval at the confidence level, not adjusted for multiple comparisons
+(``docs/api/endpoints.md``, "The difference from the control, its intervals
+and the impact"), with the standard library only. The Bayesian and the
+sequential fields are not computed here.
 
 Welch's interval is computed from the per-user values through their exact sums
 (``math.fsum``), so the reference does not share the product's arithmetic. It
@@ -39,6 +43,7 @@ import hashlib
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from statistics import NormalDist
 
 from scipy import stats
 
@@ -72,7 +77,8 @@ class Comparison:
     p_value: float | None
     adjusted_p_value: float | None
     absolute_difference: float | None
-    #: Welch's interval for a mean; None for a proportion (not computed here).
+    #: Welch's interval for a mean; None for a proportion, whose interval
+    #: ``newcombe_interval`` computes.
     absolute_difference_ci: tuple[float, float] | None
     is_significant: bool | None
 
@@ -138,6 +144,61 @@ def welch(
     df = (a + b) ** 2 / (a * a / (n_t - 1) + b * b / (n_c - 1))
     margin = float(stats.t.ppf((1 + confidence_level) / 2, df)) * math.sqrt(a + b)
     return Welch(p_value, difference, (difference - margin, difference + margin))
+
+
+def _normal_quantile(confidence_level: float) -> float:
+    if not 0 < confidence_level < 1:
+        raise ValueError("the confidence level is strictly between 0 and 1")
+    return NormalDist().inv_cdf((1 + confidence_level) / 2)
+
+
+def wilson_interval(
+    converted: int, users: int, confidence_level: float
+) -> tuple[float, float, float]:
+    """``(share, lower, upper)``: the share of *users* who converted and its
+    Wilson score interval at *confidence_level*.
+
+    With ``p = converted / users``, ``n = users`` and ``z`` the two-sided
+    normal quantile, the centre is ``(p + z^2 / 2n) / (1 + z^2 / n)`` and the
+    half-width ``z / (1 + z^2 / n) * sqrt(p (1 - p) / n + z^2 / 4n^2)``.
+    Standard library only.
+    """
+    if not isinstance(users, int) or not isinstance(converted, int):
+        raise ValueError("users and converted are whole numbers")
+    if users < 1 or not 0 <= converted <= users:
+        raise ValueError("a share needs a user, and converted from 0 to users")
+    z = _normal_quantile(confidence_level)
+    p = converted / users
+    z2 = z * z
+    scale = 1 + z2 / users
+    centre = (p + z2 / (2 * users)) / scale
+    half = z / scale * math.sqrt(p * (1 - p) / users + z2 / (4 * users * users))
+    return p, centre - half, centre + half
+
+
+def newcombe_interval(
+    control_users: int,
+    control_converted: int,
+    treatment_users: int,
+    treatment_converted: int,
+    confidence_level: float,
+) -> tuple[float, float]:
+    """The interval of the treatment's share minus the control's: Newcombe's
+    hybrid score interval, from each variant's Wilson limits (``l``, ``u``)
+    at *confidence_level*. With ``d = p_t - p_c``, the lower end is ``d -
+    sqrt((p_t - l_t)^2 + (u_c - p_c)^2)`` and the upper ``d + sqrt((u_t -
+    p_t)^2 + (p_c - l_c)^2)``. Standard library only."""
+    p_t, low_t, high_t = wilson_interval(
+        treatment_converted, treatment_users, confidence_level
+    )
+    p_c, low_c, high_c = wilson_interval(
+        control_converted, control_users, confidence_level
+    )
+    difference = p_t - p_c
+    return (
+        difference - math.sqrt((p_t - low_t) ** 2 + (high_c - p_c) ** 2),
+        difference + math.sqrt((high_t - p_t) ** 2 + (p_c - low_c) ** 2),
+    )
 
 
 def permutation_rng(seed: int, scenario: str, metric: str) -> int:
