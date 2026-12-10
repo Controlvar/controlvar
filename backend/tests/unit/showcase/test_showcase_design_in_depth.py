@@ -310,7 +310,11 @@ def eligibility(rule: Dict[str, Any], context: Dict[str, Any]) -> Tuple[bool, st
     service.rules_evaluation_service = RulesEvaluationService()
     service.db = None
     experiment = SimpleNamespace(
-        id=uuid.uuid4(), targeting_rules=rule, mutual_exclusion_group_id=None
+        id=uuid.uuid4(),
+        targeting_rules=rule,
+        mutual_exclusion_group_id=None,
+        # Every eligible visitor is enrolled, as on the board.
+        coverage_percentage=100,
     )
     answer = service.check_eligibility(
         "visitor-9", experiment, context, holdout_check=(False, 0, 0)

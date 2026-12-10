@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Check that every requirements lock still satisfies the pins it was made from.
 
-Two pairs, one per profile:
+Three pairs, one per profile and one for the flag relay's image:
 
 * ``backend/requirements/runtime.txt`` -> ``backend/requirements/runtime.lock``
   (the core image, ``backend/Dockerfile``'s ``runtime`` stage),
 * ``modules/requirements.txt`` -> ``modules/requirements.lock``
-  (the module-only dependencies the ``full`` stage adds on top).
+  (the module-only dependencies the ``full`` stage adds on top),
+* ``relay/requirements.txt`` -> ``relay/requirements.lock``
+  (``relay/Dockerfile``), resolved with runtime.lock as a constraint, so the
+  rule below holds it to the API image's versions: every package the relay
+  ships is one the API image ships, at the same version.
 
 A lock (``make lock``, ``uv pip compile --universal --generate-hashes``) is what
 the Dockerfile installs, so a pin bumped in the input without a regenerated lock
@@ -19,9 +23,10 @@ only asserts that
   that version,
 * every requirement in the lock is an exact ``==`` pin carrying at least one
   ``--hash`` (so ``pip install --require-hashes`` accepts the file),
-* the two locks never pin the same package at different versions -- the full
-  image installs one after the other, and the second install would silently
-  replace a package the first one resolved.
+* the locks never pin the same package at different versions -- the full
+  image installs the first two one after the other, and the second install
+  would silently replace a package the first one resolved; and the relay's
+  lock names only what the API image ships.
 
 It also checks the *inputs* against each other.  ``backend/requirements.txt``
 is the superset every CI job and every developer venv installs;
@@ -37,8 +42,8 @@ makes a bump in one file fail the lint job until the other follows.
 The acceptance suites' pins (``tests/acceptance/requirements.txt``) are held
 the same way: every package they share with ``backend/requirements.txt`` or
 with ``backend/requirements/runtime.lock`` must name the same version there.
-So are API fuzzing's (``tests/fuzz/requirements.txt``), against
-``backend/requirements.txt``.
+So are API fuzzing's (``tests/fuzz/requirements.txt``) and the flag relay's
+(``relay/requirements.txt``), against ``backend/requirements.txt``.
 
 The modules pair is skipped when ``modules/`` is absent (a core checkout).
 
@@ -70,6 +75,11 @@ PAIRS = [
         ROOT / "modules" / "requirements.txt",
         ROOT / "modules" / "requirements.lock",
         False,
+    ),
+    (
+        ROOT / "relay" / "requirements.txt",
+        ROOT / "relay" / "requirements.lock",
+        True,
     ),
 ]
 
@@ -139,6 +149,16 @@ SUPERSETS = [
     # venv too, so they must name the venv's version.
     (
         ROOT / "tests" / "fuzz" / "constraints.txt",
+        ROOT / "backend" / "requirements.txt",
+        True,
+        False,
+    ),
+    # The flag relay (relay/requirements.txt) runs in an environment of its
+    # own; uvicorn and httpx, which the venv has too, name the venv's version.
+    # starlette is not pinned in the venv (FastAPI brings it in); the relay's
+    # pin is held to runtime.lock's through its own lock, in PAIRS above.
+    (
+        ROOT / "relay" / "requirements.txt",
         ROOT / "backend" / "requirements.txt",
         True,
         False,
@@ -272,8 +292,10 @@ def main() -> int:
             if previous is not None and previous[0] != version:
                 print(
                     f"{name}: {previous[1].relative_to(ROOT)} pins {previous[0]}, "
-                    f"{lock.relative_to(ROOT)} pins {version} -- the full image "
-                    f"installs both locks, so one would replace the other"
+                    f"{lock.relative_to(ROOT)} pins {version} -- the locks must "
+                    f"agree: the full image installs the API's two, so one would "
+                    f"replace the other, and the relay's is held to the API "
+                    f"image's versions"
                 )
                 failed = True
             else:

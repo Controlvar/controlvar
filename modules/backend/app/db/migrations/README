@@ -25,7 +25,7 @@ which lands the file here.  A core revision names the core head instead
 (`--head <id from alembic heads>`) and lands in
 backend/app/db/migrations/versions.
 
-The branch has six revisions: modules_0001_rbac, then
+The branch has seven revisions: modules_0001_rbac, then
 modules_0002_warehouse_analysis (the warehouse-analysis tables; it removes the
 earlier warehouse_connections table and its rows -- see its docstring), then
 modules_0003_lower_is_better (warehouse_sources.lower_is_better, false on
@@ -34,18 +34,24 @@ user_custom_roles and direct_permission_grants, empty on every row), then
 modules_0005_redshift (three warehouse_connections constraints widened to
 admit Amazon Redshift connections; no row changes), then
 modules_0006_saml_requests (the table sso_saml_requests, the SAML sign-ins in
-progress; nothing reads it yet).
+progress; nothing reads it yet), then modules_0007_sso_client_secret
+(sso_configs.client_secret_ciphertext, which holds each OIDC client secret
+encrypted with a key derived from SECRET_KEY; client_secret is emptied).
 
 Rolling back: name the revision to end at -- `alembic downgrade
-modules_0005_redshift` unapplies modules_0006_saml_requests only, dropping
-its table, `downgrade modules_0004_rbac_activation` modules_0005_redshift as
-well, and refuses while any Amazon Redshift connection is stored,
+modules_0006_saml_requests` unapplies modules_0007_sso_client_secret only,
+putting each client secret back and dropping its column (it needs the
+deployment's SECRET_KEY, and refuses while a secret cannot be opened),
+`downgrade modules_0005_redshift` modules_0006_saml_requests as well,
+dropping its table, `downgrade modules_0004_rbac_activation`
+modules_0005_redshift as well, and refuses while any Amazon Redshift
+connection is stored,
 `downgrade modules_0003_lower_is_better` modules_0004_rbac_activation as well,
 `downgrade modules_0002_warehouse_analysis` modules_0003_lower_is_better as
 well, `downgrade modules_0001_rbac` modules_0002_warehouse_analysis as well.
 A relative step counts from the newest revision the tree has, so it names a
 different revision each time the branch grows: `modules@-1` is the newest
-revision, `modules@-6` the whole branch.  A bare `-1` is ambiguous with two
+revision, `modules@-7` the whole branch.  A bare `-1` is ambiguous with two
 heads.  NOT `modules@base` -- modules_0001_rbac is not an alembic base any
 more, and with a single tree root alembic cannot filter a downgrade by branch
 label, so `modules@base` resolves to the whole core chain to base, every table
@@ -56,7 +62,9 @@ bootstrap built from the models.  modules_0003_lower_is_better's downgrade
 drops its column on every database, however the column was made,
 modules_0004_rbac_activation's drops its two columns the same way,
 modules_0005_redshift's puts back its three constraints on every database,
-and modules_0006_saml_requests's drops its table on every database.
+modules_0006_saml_requests's drops its table on every database, and
+modules_0007_sso_client_secret's puts the client secrets back and drops its
+column on every database.
 
 Moving to the core profile: nothing to do.  `db/bootstrap.py` leaves the rows
 of this branch alone and skips alembic when the core chain is already at its

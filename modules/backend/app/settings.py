@@ -14,8 +14,11 @@ What lives here, by manifest group:
   retention windows (``AUDIT_RETENTION_DAYS_*``) stay core -- the core
   ``AuditLogService`` reads them.
 * group 2, HIPAA: ``PHI_ENCRYPTION_KEY`` and ``HIPAA_*``.
-* group 4, SSO: ``SAML_SP_*`` and ``OIDC_*``.  ``SSO_ENABLED`` and
-  ``SSO_STATE_SECRET`` are gone: nothing read either.
+* group 4, SSO: ``OIDC_*``.  ``SSO_ENABLED`` and ``SSO_STATE_SECRET`` are
+  gone: nothing read either.  ``SAML_SP_ENTITY_ID`` and ``SAML_SP_ACS_URL``
+  are gone too: each SAML configuration's entity ID and ACS URL are built
+  from the core ``PUBLIC_BASE_URL``.  A deployment that still sets either
+  starts, and logs one warning per name (:data:`REMOVED_SETTINGS`).
 * group 8, real-time counters: ``DYNAMODB_COUNTERS_TABLE``, read by
   ``DynamoDBCounterService`` when no table name is passed to it.
 * group 9, ETL: ``GLUE_*``.
@@ -45,7 +48,10 @@ while they lived on the core class.
 
 from __future__ import annotations
 
-from typing import Any, List, Optional
+import logging
+import os
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 from pydantic import Field, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -59,6 +65,45 @@ from backend.app.core.config import (
     env_file_for_environment,
 )
 from backend.app.core.settings_rules import credential_keys_error
+
+logger = logging.getLogger(__name__)
+
+#: Settings this class had and no longer reads, each with what replaced it.
+#: ``extra="ignore"`` keeps a deployment that still sets one starting;
+#: :func:`warn_about_removed_settings` logs one WARNING per name it finds,
+#: never the value.
+REMOVED_SETTINGS: Dict[str, str] = {
+    name: (
+        f"{name} is set but no longer read, and is ignored: each SAML "
+        "configuration's entity ID and ACS URL now come from PUBLIC_BASE_URL. "
+        "See 'What to Register with the Identity Provider' in docs/auth/sso.md."
+    )
+    for name in ("SAML_SP_ENTITY_ID", "SAML_SP_ACS_URL")
+}
+
+
+def removed_settings_present(env_file: Optional[str]) -> List[str]:
+    """The :data:`REMOVED_SETTINGS` names set in the environment or in *env_file*.
+
+    The two places these settings were read from: the process environment,
+    and the dotenv file, read relative to the working directory as
+    pydantic-settings reads it. Set means present, even empty.
+    """
+    in_file: Dict[str, Any] = {}
+    if env_file and Path(env_file).is_file():
+        try:
+            from dotenv import dotenv_values
+        except ImportError:  # pragma: no cover - a pydantic-settings dependency
+            dotenv_values = None
+        if dotenv_values is not None:
+            in_file = dict(dotenv_values(env_file))
+    return [name for name in REMOVED_SETTINGS if name in os.environ or name in in_file]
+
+
+def warn_about_removed_settings(env_file: Optional[str]) -> None:
+    """One WARNING per removed setting that is still set; it names, never shows."""
+    for name in removed_settings_present(env_file):
+        logger.warning(REMOVED_SETTINGS[name])
 
 
 class ModulesSettings(BaseSettings):
@@ -87,9 +132,7 @@ class ModulesSettings(BaseSettings):
     GLUE_EVENTS_TABLE: str = "raw_events"
     GLUE_CRAWLER_NAME: str = "experimentation-crawler"
 
-    # SSO / SAML / OIDC settings (EP-037)
-    SAML_SP_ENTITY_ID: str = "https://experimently.example.com"
-    SAML_SP_ACS_URL: str = "https://experimently.example.com/auth/sso/saml/acs"
+    # SSO / OIDC settings (EP-037). SAML has none: see REMOVED_SETTINGS.
     OIDC_GOOGLE_CLIENT_ID: str = ""
     OIDC_GOOGLE_CLIENT_SECRET: str = ""
     OIDC_GITHUB_CLIENT_ID: str = ""
@@ -124,6 +167,8 @@ class ModulesSettings(BaseSettings):
 
     model_config = SettingsConfigDict(
         case_sensitive=True,
+        # A setting that is not a field, a removed one included, is ignored
+        # rather than refused, so the API still starts.
         extra="ignore",
         # A refused configuration names the setting, never its value.
         hide_input_in_errors=True,
@@ -185,14 +230,19 @@ def build_modules_settings() -> ModulesSettings:
     stop being read from those files and fall back to its dev default.
 
     Raises ``pydantic.ValidationError`` when a hardened environment carries a
-    placeholder secret.
+    placeholder secret.  Logs one WARNING per removed setting still set
+    (:func:`warn_about_removed_settings`): the registration builds this once
+    per process, at start-up.
     """
     from backend.app.core.config import settings as core_settings
 
-    return ModulesSettings(
+    env_file = env_file_for_environment(core_settings.ENVIRONMENT)
+    built = ModulesSettings(
         ENVIRONMENT=core_settings.ENVIRONMENT,
-        _env_file=env_file_for_environment(core_settings.ENVIRONMENT),
+        _env_file=env_file,
     )
+    warn_about_removed_settings(env_file)
+    return built
 
 
 _instance: Optional[ModulesSettings] = None

@@ -660,6 +660,26 @@
         "title": "AppUserEraseResponse",
         "type": "object"
       },
+      "ApprovalDecision": {
+        "additionalProperties": false,
+        "description": "An approval, with an optional comment.",
+        "properties": {
+          "comment": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          }
+        },
+        "title": "ApprovalDecision",
+        "type": "object"
+      },
       "AssignmentBatchRequest": {
         "additionalProperties": false,
         "description": "Assign up to 1,000 users to one ACTIVE experiment.\n\n``users`` holds 1 to 1,000 entries with distinct ``user_id`` values.\nUnknown fields are refused, here and in each user, so a misspelt\n``context`` is a 422 rather than a user with no attributes.",
@@ -1447,7 +1467,7 @@
             "type": "string"
           },
           "engine_version": {
-            "default": "1.15.0",
+            "default": "1.22.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -1573,7 +1593,7 @@
             "type": "array"
           },
           "engine_version": {
-            "default": "1.15.0",
+            "default": "1.22.0",
             "description": "Statistics engine version that computed the current weights",
             "title": "Engine Version",
             "type": "string"
@@ -1846,18 +1866,18 @@
         "type": "object"
       },
       "BayesianConfig": {
-        "description": "Configuration for the Bayesian analysis engine.\n\nAttributes:\n    prior_family: Conjugate prior family (beta, normal, or gamma).\n    alpha: Alpha hyperparameter for the prior (must be > 0).\n    beta: Beta hyperparameter for the prior (must be > 0).\n    loss_threshold: Expected loss the leading variant must be below for\n        STOP_WINNER (must be > 0).  STOP_WINNER also needs that variant's\n        probability to be best to be at least 0.975, a fixed threshold\n        that is not configurable (#242).\n    rope: Region of Practical Equivalence as [lower, upper]; if the\n        posterior difference falls inside ROPE, the experiment is deemed\n        equivalent and stopped.\n    credible_level: Credible interval level in (0, 1), default 0.95;\n        the interval is equal-tailed.",
+        "description": "Configuration for the Bayesian analysis engine.\n\nAttributes:\n    prior_family: Conjugate prior family (beta, normal, or gamma).\n    alpha: Alpha hyperparameter for the prior (must be > 0).  Read for a\n        conversion metric only.\n    beta: Beta hyperparameter for the prior (must be > 0).  Read for a\n        conversion metric only.\n    loss_threshold: Expected loss the leading variant must be below for\n        STOP_WINNER (must be > 0).  STOP_WINNER also needs that variant's\n        probability to be best to be at least 0.975, a fixed threshold\n        that is not configurable (#242).  For a conversion metric, a\n        difference in conversion rate; for a revenue, count, duration or\n        custom metric, a fraction of the control's mean (#2214).\n    rope: Region of Practical Equivalence as [lower, upper]; if the\n        posterior difference falls inside ROPE, the experiment is deemed\n        equivalent and stopped.  In the same unit as ``loss_threshold``.\n    credible_level: Credible interval level in (0, 1), default 0.95;\n        the interval is equal-tailed.",
         "properties": {
           "alpha": {
             "default": 1,
-            "description": "Prior alpha hyperparameter (> 0)",
+            "description": "Prior alpha hyperparameter (> 0). Read for a conversion metric only: a revenue, count, duration or custom metric's analysis does not read it.",
             "exclusiveMinimum": 0,
             "title": "Alpha",
             "type": "number"
           },
           "beta": {
             "default": 1,
-            "description": "Prior beta hyperparameter (> 0)",
+            "description": "Prior beta hyperparameter (> 0). Read for a conversion metric only: a revenue, count, duration or custom metric's analysis does not read it.",
             "exclusiveMinimum": 0,
             "title": "Beta",
             "type": "number"
@@ -1872,7 +1892,7 @@
           },
           "loss_threshold": {
             "default": 0.001,
-            "description": "Expected loss the leading variant must be below for STOP_WINNER. STOP_WINNER also needs that variant's probability to be best to be at least 0.975, a fixed threshold that is not configurable.",
+            "description": "Expected loss the leading variant must be below for STOP_WINNER. STOP_WINNER also needs that variant's probability to be best to be at least 0.975, a fixed threshold that is not configurable. For a conversion metric, a difference in conversion rate; for a revenue, count, duration or custom metric, a fraction of the control's mean per user (the threshold is loss_threshold times the absolute value of the control's mean).",
             "exclusiveMinimum": 0,
             "title": "Loss Threshold",
             "type": "number"
@@ -1893,7 +1913,7 @@
                 "type": "null"
               }
             ],
-            "description": "Region of Practical Equivalence [lower, upper]",
+            "description": "Region of Practical Equivalence [lower, upper]: for a conversion metric, on the difference in conversion rate; for a revenue, count, duration or custom metric, each bound is a fraction of the control's mean per user (times its absolute value).",
             "title": "Rope"
           }
         },
@@ -1912,15 +1932,31 @@
         "type": "string"
       },
       "BayesianPosteriorResult": {
-        "description": "Posterior distribution result for a Beta-Binomial model.\n\nAttributes:\n    alpha: Posterior alpha (alpha_prior + conversions).\n    beta: Posterior beta (beta_prior + non_conversions).\n    mean: Posterior mean = alpha / (alpha + beta).\n    credible_interval_lower: Lower bound of the equal-tailed credible\n        interval (the (1 - level) / 2 quantile of the posterior).\n    credible_interval_upper: Upper bound (the 1 - (1 - level) / 2\n        quantile).",
+        "description": "A variant's posterior: Beta for a conversion metric's rate, Student-t\nfor a revenue, count, duration or custom metric's mean per user (#2214).\n\nAttributes:\n    family: ``beta`` or ``student_t``.\n    alpha: Posterior alpha (alpha_prior + conversions); None for Student-t.\n    beta: Posterior beta (beta_prior + non_conversions); None for\n        Student-t.\n    mean: Posterior mean: alpha / (alpha + beta), or the variant's mean\n        per assigned user.\n    credible_interval_lower: Lower bound of the equal-tailed credible\n        interval (the (1 - level) / 2 quantile of the posterior).\n    credible_interval_upper: Upper bound (the 1 - (1 - level) / 2\n        quantile).",
         "properties": {
           "alpha": {
-            "title": "Alpha",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Posterior alpha (prior alpha + conversions). Null when family is 'student_t'.",
+            "title": "Alpha"
           },
           "beta": {
-            "title": "Beta",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Posterior beta (prior beta + users who did not convert). Null when family is 'student_t'.",
+            "title": "Beta"
           },
           "credible_interval_lower": {
             "title": "Credible Interval Lower",
@@ -1930,7 +1966,18 @@
             "title": "Credible Interval Upper",
             "type": "number"
           },
+          "family": {
+            "default": "beta",
+            "description": "The posterior's distribution. 'beta' for a conversion metric: a Beta over the conversion rate. 'student_t' for a revenue, count, duration or custom metric: a Student-t over the mean per assigned user, with N - k degrees of freedom (N the users of every variant, k the variants) and scale sqrt(s2p / n), s2p the per-user variance pooled over every variant and n the variant's users; the stored alpha and beta are not read. Older servers analysed every metric with a Beta and do not send this field.",
+            "enum": [
+              "beta",
+              "student_t"
+            ],
+            "title": "Family",
+            "type": "string"
+          },
           "mean": {
+            "description": "Posterior mean: the conversion rate, or for family 'student_t' the mean per assigned user, in the metric's unit.",
             "title": "Mean",
             "type": "number"
           }
@@ -1946,8 +1993,18 @@
         "type": "object"
       },
       "BayesianResultsResponse": {
-        "description": "Top-level response for Bayesian experiment analysis.\n\nAttributes:\n    is_enabled: Whether Bayesian analysis is enabled for this experiment.\n    decision: Stopping decision based on Bayesian stopping rules.\n    variant_results: Per-variant Bayesian results.\n    seed: Deterministic RNG seed used for the Monte Carlo draws\n        (``blake2b(experiment_id | as_of day | n_samples)``); ``None``\n        when no sampling was performed.\n    n_samples: Number of Monte Carlo samples drawn per variant.\n    engine_version: Version of the statistics engine that produced\n        these numbers.",
+        "description": "Top-level response for Bayesian experiment analysis.\n\nAttributes:\n    is_enabled: Whether Bayesian analysis is enabled for this experiment.\n    metric_id: The metric analysed: the primary, else the first.\n    analysis: ``proportion`` (a conversion metric) or ``mean`` (#2214).\n    decision: Stopping decision based on Bayesian stopping rules.\n    decision_reason: Why ``decision`` is ``CONTINUE`` whatever the data\n        show: ``control_mean_zero``, or None.\n    variant_results: Per-variant Bayesian results.\n    seed: Deterministic RNG seed used for the Monte Carlo draws\n        (``blake2b(experiment_id | as_of day | n_samples)``); ``None``\n        when no sampling was performed.\n    n_samples: Number of Monte Carlo samples drawn per variant.\n    engine_version: Version of the statistics engine that produced\n        these numbers.",
         "properties": {
+          "analysis": {
+            "default": "proportion",
+            "description": "How the variants are compared, as in the results' metrics. 'proportion' for a conversion metric: each variant's conversion rate, with a Beta posterior. 'mean' for a revenue, count, duration or custom metric: each variant's mean per assigned user (0 for a user with no value), with a Student-t posterior whose variance is pooled over every variant; the expected loss and the credible interval are then in the metric's unit, and loss_threshold and rope are fractions of the control's mean. While a variant has fewer than 2 users, or no user's value differs from their variant's mean, variant_results is empty and decision is null. Older servers compared every metric as a proportion and do not send this field.",
+            "enum": [
+              "proportion",
+              "mean"
+            ],
+            "title": "Analysis",
+            "type": "string"
+          },
           "decision": {
             "anyOf": [
               {
@@ -1958,8 +2015,21 @@
               }
             ]
           },
+          "decision_reason": {
+            "anyOf": [
+              {
+                "const": "control_mean_zero",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why decision is CONTINUE whatever the data show. control_mean_zero: analysis is 'mean' and the control's mean is 0, so loss_threshold and rope, fractions of it, are 0 and neither stopping rule can fire. Null otherwise.",
+            "title": "Decision Reason"
+          },
           "engine_version": {
-            "default": "1.15.0",
+            "default": "1.22.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -1967,6 +2037,19 @@
           "is_enabled": {
             "title": "Is Enabled",
             "type": "boolean"
+          },
+          "metric_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The metric the analysis read: the experiment's primary metric, else its first. Null when the analysis is not enabled or the experiment has no metric.",
+            "title": "Metric Id"
           },
           "n_samples": {
             "anyOf": [
@@ -2001,6 +2084,17 @@
             },
             "title": "Variant Results",
             "type": "array"
+          },
+          "winsorization": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WinsorizationResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How each user's total was capped, when the experiment's variance_reduction_config.method is 'winsorization' (see WinsorizationResult); with too few users it says so (fewer_than_2_users). Null for a conversion metric and when the experiment stores another method."
           }
         },
         "required": [
@@ -3079,7 +3173,7 @@
         "type": "object"
       },
       "CupedMetricResult": {
-        "description": "CUPED-adjusted comparison of one treatment with the control, on one metric.\n\nThe CUPED results endpoint returns one of these per (metric, treatment).\nA comparison that cannot be computed carries ``unavailable_reason`` and\nnull numbers; it is listed, never left out.",
+        "description": "CUPED-adjusted comparison of one treatment with the control, on one metric.\n\nThe CUPED results endpoint returns one of these per (metric, treatment).\nA comparison that cannot be computed carries ``unavailable_reason`` and\nnull numbers; it is listed, never left out.  A conversion metric's means\nare shares of users (``analysis`` ``proportion``); a revenue, count,\nduration or custom metric's are means per assigned user in the metric's\nown unit (``analysis`` ``mean``).",
         "properties": {
           "adjusted_ci_lower": {
             "anyOf": [
@@ -3114,7 +3208,7 @@
                 "type": "null"
               }
             ],
-            "description": "The control's conversion rate, adjusted for the covariate.",
+            "description": "The control's mean (its conversion rate, or its mean per assigned user; see analysis), adjusted for the covariate.",
             "title": "Adjusted Control Mean"
           },
           "adjusted_effect": {
@@ -3162,8 +3256,18 @@
                 "type": "null"
               }
             ],
-            "description": "The treatment's conversion rate, adjusted for the covariate.",
+            "description": "The treatment's mean (its conversion rate, or its mean per assigned user; see analysis), adjusted for the covariate.",
             "title": "Adjusted Treatment Mean"
+          },
+          "analysis": {
+            "default": "proportion",
+            "description": "How the metric is compared, as in the results' metrics. 'proportion' for a conversion metric: each mean is the share of users who converted, and the covariate is 1 for a user with history and 0 for one without. 'mean' for a revenue, count, duration or custom metric: each mean is the mean per assigned user (0 for a user with no value) and the effect is in the metric's unit per user; the covariate is the history's number of events for a count covariate metric, their value total for a revenue, duration or custom one, and 1 or 0 for a conversion one. Older servers computed conversion metrics only and do not send this field.",
+            "enum": [
+              "proportion",
+              "mean"
+            ],
+            "title": "Analysis",
+            "type": "string"
           },
           "control_sample_size": {
             "anyOf": [
@@ -3254,7 +3358,7 @@
                 "type": "null"
               }
             ],
-            "description": "The slope of the outcome on the covariate, pooled within arms; 0 when no user has covariate events (or every user has), and for 'none'.",
+            "description": "The slope of the outcome on the covariate, pooled within arms; 0 when the covariate does not vary within any arm (no user has covariate events, or every user has the same), and for 'none' and 'winsorization'.",
             "title": "Theta"
           },
           "treatment_sample_size": {
@@ -3278,7 +3382,7 @@
                 "type": "null"
               }
             ],
-            "description": "The treatment's conversion rate minus the control's, unadjusted.",
+            "description": "The treatment's mean minus the control's (conversion rates, or means per assigned user; see analysis), unadjusted.",
             "title": "Unadjusted Effect"
           },
           "unadjusted_se": {
@@ -3302,7 +3406,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null, or why this comparison was not computed: not_a_proportion_metric, winsorization_needs_mean_metric, fewer_than_2_units, no_variation, no_residual_variation, no_control_variant, no_treatment_variant, covariate_metric_not_found, metric_has_no_event_name or result_invalid.",
+            "description": "Null, or why this comparison was not computed: winsorization_needs_mean_metric, fewer_than_2_units, no_variation, no_residual_variation, no_control_variant, no_treatment_variant, covariate_metric_not_found, metric_has_no_event_name or result_invalid.",
             "title": "Unavailable Reason"
           },
           "variance_reduction_pct": {
@@ -3340,6 +3444,17 @@
             ],
             "description": "The treatment's name.",
             "title": "Variant Name"
+          },
+          "winsorization": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WinsorizationResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a revenue, count, duration or custom metric when the experiment's variance_reduction_config.method is 'winsorization': how each user's total was capped before the unadjusted comparison, the same object the results carry for the metric (see WinsorizationResult); with no control or no treatment it says fewer_than_2_users. Null for a conversion metric and under any other method."
           }
         },
         "required": [
@@ -3416,7 +3531,7 @@
             "title": "Covariate Lookback Days"
           },
           "engine_version": {
-            "default": "1.15.0",
+            "default": "1.22.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -3484,7 +3599,7 @@
                 "type": "null"
               }
             ],
-            "description": "Number of users whose first conversion falls in this data point (daily), or users converted so far (cumulative).  None for non-conversion metric types.",
+            "description": "Number of users whose first conversion (for a revenue, count, duration or custom metric, first event) falls in this data point (daily), or users converted so far (cumulative).",
             "title": "Conversions"
           },
           "date": {
@@ -3494,7 +3609,7 @@
             "type": "string"
           },
           "mean": {
-            "description": "For conversion metrics: conversion rate for this data point.  For continuous metrics: arithmetic mean of observed values.",
+            "description": "For a conversion metric (analysis 'proportion'): the conversion rate, conversions over sample_size.  For a revenue, count, duration or custom metric (analysis 'mean'), from each user's value as GET /results reads it, users with none counted as 0: in cumulative, the total of the values of the users assigned by that day, from their events by that day, over those users, so the last point is the mean GET /results reports; in values, the day's increase in that total over the users assigned that day (0 when none were).  For a mean, an assignment or an event before the first day counts on the first day and one after the last on the last, and a user's events count from the day they were assigned.",
             "title": "Mean",
             "type": "number"
           },
@@ -3515,6 +3630,16 @@
       "DailyResultsResponse": {
         "description": "Response schema for the experiment time-series endpoint.\n\nReturned by\n``GET /api/v1/experiments/{experiment_id}/results/daily``.\n\nWhen ``metric_id`` is supplied, ``series`` contains data for that\nsingle metric; when omitted, the endpoint returns data for the primary\nmetric (behaviour defined by the endpoint implementation).",
         "properties": {
+          "analysis": {
+            "default": "proportion",
+            "description": "How the metric is read, as GET /results names it: 'mean' for a revenue, count, duration or custom metric, whose points are means per assigned user (see DailyDataPoint.mean); 'proportion' for a conversion metric, whose points are conversion rates.",
+            "enum": [
+              "proportion",
+              "mean"
+            ],
+            "title": "Analysis",
+            "type": "string"
+          },
           "experiment_id": {
             "description": "Unique identifier of the experiment.",
             "format": "uuid",
@@ -3531,7 +3656,7 @@
                 "type": "null"
               }
             ],
-            "description": "Metric for which time-series data is returned.  None when the response covers the primary metric and the client did not filter by metric.",
+            "description": "Metric for which time-series data is returned.  None when the response covers the primary metric and the client did not filter by metric, except for a revenue, count, duration or custom metric (analysis 'mean'), whose series always names its metric.",
             "title": "Metric Id"
           },
           "series": {
@@ -3541,6 +3666,17 @@
             },
             "title": "Series",
             "type": "array"
+          },
+          "winsorization": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WinsorizationResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How each user's total was capped, when the experiment's variance_reduction_config.method is 'winsorization' (see WinsorizationResult); with too few users it says so (fewer_than_2_users). Null for a conversion metric and when the experiment stores another method. Each user's total by each day is capped at the cap of every user's total by the last day."
           }
         },
         "required": [
@@ -3733,13 +3869,23 @@
             "title": "Adjusted Alpha",
             "type": "number"
           },
+          "analysis": {
+            "default": "proportion",
+            "description": "How each segment's variants are compared, as in the results' metrics. 'proportion' for a conversion metric: each mean is the share of users who converted. 'mean' for a revenue, count, duration or custom metric: each mean is the mean per assigned user, compared by Welch's t-test. Older servers compared every metric as a proportion and do not send this field.",
+            "enum": [
+              "proportion",
+              "mean"
+            ],
+            "title": "Analysis",
+            "type": "string"
+          },
           "dimension": {
             "description": "The dimension used for segmentation (e.g. 'platform', 'country', 'user_tier').",
             "title": "Dimension",
             "type": "string"
           },
           "has_heterogeneous_effects": {
-            "description": "True when a test that the first treatment's difference from the control, in percentage points, is the same in every tested segment rejects at 1 minus the confidence level the results were computed at. The first treatment is the non-control variant whose name sorts first. A segment is tested only when, in both the control and that treatment, its users times the pooled conversion rate, and times one minus that rate, are each at least 10; with fewer than two tested segments it is false. An exploratory signal, not a confirmed finding.",
+            "description": "True when a test that the first treatment's difference from the control is the same in every tested segment rejects at 1 minus the confidence level the results were computed at. The first treatment is the non-control variant whose name sorts first. For a proportion the difference is in percentage points, and a segment is tested only when, in both the control and that treatment, its users times the pooled conversion rate, and times one minus that rate, are each at least 10. For a mean the test is Cochran's Q over the differences of the means per user, each weighted by one over Welch's variance, and a segment is tested only when at least 20 of its users in each of the two variants have a value. With fewer than two tested segments it is false. An exploratory signal, not a confirmed finding.",
             "title": "Has Heterogeneous Effects",
             "type": "boolean"
           },
@@ -3761,6 +3907,18 @@
             "title": "Is Exploratory",
             "type": "boolean"
           },
+          "metric_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The metric the rows read: the experiment's primary metric, else the first the results list. Null when the experiment has no metric.",
+            "title": "Metric Id"
+          },
           "segments": {
             "description": "Per-segment results: the 20 values with the most users, then `other` and `unknown`, each listed only when it has users.",
             "items": {
@@ -3768,6 +3926,17 @@
             },
             "title": "Segments",
             "type": "array"
+          },
+          "winsorization": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WinsorizationResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How each user's total was capped, when the experiment's variance_reduction_config.method is 'winsorization' (see WinsorizationResult); with too few users it says so (fewer_than_2_users). Null for a conversion metric and when the experiment stores another method. Every segment is capped at the experiment's cap, so per variant the rows add up to the capped headline; the counts are the experiment's."
           }
         },
         "required": [
@@ -3834,7 +4003,7 @@
             "type": "array"
           },
           "metrics": {
-            "description": "The draft's metrics, replacing the stored ones, as PUT /api/v1/experiments/{id} takes them.",
+            "description": "The draft's metrics, replacing the stored ones, as PUT /api/v1/experiments/{id} takes them, each metric's guardrail included: a metric sent without one has none.",
             "items": {
               "$ref": "#/components/schemas/MetricBase"
             },
@@ -7471,6 +7640,544 @@
         "title": "FeatureFlagUpdate",
         "type": "object"
       },
+      "FlagApprovalChangeSummary": {
+        "description": "What a request changes, setting by setting.\n\nA setting is null unless the request sends it with a value other than the\none the environment had when the request was made.",
+        "properties": {
+          "is_active": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlagApprovalSwitchChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rollout_percentage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlagApprovalPercentageChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "split": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlagApprovalPresenceChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`none` or `set` on each side; the split is not shown."
+          },
+          "targeting_rules": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlagApprovalPresenceChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`none` or `set` on each side; the rules are not shown."
+          }
+        },
+        "required": [
+          "is_active",
+          "rollout_percentage",
+          "targeting_rules",
+          "split"
+        ],
+        "title": "FlagApprovalChangeSummary",
+        "type": "object"
+      },
+      "FlagApprovalPercentageChange": {
+        "description": "The rollout percentage, before and after the change.",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the stored value is not a whole number from 0 to 100.",
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the stored value is not a whole number from 0 to 100.",
+            "title": "Before"
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "FlagApprovalPercentageChange",
+        "type": "object"
+      },
+      "FlagApprovalPresenceChange": {
+        "description": "Whether there are targeting rules, or a split, before and after.",
+        "properties": {
+          "after": {
+            "enum": [
+              "none",
+              "set"
+            ],
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "enum": [
+              "none",
+              "set"
+            ],
+            "title": "Before",
+            "type": "string"
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "FlagApprovalPresenceChange",
+        "type": "object"
+      },
+      "FlagApprovalRequestItem": {
+        "description": "One approval request in a list, as the caller may see it: its change\nas a summary.",
+        "properties": {
+          "can_approve": {
+            "description": "Whether the caller may approve or reject it now.",
+            "title": "Can Approve",
+            "type": "boolean"
+          },
+          "can_cancel": {
+            "description": "Whether the caller may cancel it now.",
+            "title": "Can Cancel",
+            "type": "boolean"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who approved, rejected or cancelled it, or whose approval failed. Null while pending, and when the caller may not see it: shown to that user and to whoever may read every audit entry.",
+            "title": "Decided By"
+          },
+          "decided_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The decider's email, under the same rule.",
+            "title": "Decided By Email"
+          },
+          "decision_comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The approver's comment, the reason for a rejection, or the server's fixed sentence for a failure.",
+            "title": "Decision Comment"
+          },
+          "environment": {
+            "description": "The environment the change is for.",
+            "enum": [
+              "production",
+              "staging",
+              "development"
+            ],
+            "title": "Environment",
+            "type": "string"
+          },
+          "feature_flag_id": {
+            "format": "uuid",
+            "title": "Feature Flag Id",
+            "type": "string"
+          },
+          "flag_key": {
+            "title": "Flag Key",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who requested it. Null when the caller may not see it: shown to the requester, to whoever may read every audit entry, and to whoever may approve in this environment.",
+            "title": "Requested By"
+          },
+          "requested_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The requester's email, under the same rule.",
+            "title": "Requested By Email"
+          },
+          "source_environment": {
+            "anyOf": [
+              {
+                "enum": [
+                  "production",
+                  "staging",
+                  "development"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The environment a promotion copies from; null otherwise.",
+            "title": "Source Environment"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "applied",
+              "failed",
+              "rejected",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/FlagApprovalChangeSummary",
+            "description": "What the change does to each of the four settings, against the environment's settings when it was requested."
+          }
+        },
+        "required": [
+          "id",
+          "feature_flag_id",
+          "flag_key",
+          "environment",
+          "source_environment",
+          "summary",
+          "status",
+          "requested_by",
+          "requested_by_email",
+          "requested_at",
+          "decided_by",
+          "decided_by_email",
+          "decided_at",
+          "decision_comment",
+          "can_approve",
+          "can_cancel"
+        ],
+        "title": "FlagApprovalRequestItem",
+        "type": "object"
+      },
+      "FlagApprovalRequestList": {
+        "description": "A page of approval requests, newest first.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FlagApprovalRequestItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "total": {
+            "description": "How many requests match the filters.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit"
+        ],
+        "title": "FlagApprovalRequestList",
+        "type": "object"
+      },
+      "FlagApprovalRequestRead": {
+        "description": "One approval request, as the caller may see it, with the settings it\nsets and the settings it was made against.",
+        "properties": {
+          "base": {
+            "additionalProperties": true,
+            "description": "The environment's four settings when the change was requested. It is applied only while the environment still has them.",
+            "title": "Base",
+            "type": "object"
+          },
+          "can_approve": {
+            "description": "Whether the caller may approve or reject it now.",
+            "title": "Can Approve",
+            "type": "boolean"
+          },
+          "can_cancel": {
+            "description": "Whether the caller may cancel it now.",
+            "title": "Can Cancel",
+            "type": "boolean"
+          },
+          "changes": {
+            "additionalProperties": true,
+            "description": "The settings the change sets: `is_active`, `rollout_percentage`, `targeting_rules` and `split`, those sent (all four for a promotion).",
+            "title": "Changes",
+            "type": "object"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who approved, rejected or cancelled it, or whose approval failed. Null while pending, and when the caller may not see it: shown to that user and to whoever may read every audit entry.",
+            "title": "Decided By"
+          },
+          "decided_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The decider's email, under the same rule.",
+            "title": "Decided By Email"
+          },
+          "decision_comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The approver's comment, the reason for a rejection, or the server's fixed sentence for a failure.",
+            "title": "Decision Comment"
+          },
+          "environment": {
+            "description": "The environment the change is for.",
+            "enum": [
+              "production",
+              "staging",
+              "development"
+            ],
+            "title": "Environment",
+            "type": "string"
+          },
+          "feature_flag_id": {
+            "format": "uuid",
+            "title": "Feature Flag Id",
+            "type": "string"
+          },
+          "flag_key": {
+            "title": "Flag Key",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who requested it. Null when the caller may not see it: shown to the requester, to whoever may read every audit entry, and to whoever may approve in this environment.",
+            "title": "Requested By"
+          },
+          "requested_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The requester's email, under the same rule.",
+            "title": "Requested By Email"
+          },
+          "source_environment": {
+            "anyOf": [
+              {
+                "enum": [
+                  "production",
+                  "staging",
+                  "development"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The environment a promotion copies from; null otherwise.",
+            "title": "Source Environment"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "applied",
+              "failed",
+              "rejected",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/FlagApprovalChangeSummary",
+            "description": "What the change does to each of the four settings, against the environment's settings when it was requested."
+          }
+        },
+        "required": [
+          "id",
+          "feature_flag_id",
+          "flag_key",
+          "environment",
+          "source_environment",
+          "summary",
+          "status",
+          "requested_by",
+          "requested_by_email",
+          "requested_at",
+          "decided_by",
+          "decided_by_email",
+          "decided_at",
+          "decision_comment",
+          "can_approve",
+          "can_cancel",
+          "changes",
+          "base"
+        ],
+        "title": "FlagApprovalRequestRead",
+        "type": "object"
+      },
+      "FlagApprovalSwitchChange": {
+        "description": "On or off, before and after the change.",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the stored value is not true or false.",
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the stored value is not true or false.",
+            "title": "Before"
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "FlagApprovalSwitchChange",
+        "type": "object"
+      },
       "FlagChangeHistoryResponse": {
         "description": "Complete change history for a single feature flag.",
         "properties": {
@@ -7508,9 +8215,40 @@
         "title": "FlagChangeHistoryResponse",
         "type": "object"
       },
+      "FlagEnvironmentPolicyUpdate": {
+        "additionalProperties": false,
+        "description": "An environment's approval setting to change (#2013).\n\nOnly the fields sent change. An explicit null answers 422, and so does a\nfield not listed here; an empty body changes nothing.",
+        "properties": {
+          "approver_role": {
+            "description": "Who approves here besides superusers: `ADMIN`, or `DEVELOPER` (developers and admins).",
+            "enum": [
+              "ADMIN",
+              "DEVELOPER"
+            ],
+            "title": "Approver Role",
+            "type": "string"
+          },
+          "requires_approval": {
+            "description": "Whether a change to what this environment serves waits for an approver.",
+            "title": "Requires Approval",
+            "type": "boolean"
+          }
+        },
+        "title": "FlagEnvironmentPolicyUpdate",
+        "type": "object"
+      },
       "FlagEnvironmentRead": {
         "description": "One of the installation's three flag environments.",
         "properties": {
+          "approver_role": {
+            "description": "Who approves here besides superusers: `ADMIN`, or `DEVELOPER` (developers and admins). Kept while approval is off.",
+            "enum": [
+              "ADMIN",
+              "DEVELOPER"
+            ],
+            "title": "Approver Role",
+            "type": "string"
+          },
           "default": {
             "description": "True for production, the environment a flag's own settings belong to.",
             "title": "Default",
@@ -7530,12 +8268,19 @@
             "description": "The name a reader sees, such as `Staging`.",
             "title": "Name",
             "type": "string"
+          },
+          "requires_approval": {
+            "description": "Whether a change to what this environment serves waits for an approver (#2013). False until a superuser turns it on.",
+            "title": "Requires Approval",
+            "type": "boolean"
           }
         },
         "required": [
           "key",
           "name",
-          "default"
+          "default",
+          "requires_approval",
+          "approver_role"
         ],
         "title": "FlagEnvironmentRead",
         "type": "object"
@@ -7903,6 +8648,60 @@
         "title": "FlagEvaluationRequest",
         "type": "object"
       },
+      "FlagPrerequisites": {
+        "description": "A flag's prerequisites, and the flags that require it.",
+        "properties": {
+          "prerequisites": {
+            "description": "The flags this flag requires, by key",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PrerequisiteOn"
+                },
+                {
+                  "$ref": "#/components/schemas/PrerequisiteValue"
+                }
+              ]
+            },
+            "title": "Prerequisites",
+            "type": "array"
+          },
+          "required_by": {
+            "description": "The keys of the flags that require this flag, sorted",
+            "items": {
+              "type": "string"
+            },
+            "title": "Required By",
+            "type": "array"
+          }
+        },
+        "required": [
+          "prerequisites",
+          "required_by"
+        ],
+        "title": "FlagPrerequisites",
+        "type": "object"
+      },
+      "FlagPrerequisitesUpdate": {
+        "additionalProperties": false,
+        "description": "The body of ``PUT …/prerequisites``: the whole list.",
+        "properties": {
+          "prerequisites": {
+            "description": "The flags this flag requires, at most 10. It replaces the stored list; [] clears it.",
+            "items": {
+              "$ref": "#/components/schemas/Prerequisite"
+            },
+            "maxItems": 10,
+            "title": "Prerequisites",
+            "type": "array"
+          }
+        },
+        "required": [
+          "prerequisites"
+        ],
+        "title": "FlagPrerequisitesUpdate",
+        "type": "object"
+      },
       "FlagPromotion": {
         "additionalProperties": false,
         "description": "The environment to copy a flag's settings from.",
@@ -8169,6 +8968,125 @@
         "title": "GlobalHoldoutUpdate",
         "type": "object"
       },
+      "GuardrailResponse": {
+        "description": "A metric's guardrail and its last check (#2218, beta).",
+        "properties": {
+          "acted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acted At"
+          },
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "action_result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action Result"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "max_harm_percent": {
+            "title": "Max Harm Percent",
+            "type": "number"
+          },
+          "min_users": {
+            "title": "Min Users",
+            "type": "integer"
+          },
+          "reading": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reading"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "max_harm_percent",
+          "action",
+          "min_users",
+          "state"
+        ],
+        "title": "GuardrailResponse",
+        "type": "object"
+      },
+      "GuardrailSettings": {
+        "additionalProperties": false,
+        "description": "A metric's guardrail as a request sets it (#2218, beta).",
+        "properties": {
+          "action": {
+            "default": "alert",
+            "description": "`alert`: an audit entry and the configured alerts. `pause`: also pause the experiment, once.",
+            "enum": [
+              "alert",
+              "pause"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "max_harm_percent": {
+            "description": "How much worse than the control a treatment may be, as a percentage of the control's value per user: a number from 0 to 100.",
+            "title": "Max Harm Percent",
+            "type": "number"
+          },
+          "min_users": {
+            "default": 1000,
+            "description": "The users every variant needs before the guardrail is measured: a whole number from 100 to 1,000,000.",
+            "title": "Min Users",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_harm_percent"
+        ],
+        "title": "GuardrailSettings",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -8180,6 +9098,19 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HeldChange": {
+        "description": "The answer to a change that waits for an approver: nothing was applied.",
+        "properties": {
+          "approval_request": {
+            "$ref": "#/components/schemas/FlagApprovalRequestRead"
+          }
+        },
+        "required": [
+          "approval_request"
+        ],
+        "title": "HeldChange",
         "type": "object"
       },
       "Hide": {
@@ -9948,6 +10879,17 @@
             "description": "The minimum detectable effect the results page plans the sample for, when this is the primary metric: a relative change as a fraction (0.10 means 5% -> 5.5%). Used only when above 0 and below 1; otherwise the plan uses 0.05.",
             "title": "Expected Effect"
           },
+          "guardrail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuardrailSettings"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  A harm threshold on this metric, checked by the experiment scheduler while the experiment is active (each run, every 15 minutes by default).  `max_harm_percent`: how much worse than the control a treatment may be, as a percentage of the control's value per user, a number from 0 to 100; worse is higher when the metric's `lower_is_better` is true, lower otherwise.  `action`: `alert` (the default) or `pause`; `alert` records an audit entry and sends the configured Slack and webhook alerts; `pause` also pauses the whole experiment once.  A revenue, count, duration or custom metric's guardrail can only alert for now.  `min_users`: the users every variant needs before the guardrail is measured, a whole number from 100 to 1,000,000, 1000 by default.  null, or left out, means no guardrail.  It cannot be changed once the experiment leaves draft; a PUT that sends metrics replaces them, so a metric sent without it no longer has one.  A bandit experiment cannot have one."
+          },
           "is_primary": {
             "default": false,
             "description": "Whether this is the primary metric",
@@ -10055,6 +10997,17 @@
             "format": "uuid4",
             "title": "Experiment Id",
             "type": "string"
+          },
+          "guardrail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuardrailResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta.  The metric's guardrail as set, and its last check: `state` (`not_measured`, `no_breach` or `breached`); `reason`, why it is not measured (`not_checked_yet`, `too_few_users`, `no_recent_events`, `no_comparison_group`, `control_is_zero`, `no_variance` or `check_failed`), null when measured; `checked_at`; `reading`, the numbers the check read (null before the first check and after a failed one); `acted_at` and `action_result` (`paused`) once it has paused the experiment.  null when the metric has no guardrail."
           },
           "id": {
             "format": "uuid4",
@@ -10181,6 +11134,17 @@
             ],
             "description": "ID of the variant with the best significant result in the metric's direction (the lowest when lower_is_better is true, else the highest), or None if no variant is significantly better than the control.",
             "title": "Winning Variant Id"
+          },
+          "winsorization": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WinsorizationResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How each user's total was capped, when the experiment's variance_reduction_config.method is 'winsorization' (see WinsorizationResult); with too few users it says so (fewer_than_2_users). Null for a conversion metric and when the experiment stores another method."
           }
         },
         "required": [
@@ -11257,6 +12221,91 @@
         "title": "PowerCurveResponse",
         "type": "object"
       },
+      "Prerequisite": {
+        "additionalProperties": false,
+        "description": "One flag the flag requires: on (``\"is\": \"on\"``), or serving a value\n(``\"value\"``). Exactly one of the two.",
+        "properties": {
+          "is": {
+            "const": "on",
+            "description": "Required to be on for the user. The only requirement a boolean flag takes.",
+            "title": "Is",
+            "type": "string"
+          },
+          "key": {
+            "description": "The key of the flag required",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "object"
+              },
+              {
+                "type": "array"
+              }
+            ],
+            "description": "Required to be on for the user and to serve this value. Not the flag's off value, and a value it serves while on in some environment: its on value, a value of its split, or a rule's own value.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "Prerequisite",
+        "type": "object"
+      },
+      "PrerequisiteOn": {
+        "additionalProperties": false,
+        "description": "A flag required to be on.",
+        "properties": {
+          "is": {
+            "const": "on",
+            "title": "Is",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "is"
+        ],
+        "title": "PrerequisiteOn",
+        "type": "object"
+      },
+      "PrerequisiteValue": {
+        "additionalProperties": false,
+        "description": "A flag required to be on and to serve ``value``.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "title": "PrerequisiteValue",
+        "type": "object"
+      },
       "PreviewLinkCreate": {
         "additionalProperties": false,
         "description": "The variant to preview, and for how long.",
@@ -11354,6 +12403,23 @@
           "refresh_token"
         ],
         "title": "RefreshTokenRequest",
+        "type": "object"
+      },
+      "RejectionDecision": {
+        "additionalProperties": false,
+        "description": "A rejection, with its reason.",
+        "properties": {
+          "comment": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Comment",
+            "type": "string"
+          }
+        },
+        "required": [
+          "comment"
+        ],
+        "title": "RejectionDecision",
         "type": "object"
       },
       "ResultsInterpretationResponse": {
@@ -12667,7 +13733,7 @@
         "type": "object"
       },
       "SampleSizeResult": {
-        "description": "The planned sample size for an experiment, and how far it has got.\n\nPlans a two-sided two-proportion test on the primary metric: the users\neach variant needs to detect a relative lift of ``mde`` over the baseline\nrate.  The MDE is the request's ``mde`` or, without one, the effect saved\nwith the experiment (the primary metric's ``expected_effect``), or 0.05\nwhen none was saved.  The baseline is the request's\n``baseline_conversion_rate`` or, without one, the rate observed in the\ncontrol variant so far.  Every input used is returned with where it came\nfrom.\n\nWhen there is nothing to plan from yet (no metric, no control users, no\ncontrol conversions) the answer is still 200: the required size and the\nachieved power are ``null`` and ``unavailable_reason`` says why.",
+        "description": "The planned sample size for an experiment, and how far it has got.\n\nPlans a two-sided test on the primary metric: the users each variant\nneeds to detect a relative lift of ``mde`` over the baseline.  The MDE is\nthe request's ``mde`` or, without one, the effect saved with the\nexperiment (the primary metric's ``expected_effect``), or 0.05 when none\nwas saved.  For a conversion metric the test is a two-proportion test,\nand the baseline is the request's ``baseline_conversion_rate`` or,\nwithout one, the rate observed in the control variant so far.  For a\nrevenue, count, duration or custom metric (``analysed_as`` ``mean``) it\nis a two-sample z-test on the mean per assigned user, and the baseline is\nthe request's ``baseline_mean`` and ``baseline_std_dev`` or, without\nthem, the control's mean and standard deviation per assigned user so far.\nEvery input used is returned with where it came from.\n\nWhen there is nothing to plan from yet (no metric, no control users, no\ncontrol conversions, a control mean of 0) the answer is still 200: the\nrequired size and the achieved power are ``null`` and\n``unavailable_reason`` says why.",
         "properties": {
           "achieved_power": {
             "anyOf": [
@@ -12687,11 +13753,26 @@
             "type": "number"
           },
           "analysed_as": {
-            "const": "conversion",
             "default": "conversion",
-            "description": "The test planned for: always 'conversion', whatever the metric's type. For a revenue metric, which the results analyse as a mean per user, the plan is for the share of users who send its event.",
+            "description": "The test planned for, as the results analyse the metric: 'mean' for a revenue, count, duration or custom metric (a two-sample z-test on the mean per assigned user, from baseline_mean and baseline_std_dev), 'conversion' for a conversion metric or no metric (a two-proportion test, from baseline_rate).",
+            "enum": [
+              "conversion",
+              "mean"
+            ],
             "title": "Analysed As",
             "type": "string"
+          },
+          "baseline_mean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For analysed_as 'mean': the mean per assigned user the plan starts from, in the metric's own units, users with none counted as 0: the request's baseline_mean, or the control's so far, read as GET /results reads it. null for a conversion plan and when there is no baseline.",
+            "title": "Baseline Mean"
           },
           "baseline_rate": {
             "anyOf": [
@@ -12702,7 +13783,7 @@
                 "type": "null"
               }
             ],
-            "description": "Baseline conversion rate the plan starts from: the request's baseline_conversion_rate, or the control variant's observed rate. null when neither is available.",
+            "description": "Baseline conversion rate the plan starts from: the request's baseline_conversion_rate, or the control variant's observed rate. null when neither is available, and for a mean (analysed_as 'mean'), whose baseline is baseline_mean.",
             "title": "Baseline Rate"
           },
           "baseline_source": {
@@ -12718,8 +13799,20 @@
                 "type": "null"
               }
             ],
-            "description": "Where baseline_rate came from: 'request' (baseline_conversion_rate was sent) or 'observed' (the control variant's rate so far). null when there is no baseline.",
+            "description": "Where the baseline came from: 'request' (baseline_conversion_rate, or for a mean baseline_mean and baseline_std_dev, was sent) or 'observed' (the control variant's so far). null when there is no baseline.",
             "title": "Baseline Source"
+          },
+          "baseline_std_dev": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For analysed_as 'mean': the standard deviation of the value per assigned user the plan starts from (ddof 1, users with none counted as 0): the request's baseline_std_dev, or the control's so far. null for a conversion plan and when there is no baseline.",
+            "title": "Baseline Std Dev"
           },
           "baseline_users": {
             "anyOf": [
@@ -12730,7 +13823,7 @@
                 "type": "null"
               }
             ],
-            "description": "Control users behind an observed baseline rate. null unless baseline_source is 'observed'.",
+            "description": "Control users behind an observed baseline, also when they gave nothing to plan from (unavailable_reason). null when the baseline was sent, and when there is no metric or no control user.",
             "title": "Baseline Users"
           },
           "comparisons": {
@@ -12792,7 +13885,7 @@
             "type": "boolean"
           },
           "mde": {
-            "description": "Minimum detectable effect planned for, relative to the baseline rate: 0.05 means 12% -> 12.6%. mde_source says where it came from.",
+            "description": "Minimum detectable effect planned for, relative to the baseline: 0.05 means 12% -> 12.6%, or for a mean 12.40 -> 13.02. mde_source says where it came from.",
             "title": "Mde",
             "type": "number"
           },
@@ -12805,7 +13898,7 @@
                 "type": "null"
               }
             ],
-            "description": "baseline_rate * mde, in rate units. null when there is no baseline.",
+            "description": "baseline_rate * mde, in rate units, or for a mean |baseline_mean| * mde, in the metric's units. null when there is no baseline.",
             "title": "Mde Absolute"
           },
           "mde_source": {
@@ -12896,7 +13989,9 @@
                   "no_control_conversions",
                   "rate_at_boundary",
                   "effect_out_of_range",
-                  "effect_too_small"
+                  "effect_too_small",
+                  "control_mean_zero",
+                  "control_std_dev_zero"
                 ],
                 "type": "string"
               },
@@ -12904,8 +13999,19 @@
                 "type": "null"
               }
             ],
-            "description": "Why required_sample_size_per_variant is null: no_metric, no_control_data (no control variant or no control users yet), no_control_conversions, rate_at_boundary (every control user converted), effect_out_of_range (the observed rate raised by the MDE reaches 100%), effect_too_small (the observed rate raised by the MDE changes too little for the size to be a finite number). null when a size was computed.",
+            "description": "Why required_sample_size_per_variant is null: no_metric, no_control_data (no control variant or no control users yet), no_control_conversions, rate_at_boundary (every control user converted), effect_out_of_range (the observed rate raised by the MDE reaches 100%), effect_too_small (the observed baseline raised by the MDE changes too little for the size to be a finite number), control_mean_zero (a mean whose control mean so far is 0, so no effect is relative to it), control_std_dev_zero (a mean whose control values so far do not vary, or only one control user so far). null when a size was computed.",
             "title": "Unavailable Reason"
+          },
+          "winsorization": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WinsorizationResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How each user's total was capped, when the experiment's variance_reduction_config.method is 'winsorization' (see WinsorizationResult); with too few users it says so (fewer_than_2_users). Null for a conversion metric and when the experiment stores another method. An observed baseline reads every variant, so the cap is the one GET /results uses. Null also for a plan from a sent baseline, which reads no user's total."
           }
         },
         "required": [
@@ -13128,6 +14234,63 @@
         "title": "SchedulerRunStatus",
         "type": "string"
       },
+      "SdkRelayKey": {
+        "description": "One API key the server accepts now.",
+        "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the key stops being accepted, in UTC (ISO 8601 ending in Z); null for a key with no expiry",
+            "title": "Expires At"
+          },
+          "hash": {
+            "description": "sha256 hex of the key, as the server stores it: sha256(X-API-Key).hexdigest(). Never the key itself.",
+            "title": "Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hash"
+        ],
+        "title": "SdkRelayKey",
+        "type": "object"
+      },
+      "SdkRelayKeys": {
+        "description": "The API keys of one flag environment, for a flag relay.",
+        "properties": {
+          "environment": {
+            "description": "The flag environment of the presented key (production, staging or development); every key listed belongs to it",
+            "title": "Environment",
+            "type": "string"
+          },
+          "keys": {
+            "description": "Sorted by hash",
+            "items": {
+              "$ref": "#/components/schemas/SdkRelayKey"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "version": {
+            "description": "sha256 of the content; the same value as the ETag",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "environment",
+          "version",
+          "keys"
+        ],
+        "title": "SdkRelayKeys",
+        "type": "object"
+      },
       "SdkRuleset": {
         "description": "The flag ruleset for server-side local evaluation.",
         "properties": {
@@ -13147,6 +14310,18 @@
             "description": "Format version. An SDK that does not know it evaluates nothing locally.",
             "title": "Schema",
             "type": "integer"
+          },
+          "split_bucketing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Schema 2 only: the split's bucketing function. md5-mod100-split-v1 is int(md5(user_id + ':' + flag_key + ':split'), 16) % 100",
+            "title": "Split Bucketing"
           },
           "version": {
             "description": "sha256 of the content; the same value as the ETag",
@@ -13198,6 +14373,16 @@
           "rollout_percentage": {
             "title": "Rollout Percentage",
             "type": "integer"
+          },
+          "value": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Schema 2 only: the value this rule serves the users it is on for, in place of the split's or the on value. Present only on a rule that has one.",
+            "title": "Value"
           }
         },
         "required": [
@@ -13264,6 +14449,21 @@
             "description": "What a user the flag is on for gets: a user who matches a rule and falls inside its percentage, or matches no rule and falls inside rollout_percentage. Of value_type; on local entries only.",
             "title": "On Value"
           },
+          "prerequisites": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SdkRulesetPrerequisite"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Schema 2 only: the flags this flag requires, sorted by key, each evaluated for the same user and context before the rules. The first one unmet answers enabled false, the off value and reason prerequisite. Present only on a local entry of a flag that has any.",
+            "title": "Prerequisites"
+          },
           "rollout_percentage": {
             "anyOf": [
               {
@@ -13288,6 +14488,21 @@
               }
             ],
             "title": "Rules"
+          },
+          "split": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SdkRulesetSplitEntry"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Schema 2 only: what the users the flag is on for get when no rule with a value of its own matched them, by split_bucketing, the entries taking the buckets in order. Present only on a local entry of a flag that has one.",
+            "title": "Split"
           },
           "value_type": {
             "anyOf": [
@@ -13344,6 +14559,43 @@
         "title": "SdkRulesetGroup",
         "type": "object"
       },
+      "SdkRulesetPrerequisite": {
+        "description": "Schema 2: one flag this flag requires, ``{\"key\", \"is\": \"on\"}`` or\n``{\"key\", \"value\"}``.",
+        "properties": {
+          "is": {
+            "anyOf": [
+              {
+                "const": "on",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Met when the flag named is on for the user",
+            "title": "Is"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Met when the flag named is on for the user and serves this value, compared as JSON values (3 equals 3.0; true is not 1)",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "SdkRulesetPrerequisite",
+        "type": "object"
+      },
       "SdkRulesetRule": {
         "description": "A targeting rule, in the order the server tries them.",
         "properties": {
@@ -13357,6 +14609,16 @@
           "rollout_percentage": {
             "title": "Rollout Percentage",
             "type": "integer"
+          },
+          "value": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Schema 2 only: the value this rule serves the users it is on for, in place of the split's or the on value. Present only on a rule that has one.",
+            "title": "Value"
           }
         },
         "required": [
@@ -13365,6 +14627,25 @@
           "match"
         ],
         "title": "SdkRulesetRule",
+        "type": "object"
+      },
+      "SdkRulesetSplitEntry": {
+        "description": "Schema 2: one value of a split and its share of the buckets.",
+        "properties": {
+          "value": {
+            "title": "Value"
+          },
+          "weight": {
+            "description": "A whole number from 0 to 100; the weights add up to 100",
+            "title": "Weight",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "value",
+          "weight"
+        ],
+        "title": "SdkRulesetSplitEntry",
         "type": "object"
       },
       "SegmentBreakdown": {
@@ -13992,7 +15273,7 @@
                 "type": "null"
               }
             ],
-            "description": "Two-sided confidence interval as (lower, upper).",
+            "description": "Two-sided confidence interval of mean as (lower, upper), at the breakdown's adjusted_alpha: Wilson's for a proportion, the t interval for a mean (null with fewer than 2 users or when no value differs).",
             "title": "Confidence Interval"
           },
           "conversions": {
@@ -14018,7 +15299,7 @@
             "type": "boolean"
           },
           "mean": {
-            "description": "Observed conversion rate in [0, 1] for conversion metrics, or arithmetic mean for continuous metrics.",
+            "description": "When the breakdown's analysis is 'proportion', the share of this variant's users in the segment who converted, in [0, 1]. When it is 'mean', the mean per assigned user of the metric's values over this variant's users in the segment, a user with no value counting 0: per variant, the rows' sample_size times mean add up to the results' total.",
             "title": "Mean",
             "type": "number"
           },
@@ -14031,7 +15312,7 @@
                 "type": "null"
               }
             ],
-            "description": "Two-sided p-value of Fisher's exact test against the control, the test the headline uses for a conversion rate. None for the control variant itself.",
+            "description": "Two-sided p-value against the control, unadjusted: Fisher's exact test when the analysis is 'proportion', the test the headline uses for a conversion rate; Welch's t-test when it is 'mean' (null with fewer than 2 users in either variant or when no value differs). None for the control variant itself.",
             "title": "P Value"
           },
           "sample_size": {
@@ -14097,7 +15378,7 @@
           },
           "tau_squared": {
             "default": 0.001,
-            "description": "mSPRT mixing parameter.",
+            "description": "mSPRT mixing parameter. For a conversion metric, the variance of the mixing distribution of the difference in proportions; for a revenue, count, duration or custom metric, a multiple of the per-user variance (the mixing variance is tau_squared times the variance per user pooled over both arms).",
             "exclusiveMinimum": 0,
             "maximum": 1,
             "title": "Tau Squared",
@@ -14126,6 +15407,16 @@
             },
             "title": "Alpha Spending",
             "type": "array"
+          },
+          "analysis": {
+            "default": "proportion",
+            "description": "How the control and the treatment are compared, as in the results' metrics. 'proportion' for a conversion metric: the difference in the share of users who converted. 'mean' for a revenue, count, duration or custom metric: the difference in the mean per assigned user (0 for a user with no value), with the variance per user pooled over both arms; tau_squared is then a multiple of that variance. Older servers compared every metric as a proportion and do not send this field.",
+            "enum": [
+              "proportion",
+              "mean"
+            ],
+            "title": "Analysis",
+            "type": "string"
           },
           "analysis_notice": {
             "anyOf": [
@@ -14176,7 +15467,7 @@
                 "type": "null"
               }
             ],
-            "description": "Always-valid confidence interval."
+            "description": "Always-valid confidence interval on the difference, treatment minus control: in proportions, or in the metric's value per user when analysis is 'mean'. Null for a mean when either arm has fewer than 2 users or no user's value differs from its arm's mean."
           },
           "evidence_trajectory": {
             "description": "Evidence ratio over time for charting.",
@@ -14201,6 +15492,19 @@
             "$ref": "#/components/schemas/SequentialTestingMethod",
             "description": "Sequential testing method used. Always 'msprt': a stored 'always_valid' is an alias of it and is echoed as 'msprt'."
           },
+          "metric_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The metric the analysis read: the experiment's primary metric, else its first. Null when the experiment has no metric.",
+            "title": "Metric Id"
+          },
           "msprt_result": {
             "anyOf": [
               {
@@ -14216,6 +15520,17 @@
             "description": "Recommended action: 'stop_for_effect', 'stop_for_futility', or 'continue'. The mSPRT decides; an experiment that runs long is reported in at_risk, not as 'stop_for_futility'.",
             "title": "Recommended Action",
             "type": "string"
+          },
+          "winsorization": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WinsorizationResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How each user's total was capped, when the experiment's variance_reduction_config.method is 'winsorization' (see WinsorizationResult); with too few users it says so (fewer_than_2_users). Null for a conversion metric and when the experiment stores another method. The cap is that of the control's and the treatment's users together."
           }
         },
         "required": [
@@ -15403,7 +16718,7 @@
         "type": "object"
       },
       "VarianceReductionConfig": {
-        "description": "Configuration for variance reduction on an experiment.\n\nThis config is stored as JSONB in the experiments table. Only the CUPED\nresults view reads it; ``winsorization`` is accepted and stored but\napplied by no results view.\n\nAttributes:\n    method: Which variance-reduction method to use.\n    covariate_metric_id: ID of one of the experiment's metrics whose event is\n        the history read as the covariate (CUPED and CUPED_PLUS only). Not\n        required: without it, each metric's own event before the user's\n        assignment is the history.\n    covariate_lookback_days: Number of days of pre-experiment data to use\n        when building the covariate (1–90, default 7).\n    winsorization_percentile: Upper percentile reserved for Winsorization\n        (50–100, default 99.0). Stored and validated; applied by no\n        results view.",
+        "description": "Configuration for variance reduction on an experiment.\n\nThis config is stored as JSONB in the experiments table. The CUPED\nresults view adjusts for each user's history with ``cuped`` and\n``cuped_plus``; with ``winsorization`` every results view, that one\nincluded, caps each user's total of a revenue, count, duration or custom\nmetric (``mean_arms``).\n\nAttributes:\n    method: Which variance-reduction method to use.\n    covariate_metric_id: ID of one of the experiment's metrics whose event is\n        the history read as the covariate (CUPED and CUPED_PLUS only). Not\n        required: without it, each metric's own event before the user's\n        assignment is the history.\n    covariate_lookback_days: Number of days of pre-experiment data to use\n        when building the covariate (1–90, default 7).\n    winsorization_percentile: The percentile each user's total is capped\n        at when ``method`` is ``winsorization`` (50–100, default 99.0);\n        read only then.",
         "properties": {
           "covariate_lookback_days": {
             "default": 7,
@@ -15422,7 +16737,7 @@
                 "type": "null"
               }
             ],
-            "description": "ID of one of the experiment's metrics whose event is the history read as the CUPED covariate: whether the user sent it in the covariate_lookback_days before their assignment. Used by 'cuped' and 'cuped_plus'. Not required: without it, each metric's own event before the user's assignment is the history.",
+            "description": "ID of one of the experiment's metrics whose event is the history read as the CUPED covariate: the user's events of it in the covariate_lookback_days before their assignment, read as 1 or 0 for a conversion metric and by this metric's type for a revenue, count, duration or custom metric. Used by 'cuped' and 'cuped_plus'. Not required: without it, each metric's own event before the user's assignment is the history.",
             "title": "Covariate Metric Id"
           },
           "method": {
@@ -15432,7 +16747,7 @@
           },
           "winsorization_percentile": {
             "default": 99,
-            "description": "Upper percentile reserved for Winsorization (50–100). Stored and validated, but applied by no results view: a metric's numbers are the same whatever this is.",
+            "description": "When method is 'winsorization': the percentile (50–100) of every assigned user's total, users with none counted as 0, that each user's total of a revenue, count, duration or custom metric is capped at in the results views. Read only then: with any other method a metric's numbers are the same whatever this is.",
             "maximum": 100,
             "minimum": 50,
             "title": "Winsorization Percentile",
@@ -16427,6 +17742,99 @@
         "title": "VisualPage",
         "type": "object"
       },
+      "VisualPageOrigin": {
+        "description": "The answer for one origin that was sent.",
+        "properties": {
+          "allowed": {
+            "description": "Whether the visual editor can open a page there: true when this server accepts requests from that site and it is not the dashboard's own address.",
+            "title": "Allowed",
+            "type": "boolean"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when allowed; otherwise the text opening the editor would be refused with, which says what to change.",
+            "title": "Detail"
+          },
+          "origin": {
+            "description": "The value, as it was sent.",
+            "title": "Origin",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "dashboard_origin",
+                  "not_allowed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when allowed. `dashboard_origin`: it is the dashboard's own address. `not_allowed`: this server does not accept requests from it (CORS_ORIGINS), or the value is not an origin.",
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "origin",
+          "allowed",
+          "reason",
+          "detail"
+        ],
+        "title": "VisualPageOrigin",
+        "type": "object"
+      },
+      "VisualPageOrigins": {
+        "description": "Whether the visual editor can open pages on the origins sent.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when `state` is `ok`; otherwise what the server's operator has to change.",
+            "title": "Detail"
+          },
+          "origins": {
+            "description": "One answer for each value sent, in the order sent.",
+            "items": {
+              "$ref": "#/components/schemas/VisualPageOrigin"
+            },
+            "title": "Origins",
+            "type": "array"
+          },
+          "state": {
+            "description": "`ok`: each origin sent is answered in `origins`. `no_dashboard_origin`: the server does not know the dashboard's address (DASHBOARD_ORIGINS or PUBLIC_BASE_URL), so the editor opens on no site. `every_site_allowed`: CORS_ORIGINS is `*`, so the editor is off. In those two states `origins` is empty.",
+            "enum": [
+              "ok",
+              "no_dashboard_origin",
+              "every_site_allowed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "detail",
+          "origins"
+        ],
+        "title": "VisualPageOrigins",
+        "type": "object"
+      },
       "VisualPageRule": {
         "description": "A page rule on the page's host: ``exact`` matches one path, ``prefix``\nthe path and every path below it.",
         "properties": {
@@ -16622,6 +18030,104 @@
           "pages"
         ],
         "title": "VisualTrackingResponse",
+        "type": "object"
+      },
+      "WinsorizationResult": {
+        "description": "How a revenue, count, duration or custom metric's values were capped.\n\nPresent when the experiment's ``variance_reduction_config.method`` is\n``winsorization``: the cap is the ``percentile``-th percentile (linear\ninterpolation) of every assigned user's total in the variants the view\nreads, users with none counted as 0, and each total above it is set to\nit. A total equal to the cap, below it or negative is unchanged.",
+        "properties": {
+          "applied": {
+            "description": "True when the cap was computed and used; clipped_users counts the totals set to it (none at the 100th percentile, or when no total is above it). False when no cap was used; reason says why.",
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "cap": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The percentile of every assigned user's total, users with none counted as 0, in the metric's own unit. Every role that reads results sees it, as it sees the mean and std_dev. Null when none was computed (fewer_than_2_users, config_invalid).",
+            "title": "Cap"
+          },
+          "percentile": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stored winsorization_percentile. Null when reason is config_invalid.",
+            "title": "Percentile"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "cap_below_every_positive_value",
+                  "fewer_than_2_users",
+                  "config_invalid"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why no cap was used; null when applied. cap_below_every_positive_value: the cap is below every user's positive total, or no user has one yet, so capping would set them all to one value. fewer_than_2_users: fewer than 2 users in the variants the view read, all of them together (none when it read no variant, as with no control). config_invalid: the stored variance_reduction_config does not validate.",
+            "title": "Reason"
+          },
+          "variants": {
+            "description": "Per variant read: its users with a total, and those capped. Empty when the view read no variant.",
+            "items": {
+              "$ref": "#/components/schemas/WinsorizationVariantResult"
+            },
+            "title": "Variants",
+            "type": "array"
+          }
+        },
+        "required": [
+          "applied",
+          "percentile",
+          "cap",
+          "reason",
+          "variants"
+        ],
+        "title": "WinsorizationResult",
+        "type": "object"
+      },
+      "WinsorizationVariantResult": {
+        "description": "One variant's users in a metric's winsorization.",
+        "properties": {
+          "clipped_users": {
+            "description": "The variant's users whose total was above cap and was set to it. 0 when applied is false.",
+            "minimum": 0,
+            "title": "Clipped Users",
+            "type": "integer"
+          },
+          "users_with_value": {
+            "description": "The variant's users with a total for the metric, whatever it is (0 included); its other assigned users count as 0.",
+            "minimum": 0,
+            "title": "Users With Value",
+            "type": "integer"
+          },
+          "variant_id": {
+            "description": "Unique identifier of the variant.",
+            "format": "uuid",
+            "title": "Variant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "variant_id",
+          "users_with_value",
+          "clipped_users"
+        ],
+        "title": "WinsorizationVariantResult",
         "type": "object"
       },
       "backend__app__api__v1__sample_size_calculator__SampleSizeRequest": {
@@ -17072,7 +18578,7 @@
   "info": {
     "description": "API for managing experiments and feature flags in test environment",
     "title": "Controlvar",
-    "version": "0.48.0"
+    "version": "0.50.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -18044,6 +19550,401 @@
         "tags": [
           "API Keys"
         ]
+      }
+    },
+    "/api/v1/approval-requests": {
+      "get": {
+        "description": "List approval requests (beta), newest first.\n\n`status` defaults to `pending`. `total` counts every request that matches\nthe filters; the page holds the newest `limit` of them. Any signed-in user may list them; who requested and who\ndecided a request is shown to that user, to whoever may read every audit\nentry, and (the requester) to whoever may approve in that environment, and\nis null for everyone else. `can_approve` and `can_cancel` say what the\ncaller may do with each.\n\nEach item carries a summary of its change (`summary`), not the settings\nthemselves: reading one request answers its `changes` and `base`.",
+        "operationId": "list_approval_requests_api_v1_approval_requests_get",
+        "parameters": [
+          {
+            "description": "Only requests with this status.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "pending",
+              "description": "Only requests with this status.",
+              "enum": [
+                "pending",
+                "applied",
+                "failed",
+                "rejected",
+                "cancelled"
+              ],
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only requests for this environment.",
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "production",
+                    "staging",
+                    "development"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only requests for this environment.",
+              "title": "Environment"
+            }
+          },
+          {
+            "description": "Only requests for this feature flag.",
+            "in": "query",
+            "name": "feature_flag_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only requests for this feature flag.",
+              "title": "Feature Flag Id"
+            }
+          },
+          {
+            "description": "At most this many, 1 to 100.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "At most this many, 1 to 100.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagApprovalRequestList"
+                }
+              }
+            },
+            "description": "A page of approval requests, newest first"
+          },
+          "401": {
+            "description": "Authentication failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List approval requests (beta)",
+        "tags": [
+          "Feature Flags"
+        ],
+        "x-stability": "beta"
+      }
+    },
+    "/api/v1/approval-requests/{request_id}": {
+      "get": {
+        "description": "Get one approval request (beta): what the list shows of it, and the\nsettings its change sets (`changes`) and was made against (`base`).",
+        "operationId": "get_approval_request_api_v1_approval_requests__request_id__get",
+        "parameters": [
+          {
+            "description": "The ID of the approval request",
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "description": "The ID of the approval request",
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagApprovalRequestRead"
+                }
+              }
+            },
+            "description": "The approval request"
+          },
+          "401": {
+            "description": "Authentication failed"
+          },
+          "404": {
+            "description": "No approval request has this id"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get an approval request (beta)",
+        "tags": [
+          "Feature Flags"
+        ],
+        "x-stability": "beta"
+      }
+    },
+    "/api/v1/approval-requests/{request_id}/approve": {
+      "post": {
+        "description": "Approve an approval request (beta): its change is applied now.\n\nOnly an approver for the request's environment may approve: a superuser,\nan ADMIN, or under a `DEVELOPER` policy a DEVELOPER, never the user who\nrequested it. The change is applied only while the environment still has\nthe settings the request was made against; if they changed (a rollback, a\nstage, another change), the request fails with 409 and nothing is applied.\nA change refused now (an archived flag: 400; rules, a split or a segment\nthat cannot be used: 422) fails the request too.\n\nThe change, its audit entries (naming the request, with the approver as\nthe actor) and the approval's entry are saved together: if an entry cannot\nbe written, nothing is changed, the request stays pending and the answer is\n500.\n\nRaises:\n    HTTPException 403: The caller may not approve this request\n    HTTPException 404: No approval request has this id\n    HTTPException 409: The request is not pending, or it failed as stale",
+        "operationId": "approve_approval_request_api_v1_approval_requests__request_id__approve_post",
+        "parameters": [
+          {
+            "description": "The ID of the approval request",
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "description": "The ID of the approval request",
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ApprovalDecision"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "An optional comment",
+                "title": "Decision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagApprovalRequestRead"
+                }
+              }
+            },
+            "description": "The request, now applied"
+          },
+          "400": {
+            "description": "The flag was archived since; the request failed"
+          },
+          "401": {
+            "description": "Authentication failed"
+          },
+          "403": {
+            "description": "The caller may not decide this request"
+          },
+          "404": {
+            "description": "No approval request has this id"
+          },
+          "409": {
+            "description": "The request is not pending, or (approve) the environment's settings changed since it was made and it failed"
+          },
+          "422": {
+            "description": "The change is refused now (its rules, split or segments); the request failed"
+          },
+          "500": {
+            "description": "Nothing was changed"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Approve an approval request (beta)",
+        "tags": [
+          "Feature Flags"
+        ],
+        "x-stability": "beta"
+      }
+    },
+    "/api/v1/approval-requests/{request_id}/cancel": {
+      "post": {
+        "description": "Cancel an approval request (beta): its requester or a superuser may.\n\nNothing is applied. The cancellation and its audit entry are saved\ntogether.\n\nRaises:\n    HTTPException 403: The caller is neither the requester nor a superuser\n    HTTPException 404: No approval request has this id\n    HTTPException 409: The request is not pending",
+        "operationId": "cancel_approval_request_api_v1_approval_requests__request_id__cancel_post",
+        "parameters": [
+          {
+            "description": "The ID of the approval request",
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "description": "The ID of the approval request",
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagApprovalRequestRead"
+                }
+              }
+            },
+            "description": "The request, now cancelled"
+          },
+          "401": {
+            "description": "Authentication failed"
+          },
+          "403": {
+            "description": "The caller may not decide this request"
+          },
+          "404": {
+            "description": "No approval request has this id"
+          },
+          "409": {
+            "description": "The request is not pending, or (approve) the environment's settings changed since it was made and it failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "Nothing was changed"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Cancel an approval request (beta)",
+        "tags": [
+          "Feature Flags"
+        ],
+        "x-stability": "beta"
+      }
+    },
+    "/api/v1/approval-requests/{request_id}/reject": {
+      "post": {
+        "description": "Reject an approval request (beta), with a reason of 1 to 2000 characters.\n\nOnly an approver for the request's environment may reject it, as for\napproving; nothing is applied. The rejection and its audit entry are saved\ntogether.\n\nRaises:\n    HTTPException 403: The caller may not reject this request\n    HTTPException 404: No approval request has this id\n    HTTPException 409: The request is not pending",
+        "operationId": "reject_approval_request_api_v1_approval_requests__request_id__reject_post",
+        "parameters": [
+          {
+            "description": "The ID of the approval request",
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "description": "The ID of the approval request",
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectionDecision",
+                "description": "Why it is rejected"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagApprovalRequestRead"
+                }
+              }
+            },
+            "description": "The request, now rejected"
+          },
+          "401": {
+            "description": "Authentication failed"
+          },
+          "403": {
+            "description": "The caller may not decide this request"
+          },
+          "404": {
+            "description": "No approval request has this id"
+          },
+          "409": {
+            "description": "The request is not pending, or (approve) the environment's settings changed since it was made and it failed"
+          },
+          "422": {
+            "description": "The reason is missing or too long"
+          },
+          "500": {
+            "description": "Nothing was changed"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Reject an approval request (beta)",
+        "tags": [
+          "Feature Flags"
+        ],
+        "x-stability": "beta"
       }
     },
     "/api/v1/assignments/": {
@@ -20131,7 +22032,7 @@
     },
     "/api/v1/environments": {
       "get": {
-        "description": "List the flag environments (beta).\n\nThe set is fixed: production, staging and development. Production is the\ndefault, where a flag's own settings are.",
+        "description": "List the flag environments (beta).\n\nThe set is fixed: production, staging and development. Production is the\ndefault, where a flag's own settings are. Each says whether it requires\napproval for flag changes, and which role approves there.",
         "operationId": "list_environments_api_v1_environments_get",
         "responses": {
           "200": {
@@ -20158,6 +22059,82 @@
           }
         ],
         "summary": "List the flag environments (beta)",
+        "tags": [
+          "Feature Flags"
+        ],
+        "x-stability": "beta"
+      }
+    },
+    "/api/v1/environments/{environment}": {
+      "put": {
+        "description": "Change whether an environment requires approval for flag changes (beta).\n\nSuperusers only. `requires_approval` turns approval on or off there, and\n`approver_role` says who approves besides superusers: `ADMIN`, or\n`DEVELOPER` (developers and admins). Only the fields sent change. An\nempty body, or values the environment already has, changes nothing and\nrecords nothing. An unknown field or a null answers 422.\n\nThe next change to what the environment serves reads the new setting.\nNothing else changes: no flag and no approval request. A request already\nwaiting stays waiting, and after approval is turned off it is still\ndecided by the approvers this setting names.\n\nThe setting and its `environment_policy_update` audit entry are saved\ntogether: if the entry cannot be written, nothing is changed and the\nrequest answers 500.\n\nRaises:\n    HTTPException 403: The user is not a superuser\n    HTTPException 422: The environment or the body is not valid\n    HTTPException 500: Nothing was changed",
+        "operationId": "update_environment_policy_api_v1_environments__environment__put",
+        "parameters": [
+          {
+            "description": "The environment",
+            "in": "path",
+            "name": "environment",
+            "required": true,
+            "schema": {
+              "description": "The environment",
+              "enum": [
+                "production",
+                "staging",
+                "development"
+              ],
+              "title": "Environment",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlagEnvironmentPolicyUpdate",
+                "description": "The approval setting to change"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagEnvironmentRead"
+                }
+              }
+            },
+            "description": "The environment, with its approval setting as stored"
+          },
+          "401": {
+            "description": "Authentication failed"
+          },
+          "403": {
+            "description": "Not enough permissions: only a superuser may change it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "The setting or its audit entry could not be saved; nothing was changed"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Change whether an environment requires approval for flag changes (beta)",
         "tags": [
           "Feature Flags"
         ],
@@ -20450,7 +22427,7 @@
         ]
       },
       "post": {
-        "description": "Create new experiment.\n\nThis endpoint allows users to create a new experiment with variants and metrics.\nThe created experiment is owned by the current user.\n\nA new experiment is always created as `draft`. `status` may be left out or\nsent as `\"draft\"`; any other value is refused with 422. Start it with\n`POST /api/v1/experiments/{id}/start`.\n\nReturns:\n    ExperimentResponse: The created experiment\n\nRaises:\n    HTTPException 422: If the experiment data is invalid, or `status` is\n        anything other than `draft`\n    HTTPException: If creation fails",
+        "description": "Create new experiment.\n\nThis endpoint allows users to create a new experiment with variants and metrics.\nThe created experiment is owned by the current user.\n\nA new experiment is always created as `draft`. `status` may be left out or\nsent as `\"draft\"`; any other value is refused with 422. Start it with\n`POST /api/v1/experiments/{id}/start`.\n\nReturns:\n    ExperimentResponse: The created experiment\n\nRaises:\n    HTTPException 422: If the experiment data is invalid, `status` is\n        anything other than `draft`, or a bandit experiment has a metric\n        guardrail\n    HTTPException: If creation fails",
         "operationId": "create_experiment_api_v1_experiments__post",
         "parameters": [
           {
@@ -20814,6 +22791,63 @@
         ]
       }
     },
+    "/api/v1/experiments/visual/page-origins": {
+      "get": {
+        "description": "Whether the visual editor can open a page on each origin sent, by the\nrule opening the editor applies to an experiment's editor page.\n\nAdmits a caller who may change experiments (READ and UPDATE), with a\nsign-in only, never an API key. Refused, in this order: 401 with no\nsign-in or one that is not valid; 400 for an inactive account; 403 for a\ncaller who may not change experiments; 422 for no `origin`, more than\n11, or a value that is empty or longer than 300 characters.\n\nEach value is read as an editor page's URL is: its origin, normalised\n(`HTTPS://Shop.Example.com:443/cart` is `https://shop.example.com`). It is\nanswered as sent, once for each time it is sent, in the order sent:\nallowed; `dashboard_origin` when it is the dashboard's own address; or\n`not_allowed` when this server does not accept requests from it\n(CORS_ORIGINS) or it is not an origin at all. `state` is `ok` then.\n\nTwo states of the server answer for every origin instead, with `origins`\nempty: `no_dashboard_origin` when the server does not know the\ndashboard's address (DASHBOARD_ORIGINS or PUBLIC_BASE_URL), and\n`every_site_allowed` when CORS_ORIGINS is `*`. Sent with\n`Cache-Control: no-store`.",
+        "operationId": "check_visual_page_origins_api_v1_experiments_visual_page_origins_get",
+        "parameters": [
+          {
+            "description": "An origin to check, such as `https://shop.example.com`; repeat the parameter for each, up to 11. A URL is read as its origin, as an experiment's editor page is.",
+            "in": "query",
+            "name": "origin",
+            "required": true,
+            "schema": {
+              "description": "An origin to check, such as `https://shop.example.com`; repeat the parameter for each, up to 11. A URL is read as its origin, as an experiment's editor page is.",
+              "items": {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 11,
+              "minItems": 1,
+              "title": "Origin",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualPageOrigins"
+                }
+              }
+            },
+            "description": "An answer for each origin sent, or the server's state"
+          },
+          "401": {
+            "description": "No sign-in, or one that is not valid"
+          },
+          "403": {
+            "description": "The caller may not change experiments"
+          },
+          "422": {
+            "description": "No origin was sent, more than 11, or a value that is empty or longer than 300 characters"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Check page origins for the visual editor (beta)",
+        "tags": [
+          "Experiments"
+        ],
+        "x-stability": "beta"
+      }
+    },
     "/api/v1/experiments/{experiment_id}": {
       "delete": {
         "description": "Delete an experiment.\n\nThis endpoint allows users to delete an existing experiment.\nThe caller's role must hold READ and DELETE on experiments; who created\nthe experiment is not considered.\n\nDeleting an experiment has the following effects:\n- The experiment and all its related data (variants, metrics) are permanently removed\n- Any cached data related to the experiment is invalidated\n\n**Note**: This operation cannot be undone. For active experiments, consider\nusing the archive operation instead.\n\nReturns:\n    None: No content, experiment was successfully deleted\n\nRaises:\n    HTTPException 400: If experiment is not in DRAFT status\n    HTTPException 403: If the user doesn't have permission to delete this experiment\n    HTTPException 404: If the experiment doesn't exist",
@@ -21029,7 +23063,7 @@
         ]
       },
       "put": {
-        "description": "Update experiment.\n\nThis endpoint allows users to update an existing experiment.\nThe caller's role must hold UPDATE on experiments; who created the\nexperiment is not considered.\n\nFields that can be updated:\n- Basic properties: name, description, hypothesis\n- Variants: if experiment is in DRAFT status\n- Metrics: if experiment is in DRAFT status\n- `balance_within`: if experiment is in DRAFT status, for every role\n  including superusers\n- Analysis settings (`correction_method`, `confidence_level`,\n  `variance_reduction_config`, `sequential_testing_enabled`,\n  `sequential_testing_config`, `bayesian_enabled`, `bayesian_config`):\n  if experiment is in DRAFT status, for every role including superusers.\n  Outside DRAFT a request that includes one is refused, even when the\n  value equals the stored one or is null. To change one on a running\n  experiment, clone it (`POST /api/v1/experiments/{id}/clone`, a draft\n  copy) and set it on the copy.\n- Targeting (`targeting_rules`): while the experiment is DRAFT or PAUSED,\n  for every role including superusers. On a PAUSED experiment it must be\n  the only field in the request. On an ACTIVE, COMPLETED or ARCHIVED\n  experiment a request that includes `targeting_rules` is refused, even\n  when the value equals the stored one; pause the experiment first.\n  People already assigned keep their variant; the new rules apply to\n  people not yet in the experiment once it is resumed.\n\n`status` is not changed by an update, for any role including superusers.\nA `status` equal to the current one is accepted and changes nothing, so an\nexperiment fetched with GET can be sent back. Any other value is refused\nwith 422; status changes through `POST /api/v1/experiments/{id}/start`,\n`/pause`, `/complete` or `/archive`. `status` still counts as a field\nsent, so on a PAUSED experiment `targeting_rules` must be sent without it.\n\n`schedule` is not applied here: a request that contains it, with any\nvalue including null, is refused with 422. Schedule an experiment with\n`PUT /api/v1/experiments/{experiment_id}/schedule`.\n\nReturns:\n    ExperimentResponse: The updated experiment\n\nRaises:\n    HTTPException 403: If the caller's role does not hold UPDATE on\n        experiments. This is checked before the experiment's state.\n    HTTPException 400: If the experiment's state does not allow the change\n        (the detail names the state): any change to a non-DRAFT experiment\n        by a non-superuser, other than targeting alone on a PAUSED one;\n        targeting outside DRAFT or PAUSED; targeting with other fields on\n        a PAUSED experiment; variants, metrics, `balance_within` or an\n        analysis setting outside DRAFT\n    HTTPException 404: If the experiment doesn't exist\n    HTTPException 422: If `targeting_rules` is not a valid rule set,\n        `status` differs from the experiment's current status, the\n        request contains `schedule`, `metrics` is an empty list or repeats\n        a metric name, or a request sending `variants`,\n        `split_url_config` or `experiment_type` would leave a split URL\n        experiment whose `split_url_config` does not match its variants.\n        An empty or repeating `metrics` is refused before the caller's\n        role, the experiment's existence or its state is checked.\n        Also (#1545): `visual_config: null` on a visual draft, and\n        `visual_config` on a draft with a scheduled start, at\n        `[\"body\", \"visual_config\"]`; and, at the field the rule is about,\n        a result in which page changes sit on the control or on an\n        experiment without `visual_config`, a goal's event_name is no\n        metric's, or a split URL experiment has `visual_config`.\n\nA variant sent without `visual_changes` keeps the page changes stored\nfor the variant of the same name; `visual_changes: null` removes them.",
+        "description": "Update experiment.\n\nThis endpoint allows users to update an existing experiment.\nThe caller's role must hold UPDATE on experiments; who created the\nexperiment is not considered.\n\nFields that can be updated:\n- Basic properties: name, description, hypothesis\n- Variants: if experiment is in DRAFT status\n- Metrics: if experiment is in DRAFT status\n- `balance_within`: if experiment is in DRAFT status, for every role\n  including superusers\n- Analysis settings (`correction_method`, `confidence_level`,\n  `variance_reduction_config`, `sequential_testing_enabled`,\n  `sequential_testing_config`, `bayesian_enabled`, `bayesian_config`):\n  if experiment is in DRAFT status, for every role including superusers.\n  Outside DRAFT a request that includes one is refused, even when the\n  value equals the stored one or is null. To change one on a running\n  experiment, clone it (`POST /api/v1/experiments/{id}/clone`, a draft\n  copy) and set it on the copy.\n- Targeting (`targeting_rules`): while the experiment is DRAFT or PAUSED,\n  for every role including superusers. On a PAUSED experiment it must be\n  the only field in the request. On an ACTIVE, COMPLETED or ARCHIVED\n  experiment a request that includes `targeting_rules` is refused, even\n  when the value equals the stored one; pause the experiment first.\n  People already assigned keep their variant; the new rules apply to\n  people not yet in the experiment once it is resumed.\n\n`status` is not changed by an update, for any role including superusers.\nA `status` equal to the current one is accepted and changes nothing, so an\nexperiment fetched with GET can be sent back. Any other value is refused\nwith 422; status changes through `POST /api/v1/experiments/{id}/start`,\n`/pause`, `/complete` or `/archive`. `status` still counts as a field\nsent, so on a PAUSED experiment `targeting_rules` must be sent without it.\n\n`schedule` is not applied here: a request that contains it, with any\nvalue including null, is refused with 422. Schedule an experiment with\n`PUT /api/v1/experiments/{experiment_id}/schedule`.\n\nReturns:\n    ExperimentResponse: The updated experiment\n\nRaises:\n    HTTPException 403: If the caller's role does not hold UPDATE on\n        experiments. This is checked before the experiment's state.\n    HTTPException 400: If the experiment's state does not allow the change\n        (the detail names the state): any change to a non-DRAFT experiment\n        by a non-superuser, other than targeting alone on a PAUSED one;\n        targeting outside DRAFT or PAUSED; targeting with other fields on\n        a PAUSED experiment; variants, metrics, `balance_within` or an\n        analysis setting outside DRAFT\n    HTTPException 404: If the experiment doesn't exist\n    HTTPException 422: If `targeting_rules` is not a valid rule set,\n        `status` differs from the experiment's current status, the\n        request contains `schedule`, `metrics` is an empty list or repeats\n        a metric name, or a request sending `variants`,\n        `split_url_config` or `experiment_type` would leave a split URL\n        experiment whose `split_url_config` does not match its variants.\n        An empty or repeating `metrics` is refused before the\n        experiment's existence or its state is checked.\n        Also (#1545): `visual_config: null` on a visual draft, and\n        `visual_config` on a draft with a scheduled start, at\n        `[\"body\", \"visual_config\"]`; and, at the field the rule is about,\n        a result in which page changes sit on the control or on an\n        experiment without `visual_config`, a goal's event_name is no\n        metric's, or a split URL experiment has `visual_config`.\n        Also (#2218), in any status: a request sending `metrics` or\n        `optimization_type` whose result is a bandit experiment with a\n        metric guardrail.\n\nA variant sent without `visual_changes` keeps the page changes stored\nfor the variant of the same name; `visual_changes: null` removes them.",
         "operationId": "update_experiment_api_v1_experiments__experiment_id__put",
         "parameters": [
           {
@@ -21423,7 +23457,7 @@
     },
     "/api/v1/experiments/{experiment_id}/daily-results": {
       "get": {
-        "description": "Get experiment results broken down by day.\n\nThis endpoint retrieves the analytical results of an experiment by day, including:\n- Daily conversion rates for each variant\n- Daily sample sizes\n- Trend analysis over time\n\nThis is useful for visualizing how the experiment is performing over time\nand identifying any temporal patterns or anomalies.\n\nReturns:\n    List[Dict[str, Any]]: List of daily result objects\n\nRaises:\n    HTTPException 400: If the experiment has no data or is in DRAFT status\n    HTTPException 403: If the caller's role does not hold READ on experiments",
+        "description": "Get experiment results broken down by day.\n\nThis endpoint retrieves the analytical results of an experiment by day, including:\n- Daily conversion rates for each variant\n- Daily sample sizes\n- Trend analysis over time\n\nThis is useful for visualizing how the experiment is performing over time\nand identifying any temporal patterns or anomalies.\n\nEach metric carries ``analysis``, as ``GET /results`` names it. For a\nrevenue, count, duration or custom metric (``analysis`` ``\"mean\"``) each\nvariant also carries ``mean`` and ``cumulative_mean``, read from the\nvalues per user as ``GET /results/{id}/daily`` defines its points. Such\na metric is computed by one request at a time per API process; another\nanswers 503 with ``Retry-After``, which is not cached.\n\nReturns:\n    List[Dict[str, Any]]: List of daily result objects\n\nRaises:\n    HTTPException 400: If the experiment has no data or is in DRAFT status\n    HTTPException 403: If the caller's role does not hold READ on experiments\n    HTTPException 503: While another daily series of a mean metric is\n        being computed in this process",
         "operationId": "get_daily_experiment_results_api_v1_experiments__experiment_id__daily_results_get",
         "parameters": [
           {
@@ -21526,6 +23560,9 @@
               }
             },
             "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
+          },
+          "503": {
+            "description": "Another daily series of a revenue, count, duration or custom metric is being computed in the same API process. Retry after the Retry-After header."
           }
         },
         "security": [
@@ -23280,7 +25317,7 @@
     },
     "/api/v1/feature-flags/evaluate/{flag_key}": {
       "get": {
-        "description": "Evaluate a feature flag for a specific user.\n\nThis endpoint evaluates whether a feature flag is enabled for a specific user\nbased on the flag's status, targeting rules, and rollout percentage. Pass the\nuser's attributes as ``context=<url-encoded JSON object>`` so targeting rules\n(dashboard or native shape) can be matched.\n\nThis endpoint is intended to be called by client applications to determine\nif a feature should be enabled for a specific user.\n\n**Authentication**: Requires a valid API key in the X-API-Key header.\n\nReturns:\n    ``{\"key\", \"enabled\", \"value\", \"value_type\", \"config\", \"reason\"}``\n    where ``reason`` is one of ``targeting_rule`` (a rule matched and its\n    rollout % decided), ``rollout`` (the global rollout % decided),\n    ``inactive`` (the flag exists but is not ACTIVE: ``enabled`` is false)\n    or ``error``. ``value`` is the flag's ``on_value`` when ``enabled`` is\n    true and its ``off_value`` otherwise (for a boolean flag, ``value``\n    equals ``enabled``); ``value_type`` is the flag's type. ``config`` is\n    always null.\n\nRaises:\n    HTTPException 401: If the API key is invalid\n    HTTPException 404: If no feature flag has this key. A flag that exists\n        but is not ACTIVE is not a 404: it answers 200 with ``enabled: false``\n        and ``reason: \"inactive\"``.\n    HTTPException 422: If ``context`` is not valid JSON object",
+        "description": "Evaluate a feature flag for a specific user.\n\nThis endpoint evaluates whether a feature flag is enabled for a specific user\nbased on the flag's status, targeting rules, and rollout percentage. Pass the\nuser's attributes as ``context=<url-encoded JSON object>`` so targeting rules\n(dashboard or native shape) can be matched.\n\nThis endpoint is intended to be called by client applications to determine\nif a feature should be enabled for a specific user.\n\n**Authentication**: Requires a valid API key in the X-API-Key header.\n\nReturns:\n    ``{\"key\", \"enabled\", \"value\", \"value_type\", \"config\", \"reason\"}``\n    where ``reason`` is one of ``targeting_rule`` (a rule matched and its\n    rollout % decided), ``rollout`` (the global rollout % decided),\n    ``inactive`` (the flag exists but is not ACTIVE: ``enabled`` is false),\n    ``prerequisite`` (the flag is on, but a flag it requires does not give\n    this user what it requires: ``enabled`` is false) or ``error``.\n    ``value`` is the flag's ``on_value`` when ``enabled`` is\n    true and its ``off_value`` otherwise (for a boolean flag, ``value``\n    equals ``enabled``); ``value_type`` is the flag's type. ``config`` is\n    always null.\n\nRaises:\n    HTTPException 401: If the API key is invalid\n    HTTPException 404: If no feature flag has this key. A flag that exists\n        but is not ACTIVE is not a 404: it answers 200 with ``enabled: false``\n        and ``reason: \"inactive\"``.\n    HTTPException 422: If ``context`` is not valid JSON object",
         "operationId": "evaluate_feature_flag_api_v1_feature_flags_evaluate__flag_key__get",
         "parameters": [
           {
@@ -23394,7 +25431,7 @@
         ]
       },
       "post": {
-        "description": "Evaluate a feature flag for a specific user, sending the targeting context\nin the request body instead of the query string.\n\nBody: ``{\"user_id\": \"...\", \"context\": {...}}``. Returns the same\n``{\"key\", \"enabled\", \"value\", \"value_type\", \"config\", \"reason\"}`` payload\nas the GET variant: ``value`` is the flag's ``on_value`` when ``enabled``\nis true and its ``off_value`` otherwise (for a boolean flag, ``value``\nequals ``enabled``); ``value_type`` is the flag's type. ``config`` is\nalways null.\n\n**Authentication**: Requires a valid API key in the X-API-Key header.\n\nRaises:\n    HTTPException 401: If the API key is invalid\n    HTTPException 404: If no feature flag has this key. A flag that exists\n        but is not ACTIVE is not a 404: it answers 200 with ``enabled: false``\n        and ``reason: \"inactive\"``.\n    HTTPException 422: If the body is invalid",
+        "description": "Evaluate a feature flag for a specific user, sending the targeting context\nin the request body instead of the query string.\n\nBody: ``{\"user_id\": \"...\", \"context\": {...}}``. Returns the same\n``{\"key\", \"enabled\", \"value\", \"value_type\", \"config\", \"reason\"}`` payload\nas the GET variant, with the same ``reason`` values, ``prerequisite``\nincluded: ``value`` is the flag's ``on_value`` when ``enabled``\nis true and its ``off_value`` otherwise (for a boolean flag, ``value``\nequals ``enabled``); ``value_type`` is the flag's type. ``config`` is\nalways null.\n\n**Authentication**: Requires a valid API key in the X-API-Key header.\n\nRaises:\n    HTTPException 401: If the API key is invalid\n    HTTPException 404: If no feature flag has this key. A flag that exists\n        but is not ACTIVE is not a 404: it answers 200 with ``enabled: false``\n        and ``reason: \"inactive\"``.\n    HTTPException 422: If the body is invalid",
         "operationId": "evaluate_feature_flag_post_api_v1_feature_flags_evaluate__flag_key__post",
         "parameters": [
           {
@@ -23491,7 +25528,7 @@
     },
     "/api/v1/feature-flags/user/{user_id}": {
       "get": {
-        "description": "Get all active feature flags for a specific user.\n\nThis endpoint evaluates all active feature flags for a specific user\nand returns a dictionary mapping flag keys to boolean values indicating\nwhether each flag is enabled for the user. Pass the user's attributes as\n``context=<url-encoded JSON object>`` so targeting rules can be matched.\n\nThis endpoint is intended to be called by client applications to initialize\nfeature flags for a user session.\n\n**Authentication**: Requires a valid API key in the X-API-Key header.\n\nReturns:\n    Dict[str, bool]: Dictionary mapping flag keys to boolean values\n\nRaises:\n    HTTPException 401: If the API key is invalid\n    HTTPException 422: If ``context`` is not a valid JSON object",
+        "description": "Get all active feature flags for a specific user.\n\nThis endpoint evaluates all active feature flags for a specific user\nand returns a dictionary mapping flag keys to boolean values indicating\nwhether each flag is enabled for the user. Pass the user's attributes as\n``context=<url-encoded JSON object>`` so targeting rules can be matched.\n\nThis endpoint is intended to be called by client applications to initialize\nfeature flags for a user session.\n\n**Authentication**: Requires a valid API key in the X-API-Key header.\n\nA flag that requires other flags (its prerequisites) is true only when\neach of them gives this user what it requires, in the key's environment;\notherwise it is false, as for ``reason: \"prerequisite\"`` on the evaluate\nroutes.\n\nReturns:\n    Dict[str, bool]: Dictionary mapping flag keys to boolean values\n\nRaises:\n    HTTPException 401: If the API key is invalid\n    HTTPException 422: If ``context`` is not a valid JSON object",
         "operationId": "get_user_flags_api_v1_feature_flags_user__user_id__get",
         "parameters": [
           {
@@ -23598,7 +25635,7 @@
     },
     "/api/v1/feature-flags/{flag_id}": {
       "delete": {
-        "description": "Delete a feature flag.\n\nThis endpoint deletes an existing feature flag. Access is by permission,\nnot ownership: ADMIN and DEVELOPER may delete any flag, and in the full\nprofile so may anyone whose custom role or direct grant gives\nfeature_flag (delete); anyone else gets 403.\n\nDeleting a feature flag has the following effects:\n- The feature flag and its related data are permanently removed, except\n  its events: those are kept, with `feature_flag_id` set to null\n- An audit record of the deletion is written with it: if the record cannot\n  be written, nothing is deleted and the request answers 500\n\n**Note**: This operation cannot be undone. For active feature flags, consider\nchanging the status to 'archived' instead.\n\nReturns:\n    None: No content, feature flag was successfully deleted\n\nRaises:\n    HTTPException 403: If the user doesn't have permission to delete this feature flag\n    HTTPException 404: If the feature flag doesn't exist\n    HTTPException 500: The audit record could not be written; nothing was deleted",
+        "description": "Delete a feature flag.\n\nThis endpoint deletes an existing feature flag. Access is by permission,\nnot ownership: ADMIN and DEVELOPER may delete any flag, and in the full\nprofile so may anyone whose custom role or direct grant gives\nfeature_flag (delete); anyone else gets 403.\n\nDeleting a feature flag has the following effects:\n- The feature flag and its related data are permanently removed, except\n  its events: those are kept, with `feature_flag_id` set to null\n- An audit record of the deletion is written with it: if the record cannot\n  be written, nothing is deleted and the request answers 500\n\nA flag that other flags require (their prerequisites) is not deleted: the\nrequest answers 409 with `code` `flag_is_prerequisite`, a `message`, and\n`feature_flags`, each `{id, key, name, environments}` (the environments\nit is on in). Remove it from their prerequisites first. Archiving it is\nallowed, and keeps those flags off.\n\n**Note**: This operation cannot be undone. For active feature flags, consider\nchanging the status to 'archived' instead.\n\nReturns:\n    None: No content, feature flag was successfully deleted\n\nRaises:\n    HTTPException 403: If the user doesn't have permission to delete this feature flag\n    HTTPException 404: If the feature flag doesn't exist\n    HTTPException 409: Other flags require this flag; nothing was deleted\n    HTTPException 500: The audit record could not be written; nothing was deleted",
         "operationId": "delete_feature_flag_api_v1_feature_flags__flag_id__delete",
         "parameters": [
           {
@@ -23650,6 +25687,9 @@
               }
             },
             "description": "Feature flag not found"
+          },
+          "409": {
+            "description": "Other flags require this flag (`code`: `flag_is_prerequisite`); nothing was deleted"
           },
           "422": {
             "content": {
@@ -24436,7 +26476,7 @@
         "x-stability": "beta"
       },
       "put": {
-        "description": "Change a feature flag's settings in one environment (beta).\n\nOnly the fields sent change, and only in this environment: `is_active`,\n`rollout_percentage` (0 to 100), `targeting_rules` and `split`, which null\nclears. An empty body changes nothing. An unknown field answers 422, and\nso does an explicit null on `is_active` or `rollout_percentage`.\n\n`targeting_rules` the flag evaluator would not apply as written, or that\nname a segment that cannot be used, answer 422, as on a flag update; so do\na `split` and rules' own values the flag cannot serve, checked against its\nvalue type exactly as on a flag update. An archived flag sent\n`is_active: true` answers 400, in every environment.\n\nThe change to production is the same as `PUT /feature-flags/{id}`.\n\nThe change and its audit entry are saved together: if the entry cannot be\nwritten, nothing is changed and the request answers 500.\n\n**Permissions**: ADMIN and DEVELOPER may change any flag, and in the full\nprofile so may anyone whose custom role or direct grant gives\nfeature_flag (update); anyone else gets 403.\n\nRaises:\n    HTTPException 400: `is_active: true` on an archived flag\n    HTTPException 403: If the user doesn't have permission to update this feature flag\n    HTTPException 404: No feature flag has this id\n    HTTPException 422: The environment or the body is not valid\n    HTTPException 500: Nothing was changed",
+        "description": "Change a feature flag's settings in one environment (beta).\n\nOnly the fields sent change, and only in this environment: `is_active`,\n`rollout_percentage` (0 to 100), `targeting_rules` and `split`, which null\nclears. An empty body changes nothing. An unknown field answers 422, and\nso does an explicit null on `is_active` or `rollout_percentage`.\n\n`targeting_rules` the flag evaluator would not apply as written, or that\nname a segment that cannot be used, answer 422, as on a flag update; so do\na `split` and rules' own values the flag cannot serve, checked against its\nvalue type exactly as on a flag update. An archived flag sent\n`is_active: true` answers 400, in every environment.\n\nThe change to production is the same as `PUT /feature-flags/{id}`.\n\nIn an environment that requires approval for flag changes, a change that\nwould change what it serves is not applied: the answer is 202 with the\napproval request it files, and an approver applies it later. A change that\nwould change nothing there is saved as before. While one change waits for\napproval in the environment, another answers 409.\n\nThe change and its audit entry are saved together: if the entry cannot be\nwritten, nothing is changed and the request answers 500.\n\n**Permissions**: ADMIN and DEVELOPER may change any flag, and in the full\nprofile so may anyone whose custom role or direct grant gives\nfeature_flag (update); anyone else gets 403.\n\nRaises:\n    HTTPException 400: `is_active: true` on an archived flag\n    HTTPException 403: If the user doesn't have permission to update this feature flag\n    HTTPException 404: No feature flag has this id\n    HTTPException 409: A change is already waiting for approval here\n    HTTPException 422: The environment or the body is not valid\n    HTTPException 500: Nothing was changed",
         "operationId": "update_flag_environment_api_v1_feature_flags__flag_id__environments__environment__put",
         "parameters": [
           {
@@ -24490,6 +26530,16 @@
             },
             "description": "The flag's settings in the environment, as changed"
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeldChange"
+                }
+              }
+            },
+            "description": "The environment requires approval for flag changes: the change was filed as an approval request and nothing was changed"
+          },
           "400": {
             "description": "The flag is archived: unarchive it before turning it on"
           },
@@ -24501,6 +26551,9 @@
           },
           "404": {
             "description": "No feature flag has this id"
+          },
+          "409": {
+            "description": "The flag already has a change waiting for approval in this environment; nothing was changed"
           },
           "422": {
             "content": {
@@ -24530,7 +26583,7 @@
     },
     "/api/v1/feature-flags/{flag_id}/environments/{target}/promote": {
       "post": {
-        "description": "Promote a feature flag's settings into an environment (beta).\n\nCopies `is_active`, `rollout_percentage`, `targeting_rules` and `split`\nfrom the environment `from` names into the target, all four together, as\na change to the target would: the rules and the split are checked again,\nand the same permission is needed. A flag nobody configured in `from` is\noff there, so promoting from it turns the target off, and an archived flag\nis off in every environment. Nothing else is copied: not the flag's value\ntype, on value and off value, which belong to the flag, its rollout\nschedules or its safety configuration.\n\nThe change and its audit entries are saved together: if an entry cannot be\nwritten, nothing is changed and the request answers 500.\n\n**Permissions**: ADMIN and DEVELOPER may change any flag, and in the full\nprofile so may anyone whose custom role or direct grant gives\nfeature_flag (update); anyone else gets 403.\n\nRaises:\n    HTTPException 403: If the user doesn't have permission to update this feature flag\n    HTTPException 404: No feature flag has this id\n    HTTPException 422: `from` is the target, an environment is not valid,\n        or the rules or the split would be refused in the target\n    HTTPException 500: Nothing was changed",
+        "description": "Promote a feature flag's settings into an environment (beta).\n\nCopies `is_active`, `rollout_percentage`, `targeting_rules` and `split`\nfrom the environment `from` names into the target, all four together, as\na change to the target would: the rules and the split are checked again,\nand the same permission is needed. A flag nobody configured in `from` is\noff there, so promoting from it turns the target off, and an archived flag\nis off in every environment. Nothing else is copied: not the flag's value\ntype, on value and off value, which belong to the flag, its rollout\nschedules or its safety configuration.\n\nInto an environment that requires approval for flag changes, a promotion\nthat would change what it serves is not applied: the answer is 202 with\nthe approval request it files, and an approver applies it later. While one\nchange waits for approval there, another answers 409.\n\nThe change and its audit entries are saved together: if an entry cannot be\nwritten, nothing is changed and the request answers 500.\n\n**Permissions**: ADMIN and DEVELOPER may change any flag, and in the full\nprofile so may anyone whose custom role or direct grant gives\nfeature_flag (update); anyone else gets 403.\n\nRaises:\n    HTTPException 403: If the user doesn't have permission to update this feature flag\n    HTTPException 404: No feature flag has this id\n    HTTPException 409: A change is already waiting for approval in the target\n    HTTPException 422: `from` is the target, an environment is not valid,\n        or the rules or the split would be refused in the target\n    HTTPException 500: Nothing was changed",
         "operationId": "promote_flag_environment_api_v1_feature_flags__flag_id__environments__target__promote_post",
         "parameters": [
           {
@@ -24584,6 +26637,16 @@
             },
             "description": "The flag's settings in the target environment, as copied"
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeldChange"
+                }
+              }
+            },
+            "description": "The environment requires approval for flag changes: the change was filed as an approval request and nothing was changed"
+          },
           "401": {
             "description": "Authentication failed"
           },
@@ -24592,6 +26655,9 @@
           },
           "404": {
             "description": "No feature flag has this id"
+          },
+          "409": {
+            "description": "The flag already has a change waiting for approval in this environment; nothing was changed"
           },
           "422": {
             "content": {
@@ -24690,6 +26756,136 @@
         "tags": [
           "Advanced Toggle"
         ]
+      }
+    },
+    "/api/v1/feature-flags/{flag_id}/prerequisites": {
+      "get": {
+        "description": "Get a feature flag's prerequisites (beta).\n\n`prerequisites` lists the flags this flag requires, by key: `\"is\": \"on\"`\nfor a flag required to be on, `value` for one required to serve that\nvalue. `required_by` lists the keys of the flags that require this one.\nBoth are sorted by key.\n\nRaises:\n    HTTPException 403: Not enough permissions to read this feature flag\n    HTTPException 404: No feature flag has this id",
+        "operationId": "get_flag_prerequisites_api_v1_feature_flags__flag_id__prerequisites_get",
+        "parameters": [
+          {
+            "description": "The ID of the feature flag",
+            "in": "path",
+            "name": "flag_id",
+            "required": true,
+            "schema": {
+              "description": "The ID of the feature flag",
+              "format": "uuid",
+              "title": "Flag Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagPrerequisites"
+                }
+              }
+            },
+            "description": "The flags it requires, and the flags that require it"
+          },
+          "401": {
+            "description": "Authentication failed"
+          },
+          "403": {
+            "description": "Not enough permissions to access this feature flag"
+          },
+          "404": {
+            "description": "No feature flag has this id"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get a feature flag's prerequisites (beta)",
+        "tags": [
+          "Feature Flags"
+        ],
+        "x-stability": "beta"
+      },
+      "put": {
+        "description": "Set a feature flag's prerequisites (beta).\n\nThe list replaces the stored one; `[]` clears it. A flag is on for a user\nonly while every flag it requires is on for that user, and serves the\nvalue named where there is one; otherwise the user gets its off value\nand `reason: \"prerequisite\"`. The list applies in every environment, and\neach requirement is checked in the caller's environment.\n\nEach entry is `{\"key\": k, \"is\": \"on\"}` or `{\"key\": k, \"value\": v}`, never\nboth. A boolean flag can only be required to be on. A value is checked\nagainst the required flag's value type, is never its off value, and is\none it serves while on in some environment now (its on value, a value of\nits split, or a rule's own value). At most 10 entries.\n\nRefused with 422, each at its entry: a key listed twice, a key no flag\nhas, the flag's own key, a value as above. Refused with 409: a cycle, a\nchain of more than 3 links through this flag, or a flag reaching more than\n20 flags through prerequisites. Archived flags may be required: they are\noff everywhere. A list equal to the stored one changes nothing.\n\nThe change and its audit entry are saved together: if the entry cannot be\nwritten, nothing is changed and the request answers 500.\n\n**Permissions**: ADMIN and DEVELOPER may change any flag, and in the full\nprofile so may anyone whose custom role or direct grant gives\nfeature_flag (update); anyone else gets 403. While any environment\nrequires approval for flag changes, every request answers 403: a flag's\nprerequisites apply in every environment and cannot be sent for approval\nyet.\n\nRaises:\n    HTTPException 403: If the user doesn't have permission to update this\n        feature flag, or an environment requires approval\n    HTTPException 404: No feature flag has this id\n    HTTPException 409: A cycle, too deep a chain or too wide a reach\n    HTTPException 422: The body or an entry is not valid\n    HTTPException 500: Nothing was changed",
+        "operationId": "update_flag_prerequisites_api_v1_feature_flags__flag_id__prerequisites_put",
+        "parameters": [
+          {
+            "description": "The ID of the feature flag",
+            "in": "path",
+            "name": "flag_id",
+            "required": true,
+            "schema": {
+              "description": "The ID of the feature flag",
+              "format": "uuid",
+              "title": "Flag Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlagPrerequisitesUpdate",
+                "description": "The flags this flag requires"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagPrerequisites"
+                }
+              }
+            },
+            "description": "The flags it requires, as stored, and the flags that require it"
+          },
+          "401": {
+            "description": "Authentication failed"
+          },
+          "403": {
+            "description": "Not enough permissions to update this feature flag"
+          },
+          "404": {
+            "description": "No feature flag has this id"
+          },
+          "409": {
+            "description": "The list would make a cycle, a chain of more than 3 links, or let a flag reach more than 20 flags through prerequisites; nothing was changed"
+          },
+          "422": {
+            "description": "An entry cannot be stored: listed twice, no flag has the key, the flag itself, or a value the required flag cannot be required to serve; nothing was changed"
+          },
+          "500": {
+            "description": "The change or its audit entry could not be saved; nothing was changed"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Set a feature flag's prerequisites (beta)",
+        "tags": [
+          "Feature Flags"
+        ],
+        "x-stability": "beta"
       }
     },
     "/api/v1/feature-flags/{flag_id}/toggle": {
@@ -27765,7 +29961,7 @@
     },
     "/api/v1/results/{experiment_id}/cuped": {
       "get": {
-        "description": "Get CUPED variance-reduced results for an experiment (#21, #217).\n\nFor each conversion metric and each treatment, the effect against the\ncontrol adjusted for each user's own events in the\n``covariate_lookback_days`` before their assignment.  History counts only\nif the server received it before the user was assigned.  Intervals use\nthe experiment's stored ``confidence_level`` and ``corrected_p_value`` its\n``correction_method``.  A comparison that cannot be computed is listed\nwith ``unavailable_reason``.\n\nThe method is read from the experiment's ``variance_reduction_config``:\n\n- ``none``          — No adjustment: the unadjusted effect, θ exactly 0.\n- ``cuped``         — CUPED adjustment.\n- ``cuped_plus``    — Computed as ``cuped`` (each row's ``method`` says so).\n- ``winsorization`` — Accepted and stored, applied by no results view (a\n  conversion metric is listed with ``unavailable_reason``).\n\nReturns 404 if the experiment does not exist.",
+        "description": "Get CUPED variance-reduced results for an experiment (#21, #217).\n\nFor each metric and each treatment, the effect against the control\nadjusted for each user's own events in the ``covariate_lookback_days``\nbefore their assignment.  History counts only if the server received it\nbefore the user was assigned.  A conversion metric compares the share of\nusers who converted, with history read as 1 or 0.  A revenue, count,\nduration or custom metric (``analysis`` ``mean``) compares the mean per\nassigned user, as ``/results`` reads it, with history read by the\ncovariate metric's type: its number of events for a count metric, their\nvalue total for a revenue, duration or custom metric, 1 or 0 for a\nconversion metric.  Intervals use the experiment's stored\n``confidence_level`` and ``corrected_p_value`` its ``correction_method``.\nA comparison that cannot be computed is listed with\n``unavailable_reason``.\n\nThe method is read from the experiment's ``variance_reduction_config``:\n\n- ``none``          — No adjustment: the unadjusted effect, θ exactly 0.\n- ``cuped``         — CUPED adjustment.\n- ``cuped_plus``    — Computed as ``cuped`` (each row's ``method`` says so).\n- ``winsorization`` — No adjustment, on each user's total capped as the\n  other results views cap it (each mean row's ``winsorization`` says\n  how); a conversion metric is listed with ``unavailable_reason``.\n\nOne CUPED computation of a revenue, count, duration or custom metric\nruns at a time per API process, as for segment results; another answers\n503 with ``Retry-After``.  Returns 404 if the experiment does not exist.",
         "operationId": "get_cuped_results_api_v1_results__experiment_id__cuped_get",
         "parameters": [
           {
@@ -27799,6 +29995,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Another CUPED computation of a revenue, count, duration or custom metric is running in the same API process. Retry after the Retry-After header."
           }
         },
         "security": [
@@ -27815,7 +30014,7 @@
     },
     "/api/v1/results/{experiment_id}/daily": {
       "get": {
-        "description": "Get daily time-series results for an experiment.\n\nReturns both a raw daily view and a running cumulative view per variant,\nsuitable for rendering trend charts.  Optionally filter to a single metric\nand/or a date range.",
+        "description": "Get daily time-series results for an experiment.\n\nReturns both a raw daily view and a running cumulative view per variant,\nsuitable for rendering trend charts.  Optionally filter to a single metric\nand/or a date range.  The series is for ``metric_id``, or without it the\nprimary metric (the first ``GET /results`` lists); ``analysis`` in the\nresponse says how it is read.  For a revenue, count,\nduration or custom metric (``analysis`` ``\"mean\"``) each point's ``mean``\nis read from the values per user (see ``DailyDataPoint.mean``), and the\ndate range only chooses the days shown: ``cumulative`` still counts from\nthe experiment's start.  Such a series is computed by one request at a\ntime per API process; another answers 503 with ``Retry-After``.",
         "operationId": "get_experiment_daily_results_api_v1_results__experiment_id__daily_get",
         "parameters": [
           {
@@ -27902,6 +30101,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Another daily series of a revenue, count, duration or custom metric is being computed in the same API process. Retry after the Retry-After header."
           }
         },
         "security": [
@@ -28032,7 +30234,7 @@
     },
     "/api/v1/results/{experiment_id}/sample-size": {
       "get": {
-        "description": "The planned sample size for an experiment, and how far it has got.\n\nPlans a two-sided two-proportion test on the primary metric: the users\neach variant needs to detect a relative lift of ``mde`` over the baseline\nat ``confidence_level`` with ``power_target`` power.  The MDE is ``mde``\nwhen sent, otherwise the primary metric's saved ``expected_effect`` when\nit is above 0 and below 1, otherwise 0.05 (``mde_source`` says which).\nThe baseline is ``baseline_conversion_rate`` when sent, otherwise the\ncontrol variant's conversion rate so far -- counted the way the results\ncount it, but not read from the results cache, so for up to its five\nminutes it can be newer than the rate the results show.\n\nProgress is the smallest variant's assignments.  Nothing is saved.\nWith no data to plan from the answer is 200 with\n``required_sample_size_per_variant: null`` and ``unavailable_reason``.\nA sent baseline that the MDE raises to 100% or more answers 422, and so\ndoes one too close to its treatment rate for the size to be a finite\nnumber; an observed rate in that position gives ``effect_too_small``.",
+        "description": "The planned sample size for an experiment, and how far it has got.\n\nPlans a two-sided test on the primary metric: the users each variant\nneeds to detect a relative lift of ``mde`` over the baseline at\n``confidence_level`` with ``power_target`` power.  The MDE is ``mde``\nwhen sent, otherwise the primary metric's saved ``expected_effect`` when\nit is above 0 and below 1, otherwise 0.05 (``mde_source`` says which).\n\nFor a conversion metric (``analysed_as`` ``conversion``) the test is a\ntwo-proportion test, and the baseline is ``baseline_conversion_rate``\nwhen sent, otherwise the control variant's conversion rate so far --\ncounted the way the results count it, but not read from the results\ncache, so for up to its five minutes it can be newer than the rate the\nresults show.  A sent baseline that the MDE raises to 100% or more\nanswers 422, and so does one too close to its treatment rate for the size\nto be a finite number; an observed rate in that position gives\n``effect_too_small``.\n\nFor a revenue, count, duration or custom metric (``analysed_as``\n``mean``) the test is a two-sample z-test on the mean per assigned user,\nfor a difference of ``mde`` times the baseline mean's size.  The baseline\nis ``baseline_mean`` and ``baseline_std_dev`` when sent, otherwise the\ncontrol's mean and standard deviation per assigned user so far, users\nwith no value counted as 0, read as ``/results`` reads them.  A control\nmean of 0 gives ``control_mean_zero``, a control whose values do not vary,\nor only one control user so far, ``control_std_dev_zero``.\n\nSending one of ``baseline_mean`` and ``baseline_std_dev`` without the\nother, either of them for a metric that is not a mean,\n``baseline_conversion_rate`` for one that is, or a ``baseline_mean`` of\n0, answers 422 with a fixed sentence; so does a value that is not a\nfinite number.\n\nProgress is the smallest variant's assignments.  Nothing is saved.\nWith no data to plan from the answer is 200 with\n``required_sample_size_per_variant: null`` and ``unavailable_reason``.",
         "operationId": "get_sample_size_status_api_v1_results__experiment_id__sample_size_get",
         "parameters": [
           {
@@ -28046,7 +30248,7 @@
             }
           },
           {
-            "description": "Baseline conversion rate to plan from. Omit it to use the rate observed in the control variant on the primary metric so far.",
+            "description": "Baseline conversion rate to plan from. Omit it to use the rate observed in the control variant on the primary metric so far. On a revenue, count, duration or custom primary metric it answers 422.",
             "in": "query",
             "name": "baseline_conversion_rate",
             "required": false,
@@ -28061,8 +30263,45 @@
                   "type": "null"
                 }
               ],
-              "description": "Baseline conversion rate to plan from. Omit it to use the rate observed in the control variant on the primary metric so far.",
+              "description": "Baseline conversion rate to plan from. Omit it to use the rate observed in the control variant on the primary metric so far. On a revenue, count, duration or custom primary metric it answers 422.",
               "title": "Baseline Conversion Rate"
+            }
+          },
+          {
+            "description": "For a revenue, count, duration or custom primary metric: the mean per assigned user to plan from, in the metric's own units, users with none counted as 0. Any finite number but 0. Send it with baseline_std_dev, or neither to use the control's so far.",
+            "in": "query",
+            "name": "baseline_mean",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "For a revenue, count, duration or custom primary metric: the mean per assigned user to plan from, in the metric's own units, users with none counted as 0. Any finite number but 0. Send it with baseline_std_dev, or neither to use the control's so far.",
+              "title": "Baseline Mean"
+            }
+          },
+          {
+            "description": "For a revenue, count, duration or custom primary metric: the standard deviation of the value per assigned user to plan from, in the metric's own units. Above 0. Send it with baseline_mean.",
+            "in": "query",
+            "name": "baseline_std_dev",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "For a revenue, count, duration or custom primary metric: the standard deviation of the value per assigned user to plan from, in the metric's own units. Above 0. Send it with baseline_mean.",
+              "title": "Baseline Std Dev"
             }
           },
           {
@@ -29495,10 +31734,67 @@
         ]
       }
     },
+    "/api/v1/sdk/relay/keys": {
+      "get": {
+        "description": "The API keys the server accepts now in the presented key's flag\nenvironment, for a flag relay that answers flag checks on the server's\nbehalf.\n\n**Authentication**: an `X-API-Key` whose scopes include `sdk:ruleset`, as\nfor `GET /api/v1/sdk/ruleset`, with the same 401 and 403 answers.\n\nEach entry is `{\"hash\", \"expires_at\"}`: the sha256 hex of a key, which is\nwhat the server stores, and when it stops being accepted (UTC, or null).\nA key is listed while the server accepts it on the flag routes: it is\nactive, not expired, and its owner exists and is active. Keys of other\nenvironments are not listed. Nothing else about a key is: no name, owner,\nscope or id. The server compares the sha256 of the `X-API-Key` it is sent\nwith what it stores, so a listed hash sent as a key is refused with 401.\n\n**Caching**: the response carries `ETag`. Send it back in `If-None-Match`\nand an unchanged list answers 304 with no body. The list changes when a\nkey is created, revoked, deleted or expires, or its owner is deactivated.",
+        "operationId": "get_relay_keys_api_v1_sdk_relay_keys_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SdkRelayKeys"
+                }
+              }
+            },
+            "description": "The hash and expiry of every API key the server accepts now in the presented key's flag environment"
+          },
+          "304": {
+            "description": "If-None-Match names the current version; no body"
+          },
+          "401": {
+            "description": "Missing or invalid API key"
+          },
+          "403": {
+            "description": "The API key does not carry the sdk:ruleset scope"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "API keys a flag relay accepts (beta)",
+        "tags": [
+          "SDK"
+        ],
+        "x-stability": "beta"
+      }
+    },
     "/api/v1/sdk/ruleset": {
       "get": {
-        "description": "Every feature flag in the deployment, for a server-side SDK that evaluates\nflags locally.\n\n**Authentication**: an `X-API-Key` whose scopes include `sdk:ruleset`. A\nvalid key without it gets 403. The ruleset contains the values written in\ntargeting rules, and the values string, number and json flags serve: keep\nsuch a key on a server.\n\n**Caching**: the response carries `ETag`. Send it back in `If-None-Match`\nand an unchanged ruleset answers 304 with no body.\n\nA flag the SDK may evaluate itself is `\"evaluation\": \"local\"` and carries\nits rollout percentage and rules; `\"remote\"` means ask\n`GET /api/v1/feature-flags/evaluate/{key}`; an inactive flag is\n`{\"key\", \"active\": false}`. A string, number or json flag also carries\n`value_type` and its two values: `on_value` and `off_value` on a local\nentry, `off_value` on an inactive one. A remote entry carries no value.\nA flag whose stored values cannot be served is a remote entry whatever its\nstatus, so switching it off reaches a local SDK only when its cached\nanswer from the server expires (up to 300 s by default in the 0.1.1 and\n0.2.0 SDKs); `getAllFlags` always asks the server.",
+        "description": "Every feature flag in the deployment, for a server-side SDK that evaluates\nflags locally.\n\n**Authentication**: an `X-API-Key` whose scopes include `sdk:ruleset`. A\nvalid key without it gets 403. The ruleset contains the values written in\ntargeting rules, and the values string, number and json flags serve: keep\nsuch a key on a server.\n\n**Caching**: the response carries `ETag`. Send it back in `If-None-Match`\nand an unchanged ruleset answers 304 with no body.\n\nA flag the SDK may evaluate itself is `\"evaluation\": \"local\"` and carries\nits rollout percentage and rules; `\"remote\"` means ask\n`GET /api/v1/feature-flags/evaluate/{key}`; an inactive flag is\n`{\"key\", \"active\": false}`. A string, number or json flag also carries\n`value_type` and its two values: `on_value` and `off_value` on a local\nentry, `off_value` on an inactive one. A remote entry carries no value.\nA flag whose stored values cannot be served is a remote entry whatever its\nstatus, so switching it off reaches a local SDK only when its cached\nanswer from the server expires (up to 300 s by default in the 0.1.1 and\n0.2.0 SDKs); `getAllFlags` always asks the server.\n\n**`schema`** (beta): none, or `schema=1`, serves the format above.\n`schema=2` serves the second format: a split flag, a flag whose rules\nhave values of their own and a flag that requires other flags are local\nentries there, carrying `split`, each rule's `value` and `prerequisites`,\nand the document carries `split_bucketing`. The published SDKs ask for\nschema 1 and evaluate nothing locally from schema 2. Any other value, or\nthe parameter given twice, answers 422\n`{\"detail\": \"The ruleset schema must be 1 or 2.\"}`.",
         "operationId": "get_ruleset_api_v1_sdk_ruleset_get",
+        "parameters": [
+          {
+            "description": "The document's format: 1, the default, or 2 (beta), in which split flags, rules' own values and prerequisites are local entries. Any other value, or the parameter given twice, answers 422.",
+            "in": "query",
+            "name": "schema",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The document's format: 1, the default, or 2 (beta), in which split flags, rules' own values and prerequisites are local entries. Any other value, or the parameter given twice, answers 422.",
+              "title": "Schema"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -29518,6 +31814,9 @@
           },
           "403": {
             "description": "The API key does not carry the sdk:ruleset scope"
+          },
+          "422": {
+            "description": "schema is not exactly one 1 or one 2: {\"detail\": \"The ruleset schema must be 1 or 2.\"}"
           }
         },
         "security": [

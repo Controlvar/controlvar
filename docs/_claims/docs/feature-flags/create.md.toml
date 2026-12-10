@@ -428,6 +428,101 @@ by = [
 ]
 
 [[unit]]
+text = "Optional: require other flags"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A flag can require other flags: it is then on for a user only while each flag it requires gives that user what it requires."
+by = [
+    "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_every_route_answers_every_user_alike",
+    "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_an_unmet_value_flag_serves_its_off_value",
+]
+
+[[unit]]
+text = "Its page lists them in a Prerequisites section above Targeting Rules, each linking to that flag's page, and names the flags that require it after Prerequisite of."
+by = ["test:frontend/src/tests/pages/feature-flag-prerequisites.test.tsx::%s sees each prerequisite above Targeting Rules, each a link to its flag (controls: %s)"]
+
+[[unit]]
+text = "The list belongs to the flag and applies in every environment, so it is changed in Production, by a user who may change the flag."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-prerequisites.test.tsx::%s sees each prerequisite above Targeting Rules, each a link to its flag (controls: %s)",
+    "test:frontend/src/tests/pages/feature-flag-prerequisites.test.tsx::in Staging a %s reads the list with one settings read, as text and links (says to change it in Production: %s)",
+    "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_a_requirement_is_evaluated_in_the_callers_environment",
+    "test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_changing_them_is_a_flag_change_by_role",
+]
+
+[[unit]]
+text = "Staging and Development show it read-only and say Change prerequisites in Production."
+by = ["test:frontend/src/tests/pages/feature-flag-prerequisites.test.tsx::in Staging a %s reads the list with one settings read, as text and links (says to change it in Production: %s)"]
+
+[[unit]]
+text = "Click Add prerequisite and choose a flag."
+by = ["test:frontend/src/tests/pages/feature-flag-prerequisites.test.tsx::Add reads the flag list, adds a row and focuses its flag select: \"name (key)\", this flag disabled"]
+
+[[unit]]
+text = "For a string, number or JSON flag, also choose what it requires: is on, or a value it serves in Production while it is on."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-prerequisites.test.tsx::a string flag's row asks what it requires: is on, or a value it serves while on, never its off value",
+    "test:frontend/src/tests/utils/flagPrerequisites.test.ts::a string flag offers its on value, its split and its rule value, once each, never its off value",
+]
+
+[[unit]]
+text = "Its off value is never offered."
+by = ["test:frontend/src/tests/pages/feature-flag-prerequisites.test.tsx::a string flag's row asks what it requires: is on, or a value it serves while on, never its off value"]
+
+[[unit]]
+text = "A flag can require at most 10 flags."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-prerequisites.test.tsx::at 10 rows Add is aria-disabled, with the limit described",
+    "test:backend/tests/integration/api/test_flag_prerequisites_api.py::test_ten_entries_are_accepted",
+]
+
+[[unit]]
+text = "The section has its own Save prerequisites, which sends the whole list."
+by = ["test:frontend/src/tests/pages/feature-flag-prerequisites.test.tsx::Save sends one PUT with the whole list; Not saved until then, Prerequisites saved. after"]
+
+[[unit]]
+text = "Save Changes never saves prerequisites, and until you save them the section says Not saved."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-prerequisites.test.tsx::the page's Save never sends prerequisites, and keeps rows not yet saved",
+    "test:frontend/src/tests/pages/feature-flag-prerequisites.test.tsx::Save sends one PUT with the whole list; Not saved until then, Prerequisites saved. after",
+]
+
+[[unit]]
+text = "A refused list is shown at its row or in the section, and the rows stay as you left them."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-prerequisites.test.tsx::a 422 puts each entry's message at its row, with focus on its field",
+    "test:frontend/src/tests/pages/feature-flag-prerequisites.test.tsx::a 422 for the list as a whole is shown in the section",
+    "test:frontend/src/tests/pages/feature-flag-prerequisites.test.tsx::a 409 shows the answer's message as an alert",
+]
+
+[[unit]]
+text = "In every environment, a line under the heading says when a prerequisite holds the flag off for every user there, because it is off there, not configured there, or archived: for example, Off for every user in Staging: its prerequisite new-checkout is not configured there."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-prerequisites.test.tsx::says in text when a prerequisite is %s, and leaves the flag's own state as it is",
+    "test:frontend/src/tests/pages/feature-flag-prerequisites.test.tsx::in Staging a %s reads the list with one settings read, as text and links (says to change it in Production: %s)",
+]
+
+[[unit]]
+text = "The flag's own switch and status still show its own setting."
+by = ["test:frontend/src/tests/pages/feature-flag-prerequisites.test.tsx::says in text when a prerequisite is %s, and leaves the flag's own state as it is"]
+
+[[unit]]
+text = "A flag can also be off for every user in other ways: through a prerequisite's rollout, its rules, the value it serves, or its own prerequisites."
+by = [
+    "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_every_route_answers_every_user_alike",
+    "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_an_unmet_value_flag_serves_its_off_value",
+]
+
+[[unit]]
+text = "A user a prerequisite holds off is answered reason: \"prerequisite\" (see When a Flag Evaluates to Off)."
+by = ["test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_every_route_answers_every_user_alike"]
+
+[[unit]]
+text = "The requests are in Flag prerequisites."
+by = ["exempt:navigation"]
+
+[[unit]]
 text = "Creating a Flag with the API"
 by = ["exempt:label"]
 
@@ -664,6 +759,16 @@ by = [
 ]
 
 [[unit]]
+text = "more than 10 regex conditions in all, in every group, rule and default_rule together;"
+by = [
+    "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_accepted",
+    "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_refused",
+    "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_the_regex_count_is_the_number_of_patterns",
+    "test:backend/tests/integration/api/test_flag_targeting_validated.py::test_post_refuses_rules_the_evaluator_would_not_apply",
+    "test:backend/tests/integration/api/test_flag_targeting_validated.py::test_put_refuses_rules_the_evaluator_would_not_apply",
+]
+
+[[unit]]
 text = "a group with no conditions, a condition with no attribute, and an attribute with anything other than letters, digits, _ and .;"
 by = ["test:backend/tests/unit/core/test_flag_targeting_validation.py::test_refused"]
 
@@ -797,6 +902,15 @@ text = "A flag whose rules were stored with such a pattern before this check, or
 by = [
     "test:backend/tests/unit/core/test_pattern_ruleset_abort.py::test_flag_zero_percent_rule_does_not_fall_through_to_rollout",
     "test:backend/tests/unit/core/test_pattern_ruleset_abort.py::test_flag_value_over_the_limit_is_disabled",
+]
+
+[[unit]]
+text = "A flag's rules hold at most 10 regex conditions, as a segment's do; more answer 422 (targeting rules: at most 10 regex conditions are allowed), and in a flag's environments each environment's rules count on their own."
+by = [
+    "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_the_regex_limit_is_the_segment_one",
+    "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_refused",
+    "test:backend/tests/unit/core/test_flag_targeting_validation.py::test_an_environment_change_takes_at_most_10_regex_conditions",
+    "test:backend/tests/integration/api/test_flag_environments_api.py::test_a_put_with_more_than_10_regex_conditions_is_refused",
 ]
 
 [[unit]]
@@ -1351,12 +1465,13 @@ text = "The 10% rollout then decides, and user-123 falls outside it:"
 by = ["docex:docs/feature-flags/create.md#\"enabled\": false"]
 
 [[unit]]
-text = "reason explains the outcome: targeting_rule (a rule matched and its rollout percentage decided), rollout (no rule matched; the global rollout percentage decided), inactive or error."
+text = "reason explains the outcome: targeting_rule (a rule matched and its rollout percentage decided), rollout (no rule matched; the global rollout percentage decided), inactive, prerequisite (a flag it requires held it off) or error."
 by = [
     "journey:feature-flag-create#rule-users",
     "journey:feature-flag-create#rollout-users",
     "journey:feature-flag-create#off-users",
     "test:backend/tests/unit/core/test_pattern_ruleset_abort.py",
+    "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_every_route_answers_every_user_alike",
 ]
 
 [[unit]]
@@ -1504,3 +1619,7 @@ by = [
 [[unit]]
 text = "SDK Documentation — full SDK integration guide"
 by = ["exempt:navigation"]
+
+[[unit]]
+text = "the flag is on, but a flag it requires does not give this user what it requires (reason: \"prerequisite\"; see Flag prerequisites);"
+by = ["test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_every_route_answers_every_user_alike", "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_an_unmet_value_flag_serves_its_off_value"]

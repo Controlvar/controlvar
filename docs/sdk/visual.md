@@ -1,7 +1,7 @@
 # Visual experiments: the browser script
 
 !!! note "Not yet available"
-    The visual editor is not yet available in Controlvar, and nothing in Controlvar offers this script yet.
+    The visual editor is not yet available in Controlvar, and no dashboard page offers this script yet.
     This page describes what the script does on your pages, so that it can be reviewed before it is offered.
 
 ## The tag
@@ -13,6 +13,9 @@ Put the tag first in the `<head>` of each page an experiment may change:
 ```
 
 Placed anywhere else (in `<body>`, with `defer` or `async`, or added by a tag manager), the script may not hide the page, so visitors can see the original page before its changes.
+
+Your Controlvar dashboard serves the script at `/controlvar-visual.js` on its own address, with the visual editor's picker beside it at `/controlvar-visual-editor.js`.
+Browsers check the dashboard for a new copy of each file each time a page loads it, so your pages run the new script after an upgrade.
 
 | Attribute | What it does |
 |---|---|

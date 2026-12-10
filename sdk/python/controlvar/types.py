@@ -97,8 +97,8 @@ class FlagEvaluation:
     """A server-side flag decision, from ``GET /api/v1/feature-flags/evaluate/{key}``.
 
     ``reason`` says why the server decided as it did (``"targeting_rule"``,
-    ``"rollout"``, ``"inactive"`` or ``"error"``); ``None`` when the server did
-    not send one. A local answer carries the reason the server would have given.
+    ``"rollout"``, ``"inactive"``, ``"prerequisite"`` (a flag it requires held it
+    off) or ``"error"``); ``None`` when the server did not send one. A local answer carries the reason the server would have given.
     ``source`` is set only with ``evaluation="local"``: ``"local"`` when answered
     in-process from the ruleset, ``"server"`` when the server evaluated it.
 

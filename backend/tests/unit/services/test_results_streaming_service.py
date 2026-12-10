@@ -381,7 +381,8 @@ def _live_variant_rows(arms: dict, monkeypatch):
         ],
     )
     service = ResultsStreamingService(MagicMock(return_value=db))
-    rows = service._compute_variant_results("exp-1", exp, db)
+    _, analysis, rows = service._compute_variant_results("exp-1", exp, db)
+    assert analysis == "proportion"
     return {row["name"]: row for row in rows}
 
 

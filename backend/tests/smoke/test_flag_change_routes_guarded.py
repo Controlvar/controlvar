@@ -3,25 +3,40 @@
 The per-flag rule (``can_act_on_feature_flag``) only protects the routes that
 call it.  Two of the routes that change flags once called nothing at all, so
 this pins the exact set of mutating routes under ``/feature-flags``,
-``/environments``, ``/rollout-schedules`` and ``/safety`` and says, for each,
-what guards it.  A new mutating route there fails ``test_the_inventory_is_exact``
+``/environments``, ``/rollout-schedules``, ``/safety`` and
+``/approval-requests`` (#2013) and says, for each, what guards it.  A new mutating route there fails ``test_the_inventory_is_exact``
 until it is classified here -- that is the point.
 
 Routes are read through ``effective_route_contexts``: FastAPI >= 0.141 keeps
 ``include_router`` as a lazy entry, so plain ``app.routes`` holds only a handful
 of entries and would see none of these (``test_app_routes_alone_would_see_nothing``).
+
+The flag update, environment update and prerequisites update (#2014), and the
+experiment create and update, also carry a role dependency, so a role that
+may not make the change is refused before the path and the body are checked;
+the routes keep their own check after it. Every mutating route whose body is
+one of those operations' models must carry one of the four gates
+(``test_each_body_of_a_gated_change_is_gated``).
 """
 
 from __future__ import annotations
 
 import inspect
+import typing
 
 import pytest
 from fastapi import APIRouter, FastAPI
 from fastapi.routing import APIRoute
 
 from backend.app.api import deps
+from backend.app.api.v1.endpoints import experiments as experiment_routes
+from backend.app.api.v1.endpoints import flag_approvals
+from backend.app.api.v1.endpoints.flag_prerequisites import FlagPrerequisitesUpdate
 from backend.app.main import app
+from backend.app.schemas.experiment import ExperimentCreate, ExperimentUpdate
+from backend.app.schemas.feature_flag import FeatureFlagCreate, FeatureFlagUpdate
+from backend.app.schemas.flag_environment import FlagEnvironmentUpdate
+from backend.app.schemas.segment import SegmentCreate, SegmentUpdate
 
 pytestmark = [pytest.mark.smoke, pytest.mark.regression]
 
@@ -30,15 +45,23 @@ PREFIXES = (
     "/api/v1/environments",
     "/api/v1/rollout-schedules",
     "/api/v1/safety",
+    # Approval requests for flag changes (#2013): approving applies one.
+    "/api/v1/approval-requests",
 )
 MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 
 # How each route is guarded.
 FLAG_RULE = "calls can_act_on_feature_flag"
+UPDATE_GATE = (
+    "role-gated via Depends(require_feature_flag_update), then calls "
+    "can_act_on_feature_flag"
+)
 ROLLOUT_RULE = "calls _require_update_on_flag (UPDATE on the schedule's flag)"
 CREATE_GATE = "role-gated via Depends(can_create_feature_flag)"
 SUPERUSER = "exempt: superuser-only (Depends(get_current_superuser))"
 API_KEY = "exempt: an API-key evaluation that changes nothing"
+APPROVER = "calls can_approve_flag_change (after UPDATE on the request's flag)"
+REQUESTER_OR_SUPERUSER = "calls can_cancel_flag_change (the requester or a superuser)"
 
 INVENTORY = {
     ("POST", "/api/v1/feature-flags/"): CREATE_GATE,
@@ -47,7 +70,7 @@ INVENTORY = {
     ("POST", "/api/v1/feature-flags"): CREATE_GATE,
     ("POST", "/api/v1/feature-flags/bulk-toggle"): FLAG_RULE,
     ("POST", "/api/v1/feature-flags/evaluate/{flag_key}"): API_KEY,
-    ("PUT", "/api/v1/feature-flags/{flag_id}"): FLAG_RULE,
+    ("PUT", "/api/v1/feature-flags/{flag_id}"): UPDATE_GATE,
     ("DELETE", "/api/v1/feature-flags/{flag_id}"): FLAG_RULE,
     ("POST", "/api/v1/feature-flags/{flag_id}/activate"): FLAG_RULE,
     ("POST", "/api/v1/feature-flags/{flag_id}/deactivate"): FLAG_RULE,
@@ -56,11 +79,15 @@ INVENTORY = {
     ("POST", "/api/v1/feature-flags/{flag_id}/disable"): FLAG_RULE,
     ("POST", "/api/v1/feature-flags/{flag_id}/unarchive"): FLAG_RULE,
     # A flag's settings per environment (#2011).
-    ("PUT", "/api/v1/feature-flags/{flag_id}/environments/{environment}"): FLAG_RULE,
+    ("PUT", "/api/v1/feature-flags/{flag_id}/environments/{environment}"): UPDATE_GATE,
     (
         "POST",
         "/api/v1/feature-flags/{flag_id}/environments/{target}/promote",
     ): FLAG_RULE,
+    # The flags a flag requires (#2014): a change of who gets the flag.
+    ("PUT", "/api/v1/feature-flags/{flag_id}/prerequisites"): UPDATE_GATE,
+    # Whether an environment requires approval (#2013): a superuser's alone.
+    ("PUT", "/api/v1/environments/{environment}"): SUPERUSER,
     ("POST", "/api/v1/rollout-schedules/"): ROLLOUT_RULE,
     ("PUT", "/api/v1/rollout-schedules/{schedule_id}"): ROLLOUT_RULE,
     ("DELETE", "/api/v1/rollout-schedules/{schedule_id}"): ROLLOUT_RULE,
@@ -74,6 +101,10 @@ INVENTORY = {
     ("POST", "/api/v1/safety/settings"): SUPERUSER,
     ("POST", "/api/v1/safety/feature-flags/{feature_flag_id}/config"): SUPERUSER,
     ("POST", "/api/v1/safety/feature-flags/{feature_flag_id}/rollback"): SUPERUSER,
+    # Approval requests (#2013).
+    ("POST", "/api/v1/approval-requests/{request_id}/approve"): APPROVER,
+    ("POST", "/api/v1/approval-requests/{request_id}/reject"): APPROVER,
+    ("POST", "/api/v1/approval-requests/{request_id}/cancel"): REQUESTER_OR_SUPERUSER,
 }
 
 
@@ -118,7 +149,7 @@ def test_the_inventory_is_exact():
         f"unclassified: {sorted(found - set(INVENTORY))}; "
         f"gone: {sorted(set(INVENTORY) - found)}"
     )
-    assert len(INVENTORY) == 27
+    assert len(INVENTORY) == 32
 
 
 @pytest.mark.parametrize(
@@ -129,6 +160,7 @@ def test_the_inventory_is_exact():
         "/api/v1/environments/{environment}/promote",
         "/api/v1/rollout-schedules/{schedule_id}",
         "/api/v1/safety/settings",
+        "/api/v1/approval-requests/{request_id}/approve",
     ],
 )
 def test_a_mutating_route_under_each_prefix_is_seen(path):
@@ -148,6 +180,9 @@ def test_each_route_is_guarded_as_classified(key):
     calls = set(_dependency_calls(ctx.dependant))
     if guard == FLAG_RULE:
         assert "can_act_on_feature_flag(" in source
+    elif guard == UPDATE_GATE:
+        assert deps.require_feature_flag_update in calls
+        assert "can_act_on_feature_flag(" in source
     elif guard == ROLLOUT_RULE:
         assert "_require_update_on_flag(db, current_user" in source
     elif guard == CREATE_GATE:
@@ -156,5 +191,148 @@ def test_each_route_is_guarded_as_classified(key):
         assert deps.get_current_superuser in calls
     elif guard == API_KEY:
         assert deps.get_api_key in calls
+    elif guard == APPROVER:
+        assert "can_approve_flag_change(" in inspect.getsource(
+            flag_approvals._refuse_unless_approver
+        )
+        assert "_refuse_unless_approver(db, found, current_user)" in source
+    elif guard == REQUESTER_OR_SUPERUSER:
+        assert "can_cancel_flag_change(current_user, found.requested_by)" in source
     else:  # pragma: no cover - a typo in INVENTORY
         pytest.fail(f"unknown guard {guard!r}")
+
+
+# --- the role dependencies of the flag and experiment changes ----------------
+
+#: Each change refused by a role dependency before its path and body are
+#: checked, and that dependency.
+ROLE_GATES = {
+    ("PUT", "/api/v1/feature-flags/{flag_id}"): deps.require_feature_flag_update,
+    (
+        "PUT",
+        "/api/v1/feature-flags/{flag_id}/environments/{environment}",
+    ): deps.require_feature_flag_update,
+    (
+        "PUT",
+        "/api/v1/feature-flags/{flag_id}/prerequisites",
+    ): deps.require_feature_flag_update,
+    ("POST", "/api/v1/experiments/"): deps.require_experiment_create,
+    ("PUT", "/api/v1/experiments/{experiment_id}"): deps.require_experiment_update,
+}
+
+#: The experiment twin of UPDATE_GATE: the check each experiment change still
+#: makes in its handler, after its role dependency.
+EXPERIMENT_HANDLER_CHECKS = {
+    ("POST", "/api/v1/experiments/"): (
+        experiment_routes.create_experiment,
+        "check_permission(current_user, ResourceType.EXPERIMENT, Action.CREATE)",
+    ),
+    ("PUT", "/api/v1/experiments/{experiment_id}"): (
+        experiment_routes._apply_experiment_update,
+        "deps.get_experiment_change_access(experiment, current_user)",
+    ),
+}
+
+#: The request models of a flag create and of the five changes. A route that
+#: takes one changes a flag or an experiment, so it carries one of the gates.
+GATED_BODIES = {
+    FeatureFlagCreate,
+    FeatureFlagUpdate,
+    FlagEnvironmentUpdate,
+    FlagPrerequisitesUpdate,
+    ExperimentCreate,
+    ExperimentUpdate,
+}
+GATES = {
+    deps.can_create_feature_flag,
+    deps.require_feature_flag_update,
+    deps.require_experiment_create,
+    deps.require_experiment_update,
+}
+#: The segment models: the routes that take one check the role in the handler.
+HANDLER_GATED_BODIES = {SegmentCreate, SegmentUpdate}
+HANDLER_GATED = {
+    ("POST", "/api/v1/segments"),
+    ("PUT", "/api/v1/segments/{segment_id}"),
+    ("POST", "/api/v1/segments/{segment_id}/preview"),
+}
+
+
+def _all_mutating_routes(application):
+    return {
+        (method, path): ctx
+        for method, path, ctx in _contexts(application)
+        if method in MUTATING
+    }
+
+
+def _sub_dependants(dependant):
+    for dep in dependant.dependencies:
+        yield dep
+        yield from _sub_dependants(dep)
+
+
+def _body_models(dependant):
+    for param in dependant.body_params:
+        annotation = param.field_info.annotation
+        if typing.get_origin(annotation) is typing.Annotated:
+            annotation = typing.get_args(annotation)[0]
+        yield annotation
+    for dep in dependant.dependencies:
+        yield from _body_models(dep)
+
+
+def _routes_taking(models):
+    return {
+        key: ctx
+        for key, ctx in _all_mutating_routes(app).items()
+        if set(_body_models(ctx.dependant)) & models
+    }
+
+
+@pytest.mark.parametrize("key", sorted(ROLE_GATES), ids=lambda k: f"{k[0]} {k[1]}")
+def test_each_role_dependency_is_async_and_takes_the_active_user(key):
+    """The dependency reads the caller from ``get_current_active_user``, so an
+    inactive account still answers 400 before the 403; and it is async, as the
+    other role dependencies in ``deps.py`` are."""
+    gate = ROLE_GATES[key]
+    assert inspect.iscoroutinefunction(gate)
+    found = [
+        dep
+        for dep in _sub_dependants(_all_mutating_routes(app)[key].dependant)
+        if dep.call is gate
+    ]
+    assert found, f"{gate.__name__} is not a dependency of {key}"
+    for dep in found:
+        assert [sub.call for sub in dep.dependencies] == [deps.get_current_active_user]
+
+
+@pytest.mark.parametrize(
+    "key", sorted(EXPERIMENT_HANDLER_CHECKS), ids=lambda k: f"{k[0]} {k[1]}"
+)
+def test_each_experiment_change_is_role_gated_then_checked_in_the_handler(key):
+    ctx = _all_mutating_routes(app)[key]
+    function, check = EXPERIMENT_HANDLER_CHECKS[key]
+    assert ROLE_GATES[key] in set(_dependency_calls(ctx.dependant))
+    assert check in inspect.getsource(function)
+    if function is not ctx.endpoint:
+        assert f"{function.__name__}(" in inspect.getsource(ctx.endpoint)
+
+
+def test_each_body_of_a_gated_change_is_gated():
+    routes = _routes_taking(GATED_BODIES)
+    assert set(routes) == {
+        ("POST", "/api/v1/feature-flags/"),
+        ("POST", "/api/v1/feature-flags"),
+        *ROLE_GATES,
+    }
+    ungated = sorted(
+        key
+        for key, ctx in routes.items()
+        if not GATES & set(_dependency_calls(ctx.dependant))
+    )
+    assert ungated == []
+
+
+def test_the_segment_bodies_are_checked_in_the_handler():
+    assert set(_routes_taking(HANDLER_GATED_BODIES)) == HANDLER_GATED

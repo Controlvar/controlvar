@@ -203,7 +203,10 @@ ROUTES = "backend/app/api/v1/endpoints/flag_environments.py"
 SETTINGS = "backend/app/services/flag_environment_service.py"
 SERVICE = "backend/app/services/feature_flag_service.py"
 SCHEMAS = "backend/app/schemas/feature_flag.py"
+GATE = "backend/app/api/flag_approval_gate.py"
+APPROVALS = "backend/app/api/v1/endpoints/flag_approvals.py"
 ENVIRONMENT_SCHEMAS = "backend/app/schemas/flag_environment.py"
+PREREQUISITE_WRITES = "backend/app/services/flag_prerequisite_writes.py"
 
 #: Every use there is. ``models/feature_flag.py`` declares the two columns;
 #: ``core/flag_environments.py`` names the field in the two lists and the
@@ -223,9 +226,21 @@ ENVIRONMENT_SCHEMAS = "backend/app/schemas/flag_environment.py"
 #: traffic split, not a column. Serving one writes none: ``core/flag_values.py``
 #: reads it by name in one function, and its variables and parameters are
 #: called that; the two vector generators build a transient row of their own
-#: corpus, never saved.
+#: corpus, never saved. Approvals (#2013) name it among the fields an entry
+#: names only, and compare it, never write it: an approval applies a request
+#: through ``_save``. A request's summary names it as one of the settings the
+#: database summarises, and its schema has a field of that name; neither
+#: writes it. Ruleset schema 2 writes none either: its builder reads
+#: the flag's split into the document's ``split`` (``build_flag_entry_2``),
+#: and the route's documentation model declares that field.
 EXPECTED: Dict[str, Dict[str, List[str]]] = {
+    GATE: {MODULE: ["string", "string"]},
+    "backend/app/schemas/flag_approval.py": {MODULE: ["name assigned"]},
     "backend/app/core/balanced_blocks.py": {"balance_problem": ["keyword argument"]},
+    RULESET_ROUTE: {MODULE: ["name assigned"]},
+    "backend/app/services/sdk_ruleset.py": {
+        "build_flag_entry_2": ["name assigned", "string", "string"]
+    },
     VALUES: {
         "_split_of": ["string"],
         "_unservable": ["name assigned"],
@@ -248,6 +263,7 @@ EXPECTED: Dict[str, Dict[str, List[str]]] = {
     "backend/scripts/generate_ruleset_vectors.py": {
         "Corpus.flag": ["parameter", "string"],
         "_multi_way_flags": ["keyword argument", "string"],
+        "_schema_2_flags": ["keyword argument", "keyword argument"],
         "stored_flag": ["keyword argument", "string"],
     },
     "backend/scripts/generate_value_vectors.py": {
@@ -436,10 +452,16 @@ def test_a_split_reaches_a_writer_from_a_request_or_a_promotion_checked_first():
         (ROUTES, "promote_flag_environment"),
         (ROUTES, "_refuse_what_cannot_be_served"),
         (SETTINGS, "audit_setting"),
+        # Approvals (#2013) compare with it: a change held or refused, and an
+        # approval checked against the settings it was requested on.
+        (GATE, "refuse_stable_update"),
+        (ROUTES, "_hold"),
+        (APPROVALS, "approve_approval_request"),
     }
     assert callers("_refuse_what_cannot_be_served") == {
         (ROUTES, "promote_flag_environment"),
         (ROUTES, "update_flag_environment"),
+        (APPROVALS, "approve_approval_request"),
     }
     assert callers("serving_errors") == {
         (SCHEMAS, "FeatureFlagCreate.values_fit_the_type"),
@@ -449,6 +471,7 @@ def test_a_split_reaches_a_writer_from_a_request_or_a_promotion_checked_first():
     assert callers("_save") == {
         (ROUTES, "promote_flag_environment"),
         (ROUTES, "update_flag_environment"),
+        (APPROVALS, "approve_approval_request"),
     }
     assert callers("save_environment_setting") == {(ROUTES, "_save")}
 
@@ -588,7 +611,9 @@ def test_the_readers_are_the_environment_view_a_promotion_a_response_and_serving
     """Serving one: the ruleset's query loads the column, the stale-flag hint
     asks whether there is one, and ``flag_values._split_of`` (in EXPECTED above,
     read by name) is the rest. An environment's response reads the view's; a
-    flag response and an update's check read it by name."""
+    flag response and an update's check read it by name. A prerequisite's
+    required value is checked against the values the flag can serve, its
+    split's included, in each environment (#2014): a read, nothing written."""
     found = {name: by_function(tree, reads) for name, tree in _sources().items()}
     assert {name: places for name, places in found.items() if places} == {
         ENVIRONMENTS: {"FlagInEnvironment.__init__": ["read"]},
@@ -596,6 +621,7 @@ def test_the_readers_are_the_environment_view_a_promotion_a_response_and_serving
         RULESET_ROUTE: {"_ruleset_response": ["read"]},
         STALE: {"_one_answer": ["read"]},
         ENVIRONMENT_SCHEMAS: {"FlagEnvironmentSettings.of": ["read"]},
+        PREREQUISITE_WRITES: {"_servable_while_on": ["read"]},
     }
     assert reads(ast.parse("value = flag.split\nwords = 'a b'.split(' ')\n")) == [
         "read"

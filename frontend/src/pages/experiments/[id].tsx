@@ -9,6 +9,9 @@ import { BanditWeightsSection } from '@/components/experiments/BanditWeightsSect
 import { ExperimentManageSection } from '@/components/experiments/ExperimentManageSection';
 import { ExperimentNotesSection } from '@/components/experiments/ExperimentNotesSection';
 import { TargetingSection } from '@/components/experiments/TargetingSection';
+import { VisualPagesSection, type VisualSectionStatus } from '@/components/experiments/VisualPagesSection';
+import { START_CONFIRM_COPY, VisualStartConfirm } from '@/components/experiments/VisualStartConfirm';
+import { isVisualExperiment } from '@/components/experiments/visualDraft';
 import { ApiKeyRouteHint } from '@/components/experiments/ApiKeyRouteHint';
 import WarehouseAnalysisSection from '@modules/components/warehouse/runs/WarehouseAnalysisSection';
 import { useAuth } from '@/contexts/AuthContext';
@@ -323,12 +326,19 @@ export default function ExperimentDetailPage() {
   // Where focus goes once a confirmed Complete, Archive or Unarchive answers (#1797):
   // the heading on success (the status and the buttons change), the button
   // that asked on a refusal. Applied in an effect, after that commit.
+  // A refused visual Start (#1545) puts focus on the alert, which says why in the API's words.
   const [focusAfterAction, setFocusAfterAction] = useState<
-    { target: 'heading' } | { target: 'opener'; action: LifecycleAction } | null
+    { target: 'heading' } | { target: 'alert' } | { target: 'opener'; action: LifecycleAction } | null
   >(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const actionAlert = useRef<HTMLDivElement>(null);
   const actionButtons = useRef(new Map<LifecycleAction, HTMLButtonElement>());
   const confirmTextId = useId();
+  // A visual Start answered 409 (#1545): the alert offers Reload, which reads
+  // the experiment again and does nothing else. While it reads, and if it
+  // fails, the page changes section says so.
+  const [startConflict, setStartConflict] = useState(false);
+  const [sectionStatus, setSectionStatus] = useState<VisualSectionStatus>('ready');
   const [copied, setCopied] = useState(false);
   // While "Edit variants and metrics" is open its form stands in for the
   // read-only Variants and Metrics cards. The form exists on a draft only.
@@ -359,6 +369,7 @@ export default function ExperimentDetailPage() {
   useEffect(() => {
     if (!focusAfterAction) return;
     if (focusAfterAction.target === 'heading') heading.current?.focus();
+    else if (focusAfterAction.target === 'alert') actionAlert.current?.focus();
     else actionButtons.current.get(focusAfterAction.action)?.focus();
   }, [focusAfterAction]);
 
@@ -370,29 +381,60 @@ export default function ExperimentDetailPage() {
   /** `confirmed`: sent from the confirmation panel, whose answer then owns focus. */
   const runAction = async (action: LifecycleAction, confirmed = false) => {
     if (!experiment) return;
+    // A visual experiment starts as the version the confirm showed (#1545):
+    // the etag of the same object that rendered it, never one read again.
+    const visualStart = action === 'start' && isVisualExperiment(experiment);
     setConfirming(null);
     setActionError(null);
+    setStartConflict(false);
     setPendingAction(action);
     try {
-      const updated = await ExperimentsService[action](experiment.id);
+      const updated = visualStart
+        ? await ExperimentsService.start(experiment.id, experiment.design_etag ?? undefined)
+        : await ExperimentsService[action](experiment.id);
       onSaved(updated);
       if (confirmed) setFocusAfterAction({ target: 'heading' });
     } catch (err) {
       if (action === 'unarchive') setActionError(unarchiveErrorMessage(err));
       else setActionError(err instanceof Error ? err.message : `Failed to ${action} experiment`);
-      if (confirmed) setFocusAfterAction({ target: 'opener', action });
+      if (visualStart) {
+        // The API's own words, read first: a 409 is a design changed since the page loaded.
+        setStartConflict(isApiError(err) && err.status === 409);
+        setFocusAfterAction({ target: 'alert' });
+      } else if (confirmed) setFocusAfterAction({ target: 'opener', action });
     } finally {
       setPendingAction(null);
     }
   };
 
   const onActionClick = (action: LifecycleAction) => {
-    if (ACTION_META[action].confirm) {
+    if (ACTION_META[action].confirm || (action === 'start' && experiment && isVisualExperiment(experiment))) {
       setActionError(null);
+      setStartConflict(false);
       setConfirming(action);
       return;
     }
     void runAction(action);
+  };
+
+  /**
+   * Reload after a visual Start's 409: reads the experiment again so the page
+   * shows the stored design. It never opens the confirm and never starts;
+   * the user reads the change and clicks Start again.
+   */
+  const reloadAfterConflict = async () => {
+    if (!id) return;
+    setSectionStatus('loading');
+    try {
+      const data = await ExperimentsService.get(id);
+      setExperiment(data);
+      setSectionStatus('ready');
+      setActionError(null);
+      setStartConflict(false);
+      setFocusAfterAction({ target: 'heading' });
+    } catch {
+      setSectionStatus('error');
+    }
   };
 
   const copyKey = async () => {
@@ -476,6 +518,9 @@ export default function ExperimentDetailPage() {
   // An archived experiment that cannot come back says why, to whoever could
   // otherwise unarchive it.
   const showUnarchiveRefused = status === 'archived' && mayChange && !offersUnarchive(experiment);
+  // The server lists `metrics` by name in code-point order, as GET /results
+  // orders them after the primary, so the primary, else the first, is the
+  // metric the results lead with and the server analyses.
   const primaryMetric = experiment.metrics.find((m) => m.is_primary) ?? experiment.metrics[0];
   const algorithm = algorithmLabel(experiment.optimization_type);
   // Read at render, after the experiment has loaded in the browser (#1443).
@@ -737,9 +782,14 @@ export default function ExperimentDetailPage() {
               className="mt-4 rounded-lg border p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
               testId="confirm-action"
             >
-              <p id={confirmTextId} className="text-sm text-amber-900">
-                {ACTION_META[confirming].confirm}
-              </p>
+              {confirming === 'start' && isVisualExperiment(experiment) ? (
+                // A visual experiment's Start (#1545): what will show where, from this same object.
+                <VisualStartConfirm experiment={experiment} questionId={confirmTextId} />
+              ) : (
+                <p id={confirmTextId} className="text-sm text-amber-900">
+                  {ACTION_META[confirming].confirm}
+                </p>
+              )}
               <div className="flex gap-2 shrink-0">
                 <button
                   type="button"
@@ -756,7 +806,7 @@ export default function ExperimentDetailPage() {
                   className="px-3 py-1.5 rounded-md text-sm font-medium bg-amber-700 text-white hover:bg-amber-800"
                   data-testid="confirm-yes"
                 >
-                  Confirm
+                  {confirming === 'start' ? START_CONFIRM_COPY.start : 'Confirm'}
                 </button>
               </div>
             </InlineConfirm>
@@ -764,11 +814,24 @@ export default function ExperimentDetailPage() {
 
           {actionError && (
             <div
+              ref={actionAlert}
               role="alert"
-              className="mt-4 rounded-lg bg-red-50 border border-red-200 p-3 text-sm text-red-700"
+              tabIndex={-1}
+              className="mt-4 rounded-lg bg-red-50 border border-red-200 p-3 text-sm text-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               data-testid="action-error"
             >
               {actionError}
+              {startConflict && (
+                <button
+                  type="button"
+                  onClick={() => void reloadAfterConflict()}
+                  disabled={sectionStatus === 'loading'}
+                  className="ml-3 px-3 py-1 rounded-md text-sm font-medium bg-white text-slate-700 border border-slate-300 hover:bg-slate-50 disabled:opacity-50"
+                  data-testid="start-reload"
+                >
+                  Reload
+                </button>
+              )}
             </div>
           )}
 
@@ -920,6 +983,9 @@ export default function ExperimentDetailPage() {
             </section>
           </div>
         )}
+
+        {/* A visual experiment's pages and page changes (#1545); nothing for any other. */}
+        <VisualPagesSection experiment={experiment} status={sectionStatus} mayChange={mayChange} />
 
         <TargetingSection
           experiment={experiment}

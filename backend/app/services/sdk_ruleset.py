@@ -71,6 +71,12 @@ The contract (``schema`` 1, beta)::
     to the server, one request each and not cached, so a process that makes
     more than 100 of them a second from one address reaches the SDK rate limit
     (6000 a minute by default) and is answered 429.
+* An active flag that requires another flag (#2014) is
+  ``{"key", "active": true, "evaluation": "remote"}`` too, at the same cost:
+  no release evaluates a prerequisite, so every one asks the server, which
+  answers the flag with its prerequisites. Inactive and archived, it is the
+  entry it would be without them. A deployment where no flag requires another
+  serves exactly the bytes it served before.
 * A flag whose stored values cannot be served (a type this release does not
   know, or a value, split or rule value outside the value rules, which only a
   direct database write or a release with wider limits leaves:
@@ -99,20 +105,80 @@ The contract (``schema`` 1, beta)::
 ``tests/sdk-contract/ruleset-vectors.json`` (generated from this module and
 the server's own evaluator by ``backend/scripts/generate_ruleset_vectors.py``)
 pins the operator list, the value domains and the answers the SDKs must give.
+
+Schema 2 (beta, only on request: ``GET /api/v1/sdk/ruleset?schema=2``)::
+
+    {"schema": 2, "version": "<sha256 hex>", "bucketing": "md5-mod100-v1",
+     "split_bucketing": "md5-mod100-split-v1", "flags": [...]}
+
+Every entry is schema 1's, except three kinds of active flag that schema 1
+lists as remote entries. Schema 2 lists each as a local entry when nothing
+else makes it remote, and adds what evaluating it needs:
+
+* a string, number or json flag with a split carries ``split``:
+  ``[{"value", "weight"}]`` in stored order, each weight a whole number. The
+  users the flag is on for are bucketed by ``split_bucketing``:
+  ``int(md5(f"{user_id}:{flag_key}:split").hexdigest(), 16) % 100``, the
+  entries taking the buckets in order, each as many as its weight (one of
+  weight 0 takes none);
+* a string, number or json flag whose rules have values of their own: each
+  rule, and ``default_rule``, that has one carries it as ``value``, found by
+  the rule's id as the server finds it
+  (:func:`~backend.app.core.flag_values.rule_values`), never by position;
+* a flag of any type that requires other flags (#2014) carries
+  ``prerequisites``, each ``{"key", "is": "on"}`` or ``{"key", "value": v}``,
+  sorted by key (the table has no order of its own).
+
+A field is there only when the flag has one: never an empty ``split`` or
+``prerequisites``. A flag with prerequisites is evaluated as the server does:
+each requirement in document order, the flag it names evaluated for the same
+user and context; ``is: "on"`` is met when that flag is on for the user, a
+``value`` only when it is on AND serves ``v``, compared as PostgreSQL's
+``jsonb`` compares; the first one unmet gives ``enabled: false``, the off
+value and ``reason: "prerequisite"``. Then the rules, the default rule and the
+rollout, as in schema 1; the value served is the matched rule's own value,
+otherwise the split's, otherwise the on value.
+
+A flag with prerequisites stays a remote entry when a local SDK could answer
+it differently from the server: any flag it requires, directly or through
+another, is a remote entry or is not in the document; a boolean flag is
+required by value; a required value is not one the flag it names could serve
+(:func:`~backend.app.core.flag_values.value_error`), or the requirement is of
+a kind this module does not know; or the prerequisites cannot be followed (a
+cycle, a chain longer than ``MAX_DEPTH`` links or more than ``MAX_REACH``
+flags reached, which only a direct database write leaves, and which the
+server answers ``error``). Whether they can be followed is decided as the
+server decides it, on what its breadth-first read would read, so the work is
+bounded whatever was written into the table. The published SDKs know schema
+1 only, and evaluate nothing locally from a schema 2 document.
+``tests/sdk-contract/ruleset-vectors-2.json`` (``generate_ruleset_vectors.py
+--schema 2``) pins schema 2's entries and the answers an evaluator of it must
+give.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Collection, Dict, Iterable, List, Mapping, Optional
 
+from backend.app.core.flag_prerequisites import (
+    MAX_DEPTH,
+    MAX_REACH,
+    ON,
+    VALUE,
+    PrerequisiteGraph,
+    Requirement,
+    evaluation_problem,
+)
 from backend.app.core.flag_values import (
     BOOLEAN,
     flag_value_type,
     has_split_or_rule_value,
     is_portable_number,
+    rule_values,
     servable_values,
+    value_error,
 )
 from backend.app.core.targeting_adapter import (
     normalise_targeting_rules,
@@ -130,8 +196,17 @@ from backend.app.schemas.targeting_rule import (
 #: nothing locally.
 RULESET_SCHEMA = 1
 
+#: The second format (beta), served only when asked for (module docstring).
+RULESET_SCHEMA_2 = 2
+
+#: Every format the builder writes.
+RULESET_SCHEMAS = (RULESET_SCHEMA, RULESET_SCHEMA_2)
+
 #: The server's flag bucketing function, by name (see the module docstring).
 BUCKETING = "md5-mod100-v1"
+
+#: The split's bucketing function, by name: schema 2 only.
+SPLIT_BUCKETING = "md5-mod100-split-v1"
 
 #: Operators an SDK may evaluate itself (the engine's names). Every other
 #: operator makes its flag ``evaluation: "remote"``.
@@ -263,28 +338,49 @@ def value_fields(flag: FeatureFlag) -> Optional[Dict[str, Any]]:
     return {"value_type": value_type, "on_value": pair[0], "off_value": pair[1]}
 
 
-def build_flag_entry(flag: FeatureFlag) -> Dict[str, Any]:
-    """The ruleset entry for one flag."""
-    remote = {"key": flag.key, "active": True, "evaluation": EVALUATION_REMOTE}
+def _remote_entry(flag: FeatureFlag) -> Dict[str, Any]:
+    return {"key": flag.key, "active": True, "evaluation": EVALUATION_REMOTE}
+
+
+def _inactive_entry(flag: FeatureFlag, values: Dict[str, Any]) -> Dict[str, Any]:
+    inactive: Dict[str, Any] = {"key": flag.key, "active": False}
+    if values:
+        inactive["value_type"] = values["value_type"]
+        inactive["off_value"] = values["off_value"]
+    return inactive
+
+
+def build_flag_entry(
+    flag: FeatureFlag, has_prerequisites: bool = False
+) -> Dict[str, Any]:
+    """The ruleset entry for one flag. *has_prerequisites*: the flag requires
+    another flag (#2014)."""
+    remote = _remote_entry(flag)
     values = value_fields(flag)
     if values is None:
         return remote
     if not is_active(flag):
-        inactive: Dict[str, Any] = {"key": flag.key, "active": False}
-        if values:
-            inactive["value_type"] = values["value_type"]
-            inactive["off_value"] = values["off_value"]
-        return inactive
+        return _inactive_entry(flag, values)
+    if has_prerequisites:
+        # No release evaluates a prerequisite; a local entry would have it
+        # answer the flag by its own rules alone.
+        return remote
     if has_split_or_rule_value(flag):
         # No release evaluates either itself; a local entry would have it
         # serve the on value in place of the split's or the rule's.
         return remote
+    entry = _local_entry(flag, values)
+    return remote if entry is None else entry
 
+
+def _local_entry(flag: FeatureFlag, values: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The local entry of an active *flag* whose *values* can be served, from
+    its rules and rollout, or ``None`` when its rules make it remote."""
     stored = flag.targeting_rules
     if isinstance(stored, list) and stored:
         # The legacy list shape has its own semantics (raw context, strict
         # comparisons); the server keeps evaluating it.
-        return remote
+        return None
 
     rules: List[Dict[str, Any]] = []
     default_rule: Optional[Dict[str, Any]] = None
@@ -297,12 +393,12 @@ def build_flag_entry(flag: FeatureFlag) -> Dict[str, Any]:
             native = normalise_targeting_rules(stored, owner=owner)
         except Exception as exc:
             report_unreadable_rules(owner, exc)
-            return remote
+            return None
     if native is not None:
         for rule in sorted(native.rules, key=lambda r: r.priority):
             match = _group_entry(rule.rule)
             if match is None:
-                return remote
+                return None
             rules.append(
                 {
                     "id": rule.id,
@@ -357,6 +453,175 @@ def _default_rule_entry(rule: TargetingRule) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# Schema 2: splits, rules' own values and prerequisites (module docstring)
+# ---------------------------------------------------------------------------
+
+
+def build_flag_entry_2(flag: FeatureFlag) -> Dict[str, Any]:
+    """*flag*'s schema 2 entry before its prerequisites are read.
+
+    Schema 1's entry, except that an active string, number or json flag with
+    a split or a rule's own value is local when nothing else makes it remote,
+    and carries them. Whether a flag's prerequisites let it stay local is
+    :func:`build_entries_2`'s question.
+    """
+    values = value_fields(flag)
+    if values is None:
+        return _remote_entry(flag)
+    if not is_active(flag):
+        return _inactive_entry(flag, values)
+    entry = _local_entry(flag, values)
+    if entry is None:
+        return _remote_entry(flag)
+    if not has_split_or_rule_value(flag):
+        return entry
+    # A boolean flag never gets here: it has neither (``has_split_or_rule_value``).
+    split = getattr(flag, "split", None)
+    if split is not None:
+        # The split ``servable_values`` accepted: 3 to 10 entries of exactly
+        # value and weight, each weight a whole number (100.0 is written 100).
+        entry["split"] = [
+            {"value": part["value"], "weight": int(part["weight"])} for part in split
+        ]
+    own = rule_values(flag.targeting_rules)
+    # By id, as ``serve`` looks the matched rule up; present by key, so 0, "",
+    # [] and {} are values like any other.
+    for rule in entry["rules"]:
+        if rule["id"] in own:
+            rule["value"] = own[rule["id"]]
+    default_rule = entry["default_rule"]
+    if default_rule is not None and default_rule["id"] in own:
+        default_rule["value"] = own[default_rule["id"]]
+    return entry
+
+
+def _read_as_the_server_reads(
+    edges: Mapping[Any, List[Any]], flag_id: Any
+) -> Dict[Any, List[Any]]:
+    """The lists evaluating *flag_id* reads, as the server reads them
+    (``flag_environment_reads.prerequisite_graph``): breadth first, a level at
+    a time, the lists of the flags up to ``MAX_DEPTH`` links away, and no
+    further once more than ``MAX_REACH`` flags are found. Iterative, and
+    bounded by those limits whatever was written into the table."""
+    found = {flag_id}
+    level = [flag_id]
+    read: Dict[Any, List[Any]] = {}
+    for _ in range(MAX_DEPTH + 1):
+        following: List[Any] = []
+        for node in level:
+            required = edges.get(node)
+            if required is None:
+                continue
+            read[node] = required
+            for prerequisite in required:
+                if prerequisite not in found:
+                    found.add(prerequisite)
+                    following.append(prerequisite)
+        level = following
+        if not level or len(found) - 1 > MAX_REACH:
+            break
+    return read
+
+
+def _requirement_is_portable(requirement: Requirement, required: Any) -> bool:
+    """Whether a local SDK answers *requirement* on the flag *required* as the
+    server does: ``is: "on"``, or a value the flag could serve, on a flag that
+    is not boolean (a boolean flag required by value is left to the server)."""
+    if requirement.requirement == ON:
+        return True
+    if requirement.requirement != VALUE or requirement.required_value is None:
+        return False
+    value_type = flag_value_type(required)
+    if value_type == BOOLEAN:
+        return False
+    return value_error("value", value_type, requirement.required_value) is None
+
+
+def _prerequisite_entry(requirement: Requirement, key: str) -> Dict[str, Any]:
+    if requirement.requirement == ON:
+        return {"key": key, "is": ON}
+    return {"key": key, "value": requirement.required_value}
+
+
+def build_entries_2(
+    flags: Iterable[FeatureFlag], prerequisites: PrerequisiteGraph
+) -> List[Dict[str, Any]]:
+    """Every schema 2 entry for *flags*, sorted by key.
+
+    *prerequisites* holds every flag's list (its ``requirements``; its
+    ``served`` is not read: what each flag serves is *flags*, as the caller's
+    environment serves them). A flag that requires others is local only when
+    following them cannot answer differently from the server (module
+    docstring); otherwise it is the remote entry. Each decision is made once
+    per flag, without recursion, on at most what the server's own read of
+    that flag's graph reads.
+    """
+    flags = list(flags)
+    by_id = {flag.id: flag for flag in flags}
+    entries = {flag.id: build_flag_entry_2(flag) for flag in flags}
+    requirements = prerequisites.requirements
+    edges = prerequisites.edges
+    followable: Dict[Any, bool] = {}
+
+    def can_follow(flag_id: Any) -> bool:
+        if flag_id in followable:
+            return followable[flag_id]
+        read = _read_as_the_server_reads(edges, flag_id)
+        answer = evaluation_problem(read, flag_id) is None and every_requirement_local(
+            flag_id
+        )
+        followable[flag_id] = answer
+        return answer
+
+    def every_requirement_local(flag_id: Any) -> bool:
+        # Only for a flag whose graph has no problem: no cycle, at most
+        # MAX_DEPTH links and MAX_REACH flags, so this walk visits at most
+        # MAX_REACH flags. A flag it requires that is on (an active entry)
+        # is followed in turn; one that is off answers off whatever it
+        # requires, as the server answers it.
+        seen = {flag_id}
+        stack = [flag_id]
+        while stack:
+            for requirement in requirements.get(stack.pop(), ()):
+                required = by_id.get(requirement.prerequisite)
+                if required is None or not _requirement_is_portable(
+                    requirement, required
+                ):
+                    return False
+                entry = entries[required.id]
+                if entry.get("evaluation") == EVALUATION_REMOTE:
+                    return False
+                if not entry["active"] or required.id in seen:
+                    continue
+                if followable.get(required.id) is False:
+                    return False
+                seen.add(required.id)
+                stack.append(required.id)
+        return True
+
+    built = []
+    for flag in flags:
+        entry = entries[flag.id]
+        own = requirements.get(flag.id, ())
+        if own and entry.get("evaluation") == EVALUATION_LOCAL:
+            if can_follow(flag.id):
+                entry = {
+                    **entry,
+                    "prerequisites": sorted(
+                        (
+                            _prerequisite_entry(r, by_id[r.prerequisite].key)
+                            for r in own
+                        ),
+                        key=lambda p: (p["key"], canonical_json(p)),
+                    ),
+                }
+            else:
+                entry = _remote_entry(flag)
+        built.append(entry)
+    return sorted(built, key=lambda e: e["key"])
+
+
+# ---------------------------------------------------------------------------
 # The document
 # ---------------------------------------------------------------------------
 
@@ -377,12 +642,41 @@ def ruleset_version(content: Dict[str, Any]) -> str:
     return hashlib.sha256(canonical_json(content).encode("ascii")).hexdigest()
 
 
-def build_ruleset(flags: Iterable[FeatureFlag]) -> Dict[str, Any]:
-    """The whole ruleset document for *flags*, ``version`` included."""
-    entries = sorted((build_flag_entry(flag) for flag in flags), key=lambda e: e["key"])
-    content: Dict[str, Any] = {
-        "schema": RULESET_SCHEMA,
-        "bucketing": BUCKETING,
-        "flags": entries,
-    }
+def build_ruleset(
+    flags: Iterable[FeatureFlag],
+    with_prerequisites: Collection[Any] = frozenset(),
+    *,
+    schema: int = RULESET_SCHEMA,
+    prerequisites: Optional[PrerequisiteGraph] = None,
+) -> Dict[str, Any]:
+    """The whole ruleset document for *flags*, ``version`` included.
+
+    Schema 1 (the default): *with_prerequisites* are the ids of the flags that
+    require another flag. Schema 2: *prerequisites* is every flag's list, and
+    is required, so that no flag is ever listed local without them.
+    ``version`` is over everything else, ``schema`` included, so the two
+    formats of the same flags never share a version.
+    """
+    content: Dict[str, Any]
+    if schema == RULESET_SCHEMA:
+        entries = sorted(
+            (build_flag_entry(flag, flag.id in with_prerequisites) for flag in flags),
+            key=lambda e: e["key"],
+        )
+        content = {
+            "schema": RULESET_SCHEMA,
+            "bucketing": BUCKETING,
+            "flags": entries,
+        }
+    elif schema == RULESET_SCHEMA_2:
+        if prerequisites is None:
+            raise ValueError("schema 2 is built from every flag's prerequisites")
+        content = {
+            "schema": RULESET_SCHEMA_2,
+            "bucketing": BUCKETING,
+            "split_bucketing": SPLIT_BUCKETING,
+            "flags": build_entries_2(flags, prerequisites),
+        }
+    else:
+        raise ValueError(f"no ruleset schema {schema!r}")
     return {**content, "version": ruleset_version(content)}

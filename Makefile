@@ -195,12 +195,12 @@ full-build: $(VENV)/bin/pip-licenses $(VENV)/bin/reuse ## The same sequence on t
 
 .PHONY: lint
 lint: lint-boundary ## Everything the `lint` CI job runs: ruff, import-linter, reuse, lock check, eslint, tsc, hadolint, actionlint
-	$(VENV)/bin/ruff check backend/ scripts/ tests/acceptance/ tests/ground_truth/ tests/usecases/ tests/personas/ $$(test -d modules && echo modules/)
-	$(VENV)/bin/ruff format --check backend/ scripts/ tests/acceptance/ tests/ground_truth/ tests/usecases/ tests/personas/ $$(test -d modules && echo modules/)
+	$(VENV)/bin/ruff check backend/ scripts/ tests/acceptance/ tests/ground_truth/ tests/usecases/ tests/personas/ relay/ $$(test -d modules && echo modules/)
+	$(VENV)/bin/ruff format --check backend/ scripts/ tests/acceptance/ tests/ground_truth/ tests/usecases/ tests/personas/ relay/ $$(test -d modules && echo modules/)
 	cd frontend && npm run lint && npx tsc --noEmit
 	@if command -v hadolint >/dev/null; then \
 		hadolint backend/Dockerfile frontend/Dockerfile \
-			demo/shoplab/Dockerfile demo/streampulse/Dockerfile; \
+			demo/shoplab/Dockerfile demo/streampulse/Dockerfile relay/Dockerfile; \
 	else echo "hadolint not installed (brew install hadolint) - skipped"; fi
 	@if command -v actionlint >/dev/null; then \
 		SHELLCHECK_OPTS='-e SC2086 -e SC2034 -e SC2015 -e SC2046 -e SC2251' actionlint; \
@@ -235,9 +235,9 @@ lint-boundary: $(VENV)/bin/lint-imports $(VENV)/bin/reuse ## The core/modules bo
 	$(PY) scripts/check_legacy_name.py
 
 .PHONY: format
-format: ## Format and auto-fix backend/, scripts/, tests/acceptance/, tests/ground_truth/, tests/usecases/, tests/personas/ and modules/ in place (ruff replaces black + isort)
-	$(VENV)/bin/ruff format backend/ scripts/ tests/acceptance/ tests/ground_truth/ tests/usecases/ tests/personas/ $$(test -d modules && echo modules/)
-	$(VENV)/bin/ruff check backend/ scripts/ tests/acceptance/ tests/ground_truth/ tests/usecases/ tests/personas/ $$(test -d modules && echo modules/) --fix
+format: ## Format and auto-fix backend/, scripts/, tests/acceptance/, tests/ground_truth/, tests/usecases/, tests/personas/, relay/ and modules/ in place (ruff replaces black + isort)
+	$(VENV)/bin/ruff format backend/ scripts/ tests/acceptance/ tests/ground_truth/ tests/usecases/ tests/personas/ relay/ $$(test -d modules && echo modules/)
+	$(VENV)/bin/ruff check backend/ scripts/ tests/acceptance/ tests/ground_truth/ tests/usecases/ tests/personas/ relay/ $$(test -d modules && echo modules/) --fix
 
 .PHONY: openapi
 # Three fixtures from one tool: the dashboard's URL-guard dump (every route the
@@ -267,7 +267,10 @@ openapi: ## Regenerate the OpenAPI fixtures: URL guard, core and full snapshots
 # lands on the same version in both -- the full image installs one lock on top
 # of the other, and a disagreement would mean the second install silently
 # replaced a package the first one resolved.
-lock: lock-runtime lock-modules ## Regenerate both requirements locks
+#
+# And the flag relay's image's lock, resolved with runtime.lock as a
+# constraint, so it comes after lock-runtime here.
+lock: lock-runtime lock-modules lock-relay ## Regenerate the requirements locks
 	$(PY) scripts/check_requirements_lock.py
 
 .PHONY: lock-runtime
@@ -290,6 +293,19 @@ lock-modules: $(VENV)/bin/uv ## Regenerate modules/requirements.lock from module
 	else \
 		echo "no modules/requirements.txt -- this is a core checkout"; \
 	fi
+
+.PHONY: lock-relay
+# The flag relay's image (relay/Dockerfile) installs relay/requirements.lock.
+# runtime.lock is the constraint, so every package in it is one the API image
+# ships at the same version, which is what lets that lock's licence record and
+# advisory audit stand for this one; check_requirements_lock.py fails when
+# they differ. .github/workflows/dependabot-lock.yml runs these same flags,
+# and backend/tests/unit/infrastructure/test_relay_image.py holds them equal.
+lock-relay: $(VENV)/bin/uv ## Regenerate relay/requirements.lock from relay/requirements.txt
+	$(VENV)/bin/uv pip compile relay/requirements.txt --universal --generate-hashes \
+		--python-version 3.11 --constraint backend/requirements/runtime.lock \
+		--custom-compile-command "make lock" \
+		-o relay/requirements.lock
 
 .PHONY: installer-pins
 # The AWS installer beta's pins (deploy/aws-installer/pins/), the one command for both: the

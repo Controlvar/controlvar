@@ -4,9 +4,9 @@
 The tiers exist because "does this ship?" is the question that decides how much
 an advisory matters, and the answer is knowable:
 
-* **shipped** -- ``backend/requirements/runtime.lock`` and
-  ``modules/requirements.lock``, the hashed closures the images install
-  verbatim. Any advisory here fails, and no exception can be written for one:
+* **shipped** -- ``backend/requirements/runtime.lock``,
+  ``modules/requirements.lock`` and ``relay/requirements.lock``, the hashed
+  closures the images install verbatim. Any advisory here fails, and no exception can be written for one:
   shipping a known vulnerability is not a decision a config file should be able
   to express.
 * **development** -- ``backend/requirements.txt``, what every test job and
@@ -62,7 +62,7 @@ def canonical(name: str) -> str:
 
 IGNORE_FILE = ROOT / "security" / "dependency-audit.toml"
 
-#: Everything that is deployed somewhere. The two image locks are hashed and
+#: Everything that is deployed somewhere. The three image locks are hashed and
 #: are the exact artefacts pip installs; the Lambda closures are zipped and
 #: uploaded to AWS by CDK, which makes them shipped by any reading of the word
 #: even though no image contains them (.dockerignore excludes backend/lambda).
@@ -77,6 +77,8 @@ IGNORE_FILE = ROOT / "security" / "dependency-audit.toml"
 SHIPPED_FILES = (
     Path("backend/requirements/runtime.lock"),
     Path("modules/requirements.lock"),
+    # The flag relay's image (relay/Dockerfile) installs this one, hashed.
+    Path("relay/requirements.lock"),
     Path("backend/lambda/event_processor/requirements.txt"),
     Path("backend/lambda/feature_flag_evaluation/requirements.txt"),
 )

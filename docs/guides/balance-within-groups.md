@@ -132,6 +132,8 @@ results and their decision do not change.
 - `groups` has one row per group, built as a breakdown's rows are: the groups with the most users,
   then `other` and `unknown`, each with a p-value and the Bonferroni threshold over the rows
   returned. Per variant, the rows add up to every user assigned.
+- For a revenue, count, duration or custom primary metric each row's `mean` is the group's mean
+  per user and its p-value Welch's t-test, as in a breakdown, and `groups.analysis` is `mean`.
 - `overall` gives one estimate per treatment of the primary metric: each group's difference from
   the control, weighted by the group's share of all the users. Its interval is at the
   experiment's confidence level, and the treatments are corrected together with the experiment's
@@ -158,6 +160,8 @@ shown by name.
   says so, out of those users, and links to [Assign users](#assign-users).
 - When `users_outside_blocks` is not 0, a note gives it out of all the users and links to
   [Users assigned without balancing](#users-assigned-without-balancing).
+- For a revenue, count, duration or custom primary metric the groups' column is headed with the
+  metric's value per user, such as **Revenue per user**, and shows amounts, not percentages.
 - **All groups, weighted by size** gives `overall`: each variant's users and each treatment's
   difference from the control in percentage points, with its interval and p-value. It names no
   winner: the experiment's results keep their decision. When `overall` is `null`, it says why.

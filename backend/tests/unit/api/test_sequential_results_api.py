@@ -240,6 +240,8 @@ def _results_experiment(mock_db, enabled: bool):
     experiment.sequential_testing_enabled = enabled
     experiment.sequential_testing_method = "msprt"
     experiment.sequential_testing_config = {"tau_squared": 0.001}
+    # No metric: the analysis reads the counts these tests give it.
+    experiment.metric_definitions = []
     experiment.start_date = datetime(2026, 1, 1, tzinfo=timezone.utc)
     return experiment
 
@@ -267,6 +269,8 @@ class TestSequentialTestingInResults:
             ),
         ):
             MockCls.return_value.get_experiment_results.return_value = results
+            # The sequential block reads the lead metric off the class (#2383).
+            MockCls.lead_metric.side_effect = AnalysisService.lead_metric
             return client.get(
                 f"/api/v1/results/{EXPERIMENT_UUID}",
                 params={"use_cache": "false", **kw},
@@ -468,6 +472,7 @@ class TestGetSequentialResults:
             mock_experiment.sequential_testing_enabled = True
             mock_experiment.sequential_testing_method = "msprt"
             mock_experiment.sequential_testing_config = {"tau_squared": 0.001}
+            mock_experiment.metric_definitions = []
             mock_experiment.status.value = "active"
             mock_experiment.start_date = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
@@ -522,6 +527,7 @@ class TestGetSequentialResults:
             mock_experiment.sequential_testing_enabled = True
             mock_experiment.sequential_testing_method = "msprt"
             mock_experiment.sequential_testing_config = {"tau_squared": 0.001}
+            mock_experiment.metric_definitions = []
             mock_experiment.status.value = "active"
             mock_experiment.start_date = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
@@ -565,6 +571,7 @@ class TestGetSequentialResults:
             mock_experiment.sequential_testing_enabled = True
             mock_experiment.sequential_testing_method = "msprt"
             mock_experiment.sequential_testing_config = {"tau_squared": 0.001}
+            mock_experiment.metric_definitions = []
             mock_experiment.status.value = "active"
             mock_experiment.start_date = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
@@ -627,6 +634,7 @@ class TestGetSequentialResults:
             mock_experiment.sequential_testing_enabled = True
             mock_experiment.sequential_testing_method = "msprt"
             mock_experiment.sequential_testing_config = {"tau_squared": 0.001}
+            mock_experiment.metric_definitions = []
             mock_experiment.status.value = "active"
             mock_experiment.start_date = datetime(2026, 1, 1, tzinfo=timezone.utc)
 

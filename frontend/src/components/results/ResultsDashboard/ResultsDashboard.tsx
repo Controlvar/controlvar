@@ -3,6 +3,7 @@ import { ResultsService } from '@/services/results';
 import { ExperimentsService } from '@/services/experiments';
 import {
   BalancedGroupsResponse,
+  BayesianResultsResponse,
   CorrectionMethod,
   ExperimentResultsResponse,
   DailyResultsResponse,
@@ -34,12 +35,14 @@ import { BalanceWithin } from '@/types/experiments';
 import {
   analysedAsMean,
   meanDescription,
+  meanLabelForType,
   rateDescription,
 } from '@/components/results/shared/resultFormat';
 import { SequentialTestingResponse } from '@/types/sequential';
 import { ExperimentSummary } from './ExperimentSummary';
 import { SrmNotice } from './SrmNotice';
 import { ConversionWindowNotices } from './ConversionWindowNotice';
+import { ResultsRefresh } from './ResultsRefresh';
 import { BayesianPanel } from '@/components/results/Bayesian/BayesianPanel';
 import { SampleSizeMeter } from './SampleSizeMeter';
 import { ConversionChart } from '@/components/results/Visualizations/ConversionChart';
@@ -82,10 +85,18 @@ interface ExperimentReading {
   /**
    * Whether a lower value is better for the primary metric, the one the
    * sequential analysis runs on. Undefined when the experiment could not be
-   * read, has no metric, or the metric is not a conversion (the analysis then
-   * compares the share of users who sent the event, not the metric's value).
+   * read, has no metric, or the metric is not a conversion (an older server's
+   * analysis then compares the share of users who sent the event, not the
+   * metric's value). A server that compares a mean says so in the analysis's
+   * `analysis`, and the tab reads `metricReadings` instead.
    */
   lowerIsBetter: boolean | undefined;
+  /**
+   * Each metric's type and direction by metric id, for the sequential
+   * analysis of a mean metric (`analysis: "mean"` names its `metric_id`).
+   * Empty when the experiment could not be read.
+   */
+  metricReadings: Record<string, MetricReading>;
   /**
    * Each metric's event name by metric id (a result's metric_id is the
    * metric's id), so a note can name the event. Empty when the experiment
@@ -124,6 +135,47 @@ function variantNamesOf(variants: { id?: string; name?: string }[] | undefined):
   return names;
 }
 
+/** A metric's type and whether a lower value is better. */
+interface MetricReading {
+  metricType: string;
+  lowerIsBetter: boolean;
+}
+
+/**
+ * Each metric's type and direction by its id. The API always sends
+ * `lower_is_better`; a missing value is its default, false.
+ */
+function metricReadingsOf(
+  metrics: { id?: string; metric_type?: string; lower_is_better?: boolean }[],
+): Record<string, MetricReading> {
+  const readings: Record<string, MetricReading> = {};
+  for (const m of metrics) {
+    if (typeof m.id === 'string' && typeof m.metric_type === 'string') {
+      readings[m.id] = { metricType: m.metric_type, lowerIsBetter: m.lower_is_better ?? false };
+    }
+  }
+  return readings;
+}
+
+/**
+ * What the Sequential tab says about the metric its analysis compared. For a
+ * mean (`analysis: "mean"`) that is the metric `metric_id` names: its
+ * direction, and its label ("revenue per user"), since the interval is then in
+ * the metric's unit. Otherwise the primary conversion's direction, as before.
+ */
+function sequentialMetricProps(
+  sequential: SequentialTestingResponse,
+  lowerIsBetter: boolean | undefined,
+  metricReadings: Record<string, MetricReading>,
+): { lowerIsBetter: boolean | undefined; meanLabel?: string } {
+  if (sequential.analysis !== 'mean') return { lowerIsBetter };
+  const reading = sequential.metric_id ? metricReadings[sequential.metric_id] : undefined;
+  return {
+    lowerIsBetter: reading?.lowerIsBetter,
+    meanLabel: meanLabelForType(reading?.metricType ?? ''),
+  };
+}
+
 /** Each metric's event name by its id; metrics without one are left out. */
 function eventNamesOf(metrics: { id?: string; event_name?: string }[]): Record<string, string> {
   const names: Record<string, string> = {};
@@ -151,14 +203,18 @@ async function readExperiment(experimentId: string): Promise<ExperimentReading> 
         ? experiment.sequential_testing_enabled
         : undefined;
     // The same metric the server picks for the sequential analysis: the
-    // primary one, else the first. The API always sends `lower_is_better`; a
-    // missing value is its default, false.
+    // primary one, else the first. The server lists `metrics` by name in
+    // code-point order, as GET /results orders them after the primary, so that
+    // is the metric the results lead with. The API always sends
+    // `lower_is_better`; a missing value is its default, false.
     //
-    // The analysis counts the users who sent the metric's event, whatever the
-    // metric_type, so its interval is a difference in the share of users. Only
-    // for a conversion metric is that share the metric itself; for a duration,
-    // count, revenue or custom metric a drop in it can mean the event stopped
-    // firing, so the direction is left unknown and the banner does not judge.
+    // An older server's analysis counts the users who sent the metric's
+    // event, whatever the metric_type, so its interval is a difference in the
+    // share of users. Only for a conversion metric is that share the metric
+    // itself; for a duration, count, revenue or custom metric a drop in it can
+    // mean the event stopped firing, so the direction is left unknown and the
+    // banner does not judge. A server that compares the metric's mean says
+    // `analysis: "mean"`, and the tab reads that metric in `metricReadings`.
     const metrics = experiment?.metrics ?? [];
     const sequentialMetric = metrics.find((m) => m.is_primary) ?? metrics[0];
     const lowerIsBetter =
@@ -166,6 +222,7 @@ async function readExperiment(experimentId: string): Promise<ExperimentReading> 
         ? (sequentialMetric.lower_is_better ?? false)
         : undefined;
     const eventNames = eventNamesOf(metrics);
+    const metricReadings = metricReadingsOf(metrics);
     const balance = experiment?.balance_within;
     const balanceWithin = balances(balance) ? balance : null;
     const cupedMethod = cupedMethodOf(experiment?.variance_reduction_config);
@@ -179,6 +236,7 @@ async function readExperiment(experimentId: string): Promise<ExperimentReading> 
         bayesianEnabled,
         sequentialEnabled,
         lowerIsBetter,
+        metricReadings,
         eventNames,
         balanceWithin,
         cupedMethod,
@@ -190,6 +248,7 @@ async function readExperiment(experimentId: string): Promise<ExperimentReading> 
       bayesianEnabled,
       sequentialEnabled,
       lowerIsBetter,
+      metricReadings,
       eventNames,
       balanceWithin,
       cupedMethod,
@@ -203,6 +262,7 @@ async function readExperiment(experimentId: string): Promise<ExperimentReading> 
     bayesianEnabled: undefined,
     sequentialEnabled: undefined,
     lowerIsBetter: undefined,
+    metricReadings: {},
     eventNames: {},
     balanceWithin: null,
     cupedMethod: null,
@@ -218,6 +278,27 @@ export const BREAKDOWN_FAILED =
   'The breakdown could not be computed. Try again; if it keeps failing, check the API logs.';
 export const RESULTS_SERVER_ERROR =
   'The server could not compute the results. Try again; if it keeps failing, check the API logs.';
+
+/** The Trends tab's text when the daily series could not be loaded. */
+export const DAILY_LOAD_FAILED =
+  'The daily series could not be loaded. The other tabs are not affected.';
+export const DAILY_BUSY =
+  'Another daily series is being computed on the server. Try again in a few seconds.';
+
+/**
+ * The daily series, or why it could not be loaded: its failure is the Trends
+ * tab's, never the page's.
+ */
+async function loadDaily(
+  experimentId: string,
+): Promise<{ daily: DailyResultsResponse | null; error: string | null }> {
+  try {
+    return { daily: await ResultsService.getDailyResults(experimentId), error: null };
+  } catch (e) {
+    const busy = e instanceof ApiError && e.status === 503;
+    return { daily: null, error: busy ? DAILY_BUSY : DAILY_LOAD_FAILED };
+  }
+}
 
 /**
  * Fixed copy for a failed results load. The server's text is never shown: a
@@ -252,8 +333,9 @@ function primaryMetricHeading(metric: MetricResult): string {
 
 /**
  * In the Bayesian panel, under its heading, when the primary metric is
- * analysed as a mean: the Bayesian analysis stays on the share of users who
- * sent the metric's event.
+ * analysed as a mean and the Bayesian block does not say `analysis` (an older
+ * server): that analysis is of the share of users who sent the metric's
+ * event. The panel shows it only then.
  */
 function bayesianShareNote(metric: MetricResult, eventName?: string): React.ReactNode {
   return (
@@ -263,6 +345,37 @@ function bayesianShareNote(metric: MetricResult, eventName?: string): React.Reac
       {meanDescription(metric)}.
     </>
   );
+}
+
+/**
+ * What the Bayesian panel calls the mean it compares ("revenue per user"),
+ * when the analysis compares means (`analysis: "mean"`): the label of the
+ * metric `metric_id` names. Undefined otherwise, or when the results do not
+ * carry that metric (the panel then says "mean per user").
+ */
+function bayesianMeanLabel(
+  bayesian: BayesianResultsResponse | null | undefined,
+  metrics: MetricResult[],
+): string | undefined {
+  if (bayesian?.analysis !== 'mean' || !bayesian.metric_id) return undefined;
+  const metric = metrics.find((m) => m.metric_id === bayesian.metric_id);
+  return metric ? meanDescription(metric) : undefined;
+}
+
+/**
+ * What the Trends chart's points are per user ("revenue per user"), when the
+ * daily series reads a mean (`analysis: "mean"`): the label of the metric
+ * `metric_id` names, or "mean per user" when the results do not carry it.
+ * Undefined for a series of rates, and from a server that does not say
+ * `analysis`: the tab then keeps its rate heading.
+ */
+function trendMeanLabel(
+  daily: DailyResultsResponse | null,
+  metrics: MetricResult[],
+): string | undefined {
+  if (daily?.analysis !== 'mean') return undefined;
+  const metric = metrics.find((m) => m.metric_id === daily.metric_id);
+  return metric ? meanDescription(metric) : 'mean per user';
 }
 
 /**
@@ -332,6 +445,9 @@ function LoadingSkeleton() {
 export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardProps) {
   const [results, setResults] = useState<ExperimentResultsResponse | null>(null);
   const [daily, setDaily] = useState<DailyResultsResponse | null>(null);
+  // A daily series that could not be loaded fails its own tab, not the page:
+  // a mean's series is computed one at a time and answers 503 while busy.
+  const [dailyError, setDailyError] = useState<string | null>(null);
   // The sample size loads on its own, outside the page's Promise.all (#666):
   // when it fails, the Sample Size tab says so and the rest of the page renders.
   const [sampleSize, setSampleSize] = useState<SampleSizeResult | null>(null);
@@ -350,6 +466,7 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
   const plannedSampleRequest = useRef(0);
   const [sequential, setSequential] = useState<SequentialTestingResponse | null>(null);
   const [lowerIsBetter, setLowerIsBetter] = useState<boolean | undefined>(undefined);
+  const [metricReadings, setMetricReadings] = useState<Record<string, MetricReading>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>(initialTab ?? 'overview');
@@ -451,12 +568,10 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
           ? ResultsService.getResults(experimentId, settings)
           : ResultsService.getResults(experimentId);
       });
-      const [r, d] = await Promise.all([
-        resultsRequest,
-        ResultsService.getDailyResults(experimentId),
-      ]);
+      const [r, d] = await Promise.all([resultsRequest, loadDaily(experimentId)]);
       setResults(r);
-      setDaily(d);
+      setDaily(d.daily);
+      setDailyError(d.error);
 
       // The results carry the sequential block whenever sequential testing is
       // on. The dedicated route is asked only when the experiment says it is
@@ -464,8 +579,10 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
       // an analysis that failed). When it is off, that route answers 404, and
       // asking it anyway logged a failed request on every results page (#919).
       // `readExperiment` never rejects, so this await is immediate.
-      const { sequentialEnabled, lowerIsBetter: lower } = await experimentRequest;
+      const { sequentialEnabled, lowerIsBetter: lower, metricReadings: readings } =
+        await experimentRequest;
       setLowerIsBetter(lower);
+      setMetricReadings(readings);
       if (r.sequential_testing) {
         setSequential(r.sequential_testing);
       } else if (sequentialEnabled === true) {
@@ -484,8 +601,9 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
     }
   }, [experimentId, fetchSampleSize]);
 
-  // Issue #28: Fetch breakdown when dimension changes
-  const fetchBreakdown = useCallback(async (dim: string | null) => {
+  // Issue #28: Fetch breakdown when dimension changes. `fresh` (Refresh
+  // results) computes a key's breakdown now instead of taking the cached one.
+  const fetchBreakdown = useCallback(async (dim: string | null, fresh = false) => {
     const request = ++breakdownRequest.current;
     if (!dim) {
       setBreakdown(null);
@@ -504,10 +622,10 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
         setBalancedGroups(b);
         setBreakdown(null);
       } else {
-        const r = await ResultsService.getResults(
-          experimentId,
-          stored ? { breakdown: dim, ...stored } : { breakdown: dim }
-        );
+        const query = stored ? { breakdown: dim, ...stored } : { breakdown: dim };
+        const r = fresh
+          ? await ResultsService.getResults(experimentId, query, { fresh: true })
+          : await ResultsService.getResults(experimentId, query);
         if (request !== breakdownRequest.current) return;
         setBreakdown(r.breakdown ?? null);
         setBalancedGroups(null);
@@ -588,6 +706,93 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
     [fetchSegment],
   );
 
+  // Refresh results (ResultsRefresh). Every panel that shows the experiment's
+  // data is asked again at once. The results and Trends stay on screen until
+  // the new ones arrive; a chosen segment, a breakdown and the CUPED tab show
+  // their own loading state while they are asked again:
+  // - the results (summary card, sample ratio and window lines, Overview,
+  //   Bayesian panel) are computed now, with the stored settings the page
+  //   already read: a refresh does not read the experiment again, so settings
+  //   changed since the page loaded need a reload;
+  // - the Sequential tab takes the new results' block or, when they carry
+  //   none and the page showed one, its own route's answer again;
+  // - the Trends series is asked again;
+  // - a breakdown by a key is computed now, and the balanced groups are asked
+  //   again, both through the breakdown's request counter;
+  // - a chosen segment's results are asked again;
+  // - the Sample Size tab is asked again with what was typed on it, and the
+  //   Planned sample card with nothing typed;
+  // - the CUPED tab is asked again once it has been opened.
+  // Only the latest refresh or page load may write the results.
+  const refreshRequest = useRef(0);
+  useEffect(() => {
+    if (loading) refreshRequest.current += 1;
+  }, [loading]);
+
+  const refreshPlannedSample = useCallback(async () => {
+    const request = ++plannedSampleRequest.current;
+    try {
+      const s = await ResultsService.getSampleSize(experimentId);
+      if (request === plannedSampleRequest.current) setPlannedSample(s);
+    } catch {
+      if (request === plannedSampleRequest.current) setPlannedSample(null);
+    }
+  }, [experimentId]);
+
+  const refreshCuped = cuped.state.status !== 'idle' ? cuped.retry : null;
+
+  const refresh = useCallback(async () => {
+    const request = ++refreshRequest.current;
+    if (selectedBreakdown) void fetchBreakdown(selectedBreakdown, true);
+    if (segmentId) void fetchSegment(segmentId);
+    void fetchSampleSize(sampleSizeOverrides);
+    if (Object.keys(sampleSizeOverrides).length > 0) void refreshPlannedSample();
+    if (refreshCuped) void refreshCuped();
+    let r: ExperimentResultsResponse;
+    let d: DailyResultsResponse;
+    try {
+      [r, d] = await Promise.all([
+        stored
+          ? ResultsService.getResults(experimentId, stored, { fresh: true })
+          : ResultsService.getResults(experimentId, undefined, { fresh: true }),
+        ResultsService.getDailyResults(experimentId),
+      ]);
+    } catch (e) {
+      if (request !== refreshRequest.current) return;
+      // As on a page load, no access or no experiment replaces the page.
+      if (e instanceof ApiError && (e.status === 403 || e.status === 404)) {
+        setError(resultsErrorMessage(e));
+        return;
+      }
+      throw e;
+    }
+    if (request !== refreshRequest.current) return;
+    setResults(r);
+    setDaily(d);
+    if (r.sequential_testing) {
+      setSequential(r.sequential_testing);
+    } else if (sequential) {
+      try {
+        const s = await ResultsService.getSequentialResults(experimentId);
+        if (request === refreshRequest.current) setSequential(s);
+      } catch {
+        if (request === refreshRequest.current) setSequential(null);
+      }
+    }
+  }, [
+    experimentId,
+    stored,
+    sequential,
+    selectedBreakdown,
+    fetchBreakdown,
+    segmentId,
+    fetchSegment,
+    sampleSizeOverrides,
+    fetchSampleSize,
+    refreshPlannedSample,
+    refreshCuped,
+  ]);
+
   // The request-state buttons unmount; focus goes to the picker, never the page.
   const focusPicker = () => document.getElementById(PICKER_ID)?.focus();
 
@@ -615,6 +820,7 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
 
   const primaryMetric = results.metrics.find((m) => m.is_primary) ?? results.metrics[0];
   const primaryAsMean = primaryMetric ? analysedAsMean(primaryMetric) : false;
+  const dailyMeanLabel = trendMeanLabel(daily, results.metrics);
   // What the Breakdowns tab shows for the choice: a balanced experiment's
   // balanced groups, or a breakdown by a key.
   const showsBalanced = selectedBreakdown === BALANCED_BREAKDOWN;
@@ -666,6 +872,8 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
 
   return (
     <div className="space-y-6" data-testid="results-dashboard">
+      <ResultsRefresh computedAt={results.computed_at} onRefresh={refresh} />
+
       <div className="space-y-2">
         <ResultsSegmentPicker
           value={segmentId}
@@ -798,7 +1006,7 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
         {activeTab === 'live' && live && (
           <section aria-label="Live streaming results" data-testid="live-tab-panel">
             {allUsersNote}
-            <LiveResultsPanel experimentId={experimentId} />
+            <LiveResultsPanel experimentId={experimentId} metrics={results.metrics} />
           </section>
         )}
 
@@ -861,6 +1069,7 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
                   ? bayesianShareNote(primaryMetric, eventNames[primaryMetric.metric_id])
                   : undefined
               }
+              meanLabel={bayesianMeanLabel(results.bayesian_results, results.metrics)}
             />
           </div>
         )}
@@ -869,9 +1078,31 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
           <section aria-label="Trends over time">
             {allUsersNote}
             <h3 className="text-base font-semibold text-slate-800 mb-4">
-              Daily Trends
+              {dailyMeanLabel ? `Daily Trends — ${dailyMeanLabel}` : 'Daily Trends'}
             </h3>
-            <TrendChart series={daily?.series ?? []} />
+            {dailyError ? (
+              <div className="space-y-3 text-sm" data-testid="trend-error" role="alert">
+                <p className="text-red-700 font-medium">{dailyError}</p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void loadDaily(experimentId).then((d) => {
+                      setDaily(d.daily);
+                      setDailyError(d.error);
+                    })
+                  }
+                  className="px-3 py-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+                >
+                  Try again
+                </button>
+              </div>
+            ) : (
+              <TrendChart
+                series={daily?.series ?? []}
+                analysis={daily?.analysis}
+                meanLabel={dailyMeanLabel}
+              />
+            )}
           </section>
         )}
 
@@ -931,7 +1162,7 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
             </h3>
             <SequentialMonitor
               data={sequential}
-              lowerIsBetter={lowerIsBetter}
+              {...sequentialMetricProps(sequential, lowerIsBetter, metricReadings)}
               srmWarning={results.srm?.warning === true}
             />
           </section>
@@ -972,11 +1203,15 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
               )}
 
               {!breakdownLoading && !showsBalanced && breakdown && (
-                <SegmentComparisonTable breakdown={breakdown} />
+                <SegmentComparisonTable breakdown={breakdown} metrics={results.metrics} />
               )}
 
               {!breakdownLoading && showsBalanced && balancedGroups && balanceWithin && (
-                <BalancedGroupsView setting={balanceWithin} data={balancedGroups} />
+                <BalancedGroupsView
+                  setting={balanceWithin}
+                  data={balancedGroups}
+                  metrics={results.metrics}
+                />
               )}
 
               {!breakdownLoading && breakdownFailed && selectedBreakdown && (

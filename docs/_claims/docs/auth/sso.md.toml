@@ -4,13 +4,6 @@
 document = "docs/auth/sso.md"
 
 [[unit]]
-text = "Two of them, GET /api/v1/auth/sso/login and POST /api/v1/auth/sso/exchange, are beta: both are marked x-stability: beta, so their request and response may still change."
-by = [
-    "test:modules/backend/tests/unit/api/test_sso_dashboard_routes_are_beta.py::test_sso_login_is_beta",
-    "test:modules/backend/tests/unit/api/test_sso_dashboard_routes_are_beta.py::test_sso_exchange_is_beta",
-]
-
-[[unit]]
 text = "SSO Guide"
 by = ["exempt:label"]
 
@@ -37,10 +30,6 @@ text = "See Modules and profiles for what each profile includes and how to run t
 by = ["exempt:navigation"]
 
 [[unit]]
-text = "The sso module adds Single Sign-On (SSO) through OpenID Connect (OIDC) and OAuth 2 providers; it is part of the full profile and, like every module, Apache-2.0."
-by = ["test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_sso_is_a_module_of_the_full_profile_under_apache_2"]
-
-[[unit]]
 text = "An administrator creates one SSO configuration per email domain; users of that domain then sign in through the identity provider (IdP) instead of with a password."
 by = ["test:modules/backend/tests/integration/api/test_sso_api.py::TestCreateSSOConfig::test_duplicate_domain_returns_409"]
 
@@ -51,24 +40,6 @@ by = ["test:modules/backend/tests/unit/services/test_sso_settings_checks_and_mes
 [[unit]]
 text = "When AUTH_PROVIDER is cognito, an SSO sign-in does not sign the user in (#707)."
 by = ["test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_an_sso_session_is_a_local_token_that_cognito_does_not_accept"]
-
-[[unit]]
-text = "SAML 2.0 sign-in is not available yet; use OIDC"
-by = [
-    "test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py::test_a_saml_acs_token_is_still_not_a_session",
-    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_saml_only_domain_goes_back_as_sso_saml_only",
-]
-
-[[unit]]
-text = "A SAML configuration can be created, and its metadata and ACS are served, but a SAML sign-in does not give the user a session."
-by = [
-    "test:modules/backend/tests/integration/api/test_saml_acs_answers.py::test_the_token_the_acs_returns_is_not_a_session",
-    "test:modules/backend/tests/integration/api/test_sso_api.py::TestSAMLMetadata::test_returns_xml_for_saml_config",
-]
-
-[[unit]]
-text = "Use an OIDC configuration (okta, google or github) for sign-in."
-by = ["exempt:instruction"]
 
 [[unit]]
 text = "Supported Providers"
@@ -104,13 +75,6 @@ by = [
 ]
 
 [[unit]]
-text = "saml | SAML 2.0 | not available yet: use OIDC | the groups attribute of the assertion"
-by = [
-    "test:modules/backend/tests/integration/api/test_saml_acs_answers.py::test_the_token_the_acs_returns_is_not_a_session",
-    "test:modules/backend/tests/unit/services/test_sso_service.py::TestParseSAMLResponse::test_response_contains_groups",
-]
-
-[[unit]]
 text = "microsoft, azure_ad, onelogin | -- | not supported yet | --"
 by = [
     "test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py::test_unsupported_providers_are_refused_at_login_and_callback",
@@ -125,37 +89,12 @@ by = [
 ]
 
 [[unit]]
-text = "SAML 2.0 sign-in is not available yet; use OIDC (for Okta, the okta provider type)."
-by = [
-    "test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py::test_a_saml_acs_token_is_still_not_a_session",
-    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_saml_only_domain_goes_back_as_sso_saml_only",
-]
-
-[[unit]]
 text = "Google and GitHub send no groups, so a role_mapping has no effect on their sign-ins: see Group-to-Role Mapping."
 by = ["test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_only_okta_asks_for_groups_among_the_sign_in_providers"]
 
 [[unit]]
 text = "Overview"
 by = ["exempt:label"]
-
-[[unit]]
-text = "A user signs in from the dashboard, through an OIDC or OAuth 2 provider."
-by = ["test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_dashboard_sign_in_hands_off_a_code_not_the_token"]
-
-[[unit]]
-text = "(SAML 2.0 sign-in is not available yet; use OIDC.)"
-by = [
-    "test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py::test_a_saml_acs_token_is_still_not_a_session",
-    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_saml_only_domain_goes_back_as_sso_saml_only",
-]
-
-[[unit]]
-text = "The platform checks what comes back: that an OIDC sign-in was started in this browser and its ID token, or a SAML assertion's signature."
-by = [
-    "test:modules/backend/tests/integration/api/test_sso_api.py::TestOIDCCallbackStateIsMandatory::test_a_state_without_its_browsers_cookie_is_refused",
-    "test:modules/backend/tests/integration/api/test_sso_oidc_flow.py::test_an_id_token_that_is_not_this_logins_is_refused",
-]
 
 [[unit]]
 text = "It takes an email address the provider vouches for, and accepts it only in the configuration's own domain."
@@ -199,27 +138,126 @@ text = "saml | the ACS URL (Assertion Consumer Service; Single sign-on URL in Ok
 by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot"]
 
 [[unit]]
-text = "saml | the SP entity ID (Audience URI in Okta, Identifier in Azure) | the value of SAML_SP_ENTITY_ID"
-by = ["test:modules/backend/tests/unit/services/test_sso_service.py::TestGenerateSAMLMetadata::test_contains_sp_entity_id"]
+text = "saml | the SP entity ID (Audience URI in Okta, Identifier in Azure) | {PUBLIC_BASE_URL}/api/v1/auth/sso/saml/{config_id}/metadata"
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_the_metadata_names_the_configurations_own_entity_id_and_acs_url",
+    "test:modules/backend/tests/unit/services/test_sso_service.py::TestGenerateSAMLMetadata::test_contains_sp_entity_id",
+]
+
+[[unit]]
+text = "saml | the SP metadata URL, for an IdP that reads metadata | the same URL as the SP entity ID"
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_the_metadata_names_the_configurations_own_entity_id_and_acs_url",
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_the_administrators_order_create_inactive_then_activate",
+]
 
 [[unit]]
 text = "When PUBLIC_BASE_URL is not set, the OIDC redirect URI is built from the request's own scheme and Host instead, which behind a proxy is usually not the URL the IdP has registered."
 by = ["test:modules/backend/tests/unit/api/test_sso_redirect_uri.py::test_without_the_setting_it_still_falls_back_to_the_request"]
 
 [[unit]]
-text = "The SP metadata document, GET /api/v1/auth/sso/saml/{config_id}/metadata, advertises SAML_SP_ENTITY_ID and SAML_SP_ACS_URL."
+text = "Each SAML configuration has its own entity ID and ACS URL, built from PUBLIC_BASE_URL and the configuration's id, never from the request, so two configurations never share them."
 by = [
-    "test:modules/backend/tests/unit/services/test_sso_service.py::TestGenerateSAMLMetadata::test_contains_sp_entity_id",
-    "test:modules/backend/tests/unit/services/test_sso_service.py::TestGenerateSAMLMetadata::test_contains_acs_url_or_sp_info",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_two_saml_configurations_each_name_their_own_values",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_the_values_come_from_public_base_url_whatever_host_the_request_names",
+    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_each_configuration_is_checked_against_its_own_acs_url_and_entity_id",
 ]
 
 [[unit]]
-text = "SAML_SP_ACS_URL is one value for the whole deployment, not one per configuration, and incoming assertions are checked against it: set it to the ACS URL above."
+text = "They change when PUBLIC_BASE_URL changes, and a configuration deleted and created again has a new id: register the new values with the IdP."
 by = [
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_the_acs_url_is_one_setting_for_every_configuration",
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_each_check_refuses_an_assertion_that_fails_it",
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_an_assertion_that_passes_every_check_is_accepted",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_a_response_for_one_configuration_is_accepted_at_its_acs_and_refused_at_another",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_two_saml_configurations_each_name_their_own_values",
 ]
+
+[[unit]]
+text = "The SP metadata document, GET /api/v1/auth/sso/saml/{config_id}/metadata, advertises the configuration's entity ID and ACS URL, the HTTP-POST binding, WantAssertionsSigned=\"true\", AuthnRequestsSigned=\"false\" and the emailAddress name ID format, and no single logout service."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_the_metadata_names_the_configurations_own_entity_id_and_acs_url",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_the_metadata_carries_what_an_idp_reads",
+]
+
+[[unit]]
+text = "It carries a validUntil two days ahead, so an IdP that re-reads the metadata fetches it again."
+by = ["test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_the_librarys_metadata_is_valid_for_two_days"]
+
+[[unit]]
+text = "It answers only while the configuration is active."
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestDeactivatedSAMLProvider::test_a_deactivated_config_stops_advertising_its_acs",
+    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_provisioning_cannot_be_turned_off_and_is_active_stops_sign_in",
+]
+
+[[unit]]
+text = "SAML needs PUBLIC_BASE_URL."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_both_routes_answer_501",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_the_metadata_answers_501",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_the_acs_answers_501",
+]
+
+[[unit]]
+text = "Without it, the metadata and the ACS answer 501 in every environment, with a detail that starts SAML single sign-on needs PUBLIC_BASE_URL, and the API logs an error."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_the_metadata_answers_501",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_the_acs_answers_501",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_both_routes_answer_501",
+]
+
+[[unit]]
+text = "That includes a staging or production deployment that sets ALLOWED_HOSTS and not PUBLIC_BASE_URL."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_the_metadata_answers_501",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_the_acs_answers_501",
+]
+
+[[unit]]
+text = "To set up a SAML configuration:"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Create it with is_active: false; it needs none of the IdP's values yet."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_an_incomplete_inactive_saml_configuration_saves",
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_an_incomplete_inactive_create_is_201",
+]
+
+[[unit]]
+text = "The response carries its id."
+by = ["test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_the_administrators_order_create_inactive_then_activate"]
+
+[[unit]]
+text = "Register its ACS URL and SP entity ID, above, with the IdP."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Set the IdP's entity_id, sso_url and x509_certificate, and is_active: true, with PUT /api/v1/auth/sso/configs/{config_id}."
+by = ["test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_the_administrators_order_create_inactive_then_activate"]
+
+[[unit]]
+text = "Upgrading from SAML_SP_ENTITY_ID and SAML_SP_ACS_URL"
+by = ["exempt:label"]
+
+[[unit]]
+text = "These two settings are gone."
+by = [
+    "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_the_setting_is_gone",
+    "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_no_module_reads_them",
+]
+
+[[unit]]
+text = "A deployment that still sets either one, in the environment or in the API's .env.dev, .env.test or .env.prod file, starts, logs one warning at start-up for each one it finds, and does not read it."
+by = [
+    "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_one_set_in_the_environment_is_warned_about_once",
+    "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_both_set_in_the_env_file_are_warned_about_once_each",
+    "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_the_settings_load_with_both_set",
+    "test:backend/tests/unit/core/test_config_environment.py::TestEnvFileTable::test_each_settings_class_reads_the_table_entry",
+    "test:backend/tests/unit/core/test_config_environment.py::TestEnvFileTable::test_staging_shares_the_production_file",
+]
+
+[[unit]]
+text = "Register each SAML configuration's own ACS URL and SP entity ID, above, with its IdP."
+by = ["exempt:instruction"]
 
 [[unit]]
 text = "Trying it on the Docker Compose stack"
@@ -297,28 +335,6 @@ by = [
 ]
 
 [[unit]]
-text = "The API finds the active OIDC configuration for the domain and redirects to its provider."
-by = [
-    "journey:sso-sign-in#signed-in",
-    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py",
-]
-
-[[unit]]
-text = "The provider returns to the same callback it always has, {PUBLIC_BASE_URL}/api/v1/auth/sso/oidc/{provider}/callback: nothing changes in the identity provider's registration."
-by = [
-    "test:modules/backend/tests/unit/api/test_sso_redirect_uri.py::test_the_uri_is_identical_whatever_the_request_claims",
-    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_dashboard_sign_in_hands_off_a_code_not_the_token",
-]
-
-[[unit]]
-text = "The callback redirects to <dashboard>/sso/complete#code=<hand-off code>."
-by = [
-    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_dashboard_sign_in_hands_off_a_code_not_the_token",
-    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_code_is_dead_after_sixty_seconds",
-    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_code_without_its_secret_is_refused",
-]
-
-[[unit]]
 text = "The code is valid for 60 seconds and is bound to the tab's secret."
 by = [
     "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_dashboard_sign_in_hands_off_a_code_not_the_token",
@@ -353,10 +369,6 @@ by = [
 ]
 
 [[unit]]
-text = "A domain whose only active configuration is SAML cannot start here: the dashboard says SAML sign-in is not available yet and to ask an administrator to set up OIDC sign-in (sso_saml_only)."
-by = ["test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_saml_only_domain_goes_back_as_sso_saml_only"]
-
-[[unit]]
 text = "A domain with more than one active OIDC configuration cannot sign in until an administrator removes the extra ones; the API logs a warning naming them, and the user sees sso_not_configured."
 by = ["test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_two_configs_for_one_domain_is_sso_not_configured_and_names_them"]
 
@@ -386,21 +398,6 @@ by = ["exempt:label"]
 text = "sso_expired | the sign-in took more than 10 minutes"
 by = [
     "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_an_expired_sign_in_is_sso_expired",
-    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_each_refusal_goes_back_with_its_own_code",
-]
-
-[[unit]]
-text = "sso_state | the callback did not carry the cookie of a sign-in this browser started, or its state did not match; also a hand-off code that was refused"
-by = [
-    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_state_mismatch_is_sso_state_at_the_logins_own_origin",
-    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_no_cookie_goes_to_the_primary_origin_as_sso_state",
-    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_each_refusal_goes_back_with_its_own_code",
-]
-
-[[unit]]
-text = "sso_idp_error | the provider returned an OAuth error (the page shows the code, e.g. access_denied)"
-by = [
-    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_the_idp_error_reaches_the_url_only_as_an_oauth_code",
     "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_each_refusal_goes_back_with_its_own_code",
 ]
 
@@ -449,29 +446,6 @@ by = [
 ]
 
 [[unit]]
-text = "sso_not_configured | no active OIDC configuration for the domain, or more than one; or the configuration was deactivated or deleted during the sign-in"
-by = [
-    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_an_unknown_domain_goes_back_as_sso_not_configured",
-    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_config_gone_since_the_login_is_sso_not_configured",
-    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_each_refusal_goes_back_with_its_own_code",
-]
-
-[[unit]]
-text = "sso_saml_only | the domain's only active configuration is SAML"
-by = [
-    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_saml_only_domain_goes_back_as_sso_saml_only",
-    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_each_refusal_goes_back_with_its_own_code",
-]
-
-[[unit]]
-text = "sso_failed | anything else, including a provider that is not supported yet"
-by = [
-    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_an_unsupported_provider_at_the_callback_is_sso_failed",
-    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_an_unexpected_error_is_sso_failed_with_the_request_id",
-    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_each_refusal_goes_back_with_its_own_code",
-]
-
-[[unit]]
 text = "sso_rate_limited | the dashboard's own code: the exchange was rate-limited"
 by = [
     "test:modules/frontend/src/tests/pages/sso-complete.test.tsx",
@@ -498,10 +472,6 @@ by = [
     "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_an_unexpected_error_is_sso_failed_with_the_request_id",
     "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_request_id_that_is_not_id_shaped_is_left_out",
 ]
-
-[[unit]]
-text = "A refusal in the callback is logged at WARNING with its sso_error, status, detail and request ID, and an unexpected error at ERROR with its traceback."
-by = ["test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_callback_refusals_and_failures_are_logged"]
 
 [[unit]]
 text = "The API log writes the callback's query values (the provider's code and state, and anything else it sends) as [redacted]."
@@ -606,31 +576,6 @@ by = [
 ]
 
 [[unit]]
-text = "SAML 2.0 sign-in is not available yet; use OIDC."
-by = [
-    "test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py::test_a_saml_acs_token_is_still_not_a_session",
-    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_saml_only_domain_goes_back_as_sso_saml_only",
-]
-
-[[unit]]
-text = "The identity provider POSTs a SAML assertion to the ACS, which checks it and creates or updates the account, but the JSON it answers with (access_token, token_type, user_id, email, role) is not a session: neither the API nor the dashboard accepts that token."
-by = [
-    "test:modules/backend/tests/integration/api/test_saml_acs_answers.py::test_the_token_the_acs_returns_is_not_a_session",
-    "test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py::test_a_saml_acs_token_is_still_not_a_session",
-]
-
-[[unit]]
-text = "The ACS does not redirect to the dashboard."
-by = [
-    "test:modules/backend/tests/integration/api/test_saml_acs_answers.py::test_the_token_the_acs_returns_is_not_a_session",
-    "test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py::test_a_saml_acs_token_is_still_not_a_session",
-]
-
-[[unit]]
-text = "A deactivated account is refused with 400 Inactive user, as the OIDC sign-in refuses it."
-by = ["test:modules/backend/tests/integration/api/test_saml_acs_answers.py::test_a_deactivated_account_is_refused_like_the_oidc_sign_in"]
-
-[[unit]]
 text = "API Endpoints"
 by = ["exempt:label"]
 
@@ -651,20 +596,6 @@ text = "GET | /api/v1/auth/sso/saml/{config_id}/metadata | SP metadata XML to gi
 by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
     "test:modules/backend/tests/integration/api/test_sso_api.py",
-]
-
-[[unit]]
-text = "POST | /api/v1/auth/sso/saml/{config_id}/acs | ACS: the IdP POSTs the SAML response here (HTTP-POST binding, form field SAMLResponse)"
-by = [
-    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
-    "test:modules/backend/tests/integration/api/test_sso_api.py",
-]
-
-[[unit]]
-text = "GET | /api/v1/auth/sso/login | Starts a dashboard sign-in: domain, return_to and handoff are all required, and a missing or malformed one is a 400. Rate-limited to 30 a minute"
-by = [
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_the_dashboard_sign_in_needs_domain_return_to_and_handoff",
-    "test:backend/tests/unit/middleware/test_route_rate_limits.py::test_the_sso_routes_take_ten_and_thirty_a_minute",
 ]
 
 [[unit]]
@@ -828,6 +759,28 @@ by = [
 ]
 
 [[unit]]
+text = "client_secret is stored encrypted, with a key derived from SECRET_KEY."
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_client_secret_storage.py::test_a_secret_created_through_the_api_is_stored_as_a_token",
+    "test:modules/backend/tests/integration/api/test_sso_client_secret_storage.py::test_a_secret_updated_through_the_api_is_stored_as_a_token",
+    "test:modules/backend/tests/unit/core/test_sso_secret.py::test_the_key_is_the_committed_derivation",
+]
+
+[[unit]]
+text = "It can be at most 1024 characters: a longer one is refused with 400 client_secret is longer than 1024 characters."
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_client_secret_storage.py::test_a_secret_over_1024_characters_is_refused_and_nothing_is_written",
+    "test:modules/backend/tests/integration/api/test_sso_client_secret_storage.py::test_a_secret_of_exactly_1024_characters_is_stored_and_read_back",
+]
+
+[[unit]]
+text = "After SECRET_KEY changes, enter each OIDC configuration's client secret again: until then its sign-ins end with sso_failed."
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_client_secret_storage.py::test_an_unreadable_secret_fails_only_the_token_exchange_with_one_log_line",
+    "test:modules/backend/tests/unit/core/test_sso_secret.py::test_a_token_that_cannot_be_verified_raises_and_returns_nothing",
+]
+
+[[unit]]
 text = "A configuration written by an earlier release keeps its org_domain as it was typed until an update sets org_domain; sign-in already compares it normalised."
 by = [
     "test:modules/backend/tests/integration/api/test_sso_org_domain_normalised.py::test_an_update_that_does_not_name_org_domain_leaves_it_as_stored",
@@ -839,8 +792,43 @@ text = "SAML Configuration"
 by = ["exempt:label"]
 
 [[unit]]
-text = "The response carries the configuration's id: the ACS URL to register is https://app.example.com/api/v1/auth/sso/saml/<id>/acs."
-by = ["test:modules/backend/tests/integration/api/test_sso_api.py::TestCreateSSOConfig::test_created_config_has_id"]
+text = "The response carries the configuration's id: the ACS URL to register is https://app.example.com/api/v1/auth/sso/saml/<id>/acs, and the SP entity ID https://app.example.com/api/v1/auth/sso/saml/<id>/metadata."
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestCreateSSOConfig::test_created_config_has_id",
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_the_administrators_order_create_inactive_then_activate",
+]
+
+[[unit]]
+text = "A SAML configuration can be active only with the IdP's entity_id, sso_url and x509_certificate."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_creating_an_active_saml_configuration_needs_the_idp_values",
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_an_incomplete_active_create_is_refused_and_nothing_is_saved",
+]
+
+[[unit]]
+text = "Creating one, or an update that leaves one, active without any of them answers 400 in every environment, naming each one missing (missing: sso_url, x509_certificate), and nothing is saved."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_creating_an_active_saml_configuration_needs_the_idp_values",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_an_update_that_leaves_saml_active_without_the_idp_values_is_refused",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_an_oidc_configuration_switched_to_saml_while_active_needs_them",
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_an_incomplete_active_create_is_refused_and_nothing_is_saved",
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_an_update_that_blanks_a_value_of_an_active_one_is_refused",
+]
+
+[[unit]]
+text = "An empty value is missing."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_creating_an_active_saml_configuration_needs_the_idp_values",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_a_value_of_white_space_only_is_missing",
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_an_update_that_blanks_a_value_of_an_active_one_is_refused",
+]
+
+[[unit]]
+text = "An inactive SAML configuration saves without them."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_an_incomplete_inactive_saml_configuration_saves",
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_an_incomplete_inactive_create_is_201",
+]
 
 [[unit]]
 text = "A SAML configuration's sso_url must be https when it is saved: creating one, or an update that sets sso_url or provider_type, with another scheme is answered 400 SAML single sign-on URL must use https; check this SSO configuration's sso_url, in every environment except test."
@@ -1176,7 +1164,7 @@ by = ["test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py
 text = "Groups come from SAML assertions and from Okta."
 by = [
     "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_only_okta_asks_for_groups_among_the_sign_in_providers",
-    "test:modules/backend/tests/unit/services/test_saml_library_validation.py::test_a_genuine_assertion_signed_by_the_configured_certificate_is_accepted",
+    "test:modules/backend/tests/unit/sso/test_saml_library_validation.py::test_a_genuine_response_signed_by_the_configured_certificate_is_accepted",
 ]
 
 [[unit]]
@@ -1295,17 +1283,6 @@ text = "SAML needs the python3-saml library, which the full profile's image inst
 by = ["test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_saml_comes_from_python3_saml_in_the_modules_lock"]
 
 [[unit]]
-text = "It checks, before an assertion is accepted:"
-by = ["exempt:label"]
-
-[[unit]]
-text = "a signature on the response or on the assertion, made with the configured x509_certificate;"
-by = [
-    "test:modules/backend/tests/unit/services/test_saml_library_validation.py::test_the_library_refuses",
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_an_assertion_that_passes_every_check_is_accepted",
-]
-
-[[unit]]
 text = "the Issuer equals the configuration's entity_id;"
 by = [
     "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_each_check_refuses_an_assertion_that_fails_it",
@@ -1313,46 +1290,8 @@ by = [
 ]
 
 [[unit]]
-text = "the Audience, when present, includes SAML_SP_ENTITY_ID;"
-by = [
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_each_check_refuses_an_assertion_that_fails_it",
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_an_assertion_that_passes_every_check_is_accepted",
-]
-
-[[unit]]
-text = "the Destination and the Recipient, when present, match SAML_SP_ACS_URL;"
-by = [
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_each_check_refuses_an_assertion_that_fails_it",
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_an_assertion_that_passes_every_check_is_accepted",
-]
-
-[[unit]]
-text = "NotBefore and NotOnOrAfter, with 5 minutes of clock skew allowed."
-by = [
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_each_check_refuses_an_assertion_that_fails_it",
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_an_assertion_that_passes_every_check_is_accepted",
-]
-
-[[unit]]
 text = "Only the HTTP-POST binding is accepted."
-by = ["test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_only_the_http_post_binding_and_no_authentication_request"]
-
-[[unit]]
-text = "Sign-in is IdP-initiated: the platform sends no authentication request, so there is none for a response to answer."
-by = ["test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_only_the_http_post_binding_and_no_authentication_request"]
-
-[[unit]]
-text = "Without python3-saml, every SAML route answers 501, except in ENVIRONMENT=development and test, where a stand-in reads the Name ID and validates nothing."
-by = [
-    "test:modules/backend/tests/unit/services/test_sso_service.py::TestSAMLStubIsDevelopmentOnly::test_parse_answers_501_when_the_library_is_missing",
-    "test:modules/backend/tests/unit/services/test_sso_service.py::TestSAMLStubIsDevelopmentOnly::test_metadata_answers_501_when_the_library_is_missing",
-    "test:modules/backend/tests/unit/services/test_sso_service.py::TestSAMLStubIsDevelopmentOnly::test_the_stub_serves_in_development_and_test",
-    "test:modules/backend/tests/integration/api/test_sso_api.py::TestSAMLWithoutTheLibrary::test_a_forged_assertion_cannot_mint_a_token_in_production",
-]
-
-[[unit]]
-text = "Never expose a development or test deployment's ACS to anyone."
-by = ["exempt:advice"]
+by = ["test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_only_the_http_post_binding_and_only_the_sign_in_start_sends_a_request"]
 
 [[unit]]
 text = "Certificate Rotation"
@@ -1364,7 +1303,7 @@ by = ["test:modules/backend/tests/unit/services/test_sso_settings_checks_and_mes
 
 [[unit]]
 text = "When the IdP switches to a new signing certificate, update x509_certificate with PUT /api/v1/auth/sso/configs/{config_id} at the same time; assertions signed with the other certificate are refused until the two agree."
-by = ["test:modules/backend/tests/unit/services/test_saml_library_validation.py::test_the_library_refuses"]
+by = ["test:modules/backend/tests/unit/sso/test_saml_library_validation.py::test_the_library_refuses"]
 
 [[unit]]
 text = "Environment Variables"
@@ -1375,10 +1314,12 @@ text = "Variable | What it does"
 by = ["exempt:label"]
 
 [[unit]]
-text = "PUBLIC_BASE_URL | The origin users reach the service at, e.g. https://app.example.com. The OIDC redirect URI is built from it; see What to Register. Staging and production refuse to start without it or ALLOWED_HOSTS"
+text = "PUBLIC_BASE_URL | The origin users reach the service at, e.g. https://app.example.com. The OIDC redirect URI and each SAML configuration's entity ID and ACS URL are built from it; see What to Register. Without it SAML answers 501. Staging and production refuse to start without it or ALLOWED_HOSTS"
 by = [
     "test:backend/tests/unit/core/test_config_public_base_url.py",
     "test:backend/tests/unit/core/test_config_allowed_hosts.py::TestFailClosedWhenHardened::test_public_base_url_alone_satisfies_it",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_the_metadata_names_the_configurations_own_entity_id_and_acs_url",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_both_routes_answer_501",
 ]
 
 [[unit]]
@@ -1389,28 +1330,8 @@ by = [
 ]
 
 [[unit]]
-text = "SAML_SP_ENTITY_ID | This service's SAML entity ID, which the IdP puts in the Audience. Default https://experimently.example.com"
-by = [
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_the_saml_sp_settings_and_their_defaults",
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_each_check_refuses_an_assertion_that_fails_it",
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_an_assertion_that_passes_every_check_is_accepted",
-]
-
-[[unit]]
-text = "SAML_SP_ACS_URL | The ACS URL the metadata advertises and assertions are checked against. Default https://experimently.example.com/auth/sso/saml/acs, which is not a route of this API: set it"
-by = ["test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_the_saml_sp_settings_and_their_defaults"]
-
-[[unit]]
 text = "SECRET_KEY | Signs the sign-in cookie and the hand-off code (through derived keys), and sessions"
 by = ["test:modules/backend/tests/unit/services/test_sso_service.py::TestOIDCLoginState::test_a_cookie_signed_with_the_raw_secret_is_refused"]
-
-[[unit]]
-text = "ENVIRONMENT | development adds the localhost dashboard origins and allows the SAML stand-in; test also allows the stand-in and http provider endpoints"
-by = [
-    "test:modules/backend/tests/unit/services/test_sso_service.py::TestSAMLStubIsDevelopmentOnly::test_the_stub_serves_in_development_and_test",
-    "test:modules/backend/tests/unit/services/test_sso_service.py::TestProviderEndpointsAreHttps::test_the_test_environment_allows_a_local_fake_provider",
-    "test:backend/tests/unit/core/test_dashboard_origins.py",
-]
 
 [[unit]]
 text = "There are no environment variables for a provider's client ID or secret: they are fields of the configuration."
@@ -1548,10 +1469,6 @@ text = "The configuration's provider_type is microsoft, azure_ad or onelogin."
 by = ["test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py::test_unsupported_providers_are_refused_at_login_and_callback"]
 
 [[unit]]
-text = "Use a supported provider type: okta, google or github (SAML 2.0 sign-in is not available yet; use OIDC)."
-by = ["exempt:instruction"]
-
-[[unit]]
 text = "\"The identity provider has not verified this account's email address\" (sso_unverified)"
 by = ["test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_an_unverified_or_off_domain_email_says_so"]
 
@@ -1589,23 +1506,8 @@ text = "List the configurations and update or delete that one."
 by = ["exempt:instruction"]
 
 [[unit]]
-text = "\"SAML validation failed: …\""
-by = [
-    "test:modules/backend/tests/unit/services/test_saml_library_validation.py::test_the_library_refuses",
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_each_check_refuses_an_assertion_that_fails_it",
-]
-
-[[unit]]
-text = "The library refused the assertion; the codes after the colon are python3-saml's, for example invalid_response."
-by = ["test:modules/backend/tests/unit/services/test_saml_library_validation.py::test_the_library_refuses"]
-
-[[unit]]
 text = "Check, in this order:"
 by = ["exempt:instruction"]
-
-[[unit]]
-text = "x509_certificate is the IdP's current signing certificate, and the IdP signs the response or the assertion."
-by = ["test:modules/backend/tests/unit/services/test_saml_library_validation.py::test_the_library_refuses"]
 
 [[unit]]
 text = "entity_id is exactly the Issuer the IdP sends."
@@ -1615,10 +1517,17 @@ by = [
 ]
 
 [[unit]]
-text = "SAML_SP_ACS_URL is the ACS URL the IdP posts to, and SAML_SP_ENTITY_ID the audience it sends."
+text = "The IdP posts to the configuration's own ACS URL and sends its SP entity ID as the audience, as the metadata names them."
 by = [
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_each_check_refuses_an_assertion_that_fails_it",
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_an_assertion_that_passes_every_check_is_accepted",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_a_response_for_one_configuration_is_accepted_at_its_acs_and_refused_at_another",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_the_metadata_names_the_configurations_own_entity_id_and_acs_url",
+]
+
+[[unit]]
+text = "After a change of PUBLIC_BASE_URL, or for a configuration created again, register the new values."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_a_response_for_one_configuration_is_accepted_at_its_acs_and_refused_at_another",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_two_saml_configurations_each_name_their_own_values",
 ]
 
 [[unit]]
@@ -1629,27 +1538,65 @@ by = [
 ]
 
 [[unit]]
-text = "\"Failed to parse SAML response\""
-by = ["test:modules/backend/tests/integration/api/test_saml_acs_answers.py::test_an_unreadable_response_gets_the_fixed_message_with_the_request_id"]
+text = "\"SAML single sign-on needs PUBLIC_BASE_URL: …\""
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_both_routes_answer_501",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_the_metadata_answers_501",
+]
 
 [[unit]]
-text = "The ACS could not read the SAMLResponse form field: it is not base64, or not a SAML response."
-by = ["test:modules/backend/tests/unit/services/test_saml_error_messages.py::test_an_unreadable_saml_response_gets_a_fixed_message_and_the_request_id"]
+text = "PUBLIC_BASE_URL is not set, so the metadata and the ACS answer 501, in every environment."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_the_metadata_answers_501",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_the_acs_answers_501",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_without_public_base_url_both_routes_answer_501",
+]
 
 [[unit]]
-text = "The message ends with a request ID; search the API log for it."
-by = ["test:modules/backend/tests/integration/api/test_saml_acs_answers.py::test_an_unreadable_response_gets_the_fixed_message_with_the_request_id"]
+text = "Set it to the URL users reach the service at, restart the API, and register each SAML configuration's ACS URL and SP entity ID with its IdP."
+by = ["exempt:instruction"]
 
 [[unit]]
-text = "The log line starts SAML response refused: and carries the parser's reason."
-by = ["test:modules/backend/tests/unit/services/test_saml_error_messages.py::test_the_log_line_carries_the_reason_the_class_and_the_request_id"]
+text = "\"An active SAML configuration needs the identity provider's entity_id, sso_url and x509_certificate; missing: …\""
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_creating_an_active_saml_configuration_needs_the_idp_values",
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestAnActiveSamlConfigurationNeedsTheIdpValues::test_an_incomplete_active_create_is_refused_and_nothing_is_saved",
+]
+
+[[unit]]
+text = "The configuration was saved active without the values named after missing:."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_creating_an_active_saml_configuration_needs_the_idp_values",
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_an_update_that_leaves_saml_active_without_the_idp_values_is_refused",
+]
+
+[[unit]]
+text = "Save it with is_active: false until the IdP has given them; see What to Register."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "A warning at start-up names SAML_SP_ENTITY_ID or SAML_SP_ACS_URL"
+by = [
+    "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_one_set_in_the_environment_is_warned_about_once",
+    "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_both_set_in_the_env_file_are_warned_about_once_each",
+]
+
+[[unit]]
+text = "The setting is still set, in the environment or the API's .env.dev, .env.test or .env.prod file, and is ignored: each SAML configuration's values come from PUBLIC_BASE_URL."
+by = [
+    "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_one_set_in_the_environment_is_warned_about_once",
+    "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_both_set_in_the_env_file_are_warned_about_once_each",
+    "test:modules/backend/tests/unit/test_modules_settings.py::TestRemovedSamlSettings::test_the_settings_load_with_both_set",
+    "test:backend/tests/unit/core/test_config_environment.py::TestEnvFileTable::test_each_settings_class_reads_the_table_entry",
+    "test:backend/tests/unit/core/test_config_environment.py::TestEnvFileTable::test_staging_shares_the_production_file",
+]
+
+[[unit]]
+text = "Remove it."
+by = ["exempt:instruction"]
 
 [[unit]]
 text = "\"SAML single sign-on is not available in this deployment: …\""
-by = ["test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_saml_without_its_library_says_so"]
-
-[[unit]]
-text = "python3-saml is not installed, or cannot be imported."
 by = ["test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_saml_without_its_library_says_so"]
 
 [[unit]]
@@ -1707,5 +1654,360 @@ text = "The configuration must be active (is_active: true): GET /api/v1/auth/sso
 by = ["test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_provisioning_cannot_be_turned_off_and_is_active_stops_sign_in"]
 
 [[unit]]
-text = "A SAML-only domain cannot sign in: SAML 2.0 sign-in is not available yet; use OIDC."
-by = ["test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_saml_only_domain_goes_back_as_sso_saml_only"]
+text = "The sso module adds Single Sign-On (SSO) through SAML 2.0, OpenID Connect (OIDC) and OAuth 2 providers; it is part of the full profile and, like every module, Apache-2.0."
+by = ["test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_sso_is_a_module_of_the_full_profile_under_apache_2"]
+
+[[unit]]
+text = "SAML sign-in starts from the dashboard"
+by = [
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in_start.py::test_a_saml_domain_goes_to_its_identity_provider",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_response_started_from_the_identity_provider_is_refused",
+]
+
+[[unit]]
+text = "A SAML sign-in starts at the dashboard's Sign in with SSO, as an OIDC one does."
+by = [
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in_start.py::test_a_saml_domain_goes_to_its_identity_provider",
+    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_saml_domain_is_sent_to_its_identity_provider",
+]
+
+[[unit]]
+text = "A sign-in started from the identity provider's own portal is refused."
+by = ["test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_response_started_from_the_identity_provider_is_refused"]
+
+[[unit]]
+text = "saml | SAML 2.0 | the dashboard's Sign in with SSO (not the identity provider's portal) | the groups attribute of the assertion"
+by = [
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in_start.py::test_a_saml_domain_goes_to_its_identity_provider",
+    "test:modules/backend/tests/unit/sso/test_saml_library_validation.py::test_a_genuine_response_signed_by_the_configured_certificate_is_accepted",
+]
+
+[[unit]]
+text = "A user signs in from the dashboard, through a SAML 2.0, OIDC or OAuth 2 provider."
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_dashboard_sign_in_hands_off_a_code_not_the_token",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_signed_response_becomes_a_session",
+]
+
+[[unit]]
+text = "The platform checks what comes back: that an OIDC sign-in was started in this browser and its ID token, or that a SAML response is signed by the configured IdP and answers a sign-in started from the dashboard."
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_api.py::TestOIDCCallbackStateIsMandatory::test_a_state_without_its_browsers_cookie_is_refused",
+    "test:modules/backend/tests/integration/api/test_sso_oidc_flow.py::test_an_id_token_that_is_not_this_logins_is_refused",
+    "test:modules/backend/tests/unit/sso/test_saml_library_validation.py::test_the_library_refuses",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_response_started_from_the_identity_provider_is_refused",
+]
+
+[[unit]]
+text = "The API finds the active configuration for the domain and redirects to its provider."
+by = [
+    "journey:sso-sign-in#signed-in",
+    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in_start.py::test_a_saml_domain_goes_to_its_identity_provider",
+]
+
+[[unit]]
+text = "An OIDC provider returns to the same callback it always has, {PUBLIC_BASE_URL}/api/v1/auth/sso/oidc/{provider}/callback: nothing changes in the identity provider's registration."
+by = [
+    "test:modules/backend/tests/unit/api/test_sso_redirect_uri.py::test_the_uri_is_identical_whatever_the_request_claims",
+    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_dashboard_sign_in_hands_off_a_code_not_the_token",
+]
+
+[[unit]]
+text = "For SAML, the API sends the IdP's sso_url an unsigned authentication request (HTTP-Redirect binding) and keeps the dashboard origin and the hand-off hash itself; the IdP posts its response to the configuration's ACS URL."
+by = [
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in_start.py::test_a_saml_domain_goes_to_its_identity_provider",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in_start.py::test_the_start_is_stored_with_ten_minutes_by_the_database_clock",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in_start.py::test_the_relay_state_is_short_and_carries_nothing_of_the_sign_in",
+]
+
+[[unit]]
+text = "The callback, or for SAML the ACS, redirects to <dashboard>/sso/complete#code=<hand-off code>."
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_dashboard_sign_in_hands_off_a_code_not_the_token",
+    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_code_is_dead_after_sixty_seconds",
+    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_code_without_its_secret_is_refused",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_signed_response_becomes_a_session",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_the_code_needs_the_starting_tabs_secret",
+]
+
+[[unit]]
+text = "A SAML sign-in started from the identity provider's own portal answers no sign-in started here, and is refused with sso_unsolicited."
+by = ["test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_response_started_from_the_identity_provider_is_refused"]
+
+[[unit]]
+text = "sso_state | the callback did not carry the cookie of a sign-in this browser started, or its state did not match; also a hand-off code that was refused; for SAML, a response to a sign-in that is not in progress here, was already used, or belongs to another configuration"
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_state_mismatch_is_sso_state_at_the_logins_own_origin",
+    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_no_cookie_goes_to_the_primary_origin_as_sso_state",
+    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_each_refusal_goes_back_with_its_own_code",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_the_same_response_posted_twice_is_refused_the_second_time",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_response_to_a_request_never_issued_is_refused",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_request_started_for_another_configuration_is_refused",
+]
+
+[[unit]]
+text = "sso_unsolicited | a SAML sign-in was started from the identity provider's portal, not from the dashboard"
+by = ["test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_response_started_from_the_identity_provider_is_refused"]
+
+[[unit]]
+text = "sso_idp_error | the provider returned an OAuth error (the page shows the code, e.g. access_denied), or a signed SAML response whose status was not Success (the page may show a code such as authn_failed)"
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_the_idp_error_reaches_the_url_only_as_an_oauth_code",
+    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_each_refusal_goes_back_with_its_own_code",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_signed_refusal_from_the_identity_provider_says_only_its_code",
+]
+
+[[unit]]
+text = "sso_not_configured | no active configuration for the domain, or more than one; or the configuration was deactivated or deleted during the sign-in; for SAML, also no PUBLIC_BASE_URL, no python3-saml, or a configuration without sso_url"
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_an_unknown_domain_goes_back_as_sso_not_configured",
+    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_config_gone_since_the_login_is_sso_not_configured",
+    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_each_refusal_goes_back_with_its_own_code",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in_start.py::test_without_public_base_url_nothing_starts",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in_start.py::test_without_the_library_nothing_starts_in_any_environment",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in_start.py::test_a_configuration_without_an_sso_url_starts_nothing",
+]
+
+[[unit]]
+text = "sso_saml_only | no longer sent; a link that still carries it shows a message to start again"
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_a_saml_domain_is_sent_to_its_identity_provider",
+    "test:modules/frontend/src/tests/components/SsoSignIn.test.tsx::answers an old link to sso_saml_only with a start-again message",
+]
+
+[[unit]]
+text = "sso_failed | anything else, including a provider that is not supported yet and a SAML response that does not pass a check below"
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_an_unsupported_provider_at_the_callback_is_sso_failed",
+    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_an_unexpected_error_is_sso_failed_with_the_request_id",
+    "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_each_refusal_goes_back_with_its_own_code",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_broken_signature_is_sso_failed_whatever_its_row",
+]
+
+[[unit]]
+text = "A refusal in the callback or the ACS is logged at WARNING with its sso_error, status, detail and request ID, and an unexpected error at ERROR with its traceback."
+by = [
+    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_callback_refusals_and_failures_are_logged",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_refusal_logs_its_reason_and_never_the_response",
+]
+
+[[unit]]
+text = "A SAML sign-in starts only from the dashboard."
+by = [
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_response_started_from_the_identity_provider_is_refused",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in_start.py::test_a_saml_domain_goes_to_its_identity_provider",
+]
+
+[[unit]]
+text = "The ACS always answers 303 to the dashboard, never JSON, so there is no SAML sign-in for API and CLI callers."
+by = [
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_an_error_inside_the_sign_in_is_still_a_redirect",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_signed_response_becomes_a_session",
+]
+
+[[unit]]
+text = "A deactivated account is refused with sso_inactive, as the OIDC sign-in refuses it."
+by = [
+    "test:modules/backend/tests/integration/sso/test_saml_acs_answers.py::test_a_deactivated_account_is_refused_like_the_oidc_sign_in",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_an_inactive_account_is_refused_with_no_code",
+]
+
+[[unit]]
+text = "Three of them, GET /api/v1/auth/sso/login, POST /api/v1/auth/sso/exchange and POST /api/v1/auth/sso/saml/{config_id}/acs, are beta: each is marked x-stability: beta, so its request and response may still change."
+by = [
+    "test:modules/backend/tests/unit/api/test_sso_dashboard_routes_are_beta.py::test_sso_login_is_beta",
+    "test:modules/backend/tests/unit/api/test_sso_dashboard_routes_are_beta.py::test_sso_exchange_is_beta",
+    "test:modules/backend/tests/unit/api/test_sso_dashboard_routes_are_beta.py::test_the_saml_acs_is_beta",
+]
+
+[[unit]]
+text = "POST | /api/v1/auth/sso/saml/{config_id}/acs | ACS: the IdP POSTs the SAML response here (HTTP-POST binding, form field SAMLResponse); it answers 303 to the dashboard"
+by = [
+    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_only_the_http_post_binding_and_only_the_sign_in_start_sends_a_request",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_signed_response_becomes_a_session",
+]
+
+[[unit]]
+text = "GET | /api/v1/auth/sso/login | Starts a dashboard sign-in, OIDC or SAML: domain, return_to and handoff are all required, and a missing or malformed one is a 400. Rate-limited to 30 a minute"
+by = [
+    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_the_dashboard_sign_in_needs_domain_return_to_and_handoff",
+    "test:backend/tests/unit/middleware/test_route_rate_limits.py::test_the_sso_routes_take_ten_and_thirty_a_minute",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in_start.py::test_a_saml_domain_goes_to_its_identity_provider",
+]
+
+[[unit]]
+text = "Before a response signs anyone in, the ACS checks:"
+by = ["exempt:label"]
+
+[[unit]]
+text = "a signature on the response or on the assertion, made with the configured x509_certificate; a SHA-1 signature or digest is refused;"
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_library_validation.py::test_the_library_refuses",
+    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_an_assertion_that_passes_every_check_is_accepted",
+]
+
+[[unit]]
+text = "the response's InResponseTo names a sign-in started from the dashboard for this configuration, less than 10 minutes ago, and not used before: each sign-in is accepted once;"
+by = [
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_response_to_a_request_never_issued_is_refused",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_request_started_for_another_configuration_is_refused",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_response_after_its_request_expired_is_refused",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_the_same_response_posted_twice_is_refused_the_second_time",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_two_consumers_at_once_one_succeeds",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_response_started_from_the_identity_provider_is_refused",
+]
+
+[[unit]]
+text = "each AudienceRestriction names the configuration's SP entity ID, and there is at least one;"
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_library_validation.py::test_the_acs_refuses_what_the_library_accepts",
+    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_each_check_refuses_an_assertion_that_fails_it",
+]
+
+[[unit]]
+text = "each bearer SubjectConfirmationData carries the same InResponseTo, a Recipient equal to the configuration's ACS URL and a NotOnOrAfter;"
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_library_validation.py::test_the_acs_refuses_what_the_library_accepts",
+    "test:modules/backend/tests/unit/sso/test_saml_library_validation.py::test_the_library_refuses_with_its_reason_logged",
+]
+
+[[unit]]
+text = "the Destination, when present, equals the ACS URL;"
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_library_validation.py::test_a_destination_that_only_starts_with_the_acs_url_is_refused",
+    "test:modules/backend/tests/unit/sso/test_saml_library_validation.py::test_a_response_without_a_destination_is_accepted",
+]
+
+[[unit]]
+text = "NotBefore and NotOnOrAfter, with 5 minutes of clock skew allowed on the Conditions and none on the SubjectConfirmationData."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_library_validation.py::test_the_time_window_at_each_boundary",
+    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_each_check_refuses_an_assertion_that_fails_it",
+    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_an_assertion_that_passes_every_check_is_accepted",
+]
+
+[[unit]]
+text = "Until the signature has been checked, every refusal is sso_failed."
+by = [
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_broken_signature_is_sso_failed_whatever_its_row",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_broken_signature_for_a_superusers_address_is_sso_failed",
+]
+
+[[unit]]
+text = "The reason is in the API log."
+by = ["test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_refusal_logs_its_reason_and_never_the_response"]
+
+[[unit]]
+text = "Sign-in is SP-initiated: GET /api/v1/auth/sso/login sends the authentication request, and a response that answers none is refused (sso_unsolicited)."
+by = [
+    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_only_the_http_post_binding_and_only_the_sign_in_start_sends_a_request",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_response_started_from_the_identity_provider_is_refused",
+]
+
+[[unit]]
+text = "No cookie is needed when the IdP posts the response back: the hand-off code is bound to the secret the starting tab holds."
+by = [
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_signed_response_becomes_a_session",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_the_code_needs_the_starting_tabs_secret",
+]
+
+[[unit]]
+text = "Without python3-saml, the ACS answers 501 in every environment and the dashboard does not start a SAML sign-in (sso_not_configured)."
+by = [
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_without_the_library_the_acs_answers_501_in_every_environment",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in_start.py::test_without_the_library_nothing_starts_in_any_environment",
+]
+
+[[unit]]
+text = "The metadata also answers 501, except in ENVIRONMENT=development and test, where a minimal document is served."
+by = [
+    "test:modules/backend/tests/unit/services/test_sso_service.py::TestSAMLStubIsDevelopmentOnly::test_metadata_answers_501_when_the_library_is_missing",
+    "test:modules/backend/tests/unit/services/test_sso_service.py::TestSAMLStubIsDevelopmentOnly::test_the_gate_uses_the_shared_allow_list",
+]
+
+[[unit]]
+text = "An identity provider vouches for its users: whoever administers the IdP that a configuration names can sign in as any account whose email address is in the configuration's domain, except a superuser account."
+by = [
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_signed_response_becomes_a_session",
+    "test:modules/backend/tests/integration/api/test_audit_module_events.py::test_a_superuser_sso_sign_in_is_refused_and_writes_nothing",
+]
+
+[[unit]]
+text = "Create a configuration only for an IdP your organisation runs."
+by = ["exempt:advice"]
+
+[[unit]]
+text = "ENVIRONMENT | development adds the localhost dashboard origins and serves the SAML metadata without python3-saml; test also serves that metadata and allows http provider endpoints"
+by = [
+    "test:modules/backend/tests/unit/services/test_sso_service.py::TestSAMLStubIsDevelopmentOnly::test_the_gate_uses_the_shared_allow_list",
+    "test:modules/backend/tests/unit/services/test_sso_service.py::TestSAMLStubIsDevelopmentOnly::test_metadata_answers_501_when_the_library_is_missing",
+]
+
+[[unit]]
+text = "Use a supported provider type: okta, google, github or saml."
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py::test_unsupported_providers_are_refused_at_login_and_callback",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_signed_response_becomes_a_session",
+]
+
+[[unit]]
+text = "\"The SAML response was refused\" (sso_failed)"
+by = ["test:modules/backend/tests/unit/sso/test_saml_error_messages.py::test_the_refusal_is_fixed_text"]
+
+[[unit]]
+text = "The ACS refused the response."
+by = ["test:modules/backend/tests/unit/sso/test_saml_error_messages.py::test_the_refusal_is_fixed_text"]
+
+[[unit]]
+text = "The user sees sso_failed with a Request ID; the API log line SAML response refused: for that request ID names the check that failed."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_error_messages.py::test_an_unreadable_saml_response_gets_a_fixed_message_and_the_request_id",
+    "test:modules/backend/tests/unit/sso/test_saml_error_messages.py::test_the_log_line_carries_the_reason_the_class_and_the_request_id",
+]
+
+[[unit]]
+text = "x509_certificate is the IdP's current signing certificate, and the IdP signs the response or the assertion with SHA-256."
+by = ["test:modules/backend/tests/unit/sso/test_saml_library_validation.py::test_the_library_refuses"]
+
+[[unit]]
+text = "The assertion is not encrypted: turn assertion encryption off at the IdP."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "\"This SAML response answers no sign-in started here: start it from the dashboard\" (sso_unsolicited)"
+by = ["test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_response_started_from_the_identity_provider_is_refused"]
+
+[[unit]]
+text = "The user started the sign-in from the identity provider's portal or app tile."
+by = ["test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_response_started_from_the_identity_provider_is_refused"]
+
+[[unit]]
+text = "Start it from the dashboard's Sign in with SSO."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "To keep the tile, point it at the dashboard's sign-in page."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "An IdP whose Name ID is not an email address (Entra's SAML default is the user principal name) gets sso_email instead: send the email address as the Name ID, or as an email attribute."
+by = [
+    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_the_email_is_the_name_id_with_an_at_else_the_email_attribute_else_the_claim",
+    "test:modules/backend/tests/integration/api/test_sso_long_values.py::test_the_saml_acs_refuses_a_101_character_email_with_the_detail",
+]
+
+[[unit]]
+text = "python3-saml is not installed, or cannot be imported, so the ACS answers 501 and the dashboard does not start a SAML sign-in, in every environment."
+by = [
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_without_the_library_the_acs_answers_501_in_every_environment",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in_start.py::test_without_the_library_nothing_starts_in_any_environment",
+]
+
+[[unit]]
+text = "A SAML configuration also needs PUBLIC_BASE_URL, python3-saml and its sso_url; without any of them the user sees sso_not_configured, and the API log says which."
+by = [
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in_start.py::test_without_public_base_url_nothing_starts",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in_start.py::test_without_the_library_nothing_starts_in_any_environment",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in_start.py::test_a_configuration_without_an_sso_url_starts_nothing",
+]

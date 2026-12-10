@@ -12,15 +12,19 @@ import {
   SHARED_SETTINGS_NOTE,
   SHARED_VALUE_SETTINGS_NOTE,
 } from '@/utils/flagEnvironments';
+import { PRODUCTION_APPROVAL_BANNER } from '@/utils/flagApprovals';
 
-/** On the flag pages in Production, for a user who may change flags. Text, not a live region. */
-export function ProductionBanner({ className = 'mb-4' }: { className?: string }) {
+/**
+ * On the flag pages in Production, for a user who may change flags. Text, not a live region.
+ * While Production requires approval (#2013) it says a change waits for an approver.
+ */
+export function ProductionBanner({ className = 'mb-4', approval = false }: { className?: string; approval?: boolean }) {
   return (
     <p
       className={`${className} rounded-lg border border-amber-700 bg-amber-50 p-3 text-sm font-medium text-amber-900`}
       data-testid="production-banner"
     >
-      {PRODUCTION_BANNER}
+      {approval ? PRODUCTION_APPROVAL_BANNER : PRODUCTION_BANNER}
     </p>
   );
 }

@@ -238,6 +238,7 @@ def test_the_ruleset_scope_and_its_owner_rule(scopes, owner, refusal):
         "frontend/src/pages/admin/users.tsx",
         "frontend/src/pages/admin/api-keys.tsx",
         "frontend/src/pages/admin/safety.tsx",
+        "frontend/src/pages/admin/environments.tsx",
     ],
 )
 def test_the_users_api_keys_and_safety_pages_need_a_superuser(page):

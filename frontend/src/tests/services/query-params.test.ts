@@ -105,6 +105,7 @@ const CORE_CALLS = [
   'services/admin.ts GET /api/v1/audit-logs/',
   'services/admin.ts GET /api/v1/notifications/delivery-log',
   'services/admin.ts POST /api/v1/safety/feature-flags/{feature_flag_id}/rollback',
+  'services/approvalRequests.ts GET /api/v1/approval-requests',
   'services/experiments.ts DELETE /api/v1/experiments/{experiment_id}',
   'services/experiments.ts GET /api/v1/experiments/',
   'services/experiments.ts GET /api/v1/experiments/analysis/sample-size',
@@ -120,7 +121,7 @@ const CORE_CALLS = [
 ];
 const FULL_CALLS = [...CORE_CALLS, 'modules/frontend/src/services/sso.ts GET /api/v1/auth/sso/login'].sort();
 const EXPECTED_CALLS = PROFILE === 'core' ? [...CORE_CALLS].sort() : FULL_CALLS;
-const EXPECTED_COUNT = PROFILE === 'core' ? 18 : 19;
+const EXPECTED_COUNT = PROFILE === 'core' ? 19 : 20;
 
 /**
  * Calls the matcher reads as more than one operation, and the one each means
@@ -145,11 +146,13 @@ const DISAMBIGUATE: Record<string, string> = {
 const EXPECTED_BETA_TARGETS =
   PROFILE === 'core'
     ? [
+        'GET /api/v1/approval-requests',
         'GET /api/v1/environments/{environment}/feature-flag-settings',
         'GET /api/v1/holdout/{holdout_id}/results',
         'GET /api/v1/results/{experiment_id}/segments/{segment_id}',
       ]
     : [
+        'GET /api/v1/approval-requests',
         'GET /api/v1/auth/sso/login',
         'GET /api/v1/environments/{environment}/feature-flag-settings',
         'GET /api/v1/holdout/{holdout_id}/results',

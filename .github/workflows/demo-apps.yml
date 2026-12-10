@@ -11,12 +11,20 @@ name: Demo Apps
 # each job installs what rc-evidence's job for that suite installs.
 #
 # It runs only when a path below changes: the demo apps, the script, the Node
-# version, this file, and what the simulators' pytest session loads from
-# outside demo/ (the root conftest.py and pyproject.toml, the four plugins
-# conftest.py names and the two packages they live in, and the requirements
-# the simulators job installs). It does not run for a change under sdk/react/
-# alone: the jest suites replace the React SDK with a mock, so they would pass
-# whatever the SDK did, and a green run would say nothing about it.
+# version, this file, and what the traffic generators' pytest session loads
+# from outside demo/: the root conftest.py and pyproject.toml, the four
+# plugins conftest.py names and the two packages they live in, the ShopLab
+# seed and the four backend/scripts files it brings with it (the ShopLab
+# generator's test compares its checkout rates with the seed's history), and
+# the requirements the simulators job installs. The StreamPulse seed is
+# listed too: that generator's catalogue mirrors it. backend/app/ is not: the
+# required unit job imports both seeds, so a change there that breaks them
+# fails a required check. backend/tests/unit/infrastructure/
+# test_demo_apps_workflow.py computes what the session loads and fails when
+# a file outside backend/app/ is missing from either list. It does not run
+# for a change under sdk/react/ alone: the jest suites replace the React SDK
+# with a mock, so they would pass whatever the SDK did, and a green run would
+# say nothing about it.
 #
 # It is not a required check, and branch protection does not list it. A
 # path-filtered workflow does not run at all on a pull request that touches
@@ -24,8 +32,10 @@ name: Demo Apps
 #
 # It adds no suite to core-build: none of these suites is under backend/tests
 # or tests/sdk-contract. core-build's unit session does read this file, in
-# the workflow-shape tests that read every workflow and in the cases
-# test_ci_concurrency.py has for it: seven cases, about 0.1 s.
+# the workflow-shape tests that read every workflow, in the cases
+# test_ci_concurrency.py has for it (seven, about 0.1 s) and in
+# test_demo_apps_workflow.py (eleven, about 1.5 s, nearly all of it one
+# interpreter importing the ShopLab seed).
 
 on:
   pull_request:
@@ -43,6 +53,12 @@ on:
       - 'backend/tests/benchmark_gate.py'
       - 'backend/tests/no_outbound_network.py'
       - 'backend/tests/shard.py'
+      - 'backend/scripts/__init__.py'
+      - 'backend/scripts/seed_shoplab.py'
+      - 'backend/scripts/seed_demo_data.py'
+      - 'backend/scripts/seed_audit.py'
+      - 'backend/scripts/seed_guard.py'
+      - 'backend/scripts/seed_streampulse.py'
       - 'backend/requirements.txt'
   # `branches: [main]`, or a push to a pull request's branch would run it a
   # second time on the same commit. The same paths as above.
@@ -61,6 +77,12 @@ on:
       - 'backend/tests/benchmark_gate.py'
       - 'backend/tests/no_outbound_network.py'
       - 'backend/tests/shard.py'
+      - 'backend/scripts/__init__.py'
+      - 'backend/scripts/seed_shoplab.py'
+      - 'backend/scripts/seed_demo_data.py'
+      - 'backend/scripts/seed_audit.py'
+      - 'backend/scripts/seed_guard.py'
+      - 'backend/scripts/seed_streampulse.py'
       - 'backend/requirements.txt'
   workflow_dispatch:
 

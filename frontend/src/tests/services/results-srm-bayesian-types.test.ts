@@ -53,14 +53,21 @@ const SRM_NULLABLE: Nullable<SrmResult> = {};
 
 const BAYESIAN_KEYS: Every<BayesianResultsResponse> = {
   is_enabled: true,
+  metric_id: true,
+  analysis: true,
+  winsorization: true,
   decision: true,
+  decision_reason: true,
   variant_results: true,
   seed: true,
   n_samples: true,
   engine_version: true,
 };
 const BAYESIAN_NULLABLE: Nullable<BayesianResultsResponse> = {
+  metric_id: true,
+  winsorization: true,
   decision: true,
+  decision_reason: true,
   seed: true,
   n_samples: true,
 };
@@ -75,13 +82,15 @@ const VARIANT_KEYS: Every<BayesianVariantResult> = {
 const VARIANT_NULLABLE: Nullable<BayesianVariantResult> = { bayes_factor: true };
 
 const POSTERIOR_KEYS: Every<BayesianPosteriorResult> = {
+  family: true,
   alpha: true,
   beta: true,
   mean: true,
   credible_interval_lower: true,
   credible_interval_upper: true,
 };
-const POSTERIOR_NULLABLE: Nullable<BayesianPosteriorResult> = {};
+// #2214: a mean metric's posterior is Normal, with no alpha or beta.
+const POSTERIOR_NULLABLE: Nullable<BayesianPosteriorResult> = { alpha: true, beta: true };
 
 const CASES: [string, Record<string, true>, Record<string, true>][] = [
   ['SRMResult', SRM_KEYS, SRM_NULLABLE],

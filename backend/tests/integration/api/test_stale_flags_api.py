@@ -30,7 +30,11 @@ from sqlalchemy.orm import sessionmaker
 from backend.app.api import deps
 from backend.app.api.read_scope import get_current_reader
 from backend.app.core.config import settings
-from backend.app.core.security import create_local_access_token, get_password_hash
+from backend.app.core.security import (
+    create_local_access_token,
+    get_password_hash,
+    hash_api_key,
+)
 from backend.app.main import app
 from backend.app.models.api_key import APIKey
 from backend.app.models.audit_log import AuditLog
@@ -327,7 +331,7 @@ def test_v11_a_local_report_keeps_a_flag_fresh_after_its_counters_are_pruned(
     local = add_flag(db_session, f"{prefix}-local", created_at=old)
     later = add_flag(db_session, f"{prefix}-later", created_at=old)
     key = APIKey(
-        key=uuid.uuid4().hex,
+        key=hash_api_key(uuid.uuid4().hex),
         name=f"stale-{prefix}",
         user_id=admin_user.id,
         scopes="sdk:ruleset",

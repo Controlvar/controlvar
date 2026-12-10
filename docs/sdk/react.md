@@ -131,7 +131,7 @@ function SearchPage() {
 | `config` | `unknown \| null` | Always `null`: the evaluate endpoint returns `config: null` for every flag |
 | `loading` | `boolean` | `true` until the first response; `false` from the first render when the bootstrap has the flag |
 | `error` | `Error \| null` | Set when the request failed: the flag is reported off, or keeps its bootstrapped answer |
-| `reason` | `string \| undefined` | Why the server decided: `targeting_rule`, `rollout`, `inactive` or `error`; `undefined` while loading, on error, or from servers that do not send it |
+| `reason` | `string \| undefined` | Why the server decided: `targeting_rule`, `rollout`, `inactive`, `prerequisite` or `error`; `undefined` while loading, on error, or from servers that do not send it |
 
 A flag change reaches an open page when a hook re-mounts after `cacheTtlMs`, or on reload; the SDK
 neither polls nor streams. See [Turning a Flag Off](../feature-flags/kill-switch.md).
@@ -710,7 +710,7 @@ interface FeatureFlagEvaluation {
   config: unknown | null;
   loading: boolean;
   error: Error | null;
-  reason?: string; // 'targeting_rule' | 'rollout' | 'inactive' | 'error'; undefined when not sent
+  reason?: string; // 'targeting_rule' | 'rollout' | 'inactive' | 'prerequisite' | 'error'; undefined when not sent
   value?: unknown;    // the server's `value`, when it sent one; read it with useFlagValue
   valueType?: string; // 'boolean' | 'string' | 'number' | 'json'; undefined when not sent
 }

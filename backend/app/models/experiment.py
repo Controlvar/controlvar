@@ -73,6 +73,10 @@ class MetricType(enum.Enum):
 DEFAULT_CORRECTION_METHOD = "benjamini_hochberg"
 DEFAULT_CONFIDENCE_LEVEL = 0.95
 
+#: An experiment's traffic coverage when nothing else is stored (#1932): every
+#: eligible user is enrolled. What the migration fills every existing row with.
+MAX_COVERAGE_PERCENTAGE = 100
+
 
 class Experiment(Base, BaseModel):
     """Experiment model for A/B testing."""
@@ -193,6 +197,19 @@ class Experiment(Base, BaseModel):
     # from a visual draft.
     visual_config = Column(JSONB, nullable=True)
 
+    # #1932: traffic coverage, the whole-number share (1 to 100) of the users
+    # who pass every other eligibility check that the experiment enrols
+    # (``consistent_hash.in_coverage``); 100 enrols all of them. Nothing sets
+    # another value yet. The server default is what the migration fills every
+    # existing row with, and what lets an older image that does not know the
+    # column keep inserting experiments.
+    coverage_percentage = Column(
+        Integer,
+        nullable=False,
+        default=MAX_COVERAGE_PERCENTAGE,
+        server_default=text("100"),
+    )
+
     # EP-057: Multi-Tenant Workspace isolation (nullable for backwards-compatibility).
     # The seam: a bare indexed UUID, not a ForeignKey. `workspaces` is the
     # workspaces module's table, and a ForeignKey here is the only thing in
@@ -221,7 +238,17 @@ class Experiment(Base, BaseModel):
         order_by="[Variant.created_at, Variant.id]",
     )
     metric_definitions = relationship(
-        "Metric", back_populates="experiment", cascade="all, delete-orphan"
+        "Metric",
+        back_populates="experiment",
+        cascade="all, delete-orphan",
+        # By name in code-point order (COLLATE "C": uppercase before lowercase,
+        # as Python sorts strings), the id as the tie-breaker, so that the
+        # metrics come in the same order on every read, and with no primary the
+        # first is the one GET /results lists first (#2383). The database's
+        # own collation could put "alpha" before "Zeta". Without an ORDER BY
+        # PostgreSQL returns the rows in their physical order, which a row
+        # rewritten later in the heap or a plain ANALYZE can change.
+        order_by="[Metric.name.collate('C'), Metric.id]",
     )
     events = relationship(
         "Event", back_populates="experiment", cascade="all, delete-orphan"
@@ -275,6 +302,11 @@ class Experiment(Base, BaseModel):
             CheckConstraint(
                 "confidence_level >= 0.80 AND confidence_level <= 0.99",
                 name="ck_experiments_confidence_level",
+            ),
+            # #1932: the same name and SQL as migration t1932_experiment_coverage.
+            CheckConstraint(
+                "coverage_percentage BETWEEN 1 AND 100",
+                name="ck_experiments_coverage_percentage",
             ),
             {"schema": schema_name},
         )
@@ -442,6 +474,10 @@ class Metric(Base, BaseModel):
     # (event_matching.windowed_users); create and a draft's PUT set it
     # (MetricBase).
     conversion_window_hours = Column(Integer, nullable=True)
+    # The library metric this metric was copied from (#2213), or NULL. A record
+    # only: no foreign key, no index and no default, and nothing reads or writes
+    # it yet. ``t2213_metric_library`` adds it.
+    library_metric_id = Column(UUID(as_uuid=True), nullable=True)
 
     # Relationships
     experiment = relationship("Experiment", back_populates="metric_definitions")

@@ -3,8 +3,8 @@ Datasets and an in-memory database for the tests of the mean-metric views.
 
 A revenue, count, duration or custom metric is analysed by ``/results`` as
 its mean per assigned user, from the values ``mean_arms.prepare_mean_arms``
-reads.  The other results views (sequential, Bayesian, sample size, daily,
-live and the breakdown) still read the share of users who sent the event.
+reads, and so are the sequential and the Bayesian analyses, the sample-size
+plan, the daily series, the live stream and the breakdown.
 The tests that move each view onto the mean, and the test that no view moves
 without an engine bump (``test_mean_views_engine_bump.py``), share what is
 here:
@@ -28,7 +28,8 @@ here:
   answers the statements the six views make on the dataset, and ``install``
   replaces the readers that do not go through the session (the converting
   users, the first conversion times, each user's value and event count, the
-  breakdown's rows).  ``run_view`` runs one view as its route runs it.
+  daily series' assignments and values by day, the breakdown's rows).
+  ``run_view`` runs one view as its route runs it.
 
 A statement the session does not know, and a reader asked about another
 experiment, variant or metric, is recorded in ``ViewsSession.unexpected``
@@ -52,9 +53,9 @@ from backend.app.api.v1.endpoints import results as results_module
 from backend.app.models.assignment import Assignment
 from backend.app.models.experiment import Experiment, MetricType, Variant
 from backend.app.services import analysis_service as analysis_module
-from backend.app.services import event_matching
+from backend.app.services import event_matching, mean_arms
 from backend.app.services.analysis_service import AnalysisService
-from backend.app.services.event_matching import MetricEvents
+from backend.app.services.event_matching import MetricEvents, metric_events
 from backend.app.services.results_streaming_service import ResultsStreamingService
 from backend.app.services.segment_breakdown import Segment
 from backend.tests.unit.stats_validation.test_false_winner_unequal_split import (
@@ -93,6 +94,9 @@ AS_OF = datetime(2026, 1, 8, 9, 0, tzinfo=timezone.utc)
 #: The six views that read a metric beside ``/results`` itself.
 VIEWS = ("sequential", "bayesian", "sample_size", "daily", "live", "breakdown")
 
+#: The methods ``/cuped`` is pinned under on the dataset (``run_cuped``).
+CUPED_METHODS = ("none", "cuped", "winsorization")
+
 
 @dataclass(frozen=True)
 class DatasetUser:
@@ -127,6 +131,24 @@ def _arm(variant_id: str) -> List[DatasetUser]:
 SHARE_IS_NOT_THE_MEAN: Sequence[DatasetUser] = tuple(
     _arm(CONTROL_ID) + _arm(TREATMENT_ID)
 )
+
+
+def history_of(user: DatasetUser) -> Optional[tuple]:
+    """``(events, value total)`` of the user's events of the metric before
+    their assignment, for ``/cuped``; None for a user with none.
+
+    Every fifth user of each arm has history, the same users in both arms:
+    one to three events, each worth 8, plus 12 for a buyer of the high amount
+    and 6 for one of the low, so a buyer's history goes with their spend."""
+    index = int(user.user_id.rsplit("-", 1)[1])
+    if index % 5:
+        return None
+    events = 1 + (index // 5) % 3
+    extra = 0.0
+    if user.value is not None:
+        extra = 12.0 if user.value == max(SPEND[user.variant_id]) else 6.0
+    return events, 8.0 * events + extra
+
 
 #: Draws one arm of zero-inflated revenue: ``draw(rng, users)`` gives the
 #: number of buyers and each buyer's total.
@@ -419,7 +441,40 @@ def install(session: ViewsSession, monkeypatch: pytest.MonkeyPatch) -> None:
     def event_counts(_self, experiment_id, variant_id, events):
         return [1.0 for _ in _buyers(session, experiment_id, variant_id, events)]
 
-    def rows(_db, experiment_id, dimension, metrics, *, value_source=None):
+    def _day(moment, first, count):
+        return min(max((moment.date() - first).days, 0), count - 1)
+
+    def daily_assignments(_db, experiment_id, first, count):
+        if str(experiment_id) != EXPERIMENT_ID:
+            session.record(f"daily assignments of {experiment_id}")
+            return {}
+        out: Dict[str, List[int]] = {}
+        for user in SHARE_IS_NOT_THE_MEAN:
+            days = out.setdefault(user.variant_id, [0] * count)
+            days[_day(user.assigned_at, first, count)] += 1
+        return out
+
+    def daily_values(_db, experiment_id, variant_id, _metric, events, first, count):
+        by_day: List[Dict[str, List[float]]] = [{} for _ in range(count)]
+        for user in _buyers(session, experiment_id, variant_id, events):
+            # A buyer buys an hour after being assigned.
+            bought = user.assigned_at + timedelta(hours=1)
+            placed = by_day[_day(bought, first, count)]
+            placed.setdefault(user.user_id, []).append(float(user.value))
+        return by_day
+
+    def value_map(_db, experiment_id, variant_id, metric):
+        # Each buyer's value by user id, as the breakdown's reader keys it.
+        return {
+            user.user_id: float(user.value)
+            for user in _buyers(
+                session, experiment_id, variant_id, metric_events(metric)
+            )
+        }
+
+    def rows(
+        _db, experiment_id, dimension, metrics, *, value_source=None, members=False
+    ):
         metrics = list(metrics)
         if (
             str(experiment_id) != EXPERIMENT_ID
@@ -430,10 +485,13 @@ def install(session: ViewsSession, monkeypatch: pytest.MonkeyPatch) -> None:
             return []
         segments = []
         for platform in PLATFORMS:
-            members = [u for u in SHARE_IS_NOT_THE_MEAN if u.platform == platform]
+            in_segment = [u for u in SHARE_IS_NOT_THE_MEAN if u.platform == platform]
             users: Dict[str, int] = {}
-            for user in members:
+            ids: Dict[str, set] = {}
+            for user in in_segment:
                 users[user.variant_id] = users.get(user.variant_id, 0) + 1
+                if members:
+                    ids.setdefault(user.variant_id, set()).add(user.user_id)
             converters = {
                 events: {
                     variant_id: sum(
@@ -445,7 +503,9 @@ def install(session: ViewsSession, monkeypatch: pytest.MonkeyPatch) -> None:
                 }
                 for events in metrics
             }
-            segments.append(Segment(value=platform, users=users, converters=converters))
+            segments.append(
+                Segment(value=platform, users=users, converters=converters, members=ids)
+            )
         return segments
 
     monkeypatch.setattr(event_matching, "count_converting_users", converting)
@@ -453,6 +513,9 @@ def install(session: ViewsSession, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(analysis_module, "first_conversion_times", first_times)
     monkeypatch.setattr(AnalysisService, "value_totals", value_totals)
     monkeypatch.setattr(AnalysisService, "event_counts", event_counts)
+    monkeypatch.setattr(mean_arms, "_daily_assignments", daily_assignments)
+    monkeypatch.setattr(mean_arms, "_daily_values", daily_values)
+    monkeypatch.setattr(mean_arms, "_value_map", value_map)
     monkeypatch.setattr(results_module, "segment_rows", rows)
 
 
@@ -461,12 +524,42 @@ def install(session: ViewsSession, monkeypatch: pytest.MonkeyPatch) -> None:
 # ---------------------------------------------------------------------------
 
 
-def run_view(view: str, monkeypatch: pytest.MonkeyPatch) -> Any:
+def sample_size_plan(session: ViewsSession, **params: Any) -> Any:
+    """``GET /results/{id}/sample-size`` on ``session``'s experiment, as the
+    route computes it.  Every query parameter is passed: called directly, a
+    parameter left out would be its ``Query(...)`` object, not its default.
+    ``params`` replaces the defaults below."""
+    query: Dict[str, Any] = {
+        "baseline_conversion_rate": None,
+        "baseline_mean": None,
+        "baseline_std_dev": None,
+        "mde": None,
+        "confidence_level": None,
+        "power_target": 0.80,
+        "correction_method": None,
+    }
+    unknown = set(params) - set(query)
+    assert not unknown, f"not a parameter of the route: {sorted(unknown)}"
+    query.update(params)
+    return results_module.get_sample_size_status(
+        session.experiment.id, **query, db=session, current_user=None
+    )
+
+
+def run_view(
+    view: str,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    variance_reduction_config: Any = None,
+) -> Any:
     """``view`` on ``SHARE_IS_NOT_THE_MEAN``, as its route computes it, with
     the fields that are text rather than a computed answer (the analysis
     notice, the heterogeneity warning's sentence) and the engine version set
-    aside.  Asserts that nothing unexpected was read."""
+    aside.  Asserts that nothing unexpected was read.
+    ``variance_reduction_config`` is what the experiment stores (none by
+    default)."""
     session = ViewsSession(experiment(dated=view == "daily"))
+    session.experiment.variance_reduction_config = variance_reduction_config
     install(session, monkeypatch)
     exp = session.experiment
     output: Any
@@ -484,16 +577,7 @@ def run_view(view: str, monkeypatch: pytest.MonkeyPatch) -> Any:
         )
         output.pop("engine_version")
     elif view == "sample_size":
-        output = results_module.get_sample_size_status(
-            exp.id,
-            baseline_conversion_rate=None,
-            mde=None,
-            confidence_level=None,
-            power_target=0.80,
-            correction_method=None,
-            db=session,
-            current_user=None,
-        ).model_dump(mode="json")
+        output = sample_size_plan(session).model_dump(mode="json")
     elif view == "daily":
         output = results_module.get_experiment_daily_results(
             exp.id,
@@ -516,5 +600,70 @@ def run_view(view: str, monkeypatch: pytest.MonkeyPatch) -> Any:
         raise ValueError(f"no view {view!r}")
     assert session.unexpected == [], (
         f"{view} read something this harness does not answer: {session.unexpected}"
+    )
+    return output
+
+
+def install_cuped(session: ViewsSession, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``install``, and the readers ``/cuped`` calls itself: the assignments,
+    the converting users and each user's history (``history_of``)."""
+    install(session, monkeypatch)
+
+    def assignments(_db, experiment_id):
+        if str(experiment_id) != EXPERIMENT_ID:
+            session.record(f"assignments of {experiment_id}")
+            return {}
+        by_variant: Dict[str, Dict[str, datetime]] = {}
+        for user in SHARE_IS_NOT_THE_MEAN:
+            by_variant.setdefault(user.variant_id, {})[user.user_id] = (
+                user.assigned_at.replace(tzinfo=None)
+            )
+        return by_variant
+
+    def converting(_db, experiment_id, variant_id, events):
+        return {
+            user.user_id for user in _buyers(session, experiment_id, variant_id, events)
+        }
+
+    def history(_db, assigned_at, event_name, _lookback_days):
+        if event_name != EVENT:
+            session.record(f"history of {event_name}")
+            return {}, 0
+        found = {}
+        for user in SHARE_IS_NOT_THE_MEAN:
+            if user.user_id in assigned_at and history_of(user) is not None:
+                events, value = history_of(user)
+                found[user.user_id] = event_matching.CovariateHistory(events, value)
+        return found, 0
+
+    monkeypatch.setattr(results_module, "assignment_times", assignments)
+    monkeypatch.setattr(results_module, "converting_user_ids", converting)
+    monkeypatch.setattr(results_module, "covariate_history", history)
+
+
+def run_cuped(
+    method: str,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    winsorization_percentile: float = 95.0,
+) -> Any:
+    """``/cuped`` on ``SHARE_IS_NOT_THE_MEAN`` storing ``method`` (with
+    ``winsorization_percentile``), as the route computes it, with the fields
+    that are not a computed answer (``computed_at``, the engine version and
+    the analysis notice) set aside.  Asserts that nothing unexpected was read."""
+    session = ViewsSession(experiment())
+    session.experiment.variance_reduction_config = {
+        "method": method,
+        "covariate_lookback_days": 7,
+        "winsorization_percentile": winsorization_percentile,
+    }
+    install_cuped(session, monkeypatch)
+    output = results_module.get_cuped_results_data(
+        session.experiment.id, session
+    ).model_dump(mode="json")
+    for key in ("computed_at", "engine_version", "analysis_status", "analysis_notice"):
+        output.pop(key)
+    assert session.unexpected == [], (
+        f"/cuped read something this harness does not answer: {session.unexpected}"
     )
     return output

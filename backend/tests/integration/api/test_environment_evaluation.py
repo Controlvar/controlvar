@@ -14,7 +14,8 @@ Over the real routes and a real database, with real keys and
 * the environment never enters the targeting context;
 * the ruleset's version, and so its ETag, is the environment's own;
 * one evaluation issues exactly the statements 0.48.0 issues for a production
-  key, and the stated ones for a key of another environment;
+  key and one more, the flag's prerequisites (#2014), and the stated ones for
+  a key of another environment;
 * a staging key is answered what the contract vectors expect of a production
   one, for all of them, when the vectors' flags are staging's.
 
@@ -30,7 +31,7 @@ from typing import Any, Dict, List
 from urllib.parse import quote
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, select
 
 from backend.app.api import deps
 from backend.app.core.metrics import feature_flag_evaluations_total
@@ -40,6 +41,7 @@ from backend.app.models.feature_flag import (
     FeatureFlagStatus,
     FlagEnvironmentSetting,
 )
+from backend.app.models.flag_prerequisite import FlagPrerequisite
 from backend.app.models.metrics.metric import ErrorLog, RawMetric
 from backend.app.models.segment import (
     Segment,
@@ -423,12 +425,14 @@ def test_each_environments_ruleset_has_its_own_version(
 #: One evaluation's statements after the key's first use of the minute, as
 #: 0.48.0 issues them with a production key: the key and its owner, the flag,
 #: the two metric rows, and the rows their commits expired, read back. The
-#: numbers are what one request of 0.48.0 issues, measured there.
+#: numbers are what one request of 0.48.0 issues, measured there, and one more
+#: (#2014): the flag's prerequisites, read before it is evaluated.
 PRODUCTION_STATEMENTS = {
     "GET evaluate": [
         "SELECT api_keys",
         "SELECT users",
         "SELECT feature_flags",
+        "SELECT flag_prerequisites",
         "INSERT raw_metrics",
         "SELECT raw_metrics",
         "INSERT raw_metrics",
@@ -437,13 +441,15 @@ PRODUCTION_STATEMENTS = {
     ],
 }
 #: With a key of another environment: one more statement to read the flag's
-#: side row (k = 1), and none of the five the metrics cost.
+#: side row (k = 1), and none of the five the metrics cost; then its
+#: prerequisites, as with a production key.
 OTHER_STATEMENTS = {
     "GET evaluate": [
         "SELECT api_keys",
         "SELECT users",
         "SELECT feature_flags",
         "SELECT flag_environment_settings",
+        "SELECT flag_prerequisites",
     ],
 }
 
@@ -485,11 +491,12 @@ def _statements_of(client, db_session, headers, flag_key) -> List[str]:
 
 
 @pytest.mark.regression
-def test_a_production_keys_evaluation_issues_0_48_0s_statements(
+def test_a_production_keys_evaluation_issues_0_48_0s_statements_and_one_more(
     client, db_session, keys, make_flag
 ):
     """k = 0: the key's environment is on the row ``get_api_key`` read, and a
-    production evaluation reads no side row, however many there are."""
+    production evaluation reads no side row, however many there are. The one
+    more is the flag's prerequisites (#2014): one indexed read of none."""
     flag = make_flag()
     counts = [_statements_of(client, db_session, keys["production"], flag.key)]
     configure(db_session, flag, "staging")
@@ -564,12 +571,15 @@ def test_the_bulk_flags_read_the_side_rows_in_the_flags_query(
 
     for environment in ("staging", "development"):
         other = _statements_of_get(client, db_session, keys[environment], path)
-        assert _shapes(other) == [
+        shapes = _shapes(other)
+        assert shapes == [
             "SELECT api_keys",
             "SELECT users",
             "SELECT feature_flags",
+            "SELECT flag_prerequisites",
         ]
-        assert re.search(r"\bJOIN (?:\w+\.)?flag_environment_settings\b", other[-1])
+        flags = other[shapes.index("SELECT feature_flags")]
+        assert re.search(r"\bJOIN (?:\w+\.)?flag_environment_settings\b", flags)
 
 
 # ---------------------------------------------------------------------------
@@ -592,15 +602,21 @@ def _has_lone_surrogate(value) -> bool:
 
 @pytest.fixture
 def staging_corpus(db_session, owner):
-    """The vectors' 172 flags, configured in staging only: each one's status,
+    """The vectors' 188 flags, configured in staging only: each one's status,
     rules, percentage and split are staging's, and production has the flag off,
     with no rules and no split, at 0% (an archived flag is archived, in every
-    environment)."""
+    environment). The prerequisites are the flag's, in every environment
+    (#2014), stored once every flag is."""
     vectors = json.loads(VECTORS_PATH.read_text(encoding="utf-8"))
     flag_keys = [spec["key"] for spec in vectors["stored_flags"]]
 
     def remove() -> None:
         db_session.rollback()
+        ids = select(FeatureFlag.id).where(FeatureFlag.key.in_(flag_keys))
+        db_session.query(FlagPrerequisite).filter(
+            FlagPrerequisite.feature_flag_id.in_(ids)
+            | FlagPrerequisite.prerequisite_flag_id.in_(ids)
+        ).delete(synchronize_session=False)
         db_session.query(FeatureFlag).filter(FeatureFlag.key.in_(flag_keys)).delete(
             synchronize_session=False
         )
@@ -610,6 +626,7 @@ def staging_corpus(db_session, owner):
         db_session.commit()
 
     remove()
+    stored = {}
     for spec in vectors["stored_flags"]:
         archived = spec["status"] == "ARCHIVED"
         flag = FeatureFlag(
@@ -627,6 +644,7 @@ def staging_corpus(db_session, owner):
         )
         db_session.add(flag)
         db_session.flush()
+        stored[spec["key"]] = flag.id
         db_session.add(
             FlagEnvironmentSetting(
                 feature_flag_id=flag.id,
@@ -637,6 +655,16 @@ def staging_corpus(db_session, owner):
                 split=spec.get("split"),
             )
         )
+    for spec in vectors["stored_flags"]:
+        for entry in spec.get("prerequisites", ()):
+            db_session.add(
+                FlagPrerequisite(
+                    feature_flag_id=stored[spec["key"]],
+                    prerequisite_flag_id=stored[entry["key"]],
+                    requirement="on" if "is" in entry else "value",
+                    required_value=entry.get("value"),
+                )
+            )
     db_session.add(
         Segment(
             id=uuid.UUID(VECTOR_SEGMENT),
@@ -662,7 +690,7 @@ def test_a_staging_keys_ruleset_is_the_vectors_ruleset(client, staging_corpus, k
     entries = {entry["key"]: entry for entry in served["flags"]}
     assert (served["schema"], served["bucketing"]) == (1, "md5-mod100-v1")
     expected = staging_corpus["ruleset"]["flags"]
-    assert len(expected) == 172
+    assert len(expected) == 188
     for entry in expected:
         assert entries[entry["key"]] == entry
 
@@ -691,13 +719,14 @@ TOO_LONG_USER_ID = {
 def test_a_staging_key_is_answered_every_vector_a_url_can_carry(
     client, db_session, staging_corpus, keys
 ):
-    """2395 of the 2406 cases, through ``GET /evaluate`` with a real staging
+    """2555 of the 2566 cases, through ``GET /evaluate`` with a real staging
     key. The other 11 hold a lone surrogate, which no client can put in a URL,
     and are not sent, as in the production run of the same file. The 7 with a
-    300-character user_id answer 422 (#2176); the other 2388 are answered.
-    214 of those expect a value: the value flags' 51 and 163 of the 164 of
-    the flags with a split or a rule's own value, which staging alone has here
-    (#2012)."""
+    300-character user_id answer 422 (#2176); the other 2548 are answered.
+    224 of those expect a value: the value flags' 51, 163 of the 164 of the
+    flags with a split or a rule's own value, which staging alone has here
+    (#2012), and the 10 of the string flag that requires another (#2014),
+    whose prerequisites staging evaluates in staging."""
     checked = values = skipped = refused = 0
     wrong = []
     rows_before = db_session.query(RawMetric).count()
@@ -727,13 +756,13 @@ def test_a_staging_key_is_answered_every_vector_a_url_can_carry(
                 wrong.append((case["id"], served, case["expected_value"]))
         checked += 1
     assert not wrong, f"{len(wrong)} wrong; first {wrong[:5]}"
-    assert (checked, skipped, refused, values) == (2388, 11, 7, 214)
+    assert (checked, skipped, refused, values) == (2548, 11, 7, 224)
     total = len(staging_corpus["cases"])
     assert (
         checked + skipped + refused
         == total
         == staging_corpus["counts"]["cases"]
-        == 2406
+        == 2566
     )
     # Not one of them was recorded, and production answers each flag off.
     db_session.rollback()

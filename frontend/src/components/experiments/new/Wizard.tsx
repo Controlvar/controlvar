@@ -299,6 +299,8 @@ export function Wizard({
   // The estimate counts users, not their windows: said when the primary metric has one.
   const primaryWindow = parseWindowHours(state.metrics.find((m) => m.is_primary)?.conversion_window_text);
   const primaryWindowHours = primaryWindow.ok ? primaryWindow.hours : null;
+  // The metric the results page plans: the primary one, else the first.
+  const plannedMetricType = (state.metrics.find((m) => m.is_primary) ?? state.metrics[0])?.metric_type;
   // A targeting problem is shown beside the targeting summary; anything else the error says goes below.
   const foot = footMessage(error);
 
@@ -520,6 +522,7 @@ export function Wizard({
                   allocations={state.variants.map((v) => Number(v.traffic_allocation) || 0)}
                   confidenceLevel={state.confidenceLevel}
                   correctionMethod={state.correctionMethod}
+                  primaryMetricType={plannedMetricType}
                 />
               </section>
             </>

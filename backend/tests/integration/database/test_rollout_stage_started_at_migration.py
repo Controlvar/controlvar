@@ -60,7 +60,17 @@ pytestmark = [pytest.mark.integration]
 #: which reached main before it.
 REVISION = "7b6b4b4fe246"
 PREVIOUS_CORE_HEAD = "85dd4796bb8b"
-#: The core head of this tree: ``t1934_metric_window`` (#1934), whose downgrade
+#: The core head of this tree: ``t2213_metric_library`` (#2213), whose downgrade
+#: drops ``metrics.library_metric_id`` and ``library_metrics``, after
+#: ``t2217_alert_hooks`` (#2217), whose downgrade
+#: drops ``alert_hooks``, after ``t2218_guardrails`` (#2218), whose downgrade
+#: drops ``guardrails``, after ``t1932_experiment_coverage`` (#1932), whose
+#: downgrade drops ``experiments.coverage_percentage``, after
+#: ``t2014_flag_prerequisites`` (#2014), whose
+#: downgrade drops ``flag_prerequisites``, after ``t2013_flag_approvals``
+#: (#2013), whose downgrade
+#: drops ``flag_environment_policies`` and ``flag_approval_requests``, after
+#: ``t1934_metric_window`` (#1934), whose downgrade
 #: drops ``metrics.conversion_window_hours``, after ``t2012_flag_split`` (#2012), whose downgrade
 #: drops two columns and no table, after ``t2011_flag_environments`` (#2011), whose
 #: downgrade drops ``flag_environment_settings`` and ``api_keys.environment``,
@@ -71,7 +81,7 @@ PREVIOUS_CORE_HEAD = "85dd4796bb8b"
 #: ``variants``, after ``c448_balance_within`` (#448), the revision after this
 #: one, whose downgrade drops the table ``balance_group_counters`` and four
 #: columns of ``experiments`` and ``assignments``.
-CORE_HEAD = "t1934_metric_window"
+CORE_HEAD = "t2213_metric_library"
 #: The core revisions after this one today, newer than release N-1 too: the
 #: walk from the revision graph below must find each of them.
 LATER_REVISIONS = ("c448_balance_within", "4955571d232c", "t1812_user_totp")
@@ -83,10 +93,16 @@ LATER_DOWNGRADE_TABLES = {
     "user_totp",
     "identity_aliases",
     "flag_environment_settings",
+    "flag_environment_policies",
+    "flag_approval_requests",
+    "flag_prerequisites",
+    "guardrails",
+    "alert_hooks",
+    "library_metrics",
 }
 #: The modules branch's head in this tree, recorded on both sides of every
 #: step here: this file is about the core chain.
-MODULES_HEAD = "modules_0006_saml_requests"
+MODULES_HEAD = "modules_0007_sso_client_secret"
 
 PREVIOUS_ROWS = {
     CORE: {PREVIOUS_CORE_HEAD},

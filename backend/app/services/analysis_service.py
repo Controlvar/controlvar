@@ -2,6 +2,7 @@
 import json
 import logging
 import math
+import threading
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 from uuid import UUID
@@ -39,7 +40,16 @@ from backend.app.services.event_matching import (
     windowed,
     windowed_users,
 )
-from backend.app.services.mean_arms import prepare_mean_arms
+from backend.app.services.mean_arms import (
+    DailyMeanArms,
+    prepare_daily_mean_arms,
+    prepare_mean_arms,
+    prepare_segment_mean_arms,
+    reads_values,
+    welch_arms,
+    winsorization_dict,
+    winsorization_without_arms,
+)
 from backend.app.services.segment_breakdown import segment_rows
 from backend.app.services.srm_service import (
     recommendation_under_srm,
@@ -59,8 +69,41 @@ from backend.app.services.sufficient_stats_analysis import (
 
 logger = logging.getLogger(__name__)
 
+#: The level of the arms' intervals when ``get_segmented_results`` reads a
+#: mean metric's means per segment: it reports the means only, and a mean
+#: does not depend on it.
+SEGMENTED_MEAN_ALPHA = 0.05
+
 #: Monte Carlo samples per variant for the Bayesian block of the results API.
 BAYESIAN_N_SAMPLES: int = DEFAULT_N_SAMPLES
+
+#: One daily series of a revenue, count, duration or custom metric per API
+#: process at a time, as for segment results (``segment_results.COMPUTE_SLOT``).
+DAILY_MEAN_SLOT = threading.BoundedSemaphore(1)
+
+#: The 503 ``detail`` while ``DAILY_MEAN_SLOT`` is taken.
+DAILY_MEAN_BUSY = (
+    "Another daily series of a revenue, count, duration or custom metric is "
+    "being computed. Try again shortly."
+)
+
+#: The ``Retry-After`` header of that 503, in seconds.  The contract is the
+#: 503 and the presence of the header; neither this value nor the detail's
+#: text is promised.
+DAILY_MEAN_RETRY_AFTER_SECONDS = 5
+
+#: The 503's description in the OpenAPI document: when it is answered, not
+#: its detail.
+DAILY_MEAN_BUSY_RESPONSE = (
+    "Another daily series of a revenue, count, duration or custom metric is "
+    "being computed in the same API process. Retry after the Retry-After "
+    "header."
+)
+
+
+class DailyMeanBusy(Exception):
+    """``get_daily_results`` found ``DAILY_MEAN_SLOT`` taken: the routes answer
+    503 with ``Retry-After``, never 500 and never cached."""
 
 
 def _naive(moment: Optional[datetime]) -> Optional[datetime]:
@@ -567,16 +610,21 @@ class AnalysisService:
     def _sample_size_adequate(
         experiment: Experiment, metrics_results: List[Dict[str, Any]]
     ) -> bool:
-        """True when every variant meets the primary metric's minimum sample size."""
+        """True when every variant meets the lead metric's minimum sample size.
+
+        The lead metric is the one ``GET /results`` lists first
+        (:meth:`lead_metric`); with no primary it is the first by name, and its
+        own ``minimum_sample_size`` applies (#2383).
+        """
         if not metrics_results:
             return False
-        primary = next((m for m in experiment.metric_definitions if m.is_primary), None)
-        minimum = int(getattr(primary, "minimum_sample_size", None) or 100)
+        lead = AnalysisService.lead_metric(experiment)
+        minimum = int(getattr(lead, "minimum_sample_size", None) or 100)
         raw = next(
             (
                 r
                 for r in metrics_results
-                if primary and r["metric_id"] == str(primary.id)
+                if lead is not None and r["metric_id"] == str(lead.id)
             ),
             metrics_results[0],
         )
@@ -724,8 +772,28 @@ class AnalysisService:
         metrics = list(experiment.metric_definitions or [])
         return sorted(
             metrics,
-            key=lambda m: (not bool(getattr(m, "is_primary", False)), m.name or ""),
+            key=lambda m: (
+                not bool(getattr(m, "is_primary", False)),
+                getattr(m, "name", None) or "",
+            ),
         )
+
+    @staticmethod
+    def lead_metric(experiment: Optional[Experiment]) -> Optional[Metric]:
+        """The metric ``GET /results`` lists first: the primary, else the first
+        by name in code-point order (``Zeta`` before ``alpha``); with several
+        primaries, the first of them by that order.  ``None`` for no experiment
+        or an experiment with no metrics.
+
+        Every analysis that answers for one metric reads this one (#2383): the
+        bandit, the sequential and Bayesian analyses, the live results stream
+        and the minimum sample size behind the recommendation.  It does not
+        depend on the order the metrics were loaded in.
+        """
+        if not getattr(experiment, "metric_definitions", None):
+            return None
+        ordered = AnalysisService._ordered_metrics(experiment)
+        return ordered[0] if ordered else None
 
     def calculate_metric_results(
         self,
@@ -834,16 +902,48 @@ class AnalysisService:
         self,
         experiment_id: Union[str, UUID],
         metric_id: Optional[Union[str, UUID]] = None,
+        first_metric_only: bool = False,
     ) -> List[Dict[str, Any]]:
         """
         Get daily results for an experiment or specific metric.
 
+        One entry per day from the start date to the end date (or today), each
+        with one entry per metric, in the order the results list them, and in
+        it one per variant: ``assignments`` (users assigned that day),
+        ``conversions`` (users whose first conversion falls on it) and
+        ``conversion_rate`` (the one over the other, in percent; 0 with no
+        assignments).  Each metric carries ``analysis``, as ``/results``
+        names it.  A revenue, count, duration or custom metric
+        (``analysis`` ``"mean"``) also carries, per variant, ``mean`` and
+        ``cumulative_mean`` from its values per user
+        (``mean_arms.prepare_daily_mean_arms``): ``cumulative_mean`` is the
+        total of the values of the users assigned by that day, from their
+        events by that day, over those users, so the last day's is the mean
+        ``/results`` reports; ``mean`` is the day's increase in that total
+        over the day's assignments (0 with none).  For such a metric an
+        assignment before the first day counts on the first day and one
+        after the last on the last, and the metric's entry carries
+        ``winsorization`` (``mean_arms.WinsorizationOutcome.as_dict``; None
+        when the experiment does not store the method): with it applied,
+        each user's total by each day is capped at the last day's cap.
+
+        At most one call that computes a mean metric runs per process at a
+        time (``DAILY_MEAN_SLOT``); another raises ``DailyMeanBusy``.
+
         Args:
             experiment_id: ID of the experiment
             metric_id: Optional ID of the metric to filter by
+            first_metric_only: compute only the first metric (the primary,
+                or ``metric_id``'s), which is all ``GET /results/{id}/daily``
+                answers for
 
         Returns:
             List of daily result dictionaries
+
+        Raises:
+            ValueError: no such experiment.
+            DailyMeanBusy: a mean metric is to be computed and another call
+                holds ``DAILY_MEAN_SLOT``.
         """
         # Get experiment with variants and metrics
         experiment = (
@@ -884,10 +984,37 @@ class AnalysisService:
             for m in self._ordered_metrics(experiment)
             if not metric_id or str(m.id) == str(metric_id)
         ]
+        if first_metric_only:
+            metrics = metrics[:1]
 
         if not metrics or not dates:
             return []
 
+        means = [m for m in metrics if metric_type_name(m) in MEAN_METRIC_TYPES]
+        if not means:
+            return self._daily_entries(experiment, metrics, dates, {})
+        # Taken before anything is read; raised outside any failure mapping by
+        # the routes (a 503 with Retry-After).
+        if not DAILY_MEAN_SLOT.acquire(blocking=False):
+            raise DailyMeanBusy()
+        try:
+            daily_means = {
+                str(metric.id): prepare_daily_mean_arms(self, experiment, metric, dates)
+                for metric in means
+            }
+            return self._daily_entries(experiment, metrics, dates, daily_means)
+        finally:
+            DAILY_MEAN_SLOT.release()
+
+    def _daily_entries(
+        self,
+        experiment: Experiment,
+        metrics: List[Metric],
+        dates: List[str],
+        daily_means: Dict[str, DailyMeanArms],
+    ) -> List[Dict[str, Any]]:
+        """``get_daily_results``' entries; ``daily_means`` holds each mean
+        metric's ``DailyMeanArms``, by metric id."""
         # Get daily assignments (can be optimized with a single query)
         daily_assignments = {}
         for date in dates:
@@ -935,21 +1062,40 @@ class AnalysisService:
 
         # Get daily conversions by metric and variant
         results = []
-        for date in dates:
+        for day, date in enumerate(dates):
             date_results = {"date": date, "metrics": []}
 
             for metric in metrics:
+                daily = daily_means.get(str(metric.id))
+                arms = (
+                    None
+                    if daily is None
+                    else {str(arm.variant.id): arm for arm in daily.arms}
+                )
                 metric_result = {
                     "metric_id": str(metric.id),
                     "metric_name": metric.name,
+                    "analysis": "proportion" if arms is None else "mean",
                     "variants": [],
                 }
+                if daily is not None:
+                    metric_result["winsorization"] = winsorization_dict(
+                        daily.winsorization
+                    )
 
                 for variant in experiment.variants:
                     # Users whose first conversion falls on this date
                     conversions = first_conversion_days[
                         (str(metric.id), str(variant.id))
                     ].count(date)
+
+                    if arms is not None:
+                        metric_result["variants"].append(
+                            self._daily_mean_entry(
+                                variant, arms[str(variant.id)], day, conversions
+                            )
+                        )
+                        continue
 
                     # Calculate conversion rate
                     assignments = daily_assignments[date][str(variant.id)]
@@ -971,6 +1117,30 @@ class AnalysisService:
             results.append(date_results)
 
         return results
+
+    @staticmethod
+    def _daily_mean_entry(
+        variant: Any, arm: Any, day: int, conversions: int
+    ) -> Dict[str, Any]:
+        """One variant's day of a mean metric's series, from its
+        ``DailyMeanArm`` (``get_daily_results`` defines each number)."""
+        assignments = arm.assigned[day]
+        assigned_so_far = sum(arm.assigned[: day + 1])
+        increase = arm.totals[day] - (arm.totals[day - 1] if day else 0.0)
+        return {
+            "variant_id": str(variant.id),
+            "variant_name": variant.name,
+            "is_control": variant.is_control,
+            "assignments": assignments,
+            "conversions": conversions,
+            "conversion_rate": (
+                (conversions / assignments) * 100 if assignments > 0 else 0
+            ),
+            "mean": increase / assignments if assignments > 0 else 0.0,
+            "cumulative_mean": (
+                arm.totals[day] / assigned_so_far if assigned_so_far > 0 else 0.0
+            ),
+        }
 
     def _find_best_variant(
         self,
@@ -1037,12 +1207,9 @@ class AnalysisService:
 
     @staticmethod
     def _bayesian_primary_metric(experiment: Experiment) -> Optional[Metric]:
-        """The metric the Bayesian analysis reads: the primary, else the first."""
-        definitions = list(getattr(experiment, "metric_definitions", None) or [])
-        return next(
-            (m for m in definitions if m.is_primary),
-            definitions[0] if definitions else None,
-        )
+        """The metric the Bayesian analysis reads: the one ``GET /results``
+        lists first (:meth:`lead_metric`)."""
+        return AnalysisService.lead_metric(experiment)
 
     def _bayesian_observations(
         self, experiment: Experiment
@@ -1077,9 +1244,14 @@ class AnalysisService:
     ) -> BayesianResultsResponse:
         """Read the primary-metric counts and run the Bayesian analysis.
 
+        A conversion metric is analysed by its conversion rate
+        (``_compute_bayesian_results``); a revenue, count, duration or custom
+        metric by its mean per assigned user, on the values ``/results``
+        reads for it (``_compute_bayesian_mean_results``).
+
         Also records ``experiment.bayesian_decision`` (flushed, not
-        committed).  The decision is a recommendation: nothing stops the
-        experiment on it.
+        committed) when there is a decision.  The decision is a
+        recommendation: nothing stops the experiment on it.
 
         Args:
             experiment: Experiment ORM object with variants and metrics loaded.
@@ -1087,9 +1259,15 @@ class AnalysisService:
                 (defaults to now, UTC).
         """
         metrics_data = self._bayesian_observations(experiment)
-        bayesian_response = self._compute_bayesian_results(
-            experiment, metrics_data, as_of=as_of
-        )
+        metric = self._bayesian_primary_metric(experiment)
+        if metric is not None and metric_type_name(metric) in MEAN_METRIC_TYPES:
+            bayesian_response = self._compute_bayesian_mean_results(
+                experiment, metric, metrics_data, as_of=as_of
+            )
+        else:
+            bayesian_response = self._compute_bayesian_results(
+                experiment, metrics_data, as_of=as_of
+            )
 
         # Persist the decision back to the experiment record
         if bayesian_response.decision is not None:
@@ -1123,17 +1301,7 @@ class AnalysisService:
             BayesianResultsResponse with posterior distributions, PtBB,
             expected loss, a BayesianDecision, and seed provenance.
         """
-        # Load BayesianConfig from the JSONB column
-        raw_config = experiment.bayesian_config or {}
-        if isinstance(raw_config, str):
-            raw_config = json.loads(raw_config)
-
-        try:
-            config = BayesianConfig(**raw_config)
-        except Exception:
-            config = BayesianConfig()
-
-        service = BayesianService(config)
+        service = BayesianService(self._bayesian_config(experiment))
 
         # Build ordered list of variant observations matching experiment.variants order
         variant_observations = []
@@ -1149,13 +1317,12 @@ class AnalysisService:
         seed = derive_seed(experiment.id, as_of_bucket(as_of), n_samples)
 
         # Run full Bayesian analysis, in the primary metric's direction
+        metric = self._bayesian_primary_metric(experiment)
         analysis = service.analyze(
             variant_observations,
             n_samples=n_samples,
             seed=seed,
-            lower_is_better=metric_lower_is_better(
-                self._bayesian_primary_metric(experiment)
-            ),
+            lower_is_better=metric_lower_is_better(metric),
         )
 
         posteriors = analysis["posteriors"]
@@ -1174,6 +1341,7 @@ class AnalysisService:
             mean = alpha / (alpha + beta_val)
 
             posterior_result = BayesianPosteriorResult(
+                family="beta",
                 alpha=alpha,
                 beta=beta_val,
                 mean=mean,
@@ -1192,10 +1360,111 @@ class AnalysisService:
 
         return BayesianResultsResponse(
             is_enabled=True,
+            metric_id=metric.id if metric is not None else None,
+            analysis="proportion",
             decision=decision,
             variant_results=variant_results,
             seed=seed,
             n_samples=int(n_samples),
+            engine_version=ENGINE_VERSION,
+        )
+
+    @staticmethod
+    def _bayesian_config(experiment: Experiment) -> BayesianConfig:
+        """The experiment's stored ``bayesian_config``; the defaults when it
+        is missing or does not validate."""
+        raw_config = experiment.bayesian_config or {}
+        if isinstance(raw_config, str):
+            raw_config = json.loads(raw_config)
+        try:
+            return BayesianConfig(**raw_config)
+        except Exception:
+            return BayesianConfig()
+
+    def _compute_bayesian_mean_results(
+        self,
+        experiment: Experiment,
+        metric: Metric,
+        metrics_data: Dict[str, Dict[str, int]],
+        as_of: Optional[datetime] = None,
+        n_samples: int = BAYESIAN_N_SAMPLES,
+    ) -> BayesianResultsResponse:
+        """The Bayesian analysis of a revenue, count, duration or custom
+        metric: each variant's mean per assigned user.
+
+        Each variant's values are read by ``prepare_mean_arms`` through this
+        service, as ``/results`` reads them, for the users counted in
+        *metrics_data* (``_bayesian_observations``), and analysed by
+        ``BayesianService.analyze_means``: a Student-t posterior per variant,
+        with ``loss_threshold`` and ``rope`` fractions of the control's mean.
+        ``winsorization`` is what winsorization did to those values (None
+        when the experiment does not store the method).
+        The seed is ``_compute_bayesian_results``' rule.  With no control
+        variant there is no mean to measure the thresholds by, and, as while a
+        variant has fewer than 2 users, ``variant_results`` is empty and
+        ``decision`` None.
+        """
+        response = {
+            "is_enabled": True,
+            "metric_id": metric.id,
+            "analysis": "mean",
+        }
+        if not any(v.is_control for v in experiment.variants):
+            return BayesianResultsResponse(
+                **response,
+                winsorization=winsorization_dict(
+                    winsorization_without_arms(experiment)
+                ),
+            )
+        rows = [
+            {
+                "variant_id": variant.id,
+                "variant_name": variant.name,
+                "is_control": variant.is_control,
+                "sample_size": metrics_data.get(str(variant.id), {}).get("total", 0),
+                "conversions": metrics_data.get(str(variant.id), {}).get(
+                    "conversions", 0
+                ),
+            }
+            for variant in experiment.variants
+        ]
+        prepared = prepare_mean_arms(self, experiment, metric, rows)
+        analysis = BayesianService(self._bayesian_config(experiment)).analyze_means(
+            prepared,
+            n_samples=n_samples,
+            seed=derive_seed(experiment.id, as_of_bucket(as_of), n_samples),
+            lower_is_better=metric_lower_is_better(metric),
+        )
+        variant_results = [
+            BayesianVariantResult(
+                variant_key=variant.name,
+                posterior=BayesianPosteriorResult(
+                    family="student_t",
+                    alpha=None,
+                    beta=None,
+                    mean=float(posterior["mu"]),
+                    credible_interval_lower=float(ci[0]),
+                    credible_interval_upper=float(ci[1]),
+                ),
+                probability_to_be_best=float(p),
+                expected_loss=float(loss),
+            )
+            for variant, posterior, ci, p, loss in zip(
+                experiment.variants,
+                analysis["posteriors"],
+                analysis["credible_intervals"],
+                analysis["probability_to_be_best"],
+                analysis["expected_loss"],
+            )
+        ]
+        return BayesianResultsResponse(
+            **response,
+            winsorization=winsorization_dict(prepared.winsorization),
+            decision=analysis["decision"],
+            decision_reason=analysis["decision_reason"],
+            variant_results=variant_results,
+            seed=analysis["seed"],
+            n_samples=analysis["n_samples"],
             engine_version=ENGINE_VERSION,
         )
 
@@ -1430,6 +1699,13 @@ class AnalysisService:
         (``unknown`` and ``other`` included), with each metric's converting
         users, so per variant and metric the rows add up to the headline.
         Each variant's ``conversion_rate`` is a percentage; no test is run.
+        A revenue, count, duration or custom metric also carries ``analysis``
+        ``"mean"``, and its variants ``mean``, the mean per assigned user of
+        the segment's users from the values ``/results`` reads
+        (``mean_arms.prepare_segment_mean_arms``), and ``winsorization``:
+        capped at the experiment's cap when the experiment stores the method
+        (None otherwise).  A conversion metric's entries keep exactly their
+        keys.
 
         Args:
             experiment_id: ID of the experiment
@@ -1463,20 +1739,76 @@ class AnalysisService:
         if not metrics:
             return {"segments": []}
 
-        rows = segment_rows(
-            self.db, experiment.id, segment_by, [metric_events(m) for m in metrics]
-        )
+        means = [m for m in metrics if reads_values(m)]
+        if means:
+            rows = segment_rows(
+                self.db,
+                experiment.id,
+                segment_by,
+                [metric_events(m) for m in metrics],
+                members=True,
+            )
+        else:
+            rows = segment_rows(
+                self.db, experiment.id, segment_by, [metric_events(m) for m in metrics]
+            )
+        # Each mean metric's mean per variant id, one dict per row, and its
+        # winsorization (the experiment's cap, the same on every row).
+        row_means: Dict[str, List[Dict[str, float]]] = {}
+        row_winsorization: Dict[str, Optional[Dict[str, Any]]] = {}
+        for metric in means:
+            prepared = prepare_segment_mean_arms(
+                self,
+                experiment,
+                metric,
+                [
+                    (
+                        [
+                            {
+                                "variant_id": variant.id,
+                                "variant_name": variant.name,
+                                "is_control": bool(variant.is_control),
+                                "sample_size": row.users.get(str(variant.id), 0),
+                                "conversions": row.converters[
+                                    metric_events(metric)
+                                ].get(str(variant.id), 0),
+                            }
+                            for variant in experiment.variants
+                        ],
+                        row.members,
+                    )
+                    for row in rows
+                ],
+            )
+            row_means[str(metric.id)] = [
+                {
+                    str(arm.variant.id): arm.mean
+                    for arm in welch_arms(segment, SEGMENTED_MEAN_ALPHA)
+                }
+                for segment in prepared
+            ]
+            row_winsorization[str(metric.id)] = (
+                winsorization_dict(prepared[0].winsorization) if prepared else None
+            )
 
         segments = []
-        for row in rows:
+        for index, row in enumerate(rows):
             segment_result = {"segment_value": row.value, "metrics": []}
 
             for metric in metrics:
+                mean_of = (
+                    row_means[str(metric.id)][index]
+                    if str(metric.id) in row_means
+                    else None
+                )
                 metric_result = {
                     "metric_id": str(metric.id),
                     "metric_name": metric.name,
                     "variants": [],
                 }
+                if mean_of is not None:
+                    metric_result["analysis"] = "mean"
+                    metric_result["winsorization"] = row_winsorization[str(metric.id)]
 
                 for variant in experiment.variants:
                     assignments = row.users.get(str(variant.id), 0)
@@ -1495,6 +1827,8 @@ class AnalysisService:
                         "conversions": conversions,
                         "conversion_rate": rate,
                     }
+                    if mean_of is not None:
+                        variant_result["mean"] = mean_of.get(str(variant.id), 0.0)
 
                     metric_result["variants"].append(variant_result)
 

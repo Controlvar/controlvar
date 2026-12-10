@@ -43,7 +43,7 @@ pytestmark = [pytest.mark.integration]
 REVISION = "271f03a31742"
 PREVIOUS_CORE_HEAD = "8fd44fb483a2"
 #: The core head of this tree, which ``upgrade heads`` runs on to.
-CORE_HEAD = "t1934_metric_window"
+CORE_HEAD = "t2213_metric_library"
 #: Tables that a later core revision's downgrade drops: a downgrade from the
 #: head to this test's target unapplies those revisions too.  ``37dcb2969766``
 #: (#440) drops ``segment_members``; ``d29a479daafe`` (#445) drops
@@ -53,7 +53,9 @@ CORE_HEAD = "t1934_metric_window"
 #: ``4955571d232c`` (#1545) drops ``visual_tokens``; ``t1812_user_totp``
 #: (#1812) drops ``user_totp``; ``t449_identity_aliases`` (#449) drops
 #: ``identity_aliases``; ``t2011_flag_environments`` (#2011) drops
-#: ``flag_environment_settings``.
+#: ``flag_environment_settings``; ``t2013_flag_approvals`` (#2013) drops
+#: ``flag_environment_policies`` and ``flag_approval_requests``;
+#: ``t2213_metric_library`` (#2213) drops ``library_metrics``.
 LATER_DOWNGRADE_TABLES = {
     "holdout_population",
     "segment_members",
@@ -63,10 +65,16 @@ LATER_DOWNGRADE_TABLES = {
     "user_totp",
     "identity_aliases",
     "flag_environment_settings",
+    "flag_environment_policies",
+    "flag_approval_requests",
+    "flag_prerequisites",
+    "guardrails",
+    "alert_hooks",
+    "library_metrics",
 }
 #: The modules branch's head in this tree, recorded on both sides of every
 #: step here: this file is about the core chain.
-MODULES_HEAD = "modules_0006_saml_requests"
+MODULES_HEAD = "modules_0007_sso_client_secret"
 
 PREVIOUS_ROWS = {
     CORE: {PREVIOUS_CORE_HEAD},
@@ -362,8 +370,13 @@ def test_downgrade_removes_the_column_and_the_check_and_nothing_else(
     assert _rows(test_db, scratch_schema) == PREVIOUS_ROWS[profile]
     assert _column(test_db, scratch_schema) is None
     # The downgrade to the previous core head also unapplies every revision
-    # above this one; ``806901fb7735`` (#580) drops its own two checks.
-    later = {"ck_experiments_correction_method", "ck_experiments_confidence_level"}
+    # above this one; ``806901fb7735`` (#580) drops its own two checks, and
+    # ``t1932_experiment_coverage`` (#1932) its one with its column.
+    later = {
+        "ck_experiments_correction_method",
+        "ck_experiments_confidence_level",
+        "ck_experiments_coverage_percentage",
+    }
     assert _checks(test_db, scratch_schema) == {
         name: definition
         for name, definition in checks.items()

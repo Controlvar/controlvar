@@ -57,10 +57,15 @@ PREVIOUS_CORE_HEAD = "d12cbd384bbe"
 #: (balance the split within groups), ``4955571d232c`` (visual experiments),
 #: ``t1812_user_totp`` (two-step sign-in), ``t449_identity_aliases``
 #: (identity aliases), ``t2011_flag_environments`` (flag environments) and
-#: ``t2012_flag_split`` (flag splits) and ``t1934_metric_window`` (metric
-#: windows) find their objects already built by
+#: ``t2012_flag_split`` (flag splits), ``t1934_metric_window`` (metric
+#: windows), ``t2013_flag_approvals`` (flag approvals),
+#: ``t2014_flag_prerequisites`` (flag prerequisites),
+#: ``t1932_experiment_coverage`` (experiment coverage),
+#: ``t2218_guardrails`` (guardrails), ``t2217_alert_hooks`` (alert
+#: hooks) and ``t2213_metric_library`` (the metric library) find their
+#: objects already built by
 #: ``create_all`` and add none.
-CORE_HEAD = "t1934_metric_window"
+CORE_HEAD = "t2213_metric_library"
 #: Tables that a later core revision's downgrade drops: a downgrade from the
 #: head to this test's target unapplies those revisions too.  ``d29a479daafe``
 #: (#445) drops ``holdout_population``; ``37dcb2969766`` (#440) drops
@@ -69,7 +74,9 @@ CORE_HEAD = "t1934_metric_window"
 #: ``4955571d232c`` (#1545) drops ``visual_tokens``; ``t1812_user_totp``
 #: (#1812) drops ``user_totp``; ``t449_identity_aliases`` (#449) drops
 #: ``identity_aliases``; ``t2011_flag_environments`` (#2011) drops
-#: ``flag_environment_settings``.
+#: ``flag_environment_settings``; ``t2013_flag_approvals`` (#2013) drops
+#: ``flag_environment_policies`` and ``flag_approval_requests``;
+#: ``t2213_metric_library`` (#2213) drops ``library_metrics``.
 LATER_DOWNGRADE_TABLES = {
     "holdout_population",
     "segment_members",
@@ -79,6 +86,12 @@ LATER_DOWNGRADE_TABLES = {
     "user_totp",
     "identity_aliases",
     "flag_environment_settings",
+    "flag_environment_policies",
+    "flag_approval_requests",
+    "flag_prerequisites",
+    "guardrails",
+    "alert_hooks",
+    "library_metrics",
 }
 #: ``feature_flags`` columns a later core revision's downgrade drops:
 #: ``607c51a59bf5`` (#1497) drops a flag's value type and its two values;
@@ -86,7 +99,7 @@ LATER_DOWNGRADE_TABLES = {
 LATER_DOWNGRADE_COLUMNS = {"value_type", "on_value", "off_value", "split"}
 #: The modules branch's head in this tree, recorded on both sides of every
 #: step here: this file is about the core chain.
-MODULES_HEAD = "modules_0006_saml_requests"
+MODULES_HEAD = "modules_0007_sso_client_secret"
 
 PREVIOUS_ROWS = {
     CORE: {PREVIOUS_CORE_HEAD},

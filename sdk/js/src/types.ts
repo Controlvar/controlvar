@@ -135,9 +135,9 @@ export interface FlagEvaluation {
   enabled: boolean;
   config: unknown | null;
   /**
-   * Why the server decided as it did — `'targeting_rule'`, `'rollout'`, `'inactive'` or
-   * `'error'`. `undefined` when the server did not send one. A local answer carries the
-   * reason the server would have given.
+   * Why the server decided as it did — `'targeting_rule'`, `'rollout'`, `'inactive'`,
+   * `'prerequisite'` (a flag it requires held it off) or `'error'`. `undefined` when the server
+   * did not send one. A local answer carries the reason the server would have given.
    */
   reason?: string;
   /**
@@ -253,7 +253,7 @@ export interface FlagEvaluateResponse {
   key: string;
   enabled: boolean;
   config?: unknown | null;
-  /** `targeting_rule` | `rollout` | `inactive` | `error`; absent on older servers. */
+  /** `targeting_rule` | `rollout` | `inactive` | `prerequisite` | `error`; absent on older servers. */
   reason?: string;
   /**
    * The value served to this user: the on value when `enabled` (or, in its place, the value its

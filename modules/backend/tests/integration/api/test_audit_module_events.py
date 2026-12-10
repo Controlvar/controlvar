@@ -3,8 +3,8 @@
 On Postgres, through the HTTP routes, with real local-token authentication:
 
 * G3: one entry each for a custom role assigned and revoked, a workspace
-  member's role changed, an SSO sign-in (SAML ACS and the dashboard's
-  ``POST /exchange``), an account created by an SSO sign-in, and an existing
+  member's role changed, an SSO sign-in (at the dashboard's
+  ``POST /exchange``, where a SAML sign-in ends too), an account created by an SSO sign-in, and an existing
   account's role changed by an SSO sign-in. The last is ``role_assign`` by
   the reserved actor ``system:sso-sync`` (no ``user_id``), with before and
   after ``{role, is_superuser}``: user changes record the superuser flag.
@@ -30,6 +30,7 @@ which has the provider it needs.
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import re
@@ -58,6 +59,7 @@ from modules.backend.app.models.custom_role import (
 from modules.backend.app.models.sso_config import SSOConfig, SSOProviderType
 from modules.backend.app.models.workspace import Workspace
 from modules.backend.app.services import sso_service
+from modules.backend.tests.integration.sso import fake_saml_idp
 
 pytestmark = [pytest.mark.integration, pytest.mark.requires_db]
 
@@ -160,14 +162,20 @@ def custom_role(db_session):
     return role
 
 
+@functools.lru_cache(maxsize=1)
+def _idp_key() -> fake_saml_idp.SigningKey:
+    """The fake IdP's key, made once per run; its certificate is configured."""
+    return fake_saml_idp.new_signing_key()
+
+
 def _saml_config(db_session, domain, role_mapping=None) -> SSOConfig:
     cfg = SSOConfig(
         org_name="am221 Org",
         org_domain=domain,
         provider_type=SSOProviderType.SAML,
-        entity_id="https://idp.example.com",
+        entity_id=fake_saml_idp.IDP_ENTITY_ID,
         sso_url="https://idp.example.com/sso",
-        x509_certificate="MIIC...cert",
+        x509_certificate=_idp_key().certificate_pem,
         role_mapping=role_mapping or {},
         is_enforced=False,
         is_active=True,
@@ -310,23 +318,22 @@ def _user(fresh, user_id) -> User:
         s.close()
 
 
+SAML_DASHBOARD = "https://dash.example.com"
+
+
 def _acs(client, cfg, email, groups=()):
-    """POST to the ACS with the parse mocked to have accepted *email*."""
-    parsed = {
-        "email": email,
-        "name_id": email,
-        "groups": list(groups),
-        "attributes": {},
-        "first_name": None,
-        "last_name": None,
-    }
-    with patch(
-        "modules.backend.app.services.sso_service.parse_saml_response",
-        return_value=parsed,
+    """A whole SAML sign-in as *email*, signed by the fake IdP: the exchange's
+    answer when the ACS accepts it (200, the session), else the ACS's 303."""
+    with (
+        patch.object(settings, "PUBLIC_BASE_URL", "https://api.example.com"),
+        patch.object(settings, "DASHBOARD_ORIGINS", [SAML_DASHBOARD]),
     ):
-        return client.post(
-            f"{V1}/auth/sso/saml/{cfg.id}/acs", data={"SAMLResponse": "eA=="}
+        answer = fake_saml_idp.sign_in(
+            client, cfg, _idp_key(), email, return_to=SAML_DASHBOARD, groups=groups
         )
+        if fake_saml_idp.sso_error_of(answer) is not None:
+            return answer
+        return fake_saml_idp.exchange(client, answer)
 
 
 # --- custom roles (rbac) --------------------------------------------------------
@@ -742,6 +749,7 @@ def test_a_refused_entry_keeps_the_workspace_role(
 
 
 def test_a_saml_sign_in_writes_one_user_login(client, fresh, db_session):
+    """At the exchange: the ACS hands the dashboard a code and writes none."""
     domain = _domain()
     cfg = _saml_config(db_session, domain)
     user = _make_user(db_session, UserRole.ANALYST, email=f"ann@{domain}")
@@ -779,7 +787,7 @@ def test_a_first_sso_sign_in_writes_user_create_by_the_new_account(
 
     resp = _acs(client, cfg, f"new@{domain}")
     assert resp.status_code == 200, resp.text
-    user_id = uuid.UUID(resp.json()["user_id"])
+    user_id = uuid.UUID(resp.json()["user"]["id"])
     user = _user(fresh, user_id)
 
     created = _one(fresh, user_id, "user_create", email=user.email, user_id=user_id)
@@ -841,16 +849,20 @@ def test_a_superuser_sso_sign_in_is_refused_and_writes_nothing(
 ):
     """Whether or not a group is mapped, the account is as it was: no role
     change from a mapped group, and no ``role_assign`` or ``user_login``
-    entry."""
+    entry. The response is signed by the configuration's IdP and answers a
+    sign-in started here; the ACS sends the browser to ``sso_account`` with no
+    code."""
     domain = _domain()
     cfg = _saml_config(db_session, domain, role_mapping=role_mapping)
     user = _make_user(db_session, UserRole.ADMIN, superuser=True, email=f"cy@{domain}")
     v2 = _v2_count(fresh)
 
     resp = _acs(client, cfg, user.email, groups=[groups] if groups else [])
-    assert resp.status_code == 403, resp.text
-    assert resp.json()["detail"] == sso_service.SUPERUSER_ACCOUNT_DETAIL
-    assert "access_token" not in resp.text
+    assert resp.status_code == 303, resp.text
+    location = resp.headers["location"]
+    assert location.startswith(f"{SAML_DASHBOARD}/login?"), location
+    assert fake_saml_idp.sso_error_of(resp) == "sso_account"
+    assert "#code=" not in location and "access_token" not in location
 
     row = _user(fresh, user.id)
     assert (row.role, row.is_superuser) == (UserRole.ADMIN, True)
@@ -872,7 +884,7 @@ def test_a_refused_entry_still_applies_the_sso_role_change(
     with caplog.at_level(logging.ERROR), refuse_audit(db_session):
         resp = _acs(client, cfg, user.email, groups=["readers"])
     assert resp.status_code == 200, resp.text
-    assert resp.json()["role"] == "viewer"
+    assert resp.json()["user"]["role"].lower() == "viewer"
     assert _user(fresh, user.id).role == UserRole.VIEWER
     assert _rows(fresh, user.id) == []
     # One for the role change, one for the sign-in: both type only.
@@ -892,7 +904,7 @@ def test_a_refused_entry_still_creates_the_sso_account(
     with caplog.at_level(logging.ERROR), refuse_audit(db_session):
         resp = _acs(client, cfg, f"eve@{domain}")
     assert resp.status_code == 200, resp.text
-    user_id = uuid.UUID(resp.json()["user_id"])
+    user_id = uuid.UUID(resp.json()["user"]["id"])
     assert _user(fresh, user_id) is not None
     assert _rows(fresh, user_id) == []
     _assert_type_only_errors(caplog, n=2)

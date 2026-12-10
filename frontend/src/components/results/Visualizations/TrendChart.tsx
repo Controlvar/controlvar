@@ -9,10 +9,19 @@ import {
   ResponsiveContainer,
   Legend,
 } from 'recharts';
-import { VariantTimeSeries } from '@/types/results';
+import { MetricAnalysis, VariantTimeSeries } from '@/types/results';
+import { formatAmount } from '@/components/results/shared/resultFormat';
 
 interface TrendChartProps {
   series: VariantTimeSeries[];
+  /**
+   * How the series' metric is read (`DailyResultsResponse.analysis`). For a
+   * mean the points are amounts per user; without it they are rates, as from
+   * a server older than the field.
+   */
+  analysis?: MetricAnalysis;
+  /** What a mean is per user ("revenue per user"), for the caption. */
+  meanLabel?: string;
 }
 
 type ViewMode = 'cumulative' | 'daily';
@@ -20,8 +29,31 @@ type ViewMode = 'cumulative' | 'daily';
 const CONTROL_COLOR = '#3b82f6';
 const VARIANT_COLORS = ['#10b981', '#f59e0b', '#ef4444', '#8b5cf6'];
 
-export function TrendChart({ series }: TrendChartProps) {
+/** The axis label of a point: an amount for a mean, a percentage for a rate. */
+export function trendAxisValue(analysis: MetricAnalysis | undefined, v: number): string {
+  return analysis === 'mean' ? formatAmount(v) : `${(v * 100).toFixed(1)}%`;
+}
+
+/** The tooltip's value of a point: an amount for a mean, a percentage for a rate. */
+export function trendTooltipValue(analysis: MetricAnalysis | undefined, v: number): string {
+  return analysis === 'mean' ? formatAmount(v) : `${(v * 100).toFixed(2)}%`;
+}
+
+/**
+ * What Cumulative and Daily are for a mean, in the words of the user guide's
+ * Trend Chart section.
+ */
+export function meanTrendCaption(label: string): string {
+  return (
+    `Cumulative: the ${label} of the users assigned so far, from their events so far, ` +
+    'users with none counted as 0; its last point is the mean on the Overview. ' +
+    "Daily: the day's increase in their total, over the users assigned that day."
+  );
+}
+
+export function TrendChart({ series, analysis, meanLabel }: TrendChartProps) {
   const [viewMode, setViewMode] = useState<ViewMode>('cumulative');
+  const asMean = analysis === 'mean';
 
   if (!series.length) {
     return (
@@ -90,9 +122,9 @@ export function TrendChart({ series }: TrendChartProps) {
           >
             <CartesianGrid strokeDasharray="3 3" />
             <XAxis dataKey="date" tick={{ fontSize: 11 }} />
-            <YAxis tickFormatter={(v: number) => `${(v * 100).toFixed(1)}%`} />
+            <YAxis tickFormatter={(v: number) => trendAxisValue(analysis, v)} />
             <Tooltip
-              formatter={(v) => [`${((v as number) * 100).toFixed(2)}%`, '']}
+              formatter={(v) => [trendTooltipValue(analysis, v as number), '']}
             />
             <Legend />
             {series.map((s, idx) => (
@@ -112,6 +144,24 @@ export function TrendChart({ series }: TrendChartProps) {
           </LineChart>
         </ResponsiveContainer>
       </div>
+      {asMean && (
+        <>
+          <p className="mt-2 text-xs text-slate-600" data-testid="trend-mean-caption">
+            {meanTrendCaption(meanLabel ?? 'mean per user')}
+          </p>
+          {/* The chart's text alternative: each variant's last cumulative point. */}
+          <p className="sr-only" data-testid="trend-last-points">
+            {`Last cumulative ${meanLabel ?? 'mean per user'}: `}
+            {series
+              .map((s) => {
+                const last = s.cumulative[s.cumulative.length - 1];
+                return `${s.variant_name} ${last ? formatAmount(last.mean) : 'none'}`;
+              })
+              .join(', ')}
+            .
+          </p>
+        </>
+      )}
     </div>
   );
 }

@@ -54,6 +54,56 @@ class FlagEnvironmentRead(BaseModel):
             "True for production, the environment a flag's own settings belong to."
         ),
     )
+    requires_approval: bool = Field(
+        ...,
+        description=(
+            "Whether a change to what this environment serves waits for an "
+            "approver (#2013). False until a superuser turns it on."
+        ),
+    )
+    approver_role: Literal["ADMIN", "DEVELOPER"] = Field(
+        ...,
+        description=(
+            "Who approves here besides superusers: `ADMIN`, or `DEVELOPER` "
+            "(developers and admins). Kept while approval is off."
+        ),
+    )
+
+
+class FlagEnvironmentPolicyUpdate(BaseModel):
+    """An environment's approval setting to change (#2013).
+
+    Only the fields sent change. An explicit null answers 422, and so does a
+    field not listed here; an empty body changes nothing.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Both default to None only to mean "not sent": pydantic does not validate
+    # a default, while an explicit null reaches refuse_null.
+    requires_approval: bool = Field(
+        None,
+        description=(
+            "Whether a change to what this environment serves waits for an approver."
+        ),
+    )
+    approver_role: Literal["ADMIN", "DEVELOPER"] = Field(
+        None,
+        description=(
+            "Who approves here besides superusers: `ADMIN`, or `DEVELOPER` "
+            "(developers and admins)."
+        ),
+    )
+
+    @field_validator("requires_approval", "approver_role", mode="before")
+    @classmethod
+    def refuse_null(cls, value: Any, info: ValidationInfo) -> Any:
+        """Refuse an explicit null; leaving the field out means "not sent"."""
+        if value is None:
+            raise PydanticCustomError(
+                "null_not_allowed", f"{info.field_name} cannot be null"
+            )
+        return value
 
 
 class FlagEnvironmentSettings(BaseModel):

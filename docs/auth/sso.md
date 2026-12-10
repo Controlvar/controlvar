@@ -3,13 +3,13 @@
 !!! info "Part of the `sso` module"
     SSO / SAML / OIDC is one of the optional modules -- present in the **full profile**, absent from the core one. A core deployment does not serve these routes. See [Modules and profiles](../getting-started/modules.md) for what each profile includes and how to run the full one.
 
-The `sso` module adds Single Sign-On (SSO) through OpenID Connect (OIDC) and OAuth 2 providers; it is part of the full profile and, like every module, Apache-2.0. An administrator creates one **SSO configuration** per email domain; users of that domain then sign in through the identity provider (IdP) instead of with a password.
+The `sso` module adds Single Sign-On (SSO) through SAML 2.0, OpenID Connect (OIDC) and OAuth 2 providers; it is part of the full profile and, like every module, Apache-2.0. An administrator creates one **SSO configuration** per email domain; users of that domain then sign in through the identity provider (IdP) instead of with a password.
 
 SSO sign-in needs `AUTH_PROVIDER=local`. When `AUTH_PROVIDER` is `cognito`, an SSO sign-in does
 not sign the user in ([#707](https://github.com/Controlvar/controlvar/issues/707)).
 
-!!! warning "SAML 2.0 sign-in is not available yet; use OIDC"
-    A SAML configuration can be created, and its metadata and ACS are served, but a SAML sign-in does not give the user a session. Use an OIDC configuration (`okta`, `google` or `github`) for sign-in.
+!!! info "SAML sign-in starts from the dashboard"
+    A SAML sign-in starts at the dashboard's **Sign in with SSO**, as an OIDC one does. A sign-in started from the identity provider's own portal is refused.
 
 ---
 
@@ -22,10 +22,10 @@ A configuration's `provider_type` is one of `saml`, `google`, `github`, `okta`, 
 | `okta` | OpenID Connect | the dashboard's **Sign in with SSO** | the `groups` claim of Okta's user info |
 | `google` | OpenID Connect | the dashboard's **Sign in with SSO** | none |
 | `github` | OAuth 2 | the dashboard's **Sign in with SSO** | none |
-| `saml` | SAML 2.0 | **not available yet**: use OIDC | the `groups` attribute of the assertion |
+| `saml` | SAML 2.0 | the dashboard's **Sign in with SSO** (not the identity provider's portal) | the `groups` attribute of the assertion |
 | `microsoft`, `azure_ad`, `onelogin` | -- | **not supported yet** | -- |
 
-The providers `microsoft`, `azure_ad` and `onelogin` are **not supported yet**: signing in through a configuration of one of those types is refused. SAML 2.0 sign-in is not available yet; use OIDC (for Okta, the `okta` provider type).
+The providers `microsoft`, `azure_ad` and `onelogin` are **not supported yet**: signing in through a configuration of one of those types is refused.
 
 Google and GitHub send no groups, so a `role_mapping` has no effect on their sign-ins: see [Group-to-Role Mapping](#group-to-role-mapping).
 
@@ -33,8 +33,8 @@ Google and GitHub send no groups, so a `role_mapping` has no effect on their sig
 
 ## Overview
 
-1. A user signs in from the dashboard, through an OIDC or OAuth 2 provider. (SAML 2.0 sign-in is not available yet; use OIDC.)
-2. The platform checks what comes back: that an OIDC sign-in was started in this browser and its ID token, or a SAML assertion's signature.
+1. A user signs in from the dashboard, through a SAML 2.0, OIDC or OAuth 2 provider.
+2. The platform checks what comes back: that an OIDC sign-in was started in this browser and its ID token, or that a SAML response is signed by the configured IdP and answers a sign-in started from the dashboard.
 3. It takes an email address the provider vouches for, and accepts it only in the configuration's own domain.
 4. It finds the account with that email address, or creates one (JIT provisioning), and applies `role_mapping`.
 
@@ -48,11 +48,26 @@ Google and GitHub send no groups, so a `role_mapping` has no effect on their sig
 |---|---|---|
 | `okta`, `google`, `github` | the redirect URI (Okta: *Sign-in redirect URI*; Google: *Authorized redirect URI*; GitHub: *Authorization callback URL*) | `{PUBLIC_BASE_URL}/api/v1/auth/sso/oidc/{provider_type}/callback`, e.g. `https://app.example.com/api/v1/auth/sso/oidc/google/callback` |
 | `saml` | the ACS URL (Assertion Consumer Service; *Single sign-on URL* in Okta, *Reply URL* in Azure) | `{PUBLIC_BASE_URL}/api/v1/auth/sso/saml/{config_id}/acs`, where `config_id` is the `id` the configuration was created with |
-| `saml` | the SP entity ID (*Audience URI* in Okta, *Identifier* in Azure) | the value of `SAML_SP_ENTITY_ID` |
+| `saml` | the SP entity ID (*Audience URI* in Okta, *Identifier* in Azure) | `{PUBLIC_BASE_URL}/api/v1/auth/sso/saml/{config_id}/metadata` |
+| `saml` | the SP metadata URL, for an IdP that reads metadata | the same URL as the SP entity ID |
 
 When `PUBLIC_BASE_URL` is not set, the OIDC redirect URI is built from the request's own scheme and `Host` instead, which behind a proxy is usually not the URL the IdP has registered.
 
-The SP metadata document, `GET /api/v1/auth/sso/saml/{config_id}/metadata`, advertises `SAML_SP_ENTITY_ID` and `SAML_SP_ACS_URL`. `SAML_SP_ACS_URL` is one value for the whole deployment, not one per configuration, and incoming assertions are checked against it: set it to the ACS URL above.
+Each SAML configuration has its own entity ID and ACS URL, built from `PUBLIC_BASE_URL` and the configuration's `id`, never from the request, so two configurations never share them. They change when `PUBLIC_BASE_URL` changes, and a configuration deleted and created again has a new `id`: register the new values with the IdP.
+
+The SP metadata document, `GET /api/v1/auth/sso/saml/{config_id}/metadata`, advertises the configuration's entity ID and ACS URL, the HTTP-POST binding, `WantAssertionsSigned="true"`, `AuthnRequestsSigned="false"` and the `emailAddress` name ID format, and no single logout service. It carries a `validUntil` two days ahead, so an IdP that re-reads the metadata fetches it again. It answers only while the configuration is active.
+
+**SAML needs `PUBLIC_BASE_URL`.** Without it, the metadata and the ACS answer 501 in every environment, with a detail that starts `SAML single sign-on needs PUBLIC_BASE_URL`, and the API logs an error. That includes a staging or production deployment that sets `ALLOWED_HOSTS` and not `PUBLIC_BASE_URL`.
+
+To set up a SAML configuration:
+
+1. Create it with `is_active: false`; it needs none of the IdP's values yet. The response carries its `id`.
+2. Register its ACS URL and SP entity ID, above, with the IdP.
+3. Set the IdP's `entity_id`, `sso_url` and `x509_certificate`, and `is_active: true`, with `PUT /api/v1/auth/sso/configs/{config_id}`.
+
+### Upgrading from `SAML_SP_ENTITY_ID` and `SAML_SP_ACS_URL`
+
+These two settings are gone. A deployment that still sets either one, in the environment or in the API's `.env.dev`, `.env.test` or `.env.prod` file, starts, logs one warning at start-up for each one it finds, and does not read it. Register each SAML configuration's own ACS URL and SP entity ID, above, with its IdP.
 
 ---
 
@@ -86,13 +101,13 @@ The dashboard at `http://localhost:3000/login` then shows **Sign in with SSO**. 
 When the API lists the `sso` module (`GET /api/v1/modules`), the dashboard's sign-in page shows **Sign in with SSO**. The user enters their **Work email** and chooses **Continue with SSO**; the dashboard sends only the email's domain.
 
 1. The dashboard makes a random 32-byte secret, keeps it in the tab's `sessionStorage`, and navigates to `GET /api/v1/auth/sso/login?domain=<domain>&return_to=<dashboard origin>&handoff=<base64url SHA-256 of the secret>`.
-2. The API finds the active OIDC configuration for the domain and redirects to its provider. The provider returns to the same callback it always has, `{PUBLIC_BASE_URL}/api/v1/auth/sso/oidc/{provider}/callback`: nothing changes in the identity provider's registration.
-3. The callback redirects to `<dashboard>/sso/complete#code=<hand-off code>`. The code is valid for 60 seconds and is bound to the tab's secret. The access token itself never appears in a URL.
+2. The API finds the active configuration for the domain and redirects to its provider. An OIDC provider returns to the same callback it always has, `{PUBLIC_BASE_URL}/api/v1/auth/sso/oidc/{provider}/callback`: nothing changes in the identity provider's registration. For SAML, the API sends the IdP's `sso_url` an unsigned authentication request (HTTP-Redirect binding) and keeps the dashboard origin and the hand-off hash itself; the IdP posts its response to the configuration's ACS URL.
+3. The callback, or for SAML the ACS, redirects to `<dashboard>/sso/complete#code=<hand-off code>`. The code is valid for 60 seconds and is bound to the tab's secret. The access token itself never appears in a URL.
 4. `/sso/complete` sends the code and the secret to `POST /api/v1/auth/sso/exchange` and receives the same session a password sign-in returns.
 
 A browser's history keeps `/sso/complete#code=...`. That code expires after 60 seconds, and without the secret held by the tab that started the sign-in it cannot be exchanged.
 
-A domain whose only active configuration is SAML cannot start here: the dashboard says SAML sign-in is not available yet and to ask an administrator to set up OIDC sign-in (`sso_saml_only`). A domain with more than one active OIDC configuration cannot sign in until an administrator removes the extra ones; the API logs a warning naming them, and the user sees `sso_not_configured`.
+A SAML sign-in started from the identity provider's own portal answers no sign-in started here, and is refused with `sso_unsolicited`. A domain with more than one active OIDC configuration cannot sign in until an administrator removes the extra ones; the API logs a warning naming them, and the user sees `sso_not_configured`.
 
 ### What the user sees when a sign-in fails
 
@@ -101,21 +116,22 @@ The browser returns to `<dashboard>/login?sso_error=<code>` and the sign-in page
 | `sso_error` | When |
 |---|---|
 | `sso_expired` | the sign-in took more than 10 minutes |
-| `sso_state` | the callback did not carry the cookie of a sign-in this browser started, or its `state` did not match; also a hand-off code that was refused |
-| `sso_idp_error` | the provider returned an OAuth `error` (the page shows the code, e.g. `access_denied`) |
+| `sso_state` | the callback did not carry the cookie of a sign-in this browser started, or its `state` did not match; also a hand-off code that was refused; for SAML, a response to a sign-in that is not in progress here, was already used, or belongs to another configuration |
+| `sso_unsolicited` | a SAML sign-in was started from the identity provider's portal, not from the dashboard |
+| `sso_idp_error` | the provider returned an OAuth `error` (the page shows the code, e.g. `access_denied`), or a signed SAML response whose status was not Success (the page may show a code such as `authn_failed`) |
 | `sso_email` | the provider sent no usable email address, or one longer than 100 characters |
 | `sso_unverified` | the provider has not verified the email address (see [Accounts and email addresses](#jit-user-provisioning)) |
 | `sso_domain` | the email address is not in the configuration's domain |
 | `sso_account` | the account needs an administrator: more than one account has the email, the identity is already linked to another account, or the provider's identifier for the account (`sub`, or the SAML Name ID) is longer than 255 characters or not valid text; or the account is a superuser account, which signs in with a password. A superuser account with no password must have one set by another superuser (`PUT /api/v1/admin/users/{id}`) before it can sign in. |
 | `sso_inactive` | the account is deactivated |
-| `sso_not_configured` | no active OIDC configuration for the domain, or more than one; or the configuration was deactivated or deleted during the sign-in |
-| `sso_saml_only` | the domain's only active configuration is SAML |
-| `sso_failed` | anything else, including a provider that is not supported yet |
+| `sso_not_configured` | no active configuration for the domain, or more than one; or the configuration was deactivated or deleted during the sign-in; for SAML, also no `PUBLIC_BASE_URL`, no `python3-saml`, or a configuration without `sso_url` |
+| `sso_saml_only` | no longer sent; a link that still carries it shows a message to start again |
+| `sso_failed` | anything else, including a provider that is not supported yet and a SAML response that does not pass a check below |
 | `sso_rate_limited` | the dashboard's own code: the exchange was rate-limited |
 | `sso_unreachable` | the dashboard's own code: the API could not be reached |
 | `sso_timed_out` | the dashboard's own code: the sign-in request got no answer within its deadline (30 seconds); the page says "Sign-in did not finish: the API did not answer within 30 seconds. Try again in a moment." |
 
-For `sso_failed`, `sso_account` and `sso_email` the page shows a Request ID when the API sent one; search the API log for it. A refusal in the callback is logged at WARNING with its `sso_error`, status, detail and request ID, and an unexpected error at ERROR with its traceback. The API log writes the callback's query values (the provider's `code` and `state`, and anything else it sends) as `[redacted]`.
+For `sso_failed`, `sso_account` and `sso_email` the page shows a Request ID when the API sent one; search the API log for it. A refusal in the callback or the ACS is logged at WARNING with its `sso_error`, status, detail and request ID, and an unexpected error at ERROR with its traceback. The API log writes the callback's query values (the provider's `code` and `state`, and anything else it sends) as `[redacted]`.
 
 ### Where the dashboard is: `DASHBOARD_ORIGINS`
 
@@ -135,19 +151,19 @@ A callback that arrives without the sign-in's cookie, or with a cookie the API d
 
 The older `GET /api/v1/auth/sso/oidc/{provider}/login` still works without `return_to`, for API and CLI callers. Its optional `org_domain` parameter is compared with the stored `org_domain` exactly, so pass it lower-case; without it, the first active configuration of that provider is used. Its callback answers JSON: `access_token`, `token_type`, `user_id`, `email`, `role` and `provider`.
 
-**SAML 2.0 sign-in is not available yet; use OIDC.** The identity provider POSTs a SAML assertion to the ACS, which checks it and creates or updates the account, but the JSON it answers with (`access_token`, `token_type`, `user_id`, `email`, `role`) is not a session: neither the API nor the dashboard accepts that token. The ACS does not redirect to the dashboard. A deactivated account is refused with 400 `Inactive user`, as the OIDC sign-in refuses it.
+**A SAML sign-in starts only from the dashboard.** The ACS always answers 303 to the dashboard, never JSON, so there is no SAML sign-in for API and CLI callers. A deactivated account is refused with `sso_inactive`, as the OIDC sign-in refuses it.
 
 ---
 
 ## API Endpoints
 
-All paths are under `/api/v1`. Two of them, `GET /api/v1/auth/sso/login` and `POST /api/v1/auth/sso/exchange`, are **beta**: both are marked `x-stability: beta`, so their request and response may still change. The configuration endpoints need a signed-in user whose role is `admin`, or a superuser; any other signed-in user gets 403.
+All paths are under `/api/v1`. Three of them, `GET /api/v1/auth/sso/login`, `POST /api/v1/auth/sso/exchange` and `POST /api/v1/auth/sso/saml/{config_id}/acs`, are **beta**: each is marked `x-stability: beta`, so its request and response may still change. The configuration endpoints need a signed-in user whose role is `admin`, or a superuser; any other signed-in user gets 403.
 
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/api/v1/auth/sso/saml/{config_id}/metadata` | SP metadata XML to give to the IdP |
-| `POST` | `/api/v1/auth/sso/saml/{config_id}/acs` | ACS: the IdP POSTs the SAML response here (HTTP-POST binding, form field `SAMLResponse`) |
-| `GET` | `/api/v1/auth/sso/login` | Starts a dashboard sign-in: `domain`, `return_to` and `handoff` are all required, and a missing or malformed one is a 400. Rate-limited to 30 a minute |
+| `POST` | `/api/v1/auth/sso/saml/{config_id}/acs` | ACS: the IdP POSTs the SAML response here (HTTP-POST binding, form field `SAMLResponse`); it answers 303 to the dashboard |
+| `GET` | `/api/v1/auth/sso/login` | Starts a dashboard sign-in, OIDC or SAML: `domain`, `return_to` and `handoff` are all required, and a missing or malformed one is a 400. Rate-limited to 30 a minute |
 | `POST` | `/api/v1/auth/sso/exchange` | Exchanges a dashboard sign-in's hand-off code and secret for a session (`{access_token, token_type, user}`); rate-limited like the password login, 10 a minute |
 | `GET` | `/api/v1/auth/sso/oidc/{provider}/login` | Starts an OIDC sign-in for API and CLI callers (the callback answers JSON) |
 | `GET` | `/api/v1/auth/sso/oidc/{provider}/callback` | The OIDC redirect URI registered with the provider |
@@ -188,6 +204,8 @@ ADMIN_TOKEN=$(curl -s -X POST https://app.example.com/api/v1/auth/login \
 
 `org_domain` is stored normalised: surrounding spaces and a leading `@` removed, lower-cased, so `" @Acme.COM"` is stored as `acme.com`. There is one configuration per domain: creating a second configuration for a domain, or changing a configuration's `org_domain` to another configuration's, is refused with 409 `An SSO configuration already exists for this domain`, whatever the case or spacing of either. An `org_domain` that is empty once normalised is refused with 400 `org_domain is required`.
 
+`client_secret` is stored encrypted, with a key derived from `SECRET_KEY`. It can be at most 1024 characters: a longer one is refused with 400 `client_secret is longer than 1024 characters`. After `SECRET_KEY` changes, enter each OIDC configuration's client secret again: until then its sign-ins end with `sso_failed`.
+
 A configuration written by an earlier release keeps its `org_domain` as it was typed until an update sets `org_domain`; sign-in already compares it normalised.
 
 ### SAML Configuration
@@ -211,7 +229,9 @@ curl -X POST https://app.example.com/api/v1/auth/sso/configs \
   }'
 ```
 
-The response carries the configuration's `id`: the ACS URL to register is `https://app.example.com/api/v1/auth/sso/saml/<id>/acs`.
+The response carries the configuration's `id`: the ACS URL to register is `https://app.example.com/api/v1/auth/sso/saml/<id>/acs`, and the SP entity ID `https://app.example.com/api/v1/auth/sso/saml/<id>/metadata`.
+
+A SAML configuration can be active only with the IdP's `entity_id`, `sso_url` and `x509_certificate`. Creating one, or an update that leaves one, active without any of them answers 400 in every environment, naming each one missing (`missing: sso_url, x509_certificate`), and nothing is saved. An empty value is missing. An inactive SAML configuration saves without them.
 
 A SAML configuration's `sso_url` must be `https` when it is saved: creating one, or an update that sets `sso_url` or `provider_type`, with another scheme is answered 400 `SAML single sign-on URL must use https; check this SSO configuration's sso_url`, in every environment except `test`. An update that sends neither, such as one that changes only `org_name` or `is_active`, is not checked, so a configuration stored earlier with an `http` URL can still be renamed or switched off.
 
@@ -338,17 +358,23 @@ The cookie and the dashboard's hand-off code are signed with keys derived from `
 
 ### SAML Assertion Validation
 
-SAML needs the `python3-saml` library, which the full profile's image installs from `modules/requirements.lock`. It checks, before an assertion is accepted:
+SAML needs the `python3-saml` library, which the full profile's image installs from `modules/requirements.lock`. Before a response signs anyone in, the ACS checks:
 
-- a signature on the response or on the assertion, made with the configured `x509_certificate`;
+- a signature on the response or on the assertion, made with the configured `x509_certificate`; a SHA-1 signature or digest is refused;
 - the `Issuer` equals the configuration's `entity_id`;
-- the `Audience`, when present, includes `SAML_SP_ENTITY_ID`;
-- the `Destination` and the `Recipient`, when present, match `SAML_SP_ACS_URL`;
-- `NotBefore` and `NotOnOrAfter`, with 5 minutes of clock skew allowed.
+- the response's `InResponseTo` names a sign-in started from the dashboard for this configuration, less than 10 minutes ago, and not used before: each sign-in is accepted once;
+- each `AudienceRestriction` names the configuration's SP entity ID, and there is at least one;
+- each bearer `SubjectConfirmationData` carries the same `InResponseTo`, a `Recipient` equal to the configuration's ACS URL and a `NotOnOrAfter`;
+- the `Destination`, when present, equals the ACS URL;
+- `NotBefore` and `NotOnOrAfter`, with 5 minutes of clock skew allowed on the `Conditions` and none on the `SubjectConfirmationData`.
 
-Only the HTTP-POST binding is accepted. Sign-in is IdP-initiated: the platform sends no authentication request, so there is none for a response to answer.
+Until the signature has been checked, every refusal is `sso_failed`. The reason is in the API log.
 
-Without `python3-saml`, every SAML route answers 501, except in `ENVIRONMENT=development` and `test`, where a stand-in reads the Name ID and **validates nothing**. Never expose a development or test deployment's ACS to anyone.
+Only the HTTP-POST binding is accepted. Sign-in is SP-initiated: `GET /api/v1/auth/sso/login` sends the authentication request, and a response that answers none is refused (`sso_unsolicited`). No cookie is needed when the IdP posts the response back: the hand-off code is bound to the secret the starting tab holds.
+
+Without `python3-saml`, the ACS answers 501 in every environment and the dashboard does not start a SAML sign-in (`sso_not_configured`). The metadata also answers 501, except in `ENVIRONMENT=development` and `test`, where a minimal document is served.
+
+An identity provider vouches for its users: whoever administers the IdP that a configuration names can sign in as any account whose email address is in the configuration's domain, except a superuser account. Create a configuration only for an IdP your organisation runs.
 
 ### Certificate Rotation
 
@@ -360,19 +386,15 @@ The configuration holds one certificate. When the IdP switches to a new signing 
 
 | Variable | What it does |
 |---|---|
-| `PUBLIC_BASE_URL` | The origin users reach the service at, e.g. `https://app.example.com`. The OIDC redirect URI is built from it; see [What to Register](#what-to-register-with-the-identity-provider). Staging and production refuse to start without it or `ALLOWED_HOSTS` |
+| `PUBLIC_BASE_URL` | The origin users reach the service at, e.g. `https://app.example.com`. The OIDC redirect URI and each SAML configuration's entity ID and ACS URL are built from it; see [What to Register](#what-to-register-with-the-identity-provider). Without it SAML answers 501. Staging and production refuse to start without it or `ALLOWED_HOSTS` |
 | `DASHBOARD_ORIGINS` | Where a dashboard sign-in may return to, when that is not `PUBLIC_BASE_URL`; see [`DASHBOARD_ORIGINS`](#where-the-dashboard-is-dashboard_origins) |
-| `SAML_SP_ENTITY_ID` | This service's SAML entity ID, which the IdP puts in the `Audience`. Default `https://experimently.example.com` |
-| `SAML_SP_ACS_URL` | The ACS URL the metadata advertises and assertions are checked against. Default `https://experimently.example.com/auth/sso/saml/acs`, which is not a route of this API: set it |
 | `SECRET_KEY` | Signs the sign-in cookie and the hand-off code (through derived keys), and sessions |
-| `ENVIRONMENT` | `development` adds the `localhost` dashboard origins and allows the SAML stand-in; `test` also allows the stand-in and `http` provider endpoints |
+| `ENVIRONMENT` | `development` adds the `localhost` dashboard origins and serves the SAML metadata without `python3-saml`; `test` also serves that metadata and allows `http` provider endpoints |
 
 There are no environment variables for a provider's client ID or secret: they are fields of the configuration. The `OIDC_GOOGLE_*`, `OIDC_GITHUB_*` and `OIDC_MICROSOFT_*` settings exist but nothing reads them.
 
 ```{.bash skip reason="fragment: deployment settings; the values are examples"}
 PUBLIC_BASE_URL=https://app.example.com
-SAML_SP_ENTITY_ID=https://app.example.com
-SAML_SP_ACS_URL=https://app.example.com/api/v1/auth/sso/saml/3f1c2b9e-0000-4000-8000-000000000000/acs
 ```
 
 ---
@@ -412,7 +434,7 @@ SAML_SP_ACS_URL=https://app.example.com/api/v1/auth/sso/saml/3f1c2b9e-0000-4000-
 
 ### "This single sign-on provider is not supported yet"
 
-- The configuration's `provider_type` is `microsoft`, `azure_ad` or `onelogin`. Use a supported provider type: `okta`, `google` or `github` (SAML 2.0 sign-in is not available yet; use OIDC).
+- The configuration's `provider_type` is `microsoft`, `azure_ad` or `onelogin`. Use a supported provider type: `okta`, `google`, `github` or `saml`.
 
 ### "The identity provider has not verified this account's email address" (`sso_unverified`)
 
@@ -426,22 +448,36 @@ SAML_SP_ACS_URL=https://app.example.com/api/v1/auth/sso/saml/3f1c2b9e-0000-4000-
 
 - Another configuration has the same `org_domain`, ignoring case, surrounding spaces and a leading `@`. List the configurations and update or delete that one.
 
-### "SAML validation failed: …"
+### "The SAML response was refused" (`sso_failed`)
 
-The library refused the assertion; the codes after the colon are python3-saml's, for example `invalid_response`. Check, in this order:
+The ACS refused the response. The user sees `sso_failed` with a Request ID; the API log line `SAML response refused:` for that request ID names the check that failed. Check, in this order:
 
-- `x509_certificate` is the IdP's current signing certificate, and the IdP signs the response or the assertion.
+- `x509_certificate` is the IdP's current signing certificate, and the IdP signs the response or the assertion with SHA-256.
 - `entity_id` is exactly the `Issuer` the IdP sends.
-- `SAML_SP_ACS_URL` is the ACS URL the IdP posts to, and `SAML_SP_ENTITY_ID` the audience it sends.
+- The IdP posts to the configuration's own ACS URL and sends its SP entity ID as the audience, as the metadata names them. After a change of `PUBLIC_BASE_URL`, or for a configuration created again, register the new values.
+- The assertion is not encrypted: turn assertion encryption off at the IdP.
 - The API's clock is right: more than 5 minutes of skew fails.
 
-### "Failed to parse SAML response"
+### "SAML single sign-on needs PUBLIC_BASE_URL: …"
 
-- The ACS could not read the `SAMLResponse` form field: it is not base64, or not a SAML response. The message ends with a request ID; search the API log for it. The log line starts `SAML response refused:` and carries the parser's reason.
+- `PUBLIC_BASE_URL` is not set, so the metadata and the ACS answer 501, in every environment. Set it to the URL users reach the service at, restart the API, and register each SAML configuration's ACS URL and SP entity ID with its IdP.
+
+### "An active SAML configuration needs the identity provider's entity_id, sso_url and x509_certificate; missing: …"
+
+- The configuration was saved active without the values named after `missing:`. Save it with `is_active: false` until the IdP has given them; see [What to Register](#what-to-register-with-the-identity-provider).
+
+### A warning at start-up names `SAML_SP_ENTITY_ID` or `SAML_SP_ACS_URL`
+
+- The setting is still set, in the environment or the API's `.env.dev`, `.env.test` or `.env.prod` file, and is ignored: each SAML configuration's values come from `PUBLIC_BASE_URL`. Remove it.
+
+### "This SAML response answers no sign-in started here: start it from the dashboard" (`sso_unsolicited`)
+
+- The user started the sign-in from the identity provider's portal or app tile. Start it from the dashboard's **Sign in with SSO**. To keep the tile, point it at the dashboard's sign-in page.
+- An IdP whose Name ID is not an email address (Entra's SAML default is the user principal name) gets `sso_email` instead: send the email address as the Name ID, or as an `email` attribute.
 
 ### "SAML single sign-on is not available in this deployment: …"
 
-- `python3-saml` is not installed, or cannot be imported. The full profile's image installs it; a hand-built environment needs it from `modules/requirements.txt`, and it needs the `xmlsec1` and `libxml2` libraries.
+- `python3-saml` is not installed, or cannot be imported, so the ACS answers 501 and the dashboard does not start a SAML sign-in, in every environment. The full profile's image installs it; a hand-built environment needs it from `modules/requirements.txt`, and it needs the `xmlsec1` and `libxml2` libraries.
 
 ### "SSO config '…' is not active"
 
@@ -458,4 +494,4 @@ The library refused the assertion; the codes after the colon are python3-saml's,
 
 - `org_domain` must be exactly the domain part of their email address; there are no wildcards.
 - The configuration must be active (`is_active: true`): `GET /api/v1/auth/sso/configs/{config_id}`.
-- A SAML-only domain cannot sign in: SAML 2.0 sign-in is not available yet; use OIDC.
+- A SAML configuration also needs `PUBLIC_BASE_URL`, `python3-saml` and its `sso_url`; without any of them the user sees `sso_not_configured`, and the API log says which.

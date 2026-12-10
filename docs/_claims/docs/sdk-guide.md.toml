@@ -227,11 +227,12 @@ by = [
 ]
 
 [[unit]]
-text = "A flag's targeting rules — as written in the dashboard rule editor — evaluate against them; the response's reason (targeting_rule / rollout / inactive / error) says which path decided."
+text = "A flag's targeting rules — as written in the dashboard rule editor — evaluate against them; the response's reason (targeting_rule / rollout / inactive / prerequisite / error) says which path decided."
 by = [
     "test:backend/tests/integration/api/test_feature_flag_evaluate_context.py::TestGetEvaluateWithContext::test_matching_context_enables_flag_with_reason",
     "test:backend/tests/integration/api/test_feature_flag_evaluate_context.py::TestGetEvaluateWithContext::test_non_matching_context_falls_back_to_rollout",
     "test:backend/tests/integration/api/test_feature_flag_kill_switch.py::TestKillSwitch::test_disabled_flag_evaluates_off_for_sdk_clients",
+    "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_every_route_answers_every_user_alike",
 ]
 
 [[unit]]

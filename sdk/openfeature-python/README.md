@@ -70,6 +70,7 @@ or json flag included.
 | `reason: "targeting_rule"`, on / off | the on value (or the split's or the rule's own value) / the off value | `TARGETING_MATCH` | `on` / `off` |
 | `reason: "rollout"`, on / off | the on value (or the split's value) / the off value | `SPLIT` | `on` / `off` |
 | `reason: "inactive"` | the off value, not your default | `DISABLED` | `off` |
+| `reason: "prerequisite"` (a flag it requires held it off) | the off value, not your default | `UNKNOWN` | `off` |
 | answered from the SDK's cache | as cached | `CACHED` | as cached |
 | `reason: "error"` | your default | `ERROR`, `GENERAL` | not set |
 | a flag of another type than the call | your default | `ERROR`, `TYPE_MISMATCH` | not set |

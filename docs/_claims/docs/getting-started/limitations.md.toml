@@ -130,12 +130,11 @@ by = [
 ]
 
 [[unit]]
-text = "A revenue, count, duration or custom metric's sequential analysis, Bayesian analysis, sample-size plan, daily series and Live tab by its values | Each is of the share of users who sent the metric's event, as for a conversion. CUPED does not analyse these metrics."
-by = ["test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_other_analyses_of_a_revenue_metric_stay_on_the_share_of_buyers"]
-
-[[unit]]
-text = "A breakdown by segment of a revenue, count, duration or custom metric by its values | The Breakdowns view of such a metric shows, in its column headed Mean, the share of users who sent the metric's event in each segment. The metric's headline row is its mean per user."
-by = ["test:backend/tests/integration/api/test_revenue_breakdown_share_of_buyers.py::test_a_revenue_metric_breakdown_is_the_share_of_buyers"]
+text = "An estimate over a balanced experiment's groups for a revenue, count, duration or custom metric | GET /api/v1/results/{experiment_id}/balanced-groups gives none: overall is null with reason mean_metric. Its groups are each group's mean per user, as in a breakdown."
+by = [
+    "test:backend/tests/integration/api/test_balanced_groups_results.py::test_a_mean_primary_metric_has_no_estimate",
+    "test:backend/tests/integration/api/test_balanced_groups_results.py::test_a_mean_primary_metrics_groups_are_its_mean_per_user",
+]
 
 [[unit]]
 text = "An experiment's results for the members of a rules segment | Not offered: GET /api/v1/results/{experiment_id}/segments/{segment_id} answers 422 for a rules segment, because the attributes its rules match are not stored for every assigned user. An ID-list segment's members can be read."
@@ -164,13 +163,6 @@ text = "The average time one event takes, such as page load time | A duration me
 by = [
     "test:backend/tests/unit/services/test_value_metrics_per_user.py::test_a_duration_is_time_per_assigned_user_not_per_event",
     "test:backend/tests/unit/services/test_revenue_per_user_routing.py::test_the_results_analyse_every_type_but_conversion_as_a_mean",
-]
-
-[[unit]]
-text = "Outlier control on a revenue, duration or custom metric (winsorization, trimming) | None is applied. A revenue, duration or custom metric is each user's total, averaged; one very large user moves the mean and widens the interval. variance_reduction_config.method = winsorization is stored and clips nothing. Only a value that is not a number or exceeds 10^12 in size is dropped, as the first row of this section says."
-by = [
-    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_values_that_are_not_finite_or_too_large_add_nothing",
-    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_winsorization_in_the_stored_config_changes_no_number",
 ]
 
 [[unit]]
@@ -343,13 +335,6 @@ by = [
 ]
 
 [[unit]]
-text = "SAML sign-in | Not available. OIDC sign-in is, with the sso module (full profile)."
-by = [
-    "test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py::test_a_saml_acs_token_is_still_not_a_session",
-    "test:modules/backend/tests/unit/services/test_sso_service.py::TestNonceInTheAuthorizationURL::test_an_oidc_provider_gets_the_nonce",
-]
-
-[[unit]]
 text = "A custom role that removes access, or that grants administration | Custom roles and direct permission grants (the rbac module) only add, and only to experiments, flags and reading the audit log; never administration or the compliance audit trail. Administration depends on the built-in role or the superuser flag; to restrict someone, give them a lower built-in role. See What a role or grant cannot give."
 by = [
     "test:modules/backend/tests/integration/rbac/test_rbac_no_escalation.py::test_all_forty_pairs_reach_no_administration",
@@ -374,8 +359,10 @@ by = ["exempt:label"]
 text = "A retention policy | None exists. Nothing deletes events, assignments or audit records by age. One setting purges the platform's own analysis history: ANALYSIS_HISTORY_RETENTION_DAYS (default 90) deletes analysis snapshots and bandit-state history older than that, each time the metrics scheduler runs."
 by = [
     "test:backend/tests/unit/api/test_documented_limits.py::test_one_route_erases_an_app_users_data_and_none_sets_retention",
-    "test:backend/tests/unit/api/test_documented_limits.py::test_nothing_calls_the_event_purge",
     "test:backend/tests/unit/api/test_documented_limits.py::test_only_analysis_history_and_evaluation_counters_are_deleted_by_age",
+    "test:backend/tests/unit/api/test_documented_limits.py::test_every_delete_statement_and_call_is_in_the_inventory",
+    "test:backend/tests/unit/api/test_documented_limits.py::test_nothing_calls_the_event_and_assignment_delete_helpers",
+    "test:backend/tests/integration/database/test_nothing_deletes_by_age.py::test_only_analysis_history_and_evaluation_counters_go_when_every_tick_runs",
     "test:backend/tests/unit/core/test_documented_defaults.py::test_analysis_history_is_kept_90_days",
     "test:backend/tests/unit/core/test_documented_defaults.py::test_the_metrics_tick_purges_the_analysis_history",
     "test:backend/tests/integration/services/test_analysis_history_retention.py::TestPurgeExpiredHistory::test_deletes_rows_older_than_the_window_and_keeps_newer",
@@ -620,10 +607,11 @@ by = [
 ]
 
 [[unit]]
-text = "An editor sign-in that can be extended | The visual editor's sign-in on your page lasts 4 hours and cannot be extended there. Every saved change is kept, and you go on by opening the editor again from the experiment's page. This does not meet WCAG 2.1 success criterion 2.2.1 (Timing Adjustable)."
+text = "An editor sign-in that can be extended | The visual editor's sign-in on your page lasts 4 hours and cannot be extended there. It warns 2 minutes before the end. Every saved change is kept, and you go on by opening the editor again from the experiment's page. This does not meet WCAG 2.1 success criterion 2.2.1 (Timing Adjustable)."
 by = [
     "test:backend/tests/integration/api/test_visual_editor_sign_in.py::test_each_credential_lasts_its_time",
     "test:backend/tests/integration/api/test_visual_editor_sign_in.py::test_the_editor_routes_are_exactly_these",
+    "test:frontend/src/tests/visual-editor/panel-changes.test.tsx",
 ]
 
 [[unit]]
@@ -707,7 +695,84 @@ by = [
 ]
 
 [[unit]]
+text = "A metric's guardrail (beta) on the dashboard | The dashboard does not show guardrails yet; use the API. See Guardrails."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail",
+    "test:frontend/src/tests/components/experiment-design-payload.test.ts::a save that changes only a name keeps the metric’s guardrail, its settings only (#2218)",
+]
+
+[[unit]]
+text = "A guardrail that pauses an experiment on a revenue, count, duration or custom metric | Not yet: such a guardrail can only alert, and action pause on it answers 422."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_each_refusal_answers_its_one_sentence_at_the_field",
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_revenue_harm_alerts_and_changes_nothing",
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_revenue_guardrail_stored_with_pause_only_alerts",
+]
+
+[[unit]]
+text = "A guardrail that stops one variant | A guardrail's pause pauses the whole experiment, every variant."
+by = ["test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_conversion_harm_pauses_the_experiment_once_and_says_so"]
+
+[[unit]]
+text = "A guardrail from a template's or the AI design assistant's guardrail metrics | Their guardrail metrics are names only: they set no guardrail. Add one through the API."
+by = [
+    "test:backend/tests/unit/services/test_experiment_template_service.py::TestTemplateStructure::test_all_templates_have_guardrail_metrics",
+    "test:backend/tests/unit/db/test_guardrails_revision.py::test_only_these_files_read_or_write_the_table",
+]
+
+[[unit]]
 text = "Goals in a browser that refuses storage | The script keeps goals and their events in your site's localStorage; where the browser refuses it, no goal counts."
 by = [
     "test:sdk/visual/__tests__/goals.test.ts::a browser that refuses storage counts no goal",
+]
+
+[[unit]]
+text = "A segment edit that changes only the flags whose rules use the segment | It also changes every flag that requires one of those flags."
+by = ["test:backend/tests/integration/api/test_segment_targeting_api.py::test_flag_agrees_with_segment_evaluate", "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_every_route_answers_every_user_alike"]
+
+[[unit]]
+text = "SAML sign-in started from the identity provider's portal | Refused: a SAML sign-in starts from the dashboard's Sign in with SSO (the sso module, full profile). See SSO."
+by = ["test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_response_started_from_the_identity_provider_is_refused"]
+
+[[unit]]
+text = "SAML single logout, or ending a session from the identity provider | Signing out ends the dashboard session only. Removing a user at the identity provider leaves their account active, and a session already issued lasts until it expires."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_the_metadata_carries_what_an_idp_reads",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_signed_response_becomes_a_session",
+]
+
+[[unit]]
+text = "An identity provider that encrypts assertions or requires signed authentication requests | A SAML sign-in through it fails with sso_failed: turn assertion encryption off, and accept unsigned requests."
+by = [
+    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_only_the_http_post_binding_and_only_the_sign_in_start_sends_a_request",
+    "test:modules/backend/tests/unit/sso/test_saml_library_validation.py::test_the_library_refuses",
+]
+
+[[unit]]
+text = "SAML sign-in for API or CLI callers | None: a SAML sign-in starts from the dashboard and ends in the dashboard's session."
+by = [
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_signed_response_becomes_a_session",
+    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_only_the_http_post_binding_and_only_the_sign_in_start_sends_a_request",
+]
+
+[[unit]]
+text = "Outlier control on a revenue, count, duration or custom metric (winsorization, trimming) | Only winsorization, and only for an experiment whose variance_reduction_config.method is winsorization, set while it is a draft: every results view then caps each user's total at the stored winsorization_percentile of every assigned user's total, users with none counted as 0. It is not applied while that cap is below every user's positive total, and each view's winsorization says so. It cannot be combined with CUPED: method takes one value. No metric is trimmed. Otherwise one very large user moves the mean and widens the interval; only a value that is not a number or exceeds 10^12 in size is dropped, as the first row of this section says. See Winsorization."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_cap_below_every_buyer_is_not_applied",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_cap_below_every_buyer_leaves_every_view_as_it_was",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_a_cap_below_every_buyer_leaves_every_view_as_it_was",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_only_the_method_turns_it_on",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_without_the_method_every_view_gives_the_previous_engines_answer",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_without_the_method_no_view_is_capped",
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_winsorization_below_every_buyer_caps_nothing_and_says_why",
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_values_that_are_not_finite_or_too_large_add_nothing",
+]
+
+[[unit]]
+text = "Winsorization or CUPED in a warehouse analysis | A warehouse analysis does not read the experiment's variance_reduction_config: a mean there is neither capped nor adjusted. A metric source's cap_value caps each unit's total at a fixed value."
+by = [
+    "test:modules/backend/tests/unit/warehouse/test_mean_runs.py::test_a_run_says_neither_winsorization_nor_cuped_was_applied",
+    "test:modules/backend/tests/unit/warehouse/test_mean_runs.py::test_a_warehouse_analysis_never_reads_the_variance_reduction_config",
 ]

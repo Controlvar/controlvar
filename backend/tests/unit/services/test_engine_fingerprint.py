@@ -109,9 +109,33 @@ ENGINE_FINGERPRINTS: Dict[str, str] = {
     # 1.14.0 (#1934): a metric's conversion window; no fixture here has one,
     # so 1.13.0's entries.
     "1.14.0": "99d7a3cc572e1181cf24400c893b7fbe6889425247dc2f1a759171ca5db39f84",
-    # 1.15.0: a completed or archived experiment is INCONCLUSIVE where it was
-    # CONTINUE_TESTING; no fixture here is one, so 1.14.0's entries.
+    # 1.15.0: a revenue, count, duration or custom metric's sequential
+    # analysis compares means, which no fixture here runs: 1.14.0's entries.
     "1.15.0": "99d7a3cc572e1181cf24400c893b7fbe6889425247dc2f1a759171ca5db39f84",
+    # 1.16.0: a revenue, count, duration or custom metric's Bayesian
+    # analysis compares means, which no fixture here runs: 1.15.0's entries.
+    "1.16.0": "99d7a3cc572e1181cf24400c893b7fbe6889425247dc2f1a759171ca5db39f84",
+    # 1.17.0 (#2383) changes only which metric an experiment with no
+    # primary metric, or several, is analysed on: 1.16.0's entries.
+    "1.17.0": "99d7a3cc572e1181cf24400c893b7fbe6889425247dc2f1a759171ca5db39f84",
+    # 1.18.0: a revenue, count, duration or custom metric's sample-size
+    # plan and daily series read its values, which no fixture here runs:
+    # 1.17.0's entries.
+    "1.18.0": "99d7a3cc572e1181cf24400c893b7fbe6889425247dc2f1a759171ca5db39f84",
+    # 1.19.0: a revenue, count, duration or custom metric's live stream and
+    # breakdown read its values, which no fixture here runs: 1.18.0's
+    # entries.
+    "1.19.0": "99d7a3cc572e1181cf24400c893b7fbe6889425247dc2f1a759171ca5db39f84",
+    # 1.20.0: winsorization caps a revenue, count, duration or custom
+    # metric's values when the experiment stores it, which no fixture here
+    # runs: 1.19.0's entries.
+    "1.20.0": "99d7a3cc572e1181cf24400c893b7fbe6889425247dc2f1a759171ca5db39f84",
+    # 1.21.0: CUPED compares a revenue, count, duration or custom metric,
+    # which no fixture here runs: 1.20.0's entries.
+    "1.21.0": "99d7a3cc572e1181cf24400c893b7fbe6889425247dc2f1a759171ca5db39f84",
+    # 1.22.0: a completed or archived experiment is INCONCLUSIVE where it was
+    # CONTINUE_TESTING; no fixture here is one, so 1.21.0's entries.
+    "1.22.0": "99d7a3cc572e1181cf24400c893b7fbe6889425247dc2f1a759171ca5db39f84",
 }
 
 # Two ids where the control sorts AFTER the treatment, so an engine that

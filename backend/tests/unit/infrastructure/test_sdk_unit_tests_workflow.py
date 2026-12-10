@@ -5,7 +5,8 @@ requests that touch an SDK, with js, python and react on every one; elixir,
 flutter, android and ios nightly and when touched; the Python suites on
 Python 3.11. These read the workflow, including the Python block that builds
 its matrix (read with ``ast``, not run), so those sentences have something to
-fail when the workflow changes.
+fail when the workflow changes. The flag relay (relay/) has a leg there too,
+although it is not an SDK.
 """
 
 from __future__ import annotations
@@ -27,6 +28,12 @@ WORKFLOW = REPO_ROOT / ".github" / "workflows" / "sdk-unit-tests.yml"
 #: A distribution that does not ship the workflows has nothing here to check.
 if not WORKFLOW.is_file():
     pytest.skip("this tree has no .github/workflows", allow_module_level=True)
+
+#: Linux legs whose suite is not in sdk/: leg name -> its directory.
+OUTSIDE_SDK = {"relay": "relay"}
+#: The condition of the steps that build a Python package: the flag relay is
+#: Python but no package.
+PYTHON_PACKAGE = "matrix.lang == 'python' && matrix.sdk != 'relay'"
 
 
 def workflow() -> Dict[str, Any]:
@@ -66,6 +73,7 @@ def test_the_linux_tier_runs_these_sdks():
             "dotnet",
             "mcp",
             "visual",
+            "relay",
         ]
     )
 
@@ -97,14 +105,14 @@ def test_the_python_packages_are_built_checked_and_installed_on_their_oldest_pyt
     """#358 item 4: a change to [build-system] or the extras is exercised."""
     steps = {s.get("name"): s for s in workflow()["jobs"]["linux"]["steps"]}
     build = steps["Build and twine-check the package"]
-    assert build["if"] == "matrix.lang == 'python'"
+    assert build["if"] == PYTHON_PACKAGE
     assert "python -m build" in build["run"]
     assert "twine check --strict" in build["run"]
     # the sibling wheel openfeature-python depends on is built too
     assert "sdk/python" in build["run"]
 
     oldest = steps["Set up the oldest supported Python"]
-    assert oldest["if"] == "matrix.lang == 'python'"
+    assert oldest["if"] == PYTHON_PACKAGE
     assert oldest["uses"].startswith("actions/setup-python@")
     # the oldest each package declares: 3.9 for python, 3.10 for openfeature-python
     assert oldest["with"]["python-version"] == (
@@ -123,7 +131,7 @@ def test_the_python_packages_are_built_checked_and_installed_on_their_oldest_pyt
     )
 
     install = steps["Install the wheel on the oldest Python"]
-    assert install["if"] == "matrix.lang == 'python'"
+    assert install["if"] == PYTHON_PACKAGE
     assert "OLDEST_PYTHON" in install["env"]
     assert "steps.oldest.outputs.python-path" in install["env"]["OLDEST_PYTHON"]
     assert '"$OLDEST_PYTHON" -m venv' in install["run"]
@@ -227,7 +235,7 @@ def path_filters() -> Dict[str, list]:
 
 def test_every_sdk_directory_runs_somewhere():
     constants = matrix_constants()
-    runs = set(constants["LINUX"]) | set(constants["HEAVY"])
+    runs = (set(constants["LINUX"]) | set(constants["HEAVY"])) - set(OUTSIDE_SDK)
     directories = sdk_directories()
     for name in sorted(directories - runs):
         pytest.fail(f"sdk/{name} exists but sdk-unit-tests.yml runs no suite for it")
@@ -238,3 +246,60 @@ def test_every_sdk_directory_runs_somewhere():
         assert f"sdk/{name}/**" in filters.get(name, []), (
             f"sdk-unit-tests.yml has no paths-filter key for sdk/{name}/**"
         )
+    for name, directory in sorted(OUTSIDE_SDK.items()):
+        assert name in constants["LINUX"], f"sdk-unit-tests.yml runs no {name} leg"
+        assert (REPO_ROOT / directory).is_dir(), f"{directory}/ does not exist"
+        assert f"{directory}/**" in filters.get(name, []), (
+            f"sdk-unit-tests.yml has no paths-filter key for {directory}/**"
+        )
+
+
+def test_the_flag_relay_runs_its_suite_with_only_its_own_dependencies():
+    """relay/ is not an SDK and not a package, but its suite runs here like
+    one: with relay/requirements.lock (hashed, what its image installs) and
+    the Python SDK built from this tree installed, then pytest, and nothing
+    else, so an import outside them fails. It runs when
+    the relay changes and when what it is built on does: the Python SDK (its
+    evaluator), the vectors, and the server code that makes and serves the
+    ruleset."""
+    assert matrix_constants()["LINUX"]["relay"] == "python"
+    patterns = path_filters()["relay"]
+    for pattern in (
+        ".github/workflows/sdk-unit-tests.yml",
+        "relay/**",
+        "sdk/python/**",
+        "tests/sdk-contract/**",
+        "backend/app/services/sdk_ruleset.py",
+        "backend/app/api/v1/endpoints/sdk.py",
+    ):
+        assert pattern in patterns, f"the relay leg does not run for {pattern}"
+        assert (REPO_ROOT / pattern.removesuffix("/**")).exists(), pattern
+
+    steps = {s.get("name"): s for s in workflow()["jobs"]["linux"]["steps"]}
+    leg = re.search(
+        r"\n\s*relay\)\n(?P<body>.*?)\n\s*;;", steps["Run unit tests"]["run"], re.S
+    )
+    assert leg, "sdk-unit-tests.yml has no relay) case"
+    commands = [
+        line.strip()
+        for line in leg["body"].splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    assert commands == [
+        "pip install --require-hashes -r relay/requirements.lock",
+        "pip install --no-deps ./sdk/python",
+        "pip install pytest",
+        'python -m pytest relay/tests -q -o addopts=""',
+    ], commands
+
+    # Python 3.11, and none of the steps that pack, build or install a package
+    assert steps["Set up Python"]["if"] == "matrix.lang == 'python'"
+    assert steps["Check the packed README"]["if"] == (
+        "(matrix.lang == 'node' || matrix.lang == 'python') && matrix.sdk != 'relay'"
+    )
+    for name in (
+        "Build and twine-check the package",
+        "Set up the oldest supported Python",
+        "Install the wheel on the oldest Python",
+    ):
+        assert steps[name]["if"] == PYTHON_PACKAGE, name

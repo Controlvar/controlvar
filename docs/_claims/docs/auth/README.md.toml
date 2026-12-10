@@ -20,10 +20,6 @@ text = "For Users | Signing in, managing users and roles, and changing your own 
 by = ["exempt:navigation"]
 
 [[unit]]
-text = "SSO (OIDC, the sso module) | Single sign-on with an OIDC provider, and group-to-role mapping"
-by = ["exempt:navigation"]
-
-[[unit]]
 text = "Cognito settings | Signing in through an Amazon Cognito user pool"
 by = ["exempt:navigation"]
 
@@ -32,5 +28,12 @@ text = "Testing Cognito Auth | Running the Cognito tests"
 by = ["exempt:navigation"]
 
 [[unit]]
-text = "SAML 2.0 sign-in is not available yet; use OIDC."
-by = ["test:modules/backend/tests/integration/api/test_saml_acs_answers.py::test_the_token_the_acs_returns_is_not_a_session"]
+text = "SSO (SAML and OIDC, the sso module) | Single sign-on with a SAML or OIDC provider, and group-to-role mapping"
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "SAML 2.0 sign-in starts from the dashboard; a sign-in started from the identity provider's portal is refused."
+by = [
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in_start.py::test_a_saml_domain_goes_to_its_identity_provider",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_response_started_from_the_identity_provider_is_refused",
+]

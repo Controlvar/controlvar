@@ -776,6 +776,23 @@ def test_the_unreached_list_refuses_for_every_pass(tmp_path, text, message):
             fuzz_check.load_unreached(path, pass_name, OPERATIONS, excluded)
 
 
+def test_the_unreached_list_keeps_one_order_for_the_superuser_and_viewer_passes():
+    """The two passes list the same document's paths, so the operations both
+    list come in the same order in each."""
+    import tomllib
+
+    entries = tomllib.loads(fuzz_check.UNREACHED.read_text(encoding="utf-8"))
+    by_pass = {
+        name: [e["operation"] for e in entries["unreached"] if e["pass"] == name]
+        for name in ("superuser", "viewer")
+    }
+    shared = set(by_pass["superuser"]) & set(by_pass["viewer"])
+    assert shared
+    superuser = [op for op in by_pass["superuser"] if op in shared]
+    viewer = [op for op in by_pass["viewer"] if op in shared]
+    assert superuser == viewer
+
+
 def _known(**fields: Any) -> str:
     entry = {
         "pass": "viewer",
@@ -904,6 +921,8 @@ EXCLUDED = {
     "POST /api/v1/auth/sso/configs": ALL_PASSES,
     "PUT /api/v1/auth/sso/configs/{config_id}": ALL_PASSES,
     "GET /api/v1/auth/sso/oidc/{provider}/callback": ALL_PASSES,
+    # settings that change what the rest of the pass may do
+    "PUT /api/v1/environments/{environment}": ("superuser", "sdk"),
 }
 
 
@@ -1273,10 +1292,13 @@ def test_a_red_summary_without_a_run_link_is_refused(tmp_path):
 # The workflow, the arm and `make fuzz` run the same command
 # ---------------------------------------------------------------------------
 
-#: The Schemathesis flags of a fuzz run (plan v1.2 section F [4]).
+#: The Schemathesis flags of a fuzz run (plan v1.2 section F [4]). Each is
+#: matched anywhere in the file, comments included, so a flag is pinned beside
+#: its neighbour on the command line: the comments that name
+#: --continue-on-failure cannot stand in for it.
 FLAGS = (
     "--checks not_a_server_error --phases examples,coverage,fuzzing",
-    "--max-examples 5 --workers 1 --rate-limit 4/s",
+    "--max-examples 5 --workers 1 --rate-limit 4/s --continue-on-failure",
     '--seed "$FUZZ_SEED" --generation-deterministic',
     "--report ndjson --report-dir",
 )

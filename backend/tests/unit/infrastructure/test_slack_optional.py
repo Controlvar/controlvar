@@ -14,8 +14,9 @@ The contract pinned here:
 * the started step runs on ``env.SLACK_ON == 'true'``; the result step on
   ``always() && env.SLACK_ON == 'true'``, so a failed run still announces its
   ending when the token is set;
-* both keep ``continue-on-error: true`` and the token in their own env, so a
-  token that is set but wrong still shows red;
+* both keep ``continue-on-error: true`` and pass the token as the action's
+  ``token`` input with ``errors: true``, so a token that is set but wrong
+  still shows red (v4 answers success to a rejected token without it);
 * the run summary carries exactly one line saying Slack was not notified,
   written by the job's last step and only when the token is unset;
 * no ``if:`` in any workflow names ``secrets.`` (GitHub refuses to load it).
@@ -120,10 +121,17 @@ def test_a_set_but_wrong_token_still_shows_red(path, job, started, result):
     """continue-on-error keeps the job going; the step itself still fails."""
     for step in _slack_steps(path, job):
         assert step.get("continue-on-error") is True, step["name"]
-        assert step.get("env") == {
-            "SLACK_BOT_TOKEN": "${{ secrets.SLACK_BOT_TOKEN }}"
+        # The token is an input of v4, not the step's env.
+        assert step.get("env") is None, step["name"]
+        assert step["with"]["token"] == "${{ secrets.SLACK_BOT_TOKEN }}", step["name"]
+        # Without errors: true a rejected token would end the step green.
+        assert step["with"]["errors"] is True, step["name"]
+        assert set(step["with"]) == {
+            "method",
+            "token",
+            "errors",
+            "payload",
         }, step["name"]
-        assert set(step["with"]) == {"channel-id", "slack-message"}, step["name"]
 
 
 @pytest.mark.parametrize(("path", "job", "started", "result"), CASES)

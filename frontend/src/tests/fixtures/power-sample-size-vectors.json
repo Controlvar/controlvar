@@ -1,0 +1,994 @@
+{
+  "cases": [
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 0.05,
+        "metric_type": "proportion",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.8
+      },
+      "name": "conversion: the guide's example",
+      "per_variant": 31234,
+      "total": 62468
+    },
+    {
+      "inputs": {
+        "alpha": 0.01,
+        "baseline_rate": 0.05,
+        "metric_type": "proportion",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.9
+      },
+      "name": "conversion: alpha 0.01, power 0.90",
+      "per_variant": 59211,
+      "total": 118422
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 0.2,
+        "metric_type": "proportion",
+        "minimum_detectable_effect": 0.05,
+        "n_variants": 2,
+        "power": 0.9
+      },
+      "name": "conversion: baseline 20%, effect 5%",
+      "per_variant": 34247,
+      "total": 68494
+    },
+    {
+      "inputs": {
+        "alpha": 0.01,
+        "baseline_rate": 0.1,
+        "metric_type": "proportion",
+        "minimum_detectable_effect": 0.2,
+        "n_variants": 3,
+        "power": 0.8
+      },
+      "name": "conversion: three variants",
+      "per_variant": 6516,
+      "total": 19548
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 0.3,
+        "metric_type": "proportion",
+        "minimum_detectable_effect": 0.15,
+        "n_variants": 4,
+        "power": 0.8
+      },
+      "name": "conversion: four variants",
+      "per_variant": 2258,
+      "total": 9032
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 0.01,
+        "metric_type": "proportion",
+        "minimum_detectable_effect": 0.01,
+        "n_variants": 2,
+        "power": 0.8
+      },
+      "name": "conversion: the page's smallest inputs",
+      "per_variant": 15617696,
+      "total": 31235392
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 0.05,
+        "metric_type": "proportion",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 4,
+        "power": 0.8
+      },
+      "name": "conversion: four variants at 5%",
+      "per_variant": 41661,
+      "total": 166644
+    },
+    {
+      "inputs": {
+        "alpha": 0.01,
+        "baseline_rate": 0.2,
+        "metric_type": "proportion",
+        "minimum_detectable_effect": 0.05,
+        "n_variants": 2,
+        "power": 0.9
+      },
+      "name": "conversion: alpha 0.01, power 0.90, baseline 20%",
+      "per_variant": 48497,
+      "total": 96994
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 0.5,
+        "metric_type": "proportion",
+        "minimum_detectable_effect": 0.2,
+        "n_variants": 3,
+        "power": 0.95
+      },
+      "name": "conversion: power 0.95, three variants",
+      "per_variant": 745,
+      "total": 2235
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 0.01,
+        "metric_type": "proportion",
+        "minimum_detectable_effect": 0.5,
+        "n_variants": 2,
+        "power": 0.8
+      },
+      "name": "conversion: baseline 1%, effect 50%",
+      "per_variant": 7750,
+      "total": 15500
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.05,
+        "n_variants": 2,
+        "power": 0.8
+      },
+      "name": "mean: the guide's example",
+      "per_variant": 447,
+      "total": 894
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 0.2,
+        "baseline_std": 0.1,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.8
+      },
+      "name": "mean: the API journey's mean",
+      "per_variant": 393,
+      "total": 786
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 31.75,
+        "baseline_std": 84.2,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.03,
+        "n_variants": 2,
+        "power": 0.8
+      },
+      "name": "mean: revenue per user",
+      "per_variant": 122669,
+      "total": 245338
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 2.4,
+        "baseline_std": 3.1,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.05,
+        "n_variants": 3,
+        "power": 0.9
+      },
+      "name": "mean: events per user",
+      "per_variant": 16566,
+      "total": 49698
+    },
+    {
+      "inputs": {
+        "alpha": 0.1,
+        "baseline_rate": 412.5,
+        "baseline_std": 610.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.02,
+        "n_variants": 5,
+        "power": 0.8
+      },
+      "name": "mean: seconds per user",
+      "per_variant": 103929,
+      "total": 519645
+    },
+    {
+      "inputs": {
+        "alpha": 0.01,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.7
+      },
+      "name": "mean: the page's default at alpha 0.01, power 0.70, 2 variants",
+      "per_variant": 137,
+      "total": 274
+    },
+    {
+      "inputs": {
+        "alpha": 0.01,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 3,
+        "power": 0.7
+      },
+      "name": "mean: the page's default at alpha 0.01, power 0.70, 3 variants",
+      "per_variant": 158,
+      "total": 474
+    },
+    {
+      "inputs": {
+        "alpha": 0.01,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 4,
+        "power": 0.7
+      },
+      "name": "mean: the page's default at alpha 0.01, power 0.70, 4 variants",
+      "per_variant": 171,
+      "total": 684
+    },
+    {
+      "inputs": {
+        "alpha": 0.01,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 5,
+        "power": 0.7
+      },
+      "name": "mean: the page's default at alpha 0.01, power 0.70, 5 variants",
+      "per_variant": 180,
+      "total": 900
+    },
+    {
+      "inputs": {
+        "alpha": 0.01,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.8
+      },
+      "name": "mean: the page's default at alpha 0.01, power 0.80, 2 variants",
+      "per_variant": 167,
+      "total": 334
+    },
+    {
+      "inputs": {
+        "alpha": 0.01,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 3,
+        "power": 0.8
+      },
+      "name": "mean: the page's default at alpha 0.01, power 0.80, 3 variants",
+      "per_variant": 190,
+      "total": 570
+    },
+    {
+      "inputs": {
+        "alpha": 0.01,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 4,
+        "power": 0.8
+      },
+      "name": "mean: the page's default at alpha 0.01, power 0.80, 4 variants",
+      "per_variant": 203,
+      "total": 812
+    },
+    {
+      "inputs": {
+        "alpha": 0.01,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 5,
+        "power": 0.8
+      },
+      "name": "mean: the page's default at alpha 0.01, power 0.80, 5 variants",
+      "per_variant": 213,
+      "total": 1065
+    },
+    {
+      "inputs": {
+        "alpha": 0.01,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.9
+      },
+      "name": "mean: the page's default at alpha 0.01, power 0.90, 2 variants",
+      "per_variant": 212,
+      "total": 424
+    },
+    {
+      "inputs": {
+        "alpha": 0.01,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 3,
+        "power": 0.9
+      },
+      "name": "mean: the page's default at alpha 0.01, power 0.90, 3 variants",
+      "per_variant": 238,
+      "total": 714
+    },
+    {
+      "inputs": {
+        "alpha": 0.01,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 4,
+        "power": 0.9
+      },
+      "name": "mean: the page's default at alpha 0.01, power 0.90, 4 variants",
+      "per_variant": 253,
+      "total": 1012
+    },
+    {
+      "inputs": {
+        "alpha": 0.01,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 5,
+        "power": 0.9
+      },
+      "name": "mean: the page's default at alpha 0.01, power 0.90, 5 variants",
+      "per_variant": 264,
+      "total": 1320
+    },
+    {
+      "inputs": {
+        "alpha": 0.01,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.95
+      },
+      "name": "mean: the page's default at alpha 0.01, power 0.95, 2 variants",
+      "per_variant": 254,
+      "total": 508
+    },
+    {
+      "inputs": {
+        "alpha": 0.01,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 3,
+        "power": 0.95
+      },
+      "name": "mean: the page's default at alpha 0.01, power 0.95, 3 variants",
+      "per_variant": 282,
+      "total": 846
+    },
+    {
+      "inputs": {
+        "alpha": 0.01,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 4,
+        "power": 0.95
+      },
+      "name": "mean: the page's default at alpha 0.01, power 0.95, 4 variants",
+      "per_variant": 299,
+      "total": 1196
+    },
+    {
+      "inputs": {
+        "alpha": 0.01,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 5,
+        "power": 0.95
+      },
+      "name": "mean: the page's default at alpha 0.01, power 0.95, 5 variants",
+      "per_variant": 310,
+      "total": 1550
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.7
+      },
+      "name": "mean: the page's default at alpha 0.05, power 0.70, 2 variants",
+      "per_variant": 88,
+      "total": 176
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 3,
+        "power": 0.7
+      },
+      "name": "mean: the page's default at alpha 0.05, power 0.70, 3 variants",
+      "per_variant": 109,
+      "total": 327
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 4,
+        "power": 0.7
+      },
+      "name": "mean: the page's default at alpha 0.05, power 0.70, 4 variants",
+      "per_variant": 122,
+      "total": 488
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 5,
+        "power": 0.7
+      },
+      "name": "mean: the page's default at alpha 0.05, power 0.70, 5 variants",
+      "per_variant": 130,
+      "total": 650
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.8
+      },
+      "name": "mean: the page's default at alpha 0.05, power 0.80, 2 variants",
+      "per_variant": 112,
+      "total": 224
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 3,
+        "power": 0.8
+      },
+      "name": "mean: the page's default at alpha 0.05, power 0.80, 3 variants",
+      "per_variant": 136,
+      "total": 408
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 4,
+        "power": 0.8
+      },
+      "name": "mean: the page's default at alpha 0.05, power 0.80, 4 variants",
+      "per_variant": 149,
+      "total": 596
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 5,
+        "power": 0.8
+      },
+      "name": "mean: the page's default at alpha 0.05, power 0.80, 5 variants",
+      "per_variant": 159,
+      "total": 795
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.9
+      },
+      "name": "mean: the page's default at alpha 0.05, power 0.90, 2 variants",
+      "per_variant": 150,
+      "total": 300
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 3,
+        "power": 0.9
+      },
+      "name": "mean: the page's default at alpha 0.05, power 0.90, 3 variants",
+      "per_variant": 177,
+      "total": 531
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 4,
+        "power": 0.9
+      },
+      "name": "mean: the page's default at alpha 0.05, power 0.90, 4 variants",
+      "per_variant": 193,
+      "total": 772
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 5,
+        "power": 0.9
+      },
+      "name": "mean: the page's default at alpha 0.05, power 0.90, 5 variants",
+      "per_variant": 204,
+      "total": 1020
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.95
+      },
+      "name": "mean: the page's default at alpha 0.05, power 0.95, 2 variants",
+      "per_variant": 185,
+      "total": 370
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 3,
+        "power": 0.95
+      },
+      "name": "mean: the page's default at alpha 0.05, power 0.95, 3 variants",
+      "per_variant": 215,
+      "total": 645
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 4,
+        "power": 0.95
+      },
+      "name": "mean: the page's default at alpha 0.05, power 0.95, 4 variants",
+      "per_variant": 232,
+      "total": 928
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 5,
+        "power": 0.95
+      },
+      "name": "mean: the page's default at alpha 0.05, power 0.95, 5 variants",
+      "per_variant": 245,
+      "total": 1225
+    },
+    {
+      "inputs": {
+        "alpha": 0.1,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.7
+      },
+      "name": "mean: the page's default at alpha 0.10, power 0.70, 2 variants",
+      "per_variant": 67,
+      "total": 134
+    },
+    {
+      "inputs": {
+        "alpha": 0.1,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 3,
+        "power": 0.7
+      },
+      "name": "mean: the page's default at alpha 0.10, power 0.70, 3 variants",
+      "per_variant": 88,
+      "total": 264
+    },
+    {
+      "inputs": {
+        "alpha": 0.1,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 4,
+        "power": 0.7
+      },
+      "name": "mean: the page's default at alpha 0.10, power 0.70, 4 variants",
+      "per_variant": 101,
+      "total": 404
+    },
+    {
+      "inputs": {
+        "alpha": 0.1,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 5,
+        "power": 0.7
+      },
+      "name": "mean: the page's default at alpha 0.10, power 0.70, 5 variants",
+      "per_variant": 109,
+      "total": 545
+    },
+    {
+      "inputs": {
+        "alpha": 0.1,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.8
+      },
+      "name": "mean: the page's default at alpha 0.10, power 0.80, 2 variants",
+      "per_variant": 88,
+      "total": 176
+    },
+    {
+      "inputs": {
+        "alpha": 0.1,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 3,
+        "power": 0.8
+      },
+      "name": "mean: the page's default at alpha 0.10, power 0.80, 3 variants",
+      "per_variant": 112,
+      "total": 336
+    },
+    {
+      "inputs": {
+        "alpha": 0.1,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 4,
+        "power": 0.8
+      },
+      "name": "mean: the page's default at alpha 0.10, power 0.80, 4 variants",
+      "per_variant": 126,
+      "total": 504
+    },
+    {
+      "inputs": {
+        "alpha": 0.1,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 5,
+        "power": 0.8
+      },
+      "name": "mean: the page's default at alpha 0.10, power 0.80, 5 variants",
+      "per_variant": 136,
+      "total": 680
+    },
+    {
+      "inputs": {
+        "alpha": 0.1,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.9
+      },
+      "name": "mean: the page's default at alpha 0.10, power 0.90, 2 variants",
+      "per_variant": 122,
+      "total": 244
+    },
+    {
+      "inputs": {
+        "alpha": 0.1,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 3,
+        "power": 0.9
+      },
+      "name": "mean: the page's default at alpha 0.10, power 0.90, 3 variants",
+      "per_variant": 150,
+      "total": 450
+    },
+    {
+      "inputs": {
+        "alpha": 0.1,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 4,
+        "power": 0.9
+      },
+      "name": "mean: the page's default at alpha 0.10, power 0.90, 4 variants",
+      "per_variant": 166,
+      "total": 664
+    },
+    {
+      "inputs": {
+        "alpha": 0.1,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 5,
+        "power": 0.9
+      },
+      "name": "mean: the page's default at alpha 0.10, power 0.90, 5 variants",
+      "per_variant": 177,
+      "total": 885
+    },
+    {
+      "inputs": {
+        "alpha": 0.1,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.95
+      },
+      "name": "mean: the page's default at alpha 0.10, power 0.95, 2 variants",
+      "per_variant": 154,
+      "total": 308
+    },
+    {
+      "inputs": {
+        "alpha": 0.1,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 3,
+        "power": 0.95
+      },
+      "name": "mean: the page's default at alpha 0.10, power 0.95, 3 variants",
+      "per_variant": 185,
+      "total": 555
+    },
+    {
+      "inputs": {
+        "alpha": 0.1,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 4,
+        "power": 0.95
+      },
+      "name": "mean: the page's default at alpha 0.10, power 0.95, 4 variants",
+      "per_variant": 203,
+      "total": 812
+    },
+    {
+      "inputs": {
+        "alpha": 0.1,
+        "baseline_rate": 45.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 5,
+        "power": 0.95
+      },
+      "name": "mean: the page's default at alpha 0.10, power 0.95, 5 variants",
+      "per_variant": 215,
+      "total": 1075
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 0.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.8
+      },
+      "name": "refused: a mean of 0",
+      "refused": "value"
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": -5.0,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.8
+      },
+      "name": "refused: a mean of -5",
+      "refused": "value"
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 45.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.8
+      },
+      "name": "refused: no standard deviation",
+      "refused": "value"
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 45.0,
+        "baseline_std": 0.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.8
+      },
+      "name": "refused: a standard deviation of 0",
+      "refused": "value"
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 45.0,
+        "baseline_std": -1.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.8
+      },
+      "name": "refused: a standard deviation of -1",
+      "refused": "value"
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 45.0,
+        "baseline_std": 1e+200,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.8
+      },
+      "name": "refused: a standard deviation of 1e200",
+      "refused": "range"
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 45.0,
+        "baseline_std": 1e-200,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.8
+      },
+      "name": "refused: a standard deviation of 1e-200",
+      "refused": "range"
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 1e+300,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.8
+      },
+      "name": "refused: a mean of 1e300",
+      "refused": "range"
+    },
+    {
+      "inputs": {
+        "alpha": 0.05,
+        "baseline_rate": 1e-200,
+        "baseline_std": 12.0,
+        "metric_type": "mean",
+        "minimum_detectable_effect": 0.1,
+        "n_variants": 2,
+        "power": 0.8
+      },
+      "name": "refused: a mean of 1e-200",
+      "refused": "range"
+    }
+  ],
+  "generated_by": "python -m backend.scripts.generate_power_vectors",
+  "out_of_range_message": "These values are too large or too small to calculate with. Use values nearer those of a real experiment."
+}

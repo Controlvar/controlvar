@@ -34,6 +34,13 @@ from backend.app.schemas.experiment import (
 from backend.app.schemas.split_url_config import split_url_config_problem
 from backend.app.schemas.variance_reduction import VarianceReductionConfig
 from backend.app.services.audit_service import AuditService
+from backend.app.services.experiment_guardrails import (
+    DEFINITION_FIELDS,
+    add_guardrails,
+    guardrail_response,
+    guardrails_of,
+    stored_guardrails,
+)
 from backend.app.services.visual import (
     STARTED,
     design_etag,
@@ -423,6 +430,62 @@ def _normalise_analysis_configs(
     return data
 
 
+def _new_metric_id() -> UUID:
+    """The id of a metric row about to be added, chosen before the row is
+    flushed so that the CUPED covariate can name it (#2415)."""
+    import uuid
+
+    return uuid.uuid4()
+
+
+def _covariate_moved(
+    config: Optional[Dict[str, Any]], new_ids: Dict[str, UUID]
+) -> Optional[Dict[str, Any]]:
+    """*config* with its CUPED covariate on the metric that takes the place of
+    the one it names (#2415).
+
+    *new_ids* maps the id of each metric being replaced, written as the CUPED
+    results read it (``str(metric.id)``), to the id of the metric that takes
+    its place. When ``covariate_metric_id`` is none of them, *config* itself is
+    returned. Otherwise the result is a new dict: the JSONB column is
+    reassigned, never changed in place.
+    """
+    covariate = config.get("covariate_metric_id") if isinstance(config, dict) else None
+    new_id = new_ids.get(covariate) if isinstance(covariate, str) else None
+    if new_id is None:
+        return config
+    return {**config, "covariate_metric_id": str(new_id)}
+
+
+def _covariate_follows_its_metric(data: Dict[str, Any], experiment: Experiment) -> None:
+    """Prepare an update that re-creates the metrics (``metrics`` sent) so that
+    the CUPED covariate stays on its metric (#2415). Changes *data* in place.
+
+    Each metric sent gets the id of the row that will hold it. The covariate of
+    the config sent, else of the stored one, moves to the new metric with
+    exactly the name of the metric it names now, and the moved config is put in
+    *data*. A covariate that names none of the experiment's metrics, or a
+    metric no new one has the name of, is left as it is. Reads the stored
+    metrics and config; writes nothing.
+    """
+    metrics = data.get("metrics")
+    if metrics is None:
+        return
+    data["metrics"] = [{**metric, "id": _new_metric_id()} for metric in metrics]
+    by_name = {metric.get("name"): metric["id"] for metric in data["metrics"]}
+    config = data.get("variance_reduction_config", experiment.variance_reduction_config)
+    moved = _covariate_moved(
+        config,
+        {
+            str(metric.id): by_name[metric.name]
+            for metric in experiment.metric_definitions
+            if metric.name in by_name
+        },
+    )
+    if moved is not config:
+        data["variance_reduction_config"] = moved
+
+
 # --- each experiment's partial rollout buckets on its own id (#533) ------------
 #
 # The rules engine admits a user to a rule with a partial ``rollout_percentage``
@@ -633,7 +696,7 @@ class ExperimentService:
                 query = query.order_by(sort_field.desc())
 
         experiments = query.offset(skip).limit(limit).all()
-        return [self._experiment_to_dict(exp) for exp in experiments]
+        return self._experiments_to_dicts(experiments)
 
     def get_experiments_by_owner(
         self,
@@ -698,7 +761,7 @@ class ExperimentService:
                 query = query.order_by(sort_field.desc())
 
         experiments = query.offset(skip).limit(limit).all()
-        return [self._experiment_to_dict(exp) for exp in experiments]
+        return self._experiments_to_dicts(experiments)
 
     def count_experiments_by_owner(
         self,
@@ -855,10 +918,14 @@ class ExperimentService:
             variant = Variant(**variant_data, experiment_id=experiment.id)
             self.db.add(variant)
 
-        # Create metrics
+        # Create metrics, then each one's guardrail (#2218), by its id
+        added = []
         for metric_data in metrics_data:
+            guardrail = metric_data.pop("guardrail", None)
             metric = Metric(**metric_data, experiment_id=experiment.id)
             self.db.add(metric)
+            added.append((metric, guardrail))
+        add_guardrails(self.db, added)
 
         self.db.commit()
         self.db.refresh(experiment)
@@ -926,6 +993,12 @@ class ExperimentService:
                 experiment, update_data["targeting_rules"]
             )
 
+        # A design save re-creates the metrics: each new one gets its id here,
+        # and the CUPED covariate moves to the new metric with its metric's
+        # name (#2415). Before any attribute or row changes: it reads the
+        # stored metrics and config.
+        _covariate_follows_its_metric(update_data, experiment)
+
         # Extract nested objects if present
         variants_data = update_data.pop("variants", None)
         metrics_data = update_data.pop("metrics", None)
@@ -959,12 +1032,17 @@ class ExperimentService:
             # The unit of work inserts before it deletes, so without this a
             # new metric keeping an old one's name meets the unique index on
             # (experiment, name) while the old row is still there (#557).
+            # The database deletes the old metrics' guardrails with them.
             self.db.flush()
 
-            # Create new metrics
+            # Create new metrics, then the guardrail each was sent with
+            added = []
             for metric_data in metrics_data:
+                guardrail = metric_data.pop("guardrail", None)
                 metric = Metric(**metric_data, experiment_id=experiment.id)
                 self.db.add(metric)
+                added.append((metric, guardrail))
+            add_guardrails(self.db, added)
 
         # Update timestamp
         experiment.updated_at = datetime.now(timezone.utc)
@@ -1364,10 +1442,22 @@ class ExperimentService:
             # #1545: a clone of a visual experiment is a visual draft with the
             # same pages, goals and page changes. The route has checked them.
             visual_config=copy.deepcopy(visual_config_of(experiment)),
+            # #1932: a clone enrols the same share of its eligible users.
+            coverage_percentage=experiment.coverage_percentage,
             **{
                 field: copy.deepcopy(getattr(experiment, field))
                 for field in CLONED_ANALYSIS_FIELDS
             },
+        )
+
+        # Each metric's copy gets its id now, so that a CUPED covariate naming
+        # one of the source's metrics names that metric's copy (#2415). One
+        # naming none of them is copied as stored.
+        copy_ids = {
+            str(metric.id): _new_metric_id() for metric in experiment.metric_definitions
+        }
+        new_experiment.variance_reduction_config = _covariate_moved(
+            new_experiment.variance_reduction_config, copy_ids
         )
 
         # A key of its own, generated as create does and with the same bounded
@@ -1388,10 +1478,16 @@ class ExperimentService:
             )
             self.db.add(new_variant)
 
-        # Clone metrics (copy every definition column; Metric has no event_type)
+        # Clone metrics (copy every definition column; Metric has no event_type),
+        # and each one's guardrail: its definition, with a fresh state (#2218)
+        stored = guardrails_of(
+            self.db, [metric.id for metric in experiment.metric_definitions]
+        )
+        added = []
         for metric in experiment.metric_definitions:
             new_metric = Metric(
                 name=metric.name,
+                id=copy_ids[str(metric.id)],
                 description=metric.description,
                 event_name=metric.event_name,
                 metric_type=metric.metric_type,
@@ -1405,6 +1501,16 @@ class ExperimentService:
                 experiment_id=new_experiment.id,
             )
             self.db.add(new_metric)
+            source = stored.get(metric.id)
+            added.append(
+                (
+                    new_metric,
+                    None
+                    if source is None
+                    else {name: getattr(source, name) for name in DEFINITION_FIELDS},
+                )
+            )
+        add_guardrails(self.db, added)
 
         self.db.commit()
         self.db.refresh(new_experiment)
@@ -1466,7 +1572,7 @@ class ExperimentService:
 
         # Execute query with pagination
         experiments = query.offset(skip).limit(limit).all()
-        return [self._experiment_to_dict(exp) for exp in experiments]
+        return self._experiments_to_dicts(experiments)
 
     def count_search_results(
         self,
@@ -1619,16 +1725,35 @@ class ExperimentService:
         the metric_definitions relationship, not the JSONB `metrics` column)."""
         return self._experiment_to_dict(experiment)
 
-    def _experiment_to_dict(self, experiment: Experiment) -> Dict[str, Any]:
+    @staticmethod
+    def _guardrails_of(experiments: List[Experiment]) -> Dict[Any, Any]:
+        """The guardrails of every metric of *experiments*, by metric id, in
+        the session that holds them: one query for a whole page (#2218)."""
+        return stored_guardrails(experiments)
+
+    def _experiments_to_dicts(
+        self, experiments: List[Experiment]
+    ) -> List[Dict[str, Any]]:
+        """``_experiment_to_dict`` for a page, with one guardrail query."""
+        guardrails = self._guardrails_of(experiments)
+        return [self._experiment_to_dict(exp, guardrails) for exp in experiments]
+
+    def _experiment_to_dict(
+        self, experiment: Experiment, guardrails: Optional[Dict[Any, Any]] = None
+    ) -> Dict[str, Any]:
         """
         Convert an experiment model to a dictionary for API responses.
 
         Args:
             experiment: Experiment model object
+            guardrails: its metrics' guardrails by metric id, when the caller
+                has read them for a page; read here otherwise
 
         Returns:
             Dictionary representation of the experiment
         """
+        if guardrails is None:
+            guardrails = self._guardrails_of([experiment])
         # Convert the experiment to a dictionary
         result = {
             "id": str(experiment.id),
@@ -1665,7 +1790,7 @@ class ExperimentService:
             # #1545: the visual settings, and the etag of the design read here,
             # from the row (never from a cache).
             "visual_config": visual_config_of(experiment),
-            "design_etag": design_etag(experiment),
+            "design_etag": design_etag(experiment, guardrails),
             # Issue #197: every column ExperimentResponse declares with a
             # default must be copied here, or the response reports the
             # default instead of the stored value (a bandit read as "fixed").
@@ -1737,6 +1862,7 @@ class ExperimentService:
                     "event_value_path": m.event_value_path,
                     "lower_is_better": m.lower_is_better,
                     "conversion_window_hours": m.conversion_window_hours,
+                    "guardrail": guardrail_response(guardrails.get(m.id)),
                     "experiment_id": str(m.experiment_id),
                     "created_at": (
                         m.created_at.isoformat()

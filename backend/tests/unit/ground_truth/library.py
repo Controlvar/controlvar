@@ -4,8 +4,9 @@ fake server that answers a plan as the documented hash says it should.
 The library (``tests/ground_truth/ground_truth``) is imported by putting
 ``tests/ground_truth`` on ``sys.path``, as ``backend/tests/unit/docs`` does
 for the docs runner, and the tests take its modules (and the docs runner's
-``traffic`` and ``oracles``, which they are checked against) from here, so
-the path is set before anything imports them. No network, no product code.
+``traffic``, ``oracles`` and ``values``, which they are checked against) from
+here, so the path is set before anything imports them. No network, no product
+code.
 """
 
 from __future__ import annotations
@@ -26,12 +27,14 @@ for _root in (LIBRARY_ROOT, DOCS_RUNNER_ROOT):
     if str(_root) not in sys.path:
         sys.path.insert(0, str(_root))
 
-from docs_runner import oracles, traffic
+from docs_runner import oracles, traffic, values
 from ground_truth import (
     contract,
+    exclusion,
     faults,
     generator,
     hashing,
+    holdout,
     ledger,
     reference,
     targeting,
@@ -43,9 +46,11 @@ __all__ = [
     "LIBRARY_ROOT",
     "REPO_ROOT",
     "contract",
+    "exclusion",
     "faults",
     "generator",
     "hashing",
+    "holdout",
     "ledger",
     "oracles",
     "records",
@@ -53,6 +58,7 @@ __all__ = [
     "replay",
     "targeting",
     "traffic",
+    "values",
 ]
 
 #: (op, default answer) -> (status, body); the default is the honest answer.

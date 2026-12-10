@@ -64,7 +64,11 @@ text = "Roll a feature flag back from the safety page | Dashboard | Safety monit
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
-text = "Set a feature flag's per-flag safety config (error-rate and latency thresholds, rollback percentage) | API only | Safety monitoring"
+text = "Set a feature flag's per-flag safety config (error-rate and latency thresholds, rollback percentage) | Dashboard | Safety monitoring"
+by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
+text = "Set the flags a feature flag requires (its prerequisites) | Dashboard | Creating feature flags"
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
@@ -240,6 +244,10 @@ text = "Turn CUPED on, and choose its covariate and lookback | API only | CUPED"
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
+text = "Turn winsorization on, and choose its percentile | API only | Winsorization"
+by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
 text = "Read the change history of one flag, experiment or person | Dashboard | Audit logging"
 by = ["mechanism:dashboard-and-api"]
 
@@ -268,7 +276,7 @@ text = "Add tags to feature flags and experiments | API only | Creating feature 
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
-text = "Plan the sample size for a mean metric (revenue, count or duration) | API only | Power analysis"
+text = "Plan the sample size for a mean metric (revenue, count or duration) | Dashboard | Power analysis"
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]

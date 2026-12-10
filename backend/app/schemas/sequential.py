@@ -6,11 +6,16 @@ always-valid confidence intervals, alpha spending, and evidence trajectories.
 """
 
 from enum import Enum
-from typing import List, Optional
+from typing import List, Literal, Optional
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.app.core.analysis_status import AnalysisStatusValue
+from backend.app.schemas.variance_reduction import (
+    WINSORIZATION_FIELD_DESCRIPTION,
+    WinsorizationResult,
+)
 
 # ---------------------------------------------------------------------------
 # Enumerations
@@ -55,7 +60,11 @@ class SequentialTestingConfig(BaseModel):
         default=0.001,
         gt=0.0,
         le=1.0,
-        description="mSPRT mixing parameter (variance of prior on effect size).",
+        description=(
+            "mSPRT mixing parameter (variance of prior on effect size). For a "
+            "revenue, count, duration or custom metric, a multiple of the "
+            "per-user variance pooled over both arms."
+        ),
     )
     spending_function: SpendingFunction = Field(
         default=SpendingFunction.OBRIEN_FLEMING,
@@ -202,11 +211,45 @@ class SequentialTestingResponse(BaseModel):
             "'always_valid' is an alias of it and is echoed as 'msprt'."
         ),
     )
+    metric_id: Optional[UUID] = Field(
+        None,
+        description=(
+            "The metric the analysis read: the experiment's primary metric, "
+            "else its first. Null when the experiment has no metric."
+        ),
+    )
+    analysis: Literal["proportion", "mean"] = Field(
+        "proportion",
+        description=(
+            "How the control and the treatment are compared, as in the "
+            "results' metrics. 'proportion' for a conversion metric: the "
+            "difference in the share of users who converted. 'mean' for a "
+            "revenue, count, duration or custom metric: the difference in the "
+            "mean per assigned user (0 for a user with no value), with the "
+            "variance per user pooled over both arms; tau_squared is then a "
+            "multiple of that variance. Older servers compared every metric "
+            "as a proportion and do not send this field."
+        ),
+    )
+    winsorization: Optional[WinsorizationResult] = Field(
+        None,
+        description=(
+            WINSORIZATION_FIELD_DESCRIPTION + " The cap is that of the control's "
+            "and the treatment's users together."
+        ),
+    )
     msprt_result: Optional[MSPRTResultResponse] = Field(
         None, description="mSPRT result (when method is msprt)."
     )
     confidence_sequence: Optional[ConfidenceSequenceResponse] = Field(
-        None, description="Always-valid confidence interval."
+        None,
+        description=(
+            "Always-valid confidence interval on the difference, treatment "
+            "minus control: in proportions, or in the metric's value per user "
+            "when analysis is 'mean'. Null for a mean when either arm has "
+            "fewer than 2 users or no user's value differs from its arm's "
+            "mean."
+        ),
     )
     evidence_trajectory: List[EvidencePointResponse] = Field(
         default_factory=list,

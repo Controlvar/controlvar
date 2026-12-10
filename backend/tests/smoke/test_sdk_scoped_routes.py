@@ -21,6 +21,7 @@ pytestmark = [pytest.mark.smoke]
 #: Every (method, path) that requires an API key with ``sdk:ruleset``.
 SCOPED_ROUTES = {
     ("GET", "/api/v1/sdk/ruleset"),
+    ("GET", "/api/v1/sdk/relay/keys"),
     ("POST", "/api/v1/tracking/evaluations"),
     ("POST", "/api/v1/tracking/assign/batch"),
     ("POST", "/api/v1/tracking/alias"),

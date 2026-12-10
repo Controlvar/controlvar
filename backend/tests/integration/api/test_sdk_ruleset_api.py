@@ -9,10 +9,17 @@ which some shared fixtures install -- is shown not to bypass it.
 The last class stores every flag of ``tests/sdk-contract/ruleset-vectors.json``
 and checks the served ruleset entries, and the answers of the public evaluate
 endpoint (each value flag's ``value`` among them, #1497), against the file.
+
+The ``schema`` parameter (beta) has the classes after it: schema 1 unchanged,
+every value through the real key check, an ETag per format, the edges read
+once, a staging key's schema 2 entries, and every flag of
+``tests/sdk-contract/ruleset-vectors-2.json`` stored, its prerequisites
+written directly as rows rather than through the API.
 """
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import uuid
@@ -22,16 +29,18 @@ from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event, text
+from sqlalchemy import event, select, text
 from sqlalchemy.orm import sessionmaker
 
 from backend.app.api import deps
 from backend.app.api.sdk_scope import MISSING_SCOPE_DETAIL, OWNER_ROLE_DETAIL
+from backend.app.api.v1.endpoints import sdk as sdk_route
 from backend.app.core.config import settings
 from backend.app.core.security import create_local_access_token, get_password_hash
 from backend.app.main import app
 from backend.app.models.api_key import APIKey
 from backend.app.models.feature_flag import FeatureFlag, FeatureFlagStatus
+from backend.app.models.flag_prerequisite import FlagPrerequisite
 from backend.app.models.segment import (
     Segment,
     SegmentKind,
@@ -39,12 +48,18 @@ from backend.app.models.segment import (
     SegmentStatus,
 )
 from backend.app.models.user import User, UserRole
+from backend.app.services.sdk_ruleset import canonical_json, ruleset_version
 from backend.scripts.generate_ruleset_vectors import (
+    MISSING_KEY,
     VECTOR_SEGMENT,
     VECTOR_SEGMENT_MEMBERS,
+    VECTORS_2_PATH,
     VECTORS_PATH,
 )
-from backend.tests.integration.key_environments import configure
+from backend.tests.integration.key_environments import configure, environment_key
+from backend.tests.unit.api.test_sdk_ruleset_schema_parameter import TABLE
+from backend.tests.unit.services.test_sdk_ruleset_vectors import DEFER
+from backend.tests.unit.services.test_sdk_ruleset_vectors_2 import Reference2
 
 pytestmark = pytest.mark.integration
 
@@ -769,31 +784,54 @@ TOO_LONG_USER_ID = {
 }
 
 
+def _remove_prerequisites(db_session, keys) -> None:
+    """The prerequisite rows of the flags with *keys*, either side: the
+    database refuses to delete a flag another requires."""
+    ids = select(FeatureFlag.id).where(FeatureFlag.key.in_(keys))
+    db_session.query(FlagPrerequisite).filter(
+        FlagPrerequisite.feature_flag_id.in_(ids)
+        | FlagPrerequisite.prerequisite_flag_id.in_(ids)
+    ).delete(synchronize_session=False)
+
+
 class TestVectorsThroughTheRoutes:
     @pytest.fixture
     def stored_corpus(self, db_session, developer):
         vectors = json.loads(VECTORS_PATH.read_text(encoding="utf-8"))
         keys = [spec["key"] for spec in vectors["stored_flags"]]
+        _remove_prerequisites(db_session, keys)
         db_session.query(FeatureFlag).filter(FeatureFlag.key.in_(keys)).delete(
             synchronize_session=False
         )
+        stored = {}
         for spec in vectors["stored_flags"]:
             # A value flag's row carries its type and two values (#1497); a
             # boolean flag's spec names none, and its row stores NULL/NULL.
-            db_session.add(
-                FeatureFlag(
-                    key=spec["key"],
-                    name=spec["key"][:100],
-                    status=FeatureFlagStatus[spec["status"]],
-                    owner_id=developer.id,
-                    rollout_percentage=spec["rollout_percentage"],
-                    targeting_rules=spec["targeting_rules"],
-                    value_type=spec.get("value_type", "boolean"),
-                    on_value=spec.get("on_value"),
-                    off_value=spec.get("off_value"),
-                    split=spec.get("split"),
-                )
+            stored[spec["key"]] = flag = FeatureFlag(
+                key=spec["key"],
+                name=spec["key"][:100],
+                status=FeatureFlagStatus[spec["status"]],
+                owner_id=developer.id,
+                rollout_percentage=spec["rollout_percentage"],
+                targeting_rules=spec["targeting_rules"],
+                value_type=spec.get("value_type", "boolean"),
+                on_value=spec.get("on_value"),
+                off_value=spec.get("off_value"),
+                split=spec.get("split"),
             )
+            db_session.add(flag)
+        db_session.flush()
+        # The prerequisites (#2014), once every flag is stored.
+        for spec in vectors["stored_flags"]:
+            for entry in spec.get("prerequisites", ()):
+                db_session.add(
+                    FlagPrerequisite(
+                        feature_flag_id=stored[spec["key"]].id,
+                        prerequisite_flag_id=stored[entry["key"]].id,
+                        requirement="on" if "is" in entry else "value",
+                        required_value=entry.get("value"),
+                    )
+                )
         # The segment the segment flags name, stored with the members the
         # generator's stubbed resolver gives (#440), so the routes answer
         # them from the database as the vectors expect. The unknown one is
@@ -821,6 +859,8 @@ class TestVectorsThroughTheRoutes:
         db_session.query(Segment).filter(
             Segment.id == uuid.UUID(VECTOR_SEGMENT)
         ).delete(synchronize_session=False)
+        # So that a later test may delete the flags they name.
+        _remove_prerequisites(db_session, keys)
         db_session.commit()
 
     def test_the_served_entries_are_the_vectors_entries(
@@ -891,10 +931,470 @@ class TestVectorsThroughTheRoutes:
         assert skipped == 11
         assert refused == 7
         total = len(stored_corpus["cases"])
-        assert total == stored_corpus["counts"]["cases"] == 2406
+        assert total == stored_corpus["counts"]["cases"] == 2566
         assert checked + skipped + refused == total
         assert checked >= stored_corpus["counts"]["must_local"]
-        # Every value flag's case, all 51 of them well-formed, and the 164 of
-        # the flags with a split or a rule's own value (#2012), less the one
-        # of those refused (split-string#25).
-        assert values == 214
+        # Every value flag's case, all 51 of them well-formed, the 164 of the
+        # flags with a split or a rule's own value (#2012), less the one of
+        # those refused (split-string#25), and the 10 of the string flag that
+        # requires another (#2014).
+        assert values == 224
+
+
+# ---------------------------------------------------------------------------
+# The schema parameter (beta): ?schema=2
+# ---------------------------------------------------------------------------
+
+SCHEMA_REFUSAL = {"detail": "The ruleset schema must be 1 or 2."}
+
+#: The flags whose schema 1 entries are pinned below, by fixed key: one of
+#: each kind schema 2 changes, and one it does not.
+PINNED_KEYS = (
+    "schema-pin-bool",
+    "schema-pin-json-off",
+    "schema-pin-rule-value",
+    "schema-pin-split",
+)
+
+_PRO = {
+    "logical_operator": "AND",
+    "groups": [
+        {
+            "logical_operator": "AND",
+            "conditions": [{"attribute": "plan", "operator": "equals", "value": "pro"}],
+        }
+    ],
+}
+
+
+def _query(client, query="", key=None, **headers):
+    if key is not None:
+        headers["X-API-Key"] = key
+    return client.get(f"{URL}?{query}" if query else URL, headers=headers)
+
+
+def _requires(db_session, flag, required, value=None) -> None:
+    """A requirement row, written directly rather than through the API."""
+    db_session.add(
+        FlagPrerequisite(
+            feature_flag_id=flag.id,
+            prerequisite_flag_id=required.id,
+            requirement="on" if value is None else "value",
+            required_value=value,
+        )
+    )
+    db_session.commit()
+
+
+def _store_pinned(db_session, owner) -> None:
+    _remove_prerequisites(db_session, list(PINNED_KEYS))
+    db_session.query(FeatureFlag).filter(FeatureFlag.key.in_(PINNED_KEYS)).delete(
+        synchronize_session=False
+    )
+    db_session.commit()
+    _store(
+        db_session,
+        owner,
+        key="schema-pin-bool",
+        rollout_percentage=30,
+        targeting_rules=_PRO,
+    )
+    _store(
+        db_session,
+        owner,
+        key="schema-pin-json-off",
+        status=FeatureFlagStatus.INACTIVE,
+        value_type="json",
+        on_value={"x": 1},
+        off_value=["off"],
+    )
+    _store(
+        db_session,
+        owner,
+        key="schema-pin-rule-value",
+        rollout_percentage=0,
+        value_type="number",
+        on_value=1,
+        off_value=2,
+        targeting_rules={**_PRO, "value": 5},
+    )
+    _store(
+        db_session,
+        owner,
+        key="schema-pin-split",
+        rollout_percentage=40,
+        value_type="string",
+        on_value="on",
+        off_value="off",
+        split=[
+            {"value": "a", "weight": 50},
+            {"value": "b", "weight": 25},
+            {"value": "c", "weight": 25},
+        ],
+    )
+
+
+class TestSchemaOneUnchanged:
+    @pytest.mark.regression
+    def test_no_parameter_and_schema_1_serve_what_schema_1_served(
+        self, client, db_session, developer, scoped_key
+    ):
+        """The same bytes and ETag for both, and the header and the pinned
+        flags' entries are the ones schema 1 served before the parameter
+        existed: no schema 2 field reaches them."""
+        _store_pinned(db_session, developer)
+        plain = _query(client, key=scoped_key)
+        one = _query(client, "schema=1", key=scoped_key)
+        assert plain.status_code == one.status_code == 200
+        assert plain.content == one.content
+        assert plain.headers["etag"] == one.headers["etag"]
+        body = plain.json()
+        assert plain.content == canonical_json(body).encode("ascii")
+        content = {k: v for k, v in body.items() if k != "version"}
+        assert plain.headers["etag"] == f'"{ruleset_version(content)}"'
+        pinned = {
+            "header": {k: v for k, v in content.items() if k != "flags"},
+            "entries": [e for e in body["flags"] if e["key"] in PINNED_KEYS],
+        }
+        assert len(pinned["entries"]) == len(PINNED_KEYS)
+        digest = hashlib.sha256(canonical_json(pinned).encode("ascii")).hexdigest()
+        assert digest == SCHEMA_1_PINNED_DIGEST
+
+
+#: The digest of schema 1's header and the pinned flags' entries, as schema 1
+#: served them before the parameter existed.
+SCHEMA_1_PINNED_DIGEST = (
+    "58d456649245be253750fc1c223d2b529dacd5d8e5927a0de625fdbbfde4903a"
+)
+
+
+class TestTheSchemaParameter:
+    @pytest.mark.parametrize(
+        "query, schema", TABLE, ids=[q or "none" for q, _ in TABLE]
+    )
+    def test_each_value_through_the_real_key_check(
+        self, client, scoped_key, query, schema
+    ):
+        response = _query(client, query, key=scoped_key)
+        if schema is None:
+            assert response.status_code == 422, response.text
+            assert response.json() == SCHEMA_REFUSAL
+            assert "etag" not in response.headers
+        else:
+            assert response.status_code == 200, response.text
+            assert response.json()["schema"] == schema
+
+    @pytest.mark.parametrize("query", ["schema=3", "schema=2", "schema=2&schema=2"])
+    def test_no_key_or_an_unknown_key_is_401_first(self, client, query):
+        response = _query(client, query)
+        assert response.status_code == 401
+        assert response.json() == {"detail": "API key missing"}
+        response = _query(client, query, key="eptk_not-a-real-key")
+        assert response.status_code == 401
+        assert response.json() == {"detail": "Invalid API Key"}
+
+    @pytest.mark.parametrize("query", ["schema=3", "schema=2", "schema="])
+    def test_a_key_without_the_scope_is_403_first(self, client, developer, query):
+        plain = _key(client, developer)["key"]
+        response = _query(client, query, key=plain)
+        assert response.status_code == 403
+        assert response.json()["detail"] == MISSING_SCOPE_DETAIL
+
+    @pytest.mark.regression
+    def test_an_etag_answers_304_only_for_its_own_format(self, client, scoped_key):
+        one = _query(client, key=scoped_key)
+        two = _query(client, "schema=2", key=scoped_key)
+        assert (one.status_code, two.status_code) == (200, 200)
+        assert two.json()["schema"] == 2
+        assert two.json()["split_bucketing"] == "md5-mod100-split-v1"
+        assert one.headers["etag"] != two.headers["etag"]
+        for query, etag in (
+            ("schema=2", one.headers["etag"]),
+            ("", two.headers["etag"]),
+            ("schema=1", two.headers["etag"]),
+        ):
+            response = _query(client, query, key=scoped_key, **{"If-None-Match": etag})
+            assert response.status_code == 200, (query, etag)
+        response = _query(
+            client, "schema=2", key=scoped_key, **{"If-None-Match": two.headers["etag"]}
+        )
+        assert response.status_code == 304
+        assert response.content == b""
+        assert response.headers["etag"] == two.headers["etag"]
+
+    @pytest.mark.regression
+    def test_a_failed_read_of_the_prerequisites_fails_the_request(
+        self, client, scoped_key, monkeypatch
+    ):
+        """Never a schema 2 document without them: 500, and nothing served."""
+
+        def broken(db, flags):
+            raise RuntimeError("the read failed")
+
+        monkeypatch.setattr(sdk_route, "prerequisites_of", broken)
+        response = _query(client, "schema=2", key=scoped_key)
+        assert response.status_code == 500
+        assert b'"flags"' not in response.content
+        assert "etag" not in response.headers
+        assert _query(client, key=scoped_key).status_code == 200
+
+
+class TestStatements:
+    @pytest.mark.regression
+    def test_both_formats_issue_the_same_statements_whatever_the_flags_require(
+        self, client, db_session, developer, scoped_key
+    ):
+        """The edges are read in one statement, never per flag: the same
+        number of statements for schema 1 and 2, with 0, 1 and 20 flags that
+        require another."""
+        engine = db_session.get_bind()
+        flags = [_store(db_session, developer, rollout_percentage=50)]
+        counts = {}
+        try:
+            for total in (0, 1, 20):
+                while len(flags) < total + 1:
+                    flag = _store(db_session, developer, rollout_percentage=50)
+                    _requires(db_session, flag, flags[-1])
+                    flags.append(flag)
+                for query in ("", "schema=2"):
+                    statements = []
+
+                    def count(conn, cursor, statement, parameters, context, many):
+                        statements.append(statement)
+
+                    # Once unmeasured, as above.
+                    assert _query(client, query, key=scoped_key).status_code == 200
+                    event.listen(engine, "before_cursor_execute", count)
+                    try:
+                        response = _query(client, query, key=scoped_key)
+                    finally:
+                        event.remove(engine, "before_cursor_execute", count)
+                    assert response.status_code == 200
+                    counts[(query or "schema=1", total)] = len(statements)
+            assert len(set(counts.values())) == 1, counts
+        finally:
+            _remove_prerequisites(db_session, [flag.key for flag in flags])
+            db_session.commit()
+
+
+class TestStagingKey:
+    def test_a_staging_keys_schema_2_entries_answer_as_staging_does(
+        self, client, db_session, developer
+    ):
+        """Rules, rollout and split are each environment's: a staging key's
+        schema 2 entries, evaluated locally, give staging's /evaluate answers."""
+        split = [
+            {"value": "a", "weight": 34},
+            {"value": "b", "weight": 33},
+            {"value": "c", "weight": 33},
+        ]
+        valued = _store(
+            db_session,
+            developer,
+            rollout_percentage=100,
+            value_type="string",
+            on_value="on",
+            off_value="off",
+            split=split,
+        )
+        gate = _store(db_session, developer, rollout_percentage=100)
+        dependent = _store(db_session, developer, rollout_percentage=100)
+        try:
+            _requires(db_session, dependent, gate)
+            _requires(db_session, valued, gate)
+            staging_split = [
+                {"value": "x", "weight": 50},
+                {"value": "y", "weight": 50},
+                {"value": "z", "weight": 0},
+            ]
+            configure(
+                db_session,
+                valued,
+                "staging",
+                rollout_percentage=70,
+                split=staging_split,
+                targeting_rules={**_PRO, "value": "pro-copy"},
+            )
+            configure(db_session, gate, "staging", rollout_percentage=50)
+            configure(db_session, dependent, "staging", rollout_percentage=100)
+            key = environment_key(db_session, developer, "staging", "sdk:ruleset")
+            document = client.get(f"{URL}?schema=2", headers=key).json()
+            entries = {e["key"]: e for e in document["flags"]}
+            assert entries[valued.key]["split"] == staging_split
+            assert entries[valued.key]["prerequisites"] == [
+                {"key": gate.key, "is": "on"}
+            ]
+            vectors = json.loads(VECTORS_2_PATH.read_text(encoding="utf-8"))
+            reference = Reference2({**vectors, "ruleset": document})
+            local = {flag.key: 0 for flag in (valued, gate, dependent)}
+            for index in range(20):
+                for context in ({"plan": "pro"}, {"plan": "free"}):
+                    for flag in (valued, gate, dependent):
+                        mine = reference.answer(flag.key, f"user-{index}", context, 0)
+                        assert mine is not DEFER, flag.key
+                        answer = client.get(
+                            f"/api/v1/feature-flags/evaluate/{flag.key}",
+                            params={
+                                "user_id": f"user-{index}",
+                                "context": json.dumps(context),
+                            },
+                            headers=key,
+                        ).json()
+                        assert {
+                            k: answer[k] for k in ("enabled", "reason", "value")
+                        } == mine
+                        local[flag.key] += 1
+            assert local == {flag.key: 40 for flag in (valued, gate, dependent)}
+        finally:
+            _remove_prerequisites(db_session, [valued.key, gate.key, dependent.key])
+            db_session.commit()
+
+
+#: The one flag of ruleset-vectors-2.json no database can hold: it requires a
+#: flag the file does not have, which the foreign key refuses.
+NOT_STORED = {"s2-missing"}
+
+
+class TestVectors2ThroughTheRoutes:
+    @pytest.fixture
+    def stored_corpus(self, db_session, developer):
+        vectors = json.loads(VECTORS_2_PATH.read_text(encoding="utf-8"))
+        specs = {spec["key"]: spec for spec in vectors["stored_flags"]}
+        unstorable = {
+            key
+            for key, spec in specs.items()
+            if any(entry["key"] not in specs for entry in spec.get("prerequisites", ()))
+        }
+        assert unstorable == NOT_STORED
+        assert {entry["key"] for entry in specs["s2-missing"]["prerequisites"]} == {
+            MISSING_KEY
+        }
+        keys = [key for key in specs if key not in NOT_STORED]
+        _remove_prerequisites(db_session, list(specs))
+        db_session.query(FeatureFlag).filter(FeatureFlag.key.in_(list(specs))).delete(
+            synchronize_session=False
+        )
+        stored = {}
+        for key in keys:
+            spec = specs[key]
+            stored[key] = flag = FeatureFlag(
+                key=key,
+                name=key[:100],
+                status=FeatureFlagStatus[spec["status"]],
+                owner_id=developer.id,
+                rollout_percentage=spec["rollout_percentage"],
+                targeting_rules=spec["targeting_rules"],
+                value_type=spec.get("value_type", "boolean"),
+                on_value=spec.get("on_value"),
+                off_value=spec.get("off_value"),
+                split=spec.get("split"),
+            )
+            db_session.add(flag)
+        db_session.flush()
+        # Every requirement as a row written directly, not through the API:
+        # the cycle, the 21 and the boolean flag required by value among them.
+        for key in keys:
+            for entry in specs[key].get("prerequisites", ()):
+                db_session.add(
+                    FlagPrerequisite(
+                        feature_flag_id=stored[key].id,
+                        prerequisite_flag_id=stored[entry["key"]].id,
+                        requirement="on" if "is" in entry else "value",
+                        required_value=entry.get("value"),
+                    )
+                )
+        db_session.query(Segment).filter(
+            Segment.id == uuid.UUID(VECTOR_SEGMENT)
+        ).delete(synchronize_session=False)
+        db_session.add(
+            Segment(
+                id=uuid.UUID(VECTOR_SEGMENT),
+                name="Vector segment",
+                kind=SegmentKind.ID_LIST.value,
+                status=SegmentStatus.ACTIVE,
+                owner_id=developer.id,
+            )
+        )
+        db_session.flush()
+        for member in VECTOR_SEGMENT_MEMBERS[VECTOR_SEGMENT]:
+            db_session.add(
+                SegmentMember(segment_id=uuid.UUID(VECTOR_SEGMENT), member_id=member)
+            )
+        db_session.commit()
+        yield vectors
+        db_session.rollback()
+        db_session.query(Segment).filter(
+            Segment.id == uuid.UUID(VECTOR_SEGMENT)
+        ).delete(synchronize_session=False)
+        _remove_prerequisites(db_session, list(specs))
+        db_session.commit()
+
+    def test_the_served_schema_2_entries_are_the_vectors_entries(
+        self, client, stored_corpus, scoped_key
+    ):
+        response = _query(client, "schema=2", key=scoped_key)
+        assert response.status_code == 200
+        served = {e["key"]: e for e in response.json()["flags"]}
+        compared = 0
+        for entry in stored_corpus["ruleset"]["flags"]:
+            if entry["key"] in NOT_STORED:
+                continue
+            assert served[entry["key"]] == entry
+            compared += 1
+        assert compared == stored_corpus["counts"]["flags"] - len(NOT_STORED)
+
+    def test_the_evaluate_endpoint_gives_every_expected_answer(
+        self, client, stored_corpus, scoped_key, monkeypatch
+    ):
+        """As for the first file: every case a client can send, through
+        GET /feature-flags/evaluate/{key}, but the flag no database holds."""
+        from backend.app.services.metrics_service import MetricsService
+
+        monkeypatch.setattr(
+            MetricsService, "record_flag_evaluation", staticmethod(lambda **_: None)
+        )
+        checked = values = skipped = refused = not_stored = 0
+        wrong = []
+        for case in stored_corpus["cases"]:
+            if case["flag"] in NOT_STORED:
+                not_stored += 1
+                continue
+            if _has_lone_surrogate(case["user_id"]) or _has_lone_surrogate(
+                case["context"]
+            ):
+                assert not case["must_local"], case["id"]
+                skipped += 1
+                continue
+            params = {"user_id": case["user_id"]}
+            if case["context"] is not None:
+                params["context"] = json.dumps(case["context"])
+            response = client.get(
+                f"/api/v1/feature-flags/evaluate/{quote(case['flag'], safe='')}",
+                params=params,
+                headers={"X-API-Key": scoped_key},
+            )
+            if len(case["user_id"]) > USER_ID_MAX_LENGTH:
+                assert response.status_code == 422, (case["id"], response.text)
+                refused += 1
+                continue
+            assert response.status_code == 200, (case["id"], response.text)
+            answer = {k: response.json()[k] for k in ("enabled", "reason")}
+            if answer != case["expected"]:
+                wrong.append((case["id"], answer, case["expected"]))
+            if "expected_value" in case:
+                values += 1
+                served = json.dumps(response.json()["value"], sort_keys=True)
+                if served != json.dumps(case["expected_value"], sort_keys=True):
+                    wrong.append((case["id"], served, case["expected_value"]))
+            checked += 1
+        assert not wrong, wrong[:10]
+        total = len(stored_corpus["cases"])
+        assert total == stored_corpus["counts"]["cases"] == 2806
+        assert (skipped, refused, not_stored) == (11, 7, 4)
+        assert checked + skipped + refused + not_stored == total
+        assert values == VECTORS_2_VALUES_SENT
+
+
+#: The cases of a string, number or json flag sent above: the first file's
+#: 224 and the schema 2 flags' 119.
+VECTORS_2_VALUES_SENT = 343

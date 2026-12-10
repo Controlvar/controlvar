@@ -10,8 +10,9 @@ caught. Two checks, because each misses what the other sees:
 * (a) a static scan of every module's imports, ``importlib.import_module`` and
   ``__import__`` with a literal name included, naming the file and line;
 * (b) a fresh ``python -I`` that refuses those packages from a meta-path
-  finder, then imports every module and computes one reference and one flag
-  bucket (an import inside a function runs only when it is called). It has to be
+  finder, then imports every module and computes one reference, one flag
+  bucket, one holdout bucket and one exclusion choice (an import inside a
+  function runs only when it is called). It has to be
   a fresh process: in this one ``backend`` is imported already, so a blocker
   here would refuse nothing.
 
@@ -94,6 +95,8 @@ def test_the_scan_reads_every_module():
         "faults",
         "seed",
         "targeting",
+        "holdout",
+        "exclusion",
     }
 
 
@@ -125,7 +128,10 @@ class Refuse(importlib.abc.MetaPathFinder):
 sys.meta_path.insert(0, Refuse())
 sys.path.insert(0, {root!r})
 
-from ground_truth import contract, faults, generator, hashing, ledger, reference, seed, targeting
+from ground_truth import (
+    contract, exclusion, faults, generator, hashing, holdout, ledger, reference, seed,
+    targeting,
+)
 
 assert seed.SEED >= 0
 scenario = generator.Scenario(
@@ -159,6 +165,12 @@ comparison = reference.compare(
 )
 srm = reference.srm_p([expected.sample_size(v) for v in expected.variants], [50, 50])
 flag = hashing.flag_bucket("user-123", "my-flag")
+held = holdout.bucket("sp-holdout-15", "holdout:streampulse-demo-22")
+chosen = exclusion.choose(
+    "meg-v-6", "0b9e8d7c-6a5f-4e3d-8c2b-1a0f9e8d7c6b", 1.0,
+    ["c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f", "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+     "7c8d9e0f-1a2b-4c3d-9e4f-5a6b7c8d9e0f"],
+)
 leaked = sorted(
     m for m in sys.modules
     if any(m == b or m.startswith(b + ".") for b in BLOCKED)
@@ -166,6 +178,8 @@ leaked = sorted(
 print("leaked", leaked)
 print("independent", len(plan.ops), comparison[0].p_value, srm)
 print("flag bucket", flag)
+print("holdout bucket", held)
+print("exclusion choice", chosen)
 """
 
 
@@ -181,3 +195,9 @@ def test_a_fresh_interpreter_that_refuses_the_product_runs_the_library():
     assert "leaked []" in result.stdout, result.stdout
     assert "independent" in result.stdout, result.stdout
     assert "flag bucket 79" in result.stdout, result.stdout
+    # The StreamPulse README's held-out id, and vector x10 of
+    # test_holdout_exclusion_copies.py.
+    assert "holdout bucket 1\n" in result.stdout, result.stdout
+    assert "exclusion choice 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d" in result.stdout, (
+        result.stdout
+    )

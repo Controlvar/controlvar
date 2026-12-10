@@ -100,8 +100,9 @@ MCP_TOOLS = [
             "Asks the instance what a flag serves one user, the same answer an SDK "
             "gets: `enabled`, the `value` served, and `reason`. The reasons are: "
             "targeting_rule (a targeting rule matched); rollout (the rollout "
-            "percentage decided); inactive (the flag is not ACTIVE); error (the rules "
-            "could not be evaluated, so the flag is off). Put the user's attributes "
+            "percentage decided); inactive (the flag is not ACTIVE); prerequisite (a "
+            "flag it requires held it off); error (the rules could not be evaluated, "
+            "so the flag is off). Put the user's attributes "
             'in `context`, for example {"country": "DE", "plan": "pro"}, so targeting '
             "rules can match them. Each call is recorded as one evaluation of the "
             "flag, with this user_id and context, as an SDK's is."

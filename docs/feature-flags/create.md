@@ -112,6 +112,33 @@ flag: see [Turning a Flag Off](kill-switch.md).
 The dashboard's **On**/**Off** is the API's `is_active` (`true`/`false`), reported
 beside it as `status` (`"active"`/`"inactive"`). You set it with `is_active`.
 
+### Optional: require other flags
+
+A flag can require other flags: it is then on for a user only while each flag it requires gives
+that user what it requires. Its page lists them in a **Prerequisites** section above Targeting
+Rules, each linking to that flag's page, and names the flags that require it after
+*Prerequisite of*.
+
+- The list belongs to the flag and applies in every environment, so it is changed in Production,
+  by a user who may change the flag. Staging and Development show it read-only and say *Change
+  prerequisites in Production.*
+- Click **Add prerequisite** and choose a flag. For a string, number or JSON flag, also choose
+  what it requires: *is on*, or a value it serves in Production while it is on. Its off value is never
+  offered.
+  A flag can require at most 10 flags.
+- The section has its own **Save prerequisites**, which sends the whole list. **Save Changes**
+  never saves prerequisites, and until you save them the section says *Not saved*. A refused list
+  is shown at its row or in the section, and the rows stay as you left them.
+- In every environment, a line under the heading says when a prerequisite holds the flag off for
+  every user there, because it is off there, not configured there, or archived: for example,
+  *Off for every user in Staging: its prerequisite new-checkout is not configured there.* The
+  flag's own switch and status still show its own setting.
+- A flag can also be off for every user in other ways: through a prerequisite's rollout, its
+  rules, the value it serves, or its own prerequisites. A user a prerequisite holds off is
+  answered `reason: "prerequisite"` (see [When a Flag Evaluates to Off](#when-a-flag-evaluates-to-off)).
+
+The requests are in [Flag prerequisites](../api/endpoints.md#flag-prerequisites-beta).
+
 ---
 
 ## Creating a Flag with the API
@@ -254,6 +281,7 @@ update, and nothing is saved. That is:
   rules, groups and conditions in all;
 - dashboard rules with more than 1,000 groups and conditions in all, each group and each
   condition counting as one;
+- more than 10 `regex` conditions in all, in every group, rule and `default_rule` together;
 - a group with no conditions, a condition with no attribute, and an attribute with
   anything other than letters, digits, `_` and `.`;
 - an unknown operator or logical operator (`and`, `or` or `not`, in any case);
@@ -334,6 +362,9 @@ pattern RE2 refuses answers `422` when it is saved (`groups[0].conditions[0]: pa
 not valid`). A flag whose rules were stored with such a pattern before this check, or whose
 context value cannot be evaluated, evaluates disabled with reason `error` rather than falling
 through to the rollout; `python -m backend.scripts.check_targeting_rules` lists those flags.
+A flag's rules hold at most 10 `regex` conditions, as a segment's do; more answer `422`
+(`targeting rules: at most 10 regex conditions are allowed`), and in a flag's environments
+each environment's rules count on their own.
 See the [rules engine reference](../Enhanced_Rules_Engine_Reference.md#match_regex-match_regex).
 
 **`in_segment`, `not_in_segment`.** `{"attribute": "segment", "operator": "in_segment", "value": "<segment id>"}`.
@@ -594,6 +625,8 @@ boolean flag), when:
   (`reason: "rollout"`);
 - the user matches a rule but falls outside that rule's own rollout percentage
   (`reason: "targeting_rule"`);
+- the flag is on, but a flag it requires does not give this user what it requires
+  (`reason: "prerequisite"`; see [Flag prerequisites](../api/endpoints.md#flag-prerequisites-beta));
 - evaluation fails on the server (`reason: "error"`).
 
 A safety rollback to 1–100% lowers only the global rollout percentage: a user it takes away gets
@@ -700,8 +733,9 @@ curl -s -G localhost:8000/api/v1/feature-flags/evaluate/new-checkout-flow \
 <!-- expect: "reason": "rollout" -->
 
 `reason` explains the outcome: `targeting_rule` (a rule matched and its rollout percentage
-decided), `rollout` (no rule matched; the global rollout percentage decided), `inactive` or
-`error`. A `context` that is not a JSON object returns `422`.
+decided), `rollout` (no rule matched; the global rollout percentage decided), `inactive`,
+`prerequisite` (a flag it requires held it off) or `error`. A `context` that is not a JSON
+object returns `422`.
 `GET /api/v1/feature-flags/user/{user_id}?context=...` evaluates every active flag the same way
 and returns `{"flag-key": true|false, ...}`. A value flag answers `true` when the flag is on
 for the user, whatever value it serves them.

@@ -57,6 +57,16 @@ export interface LongRunningRisk {
 
 export interface SequentialTestingResponse extends AnalysisStatusFields {
   method: SequentialTestingMethod;
+  /** The metric the analysis read. Absent from an older server's answer. */
+  metric_id?: string | null;
+  /**
+   * How the arms are compared: `proportion` (a conversion metric's share of
+   * users) or `mean` (a revenue, count, duration or custom metric's mean per
+   * assigned user; the confidence sequence is then in the metric's unit).
+   * Absent from an older server's answer, which compared every metric as the
+   * share of users who sent its event.
+   */
+  analysis?: 'proportion' | 'mean';
   msprt_result: MSPRTResult | null;
   confidence_sequence: ConfidenceSequence | null;
   evidence_trajectory: EvidencePoint[];

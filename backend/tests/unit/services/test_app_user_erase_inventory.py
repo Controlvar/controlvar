@@ -41,6 +41,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.regression]
 #: Tables of the core profile that hold no app user's id, and why.
 KEPT_CORE: Dict[str, str] = {
     "aggregated_metrics": "flag metrics per period: counts, no id",
+    "alert_hooks": "outside alert configuration: the flags it covers",
     "analysis_snapshots": "an experiment's computed results per day: aggregates",
     "api_keys": "API keys; user_id is the dashboard account that made one",
     "audit_events_v2": "the compliance trail of dashboard actions; never deleted",
@@ -51,11 +52,19 @@ KEPT_CORE: Dict[str, str] = {
     "experiments": "configuration; a targeting rule naming an id is kept",
     "feature_flag_safety_configs": "safety configuration of a flag",
     "feature_flags": "configuration; a targeting rule naming an id is kept",
+    "flag_approval_requests": (
+        "flag changes waiting for approval; requested_by and decided_by are "
+        "dashboard accounts, and a targeting rule naming an id is kept"
+    ),
+    "flag_environment_policies": "each environment's approval setting",
     "flag_environment_settings": (
         "a flag's staging and development configuration; a targeting rule "
         "naming an id is kept"
     ),
+    "flag_prerequisites": "configuration: which flags each flag requires",
     "global_holdouts": "holdout configuration",
+    "library_metrics": "the metric library: metric definitions, no id",
+    "guardrails": "guardrail definitions and their last check: counts, no user id",
     "llm_experiments": "LLM experiment configuration",
     "llm_variants": "LLM experiment configuration",
     "metrics": "an experiment's metric definitions",

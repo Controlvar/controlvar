@@ -195,9 +195,68 @@ ONE_TREATMENT_PINS: Dict[str, Dict[str, str]] = {
             "3e33c704c5588860bfcd8b6439181f9dd26c353f8b7f20f4bb0d8f8c1e789c63"
         ),
     },
-    # 1.15.0: a completed or archived experiment is INCONCLUSIVE where it was
-    # CONTINUE_TESTING; no fixture here is one, so 1.14.0's entries.
+    # 1.15.0: a revenue, count, duration or custom metric's sequential
+    # analysis compares means, which no fixture here runs: 1.14.0's entries.
     "1.15.0": {
+        "two_variants": "8bfbabfdd24cd7e64e3e4bc9f56635988dbc3e98cc851f1079009772880170ea",
+        "three_variants_one_null_p": (
+            "3e33c704c5588860bfcd8b6439181f9dd26c353f8b7f20f4bb0d8f8c1e789c63"
+        ),
+    },
+    # 1.16.0: a revenue, count, duration or custom metric's Bayesian
+    # analysis compares means, which no fixture here runs: 1.15.0's entries.
+    "1.16.0": {
+        "two_variants": "8bfbabfdd24cd7e64e3e4bc9f56635988dbc3e98cc851f1079009772880170ea",
+        "three_variants_one_null_p": (
+            "3e33c704c5588860bfcd8b6439181f9dd26c353f8b7f20f4bb0d8f8c1e789c63"
+        ),
+    },
+    # 1.17.0 (#2383) changes only which metric an experiment with no
+    # primary metric, or several, is analysed on: 1.16.0's entries.
+    "1.17.0": {
+        "two_variants": "8bfbabfdd24cd7e64e3e4bc9f56635988dbc3e98cc851f1079009772880170ea",
+        "three_variants_one_null_p": (
+            "3e33c704c5588860bfcd8b6439181f9dd26c353f8b7f20f4bb0d8f8c1e789c63"
+        ),
+    },
+    # 1.18.0: a revenue, count, duration or custom metric's sample-size
+    # plan and daily series read its values, which no fixture here runs:
+    # 1.17.0's entries.
+    "1.18.0": {
+        "two_variants": "8bfbabfdd24cd7e64e3e4bc9f56635988dbc3e98cc851f1079009772880170ea",
+        "three_variants_one_null_p": (
+            "3e33c704c5588860bfcd8b6439181f9dd26c353f8b7f20f4bb0d8f8c1e789c63"
+        ),
+    },
+    # 1.19.0: a revenue, count, duration or custom metric's live stream and
+    # breakdown read its values, which no fixture here runs: 1.18.0's
+    # entries.
+    "1.19.0": {
+        "two_variants": "8bfbabfdd24cd7e64e3e4bc9f56635988dbc3e98cc851f1079009772880170ea",
+        "three_variants_one_null_p": (
+            "3e33c704c5588860bfcd8b6439181f9dd26c353f8b7f20f4bb0d8f8c1e789c63"
+        ),
+    },
+    # 1.20.0: winsorization caps a revenue, count, duration or custom
+    # metric's values when the experiment stores it, which no fixture here
+    # runs: 1.19.0's entries.
+    "1.20.0": {
+        "two_variants": "8bfbabfdd24cd7e64e3e4bc9f56635988dbc3e98cc851f1079009772880170ea",
+        "three_variants_one_null_p": (
+            "3e33c704c5588860bfcd8b6439181f9dd26c353f8b7f20f4bb0d8f8c1e789c63"
+        ),
+    },
+    # 1.21.0: CUPED compares a revenue, count, duration or custom metric,
+    # which no fixture here runs: 1.20.0's entries.
+    "1.21.0": {
+        "two_variants": "8bfbabfdd24cd7e64e3e4bc9f56635988dbc3e98cc851f1079009772880170ea",
+        "three_variants_one_null_p": (
+            "3e33c704c5588860bfcd8b6439181f9dd26c353f8b7f20f4bb0d8f8c1e789c63"
+        ),
+    },
+    # 1.22.0: a completed or archived experiment is INCONCLUSIVE where it was
+    # CONTINUE_TESTING; no fixture here is one, so 1.21.0's entries.
+    "1.22.0": {
         "two_variants": "8bfbabfdd24cd7e64e3e4bc9f56635988dbc3e98cc851f1079009772880170ea",
         "three_variants_one_null_p": (
             "3e33c704c5588860bfcd8b6439181f9dd26c353f8b7f20f4bb0d8f8c1e789c63"

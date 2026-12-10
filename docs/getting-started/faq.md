@@ -63,7 +63,7 @@ The platform supports a range of statistical approaches:
 | Always-valid confidence intervals | Confidence sequences that are valid at every look |
 | Alpha spending (O'Brien-Fleming, Pocock) | Not computed yet: the response's `alpha_spending` is empty; use the mSPRT, which is valid under continuous monitoring |
 | CUPED | Variance reduction from each user's own events before assignment (the results page's CUPED tab when the experiment uses it, and the API) |
-| Bayesian (Beta-Binomial) | Posterior credible intervals, Bayes factors, probability of superiority, ROPE (the priors, loss threshold and credible level are set on the new-experiment form or through the API; the ROPE through the API only) |
+| Bayesian (Beta-Binomial; Student-t for a revenue, count, duration or custom metric) | Posterior credible intervals, Bayes factors, probability of superiority, ROPE (the priors, loss threshold and credible level are set on the new-experiment form or through the API; the ROPE through the API only) |
 | Multi-armed bandit | Thompson Sampling, UCB1, and Epsilon-Greedy adaptive traffic allocation |
 | Dimensional analysis | Segment-level breakdowns with Bonferroni correction and heterogeneous treatment effect detection |
 | Interaction detection (beta) | Jaccard overlap between experiments; whether one experiment's lift on its primary conversion metric differs across another's arms (the Interactions page and the API) |
@@ -136,7 +136,7 @@ Yes, if it is Snowflake, BigQuery or Amazon Redshift. Warehouse analysis (beta, 
 
 ### How does CUPED variance reduction work?
 
-CUPED (Controlled-experiment Using Pre-Experiment Data) reduces result noise by adjusting each conversion rate for whether users sent the metric's event in the days before they were assigned. The adjustment uses a regression slope (`theta`) pooled within the experiment's arms.
+CUPED (Controlled-experiment Using Pre-Experiment Data) reduces result noise by adjusting each metric for what users did in the days before they were assigned: a conversion rate for whether they sent the metric's event, and a revenue, count, duration or custom metric's mean for their events or values then. The adjustment uses a regression slope (`theta`) pooled within the experiment's arms.
 
 When that history predicts the outcome, lower variance means you reach statistical significance with fewer users, or detect smaller effects with the same sample size. History counts only if the server received it before the user was assigned, so send it before you start the experiment. `GET /api/v1/results/{experiment_id}/cuped` reports it; see [CUPED documentation](../api/cuped.md).
 

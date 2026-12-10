@@ -19,6 +19,7 @@ import {
   ExperimentMetric,
   ExperimentType,
   ExperimentVariant,
+  GuardrailSettings,
   MetricType,
   OptimizationType,
   CreateExperimentRequest,
@@ -65,6 +66,14 @@ export interface VariantFormData {
    * variant is renamed, removed, added or made the control.
    */
   url?: string;
+  /**
+   * The variant as the experiment page read it, on a visual experiment only
+   * (#1545): its stored name and page changes. It lives on the row, so it
+   * moves with the row. A design save sends `visual_changes` for a row whose
+   * name differs from `stored.name`: the API keeps page changes by name, so a
+   * renamed variant would otherwise lose them. Absent on a new row.
+   */
+  stored?: { name: string; visual_changes: ExperimentVariant['visual_changes'] };
 }
 
 export interface MetricFormData {
@@ -111,6 +120,13 @@ export interface MetricCarried {
    */
   expected_effect: number | null;
   event_value_path: string | null;
+  /**
+   * The metric's guardrail settings (beta, #2218), as read, or null. No
+   * editor shows them, and a PUT replaces the metrics: a guardrail missing
+   * from `carried` is erased by any dashboard save of a draft. Clone copies
+   * it on the server.
+   */
+  guardrail: GuardrailSettings | null;
 }
 
 export interface ExperimentFormState {
@@ -732,14 +748,16 @@ export function configurationText(configuration: Record<string, unknown> | null 
   return configuration == null ? '' : JSON.stringify(configuration, null, 2);
 }
 
-function variantFromStored(variant: ExperimentVariant): VariantFormData {
-  return {
+function variantFromStored(variant: ExperimentVariant, visual: boolean): VariantFormData {
+  const row: VariantFormData = {
     name: variant.name,
     description: variant.description ?? '',
     traffic_allocation: variant.traffic_allocation,
     is_control: variant.is_control,
     configuration_text: configurationText(variant.configuration),
   };
+  if (visual) row.stored = { name: variant.name, visual_changes: variant.visual_changes ?? null };
+  return row;
 }
 
 function metricFromStored(metric: ExperimentMetric, holdsPlannedEffect: boolean): MetricFormData {
@@ -757,6 +775,14 @@ function metricFromStored(metric: ExperimentMetric, holdsPlannedEffect: boolean)
       minimum_sample_size: metric.minimum_sample_size ?? null,
       expected_effect: holdsPlannedEffect ? null : (metric.expected_effect ?? null),
       event_value_path: metric.event_value_path ?? null,
+      // Its settings only: the last check is the server's, never sent.
+      guardrail: metric.guardrail
+        ? {
+            max_harm_percent: metric.guardrail.max_harm_percent,
+            action: metric.guardrail.action,
+            min_users: metric.guardrail.min_users,
+          }
+        : null,
     },
   };
 }
@@ -764,14 +790,16 @@ function metricFromStored(metric: ExperimentMetric, holdsPlannedEffect: boolean)
 /**
  * The form state the design edit starts from: the experiment's variants and
  * metrics as stored, in the order the API listed them. The first primary
- * metric's `expected_effect` becomes `designPlannedEffect`.
+ * metric's `expected_effect` becomes `designPlannedEffect`. On a visual
+ * experiment each row also keeps its stored name and page changes (`stored`).
  */
 export function formStateFromExperiment(experiment: Experiment): ExperimentFormState {
   const planned = experiment.metrics.findIndex((m) => m.is_primary);
+  const visual = experiment.visual_config != null;
   const state: ExperimentFormState = {
     ...createInitialFormState(),
     name: experiment.name,
-    variants: experiment.variants.map(variantFromStored),
+    variants: experiment.variants.map((v) => variantFromStored(v, visual)),
     metrics: experiment.metrics.map((m, i) => metricFromStored(m, i === planned)),
     balance: balanceStateFromStored(experiment.balance_within),
     balanceStored: experiment.balance_within ?? null,
@@ -784,12 +812,16 @@ export function formStateFromExperiment(experiment: Experiment): ExperimentFormS
  * The design edit's body: exactly `{variants, metrics}`, both complete.
  *
  * - A variant carries all five `VariantBase` fields. A blank description and
- *   no configuration are sent as null.
+ *   no configuration are sent as null. A variant of a visual experiment whose
+ *   name changed also carries `visual_changes` as the page read it, null
+ *   included (#1545); every other variant leaves it out, and the API keeps
+ *   the page changes stored for the variant of the same name.
  * - A metric carries what the editor shows, plus `carried` as it was read.
  *   `aggregation_method` and `minimum_sample_size` are left out when they
  *   have no value (the API refuses null there and stores its default); the
  *   Optional fields are sent as null, `conversion_window_hours` (#1934)
- *   among them when its box is blank.
+ *   among them when its box is blank, and `guardrail` (#2218) when the
+ *   metric has none.
  * - The primary metric's `expected_effect` is `designPlannedEffect`, so it
  *   moves to a new primary, as `buildCreatePayload` puts the planned effect on
  *   the primary only. With no stored primary, each metric keeps its own.
@@ -801,13 +833,15 @@ export function formStateFromExperiment(experiment: Experiment): ExperimentFormS
 export function buildDesignPayload(state: ExperimentFormState): ExperimentDesignUpdate {
   const variants = state.variants.map((v): DesignVariant => {
     const configuration = parseConfiguration(v.configuration_text);
-    return {
+    const variant: DesignVariant = {
       name: v.name.trim(),
       description: v.description === '' ? null : v.description,
       is_control: v.is_control,
       traffic_allocation: Number(v.traffic_allocation) || 0,
       configuration: configuration.ok && configuration.value !== undefined ? configuration.value : null,
     };
+    if (v.stored && variant.name !== v.stored.name) variant.visual_changes = v.stored.visual_changes ?? null;
+    return variant;
   });
   const metrics = state.metrics.map((m): DesignMetric => {
     const carried = m.carried;
@@ -825,6 +859,8 @@ export function buildDesignPayload(state: ExperimentFormState): ExperimentDesign
       lower_is_better: m.lower_is_better === true,
       // Every save carries it: a PUT that leaves it out clears the stored window.
       conversion_window_hours: typed.ok ? typed.hours : null,
+      // Likewise the guardrail (#2218): sent back as read, or null.
+      guardrail: carried?.guardrail ?? null,
     };
     if (carried?.aggregation_method != null) metric.aggregation_method = carried.aggregation_method;
     if (carried?.minimum_sample_size != null) metric.minimum_sample_size = carried.minimum_sample_size;

@@ -23,25 +23,18 @@ Coverage focus
   `created_at`, and the serialized dict shape.
 - `count_events_by_experiment`: filtering, including date filters, and the
   zero-match case.
-- `delete_events_by_experiment` / `purge_old_events`: scoped/global
-  deletion counts.
+- `delete_events_by_experiment`: scoped deletion counts.
 
 Since the shared per-process test database is not truncated between tests,
 every test scopes its assertions to data it creates (unique `user_id`s /
-`experiment_id`s), per repository testing conventions. `purge_old_events`
-has no scoping parameter by design (it purges globally), so its tests
-measure the "old" row count dynamically immediately before purging rather
-than asserting a hardcoded global count, and additionally scope-check their
-own tagged rows.
+`experiment_id`s), per repository testing conventions.
 """
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import pytest
-from freezegun import freeze_time
 from pydantic import ValidationError
-from sqlalchemy import func
 
 from backend.app.models.event import Event, EventType
 from backend.app.schemas.tracking import EventCreate
@@ -878,93 +871,3 @@ class TestDeleteEventsByExperiment:
         service = EventService(db_session)
         deleted_count = service.delete_events_by_experiment(str(experiment.id))
         assert deleted_count == 1
-
-
-# ---------------------------------------------------------------------------
-# purge_old_events
-# ---------------------------------------------------------------------------
-
-
-class TestPurgeOldEvents:
-    def test_purge_old_events_deletes_only_events_older_than_cutoff(
-        self, db_session, make_event
-    ):
-        fixed_now = datetime(2026, 6, 1, tzinfo=timezone.utc)
-        with freeze_time(fixed_now):
-            old_user = _uid("purge-old")
-            recent_user = _uid("purge-recent")
-
-            old_created_at = (fixed_now - timedelta(days=120)).isoformat()
-            recent_created_at = (fixed_now - timedelta(days=10)).isoformat()
-
-            make_event(user_id=old_user, created_at=old_created_at)
-            make_event(user_id=old_user, created_at=old_created_at)
-            make_event(user_id=recent_user, created_at=recent_created_at)
-
-            # purge_old_events has no per-experiment/user scope: it purges
-            # globally. Measure the "old" row count dynamically right before
-            # purging (rather than asserting a hardcoded global number) so
-            # this test doesn't depend on what other tests/rows exist.
-            cutoff = (fixed_now - timedelta(days=90)).isoformat()
-            expected_deleted = (
-                db_session.query(func.count(Event.id))
-                .filter(Event.created_at < cutoff)
-                .scalar()
-                or 0
-            )
-            assert expected_deleted >= 2  # at least our own 2 old rows
-
-            service = EventService(db_session)
-            deleted_count = service.purge_old_events(days_to_keep=90)
-
-            assert deleted_count == expected_deleted
-
-            # Our own tagged rows: old ones gone, recent one remains.
-            assert (
-                db_session.query(Event).filter(Event.user_id == old_user).count() == 0
-            )
-            assert (
-                db_session.query(Event).filter(Event.user_id == recent_user).count()
-                == 1
-            )
-
-    def test_purge_old_events_respects_custom_days_to_keep(
-        self, db_session, make_event
-    ):
-        fixed_now = datetime(2026, 6, 1, tzinfo=timezone.utc)
-        with freeze_time(fixed_now):
-            user_id = _uid("purge-custom")
-            # 30 days old: survives a 90-day retention but not a 10-day one.
-            make_event(
-                user_id=user_id,
-                created_at=(fixed_now - timedelta(days=30)).isoformat(),
-            )
-
-            service = EventService(db_session)
-
-            # Still within a 90-day retention window -> survives.
-            service.purge_old_events(days_to_keep=90)
-            assert db_session.query(Event).filter(Event.user_id == user_id).count() == 1
-
-            # A stricter 10-day retention window purges it.
-            deleted = service.purge_old_events(days_to_keep=10)
-
-            assert deleted >= 1
-            assert db_session.query(Event).filter(Event.user_id == user_id).count() == 0
-
-    def test_purge_old_events_uses_default_90_days_when_not_specified(
-        self, db_session, make_event
-    ):
-        fixed_now = datetime(2026, 6, 1, tzinfo=timezone.utc)
-        with freeze_time(fixed_now):
-            user_id = _uid("purge-default")
-            make_event(
-                user_id=user_id,
-                created_at=(fixed_now - timedelta(days=200)).isoformat(),
-            )
-
-            service = EventService(db_session)
-            deleted_count = service.purge_old_events()  # default days_to_keep=90
-
-            assert deleted_count >= 1
-            assert db_session.query(Event).filter(Event.user_id == user_id).count() == 0

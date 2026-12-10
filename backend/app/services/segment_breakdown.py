@@ -56,6 +56,7 @@ from typing import (
     List,
     Mapping,
     Optional,
+    Set,
     Tuple,
 )
 
@@ -97,7 +98,10 @@ class Segment:
     ``users`` maps each variant id with assigned users to how many of them are
     in this segment (zeros included); ``converters`` maps each requested
     metric's ``MetricEvents`` (None for the legacy events) to the same
-    per-variant count of converting users.
+    per-variant count of converting users.  ``members`` maps each variant id
+    to the ids of its users in this segment, and is filled only when
+    ``segment_rows`` is asked for them (a mean metric's rows read each
+    member's value, ``mean_arms.prepare_segment_mean_arms``).
     """
 
     value: str
@@ -105,6 +109,7 @@ class Segment:
     converters: Dict[Optional[MetricEvents], Dict[str, int]] = field(
         default_factory=dict
     )
+    members: Dict[str, Set[str]] = field(default_factory=dict)
 
 
 #: A per-user value source, as ``segment_rows`` calls it:
@@ -195,6 +200,7 @@ def segment_rows(
     metrics: Iterable[Optional[MetricEvents]],
     *,
     value_source: Optional[ValueSource] = None,
+    members: bool = False,
 ) -> List[Segment]:
     """
     The breakdown of ``experiment_id`` by ``dimension``, one row per segment.
@@ -215,6 +221,9 @@ def segment_rows(
     The values are folded here (``fold``), whatever their source, before any
     per-row statistics, cache write or snapshot, so both routes list at most
     ``MAX_LISTED_SEGMENTS`` values plus ``OTHER`` and ``UNKNOWN``.
+
+    With ``members``, each row also lists its users per variant
+    (``Segment.members``), the users its counts count.
     """
     assigned = assignment_times(db, experiment_id)
     variant_of = {
@@ -233,6 +242,8 @@ def segment_rows(
     rows = {row: Segment(value=row, users=dict.fromkeys(variants, 0)) for row in order}
     for user_id, row in row_of.items():
         rows[row].users[variant_of[user_id]] += 1
+        if members:
+            rows[row].members.setdefault(variant_of[user_id], set()).add(user_id)
 
     for events in dict.fromkeys(metrics):
         for segment in rows.values():

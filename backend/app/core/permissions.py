@@ -369,6 +369,43 @@ def can_act_on_feature_flag(
     return owner_id is not None and str(owner_id) == str(getattr(user, "id", None))
 
 
+#: Who may approve a flag change, besides superusers, under each approver role
+#: an environment's policy names (#2013).
+APPROVER_ROLES: Dict[str, FrozenSet[UserRole]] = {
+    "ADMIN": frozenset({UserRole.ADMIN}),
+    "DEVELOPER": frozenset({UserRole.ADMIN, UserRole.DEVELOPER}),
+}
+
+
+def can_approve_flag_change(
+    user: Any, approver_role: str, requested_by: Optional[Any]
+) -> bool:
+    """Whether *user* may approve or reject a flag change requested by
+    *requested_by* in an environment whose policy names *approver_role*.
+
+    Asked after ``can_act_on_feature_flag(UPDATE)``. Never the requester,
+    superusers included. A superuser may, a user whose role is ``ADMIN`` may,
+    and under a ``DEVELOPER`` policy so may one whose role is ``DEVELOPER``.
+    No custom role or direct grant can give it: approving names no grantable
+    pair (``GRANTABLE`` is unchanged). *requested_by* ``None`` asks whether the
+    role may approve there at all.
+    """
+    if requested_by is not None and str(requested_by) == str(getattr(user, "id", None)):
+        return False
+    if getattr(user, "is_superuser", False):
+        return True
+    return getattr(user, "role", None) in APPROVER_ROLES.get(approver_role, frozenset())
+
+
+def can_cancel_flag_change(user: Any, requested_by: Optional[Any]) -> bool:
+    """Whether *user* may cancel a flag change: its requester, or a superuser."""
+    if getattr(user, "is_superuser", False):
+        return True
+    return requested_by is not None and str(requested_by) == str(
+        getattr(user, "id", None)
+    )
+
+
 def feature_flag_roles_for(action: Action) -> List[UserRole]:
     """The built-in roles that may take *action* on any feature flag.
 

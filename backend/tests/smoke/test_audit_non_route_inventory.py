@@ -16,7 +16,9 @@ that:
   or development (#2011): ``insert``, ``pg_insert``, ``update`` or ``delete``
   called with ``UserTOTP`` or ``FlagEnvironmentSetting`` first, or one of them
   constructed. Those tables are written with statements, not by setting
-  attributes, so their sites are the statements.
+  attributes, so their sites are the statements;
+* deletes an experiment's events or assignments with a statement (#2042):
+  ``delete`` called with ``Event`` or ``Assignment`` first.
 
 It finds them syntactically, so a site is any assignment to one of those
 attributes, whatever the object. An ORM ``session.delete(row)`` or
@@ -40,6 +42,12 @@ function does it -- and classifies it:
   route module or in a function nothing refers to. A chain that reaches
   module level elsewhere (an app lifespan, a scheduler) fails it.
 * ``Exempt(reason)``: not on the audited event list, with the reason.
+* ``RecordedBy(function, actions)``: a statement built once, at module
+  level, and run only through ``function`` of the same module, which writes
+  these actions. The test follows every reference to the names the
+  statement is bound to upwards; each chain must reach ``function``. One
+  that ends at module level, or in another function nothing refers to,
+  fails it.
 
 The comparison is exact, so a new site fails ``test_the_sites_are_exact``
 until it is classified, and a removed one fails it until its line goes. The
@@ -96,6 +104,16 @@ class Exempt:
     reason: str
 
 
+@dataclass(frozen=True)
+class RecordedBy:
+    function: str
+    actions: frozenset
+
+    def __init__(self, function: str, *actions: A) -> None:
+        object.__setattr__(self, "function", function)
+        object.__setattr__(self, "actions", frozenset(actions))
+
+
 DEV_USER = Exempt(
     "the synthetic administrator of the development sign-in shortcut, which "
     "is refused outside the development and test environments"
@@ -116,6 +134,17 @@ SITES: Dict[Tuple[str, str, str], Tuple[int, object]] = {
         "ExperimentScheduler._process_due",
         "status=COMPLETED",
     ): (1, Audited(A.EXPERIMENT_COMPLETE)),
+    # A metric's guardrail, checked in the scheduler's tick (#2218): the
+    # pause it makes, and the entry for each alert it records (breached or
+    # not measured), in the same function.
+    (
+        "backend/app/services/experiment_guardrails.py",
+        "_record",
+        "status=PAUSED",
+    ): (
+        1,
+        Audited(A.EXPERIMENT_PAUSE, A.GUARDRAIL_BREACHED, A.GUARDRAIL_NOT_MEASURED),
+    ),
     # --- the rollout scheduler ----------------------------------------------
     (
         "backend/app/core/rollout_scheduler.py",
@@ -315,6 +344,29 @@ SITES: Dict[Tuple[str, str, str], Tuple[int, object]] = {
             "(two_factor_refused), never audited"
         ),
     ),
+    # --- deleting ended experiments' rows by age (#2042) -------------------------
+    # Each statement is built once; a run writes its start entry before the
+    # first chunk and its finish entry after the last.
+    (
+        "backend/app/services/experiment_retention.py",
+        "<module>",
+        "assignments delete",
+    ): (
+        1,
+        RecordedBy(
+            "_delete_and_record", A.RETENTION_DELETE_STARTED, A.RETENTION_DELETED
+        ),
+    ),
+    (
+        "backend/app/services/experiment_retention.py",
+        "<module>",
+        "events delete",
+    ): (
+        1,
+        RecordedBy(
+            "_delete_and_record", A.RETENTION_DELETE_STARTED, A.RETENTION_DELETED
+        ),
+    ),
 }
 
 #: (module, function, object) -> (how many times, what it sets), for every
@@ -425,6 +477,12 @@ _STATEMENTS = {
     "update": "update",
     "delete": "delete",
 }
+#: The models whose rows a statement deletes is a site (#2042), and their
+#: tables. Inserting or updating them is not.
+_DELETED_MODELS = {
+    "Event": "events",
+    "Assignment": "assignments",
+}
 
 
 def _named(node):
@@ -444,6 +502,8 @@ def statement_kind(node: ast.Call):
     model = _named(node.args[0]) if node.args else None
     if name in _STATEMENTS and model in _STATEMENT_MODELS:
         return f"{_STATEMENT_MODELS[model]} {_STATEMENTS[name]}"
+    if _STATEMENTS.get(name) == "delete" and model in _DELETED_MODELS:
+        return f"{_DELETED_MODELS[model]} delete"
     return None
 
 
@@ -655,12 +715,57 @@ def roots_outside_routes(names, refs) -> Set[Tuple[str, str]]:
     return roots
 
 
+def names_bound_to(rel: str, kind: str) -> Set[str]:
+    """The names ``rel`` binds at module level to an expression holding a
+    site of ``kind``."""
+    tree = dict(_modules())[rel]
+    names: Set[str] = set()
+    for node in tree.body:
+        if not isinstance(node, (ast.Assign, ast.AnnAssign)) or node.value is None:
+            continue
+        if any(
+            isinstance(sub, ast.Call) and statement_kind(sub) == kind
+            for sub in ast.walk(node.value)
+        ):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            names |= {t.id for t in targets if isinstance(t, ast.Name)}
+    return names
+
+
+def ends_short_of(names, function: str, refs) -> Set[Tuple[str, str]]:
+    """Where a chain of references to ``names`` ends without reaching
+    ``function``: at module level, or in another function nothing refers to.
+
+    Follows each reference to the function that holds it, then references to
+    that function's name, and so on, stopping at ``function``.
+    """
+    ends: Set[Tuple[str, str]] = set()
+    seen: Set[str] = set()
+    todo = list(names)
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        found = refs.get(name, ())
+        if not found and name not in names:
+            ends.add(("nothing refers to", name))
+        for rel, qualname in found:
+            if qualname == "<module>":
+                ends.add((rel, qualname))
+                continue
+            holder = qualname.split(".")[-1]
+            if holder != function:
+                todo.append(holder)
+    return ends
+
+
 #: Actions written outside a route; ``test_audit_inventory.py`` adds them to
 #: the route inventory's when it pins ``WRITTEN_ACTION_TYPES``.
 NON_ROUTE_ACTIONS: frozenset = frozenset(
     action
     for _, entry in SITES.values()
-    if isinstance(entry, Audited)
+    if isinstance(entry, (Audited, RecordedBy))
     for action in entry.actions
 )
 
@@ -676,7 +781,7 @@ def test_the_sites_are_exact():
         f"{sorted((k, n) for k, n in found.items() if expected.get(k) != n)}; "
         f"gone: {sorted(k for k in expected if k not in found)}"
     )
-    assert sum(expected.values()) == 39
+    assert sum(expected.values()) == 42
 
 
 def test_every_dynamic_setattr_is_listed():
@@ -722,11 +827,29 @@ def test_each_route_reached_site_is_reached_only_from_routes(key):
     assert roots == set(), f"{qualname} is reached from outside a route: {roots}"
 
 
+@pytest.mark.parametrize(
+    "key",
+    sorted(k for k, (_, e) in SITES.items() if isinstance(e, RecordedBy)),
+    ids=lambda k: f"{k[0].rsplit('/', 1)[-1]} {k[2]}",
+)
+def test_each_statement_built_once_is_run_only_through_its_recorder(key):
+    rel, qualname, kind = key
+    _, entry = SITES[key]
+    assert qualname == "<module>", f"{key}: not a statement built at module level"
+    names = names_bound_to(rel, kind)
+    assert names, f"no name in {rel} is bound to its {kind}"
+    named = actions_named(rel, entry.function)
+    missing = sorted(a.name for a in entry.actions if a.name not in named)
+    assert not missing, f"{entry.function} writes no {missing}"
+    ends = ends_short_of(names, entry.function, references())
+    assert ends == set(), f"{sorted(names)} are run without {entry.function}: {ends}"
+
+
 @pytest.mark.parametrize("key", sorted(SITES), ids=lambda k: f"{k[1]} {k[2]}")
 def test_each_entry_is_well_formed(key):
     count, entry = SITES[key]
     assert count >= 1
-    if isinstance(entry, Audited):
+    if isinstance(entry, (Audited, RecordedBy)):
         assert entry.actions and all(isinstance(a, A) for a in entry.actions)
     elif isinstance(entry, RouteReached):
         assert entry.reason.strip()
@@ -820,6 +943,42 @@ def test_the_scanner_lists_a_setattr_whose_attribute_is_not_written_out(line, li
     source = f"def apply(flag, row, change):\n    for x in change:\n        {line}\n"
     found = dynamic_setattrs_in("x.py", ast.parse(source))
     assert found == (Counter({("x.py", "apply", listed): 1}) if listed else {})
+
+
+def test_the_scanner_finds_a_statement_that_deletes_events_or_assignments():
+    found = _scan(
+        "CHUNK = delete(Event).where(x)\n"
+        "def purge(db):\n"
+        "    db.execute(sa.delete(models.Assignment))\n"
+        "    db.execute(insert(Event))\n"
+        "    db.execute(update(Assignment))\n"
+        "    db.delete(event)\n"
+        "    db.query(Event).delete()\n"
+        "    Event(user_id='u')\n"
+    )
+    assert found == Counter(
+        {
+            ("x.py", "<module>", "events delete"): 1,
+            ("x.py", "purge", "assignments delete"): 1,
+        }
+    )
+
+
+def test_a_statement_read_outside_its_recorder_is_found():
+    refs = {
+        "CHUNK": {("backend/app/services/x.py", "delete_chunk")},
+        "delete_chunk": {("backend/app/services/x.py", "_delete_and_record")},
+        "_delete_and_record": {("backend/app/services/x.py", "run")},
+    }
+    assert ends_short_of({"CHUNK"}, "_delete_and_record", refs) == set()
+    refs["delete_chunk"] = refs["delete_chunk"] | {("backend/app/core/tick.py", "tick")}
+    assert ends_short_of({"CHUNK"}, "_delete_and_record", refs) == {
+        ("nothing refers to", "tick")
+    }
+    refs["tick"] = {("backend/app/main.py", "<module>")}
+    assert ends_short_of({"CHUNK"}, "_delete_and_record", refs) == {
+        ("backend/app/main.py", "<module>")
+    }
 
 
 def test_a_reference_from_module_level_is_a_root():

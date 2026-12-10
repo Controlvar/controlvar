@@ -263,7 +263,7 @@ def test_the_summary_and_slack_say_the_deployment_went_unwatched_with_the_reason
     assert "Nothing rolls it back by itself" in flat
     assert written["api_slack"].startswith("ALARMS OVERRIDDEN: no alarm watched")
     assert reason in written["api_slack"]
-    notify = _step(DEPLOY, "Notify deployment result")["with"]["slack-message"]
+    notify = _step(DEPLOY, "Notify deployment result")["with"]["payload"]
     assert "steps.summary.outputs.api_slack" in notify
     assert "ALARMS OVERRIDDEN, unwatched" in notify
     # Without the break-glass, none of it.

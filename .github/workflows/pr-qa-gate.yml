@@ -229,8 +229,10 @@ jobs:
       # CloudFront router's harness and its edge app's synth. And so must the
       # tests that custom roles and direct grants take effect (#891): each
       # pair through real sign-in, revocation, server keys, no escalation.
-      - name: No warehouse, split URL or RBAC enforcement test was skipped
-        run: python3 scripts/check_junit_skips.py module-junit.xml modules/backend/tests/unit/warehouse modules/backend/tests/integration/warehouse modules/backend/tests/integration/split_url modules/backend/tests/unit/split_url_router modules/backend/tests/integration/rbac
+      # And so must the SAML tests in the two sso directories: a missing
+      # python3-saml turned into a skip would leave them unrun under a green job.
+      - name: No warehouse, split URL, RBAC enforcement or SSO test was skipped
+        run: python3 scripts/check_junit_skips.py module-junit.xml modules/backend/tests/unit/warehouse modules/backend/tests/integration/warehouse modules/backend/tests/integration/split_url modules/backend/tests/unit/split_url_router modules/backend/tests/integration/rbac modules/backend/tests/unit/sso modules/backend/tests/integration/sso
 
   base-requirements-only:
     needs: changes
@@ -1065,7 +1067,9 @@ jobs:
         with:
           python-version: '3.11'
           cache: pip
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: |
+            backend/requirements.txt
+            modules/requirements.txt
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -1076,6 +1080,25 @@ jobs:
 
       - name: Install backend dependencies
         run: pip install -r backend/requirements.txt
+
+      # What the full image adds, python3-saml (with the xmlsec under it) and
+      # authlib among it, so the APIs below and the SSO journeys run with those
+      # libraries. This file pins python3-saml and authlib but not what they
+      # pull in (xmlsec, lxml), so those versions can differ from the full
+      # image's, which installs modules/requirements.lock. The next step fails
+      # if either does not import.
+      - name: Install module dependencies
+        run: pip install -r modules/requirements.txt
+
+      - name: The SSO libraries import
+        run: |
+          python -c '
+          from importlib import metadata
+          from modules.backend.app.services import sso_service
+          assert sso_service._SAML_AVAILABLE is True, "python3-saml does not import"
+          assert sso_service._AUTHLIB_AVAILABLE is True, "authlib does not import"
+          print("python3-saml", metadata.version("python3-saml"), "xmlsec", metadata.version("xmlsec"), "authlib", metadata.version("authlib"))
+          '
 
       - name: Install dashboard dependencies
         run: cd frontend && npm ci
@@ -1608,6 +1631,37 @@ jobs:
           from backend.app.core import hooks
           from backend.app.modules_loader import modules_failure
           assert modules_failure() is None, modules_failure()
+          # SAML sign-in needs python3-saml and the xmlsec under it: the flag the
+          # SSO service reads, then one document signed and verified in this
+          # image, with a key and certificate made here, and a changed copy refused.
+          import datetime
+          from importlib import metadata
+          from modules.backend.app.services import sso_service
+          assert sso_service._SAML_AVAILABLE is True, "full image cannot read a SAML response"
+          from cryptography import x509
+          from cryptography.hazmat.primitives import hashes, serialization
+          from cryptography.hazmat.primitives.asymmetric import rsa
+          from cryptography.x509.oid import NameOID
+          from onelogin.saml2.utils import OneLogin_Saml2_Utils as saml_utils
+          key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+          name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "docker-smoke")])
+          now = datetime.datetime.now(datetime.timezone.utc)
+          cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
+                  .public_key(key.public_key()).serial_number(x509.random_serial_number())
+                  .not_valid_before(now - datetime.timedelta(minutes=5))
+                  .not_valid_after(now + datetime.timedelta(hours=1))
+                  .sign(key, hashes.SHA256()))
+          key_pem = key.private_bytes(serialization.Encoding.PEM,
+              serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
+          cert_pem = cert.public_bytes(serialization.Encoding.PEM).decode()
+          document = ("<samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\""
+              " xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" ID=\"_smoke\" Version=\"2.0\">"
+              "<saml:Issuer>https://idp.example.com</saml:Issuer></samlp:Response>")
+          signed = saml_utils.add_sign(document, key_pem, cert_pem)
+          assert saml_utils.validate_sign(signed, cert_pem, raise_exceptions=True) is True
+          changed = signed.replace(b"idp.example.com", b"idp.example.org")
+          assert changed != signed and saml_utils.validate_sign(changed, cert_pem) is False, "a changed document verified"
+          print("full image: python3-saml", metadata.version("python3-saml"), "signs and verifies with xmlsec", metadata.version("xmlsec"))
           signer = type(hooks.audit_signer).__name__
           assert signer != "NullAuditSigner", "full image writes UNSIGNED audit events"
           print("full image in production: modules registered, audit signer is", signer)
@@ -1750,6 +1804,22 @@ jobs:
       - name: Dashboard access log leaves query strings out
         run: bash tests/web/access_log.sh experimently-web:core
 
+      # The flag relay's image (relay/Dockerfile; its build context is the
+      # repository root, its ignore file relay/Dockerfile.dockerignore), with a
+      # cache scope of its own. tests/relay/smoke.sh checks it below.
+      - name: Build flag relay image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: relay/Dockerfile
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            OS_PACKAGES_REFRESHED=${{ steps.os-packages.outputs.date }}
+          load: true
+          tags: controlvar-relay:ci
+          cache-from: type=gha,scope=relay
+          cache-to: type=gha,scope=relay,mode=max
+
       # The check release.yml runs on every published image, run here on every
       # pull request so a label regression is caught before a tag. It includes
       # the source label: the dashboard's nginx base sets
@@ -1761,13 +1831,19 @@ jobs:
         run: |
           set -euo pipefail
           for pair in experimently-api:core=core experimently-api:full=full \
-                      experimently-web:core=core; do
+                      experimently-web:core=core controlvar-relay:ci=relay; do
             image="${pair%=*}"
             profile="${pair#*=}"
             docker image inspect "$image" > image.json
             echo "== $image"
+            # The flag relay's image has no profile: --relay.
+            if [ "$profile" = relay ]; then
+              which=(--relay)
+            else
+              which=(--profile "$profile")
+            fi
             python3 scripts/check_image_labels.py \
-              --file image.json --version "$VERSION" --profile "$profile"
+              --file image.json --version "$VERSION" "${which[@]}"
           done
           rm -f image.json
 
@@ -1868,6 +1944,34 @@ jobs:
       - name: Visual editor panel headers through nginx
         run: bash tests/web/panel_headers.sh http://localhost:3000
 
+      # The flag relay's image, once: what it holds (its user, its packages,
+      # the relay and SDK files, the vectors' local answers, where it can
+      # write), then the relay on the compose network
+      # (tests/relay/docker-compose.relay.yml) with two new keys, the relay's
+      # own (sdk:ruleset) and a client's, both masked before anything else
+      # runs: a flag through it equals the api's answer, and still does, with
+      # readiness 200, once the api is stopped. The script removes the relay
+      # and brings the api back up, healthy, before it exits, so the steps
+      # below find the stack as they would without it. tests/relay/smoke.sh
+      # says what a pass means.
+      - name: Flag relay image, and its answers with the server stopped
+        run: |
+          set -euo pipefail
+          TOKEN=$(curl -sf -X POST localhost:8000/api/v1/auth/login \
+            -H 'content-type: application/json' \
+            -d '{"email":"admin@demo.com","password":"Demo1234!"}' | jq -er .access_token)
+          new_key() {
+            curl -sf -X POST localhost:8000/api/v1/api-keys \
+              -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+              -d "$1" | jq -er .key
+          }
+          RELAY_SMOKE_SERVER_KEY="$(new_key '{"name":"docker-smoke-relay","scopes":["sdk:ruleset"]}')"
+          RELAY_SMOKE_CLIENT_KEY="$(new_key '{"name":"docker-smoke-relay-client"}')"
+          echo "::add-mask::$RELAY_SMOKE_SERVER_KEY"
+          echo "::add-mask::$RELAY_SMOKE_CLIENT_KEY"
+          export RELAY_SMOKE_SERVER_KEY RELAY_SMOKE_CLIENT_KEY
+          bash tests/relay/smoke.sh all controlvar-relay:ci
+
       # The step above proves the SDKs import; this proves they WORK in the
       # image: a POST /complete per provider goes through the real SDK -- client
       # construction from ANTHROPIC_* / OPENAI_*, request, response parsing --
@@ -1920,8 +2024,8 @@ jobs:
 
       - name: Container logs (on failure)
         if: failure()
-        run: docker compose -f docker-compose.yml -f tests/alb/docker-compose.alb.yml -f tests/llm/docker-compose.llm-stub.yml logs --no-color --tail=200
+        run: docker compose -f docker-compose.yml -f tests/alb/docker-compose.alb.yml -f tests/llm/docker-compose.llm-stub.yml -f tests/relay/docker-compose.relay.yml logs --no-color --tail=200
 
       - name: Tear down
         if: always()
-        run: docker compose -f docker-compose.yml -f tests/alb/docker-compose.alb.yml -f tests/llm/docker-compose.llm-stub.yml down -v --remove-orphans
+        run: docker compose -f docker-compose.yml -f tests/alb/docker-compose.alb.yml -f tests/llm/docker-compose.llm-stub.yml -f tests/relay/docker-compose.relay.yml down -v --remove-orphans

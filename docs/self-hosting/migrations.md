@@ -91,7 +91,13 @@ docker compose exec api python -m alembic -c backend/app/db/alembic.ini history
 Output, for example:
 
 ```text
-t2012_flag_split -> t1934_metric_window (head), Metric window: a nullable conversion window, in hours, on each metric
+t2217_alert_hooks -> t2213_metric_library (head), Metric library: the library_metrics table, and each metric's link to one
+t2218_guardrails -> t2217_alert_hooks, Alert hooks: the table through which an outside alert rolls flags back
+t1932_experiment_coverage -> t2218_guardrails, Guardrails: the table of harm thresholds on experiment metrics and rollout schedules
+t2014_flag_prerequisites -> t1932_experiment_coverage, Experiment coverage: the share of eligible users each experiment enrols
+t2013_flag_approvals -> t2014_flag_prerequisites, Flag prerequisites: the flags each flag requires
+t1934_metric_window -> t2013_flag_approvals, Flag approvals: each environment's approval setting, and the approval requests
+t2012_flag_split -> t1934_metric_window, Metric window: a nullable conversion window, in hours, on each metric
 t2011_flag_environments -> t2012_flag_split, Flag split: a nullable split on each feature flag and each flag environment setting
 t449_identity_aliases -> t2011_flag_environments, Flag environments: each flag's staging and development settings, and each key's environment
 t1812_user_totp -> t449_identity_aliases, Identity aliases: the table that links an anonymous id to a known id
@@ -123,8 +129,8 @@ docker compose exec api python -m alembic -c backend/app/db/alembic.ini current
 Output, for a full install (a core install prints the first line only):
 
 ```text
-t1934_metric_window (head)
-modules_0006_saml_requests (head)
+t2213_metric_library (head)
+modules_0007_sso_client_secret (head)
 ```
 
 One line per head: the revision ID of the last migration applied on each
@@ -162,10 +168,10 @@ Roll back the most recent migration **of one branch**. With two heads a bare
 `-1` is ambiguous — alembic warns and picks one, which may not be the branch you
 meant — so name the branch:
 
-The modules branch has six revisions: `modules_0001_rbac`, then
+The modules branch has seven revisions: `modules_0001_rbac`, then
 `modules_0002_warehouse_analysis`, then `modules_0003_lower_is_better`, then
 `modules_0004_rbac_activation`, then `modules_0005_redshift`, then
-`modules_0006_saml_requests`. Name
+`modules_0006_saml_requests`, then `modules_0007_sso_client_secret`. Name
 the modules revision to end at rather than counting back: a relative step such
 as `modules@-2` counts from the newest revision the image has, so it unapplies
 a different revision once a release adds one.
@@ -179,8 +185,13 @@ docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrad
 docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade modules_0001_rbac
 ```
 
-`downgrade modules_0005_redshift` unapplies `modules_0006_saml_requests`
-only, which drops the table `sso_saml_requests`, the SAML sign-ins in
+`downgrade modules_0006_saml_requests` unapplies
+`modules_0007_sso_client_secret` only, which puts each OIDC client secret
+back into `sso_configs.client_secret` and drops the column
+`sso_configs.client_secret_ciphertext`; it refuses while any of those
+secrets cannot be opened with the deployment's `SECRET_KEY`.
+`downgrade modules_0005_redshift` also unapplies `modules_0006_saml_requests`,
+which drops the table `sso_saml_requests`, the SAML sign-ins in
 progress, and changes no other table. `downgrade modules_0004_rbac_activation`
 also unapplies `modules_0005_redshift`, which puts back the previous
 release's constraints on `warehouse_connections` and changes no row; it
@@ -193,7 +204,7 @@ also unapplies `modules_0003_lower_is_better`, which drops the column
 `warehouse_sources.lower_is_better`, every metric source's lower-is-better
 setting. `downgrade modules_0001_rbac` also unapplies
 `modules_0002_warehouse_analysis`, which drops the three warehouse tables it
-created, with their rows. `modules@-6` unapplies all six, newest first.
+created, with their rows. `modules@-7` unapplies all seven, newest first.
 
 One step back on the core chain:
 
@@ -214,7 +225,9 @@ populated tables it never made. `modules_0003_lower_is_better` drops its column
 on every database, however the column was made.
 `modules_0004_rbac_activation` drops its two columns on every database in the
 same way, `modules_0005_redshift` puts back its three constraints on every
-database, and `modules_0006_saml_requests` drops its table on every database.
+database, `modules_0006_saml_requests` drops its table on every database, and
+`modules_0007_sso_client_secret` puts the client secrets back and drops its
+column on every database.
 
 ### `modules_0002_warehouse_analysis` removes saved warehouse connections
 
@@ -224,7 +237,9 @@ earlier `warehouse_connections` is deleted** — connections saved through the
 earlier warehouse endpoints — and nothing is copied into the new table.
 
 Downgrading it cannot bring those rows back: `downgrade modules_0001_rbac`
-first unapplies `modules_0006_saml_requests`, which drops the table of SAML
+first unapplies `modules_0007_sso_client_secret`, which puts each OIDC
+client secret back and drops the column that held it encrypted,
+`modules_0006_saml_requests`, which drops the table of SAML
 sign-ins in progress, `modules_0005_redshift`, which refuses while any Amazon
 Redshift connection is stored, `modules_0004_rbac_activation`, which drops the
 activation-time column of custom role assignments and direct grants, with any
@@ -308,13 +323,47 @@ modules_0005_redshift: refusing to downgrade: 1 warehouse connection(s) are Amaz
 ### `modules_0006_saml_requests` adds the table for SAML sign-ins in progress
 
 This revision adds the table `sso_saml_requests` and its index, and changes no
-other table. Nothing reads or writes the table yet. It has no foreign key, so
+other table. The SAML sign-in reads and writes it. It has no foreign key, so
 creating it locks no existing table, and it bounds its one wait at 0.25 s.
 
 Downgrading this revision (to `modules_0005_redshift`) drops the table on
 every database, with any sign-in in progress, which must then be started
 again; no other table changes, and the previous release starts on the
-downgraded database. An upgrade afterwards creates the table empty.
+downgraded database. An upgrade afterwards creates the table empty. From a
+release that carries `modules_0007_sso_client_secret`, a downgrade to
+`modules_0005_redshift` first unapplies that revision too.
+
+### `modules_0007_sso_client_secret` stores OIDC client secrets encrypted
+
+This revision adds the column `sso_configs.client_secret_ciphertext` and moves
+every stored OIDC client secret into it, encrypted with a key derived from
+`SECRET_KEY`; `sso_configs.client_secret` is then empty on every row. No other
+table changes, and a configuration without a client secret is not touched. It
+waits at most 0.5 s for its lock on `sso_configs`, and a lock it cannot take
+stops the upgrade with nothing applied: run the upgrade again.
+
+Run it with the deployment's `SECRET_KEY`. A client secret encrypted under
+another key cannot be opened by the API: that configuration's OIDC sign-ins
+end with `sso_failed` until its client secret is entered again
+([Configuration Fields](../auth/sso.md#configuration-fields)).
+
+While the previous release is still serving, between this upgrade and the end
+of the traffic shift, its OIDC sign-ins end with `sso_failed`: it reads
+`sso_configs.client_secret`, which is now empty. Password and SAML sign-in are
+not affected. A client secret saved through the previous release in that time
+is kept: this release reads it in preference to the encrypted one, and stores
+it encrypted the next time it saves that configuration.
+
+Downgrading `modules_0007_sso_client_secret`
+(`downgrade modules_0006_saml_requests`) puts each client secret back into
+`sso_configs.client_secret` and drops the column
+`sso_configs.client_secret_ciphertext`, on every database; a configuration
+whose `client_secret` already holds a value keeps that value. It needs the
+same `SECRET_KEY`: while any client secret it would put back cannot be opened,
+it refuses, names those configurations, says to enter their client secrets
+again through the API, and changes nothing. The previous release starts on the
+downgraded database, and an upgrade afterwards encrypts the client secrets
+again.
 
 ### `1ab99332f0ba` rewrites stored event times to UTC
 
@@ -494,9 +543,37 @@ while any flag has a split or a rule value**: that downgrade refuses, names
 those flags, and changes nothing (see
 [`t2012_flag_split`](#t2012_flag_split-adds-a-split-to-each-flag-and-each-flag-environment-setting)).
 
-Past `t1934_metric_window` it first runs that revision's downgrade, which drops
+Past `t1934_metric_window` it also runs that revision's downgrade, which drops
 `metrics.conversion_window_hours`: every metric's conversion window (see
 [`t1934_metric_window`](#t1934_metric_window-adds-a-conversion-window-to-each-metric)).
+
+Past `t2013_flag_approvals` it also runs that revision's downgrade, which
+drops the tables `flag_environment_policies` and `flag_approval_requests`:
+every environment's approval setting and every approval request (see
+[`t2013_flag_approvals`](#t2013_flag_approvals-adds-each-environments-approval-setting-and-the-approval-requests)).
+
+Past `t2014_flag_prerequisites` it also runs that revision's downgrade,
+which drops the table `flag_prerequisites`. **So it also stops while any
+flag requires another flag**: that downgrade refuses, names those flags,
+and changes nothing (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
+
+Past `t1932_experiment_coverage` it also runs that revision's downgrade,
+which drops `experiments.coverage_percentage`: every experiment's traffic
+coverage (see [`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+
+Past `t2218_guardrails` it also runs that revision's downgrade, which drops
+the table `guardrails`: every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+
+Past `t2217_alert_hooks` it also runs that revision's downgrade, which drops
+the table `alert_hooks`: every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+
+Past `t2213_metric_library` it first runs that revision's downgrade, which
+drops `metrics.library_metric_id` and the table `library_metrics`: every
+metric's link to a library metric and every library metric (see
+[`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 ### `d29a479daafe` records who each global holdout covers
 
@@ -600,10 +677,33 @@ downgrade, which drops `feature_flags.split` and
 `flag_environment_settings.split` and refuses while any flag has a split or a
 rule value (see
 [`t2012_flag_split`](#t2012_flag_split-adds-a-split-to-each-flag-and-each-flag-environment-setting)).
-From a release that carries `t1934_metric_window`, it first runs that
+From a release that carries `t1934_metric_window`, it also runs that
 revision's downgrade, which drops `metrics.conversion_window_hours`, every
 metric's conversion window (see
 [`t1934_metric_window`](#t1934_metric_window-adds-a-conversion-window-to-each-metric)).
+From a release that carries `t2013_flag_approvals`, it also runs that
+revision's downgrade, which drops `flag_environment_policies` and
+`flag_approval_requests`, every environment's approval setting and every
+approval request (see
+[`t2013_flag_approvals`](#t2013_flag_approvals-adds-each-environments-approval-setting-and-the-approval-requests)).
+From a release that carries `t2014_flag_prerequisites`, it also runs that
+revision's downgrade, which drops `flag_prerequisites`, every flag's
+prerequisites, and refuses while any flag requires another flag (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
+From a release that carries `t1932_experiment_coverage`, it also runs that
+revision's downgrade, which drops `experiments.coverage_percentage`, every
+experiment's traffic coverage (see
+[`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+From a release that carries `t2218_guardrails`, it also runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it also runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 ### `4c2c09a2b3e8` keeps rollback records without a safety configuration
 
@@ -691,10 +791,33 @@ downgrade, which drops `feature_flags.split` and
 `flag_environment_settings.split` and refuses while any flag has a split or a
 rule value (see
 [`t2012_flag_split`](#t2012_flag_split-adds-a-split-to-each-flag-and-each-flag-environment-setting)).
-From a release that carries `t1934_metric_window`, it first runs that
+From a release that carries `t1934_metric_window`, it also runs that
 revision's downgrade, which drops `metrics.conversion_window_hours`, every
 metric's conversion window (see
 [`t1934_metric_window`](#t1934_metric_window-adds-a-conversion-window-to-each-metric)).
+From a release that carries `t2013_flag_approvals`, it also runs that
+revision's downgrade, which drops `flag_environment_policies` and
+`flag_approval_requests`, every environment's approval setting and every
+approval request (see
+[`t2013_flag_approvals`](#t2013_flag_approvals-adds-each-environments-approval-setting-and-the-approval-requests)).
+From a release that carries `t2014_flag_prerequisites`, it also runs that
+revision's downgrade, which drops `flag_prerequisites`, every flag's
+prerequisites, and refuses while any flag requires another flag (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
+From a release that carries `t1932_experiment_coverage`, it also runs that
+revision's downgrade, which drops `experiments.coverage_percentage`, every
+experiment's traffic coverage (see
+[`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+From a release that carries `t2218_guardrails`, it also runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it also runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 ### `85dd4796bb8b` stores an event sent again with its event_id once
 
@@ -779,10 +902,33 @@ downgrade, which drops `feature_flags.split` and
 `flag_environment_settings.split` and refuses while any flag has a split or a
 rule value (see
 [`t2012_flag_split`](#t2012_flag_split-adds-a-split-to-each-flag-and-each-flag-environment-setting)).
-From a release that carries `t1934_metric_window`, it first runs that
+From a release that carries `t1934_metric_window`, it also runs that
 revision's downgrade, which drops `metrics.conversion_window_hours`, every
 metric's conversion window (see
 [`t1934_metric_window`](#t1934_metric_window-adds-a-conversion-window-to-each-metric)).
+From a release that carries `t2013_flag_approvals`, it also runs that
+revision's downgrade, which drops `flag_environment_policies` and
+`flag_approval_requests`, every environment's approval setting and every
+approval request (see
+[`t2013_flag_approvals`](#t2013_flag_approvals-adds-each-environments-approval-setting-and-the-approval-requests)).
+From a release that carries `t2014_flag_prerequisites`, it also runs that
+revision's downgrade, which drops `flag_prerequisites`, every flag's
+prerequisites, and refuses while any flag requires another flag (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
+From a release that carries `t1932_experiment_coverage`, it also runs that
+revision's downgrade, which drops `experiments.coverage_percentage`, every
+experiment's traffic coverage (see
+[`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+From a release that carries `t2218_guardrails`, it also runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it also runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 On Helm, run the same command in an API pod with `kubectl exec`. Once the
 database is at the previous release's heads, start the previous release. The
@@ -853,10 +999,33 @@ downgrade, which drops `feature_flags.split` and
 `flag_environment_settings.split` and refuses while any flag has a split or a
 rule value (see
 [`t2012_flag_split`](#t2012_flag_split-adds-a-split-to-each-flag-and-each-flag-environment-setting)).
-From a release that carries `t1934_metric_window`, it first runs that
+From a release that carries `t1934_metric_window`, it also runs that
 revision's downgrade, which drops `metrics.conversion_window_hours`, every
 metric's conversion window (see
 [`t1934_metric_window`](#t1934_metric_window-adds-a-conversion-window-to-each-metric)).
+From a release that carries `t2013_flag_approvals`, it also runs that
+revision's downgrade, which drops `flag_environment_policies` and
+`flag_approval_requests`, every environment's approval setting and every
+approval request (see
+[`t2013_flag_approvals`](#t2013_flag_approvals-adds-each-environments-approval-setting-and-the-approval-requests)).
+From a release that carries `t2014_flag_prerequisites`, it also runs that
+revision's downgrade, which drops `flag_prerequisites`, every flag's
+prerequisites, and refuses while any flag requires another flag (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
+From a release that carries `t1932_experiment_coverage`, it also runs that
+revision's downgrade, which drops `experiments.coverage_percentage`, every
+experiment's traffic coverage (see
+[`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+From a release that carries `t2218_guardrails`, it also runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it also runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 On Helm, run the same command in an API pod with `kubectl exec`. The upgrade
 cannot be emitted as SQL (`--sql`).
@@ -903,10 +1072,33 @@ downgrade, which drops `feature_flags.split` and
 `flag_environment_settings.split` and refuses while any flag has a split or a
 rule value (see
 [`t2012_flag_split`](#t2012_flag_split-adds-a-split-to-each-flag-and-each-flag-environment-setting)).
-From a release that carries `t1934_metric_window`, it first runs that
+From a release that carries `t1934_metric_window`, it also runs that
 revision's downgrade, which drops `metrics.conversion_window_hours`, every
 metric's conversion window (see
 [`t1934_metric_window`](#t1934_metric_window-adds-a-conversion-window-to-each-metric)).
+From a release that carries `t2013_flag_approvals`, it also runs that
+revision's downgrade, which drops `flag_environment_policies` and
+`flag_approval_requests`, every environment's approval setting and every
+approval request (see
+[`t2013_flag_approvals`](#t2013_flag_approvals-adds-each-environments-approval-setting-and-the-approval-requests)).
+From a release that carries `t2014_flag_prerequisites`, it also runs that
+revision's downgrade, which drops `flag_prerequisites`, every flag's
+prerequisites, and refuses while any flag requires another flag (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
+From a release that carries `t1932_experiment_coverage`, it also runs that
+revision's downgrade, which drops `experiments.coverage_percentage`, every
+experiment's traffic coverage (see
+[`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+From a release that carries `t2218_guardrails`, it also runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it also runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -947,10 +1139,33 @@ downgrade, which drops `feature_flags.split` and
 `flag_environment_settings.split` and refuses while any flag has a split or a
 rule value (see
 [`t2012_flag_split`](#t2012_flag_split-adds-a-split-to-each-flag-and-each-flag-environment-setting)).
-From a release that carries `t1934_metric_window`, it first runs that
+From a release that carries `t1934_metric_window`, it also runs that
 revision's downgrade, which drops `metrics.conversion_window_hours`, every
 metric's conversion window (see
 [`t1934_metric_window`](#t1934_metric_window-adds-a-conversion-window-to-each-metric)).
+From a release that carries `t2013_flag_approvals`, it also runs that
+revision's downgrade, which drops `flag_environment_policies` and
+`flag_approval_requests`, every environment's approval setting and every
+approval request (see
+[`t2013_flag_approvals`](#t2013_flag_approvals-adds-each-environments-approval-setting-and-the-approval-requests)).
+From a release that carries `t2014_flag_prerequisites`, it also runs that
+revision's downgrade, which drops `flag_prerequisites`, every flag's
+prerequisites, and refuses while any flag requires another flag (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
+From a release that carries `t1932_experiment_coverage`, it also runs that
+revision's downgrade, which drops `experiments.coverage_percentage`, every
+experiment's traffic coverage (see
+[`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+From a release that carries `t2218_guardrails`, it also runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it also runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1001,10 +1216,33 @@ downgrade, which drops `feature_flags.split` and
 `flag_environment_settings.split` and refuses while any flag has a split or a
 rule value (see
 [`t2012_flag_split`](#t2012_flag_split-adds-a-split-to-each-flag-and-each-flag-environment-setting)).
-From a release that carries `t1934_metric_window`, it first runs that
+From a release that carries `t1934_metric_window`, it also runs that
 revision's downgrade, which drops `metrics.conversion_window_hours`, every
 metric's conversion window (see
 [`t1934_metric_window`](#t1934_metric_window-adds-a-conversion-window-to-each-metric)).
+From a release that carries `t2013_flag_approvals`, it also runs that
+revision's downgrade, which drops `flag_environment_policies` and
+`flag_approval_requests`, every environment's approval setting and every
+approval request (see
+[`t2013_flag_approvals`](#t2013_flag_approvals-adds-each-environments-approval-setting-and-the-approval-requests)).
+From a release that carries `t2014_flag_prerequisites`, it also runs that
+revision's downgrade, which drops `flag_prerequisites`, every flag's
+prerequisites, and refuses while any flag requires another flag (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
+From a release that carries `t1932_experiment_coverage`, it also runs that
+revision's downgrade, which drops `experiments.coverage_percentage`, every
+experiment's traffic coverage (see
+[`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+From a release that carries `t2218_guardrails`, it also runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it also runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1086,10 +1324,33 @@ downgrade, which drops `feature_flags.split` and
 `flag_environment_settings.split` and refuses while any flag has a split or a
 rule value (see
 [`t2012_flag_split`](#t2012_flag_split-adds-a-split-to-each-flag-and-each-flag-environment-setting)).
-From a release that carries `t1934_metric_window`, it first runs that
+From a release that carries `t1934_metric_window`, it also runs that
 revision's downgrade, which drops `metrics.conversion_window_hours`, every
 metric's conversion window (see
 [`t1934_metric_window`](#t1934_metric_window-adds-a-conversion-window-to-each-metric)).
+From a release that carries `t2013_flag_approvals`, it also runs that
+revision's downgrade, which drops `flag_environment_policies` and
+`flag_approval_requests`, every environment's approval setting and every
+approval request (see
+[`t2013_flag_approvals`](#t2013_flag_approvals-adds-each-environments-approval-setting-and-the-approval-requests)).
+From a release that carries `t2014_flag_prerequisites`, it also runs that
+revision's downgrade, which drops `flag_prerequisites`, every flag's
+prerequisites, and refuses while any flag requires another flag (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
+From a release that carries `t1932_experiment_coverage`, it also runs that
+revision's downgrade, which drops `experiments.coverage_percentage`, every
+experiment's traffic coverage (see
+[`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+From a release that carries `t2218_guardrails`, it also runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it also runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1156,10 +1417,33 @@ later revision, this undoes this revision alone:
 docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2011_flag_environments
 ```
 
-From a release that carries `t1934_metric_window`, it first runs that
+From a release that carries `t1934_metric_window`, it also runs that
 revision's downgrade, which drops `metrics.conversion_window_hours`, every
 metric's conversion window (see
 [`t1934_metric_window`](#t1934_metric_window-adds-a-conversion-window-to-each-metric)).
+From a release that carries `t2013_flag_approvals`, it also runs that
+revision's downgrade, which drops `flag_environment_policies` and
+`flag_approval_requests`, every environment's approval setting and every
+approval request (see
+[`t2013_flag_approvals`](#t2013_flag_approvals-adds-each-environments-approval-setting-and-the-approval-requests)).
+From a release that carries `t2014_flag_prerequisites`, it also runs that
+revision's downgrade, which drops `flag_prerequisites`, every flag's
+prerequisites, and refuses while any flag requires another flag (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
+From a release that carries `t1932_experiment_coverage`, it also runs that
+revision's downgrade, which drops `experiments.coverage_percentage`, every
+experiment's traffic coverage (see
+[`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+From a release that carries `t2218_guardrails`, it also runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it also runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
 A downgrade that also undoes `t2011_flag_environments` is one run. It holds
 `feature_flags` while it waits for `api_keys`, and an SDK request reads
@@ -1177,7 +1461,9 @@ back. A bulk toggle answers `200` with every flag failed. If the run also undoes
 `t2011_flag_environments`, every request that presents an API key answers `500`.
 From a release that carries `t1934_metric_window`, the experiment list, reading,
 creating, changing, pausing or cloning an experiment, and computing its results answer
-`500` too. Start the previous release straight after the downgrade.
+`500` too. From a release that carries `t1932_experiment_coverage`, assignment
+and event tracking answer `500` too. Start the previous release straight after
+the downgrade.
 
 ### `t1934_metric_window` adds a conversion window to each metric
 
@@ -1209,14 +1495,402 @@ upgrade afterwards adds the column empty. It waits at most 0.5 s for
 `metrics`; a lock that cannot be taken within its bound, or a deadlock, stops
 it with nothing changed, and it is run again. Neither direction can be
 emitted as SQL (`--sql`). This revision's own `down_revision` is
-`t2012_flag_split`; this undoes this revision alone:
+`t2012_flag_split`; from a release that carries no later revision, this
+undoes this revision alone:
 
 ```{.bash skip reason="destructive: drops metrics.conversion_window_hours, every metric's conversion window"}
 docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2012_flag_split
 ```
 
+From a release that carries `t2013_flag_approvals`, it also runs that
+revision's downgrade, which drops `flag_environment_policies` and
+`flag_approval_requests`, every environment's approval setting and every
+approval request (see
+[`t2013_flag_approvals`](#t2013_flag_approvals-adds-each-environments-approval-setting-and-the-approval-requests)).
+From a release that carries `t2014_flag_prerequisites`, it also runs that
+revision's downgrade, which drops `flag_prerequisites`, every flag's
+prerequisites, and refuses while any flag requires another flag (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
+From a release that carries `t1932_experiment_coverage`, it also runs that
+revision's downgrade, which drops `experiments.coverage_percentage`, every
+experiment's traffic coverage (see
+[`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+From a release that carries `t2218_guardrails`, it also runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it also runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
+
 A downgrade that also undoes `t2012_flag_split` is one run: while that revision
 refuses, nothing of either is changed, and the windows stay.
+
+On Helm, run the same command in an API pod with `kubectl exec`.
+
+Downgrading the database first, with this release still running, is the only
+order under Docker Compose and Helm
+([An Older Image Against a Newer Database](#an-older-image-against-a-newer-database)).
+Once the downgrade has committed, this release answers `500` to the experiment
+list, to reading, creating, changing, pausing or cloning an experiment, and to
+computing its results, until the API is rolled back. Assignment, event
+tracking, flag evaluation, flag lists and the ruleset answer `500` too:
+`t1932_experiment_coverage` and `t2014_flag_prerequisites` are undone before
+this revision.
+`GET /api/v1/results/{experiment_id}` and
+`GET /api/v1/experiments/{experiment_id}/results` still serve an answer they
+cached before the downgrade until it expires (5 minutes for a running
+experiment, 24 hours otherwise), and with `CACHE_ENABLED` on (it is off by
+default) so does the experiment's `daily-results`, for an hour. From a release
+that carries `t1932_experiment_coverage`, assignment and event tracking answer
+`500` too. Start the previous release straight after the downgrade.
+
+### `t2013_flag_approvals` adds each environment's approval setting and the approval requests
+
+This revision adds two tables: `flag_environment_policies`, whether an
+environment requires approval for flag changes and which role approves there,
+and `flag_approval_requests`, a change to one flag in one environment that
+waits for an approver. Both are empty after the upgrade: no environment
+requires approval, and every flag answers as before.
+
+The previous release, 0.49.0, runs against this schema unchanged: it names
+neither table. Deleting a flag deletes its approval requests, and deleting a
+user keeps the rows that name it and empties the reference.
+
+This upgrade waits at most 0.5 s for each of `users` and `feature_flags`, 1 s
+in all: each new table's foreign keys need a lock on the table they reference.
+While it waits, and until it commits, writes to those two tables wait (an
+account created or changed, a flag changed); reads of them do not. If a lock
+cannot be taken in time, or a deadlock is detected, the upgrade stops with
+nothing applied, and is simply run again.
+
+**The downgrade drops both tables.** `t2013_flag_approvals`'s downgrade drops
+`flag_approval_requests` and `flag_environment_policies`: every environment
+becomes unprotected and pending approval requests are lost; their audit
+entries stay. It does not refuse, and nothing restores them: an upgrade
+afterwards creates both tables empty. It waits at most 0.5 s for each lock it
+needs, on `flag_approval_requests`, `feature_flags` and `users`, then on
+`flag_environment_policies`, and holds them until it commits, so flag reads
+and every read of `users` wait until then. A lock that cannot be taken within
+its bound, or a deadlock, stops it with nothing changed, and it is run again.
+Once the downgrade has committed, the release still serving answers `500` to
+every approval request route, to the environment list and to every flag change
+it checks for approval, until the API is rolled back: a flag's update, delete
+and status changes, a create that turns the flag on, a bulk toggle, a change or
+promotion in an environment, and a rollout schedule's activation, manual
+advance and changes to it or its stages. Reading one flag, unarchiving a
+flag, a superuser's rollback and the other rollout schedule routes are still
+answered. Flag evaluation, flag lists and the ruleset are not:
+`t2014_flag_prerequisites` is undone before this revision, and they answer
+`500` once it is.
+Neither direction can be emitted as SQL (`--sql`). This revision's own
+`down_revision` is `t1934_metric_window`; from a release that carries no later
+revision, this undoes this revision alone:
+
+```{.bash skip reason="destructive: drops flag_environment_policies and flag_approval_requests"}
+docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t1934_metric_window
+```
+
+From a release that carries `t2014_flag_prerequisites`, it also runs that
+revision's downgrade, which drops `flag_prerequisites`, every flag's
+prerequisites, and refuses while any flag requires another flag (see
+[`t2014_flag_prerequisites`](#t2014_flag_prerequisites-adds-the-flags-each-flag-requires)).
+From a release that carries `t1932_experiment_coverage`, it also runs that
+revision's downgrade, which drops `experiments.coverage_percentage`, every
+experiment's traffic coverage (see
+[`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+From a release that carries `t2218_guardrails`, it also runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it also runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
+
+On Helm, run the same command in an API pod with `kubectl exec`.
+
+### `t2014_flag_prerequisites` adds the flags each flag requires
+
+This revision adds the table `flag_prerequisites`: one row for each flag that
+another flag requires, on or serving a named value. It is empty after the
+upgrade: no flag requires another, and every flag answers as before.
+
+The previous release, 0.49.0, runs against this schema unchanged: it names the
+table in no statement. Deleting a flag deletes the prerequisites it has, and
+the database refuses to delete a flag that another flag requires.
+
+A release before 0.50.0 serves a flag without checking its prerequisites, and
+answers `500` to deleting a flag another flag requires, deleting nothing. That
+is what a task still running 0.49.0 does during a rolling upgrade, and what the
+API does after its image is rolled back below 0.50.0. So add prerequisites
+only once every API task runs 0.50.0.
+
+This upgrade waits at most 0.5 s for `feature_flags`: the new table's foreign
+keys need a lock on it. While it waits, and until it commits, flag changes
+wait; flag reads do not. Upgrading from 0.49.0, `t2013_flag_approvals` takes
+the same lock earlier in the same run, so this revision waits for nothing more.
+If the lock cannot be taken in time, or a deadlock is detected, the upgrade
+stops with nothing applied, and is simply run again.
+
+**The downgrade refuses while any flag requires another flag.**
+`t2014_flag_prerequisites`'s downgrade drops `flag_prerequisites`, and the
+release it rolls back to would serve each such flag without its prerequisites,
+so while the table holds a row it refuses: it names up to ten of those flags
+and how many more there are, and changes nothing. Clear each one's
+prerequisites first, while the release that stored them is still serving, and
+run it again. An empty table is dropped. Once the downgrade has committed, the
+release still serving answers `500` to every flag evaluation (one flag or a
+user's flags), flag list and ruleset request, until the API is rolled back. A
+flag delete and both prerequisites routes answer `500` then too. It
+waits at most 0.5 s for each lock
+it needs, on `feature_flags` and then on `flag_prerequisites`, and holds them
+until it commits, so flag reads wait until then. A lock that cannot be taken
+within its bound, or a deadlock, stops it with nothing changed, and it is run
+again. Neither direction can be emitted as SQL (`--sql`). This revision's own
+`down_revision` is `t2013_flag_approvals`; from a release that carries no later
+revision, this undoes this revision alone:
+
+```{.bash skip reason="destructive: drops flag_prerequisites, every flag's prerequisites"}
+docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2013_flag_approvals
+```
+
+From a release that carries `t1932_experiment_coverage`, it also runs that
+revision's downgrade, which drops `experiments.coverage_percentage`, every
+experiment's traffic coverage (see
+[`t1932_experiment_coverage`](#t1932_experiment_coverage-adds-traffic-coverage-to-each-experiment)).
+When the downgrade of `t2014_flag_prerequisites` refuses, nothing of either
+revision is changed, and every experiment keeps its coverage.
+From a release that carries `t2218_guardrails`, it also runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it also runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
+
+On Helm, run the same command in an API pod with `kubectl exec`.
+
+### `t1932_experiment_coverage` adds traffic coverage to each experiment
+
+This revision adds the column `coverage_percentage` (`integer`, not null,
+default 100) to `experiments`, with the check
+`ck_experiments_coverage_percentage`: a whole number from 1 to 100. Every
+experiment reads 100 after the upgrade, which enrols every eligible user, as
+before.
+
+The previous release, 0.49.0, runs against this schema unchanged: an
+experiment it creates, and a clone it makes, store 100, and a change it makes
+keeps the stored value.
+
+From 0.49.0, this upgrade waits at most 1 s for the lock it needs on
+`experiments`, behind any session that has read that table and not ended its
+transaction, an assignment among them. Adding the check reads every
+experiment once under the same lock. If the lock cannot be taken in time, or
+a deadlock is detected, the upgrade stops with nothing applied, and is simply
+run again.
+
+If the upgrade to 0.50.0 stops with a lock-timeout message, re-run it: every
+revision runs in one transaction, so nothing was applied. From 0.49.0 that run
+is `t2013_flag_approvals`, `t2014_flag_prerequisites` and this revision, in
+that order, and it waits at most 2 seconds in all for its locks: at most
+0.5 seconds for `users`, at most 0.5 seconds for `feature_flags`
+(`t2014_flag_prerequisites` needs that lock again and waits for nothing more),
+then at most 1 second for `experiments`. It holds each lock until it commits.
+So a write to `users` can wait up to 2 seconds at most, through all three
+waits, and a flag change up to 1.5 seconds, through the last two; reads of
+`users` and of the flags do not wait. While it waits for
+`experiments`, at most 1 second, every new request that reads an experiment
+queues behind it: assignment, event tracking that names an experiment, and the
+dashboard's experiment pages. That wait is the run's last, so such a request
+waits about 1 second at the longest. An SDK whose timeout is shorter gets no
+assignment meanwhile and serves its default experience: the edge SDK waits
+500 ms by default (`sdk/edge/src/client.ts:44`), and its `getAssignment` then
+resolves to `null` (`sdk/edge/src/client.ts:329`). Flag evaluation and the
+ruleset do not wait for `experiments`, and keep being answered.
+
+**The downgrade drops every experiment's coverage.**
+`t1932_experiment_coverage`'s downgrade drops `experiments.coverage_percentage`,
+and the check with it. It does not refuse, and nothing restores the values: an
+upgrade afterwards adds the column at 100 on every experiment. It waits at most
+1 s for `experiments`; a lock that cannot be taken within its bound, or a
+deadlock, stops it with nothing changed, and it is run again. Neither direction
+can be emitted as SQL (`--sql`). This revision's own `down_revision` is
+`t2014_flag_prerequisites`; from a release that carries no later revision,
+this undoes this revision alone, and drops every experiment's coverage:
+`docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2014_flag_prerequisites`.
+
+From a release that carries `t2218_guardrails`, it also runs that
+revision's downgrade, which drops `guardrails`, every guardrail (see
+[`t2218_guardrails`](#t2218_guardrails-adds-the-guardrails-table)).
+From a release that carries `t2217_alert_hooks`, it also runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
+
+A downgrade that also undoes an earlier revision is one run. It takes
+`experiments` first and holds it until it commits, so assignment, event
+tracking that names an experiment and the dashboard's experiment pages wait
+through every later wait of the run. To 0.49.0's heads that is about
+3.5 seconds at the longest: 1 second for `experiments`, then 0.5 seconds for
+each of `feature_flags` and `flag_prerequisites`, then 0.5 seconds for each of
+`flag_approval_requests`, `users` and `flag_environment_policies`. An SDK whose
+timeout is shorter serves its default experience meanwhile. From a release
+that carries `t2218_guardrails`, that revision's waits come before these.
+From a release that carries `t2213_metric_library`, that revision's waits
+come before those.
+
+On Helm, run the same command in an API pod with `kubectl exec`.
+
+Downgrading the database first, with this release still running, is the only
+order under Docker Compose and Helm
+([An Older Image Against a Newer Database](#an-older-image-against-a-newer-database)).
+Once the downgrade has committed, this release answers `500` to every request
+that reads an experiment, until the API is rolled back: assignment, event
+tracking that names an experiment, the experiment list, reading, creating,
+changing, pausing or cloning an experiment, and computing its results. Flag
+evaluation and the ruleset are still answered. After a downgrade that also
+undoes `t2014_flag_prerequisites`, one to 0.49.0's heads among them, they
+answer `500` too. Start the previous release straight after the downgrade.
+
+### `t2218_guardrails` adds the guardrails table
+
+This revision adds the table `guardrails`, one row per guardrail: a harm
+threshold on one experiment metric (at most one per metric) or on one rollout
+schedule, never both and never neither. A schedule's guardrail names its own
+metric (name, event name, metric type and whether lower is better). Each row
+holds the threshold (`max_harm_percent`), the action (`alert` unless set), the
+minimum number of users (1000 unless set), and the last check: its state
+(`not_measured` unless set), its reason (`not_checked_yet` unless set), when it
+ran, the rollout stage it measured, its reading, the last alert sent, and when
+the guardrail acted and with what result. The table is empty after the
+upgrade. This release writes an experiment metric's guardrail with its metric
+and the experiment scheduler checks it
+([A metric's guardrail](../api/endpoints.md#a-metrics-guardrail-beta)); nothing
+writes a rollout schedule's yet.
+
+The previous release, 0.50.0, runs against this schema unchanged: it never
+reads or writes the table. Deleting an experiment, a metric (a draft's `PUT`
+replaces its metrics), a rollout schedule or a flag deletes its guardrails
+with it. So while a 0.50.0 API still serves during a rolling upgrade, or after
+an API-only rollback, a draft's metrics saved through it lose their
+guardrails: an older dashboard, or an older replica, saves the metrics
+without them. Running experiments are not changed, since their metrics cannot
+be changed.
+
+This upgrade waits for two locks, each with its own bound: at most 0.5 s for
+the lock that creating the table takes on `metrics`, then at most 0.5 s for
+the lock that adding its foreign key takes on `rollout_schedules`. Both are
+SHARE ROW EXCLUSIVE, which a session writing to that table, or a vacuum,
+analyze or schema change of it, holds up. Once taken, both are held until the
+whole upgrade commits: until then creating an experiment, changing a draft's
+metrics, deleting an experiment or a flag, and every write to a rollout
+schedule (the scheduler's included) wait; reads, assignment, tracking and flag
+evaluation go on; in an upgrade that also runs `t2213_metric_library`, a read
+of `metrics` can wait up to 0.5 s. A lock that cannot be taken within its
+bound, or a deadlock, stops the upgrade with nothing applied, no other
+revision of the same run included, and it is simply run again.
+
+**The downgrade drops every guardrail.** `t2218_guardrails`'s downgrade drops
+the table `guardrails` and every guardrail in it; every metric, schedule and
+other row stays. It does not refuse over data, and nothing restores the
+guardrails: an upgrade afterwards creates the table empty. It takes ACCESS
+EXCLUSIVE on `rollout_schedules`, to drop the foreign key to it, then on
+`metrics`, to drop the table, and holds both until it commits. It waits at
+most 0.5 s for each lock it needs to drop the foreign key (on `guardrails`,
+then on `rollout_schedules`), then at most 0.5 s for each lock it needs to
+drop the table (on `guardrails`, then on `metrics`); a lock that cannot be
+taken within its bound, or a deadlock, stops it with nothing changed, and it
+is run again. Neither direction can be emitted as SQL (`--sql`). This
+revision's own `down_revision` is `t1932_experiment_coverage`, and, from a
+release that carries no later revision,
+`docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t1932_experiment_coverage`
+undoes this revision alone.
+From a release that carries `t2217_alert_hooks`, it also runs that
+revision's downgrade, which drops `alert_hooks`, every alert hook (see
+[`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
+
+On Helm, run the same command in an API pod with `kubectl exec`.
+
+### `t2217_alert_hooks` adds the alert hooks table
+
+This revision adds the table `alert_hooks`, one row per alert hook: its name,
+which is unique, its environment (`production`, `staging` or `development`;
+`production` unless set), the flags it covers, the percentage it rolls them
+back to (0 to 100; 0 unless set), whether it is active, and what it last
+received. The table is empty after the upgrade, and nothing reads or writes
+it yet.
+
+This upgrade takes no lock on an existing table: the table references none.
+Its one wait, behind another session that is creating a table of the same
+name or dropping the schema and has not committed, is bounded at 250 ms; if
+the lock cannot be taken in time, the upgrade stops with nothing applied, and
+is simply run again.
+
+**The downgrade drops the table.** `t2217_alert_hooks`'s downgrade drops
+`alert_hooks` and every alert hook in it, and no other table. It does not
+refuse, and nothing restores the hooks: an upgrade afterwards creates the
+table empty. Neither direction can be emitted as SQL (`--sql`). This
+revision's own `down_revision` is `t2218_guardrails`, and, from a
+release that carries no later revision,
+`docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2218_guardrails`
+undoes this revision alone.
+From a release that carries `t2213_metric_library`, it first runs that
+revision's downgrade, which drops `metrics.library_metric_id` and
+`library_metrics`, every metric's link to a library metric and every
+library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
+
+On Helm, run the same command in an API pod with `kubectl exec`.
+
+### `t2213_metric_library` adds the metric library
+
+This revision adds the table `library_metrics`, where a metric is defined once
+to be copied into experiments, with the checks `check_library_metric_type` and
+`check_library_metric_conversion_window` and the unique index
+`uq_library_metrics_active_name`, and the column `library_metric_id` (`uuid`)
+to `metrics`, which records the library metric a metric was copied from. The
+table references no other table, and the column has no foreign key, no index
+and no default. Nothing reads or writes either yet: after the upgrade the
+table is empty and every metric's link is empty.
+
+The previous release, 0.50.0, runs against this schema unchanged: it names
+neither the table nor the column, and a metric it creates has no link.
+
+This upgrade waits at most 0.25 s to create the table, then at most 0.5 s for
+the lock it needs on `metrics`, behind any session that has read that table
+and not ended its transaction, a results request among them: 0.75 s in all.
+Readers of `metrics` may wait up to 0.5 s while it waits for that lock. A
+session that holds `metrics` for longer stops the whole 0.51.0 upgrade, every
+revision of it, with nothing applied: run it again. A deadlock stops it the
+same way.
+
+**The downgrade drops the library and every link.**
+`t2213_metric_library`'s downgrade drops `metrics.library_metric_id`, every
+metric's link to a library metric, then the table `library_metrics`, every
+library metric. Every metric stays. It does not refuse, and nothing restores
+them: an upgrade afterwards creates the table empty and adds the column empty.
+It waits at most 0.5 s for `metrics`, then at most 0.25 s for
+`library_metrics`; a lock that cannot be taken within its bound, or a
+deadlock, stops it with nothing changed, and it is run again. Neither
+direction can be emitted as SQL (`--sql`). This revision's own `down_revision`
+is `t2217_alert_hooks`, so
+`docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2217_alert_hooks`
+undoes this revision alone.
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1587,6 +2261,12 @@ What this means for you:
   [`modules_0006_saml_requests`](#modules_0006_saml_requests-adds-the-table-for-saml-sign-ins-in-progress)
   is backward-compatible for a rollback too, and undoing it drops the table of
   SAML sign-ins in progress and changes no other table.
+  [`modules_0007_sso_client_secret`](#modules_0007_sso_client_secret-stores-oidc-client-secrets-encrypted)
+  is not backward-compatible for OIDC sign-in: against the upgraded schema
+  the previous release's OIDC sign-ins end with `sso_failed`, and its password
+  and SAML sign-ins are not affected. Undoing it puts the client secrets back
+  and drops the column that held them encrypted; it refuses while any of them
+  cannot be opened with the deployment's `SECRET_KEY`.
 - Compose runs one API container, which is the only writer and keeps `RUN_MIGRATIONS=true`.
   The chart already keeps the bootstrap out of the serving container: it runs
   it in an init container.

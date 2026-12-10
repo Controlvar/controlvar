@@ -8,7 +8,7 @@ Covers:
   - update_sso_config: success, not found, domain conflict
   - delete_sso_config: success, not found
   - generate_saml_metadata: correct XML structure
-  - parse_saml_response: valid, invalid signature, expired assertion
+  - reading a posted SAMLResponse before validation; no library, no SAML
   - exchange_oidc_code: success (mocked HTTP)
   - get_oidc_user_info: success (mocked HTTP)
   - provision_user: new user (JIT), existing user, role update
@@ -42,7 +42,6 @@ from modules.backend.app.services.sso_service import (
     get_sso_config_by_id,
     list_sso_configs,
     map_role,
-    parse_saml_response,
     pkce_challenge,
     provision_user,
     redeem_oidc_state,
@@ -109,21 +108,15 @@ def _make_db_session() -> MagicMock:
     return db
 
 
-def _make_valid_saml_xml(name_id: str = "user@acme.com") -> str:
-    """Build a minimal SAML response XML and base64-encode it."""
-    xml = (
-        '<?xml version="1.0"?>'
-        "<samlp:Response"
-        ' xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"'
-        ' xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">'
-        "<saml:Assertion>"
-        "<saml:Subject>"
-        f"<saml:NameID>{name_id}</saml:NameID>"
-        "</saml:Subject>"
-        "</saml:Assertion>"
-        "</samlp:Response>"
-    )
-    return base64.b64encode(xml.encode()).decode()
+#: The deployment's PUBLIC_BASE_URL in the SAML tests below.
+PUBLIC_BASE_URL = "https://sso.example.com"
+
+
+@pytest.fixture
+def public_base_url(monkeypatch) -> str:
+    """Set, so the SAML routes reach their work: without it they answer 501."""
+    monkeypatch.setattr(sso_service.core_settings, "PUBLIC_BASE_URL", PUBLIC_BASE_URL)
+    return PUBLIC_BASE_URL
 
 
 # ---------------------------------------------------------------------------
@@ -142,6 +135,7 @@ class TestCreateSSOConfig:
             "provider_type": SSOProviderType.SAML,
             "entity_id": "https://idp.acme.com",
             "sso_url": "https://idp.acme.com/sso",
+            "x509_certificate": "CERT_PLACEHOLDER",
             "role_mapping": {"admins": "admin"},
             "is_enforced": False,
             "is_active": True,
@@ -570,9 +564,11 @@ class TestSamlSsoUrlIsHttpsWhenSaved:
         db.commit.assert_not_called()
 
     def test_https_in_any_case_and_an_empty_url_are_accepted(self, outside_test):
-        for sso_url in ("HTTPS://idp.acme.example/sso", ""):
+        # Inactive: an active SAML configuration without sso_url is refused,
+        # by the check that it has the identity provider's values.
+        for sso_url, active in (("HTTPS://idp.acme.example/sso", True), ("", False)):
             db = _make_db_session()
-            create_sso_config(db, _saml_data(sso_url))
+            create_sso_config(db, {**_saml_data(sso_url), "is_active": active})
             db.commit.assert_called_once()
 
     @pytest.mark.parametrize("change", [{"org_name": "Renamed"}, {"is_active": False}])
@@ -625,6 +621,7 @@ class TestDeleteSSOConfig:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("public_base_url")
 class TestGenerateSAMLMetadata:
     def test_returns_string(self):
         cfg = _make_saml_config()
@@ -655,10 +652,16 @@ class TestGenerateSAMLMetadata:
         ET.fromstring(xml)  # no exception expected
 
     def test_contains_sp_entity_id(self):
+        """The configuration's own entity ID: its metadata URL, where the
+        deployment-wide default under the former name used to be."""
         cfg = _make_saml_config()
         with patch.object(sso_service, "_SAML_AVAILABLE", False):
             xml = generate_saml_metadata(cfg)
-        assert "experimently" in xml
+        entity_id = f"https://sso.example.com/api/v1/auth/sso/saml/{cfg.id}/metadata"
+        assert f'entityID="{entity_id}"' in xml
+        # The former default is gone (scripts/legacy_name_keep.toml keeps this
+        # literal for it).
+        assert ("experimently" in xml) is False
 
     def test_contains_acs_binding(self):
         cfg = _make_saml_config()
@@ -668,66 +671,67 @@ class TestGenerateSAMLMetadata:
 
 
 # ---------------------------------------------------------------------------
-# parse_saml_response
+# Reading a posted SAMLResponse before it is validated
 # ---------------------------------------------------------------------------
 
 
-class TestParseSAMLResponse:
-    def test_valid_response_returns_user_info(self):
-        cfg = _make_saml_config()
-        saml_b64 = _make_valid_saml_xml("user@acme.com")
-        with patch.object(sso_service, "_SAML_AVAILABLE", False):
-            result = parse_saml_response(cfg, saml_b64)
-        assert result["email"] == "user@acme.com"
-        assert result["name_id"] == "user@acme.com"
+def _saml_response_b64(attributes: str = "", root: str = "samlp:Response") -> str:
+    xml = (
+        f'<{root} xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"'
+        f' xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"{attributes}>'
+        "<saml:Issuer>https://idp.acme.com</saml:Issuer>"
+        f"</{root}>"
+    )
+    return base64.b64encode(xml.encode()).decode()
 
-    def test_empty_response_raises_400(self):
-        cfg = _make_saml_config()
-        with pytest.raises(HTTPException) as exc_info:
-            parse_saml_response(cfg, "")
-        assert exc_info.value.status_code == 400
 
-    def test_invalid_base64_raises_400(self):
-        cfg = _make_saml_config()
-        with patch.object(sso_service, "_SAML_AVAILABLE", False):
-            with pytest.raises(HTTPException) as exc_info:
-                parse_saml_response(cfg, "not-valid-base64!!!")
-        assert exc_info.value.status_code == 400
+class TestReadingTheSAMLResponse:
+    @pytest.mark.parametrize("value", ["", None])
+    def test_an_empty_response_is_sso_failed(self, value):
+        with pytest.raises(sso_service.SSORefusal) as exc_info:
+            sso_service.bounded_saml_response(value)
+        assert (exc_info.value.status_code, exc_info.value.sso_error) == (
+            400,
+            "sso_failed",
+        )
 
-    def test_invalid_signature_raises_401(self):
-        cfg = _make_saml_config()
-        saml_b64 = _make_valid_saml_xml("invalid-user@acme.com")
-        with patch.object(sso_service, "_SAML_AVAILABLE", False):
-            with pytest.raises(HTTPException) as exc_info:
-                parse_saml_response(cfg, saml_b64)
-        assert exc_info.value.status_code == 401
+    def test_a_response_over_the_bound_is_sso_failed(self):
+        with pytest.raises(sso_service.SSORefusal) as exc_info:
+            sso_service.bounded_saml_response(
+                "A" * (sso_service.SAML_RESPONSE_MAX_LENGTH + 1)
+            )
+        assert exc_info.value.sso_error == "sso_failed"
 
-    def test_expired_assertion_raises_400(self):
-        cfg = _make_saml_config()
-        saml_b64 = _make_valid_saml_xml("expired-user@acme.com")
-        with patch.object(sso_service, "_SAML_AVAILABLE", False):
-            with pytest.raises(HTTPException) as exc_info:
-                parse_saml_response(cfg, saml_b64)
-        assert exc_info.value.status_code == 400
+    def test_a_response_at_the_bound_is_kept(self):
+        value = "A" * sso_service.SAML_RESPONSE_MAX_LENGTH
+        assert sso_service.bounded_saml_response(value) is value
 
-    def test_response_contains_groups(self):
-        cfg = _make_saml_config()
-        saml_b64 = _make_valid_saml_xml("user@acme.com")
-        with patch.object(sso_service, "_SAML_AVAILABLE", False):
-            result = parse_saml_response(cfg, saml_b64)
-        assert "groups" in result
-        assert isinstance(result["groups"], list)
+    def test_in_response_to_is_read_from_the_response_element(self):
+        b64 = _saml_response_b64(' InResponseTo="ONELOGIN_abc"')
+        assert sso_service.saml_response_in_response_to(b64) == "ONELOGIN_abc"
 
-    def test_response_contains_attributes(self):
-        cfg = _make_saml_config()
-        saml_b64 = _make_valid_saml_xml("user@acme.com")
-        with patch.object(sso_service, "_SAML_AVAILABLE", False):
-            result = parse_saml_response(cfg, saml_b64)
-        assert "attributes" in result
+    @pytest.mark.parametrize(
+        "b64",
+        [
+            _saml_response_b64(),
+            _saml_response_b64(' InResponseTo=""'),
+            _saml_response_b64(' InResponseTo="x"', root="samlp:LogoutResponse"),
+            "not-valid-base64!!!",
+            base64.b64encode(b"<unclosed").decode(),
+            base64.b64encode(
+                b'<!DOCTYPE r [<!ENTITY e "x">]>'
+                b'<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"'
+                b' InResponseTo="ONELOGIN_abc"/>'
+            ).decode(),
+        ],
+        ids=["absent", "empty", "not-a-response", "not-base64", "not-xml", "dtd"],
+    )
+    def test_anything_else_reads_as_none(self, b64):
+        assert sso_service.saml_response_in_response_to(b64) is None
 
 
 # ---------------------------------------------------------------------------
-# The stub parser is a development fallback, not a deployment one
+# Without python3-saml
 # ---------------------------------------------------------------------------
 
 
@@ -748,28 +752,21 @@ def hardened_environment(monkeypatch):
     return _set
 
 
+@pytest.mark.usefixtures("public_base_url")
 class TestSAMLStubIsDevelopmentOnly:
-    """`_parse_saml_response_stub` reads the NameID out of the POSTed XML and
-    returns it as the email: no signature, issuer, audience or expiry check.
-    It may run where a developer runs, and nowhere else."""
+    """Without python3-saml no SAML response is read, in any environment; only
+    the metadata may be served without it, in development and test."""
 
-    @pytest.mark.parametrize("environment", ["development", "test"])
-    def test_the_stub_serves_in_development_and_test(
+    @pytest.mark.regression
+    @pytest.mark.parametrize(
+        "environment", ["development", "test", "staging", "production"]
+    )
+    def test_the_acs_answers_501_when_the_library_is_missing(
         self, environment, no_saml_library, hardened_environment
     ):
         hardened_environment(environment)
-        cfg = _make_saml_config()
-        result = parse_saml_response(cfg, _make_valid_saml_xml("dev@acme.com"))
-        assert result["email"] == "dev@acme.com"
-
-    @pytest.mark.parametrize("environment", ["staging", "production"])
-    def test_parse_answers_501_when_the_library_is_missing(
-        self, environment, no_saml_library, hardened_environment
-    ):
-        hardened_environment(environment)
-        cfg = _make_saml_config()
         with pytest.raises(HTTPException) as exc_info:
-            parse_saml_response(cfg, _make_valid_saml_xml("user@acme.com"))
+            sso_service.require_saml_library()
         assert exc_info.value.status_code == 501
         assert "python3-saml" in exc_info.value.detail
 
@@ -783,18 +780,13 @@ class TestSAMLStubIsDevelopmentOnly:
         with pytest.raises(HTTPException) as exc_info:
             generate_saml_metadata(_make_saml_config())
         assert exc_info.value.status_code == 501
+        assert "python3-saml" in exc_info.value.detail
 
     def test_the_library_path_is_untouched_by_the_gate(self, hardened_environment):
         """With python3-saml installed, production is the normal path."""
         hardened_environment("production")
-        cfg = _make_saml_config()
         with patch.object(sso_service, "_SAML_AVAILABLE", True):
-            with patch.object(
-                sso_service,
-                "_parse_saml_response_with_library",
-                return_value={"email": "real@acme.com"},
-            ):
-                assert parse_saml_response(cfg, "anything")["email"] == "real@acme.com"
+            assert sso_service.require_saml_library() is None
 
     def test_the_gate_uses_the_shared_allow_list(self, hardened_environment):
         for environment, allowed in (
@@ -806,24 +798,9 @@ class TestSAMLStubIsDevelopmentOnly:
             hardened_environment(environment)
             assert sso_service.saml_stub_allowed() is allowed
 
-    @pytest.mark.regression
-    def test_a_self_authored_assertion_cannot_impersonate_in_production(
-        self, no_saml_library, hardened_environment
-    ):
-        """Anyone could write this XML: the stub trusts the NameID it finds,
-        so an unauthenticated POST naming an administrator's address used to
-        come back as that administrator's identity."""
-        hardened_environment("production")
-        cfg = _make_saml_config()
-        forged = _make_valid_saml_xml("admin@acme.com")
-        with pytest.raises(HTTPException) as exc_info:
-            parse_saml_response(cfg, forged)
-        assert exc_info.value.status_code == 501
-
-        # ... and the same payload is still honoured in development, which is
-        # what makes the environment gate the whole fix.
-        hardened_environment("development")
-        assert parse_saml_response(cfg, forged)["email"] == "admin@acme.com"
+    def test_no_parser_stands_in_for_the_library(self):
+        assert not hasattr(sso_service, "_parse_saml_response_stub")
+        assert not hasattr(sso_service, "parse_saml_response")
 
 
 # ---------------------------------------------------------------------------

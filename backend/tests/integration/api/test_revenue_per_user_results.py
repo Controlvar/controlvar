@@ -389,68 +389,250 @@ class _SharedSession:
         pass
 
 
-def test_the_other_analyses_of_a_revenue_metric_stay_on_the_share_of_buyers(
-    admin_client, db_session, mean_experiment
+@pytest.mark.regression
+def test_cuped_compares_a_mean_metric_on_the_values_results_reads(
+    admin_client, mean_experiment
 ):
-    """The Bayesian and sequential analyses, CUPED, the sample-size plan, the
-    daily series and the Live tab of a metric analysed as a mean (a revenue,
-    count, duration or custom metric) read the users who sent its event, as
-    for a conversion: 3 of 10 in the control and 4 of 10 in the treatment."""
+    """CUPED compares a metric analysed as a mean (a revenue, count, duration
+    or custom metric) on each assigned user's value, as ``/results`` reads
+    it: with the experiment's method ``none``, the same users and the same
+    difference in means, unadjusted.  Every other analysis reads its values
+    too: ``test_the_sequential_analysis_of_a_mean_metric_compares_its_means``,
+    ``test_the_bayesian_analysis_of_a_mean_metric_compares_its_means``,
+    ``test_the_sample_size_and_daily_series_of_a_mean_metric_read_its_values``,
+    ``test_the_live_stream_of_a_mean_metric_reads_its_values`` and, for the
+    breakdowns, ``test_revenue_breakdown_mean_per_user.py``."""
     experiment = mean_experiment
-    body = _results(admin_client, experiment)
-    assert body["metrics"][0]["analysis"] == "mean"
-
-    posteriors = {
-        v["variant_key"]: v["posterior"]
-        for v in body["bayesian_results"]["variant_results"]
-    }
-    # A beta(1, 1) prior updated with buyers and non-buyers.
-    assert (posteriors["control"]["alpha"], posteriors["control"]["beta"]) == (4, 8)
-    assert (posteriors["treatment"]["alpha"], posteriors["treatment"]["beta"]) == (
-        5,
-        7,
-    )
+    metric, control, treatment = _arms(_results(admin_client, experiment))
+    assert metric["analysis"] == "mean"
 
     cuped = admin_client.get(f"/api/v1/results/{experiment.id}/cuped")
     assert cuped.status_code == 200, cuped.text
-    assert {row["unavailable_reason"] for row in cuped.json()["metrics"]} == {
-        "not_a_proportion_metric"
-    }
+    [row] = cuped.json()["metrics"]
+    assert row["unavailable_reason"] is None
+    assert (row["analysis"], row["method"], row["theta"]) == ("mean", "none", 0.0)
+    assert (row["control_sample_size"], row["treatment_sample_size"]) == (
+        control["sample_size"],
+        treatment["sample_size"],
+    )
+    assert row["adjusted_control_mean"] == pytest.approx(control["mean"], rel=1e-12)
+    assert row["adjusted_treatment_mean"] == pytest.approx(treatment["mean"], rel=1e-12)
+    control_y, treatment_y = PER_USER[metric["metric_type"]]
+    assert row["unadjusted_effect"] == pytest.approx(
+        treatment_y.mean() - control_y.mean(), rel=1e-12
+    )
 
-    plan = admin_client.get(f"/api/v1/results/{experiment.id}/sample-size")
-    assert plan.status_code == 200, plan.text
-    assert plan.json()["analysed_as"] == "conversion"
 
-    daily = admin_client.get(f"/api/v1/results/{experiment.id}/daily")
-    assert daily.status_code == 200, daily.text
-    buyers = {
-        series["variant_name"]: sum(point["conversions"] for point in series["values"])
-        for series in daily.json()["series"]
-    }
-    assert buyers == {"control": 3, "treatment": 4}
+@pytest.mark.regression
+def test_cuped_reads_each_arms_values_as_results_does(
+    admin_client, experiment, db_session, monkeypatch
+):
+    """CUPED's values per arm, before they are centred, are the ones
+    ``/results`` reads: the same users and total per arm.  A purchase tagged
+    with the control from a user assigned to the treatment, and one tagged
+    with the control from a user with no assignment, count in no arm: the
+    control's events read by user hold 20, 35.5, 1,000 and 500, its users'
+    values only 20 and 35.5."""
+    from backend.app.api.v1.endpoints import results as results_module
+    from backend.app.services.analysis_service import AnalysisService
+    from backend.app.services.mean_arms import _value_map, prepare_mean_arms
 
-    # The Live tab's snapshot (GET /ws/experiments/{id}/results) is the share
-    # of users who sent the event too.
+    exp = experiment
+    ids = _variant_ids(exp)
+    db_session.add(
+        Event(
+            event_type="purchase",
+            event_name="purchase",
+            user_id=f"rpu-{exp.key}-unassigned",
+            experiment_id=exp.id,
+            variant_id=ids["control"],
+            value=500.0,
+            created_at=(datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(),
+        )
+    )
+    db_session.commit()
+    seen = []
+    real = results_module.prepare_cuped_mean_arms
+
+    def spy(*args, **kwargs):
+        prepared = real(*args, **kwargs)
+        seen.append(prepared)
+        return prepared
+
+    monkeypatch.setattr(results_module, "prepare_cuped_mean_arms", spy)
+    response = admin_client.get(f"/api/v1/results/{exp.id}/cuped")
+    assert response.status_code == 200, response.text
+
+    [prepared] = seen
+    service = AnalysisService(db_session)
+    metric = exp.metric_definitions[0]
+    counts = service.calculate_metric_results(exp, metric)["variant_results"]
+    headline = prepare_mean_arms(service, exp, metric, counts)
+
+    def by_arm(arms):
+        return {
+            str(variant.id): (n, math.fsum(values), sorted(values))
+            for variant, n, _, values in arms
+        }
+
+    assert by_arm(prepared.arms) == by_arm(headline.arms)
+    assert by_arm(prepared.arms)[str(ids["control"])] == (USERS, 55.5, [20.0, 35.5])
+    assert by_arm(prepared.arms)[str(ids["treatment"])] == (
+        USERS,
+        167.75,
+        [12.25, 35.5, 60.0, 60.0],
+    )
+    read_by_user = _value_map(db_session, exp.id, ids["control"], metric)
+    assert sorted(read_by_user.values()) == [20.0, 35.5, 500.0, 1000.0]
+
+
+@pytest.mark.regression
+def test_the_live_stream_of_a_mean_metric_reads_its_values(
+    admin_client, db_session, mean_experiment
+):
+    """The Live tab's snapshot (GET /ws/experiments/{id}/results) gives each
+    variant's mean per assigned user, the means ``/results`` reports, and the
+    treatment's p-value by Welch's t-test on the same per-user values; its
+    ``conversion_count`` and ``conversion_rate`` stay the users who sent the
+    event, 3 of 10 in the control and 4 of 10 in the treatment."""
+    experiment = mean_experiment
+    body = _results(admin_client, experiment)
+    metric = body["metrics"][0]
+    means = {v["variant_name"]: v["mean"] for v in metric["variants"]}
+    control_values, treatment_values = PER_USER[metric["metric_type"]]
+
     service = ResultsStreamingService(lambda: _SharedSession(db_session))
     live = asyncio.run(service.get_live_snapshot(str(experiment.id)))
     assert live.get("event") == "results_update", live
+    assert (live["analysis"], live["metric_name"]) == ("mean", metric["metric_name"])
+    rows = {v["name"]: v for v in live["variants"]}
+    for name in ("control", "treatment"):
+        assert rows[name]["mean"] == pytest.approx(means[name], rel=1e-12)
+    expected = stats.ttest_ind(treatment_values, control_values, equal_var=False)
+    assert abs(rows["treatment"]["p_value"] - expected.pvalue) <= 1e-12
     assert {
         v["name"]: (v["conversion_count"], v["conversion_rate"])
         for v in live["variants"]
     } == {"control": (3, 0.3), "treatment": (4, 0.4)}
 
-    # The sequential analysis is the one the same experiment gets with the
-    # metric as a conversion.
+
+@pytest.mark.regression
+def test_the_sample_size_and_daily_series_of_a_mean_metric_read_its_values(
+    admin_client, mean_experiment
+):
+    """The sample-size plan of a metric analysed as a mean is for its mean
+    per assigned user, from the control's mean and standard deviation over
+    every assigned user (20 and 35.5 among 10 users; for a count, 1, 1 and
+    1), and the last points of its daily series are the means ``/results``
+    reports.  The daily ``conversions`` still count the users who sent its
+    event, 3 and 4."""
+    experiment = mean_experiment
+    body = _results(admin_client, experiment)
+    metric = body["metrics"][0]
+    means = {v["variant_name"]: v["mean"] for v in metric["variants"]}
+    control_values, _ = PER_USER[metric["metric_type"]]
+
+    plan = admin_client.get(f"/api/v1/results/{experiment.id}/sample-size")
+    assert plan.status_code == 200, plan.text
+    plan = plan.json()
+    assert plan["analysed_as"] == "mean"
+    assert (plan["baseline_users"], plan["baseline_rate"]) == (USERS, None)
+    assert plan["baseline_mean"] == pytest.approx(control_values.mean(), rel=1e-12)
+    assert plan["baseline_std_dev"] == pytest.approx(
+        control_values.std(ddof=1), rel=1e-12
+    )
+    assert plan["baseline_mean"] == pytest.approx(means["control"], rel=1e-12)
+
+    daily = admin_client.get(f"/api/v1/results/{experiment.id}/daily")
+    assert daily.status_code == 200, daily.text
+    daily = daily.json()
+    assert daily["analysis"] == "mean"
+    last = {s["variant_name"]: s["cumulative"][-1]["mean"] for s in daily["series"]}
+    assert last == pytest.approx(means, rel=1e-12)
+    buyers = {
+        series["variant_name"]: sum(point["conversions"] for point in series["values"])
+        for series in daily["series"]
+    }
+    assert buyers == {"control": 3, "treatment": 4}
+
+
+@pytest.mark.regression
+def test_the_sequential_analysis_of_a_mean_metric_compares_its_means(
+    admin_client, db_session, mean_experiment
+):
+    """The sequential analysis of a metric analysed as a mean compares its
+    mean per assigned user, as the metric's own row does: the middle of its
+    confidence sequence is the treatment's mean minus the control's, on every
+    assigned user, and it is not the analysis the same experiment gets with
+    the metric as a conversion (the share of buyers)."""
+    experiment = mean_experiment
+    body = _results(admin_client, experiment)
+    metric = body["metrics"][0]
+    means = {v["variant_name"]: v["mean"] for v in metric["variants"]}
     sequential = body["sequential_testing"]
     assert sequential is not None
+    cs = sequential["confidence_sequence"]
+    assert (cs["lower"] + cs["upper"]) / 2 == pytest.approx(
+        means["treatment"] - means["control"], rel=1e-9
+    )
+    assert cs["sample_size"] == 20
+    assert sequential["analysis"] == "mean"
+    assert sequential["metric_id"] == metric["metric_id"]
+    route = admin_client.get(f"/api/v1/results/{experiment.id}/sequential")
+    assert route.status_code == 200, route.text
+    assert route.json()["confidence_sequence"] == cs
+
     db_session.query(Metric).filter(Metric.experiment_id == experiment.id).update(
         {"metric_type": MetricType.CONVERSION}, synchronize_session=False
     )
     db_session.commit()
     as_conversion = _results(admin_client, experiment)
     assert as_conversion["metrics"][0]["analysis"] == "proportion"
-    for block in ("confidence_sequence", "msprt_result"):
-        assert sequential[block] == as_conversion["sequential_testing"][block]
+    assert as_conversion["sequential_testing"]["analysis"] == "proportion"
+    assert as_conversion["sequential_testing"]["confidence_sequence"] != cs
+
+
+@pytest.mark.regression
+def test_the_bayesian_analysis_of_a_mean_metric_compares_its_means(
+    admin_client, db_session, mean_experiment
+):
+    """The Bayesian analysis of a metric analysed as a mean compares its mean
+    per assigned user, as the metric's own row does: each posterior is a
+    Student-t centred on the variant's mean on every assigned user, and the
+    stored prior is not read.  The same experiment with the metric as a conversion gets a Beta
+    over the share of buyers: a Beta(1, 1) prior updated with 3 of 10 and 4
+    of 10."""
+    experiment = mean_experiment
+    body = _results(admin_client, experiment)
+    metric = body["metrics"][0]
+    means = {v["variant_name"]: v["mean"] for v in metric["variants"]}
+    bayesian = body["bayesian_results"]
+    assert bayesian["analysis"] == "mean"
+    assert bayesian["metric_id"] == metric["metric_id"]
+    posteriors = {v["variant_key"]: v["posterior"] for v in bayesian["variant_results"]}
+    assert set(posteriors) == set(means) == {"control", "treatment"}
+    for name, posterior in posteriors.items():
+        assert posterior["mean"] == pytest.approx(means[name], rel=1e-9)
+        assert posterior["family"] == "student_t"
+        assert (posterior["alpha"], posterior["beta"]) == (None, None)
+    route = admin_client.get(f"/api/v1/results/{experiment.id}/bayesian")
+    assert route.status_code == 200, route.text
+    assert [v["posterior"] for v in route.json()["variant_results"]] == [
+        v["posterior"] for v in bayesian["variant_results"]
+    ]
+
+    db_session.query(Metric).filter(Metric.experiment_id == experiment.id).update(
+        {"metric_type": MetricType.CONVERSION}, synchronize_session=False
+    )
+    db_session.commit()
+    as_conversion = _results(admin_client, experiment)["bayesian_results"]
+    assert as_conversion["analysis"] == "proportion"
+    shares = {
+        v["variant_key"]: v["posterior"] for v in as_conversion["variant_results"]
+    }
+    assert (shares["control"]["alpha"], shares["control"]["beta"]) == (4, 8)
+    assert (shares["treatment"]["alpha"], shares["treatment"]["beta"]) == (5, 7)
+    assert shares["control"]["family"] == "beta"
 
 
 #: Values that add nothing to their user's total; the user still bought.
@@ -512,21 +694,33 @@ def unusual_values_winsorized(admin_client, db_session, make_experiment):
 
 
 @pytest.mark.regression
-def test_winsorization_in_the_stored_config_changes_no_number(
+def test_winsorization_below_every_buyer_caps_nothing_and_says_why(
     admin_client, unusual_values_winsorized
 ):
-    """``winsorization`` is stored and applied by no results view (#1735).
-
-    At percentile 50 the treatment's 10^12 would be cut down to its median, 0,
-    if any view applied it; the numbers are the ones the unconfigured
-    experiment gets, 10^12 included.  Adding an outlier cut that reads the
-    config turns this red, and the docs and the limitations row with it.
+    """``winsorization`` at percentile 50 (#1735): 10 of the 12 users have no
+    counted value, so the cap is 0, below both of the treatment's buyers
+    (10^12 and 10).  Capping would set them both to one value, so nothing is
+    capped, the numbers are the ones the unconfigured experiment gets, 10^12
+    included, and ``winsorization`` says why.  (It capped nothing before
+    either, and said nothing: ``test_winsorization_of_a_mean.py`` and
+    ``test_winsorized_mean_every_view.py`` hold what it caps.)
     """
     exp = unusual_values_winsorized
     assert exp.variance_reduction_config["method"] == "winsorization"
 
     metric, control, treatment = _arms(_results(admin_client, exp))
     users = len(NOT_COUNTED) + 1
+    ids = {str(v.id): v.name for v in exp.variants}
+    assert metric["winsorization"]["applied"] is False
+    assert metric["winsorization"]["reason"] == "cap_below_every_positive_value"
+    assert (metric["winsorization"]["percentile"], metric["winsorization"]["cap"]) == (
+        50.0,
+        0.0,
+    )
+    assert {
+        ids[v["variant_id"]]: (v["users_with_value"], v["clipped_users"])
+        for v in metric["winsorization"]["variants"]
+    } == {"control": (0, 0), "treatment": (2, 0)}
     assert metric["analysis"] == "mean"
     assert control["conversions"] == len(NOT_COUNTED)
     assert control["mean"] == 0.0

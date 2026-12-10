@@ -26,6 +26,13 @@ from backend.app.models.feature_flag import FeatureFlag, FeatureFlagStatus
 from backend.app.models.user import User, UserRole
 
 
+@pytest.fixture(autouse=True)
+def _no_environment_requires_approval(monkeypatch):
+    """The mocked session holds no approval policy rows (#2013): nothing is
+    protected, as on every install until approval is turned on."""
+    monkeypatch.setattr("backend.app.api.flag_approval_gate.policies", lambda db: {})
+
+
 class TestFeatureFlagToggleEndpoints:
     """Test cases for feature flag toggle endpoints."""
 

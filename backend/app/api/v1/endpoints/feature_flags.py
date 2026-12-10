@@ -32,6 +32,13 @@ from starlette.concurrency import run_in_threadpool
 from backend.app.api import deps
 from backend.app.api.enum_filters import enum_filter
 from backend.app.api.error_examples import detail_response, server_error_response
+from backend.app.api.flag_approval_gate import (
+    protected_environments,
+    refuse_flag_level_change,
+    refuse_stable_update,
+    refuse_status_change,
+    refuse_turned_on_create,
+)
 from backend.app.api.key_environment import presented_environment
 from backend.app.api.off_loop_route import OffLoopRoute
 from backend.app.api.query_params import MAX_OFFSET, describe_as_int64
@@ -99,6 +106,10 @@ from backend.app.services.feature_flag_service import (
 )
 from backend.app.services.flag_environment_reads import served_flag
 from backend.app.services.flag_environment_service import audit_side_rows
+from backend.app.services.flag_prerequisite_writes import (
+    flag_is_prerequisite,
+    is_prerequisite_violation,
+)
 from backend.app.services.stale_flags import stale_clock, stale_reasons
 
 # Setup logger
@@ -413,6 +424,9 @@ async def create_feature_flag(
         HTTPException 409: Another flag already has this key
         HTTPException 422: The body is not a valid flag
     """
+    # A flag created on, while production requires approval (#2013).
+    refuse_turned_on_create(db, feature_flag_in.is_active)
+
     # Create feature flag service
     feature_flag_service = FeatureFlagService(db)
 
@@ -540,7 +554,7 @@ async def get_feature_flag(
 
 
 def flag_update_record(
-    db: Session, flag: FeatureFlag, current_user: Any
+    db: Session, flag: FeatureFlag, current_user: Any, reason: Optional[str] = None
 ) -> Callable[[FeatureFlag], None]:
     """What an update of *flag* records, for ``update_feature_flag(record=...)``.
 
@@ -549,6 +563,8 @@ def flag_update_record(
     event and ``feature_flag_update``, in the update's own transaction.
     Shared by ``PUT /feature-flags/{id}`` and the routes that change a flag's
     production settings (``flag_environments.py``), so they record the same.
+    *reason*, when given, is the ``feature_flag_update`` entry's (an approved
+    change names its approval request, #2013).
     """
     flag_id = flag.id
     old_flag_snapshot = {
@@ -601,6 +617,7 @@ def flag_update_record(
                 entity_name=updated_flag.name,
                 before=old_value,
                 after=new_value,
+                reason=reason,
             )
 
     return record
@@ -623,6 +640,7 @@ async def update_feature_flag(
     ),
     db: Session = Depends(deps.get_db),
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
     _skip_cache: None = Depends(_skip_cache_ignored),
 ) -> FeatureFlagRead:
     """
@@ -677,9 +695,15 @@ async def update_feature_flag(
     # split and rules lock it too: they are counted with the stored split and
     # rules (#2012), which must likewise be the committed ones. The lock is
     # ``FOR NO KEY UPDATE``, the one ``lock_flag`` takes for the environment
-    # PUT and a promotion.
+    # PUT and a promotion. While an environment requires approval (#2013) it
+    # is taken whatever is sent: what is refused is decided on the committed
+    # row, and a write this update makes is made under the lock.
+    protected = protected_environments(db)
     query = db.query(FeatureFlag).filter(FeatureFlag.id == flag_id)
-    if feature_flag_in.model_fields_set & {*VALUE_FIELDS, *SERVING_FIELDS}:
+    if protected or feature_flag_in.model_fields_set & {
+        *VALUE_FIELDS,
+        *SERVING_FIELDS,
+    }:
         query = query.with_for_update(key_share=True)
     flag = query.first()
     if not flag:
@@ -693,6 +717,10 @@ async def update_feature_flag(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not enough permissions to update this feature flag",
         )
+    # Refused while an environment requires approval (#2013).
+    refuse_stable_update(
+        protected, flag, feature_flag_in.model_dump(exclude_unset=True)
+    )
 
     # If key is being updated, check if it conflicts with another feature flag
     # A direct query on the key: scanning a page of flags missed every flag
@@ -762,6 +790,12 @@ async def update_feature_flag(
             "Feature flag not found",
             "Feature flag not found",
         ),
+        status.HTTP_409_CONFLICT: {
+            "description": (
+                "Other flags require this flag (`code`: `flag_is_prerequisite`); "
+                "nothing was deleted"
+            )
+        },
     },
 )
 async def delete_feature_flag(
@@ -784,6 +818,12 @@ async def delete_feature_flag(
     - An audit record of the deletion is written with it: if the record cannot
       be written, nothing is deleted and the request answers 500
 
+    A flag that other flags require (their prerequisites) is not deleted: the
+    request answers 409 with `code` `flag_is_prerequisite`, a `message`, and
+    `feature_flags`, each `{id, key, name, environments}` (the environments
+    it is on in). Remove it from their prerequisites first. Archiving it is
+    allowed, and keeps those flags off.
+
     **Note**: This operation cannot be undone. For active feature flags, consider
     changing the status to 'archived' instead.
 
@@ -793,6 +833,7 @@ async def delete_feature_flag(
     Raises:
         HTTPException 403: If the user doesn't have permission to delete this feature flag
         HTTPException 404: If the feature flag doesn't exist
+        HTTPException 409: Other flags require this flag; nothing was deleted
         HTTPException 500: The audit record could not be written; nothing was deleted
     """
     # Get feature flag
@@ -811,6 +852,14 @@ async def delete_feature_flag(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Deleting a feature flag needs the {roles} role",
         )
+    # Refused while any environment requires approval (#2013).
+    refuse_flag_level_change(db)
+
+    # A flag other flags require is not deleted (#2014). The database refuses
+    # it too (ON DELETE RESTRICT), for a requirement stored after this read.
+    required = flag_is_prerequisite(db, flag.id)
+    if required is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=required)
 
     # Capture flag info before deletion for audit trail
     deleted_flag_snapshot = {
@@ -868,6 +917,15 @@ async def delete_feature_flag(
             db=db,
             logger=logger,
         )
+    except IntegrityError as e:
+        if not is_prerequisite_violation(e):
+            raise
+        # Required since the read above: rolled back, nothing deleted.
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=flag_is_prerequisite(db, flag_id, refused=True),
+        ) from None
 
     # Return 204 No Content
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -914,6 +972,8 @@ async def activate_feature_flag(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not enough permissions to activate this feature flag",
         )
+    # Refused while production requires approval, whatever the status (#2013).
+    refuse_status_change(db, flag.id)
 
     try:
         new_status = transition(flag.status, FlagVerb.ON)
@@ -1002,6 +1062,8 @@ async def deactivate_feature_flag(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not enough permissions to deactivate this feature flag",
         )
+    # Refused while production requires approval, whatever the status (#2013).
+    refuse_status_change(db, flag.id)
 
     # Already inactive, or archived (which stays archived): nothing to change.
     if flag_status_name(flag.status) == transition(flag.status, FlagVerb.OFF).value:
@@ -1319,8 +1381,10 @@ async def evaluate_feature_flag(
         ``{"key", "enabled", "value", "value_type", "config", "reason"}``
         where ``reason`` is one of ``targeting_rule`` (a rule matched and its
         rollout % decided), ``rollout`` (the global rollout % decided),
-        ``inactive`` (the flag exists but is not ACTIVE: ``enabled`` is false)
-        or ``error``. ``value`` is the flag's ``on_value`` when ``enabled`` is
+        ``inactive`` (the flag exists but is not ACTIVE: ``enabled`` is false),
+        ``prerequisite`` (the flag is on, but a flag it requires does not give
+        this user what it requires: ``enabled`` is false) or ``error``.
+        ``value`` is the flag's ``on_value`` when ``enabled`` is
         true and its ``off_value`` otherwise (for a boolean flag, ``value``
         equals ``enabled``); ``value_type`` is the flag's type. ``config`` is
         always null.
@@ -1406,7 +1470,8 @@ async def evaluate_feature_flag_post(
 
     Body: ``{"user_id": "...", "context": {...}}``. Returns the same
     ``{"key", "enabled", "value", "value_type", "config", "reason"}`` payload
-    as the GET variant: ``value`` is the flag's ``on_value`` when ``enabled``
+    as the GET variant, with the same ``reason`` values, ``prerequisite``
+    included: ``value`` is the flag's ``on_value`` when ``enabled``
     is true and its ``off_value`` otherwise (for a boolean flag, ``value``
     equals ``enabled``); ``value_type`` is the flag's type. ``config`` is
     always null.
@@ -1490,6 +1555,11 @@ async def get_user_flags(
     feature flags for a user session.
 
     **Authentication**: Requires a valid API key in the X-API-Key header.
+
+    A flag that requires other flags (its prerequisites) is true only when
+    each of them gives this user what it requires, in the key's environment;
+    otherwise it is false, as for ``reason: "prerequisite"`` on the evaluate
+    routes.
 
     Returns:
         Dict[str, bool]: Dictionary mapping flag keys to boolean values
@@ -1601,6 +1671,8 @@ async def toggle_feature_flag(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not enough permissions to toggle this feature flag",
         )
+    # Refused while production requires approval, whatever the status (#2013).
+    refuse_status_change(db, flag.id)
 
     # Determine new status based on current status. The column loads as
     # FeatureFlagStatus; a writer may have left a plain string. Normalise to
@@ -1711,6 +1783,8 @@ async def enable_feature_flag(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not enough permissions to enable this feature flag",
         )
+    # Refused while production requires approval, whatever the status (#2013).
+    refuse_status_change(db, flag.id)
 
     # Refused before the try below, whose handler would make it a 500.
     old_status = flag.status
@@ -1812,6 +1886,8 @@ async def disable_feature_flag(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not enough permissions to disable this feature flag",
         )
+    # Refused while production requires approval, whatever the status (#2013).
+    refuse_status_change(db, flag.id)
 
     try:
         old_status = flag.status

@@ -58,6 +58,9 @@ COGNITO_ACCOUNT = NotAudited(
 ROLLOUT = Audited(A.FEATURE_FLAG_UPDATE)
 EXP_UPDATE = Audited(A.EXPERIMENT_UPDATE)
 ACCESS = Audited(A.ROLE_ASSIGN, A.USER_ACTIVATE, A.USER_DEACTIVATE)
+# The two user PUTs also change a name, email address, username or password
+# (#2427); the PATCH cannot.
+USER_PUT = Audited(A.ROLE_ASSIGN, A.USER_ACTIVATE, A.USER_DEACTIVATE, A.USER_UPDATE)
 TOGGLE = Audited(A.TOGGLE_ENABLE, A.TOGGLE_DISABLE)
 
 V1 = "/api/v1"
@@ -69,7 +72,7 @@ INVENTORY = {
     ),
     ("DELETE", f"{V1}/admin/users/{{user_id}}"): Audited(A.USER_DELETE),
     ("PATCH", f"{V1}/admin/users/{{user_id}}"): ACCESS,
-    ("PUT", f"{V1}/admin/users/{{user_id}}"): ACCESS,
+    ("PUT", f"{V1}/admin/users/{{user_id}}"): USER_PUT,
     # A superuser turning off someone else's two-step sign-in (#1812).
     ("DELETE", f"{V1}/admin/users/{{user_id}}/2fa"): Audited(A.USER_2FA_RESET),
     # Erasing one app user's data (#2042): a start entry and a final entry.
@@ -138,12 +141,41 @@ INVENTORY = {
     ),
     # --- a flag's settings per environment (#2011) ---------------------------
     # Staging and development, or production (what the flag's own PUT writes).
+    # Where the environment requires approval (#2013), the approval request
+    # it files instead.
     ("PUT", f"{V1}/feature-flags/{{flag_id}}/environments/{{environment}}"): Audited(
-        A.FEATURE_FLAG_ENVIRONMENT_UPDATE, A.FEATURE_FLAG_UPDATE
+        A.FEATURE_FLAG_ENVIRONMENT_UPDATE,
+        A.FEATURE_FLAG_UPDATE,
+        A.APPROVAL_REQUEST_CREATE,
     ),
     # Into production it also writes what the flag's own PUT writes.
     ("POST", f"{V1}/feature-flags/{{flag_id}}/environments/{{target}}/promote"): (
-        Audited(A.FEATURE_FLAG_PROMOTE, A.FEATURE_FLAG_UPDATE)
+        Audited(
+            A.FEATURE_FLAG_PROMOTE, A.FEATURE_FLAG_UPDATE, A.APPROVAL_REQUEST_CREATE
+        )
+    ),
+    # A superuser's change of an environment's approval setting (#2013); an
+    # empty or same-value body writes none.
+    ("PUT", f"{V1}/environments/{{environment}}"): Audited(A.ENVIRONMENT_POLICY_UPDATE),
+    # --- approval requests (#2013) --------------------------------------------
+    # Approving applies the change: its own entries, as the environment PUT or
+    # the promotion writes them, and the approval's; or the failure's.
+    ("POST", f"{V1}/approval-requests/{{request_id}}/approve"): Audited(
+        A.APPROVAL_REQUEST_APPROVE,
+        A.APPROVAL_REQUEST_FAIL,
+        A.FEATURE_FLAG_ENVIRONMENT_UPDATE,
+        A.FEATURE_FLAG_UPDATE,
+        A.FEATURE_FLAG_PROMOTE,
+    ),
+    ("POST", f"{V1}/approval-requests/{{request_id}}/reject"): Audited(
+        A.APPROVAL_REQUEST_REJECT
+    ),
+    ("POST", f"{V1}/approval-requests/{{request_id}}/cancel"): Audited(
+        A.APPROVAL_REQUEST_CANCEL
+    ),
+    # --- the flags a flag requires (#2014): one update entry per change ------
+    ("PUT", f"{V1}/feature-flags/{{flag_id}}/prerequisites"): Audited(
+        A.FEATURE_FLAG_UPDATE
     ),
     # --- rollout schedules: an entry on the schedule's flag ------------------
     ("POST", f"{V1}/rollout-schedules/"): ROLLOUT,
@@ -249,7 +281,7 @@ INVENTORY = {
     ("POST", f"{V1}/users/me/2fa/recovery-codes"): Audited(
         A.USER_2FA_RECOVERY_REGENERATE
     ),
-    ("PUT", f"{V1}/users/{{user_id}}"): ACCESS,
+    ("PUT", f"{V1}/users/{{user_id}}"): USER_PUT,
     ("DELETE", f"{V1}/users/{{user_id}}"): Audited(A.USER_DELETE),
     # --- LLM experiments -----------------------------------------------------
     ("POST", f"{V1}/llm-experiments/"): LLM,
@@ -368,7 +400,7 @@ def test_the_inventory_is_exact():
         f"unclassified: {sorted(found - set(INVENTORY))}; "
         f"gone: {sorted(set(INVENTORY) - found)}"
     )
-    assert len(INVENTORY) == 126
+    assert len(INVENTORY) == 131
 
 
 #: Where a flag's settings per environment are changed (#2011).

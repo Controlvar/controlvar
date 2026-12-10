@@ -54,6 +54,32 @@ user has the same outcome (nobody converts, or everybody does) still gets a fini
 interval: 0 of 500 against 0 of 500 gives about ±0.0093 around 0 and cannot stop,
 while 0 of 500 against 500 of 500 can.
 
+### A revenue, count, duration or custom metric
+
+When the primary metric is a revenue, count, duration or custom metric, the analysis
+compares its mean per assigned user, on the values the results read for it. A user's
+value is the total of their events' values, or for a count metric their number of
+events, counted within the metric's conversion window when it has one; a user with
+none is 0. The response says `"analysis": "mean"`, where a conversion metric's says
+`"proportion"`, and `metric_id` names the metric. When the experiment stores the method
+`winsorization`, each user's value is capped first, at the cap of the control's and the
+treatment's users together, and `winsorization` says how (see
+[Winsorization](cuped.md#winsorization)); it is `null` otherwise.
+
+The estimate is the treatment's mean minus the control's, and V is
+`s²p (1/n_c + 1/n_t)`, where `s²p` is the variance per user pooled over both arms. The
+mixing variance is `tau_squared` times `s²p`: for a mean, `tau_squared` is a multiple of
+the per-user variance, so the answer is the same in any unit. The interval is in the
+metric's unit and is not clipped. While either arm has fewer than 2 users, or no user's
+value differs from their arm's mean, nothing is measured: `lambda_ratio` is `1`,
+`can_stop` is `false` and `confidence_sequence` is `null`.
+
+The variance is pooled because, when most users have 0 and a few have a lot, an arm's
+own variance moves with its mean, which at an uneven split stops A/A experiments far
+more often than α. With the pooled variance, 2,000 generated A/A experiments on such
+revenue, read 20 times, stop within α at 600 against 5,400 users, 5,400 against 600,
+6,000 against 54,000, 3,000 against 3,000 and 20,000 against 20,000.
+
 ### Alpha Spending (not computed yet)
 
 A group-sequential design with planned interim analyses (O'Brien-Fleming or Pocock
@@ -75,7 +101,7 @@ once it has left draft neither field can be changed (see [Permissions](#permissi
 | `sequential_testing_enabled` | bool | `false` | Turns the analysis on |
 | `sequential_testing_config.method` | `msprt` \| `always_valid` | `msprt` | `always_valid` is an alias of `msprt`: the analysis is mSPRT with a confidence sequence, reports `"method": "msprt"`, and says so in `analysis_notice` |
 | `sequential_testing_config.alpha` | float | `0.05` | The significance level, above 0 and at most 0.2. The stopping boundary is 1/alpha. A value outside the range is refused with `422` |
-| `sequential_testing_config.tau_squared` | float | `0.001` | The mSPRT mixing parameter, above 0 and at most 1 |
+| `sequential_testing_config.tau_squared` | float | `0.001` | The mSPRT mixing parameter, above 0 and at most 1. For a revenue, count, duration or custom metric, a multiple of the per-user variance |
 | `sequential_testing_config.spending_function` | `obrien_fleming` \| `pocock` | `obrien_fleming` | Accepted and stored; no alpha-spending table is computed yet |
 | `sequential_testing_config.planned_looks` | int | `10` | Accepted and stored (1–100); no alpha-spending table is computed yet |
 
@@ -177,6 +203,8 @@ this, abridged; the numbers are illustrative:
 ```json
 {
   "method": "msprt",
+  "metric_id": "3f1c2a90-5b7e-4d1a-9c8e-2f6b0d4e7a11",
+  "analysis": "proportion",
   "msprt_result": {
     "lambda_ratio": 5.73,
     "always_valid_p_value": 0.174,
@@ -238,7 +266,7 @@ The mSPRT is a two-sided test: `stop_for_effect` and `strong_for_effect` mean th
 effect is not zero, whichever way it points. A treatment that is worse than the
 control crosses the boundary exactly as a better one does. The response has no separate
 "worse" value, so read the direction from the `confidence_sequence`, which is the
-difference in rates, treatment minus control:
+difference, treatment minus control, in rates or, for a mean metric, in means:
 
 | `confidence_sequence` | Metric where higher is better | Metric where lower is better (`lower_is_better`) |
 |-----------------------|-------------------------------|---------------------------------------------------|
@@ -253,17 +281,13 @@ mirror images, because the variance is larger at 13%). With a higher-is-better
 metric the first is a win and the second is a harm. The dashboard's banner follows this
 table for a conversion metric: it reads "Ready to stop" in green only for a change in the
 better direction, "Stop — the variant is significantly worse" in red for the other, and a
-neutral message when the interval includes 0.
+neutral message when the interval includes 0. It follows it for a mean metric too when
+the response says `"analysis": "mean"`, and shows the interval as amounts per user.
 
-**Only for conversion metrics.** The analysis counts the users who sent the metric's
-event (the same count the results use for a conversion), whatever the metric's
-`metric_type`, so the `confidence_sequence` is always a difference in the share of users
-who sent the event. For a conversion metric that share is the metric. For a `duration`,
-`count`, `revenue` or `custom` metric it is not: with a lower-is-better metric such as a
-page load time, fewer treatment users sending the event can mean the page broke, not that
-it got faster. The table above therefore does not apply to those metrics, and the
-dashboard's banner does not judge their direction: it shows "Significant change detected
-— direction unknown" and leaves the call to you.
+An older server compared every metric as the share of users who sent its event and does
+not send `analysis`. For its `duration`, `count`, `revenue` or `custom` metric the
+dashboard's banner does not judge the direction: it shows "Significant change detected —
+direction unknown" and leaves the call to you.
 
 ### In the results response
 

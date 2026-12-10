@@ -202,7 +202,7 @@ describe('who may create and run a schedule', () => {
     }
   });
 
-  it.each(['ANALYST', 'VIEWER'])('%s sends no write and only the three reads', async (role) => {
+  it.each(['ANALYST', 'VIEWER'])('%s sends no write and only the five reads', async (role) => {
     signIn(role);
     install({ schedules: [schedule({ status: 'paused' })] });
     await renderPage();
@@ -214,8 +214,10 @@ describe('who may create and run a schedule', () => {
     // Array.from, not a spread: the tests compile to ES5, where spreading a Set gives [].
     expect(Array.from(new Set(reads())).sort()).toEqual([
       '/api/v1/feature-flags/flag-1',
+      '/api/v1/feature-flags/flag-1/prerequisites',
       '/api/v1/rollout-schedules',
       '/api/v1/safety/feature-flags/flag-1/check',
+      '/api/v1/safety/feature-flags/flag-1/config',
     ]);
   });
 });

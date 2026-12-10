@@ -437,10 +437,11 @@ by = [
 ]
 
 [[unit]]
-text = "FlagEvaluation.reason (targeting_rule / rollout / inactive / error, or None) says why the server decided."
+text = "FlagEvaluation.reason (targeting_rule / rollout / inactive / prerequisite / error, or None) says why the server decided."
 by = [
     "test:sdk/python/tests/test_client.py::TestGetFeatureFlag::test_maps_reason_when_present",
     "test:sdk/python/tests/test_client.py::TestGetFeatureFlag::test_reason_is_none_when_absent_or_not_a_string",
+    "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_every_route_answers_every_user_alike",
 ]
 
 [[unit]]

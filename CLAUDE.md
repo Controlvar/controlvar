@@ -45,12 +45,13 @@ pytest backend/tests/integration/  # Integration tests only
 
 # Code quality (ruff replaces black, isort and flake8). The scope is
 # `backend/ modules/ scripts/ tests/acceptance/ tests/ground_truth/
-# tests/usecases/ tests/personas/` -- exactly what `make format` / `make lint`
-# and the lint CI job pass; linting backend/ alone leaves the modules, the
-# repository tooling, the acceptance runner, the ground-truth library, the
-# use-case harness and the persona catalogue unchecked.
-ruff format backend/ modules/ scripts/ tests/acceptance/ tests/ground_truth/ tests/usecases/ tests/personas/        # Format code
-ruff check backend/ modules/ scripts/ tests/acceptance/ tests/ground_truth/ tests/usecases/ tests/personas/ --fix   # Lint and auto-fix (includes import sorting)
+# tests/usecases/ tests/personas/ relay/` -- exactly what `make format` /
+# `make lint` and the lint CI job pass; linting backend/ alone leaves the
+# modules, the repository tooling, the acceptance runner, the ground-truth
+# library, the use-case harness, the persona catalogue and the flag relay
+# unchecked.
+ruff format backend/ modules/ scripts/ tests/acceptance/ tests/ground_truth/ tests/usecases/ tests/personas/ relay/        # Format code
+ruff check backend/ modules/ scripts/ tests/acceptance/ tests/ground_truth/ tests/usecases/ tests/personas/ relay/ --fix   # Lint and auto-fix (includes import sorting)
 mypy backend/app/                             # Type checking: NOT gated, NOT clean (#788)
 make format                 # The two ruff commands above
 make lint                   # Everything the `lint` CI job runs (see below)
@@ -185,7 +186,10 @@ source venv/bin/activate && pytest -m "unit" -v
 
 ### Authentication & Permissions
 - Feature flag and report dependencies are async (use `await`)
-- Experiment dependencies are synchronous
+- Experiment route dependencies (`require_experiment_read`, `require_experiment_list`,
+  `require_experiment_create`, `require_experiment_update`) are async too; the checks
+  a handler calls once the experiment is loaded (`get_experiment_read_access`,
+  `get_experiment_change_access`) are synchronous
 - Use role-based access control (ADMIN, DEVELOPER, ANALYST, VIEWER)
 - Permission checking: `check_permission(user, resource_type, action)`
 - Mock authentication in tests with proper user objects including `hashed_password`
@@ -237,7 +241,7 @@ source venv/bin/activate && pytest -m "unit" -v
 
 #### Feature-flag targeting and assignment eligibility
 - Flag `targeting_rules` are stored in the **dashboard shape** (`{"logical_operator","groups":[{"logical_operator","conditions":[{"attribute","operator","value"}]}]}`, operators like `equals`, `semver_gte`, `in`). `backend/app/core/targeting_adapter.py` normalises that (and the native `TargetingRules` shape) to the Enhanced Rules Engine; the legacy list shape (`[{"type": "context", ...}]`) still takes the old path. `expand_context()` aliases attributes (`country` ↔ `user.country`, nested dicts flatten to dotted keys). Use these helpers anywhere rules are evaluated; do not add a fourth format.
-- SDKs send user attributes as `context` (URL-encoded JSON) on `GET /feature-flags/evaluate/{key}`; responses carry `reason` (`targeting_rule|rollout|inactive|error`).
+- SDKs send user attributes as `context` (URL-encoded JSON) on `GET /feature-flags/evaluate/{key}`; responses carry `reason` (`targeting_rule|rollout|inactive|prerequisite|error`).
 - `GET /api/v1/sdk/ruleset` (beta, #226) serves every flag normalised for server-side SDK-local evaluation, built by `backend/app/services/sdk_ruleset.py`; it requires an API key with the `sdk:ruleset` scope (`backend/app/api/sdk_scope.py`; `backend/tests/smoke/test_sdk_scoped_routes.py` pins which routes need it). `tests/sdk-contract/ruleset-vectors.json` is generated from the server (`python -m backend.scripts.generate_ruleset_vectors`); any change to the rules engine, the targeting adapter or the flag service's evaluation that moves an answer fails `test_sdk_ruleset_vectors.py` until the file is regenerated, and then the SDKs must agree with it.
 - `AssignmentService.assign_user` checks global holdout → mutual exclusion group → experiment targeting for NEW users; ineligible users get HTTP 200 with the control variant and `assigned: false, reason: holdout|mutual_exclusion|targeting`, no assignment row, no exposure.
 - Errors are reported with `POST /api/v1/tracking/errors[/batch]` (API key) → `error_logs`, stamped `request_data.source` `"server"` or `"client"` from the presented key (`report_source`). The safety monitor counts every row except `"client"` ones (`SafetyService.get_error_metrics`, `IS DISTINCT FROM`, so evaluation failures count), divides them by every evaluation of the flag in the same 15-minute window, whichever API key asked (each `GET /feature-flags/user/{user_id}` counts one evaluation per active flag; SDK local-evaluation counts add to it), so `error_rate` follows traffic while `error_count` does not, and rolls back to the config's `rollback_percentage`. Only an `sdk:ruleset` key whose owner can change flags stamps `"server"` (`presented_key_is_server_key`); any other key's reports are stored and shown as `uncounted_error_count`. A new `error_logs` writer must be listed in `backend/tests/smoke/test_error_log_writers.py`. Cadences: `SAFETY_CHECK_INTERVAL_MINUTES`, `ROLLOUT_CHECK_INTERVAL_MINUTES`, `BANDIT_UPDATE_INTERVAL_MINUTES`.
@@ -395,6 +399,11 @@ The `core/permissions.py` module implements a comprehensive RBAC system with fou
   schedule and stage change (against the schedule's flag).
   `backend/tests/smoke/test_flag_change_routes_guarded.py` pins the exact set of
   mutating routes; a new one fails until it is classified there.
+- `PUT /feature-flags/{flag_id}` and `PUT /feature-flags/{flag_id}/environments/{environment}`
+  also take the async route dependency `deps.require_feature_flag_update`
+  (`check_permission`, so a custom role or grant admits), which refuses a role that may
+  not change flags before the path and the body are checked; their
+  `can_act_on_feature_flag` call stays, because `FEATURE_FLAG_SCOPE` needs the flag's owner.
 - Create is gated by the routed, async `deps.can_create_feature_flag`. The other flag
   helpers in `deps.py` (`get_feature_flag_access`, `can_update_feature_flag`,
   `can_delete_feature_flag`) are **not used by any route**; do not build on them.
@@ -406,7 +415,9 @@ The `core/permissions.py` module implements a comprehensive RBAC system with fou
 
 ### Async/Sync Pattern Guidelines
 - **Feature flag and report-related dependencies are asynchronous** (use `await`)
-- **Experiment-related dependencies are synchronous**
+- **Experiment route dependencies are asynchronous too**; `get_experiment_read_access`
+  and `get_experiment_change_access`, called in the handler once the experiment is
+  loaded, are synchronous
 - When testing async functions:
   - Use `@pytest.mark.asyncio` decorator on test functions
   - Use `async def` for test function declarations
@@ -1271,14 +1282,14 @@ python -m alembic -c backend/app/db/alembic.ini current
 ### Code Quality Checks
 ```bash
 # Format and auto-fix backend/, modules/, scripts/, tests/acceptance/,
-# tests/ground_truth/, tests/usecases/ and tests/personas/ in place (ruff:
-# format + lint + import order)
+# tests/ground_truth/, tests/usecases/, tests/personas/ and relay/ in place
+# (ruff: format + lint + import order)
 make format
 
 # The full lint gate, in this order:
 #   ruff check / ruff format --check   backend/ modules/ scripts/ tests/acceptance/
 #                                      tests/ground_truth/ tests/usecases/
-#                                      tests/personas/
+#                                      tests/personas/ relay/
 #   lint-imports                       the core/modules import boundary
 #                                      ([tool.importlinter] in pyproject.toml,
 #                                      backend/lambda/.importlinter)
@@ -1289,7 +1300,7 @@ make format
 #   check_legacy_name.py               the former name only where
 #                                      scripts/legacy_name_keep.toml keeps it
 #   eslint + tsc                       frontend/
-#   hadolint                           the four Dockerfiles
+#   hadolint                           the five Dockerfiles
 #   actionlint                         .github/workflows
 make lint
 

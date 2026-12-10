@@ -39,7 +39,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 # Importing seed_demo_data applies the shared environment defaults (APP_ENV,
 # POSTGRES_*) *before* any backend.app module reads settings, and gives us
 # the helpers we reuse.  The module only runs its seeder under __main__.
-from sqlalchemy import func
+from sqlalchemy import func, or_
 
 # Registers the "Report" class referenced by name in User/Experiment/FeatureFlag
 # relationships; without it the first ORM query fails to configure mappers.
@@ -60,6 +60,7 @@ from backend.app.models.experiment import (
     Variant,
 )
 from backend.app.models.feature_flag import FeatureFlag, FeatureFlagStatus
+from backend.app.models.flag_prerequisite import FlagPrerequisite
 from backend.app.models.metrics.metric import (
     AggregatedMetric,
     ErrorLog,
@@ -505,15 +506,15 @@ def seed_experiments(db, admin_user) -> Dict[str, Experiment]:
                 )
             )
 
-        metric_rows: List[Metric] = []
+        shop_metrics: List[Metric] = []
         for m in spec["metrics"]:
             metric = Metric(experiment_id=exp.id, **m)
             db.add(metric)
-            metric_rows.append(metric)
+            shop_metrics.append(metric)
         db.flush()
 
         if spec["cuped"]:
-            primary = next(m for m in metric_rows if m.is_primary)
+            primary = next(m for m in shop_metrics if m.is_primary)
             exp.variance_reduction_config = VarianceReductionConfig(
                 method=VarianceReductionMethod.CUPED,
                 covariate_metric_id=str(primary.id),
@@ -978,6 +979,20 @@ def reset_shoplab(db) -> Dict[str, int]:
         db.commit()
         counts["experiments"] += 1
         print(f"    Deleted experiment '{exp.key}'.")
+
+    # A flag another flag requires cannot be deleted (#2014): the requirements
+    # on these flags and theirs on others go first, both ways.
+    seeded = [
+        row.id
+        for row in db.query(FeatureFlag.id).filter(FeatureFlag.key.in_(FLAG_KEYS))
+    ]
+    db.query(FlagPrerequisite).filter(
+        or_(
+            FlagPrerequisite.feature_flag_id.in_(seeded),
+            FlagPrerequisite.prerequisite_flag_id.in_(seeded),
+        )
+    ).delete(synchronize_session=False)
+    db.commit()
 
     for flag in db.query(FeatureFlag).filter(FeatureFlag.key.in_(FLAG_KEYS)).all():
         counts["events"] += (

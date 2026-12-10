@@ -3,17 +3,23 @@
 * it is computed on every request: traffic that arrives after the results were
   cached shows there at once, and the route writes nothing to the cache;
 * ``prior_family`` is stored as sent (``beta``, ``normal`` or ``gamma``), and
-  every config is analysed as Beta-Binomial: each variant's posterior is
-  Beta(alpha + converting users, beta + users who did not convert), whatever
-  the family; any other family answers 422.
+  a conversion metric is analysed as Beta-Binomial: each variant's posterior
+  is Beta(alpha + converting users, beta + users who did not convert),
+  whatever the family; any other family answers 422;
+* a revenue, count, duration or custom metric is analysed by its mean per
+  assigned user, with a Student-t posterior, and the stored prior is not
+  read (#2214).
 """
 
 from __future__ import annotations
 
 import uuid
+from fractions import Fraction
+from math import sqrt
 from typing import Dict, Tuple
 
 import pytest
+from scipy.stats import t as student_t
 
 from backend.app.models.experiment import Experiment
 from backend.app.models.user import UserRole
@@ -203,3 +209,92 @@ def test_turning_it_on_changes_neither_the_frequentist_results_nor_the_recommend
     }
     rows = on.json()["bayesian_results"]["variant_results"]
     assert sum(row["probability_to_be_best"] for row in rows) == pytest.approx(1.0)
+
+
+def _mean_traffic(client, key, experiment, prefix, users=24):
+    """Assign ``users`` users; every third sends nothing, the others one event
+    worth 0 or three worth 250, alternately.
+
+    Returns {variant name: (users, [(events, value of each) per sender])}.
+    """
+    names = {str(v["id"]): v["name"] for v in experiment["variants"]}
+    event = experiment["metrics"][0]["event_name"]
+    arms: Dict[str, Tuple[int, list]] = {name: (0, []) for name in names.values()}
+    for i in range(users):
+        user_id = f"{prefix}-{i}"
+        name = names[str(assign(client, key, experiment["key"], user_id)["variant_id"])]
+        n, sent = arms[name]
+        arms[name] = (n + 1, sent)
+        if i % 3 == 0:
+            continue
+        events, value = (3, 250.0) if i % 2 else (1, 0.0)
+        sent.append((events, value))
+        for _ in range(events):
+            track(
+                client,
+                key,
+                user_id,
+                event,
+                experiment_key=experiment["key"],
+                value=value,
+            )
+    return arms
+
+
+@pytest.mark.parametrize("metric_type", ["revenue", "count", "duration", "custom"])
+def test_a_mean_metric_is_analysed_by_each_users_value(client, db_session, metric_type):
+    """#2214: each variant's posterior is a Student-t with N - 2 degrees of
+    freedom, centred on its mean per assigned user with scale sqrt(s2p / n),
+    s2p pooled over both variants, as an oracle written here with fractions
+    computes it; a count metric's value is the user's number of events, any
+    other mean type's their total, and a user with no event is 0.  The stored
+    prior (Beta(2, 3)) is not read."""
+    owner = make_user(db_session, UserRole.ADMIN, superuser=True, tag="bmean")
+    experiment = create_experiment(
+        client,
+        owner,
+        metric_type=metric_type,
+        bayesian_enabled=True,
+        bayesian_config={"alpha": 2.0, "beta": 3.0},
+    )
+    start(client, experiment, owner)
+    key = api_key(client, owner)
+    arms = _mean_traffic(client, key, experiment, f"bmean-{metric_type}")
+    values = {
+        name: [
+            Fraction(events if metric_type == "count" else int(events * value))
+            for events, value in sent
+        ]
+        for name, (_, sent) in arms.items()
+    }
+    users = {name: n for name, (n, _) in arms.items()}
+    means = {name: sum(values[name]) / users[name] for name in arms}
+    within = sum(
+        sum((v - means[name]) ** 2 for v in values[name])
+        + (users[name] - len(values[name])) * means[name] ** 2
+        for name in arms
+    )
+    pooled = within / (sum(users.values()) - len(arms))
+
+    resp = client.get(
+        f"/api/v1/results/{experiment['id']}/bayesian", headers=auth(owner)
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["analysis"] == "mean"
+    assert body["metric_id"] == experiment["metrics"][0]["id"]
+    rows = {row["variant_key"]: row["posterior"] for row in body["variant_results"]}
+    assert set(rows) == set(arms)
+    q = student_t.ppf(0.975, sum(users.values()) - len(arms))
+    for name, posterior in rows.items():
+        sigma = sqrt(float(pooled / users[name]))
+        mean = float(means[name])
+        assert posterior["family"] == "student_t"
+        assert (posterior["alpha"], posterior["beta"]) == (None, None)
+        assert posterior["mean"] == pytest.approx(mean, rel=1e-12, abs=1e-12)
+        assert posterior["credible_interval_lower"] == pytest.approx(
+            mean - q * sigma, rel=1e-9, abs=1e-9
+        )
+        assert posterior["credible_interval_upper"] == pytest.approx(
+            mean + q * sigma, rel=1e-9, abs=1e-9
+        )

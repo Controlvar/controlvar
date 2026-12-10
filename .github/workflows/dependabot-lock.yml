@@ -19,10 +19,15 @@ name: Dependabot lock refresh
 #
 # WHAT IT WILL NOT DO: run anything from the pull request's branch. `make lock`
 # would execute the branch's Makefile, so the uv invocations below are spelled
-# out here instead and must be kept in step with the `lock-runtime` and
-# `lock-modules` targets. The uv version is READ from the Makefile rather than
-# copied, because a second copy of a pinned version is the drift this
-# repository keeps being bitten by.
+# out here instead and must be kept in step with the `lock-runtime`,
+# `lock-modules` and `lock-relay` targets (a test holds the relay's equal). The
+# uv version is READ from the Makefile rather than copied, because a second
+# copy of a pinned version is the drift this repository keeps being bitten by.
+#
+# The flag relay's lock (relay/requirements.lock) is resolved with runtime.lock
+# as a constraint, so it is regenerated after runtime.lock on every branch
+# this processes, and a branch that bumps only relay/requirements.txt is
+# processed too.
 
 on:
   workflow_dispatch:
@@ -110,7 +115,8 @@ jobs:
                     | select(.author.login == "app/dependabot")
                     | select(any(.files[].path;
                         . == "backend/requirements/runtime.txt"
-                        or . == "modules/requirements.txt"))
+                        or . == "modules/requirements.txt"
+                        or . == "relay/requirements.txt"))
                     | .number' > /tmp/prs.txt
           fi
           echo "candidates: $(tr '\n' ' ' < /tmp/prs.txt)"
@@ -196,6 +202,19 @@ jobs:
                   exit 4
                 fi
               fi
+              # After runtime.lock, which is its constraint. The flags must
+              # match the `lock-relay` target.
+              if [ -f relay/requirements.txt ]; then
+                if ! uv pip compile relay/requirements.txt \
+                  --universal --generate-hashes --python-version 3.11 \
+                  --constraint backend/requirements/runtime.lock \
+                  --custom-compile-command "make lock" \
+                  -o relay/requirements.lock; then
+                  echo "#$PR: the flag relay's dependencies do not resolve"
+                  git checkout -- .
+                  exit 4
+                fi
+              fi
 
               CHANGED=$(git diff --name-only)
               if [ -z "$CHANGED" ]; then
@@ -205,7 +224,7 @@ jobs:
 
               # A regeneration that touched anything but a lock file means one
               # of the commands above did something unintended.
-              UNEXPECTED=$(echo "$CHANGED" | grep -vE '^(backend/requirements/runtime\.lock|modules/requirements\.lock)$' || true)
+              UNEXPECTED=$(echo "$CHANGED" | grep -vE '^(backend/requirements/runtime\.lock|modules/requirements\.lock|relay/requirements\.lock)$' || true)
               if [ -n "$UNEXPECTED" ]; then
                 echo "::error::#$PR: regeneration touched unexpected files:"
                 echo "$UNEXPECTED"
@@ -225,6 +244,9 @@ jobs:
               git add backend/requirements/runtime.lock
               if [ -f modules/requirements.lock ]; then
                 git add modules/requirements.lock
+              fi
+              if [ -f relay/requirements.lock ]; then
+                git add relay/requirements.lock
               fi
               git commit \
                 -m "chore(deps): regenerate the requirements locks" \

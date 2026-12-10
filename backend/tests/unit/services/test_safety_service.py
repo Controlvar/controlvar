@@ -239,8 +239,9 @@ class TestSafetyService:
         self.db.query.return_value.filter.return_value.first.return_value = (
             mock_feature_flag
         )
-        # execute_rollback locks the row (`with_for_update`) before updating it
-        self.db.query.return_value.filter.return_value.with_for_update.return_value.first.return_value = mock_feature_flag
+        # execute_rollback locks the row (`with_for_update`) and re-reads it
+        # (`populate_existing`) before updating it
+        self.db.query.return_value.filter.return_value.with_for_update.return_value.populate_existing.return_value.first.return_value = mock_feature_flag
 
         # Patch the RollbackResponse creation - we'll use the actual class but control the validation
         with patch.object(

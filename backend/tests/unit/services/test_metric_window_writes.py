@@ -57,9 +57,16 @@ from backend.app.services.experiment_service import ExperimentService
 pytestmark = pytest.mark.unit
 
 FIELD = "conversion_window_hours"
+#: Columns of a metric row that no writer carries yet, so no list below is held
+#: to them: not written yet. The library metric a metric was copied from
+#: (#2213) has its column, and no request can set it.
+#: ``test_a_column_not_written_yet_is_no_field_a_request_sends`` fails the day
+#: ``MetricBase`` takes one; it then leaves this set and every list below must
+#: carry it.
+NOT_WRITTEN_YET = {"library_metric_id"}
 #: A metric row's columns that are not part of its definition: a save re-creates
-#: them, or they are the experiment's.
-NOT_A_DEFINITION = {"id", "experiment_id", "created_at", "updated_at"}
+#: them, or they are the experiment's; and the ones not written yet.
+NOT_A_DEFINITION = {"id", "experiment_id", "created_at", "updated_at", *NOT_WRITTEN_YET}
 COLUMNS = sorted(
     c.name for c in Metric.__table__.columns if c.name not in NOT_A_DEFINITION
 )
@@ -236,6 +243,16 @@ def test_the_definition_covers_every_column():
     then each list below says whether it carries it."""
     assert sorted(_definition()) == COLUMNS
     assert FIELD in COLUMNS
+
+
+def test_a_column_not_written_yet_is_no_field_a_request_sends():
+    """A column is left out of the lists below only while no request can set
+    it. Once ``MetricBase`` has the field, it is written: take it out of
+    ``NOT_WRITTEN_YET``, and each list here must carry it."""
+    columns = {c.name for c in Metric.__table__.columns}
+    assert NOT_WRITTEN_YET <= columns, sorted(NOT_WRITTEN_YET - columns)
+    sent = sorted(NOT_WRITTEN_YET & set(MetricBase.model_fields))
+    assert sent == [], f"written now, so no longer exempt: {sent}"
 
 
 def test_create_writes_every_column():

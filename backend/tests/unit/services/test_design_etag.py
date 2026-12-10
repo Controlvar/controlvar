@@ -33,6 +33,7 @@ from pydantic import BaseModel
 
 from backend.app.models.experiment import Experiment, Metric, Variant
 from backend.app.models.experiment import MetricType as RowMetricType
+from backend.app.models.guardrail import Guardrail
 from backend.app.schemas import visual as visual_schema
 from backend.app.schemas.experiment import MetricBase, VariantBase
 from backend.app.schemas.visual import VisualChanges, VisualConfig
@@ -135,9 +136,9 @@ BASE_DESIGN = {
 #: and editor_url, a page's match and url, a click goal's 5 and a page view's
 #: 4); the control's 6 (its visual_changes is null, a leaf); variant B's 5
 #: plus its visual_changes' 17 (version, and set_text 3, set_attribute 4,
-#: set_image 4, hide 2, set_style 3); and the metric's 11 (its conversion
-#: window is null, a leaf).
-LEAVES = 2 + 13 + 6 + 5 + 17 + 11
+#: set_image 4, hide 2, set_style 3); and the metric's 12 (its conversion
+#: window and its guardrail are null, a leaf each).
+LEAVES = 2 + 13 + 6 + 5 + 17 + 12
 
 #: Leaves the etag deliberately does not cover: none.
 EXCLUDED: typing.FrozenSet[str] = frozenset()
@@ -199,18 +200,43 @@ def _as_data():
 
 
 def _rows(data) -> Experiment:
-    """An unsaved experiment with its variant and metric rows, from *data*."""
+    """An unsaved experiment with its variant and metric rows, from *data*.
+    A metric's ``guardrail`` is a row of its own (``_guardrails``)."""
     experiment = Experiment(
         targeting_rules=data["targeting_rules"],
         mutual_exclusion_group_id=data["mutual_exclusion_group_id"],
         visual_config=data["visual_config"],
+        # A stored row reads 100 unless set (#1932); an unsaved one has no
+        # value until it is inserted, so it is set here as a row has it.
+        coverage_percentage=data.get("coverage_percentage", 100),
     )
     experiment.variants = [Variant(**variant) for variant in data["variants"]]
     experiment.metric_definitions = [
-        Metric(**{**metric, "metric_type": RowMetricType(metric["metric_type"])})
+        Metric(
+            id=uuid.uuid5(uuid.NAMESPACE_OID, metric["name"]),
+            **{
+                **{k: v for k, v in metric.items() if k != "guardrail"},
+                "metric_type": RowMetricType(metric["metric_type"]),
+            },
+        )
         for metric in data["metrics"]
     ]
     return experiment
+
+
+def _guardrails(experiment: Experiment, data) -> dict:
+    """Each metric's guardrail row in *data*, by the metric's id, as the
+    service reads them."""
+    return {
+        row.id: Guardrail(metric_id=row.id, **metric["guardrail"])
+        for row, metric in zip(experiment.metric_definitions, data["metrics"])
+        if metric.get("guardrail") is not None
+    }
+
+
+def _etag(data):
+    experiment = _rows(data)
+    return visual.design_etag(experiment, _guardrails(experiment, data))
 
 
 def _parts(path):
@@ -259,6 +285,9 @@ def _with_leaf_changed(data, path):
     elif parts[-1] == "conversion_window_hours" and holder[parts[-1]] is None:
         # A window, where the base design has none.
         holder["conversion_window_hours"] = 24
+    elif parts[-1] == "guardrail" and holder[parts[-1]] is None:
+        # A guardrail, where the base design has none.
+        holder["guardrail"] = dict(GUARDRAIL)
     else:
         holder[parts[-1]] = _mutated(holder[parts[-1]])
     return data
@@ -279,8 +308,8 @@ def test_changing_any_leaf_changes_the_etag(path):
     if path in EXCLUDED:
         pytest.skip("deliberately outside the etag")
     data = _as_data()
-    before = visual.design_etag(_rows(data))
-    after = visual.design_etag(_rows(_with_leaf_changed(data, path)))
+    before = _etag(data)
+    after = _etag(_with_leaf_changed(data, path))
     assert before is not None
     assert after != before, f"{path}: etag unchanged"
 
@@ -341,6 +370,46 @@ def test_a_metric_s_window_is_hashed_only_when_set():
     assert len(set(etags)) == 3, etags
 
 
+#: A metric's guardrail as a request sets it (#2218).
+GUARDRAIL = {"max_harm_percent": 2.0, "action": "alert", "min_users": 1000}
+
+
+@pytest.mark.regression
+def test_a_metric_s_guardrail_is_hashed_only_when_set():
+    """#2218's ``guardrail`` is part of the design, its definition only, and
+    left out of a metric that has none: a design without one keeps its etag,
+    and setting it, or changing any of its three fields, changes the etag."""
+    data = _as_data()
+    (metric,) = visual.design_document(_rows(data), {})["metrics"]
+    assert visual.DESIGN_METRIC_GUARDRAIL not in metric
+    assert _etag(data) == BASE_ETAG
+    etags = [_etag(data)]
+    for changes in (
+        {},
+        {"max_harm_percent": 3.0},
+        {"action": "pause"},
+        {"min_users": 2000},
+    ):
+        guarded = copy.deepcopy(data)
+        guarded["metrics"][0]["guardrail"] = {**GUARDRAIL, **changes}
+        etags.append(_etag(guarded))
+    assert len(set(etags)) == 5, etags
+
+
+def test_a_guardrail_s_last_check_is_not_part_of_the_design():
+    """The scheduler's writes (state, reason, reading, when) never move the
+    etag the dashboard holds."""
+    data = copy.deepcopy(_as_data())
+    data["metrics"][0]["guardrail"] = dict(GUARDRAIL)
+    experiment = _rows(data)
+    guardrails = _guardrails(experiment, data)
+    before = visual.design_etag(experiment, guardrails)
+    (row,) = guardrails.values()
+    row.state, row.reason, row.reading = "breached", None, {"margin": 1.0}
+    assert visual.design_etag(experiment, guardrails) == before
+    assert set(visual.DESIGN_GUARDRAIL_FIELDS) == set(GUARDRAIL)
+
+
 # --- the classification ------------------------------------------------------
 
 
@@ -372,7 +441,9 @@ def test_every_row_column_is_classified_for_the_etag(model, columns):
         (VariantBase, visual.DESIGN_VARIANT_COLUMNS),
         (
             MetricBase,
-            visual.DESIGN_METRIC_COLUMNS + visual.DESIGN_METRIC_COLUMNS_WHEN_SET,
+            visual.DESIGN_METRIC_COLUMNS
+            + visual.DESIGN_METRIC_COLUMNS_WHEN_SET
+            + (visual.DESIGN_METRIC_GUARDRAIL,),
         ),
     ],
     ids=["variant", "metric"],
@@ -420,8 +491,35 @@ def test_every_experiment_column_is_classified_for_the_etag():
     columns = {column.name for column in Experiment.__table__.columns}
     design = set(visual.DESIGN_EXPERIMENT_FIELDS)
     when_set = set(visual.DESIGN_EXPERIMENT_FIELDS_WHEN_SET)
-    classified = design | when_set | set(NOT_DESIGN)
+    unless = set(visual.DESIGN_EXPERIMENT_FIELDS_UNLESS)
+    classified = design | when_set | unless | set(NOT_DESIGN)
     assert columns - classified == set(), "classify these columns for the etag"
     assert classified - columns == set(), "these are not Experiment columns"
     assert design & set(NOT_DESIGN) == set()
     assert when_set & (design | set(NOT_DESIGN)) == set()
+    assert unless & (design | when_set | set(NOT_DESIGN)) == set()
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("percentage", [37, 50, 1])
+def test_traffic_coverage_is_hashed_only_when_not_100(percentage):
+    """#1932's ``coverage_percentage`` is part of the design, left out at 100,
+    the value every experiment had before it existed: a design at 100 keeps
+    ``BASE_ETAG``, and any other value changes it."""
+    data = _as_data()
+    full = _rows(data)
+    assert full.coverage_percentage == 100
+    assert "coverage_percentage" not in visual.design_document(full)
+    assert visual.design_etag(full) == BASE_ETAG
+    covered = _rows({**data, "coverage_percentage": percentage})
+    assert visual.design_document(covered)["coverage_percentage"] == percentage
+    assert visual.design_etag(covered) != BASE_ETAG
+
+
+def test_a_row_without_a_coverage_value_does_not_read_as_100():
+    """A row whose value is missing hashes it as null, so its etag is not the
+    one a design at 100 has."""
+    data = _as_data()
+    missing = _rows({**data, "coverage_percentage": None})
+    assert visual.design_document(missing)["coverage_percentage"] is None
+    assert visual.design_etag(missing) != BASE_ETAG

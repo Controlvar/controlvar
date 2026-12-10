@@ -14,6 +14,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.app.api import deps
+from backend.app.api.flag_approval_gate import (
+    ALWAYS,
+    IF_ACTIVE,
+    NEVER,
+    refuse_rollout_change,
+)
 from backend.app.api.off_loop_route import OffLoopRoute
 from backend.app.api.query_params import MAX_OFFSET, describe_as_int64
 from backend.app.core.logging import get_logger
@@ -82,6 +88,7 @@ def _schedule_dates_refused() -> RequestValidationError:
 def _require_update_on_flag(
     db: Session,
     user: User,
+    protected: str,
     *,
     flag_id: Optional[UUID] = None,
     schedule_id: Optional[UUID] = None,
@@ -94,7 +101,14 @@ def _require_update_on_flag(
     whichever id the route has: the flag itself (create), the schedule, or the
     stage (stage -> schedule -> flag).  Called before each route's ``try``, whose
     ``except Exception`` would otherwise turn these 404s and 403s into 500s.
+
+    *protected* says when the change is refused while production requires
+    approval for flag changes (#2013; schedules write production only):
+    ``ALWAYS`` (activate, resume, a manual advance), ``IF_ACTIVE`` (a change
+    to the schedule or its stages while the schedule is active) or ``NEVER``.
+    Each route passes exactly one; there is no default.
     """
+    schedule = None
     if stage_id is not None:
         stage = db.query(RolloutStage).filter(RolloutStage.id == stage_id).first()
         if stage is None:
@@ -124,6 +138,7 @@ def _require_update_on_flag(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not enough permissions to change this feature flag's rollout",
         )
+    refuse_rollout_change(db, protected, schedule)
     return flag
 
 
@@ -177,7 +192,8 @@ def create_rollout_schedule(
     This endpoint allows users to create a gradual rollout schedule for a feature flag.
     A schedule consists of multiple stages with defined criteria for progression.
     """
-    flag = _require_update_on_flag(db, current_user, flag_id=data.feature_flag_id)
+    flag_id = data.feature_flag_id
+    flag = _require_update_on_flag(db, current_user, NEVER, flag_id=flag_id)
     before = audit_snapshot(EntityType.FEATURE_FLAG, flag)
     try:
         schedule = RolloutService.create_rollout_schedule(
@@ -315,7 +331,7 @@ def update_rollout_schedule(
     `POST /api/v1/rollout-schedules/{schedule_id}/stages` and change one with
     `PUT /api/v1/rollout-schedules/stages/{stage_id}`.
     """
-    flag = _require_update_on_flag(db, current_user, schedule_id=schedule_id)
+    flag = _require_update_on_flag(db, current_user, IF_ACTIVE, schedule_id=schedule_id)
     before = audit_snapshot(EntityType.FEATURE_FLAG, flag)
     try:
         schedule = RolloutService.update_rollout_schedule(
@@ -377,7 +393,7 @@ def delete_rollout_schedule(
     This endpoint allows deletion of a rollout schedule. Active schedules
     cannot be deleted and must be paused or cancelled first.
     """
-    flag = _require_update_on_flag(db, current_user, schedule_id=schedule_id)
+    flag = _require_update_on_flag(db, current_user, NEVER, schedule_id=schedule_id)
     before = audit_snapshot(EntityType.FEATURE_FLAG, flag)
     try:
         success = RolloutService.delete_rollout_schedule(
@@ -421,7 +437,7 @@ def activate_rollout_schedule(
     This endpoint transitions a schedule from DRAFT or PAUSED to ACTIVE status,
     which enables its automatic processing by the scheduler.
     """
-    flag = _require_update_on_flag(db, current_user, schedule_id=schedule_id)
+    flag = _require_update_on_flag(db, current_user, ALWAYS, schedule_id=schedule_id)
     before = audit_snapshot(EntityType.FEATURE_FLAG, flag)
     try:
         schedule = RolloutService.activate_rollout_schedule(
@@ -470,7 +486,7 @@ def pause_rollout_schedule(
     This endpoint transitions a schedule from ACTIVE to PAUSED status,
     which temporarily suspends its processing by the scheduler.
     """
-    flag = _require_update_on_flag(db, current_user, schedule_id=schedule_id)
+    flag = _require_update_on_flag(db, current_user, NEVER, schedule_id=schedule_id)
     before = audit_snapshot(EntityType.FEATURE_FLAG, flag)
     try:
         schedule = RolloutService.pause_rollout_schedule(
@@ -513,7 +529,7 @@ def cancel_rollout_schedule(
     This endpoint transitions a schedule to CANCELLED status,
     which permanently stops its processing by the scheduler.
     """
-    flag = _require_update_on_flag(db, current_user, schedule_id=schedule_id)
+    flag = _require_update_on_flag(db, current_user, NEVER, schedule_id=schedule_id)
     before = audit_snapshot(EntityType.FEATURE_FLAG, flag)
     try:
         schedule = RolloutService.cancel_rollout_schedule(
@@ -560,7 +576,7 @@ def add_rollout_stage(
     This endpoint allows adding a new stage to an existing rollout schedule.
     The stage defines a target percentage and criteria for activation.
     """
-    flag = _require_update_on_flag(db, current_user, schedule_id=schedule_id)
+    flag = _require_update_on_flag(db, current_user, IF_ACTIVE, schedule_id=schedule_id)
     before = audit_snapshot(EntityType.FEATURE_FLAG, flag)
     try:
         stage = RolloutService.add_rollout_stage(
@@ -611,7 +627,7 @@ def update_rollout_stage(
     This endpoint allows updating the properties of a rollout stage,
     including its target percentage and trigger criteria.
     """
-    flag = _require_update_on_flag(db, current_user, stage_id=stage_id)
+    flag = _require_update_on_flag(db, current_user, IF_ACTIVE, stage_id=stage_id)
     before = audit_snapshot(EntityType.FEATURE_FLAG, flag)
     try:
         stage = RolloutService.update_rollout_stage(
@@ -661,7 +677,7 @@ def delete_rollout_stage(
     This endpoint allows deletion of a pending rollout stage.
     Stages that are already in progress or completed cannot be deleted.
     """
-    flag = _require_update_on_flag(db, current_user, stage_id=stage_id)
+    flag = _require_update_on_flag(db, current_user, NEVER, stage_id=stage_id)
     before = audit_snapshot(EntityType.FEATURE_FLAG, flag)
     try:
         success = RolloutService.delete_rollout_stage(
@@ -705,7 +721,7 @@ def manually_advance_stage(
     This endpoint allows manually triggering a stage transition
     for stages with manual trigger types.
     """
-    flag = _require_update_on_flag(db, current_user, stage_id=stage_id)
+    flag = _require_update_on_flag(db, current_user, ALWAYS, stage_id=stage_id)
     before = audit_snapshot(EntityType.FEATURE_FLAG, flag)
     try:
         stage = RolloutService.manually_advance_stage(

@@ -196,6 +196,12 @@ WRITTEN_ACTION_TYPES: frozenset = frozenset(
         ActionType.FEATURE_FLAG_DEACTIVATE,
         ActionType.FEATURE_FLAG_ENVIRONMENT_UPDATE,
         ActionType.FEATURE_FLAG_PROMOTE,
+        ActionType.APPROVAL_REQUEST_CREATE,
+        ActionType.APPROVAL_REQUEST_APPROVE,
+        ActionType.APPROVAL_REQUEST_REJECT,
+        ActionType.APPROVAL_REQUEST_CANCEL,
+        ActionType.APPROVAL_REQUEST_FAIL,
+        ActionType.ENVIRONMENT_POLICY_UPDATE,
         ActionType.EXPERIMENT_CREATE,
         ActionType.EXPERIMENT_UPDATE,
         ActionType.EXPERIMENT_DELETE,
@@ -207,7 +213,10 @@ WRITTEN_ACTION_TYPES: frozenset = frozenset(
         ActionType.VISUAL_EDITOR_SESSION_OPENED,
         ActionType.VISUAL_EDITOR_SESSION_CLOSED,
         ActionType.VISUAL_EDITOR_TICKET_REUSED,
+        ActionType.GUARDRAIL_BREACHED,
+        ActionType.GUARDRAIL_NOT_MEASURED,
         ActionType.USER_CREATE,
+        ActionType.USER_UPDATE,
         ActionType.USER_DELETE,
         ActionType.USER_LOGIN,
         ActionType.USER_ACTIVATE,
@@ -234,6 +243,8 @@ WRITTEN_ACTION_TYPES: frozenset = frozenset(
         ActionType.SAFETY_CONFIG_UPDATE,
         ActionType.APP_USER_ERASE_STARTED,
         ActionType.APP_USER_ERASED,
+        ActionType.RETENTION_DELETE_STARTED,
+        ActionType.RETENTION_DELETED,
     }
 )
 
@@ -293,6 +304,9 @@ SYSTEM_OPERATOR_CLI = AuditActor(id=None, email="system:operator-cli")
 #: that link is presented again after it was used (#1545): nobody signed in
 #: sends that request.
 SYSTEM_VISUAL_EDITOR = AuditActor(id=None, email="system:visual-editor")
+#: Deleting ended experiments' assignments and events by age (#2042): a run
+#: the platform starts on its own.
+SYSTEM_DATA_RETENTION = AuditActor(id=None, email="system:data-retention")
 
 #: The reserved ``user_email`` values of the system actors.
 SYSTEM_ACTOR_EMAILS: frozenset = frozenset(
@@ -305,6 +319,7 @@ SYSTEM_ACTOR_EMAILS: frozenset = frozenset(
         SYSTEM_SSO_SYNC,
         SYSTEM_OPERATOR_CLI,
         SYSTEM_VISUAL_EDITOR,
+        SYSTEM_DATA_RETENTION,
     )
 )
 

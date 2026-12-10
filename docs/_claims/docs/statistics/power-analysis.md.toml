@@ -36,8 +36,11 @@ by = [
 ]
 
 [[unit]]
-text = "Through the API you can also plan a metric that is an average per user, such as order value, from its mean: see Planning a mean."
-by = ["test:backend/tests/unit/api/test_power_mean_baseline.py::test_a_mean_above_one_is_planned_in_its_own_units"]
+text = "In the dashboard and through the API you can also plan a metric that is an average per user, such as order value, from its mean: see Planning a mean."
+by = [
+    "test:backend/tests/unit/api/test_power_mean_baseline.py::test_a_mean_above_one_is_planned_in_its_own_units",
+    "test:frontend/src/tests/pages/power-calculator-mean.test.tsx::asks for the mean and standard deviation per user in place of the baseline rate",
+]
 
 [[unit]]
 text = "2. Minimum Detectable Effect (MDE)"
@@ -84,6 +87,21 @@ by = [
     "journey:power-calculator#three-variants",
     "journey:power-calculator#four-variants",
     "journey:power-calculator#effect-five",
+]
+
+[[unit]]
+text = "For a metric that is an average per user, such as revenue, a count or a duration, set Metric Type to Mean per user (revenue, count or duration)."
+by = ["test:frontend/src/tests/pages/power-calculator-mean.test.tsx::asks for the mean and standard deviation per user in place of the baseline rate"]
+
+[[unit]]
+text = "Baseline Mean per User and Standard Deviation per User then take the place of the baseline rate's slider: the metric's average per assigned user before the change, and how much it varies between users, in its own units, users with none counted as 0."
+by = ["test:frontend/src/tests/pages/power-calculator-mean.test.tsx::asks for the mean and standard deviation per user in place of the baseline rate"]
+
+[[unit]]
+text = "The size is the one in Planning a mean, and MDE (absolute) is in the metric's units, not percentage points: a 10% effect on a mean of 45 with a standard deviation of 12 (the defaults) is +4.5, from 45 to 49.5, and needs 112 users per variant."
+by = [
+    "test:frontend/src/tests/pages/power-calculator-mean.test.tsx::plans the default mean as the server does, with the effect in the metric units",
+    "test:backend/tests/unit/scripts/test_power_vectors.py::test_each_mean_case_is_statsmodels_rounded_up",
 ]
 
 [[unit]]
@@ -254,6 +272,15 @@ text = "The results page is cached for up to five minutes and the tab is not, so
 by = ["test:backend/tests/integration/api/test_sample_size_tab_route.py::test_the_tab_is_not_cached_and_the_results_are"]
 
 [[unit]]
+text = "For a revenue, count, duration or custom metric, the control's mean and standard deviation per assigned user instead, users with none counted as 0, read as the results read the metric's values; you can type the two instead (baseline_mean and baseline_std_dev)."
+by = [
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_mean_metric_is_planned_on_its_mean_and_spread_per_user",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_sent_baseline_mean_and_standard_deviation_are_planned_from",
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_sample_size_and_daily_series_of_a_mean_metric_read_its_values",
+    "test:backend/tests/integration/api/test_metric_window_results.py::test_every_view_counts_the_window_for_a_revenue_primary",
+]
+
+[[unit]]
 text = "MDE: the effect saved with the experiment, its primary metric's expected_effect, when it is above 0 and below 1; otherwise 5% relative."
 by = [
     "test:backend/tests/integration/api/test_planned_sample_effect.py::test_the_planned_sample_uses_the_primary_metrics_planned_effect",
@@ -305,19 +332,12 @@ text = "Progress is the smallest variant's users against the planned number, and
 by = ["test:backend/tests/integration/api/test_results_sample_size_api.py::test_plans_from_the_observed_control_rate_and_counts_the_smallest_arm"]
 
 [[unit]]
-text = "The tab plans a conversion rate (a two-proportion test) whatever the metric's type, and it says so."
-by = ["test:backend/tests/integration/api/test_results_sample_size_api.py::test_plans_from_the_observed_control_rate_and_counts_the_smallest_arm"]
-
-[[unit]]
-text = "For a revenue, count, duration or custom metric, which the results analyse as a mean per user, the plan is for the share of users who send its event."
+text = "The tab plans a conversion metric as a conversion rate (a two-proportion test), and a revenue, count, duration or custom metric as its mean per assigned user, as the results analyse it (analysed_as mean): the formula of Planning a mean, with the difference the MDE times the baseline mean's size."
 by = [
-    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_other_analyses_of_a_revenue_metric_stay_on_the_share_of_buyers",
-    "test:backend/tests/unit/services/test_revenue_per_user_routing.py::test_the_results_analyse_every_type_but_conversion_as_a_mean",
+    "test:backend/tests/integration/api/test_results_sample_size_api.py::test_plans_from_the_observed_control_rate_and_counts_the_smallest_arm",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_mean_metric_is_planned_on_its_mean_and_spread_per_user",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_every_mean_type_is_planned_as_a_mean",
 ]
-
-[[unit]]
-text = "To plan the mean per user itself, send metric_type mean to POST /api/v1/power/sample-size: see Planning a mean."
-by = ["test:backend/tests/unit/api/test_power_mean_baseline.py::test_a_mean_above_one_is_planned_in_its_own_units"]
 
 [[unit]]
 text = "Nothing typed on the tab is saved."
@@ -355,6 +375,15 @@ by = [
     "test:backend/tests/integration/api/test_results_sample_size_api.py::test_no_assignments_answers_200_with_nulls",
     "test:backend/tests/integration/api/test_results_sample_size_api.py::test_no_control_conversions",
     "test:backend/tests/integration/api/test_results_sample_size_api.py::test_every_control_user_converted",
+]
+
+[[unit]]
+text = "For a mean the reasons are no users in control, a control mean of 0 so far (control_mean_zero: no effect is relative to it) and a control whose values do not vary, or only one control user so far (control_std_dev_zero)."
+by = [
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_control_with_no_users_gives_no_control_data",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_control_mean_of_zero_gives_control_mean_zero",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_control_whose_values_do_not_vary_gives_control_std_dev_zero",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_one_control_user_gives_control_std_dev_zero",
 ]
 
 [[unit]]
@@ -415,15 +444,15 @@ text = "Planning a mean"
 by = ["exempt:label"]
 
 [[unit]]
-text = "The dashboard's Power Calculator plans conversion rates only."
-by = ["test:frontend/src/tests/pages/power-calculator-names.test.tsx"]
+text = "The dashboard's Power Calculator plans a mean when its Metric Type is Mean per user (revenue, count or duration): see The Power Calculator in the dashboard."
+by = ["test:frontend/src/tests/pages/power-calculator-mean.test.tsx::asks for the mean and standard deviation per user in place of the baseline rate"]
 
 [[unit]]
-text = "Through the API, send \"metric_type\": \"mean\" to plan a metric that is an average per user, such as order value."
+text = "Through the API, send \"metric_type\": \"mean\" to plan a metric that is an average per user, such as revenue per user."
 by = ["test:backend/tests/unit/api/test_power_mean_baseline.py::test_a_mean_above_one_is_planned_in_its_own_units"]
 
 [[unit]]
-text = "baseline_rate is then the metric's mean before the change, in its own units, and baseline_std is required: the standard deviation of the metric across users, in the same units."
+text = "baseline_rate is then the metric's mean before the change per assigned user, users with none counted as 0, in its own units, and baseline_std is required: the standard deviation of that value per assigned user, users with none counted as 0, in the same units."
 by = ["test:backend/tests/unit/api/test_power_mean_baseline.py::test_a_mean_above_one_is_planned_in_its_own_units"]
 
 [[unit]]
@@ -444,6 +473,10 @@ by = ["test:backend/tests/unit/api/test_power_mean_baseline.py::test_a_ratio_is_
 [[unit]]
 text = "The size is a two-sample z-test on means, rounded up, with the same Bonferroni correction over n_variants - 1 comparisons:"
 by = ["test:backend/tests/unit/api/test_power_mean_baseline.py::test_the_mean_answer_agrees_with_statsmodels"]
+
+[[unit]]
+text = "z_alpha is as in The Formula: it leaves out a significant result in the wrong direction, so a two-sided solver can give one user fewer."
+by = ["test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_mean_metric_is_planned_on_its_mean_and_spread_per_user"]
 
 [[unit]]
 text = "Here that is 447 users per variant, 894 in all."
@@ -517,3 +550,13 @@ by = ["test:backend/tests/integration/api/test_power_calculator_api.py::TestPlan
 [[unit]]
 text = "The advice is the built-in planning advice, and generated_by is always \"template\"."
 by = ["test:backend/tests/integration/api/test_power_calculator_api.py::TestPlanEndpoint::test_response_has_generated_by"]
+
+[[unit]]
+text = "When the experiment stores the method winsorization, the observed baseline is the control's capped values, capped at the cap of every variant's users as the results cap them, and the answer's winsorization says how (see Winsorization); with a typed baseline nothing is read and it is null."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_only_the_method_turns_it_on",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_without_the_method_every_view_gives_the_previous_engines_answer",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_without_the_method_no_view_is_capped",
+]

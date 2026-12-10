@@ -253,6 +253,14 @@ text = "The modules branch, back to a named revision:"
 by = ["exempt:label"]
 
 [[unit]]
+text = "downgrade modules_0006_saml_requests unapplies modules_0007_sso_client_secret only, which puts each OIDC client secret back into sso_configs.client_secret and drops the column sso_configs.client_secret_ciphertext; it refuses while any of those secrets cannot be opened with the deployment's SECRET_KEY."
+by = [
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_puts_every_secret_back_and_drops_the_column",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_refuses_and_changes_nothing_while_one_secret_cannot_be_opened",
+]
+
+[[unit]]
 text = "downgrade modules_0004_rbac_activation also unapplies modules_0005_redshift, which puts back the previous release's constraints on warehouse_connections and changes no row; it refuses while any Amazon Redshift connection is stored."
 by = [
     "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
@@ -261,7 +269,7 @@ by = [
 ]
 
 [[unit]]
-text = "downgrade modules_0005_redshift unapplies modules_0006_saml_requests only, which drops the table sso_saml_requests, the SAML sign-ins in progress, and changes no other table."
+text = "downgrade modules_0005_redshift also unapplies modules_0006_saml_requests, which drops the table sso_saml_requests, the SAML sign-ins in progress, and changes no other table."
 by = [
     "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
     "test:backend/tests/integration/database/test_modules_0006_transitions.py::test_downgrade_drops_the_table_and_nothing_else",
@@ -311,12 +319,13 @@ by = [
 ]
 
 [[unit]]
-text = "modules_0004_rbac_activation drops its two columns on every database in the same way, modules_0005_redshift puts back its three constraints on every database, and modules_0006_saml_requests drops its table on every database."
+text = "modules_0004_rbac_activation drops its two columns on every database in the same way, modules_0005_redshift puts back its three constraints on every database, modules_0006_saml_requests drops its table on every database, and modules_0007_sso_client_secret puts the client secrets back and drops its column on every database."
 by = [
     "test:backend/tests/integration/database/test_profile_migrations.py::test_downgrade_keeps_the_tables_the_bootstrap_created",
     "test:backend/tests/integration/database/test_modules_0004_transitions.py::test_downgrade_drops_both_columns_and_keeps_every_row",
     "test:backend/tests/integration/database/test_modules_0005_transitions.py::test_downgrade_narrows_the_constraints_and_keeps_every_row",
     "test:backend/tests/integration/database/test_modules_0006_transitions.py::test_downgrade_drops_the_table_and_nothing_else",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_puts_every_secret_back_and_drops_the_column",
 ]
 
 [[unit]]
@@ -334,13 +343,14 @@ by = [
 ]
 
 [[unit]]
-text = "Downgrading it cannot bring those rows back: downgrade modules_0001_rbac first unapplies modules_0006_saml_requests, which drops the table of SAML sign-ins in progress, modules_0005_redshift, which refuses while any Amazon Redshift connection is stored, modules_0004_rbac_activation, which drops the activation-time column of custom role assignments and direct grants, with any activation time stored in it, and modules_0003_lower_is_better, which drops each metric source's lower-is-better setting, then drops the three tables this revision created and puts back an empty table of the earlier shape."
+text = "Downgrading it cannot bring those rows back: downgrade modules_0001_rbac first unapplies modules_0007_sso_client_secret, which puts each OIDC client secret back and drops the column that held it encrypted, modules_0006_saml_requests, which drops the table of SAML sign-ins in progress, modules_0005_redshift, which refuses while any Amazon Redshift connection is stored, modules_0004_rbac_activation, which drops the activation-time column of custom role assignments and direct grants, with any activation time stored in it, and modules_0003_lower_is_better, which drops each metric source's lower-is-better setting, then drops the three tables this revision created and puts back an empty table of the earlier shape."
 by = [
     "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
     "test:backend/tests/integration/database/test_modules_0002_transitions.py::test_modules_0002_downgrade_restores_the_earlier_shape",
     "test:backend/tests/integration/database/test_profile_migrations.py::test_downgrade_keeps_the_tables_the_bootstrap_created",
     "test:backend/tests/integration/database/test_modules_0005_transitions.py::test_downgrade_refuses_while_a_redshift_connection_is_stored",
     "test:backend/tests/integration/database/test_modules_0006_transitions.py::test_downgrade_drops_the_table_and_nothing_else",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_puts_every_secret_back_and_drops_the_column",
 ]
 
 [[unit]]
@@ -451,10 +461,6 @@ by = [
 ]
 
 [[unit]]
-text = "Nothing reads or writes the table yet."
-by = ["test:modules/backend/tests/unit/db/test_saml_requests_revision.py::test_nothing_reads_or_writes_the_table_yet"]
-
-[[unit]]
 text = "It has no foreign key, so creating it locks no existing table, and it bounds its one wait at 0.25 s."
 by = [
     "test:backend/tests/integration/database/test_modules_0006_transitions.py::test_the_upgrade_locks_no_table_that_existed_before_it",
@@ -472,6 +478,90 @@ by = [
 [[unit]]
 text = "An upgrade afterwards creates the table empty."
 by = ["test:backend/tests/integration/database/test_modules_0006_transitions.py::test_downgrade_drops_the_table_and_nothing_else"]
+
+[[unit]]
+text = "From a release that carries modules_0007_sso_client_secret, a downgrade to modules_0005_redshift first unapplies that revision too."
+by = ["test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch"]
+
+[[unit]]
+text = "modules_0007_sso_client_secret stores OIDC client secrets encrypted"
+by = ["test:backend/tests/integration/database/test_modules_0007_transitions.py::test_a_database_at_the_previous_release_has_every_secret_encrypted"]
+
+[[unit]]
+text = "This revision adds the column sso_configs.client_secret_ciphertext and moves every stored OIDC client secret into it, encrypted with a key derived from SECRET_KEY; sso_configs.client_secret is then empty on every row."
+by = [
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_a_database_at_the_previous_release_has_every_secret_encrypted",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_the_migrated_table_is_what_a_fresh_full_bootstrap_builds",
+]
+
+[[unit]]
+text = "No other table changes, and a configuration without a client secret is not touched."
+by = [
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_a_database_at_the_previous_release_has_every_secret_encrypted",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_the_upgrade_locks_sso_configs_and_the_version_table_only",
+]
+
+[[unit]]
+text = "It waits at most 0.5 s for its lock on sso_configs, and a lock it cannot take stops the upgrade with nothing applied: run the upgrade again."
+by = [
+    "test:modules/backend/tests/unit/db/test_sso_client_secret_revision.py::test_the_bound_is_half_a_second_set_first_and_reset_last",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_a_session_holding_sso_configs_ends_the_upgrade_with_the_refusal",
+    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_51_0_runs_t2218_t2217_then_t2213_and_in_a_full_tree_modules_0007_first_and_declares_two_and_a_half_seconds",
+]
+
+[[unit]]
+text = "Run it with the deployment's SECRET_KEY."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "A client secret encrypted under another key cannot be opened by the API: that configuration's OIDC sign-ins end with sso_failed until its client secret is entered again (Configuration Fields)."
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_client_secret_storage.py::test_an_unreadable_secret_fails_only_the_token_exchange_with_one_log_line",
+    "test:modules/backend/tests/unit/db/test_sso_client_secret_revision.py::test_the_revision_and_the_helper_open_each_others_tokens",
+]
+
+[[unit]]
+text = "While the previous release is still serving, between this upgrade and the end of the traffic shift, its OIDC sign-ins end with sso_failed: it reads sso_configs.client_secret, which is now empty."
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_client_secret_storage.py::test_a_reader_of_the_earlier_column_alone_ends_its_oidc_sign_in_sso_failed",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_a_database_at_the_previous_release_has_every_secret_encrypted",
+]
+
+[[unit]]
+text = "Password and SAML sign-in are not affected."
+by = [
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_a_database_at_the_previous_release_has_every_secret_encrypted",
+    "test:modules/backend/tests/integration/api/test_sso_client_secret_storage.py::test_a_saml_configuration_signs_in_whatever_its_token_column_holds",
+]
+
+[[unit]]
+text = "A client secret saved through the previous release in that time is kept: this release reads it in preference to the encrypted one, and stores it encrypted the next time it saves that configuration."
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_client_secret_storage.py::test_a_value_the_previous_release_wrote_is_the_one_read_until_the_next_save",
+    "test:modules/backend/tests/unit/core/test_sso_secret.py::test_an_earlier_value_wins_and_the_token_is_not_opened",
+]
+
+[[unit]]
+text = "Downgrading modules_0007_sso_client_secret (downgrade modules_0006_saml_requests) puts each client secret back into sso_configs.client_secret and drops the column sso_configs.client_secret_ciphertext, on every database; a configuration whose client_secret already holds a value keeps that value."
+by = [
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_puts_every_secret_back_and_drops_the_column",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_keeps_a_value_the_previous_release_wrote_after_the_upgrade",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_never_opens_the_token_beside_a_value_in_the_earlier_column",
+]
+
+[[unit]]
+text = "It needs the same SECRET_KEY: while any client secret it would put back cannot be opened, it refuses, names those configurations, says to enter their client secrets again through the API, and changes nothing."
+by = [
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_refuses_and_changes_nothing_while_one_secret_cannot_be_opened",
+    "test:modules/backend/tests/unit/db/test_sso_client_secret_revision.py::test_the_downgrade_refuses_and_runs_nothing_while_one_secret_cannot_be_put_back",
+]
+
+[[unit]]
+text = "The previous release starts on the downgraded database, and an upgrade afterwards encrypts the client secrets again."
+by = [
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_the_previous_release_refuses_the_database_until_it_is_downgraded",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_puts_every_secret_back_and_drops_the_column",
+]
 
 [[unit]]
 text = "Like an Amazon Athena connection, it stores no secret and has the external ID generated when it is saved; unlike one, it has no per-query byte cap."
@@ -851,7 +941,7 @@ text = "So it also stops while any flag has a split or a rule value: that downgr
 by = ["test:backend/tests/integration/database/test_flag_split_migration.py::test_the_downgrade_refuses_while_a_flag_is_in_use_and_changes_nothing"]
 
 [[unit]]
-text = "Past t1934_metric_window it first runs that revision's downgrade, which drops metrics.conversion_window_hours: every metric's conversion window (see t1934_metric_window)."
+text = "Past t1934_metric_window it also runs that revision's downgrade, which drops metrics.conversion_window_hours: every metric's conversion window (see t1934_metric_window)."
 by = [
     "test:backend/tests/unit/db/test_alembic_commands.py::test_past_1ab99332f0ba_its_rerun_downgrade_also_undoes_the_later_revisions",
     "test:backend/tests/integration/database/test_metric_window_migration.py::test_the_downgrade_drops_the_column_and_every_window_and_nothing_else",
@@ -1031,7 +1121,7 @@ by = [
 ]
 
 [[unit]]
-text = "From a release that carries t1934_metric_window, it first runs that revision's downgrade, which drops metrics.conversion_window_hours, every metric's conversion window (see t1934_metric_window)."
+text = "From a release that carries t1934_metric_window, it also runs that revision's downgrade, which drops metrics.conversion_window_hours, every metric's conversion window (see t1934_metric_window)."
 count = 9
 by = [
     "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
@@ -1265,7 +1355,7 @@ by = [
 
 [[unit]]
 text = "On Helm, run the same command in an API pod with kubectl exec."
-count = 8
+count = 14
 by = ["test:backend/tests/unit/infrastructure/test_upgrade_on_start.py::test_an_api_pod_runs_the_commands_the_compose_api_container_runs"]
 
 [[unit]]
@@ -1683,7 +1773,7 @@ by = [
 
 [[unit]]
 text = "Downgrading the database first, with this release still running, is the only order under Docker Compose and Helm (An Older Image Against a Newer Database)."
-count = 3
+count = 5
 by = [
     "test:backend/tests/integration/database/test_newer_database_rollback.py::test_an_older_release_refuses_a_database_a_newer_release_migrated",
     "test:backend/tests/integration/database/test_newer_database_rollback.py::test_after_the_newer_release_downgrades_the_database_the_older_one_starts",
@@ -1710,7 +1800,7 @@ by = [
 
 [[unit]]
 text = "Start the previous release straight after the downgrade."
-count = 3
+count = 5
 by = ["exempt:instruction"]
 
 [[unit]]
@@ -1773,7 +1863,11 @@ by = [
 
 [[unit]]
 text = "A lock that cannot be taken within its bound, or a deadlock, stops the upgrade with nothing applied, no other revision of the same run included, and it is simply run again."
+count = 2
 by = [
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_a_session_writing_or_analyzing_a_table_ends_the_upgrade_with_its_refusal",
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_a_deadlock_ends_the_upgrade_with_the_refusal_and_applies_nothing",
+    "test:backend/tests/unit/db/test_guardrails_revision.py::test_a_lock_timeout_or_a_deadlock_refuses_with_that_blocks_text",
     "test:backend/tests/integration/database/test_flag_split_migration.py::test_a_session_reading_feature_flags_ends_the_upgrade_with_the_refusal",
     "test:backend/tests/integration/database/test_flag_split_migration.py::test_a_deadlock_ends_the_upgrade_with_the_refusal_and_applies_nothing",
     "test:backend/tests/unit/db/test_flag_split_revision.py::test_a_lock_timeout_or_a_deadlock_in_any_block_refuses_with_that_blocks_text",
@@ -1927,9 +2021,22 @@ by = [
 
 [[unit]]
 text = "Neither direction can be emitted as SQL (--sql)."
+count = 7
 by = [
+    "test:backend/tests/integration/database/test_alert_hooks_migration.py::test_the_upgrade_and_the_downgrade_refuse_offline_mode",
+    "test:backend/tests/unit/db/test_alert_hooks_revision.py::test_offline_mode_is_refused",
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_offline_mode_is_refused_in_both_directions_and_emits_nothing",
+    "test:backend/tests/unit/db/test_guardrails_revision.py::test_offline_mode_is_refused",
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_offline_mode_is_refused_in_both_directions_and_emits_nothing",
+    "test:backend/tests/unit/db/test_experiment_coverage_revision.py::test_offline_mode_is_refused",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_offline_mode_is_refused_in_both_directions_and_emits_nothing",
+    "test:backend/tests/unit/db/test_flag_prerequisites_revision.py::test_offline_mode_is_refused",
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_offline_mode_is_refused_in_both_directions_and_emits_nothing",
+    "test:backend/tests/unit/db/test_flag_approvals_revision.py::test_offline_mode_is_refused",
     "test:backend/tests/integration/database/test_metric_window_migration.py::test_offline_mode_is_refused_in_both_directions_and_emits_nothing",
     "test:backend/tests/unit/db/test_metric_window_revision.py::test_offline_mode_is_refused",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_offline_mode_is_refused_in_both_directions_and_emits_nothing",
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_offline_mode_is_refused",
 ]
 
 [[unit]]
@@ -1961,7 +2068,7 @@ by = [
 ]
 
 [[unit]]
-text = "This revision's own down_revision is t2012_flag_split; this undoes this revision alone:"
+text = "This revision's own down_revision is t2012_flag_split; from a release that carries no later revision, this undoes this revision alone:"
 by = [
     "test:backend/tests/unit/db/test_metric_window_revision.py::test_it_extends_t2012_flag_split_and_fits_the_version_table",
     "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
@@ -1973,11 +2080,220 @@ by = ["test:backend/tests/integration/database/test_metric_window_migration.py::
 
 [[unit]]
 text = "Once the downgrade has committed, this release answers 500 to the experiment list, to reading, creating, changing, pausing or cloning an experiment, and to computing its results, until the API is rolled back."
-by = ["test:backend/tests/integration/database/test_metric_window_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema"]
+count = 2
+by = [
+    "test:backend/tests/integration/database/test_metric_window_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema",
+]
 
 [[unit]]
-text = "Assignment, event tracking, flag evaluation and the ruleset are still answered."
-by = ["test:backend/tests/integration/database/test_metric_window_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema"]
+text = "Assignment, event tracking, flag evaluation, flag lists and the ruleset answer 500 too: t1932_experiment_coverage and t2014_flag_prerequisites are undone before this revision."
+by = ["test:backend/tests/integration/database/test_metric_window_migration.py::test_this_release_from_its_heads_answers_500_to_flag_reads_below_this_revision"]
+
+[[unit]]
+text = "Past t1932_experiment_coverage it also runs that revision's downgrade, which drops experiments.coverage_percentage: every experiment's traffic coverage (see t1932_experiment_coverage)."
+by = [
+    "test:backend/tests/unit/db/test_alembic_commands.py::test_past_1ab99332f0ba_its_rerun_downgrade_also_undoes_the_later_revisions",
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_the_downgrade_drops_the_column_and_every_value_and_nothing_else",
+]
+
+[[unit]]
+text = "From a release that carries t1932_experiment_coverage, it also runs that revision's downgrade, which drops experiments.coverage_percentage, every experiment's traffic coverage (see t1932_experiment_coverage)."
+count = 12
+by = [
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_the_downgrade_drops_the_column_and_every_value_and_nothing_else",
+]
+
+[[unit]]
+text = "From a release that carries t1932_experiment_coverage, assignment and event tracking answer 500 too."
+count = 2
+by = ["test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_this_release_answers_500_where_it_reads_an_experiment_on_the_downgraded_schema"]
+
+[[unit]]
+text = "t1932_experiment_coverage adds traffic coverage to each experiment"
+by = ["test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_an_earlier_database_gains_the_column_and_the_check_and_old_rows_read_100"]
+
+[[unit]]
+text = "This revision adds the column coverage_percentage (integer, not null, default 100) to experiments, with the check ck_experiments_coverage_percentage: a whole number from 1 to 100."
+by = [
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_an_earlier_database_gains_the_column_and_the_check_and_old_rows_read_100",
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_an_upgraded_database_and_a_bootstrapped_one_have_the_same_experiments_table",
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_the_check_stores_1_to_100_and_refuses_the_rest",
+    "test:backend/tests/unit/db/test_experiment_coverage_revision.py::test_the_migration_adds_the_models_column_and_check",
+]
+
+[[unit]]
+text = "Every experiment reads 100 after the upgrade, which enrols every eligible user, as before."
+by = [
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_an_earlier_database_gains_the_column_and_the_check_and_old_rows_read_100",
+    "test:backend/tests/unit/services/test_coverage_draw.py::test_at_100_everyone_is_admitted_and_nothing_is_hashed",
+]
+
+[[unit]]
+text = "The previous release, 0.49.0, runs against this schema unchanged: an experiment it creates, and a clone it makes, store 100, and a change it makes keeps the stored value."
+by = ["test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_the_previous_release_writes_and_reads_experiments_on_this_schema"]
+
+[[unit]]
+text = "From 0.49.0, this upgrade waits at most 1 s for the lock it needs on experiments, behind any session that has read that table and not ended its transaction, an assignment among them."
+by = [
+    "test:backend/tests/unit/db/test_experiment_coverage_revision.py::test_the_bound_is_one_second_and_the_declared_one",
+    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_50_0_starts_at_0_49_0s_heads_and_declares_two_and_a_half_seconds",
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_the_upgrade_runs_exactly_its_statements",
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_a_session_reading_experiments_ends_the_upgrade_with_the_refusal",
+]
+
+[[unit]]
+text = "Adding the check reads every experiment once under the same lock."
+by = [
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_the_upgrade_runs_exactly_its_statements",
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_the_upgrade_holds_exactly_experiments_before_its_commit",
+]
+
+[[unit]]
+text = "If the lock cannot be taken in time, or a deadlock is detected, the upgrade stops with nothing applied, and is simply run again."
+count = 2
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_a_session_writing_the_flags_ends_the_upgrade_with_the_refusal",
+    "test:backend/tests/unit/db/test_flag_prerequisites_revision.py::test_a_lock_timeout_or_a_deadlock_refuses_with_that_directions_text",
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_a_session_reading_experiments_ends_the_upgrade_with_the_refusal",
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_a_deadlock_ends_the_upgrade_with_the_refusal_and_applies_nothing",
+    "test:backend/tests/unit/db/test_experiment_coverage_revision.py::test_a_lock_timeout_or_a_deadlock_refuses_with_that_directions_text",
+]
+
+[[unit]]
+text = "If the upgrade to 0.50.0 stops with a lock-timeout message, re-run it: every revision runs in one transaction, so nothing was applied."
+by = [
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_a_session_reading_experiments_ends_the_upgrade_with_the_refusal",
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_a_deadlock_ends_the_upgrade_with_the_refusal_and_applies_nothing",
+]
+
+[[unit]]
+text = "From 0.49.0 that run is t2013_flag_approvals, t2014_flag_prerequisites and this revision, in that order, and it waits at most 2 seconds in all for its locks: at most 0.5 seconds for users, at most 0.5 seconds for feature_flags (t2014_flag_prerequisites needs that lock again and waits for nothing more), then at most 1 second for experiments."
+by = [
+    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_50_0_starts_at_0_49_0s_heads_and_declares_two_and_a_half_seconds",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_one_run_from_0_49_0_applies_the_three_revisions_and_prints_each_span",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_a_flag_writer_released_while_the_run_waits_lets_one_run_apply_all_three",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_requests_that_arrive_during_one_run_from_0_49_0_wait_until_it_commits",
+]
+
+[[unit]]
+text = "It holds each lock until it commits."
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_one_run_from_0_49_0_holds_exactly_its_three_tables_before_its_commit",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_requests_that_arrive_during_one_run_from_0_49_0_wait_until_it_commits",
+]
+
+[[unit]]
+text = "So a write to users can wait up to 2 seconds at most, through all three waits, and a flag change up to 1.5 seconds, through the last two; reads of users and of the flags do not wait."
+by = [
+    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_50_0_starts_at_0_49_0s_heads_and_declares_two_and_a_half_seconds",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_requests_that_arrive_during_one_run_from_0_49_0_wait_until_it_commits",
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_while_the_upgrade_holds_its_locks_reads_pass_writes_wait_and_nothing_is_scanned",
+]
+
+[[unit]]
+text = "That wait is the run's last, so such a request waits about 1 second at the longest."
+by = [
+    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_50_0_starts_at_0_49_0s_heads_and_declares_two_and_a_half_seconds",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_requests_that_arrive_during_one_run_from_0_49_0_wait_until_it_commits",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_a_reader_of_experiments_held_ends_the_run_at_t1932s_bound_and_applies_nothing",
+]
+
+[[unit]]
+text = "While it waits for experiments, at most 1 second, every new request that reads an experiment queues behind it: assignment, event tracking that names an experiment, and the dashboard's experiment pages."
+by = [
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_an_sdk_read_of_experiments_waits_with_the_run_and_is_answered_once_it_ends",
+    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_50_0_starts_at_0_49_0s_heads_and_declares_two_and_a_half_seconds",
+]
+
+[[unit]]
+text = "An SDK whose timeout is shorter gets no assignment meanwhile and serves its default experience: the edge SDK waits 500 ms by default (sdk/edge/src/client.ts:44), and its getAssignment then resolves to null (sdk/edge/src/client.ts:329)."
+by = [
+    "test:backend/tests/unit/sdk/test_edge_default_timeout.py::test_the_default_timeout_is_500_ms_and_the_client_uses_it",
+    "test:sdk/edge/__tests__/client.test.ts::returns null on a network error and on a malformed body",
+]
+
+[[unit]]
+text = "Flag evaluation and the ruleset do not wait for experiments, and keep being answered."
+by = [
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_flag_evaluation_and_the_ruleset_are_answered_while_experiments_is_locked",
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_this_release_answers_500_where_it_reads_an_experiment_on_the_downgraded_schema",
+]
+
+[[unit]]
+text = "The downgrade drops every experiment's coverage."
+by = ["test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_the_downgrade_drops_the_column_and_every_value_and_nothing_else"]
+
+[[unit]]
+text = "t1932_experiment_coverage's downgrade drops experiments.coverage_percentage, and the check with it."
+by = [
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_the_downgrade_drops_the_column_and_every_value_and_nothing_else",
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_the_downgrade_runs_exactly_its_statements",
+    "test:backend/tests/unit/db/test_experiment_coverage_revision.py::test_the_downgrade_drops_the_column_by_name_inside_one_bound",
+]
+
+[[unit]]
+text = "It does not refuse, and nothing restores the values: an upgrade afterwards adds the column at 100 on every experiment."
+by = ["test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_the_downgrade_drops_the_column_and_every_value_and_nothing_else"]
+
+[[unit]]
+text = "It waits at most 1 s for experiments; a lock that cannot be taken within its bound, or a deadlock, stops it with nothing changed, and it is run again."
+by = [
+    "test:backend/tests/unit/db/test_experiment_coverage_revision.py::test_the_bound_is_one_second_and_the_declared_one",
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_the_downgrade_runs_exactly_its_statements",
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_a_downgrade_to_0_49_0s_heads_met_by_an_sdk_request_refuses_or_runs_through",
+    "test:backend/tests/unit/db/test_experiment_coverage_revision.py::test_a_lock_timeout_or_a_deadlock_refuses_with_that_directions_text",
+]
+
+[[unit]]
+text = "This revision's own down_revision is t2014_flag_prerequisites; from a release that carries no later revision, this undoes this revision alone, and drops every experiment's coverage: docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2014_flag_prerequisites."
+by = [
+    "test:backend/tests/unit/db/test_experiment_coverage_revision.py::test_it_extends_t2014_flag_prerequisites_and_fits_the_version_table",
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_the_downgrade_drops_the_column_and_every_value_and_nothing_else",
+]
+
+[[unit]]
+text = "A downgrade that also undoes an earlier revision is one run."
+by = [
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_a_downgrade_to_0_49_0s_heads_met_by_an_sdk_request_refuses_or_runs_through",
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_a_read_of_experiments_waits_through_a_later_wait_of_one_downgrade_run",
+]
+
+[[unit]]
+text = "It takes experiments first and holds it until it commits, so assignment, event tracking that names an experiment and the dashboard's experiment pages wait through every later wait of the run."
+by = ["test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_a_read_of_experiments_waits_through_a_later_wait_of_one_downgrade_run"]
+
+[[unit]]
+text = "To 0.49.0's heads that is about 3.5 seconds at the longest: 1 second for experiments, then 0.5 seconds for each of feature_flags and flag_prerequisites, then 0.5 seconds for each of flag_approval_requests, users and flag_environment_policies."
+by = [
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_a_read_of_experiments_waits_through_a_later_wait_of_one_downgrade_run",
+    "test:backend/tests/unit/db/test_experiment_coverage_revision.py::test_the_bound_is_one_second_and_the_declared_one",
+    "test:backend/tests/unit/db/test_flag_prerequisites_revision.py::test_the_bound_is_half_a_second_and_one_block_makes_the_declared_bound",
+    "test:backend/tests/unit/db/test_flag_approvals_revision.py::test_the_bound_is_half_a_second_and_two_blocks_make_the_declared_second",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_downgrade_holds_both_tables",
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_downgrade_holds_both_tables_and_both_tables_they_reference",
+]
+
+[[unit]]
+text = "An SDK whose timeout is shorter serves its default experience meanwhile."
+by = [
+    "test:backend/tests/unit/sdk/test_edge_default_timeout.py::test_the_default_timeout_is_500_ms_and_the_client_uses_it",
+    "test:sdk/edge/__tests__/client.test.ts::returns null on a network error and on a malformed body",
+]
+
+[[unit]]
+text = "Once the downgrade has committed, this release answers 500 to every request that reads an experiment, until the API is rolled back: assignment, event tracking that names an experiment, the experiment list, reading, creating, changing, pausing or cloning an experiment, and computing its results."
+by = ["test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_this_release_answers_500_where_it_reads_an_experiment_on_the_downgraded_schema"]
+
+[[unit]]
+text = "Flag evaluation and the ruleset are still answered."
+by = ["test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_this_release_answers_500_where_it_reads_an_experiment_on_the_downgraded_schema"]
+
+[[unit]]
+text = "After a downgrade that also undoes t2014_flag_prerequisites, one to 0.49.0's heads among them, they answer 500 too."
+by = ["test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_after_one_run_to_0_49_0s_heads_flag_evaluation_and_the_ruleset_answer_500_too"]
 
 [[unit]]
 text = "Roll back to a specific revision:"
@@ -2634,6 +2950,21 @@ by = [
 ]
 
 [[unit]]
+text = "modules_0007_sso_client_secret is not backward-compatible for OIDC sign-in: against the upgraded schema the previous release's OIDC sign-ins end with sso_failed, and its password and SAML sign-ins are not affected."
+by = [
+    "test:modules/backend/tests/integration/api/test_sso_client_secret_storage.py::test_a_reader_of_the_earlier_column_alone_ends_its_oidc_sign_in_sso_failed",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_a_database_at_the_previous_release_has_every_secret_encrypted",
+    "test:modules/backend/tests/integration/api/test_sso_client_secret_storage.py::test_a_saml_configuration_signs_in_whatever_its_token_column_holds",
+]
+
+[[unit]]
+text = "Undoing it puts the client secrets back and drops the column that held them encrypted; it refuses while any of them cannot be opened with the deployment's SECRET_KEY."
+by = [
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_puts_every_secret_back_and_drops_the_column",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_refuses_and_changes_nothing_while_one_secret_cannot_be_opened",
+]
+
+[[unit]]
 text = "modules_0004_rbac_activation is backward-compatible for a rollback too, and undoing it drops the activation-time column of custom role assignments and direct grants, with any activation time stored in it; an upgrade afterwards adds the column empty."
 by = [
     "test:backend/tests/integration/database/test_modules_0004_transitions.py::test_the_previous_release_still_writes_and_its_rows_have_no_activation_time",
@@ -2863,7 +3194,7 @@ text = "CI runs this page's exec blocks as written against the Quick Start stack
 by = ["mechanism:migration-pages-environments"]
 
 [[unit]]
-text = "The modules branch has six revisions: modules_0001_rbac, then modules_0002_warehouse_analysis, then modules_0003_lower_is_better, then modules_0004_rbac_activation, then modules_0005_redshift, then modules_0006_saml_requests."
+text = "The modules branch has seven revisions: modules_0001_rbac, then modules_0002_warehouse_analysis, then modules_0003_lower_is_better, then modules_0004_rbac_activation, then modules_0005_redshift, then modules_0006_saml_requests, then modules_0007_sso_client_secret."
 by = [
     "mechanism:alembic-plan-branch",
     "mechanism:alembic-plan-unapply",
@@ -2874,7 +3205,7 @@ text = "Name the modules revision to end at rather than counting back: a relativ
 by = ["mechanism:alembic-plan-relative-downgrade"]
 
 [[unit]]
-text = "modules@-6 unapplies all six, newest first."
+text = "modules@-7 unapplies all seven, newest first."
 by = ["mechanism:alembic-plan-unapply"]
 
 [[unit]]
@@ -3030,9 +3361,628 @@ by = ["test:backend/tests/integration/database/test_modules_0004_transitions.py"
 
 [[unit]]
 text = "GET /api/v1/results/{experiment_id} and GET /api/v1/experiments/{experiment_id}/results still serve an answer they cached before the downgrade until it expires (5 minutes for a running experiment, 24 hours otherwise), and with CACHE_ENABLED on (it is off by default) so does the experiment's daily-results, for an hour."
+count = 2
 by = [
     "test:backend/tests/integration/database/test_metric_window_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema",
     "test:backend/tests/unit/api/test_results_stored_settings.py::test_results_are_kept_300_seconds_while_running_and_86400_otherwise",
     "test:backend/tests/unit/api/test_experiment_cache_scope.py::test_an_entry_is_kept_for_an_hour",
     "test:backend/tests/unit/api/test_experiment_cache_scope.py::test_the_cache_is_off_by_default",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema",
 ]
+
+[[unit]]
+text = "Past t2013_flag_approvals it also runs that revision's downgrade, which drops the tables flag_environment_policies and flag_approval_requests: every environment's approval setting and every approval request (see t2013_flag_approvals)."
+by = [
+    "test:backend/tests/unit/db/test_alembic_commands.py::test_past_1ab99332f0ba_its_rerun_downgrade_also_undoes_the_later_revisions",
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_downgrade_drops_both_tables_and_nothing_else",
+]
+
+[[unit]]
+text = "From a release that carries t2013_flag_approvals, it also runs that revision's downgrade, which drops flag_environment_policies and flag_approval_requests, every environment's approval setting and every approval request (see t2013_flag_approvals)."
+count = 10
+by = [
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_downgrade_drops_both_tables_and_nothing_else",
+]
+
+[[unit]]
+text = "t2013_flag_approvals adds each environment's approval setting and the approval requests"
+by = ["test:backend/tests/integration/database/test_flag_approvals_migration.py::test_an_earlier_database_gains_both_tables_and_no_data"]
+
+[[unit]]
+text = "This revision adds two tables: flag_environment_policies, whether an environment requires approval for flag changes and which role approves there, and flag_approval_requests, a change to one flag in one environment that waits for an approver."
+by = [
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_an_earlier_database_gains_both_tables_and_no_data",
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_an_upgraded_database_and_a_bootstrapped_one_have_the_same_two_tables",
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_constraints_hold",
+    "test:backend/tests/unit/db/test_flag_approvals_revision.py::test_the_migration_creates_the_models_table",
+]
+
+[[unit]]
+text = "Both are empty after the upgrade: no environment requires approval, and every flag answers as before."
+by = ["test:backend/tests/integration/database/test_flag_approvals_migration.py::test_an_earlier_database_gains_both_tables_and_no_data"]
+
+[[unit]]
+text = "The previous release, 0.49.0, runs against this schema unchanged: it names neither table."
+by = ["test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_previous_release_serves_and_writes_on_this_schema"]
+
+[[unit]]
+text = "Deleting a flag deletes its approval requests, and deleting a user keeps the rows that name it and empties the reference."
+by = [
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_constraints_hold",
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_previous_release_serves_and_writes_on_this_schema",
+]
+
+[[unit]]
+text = "This upgrade waits at most 0.5 s for each of users and feature_flags, 1 s in all: each new table's foreign keys need a lock on the table they reference."
+by = [
+    "test:backend/tests/unit/db/test_flag_approvals_revision.py::test_the_bound_is_half_a_second_and_two_blocks_make_the_declared_second",
+    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_50_0_starts_at_0_49_0s_heads_and_declares_two_and_a_half_seconds",
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_upgrade_holds_exactly_what_it_declares",
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_a_session_writing_a_referenced_table_ends_the_upgrade_with_that_refusal",
+]
+
+[[unit]]
+text = "While it waits, and until it commits, writes to those two tables wait (an account created or changed, a flag changed); reads of them do not."
+by = [
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_while_the_upgrade_holds_its_locks_reads_pass_writes_wait_and_nothing_is_scanned",
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_a_session_writing_a_referenced_table_ends_the_upgrade_with_that_refusal",
+]
+
+[[unit]]
+text = "If a lock cannot be taken in time, or a deadlock is detected, the upgrade stops with nothing applied, and is simply run again."
+by = [
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_a_session_writing_a_referenced_table_ends_the_upgrade_with_that_refusal",
+    "test:backend/tests/unit/db/test_flag_approvals_revision.py::test_a_lock_timeout_or_a_deadlock_in_any_block_refuses_with_that_blocks_text",
+]
+
+[[unit]]
+text = "The downgrade drops both tables."
+by = ["test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_downgrade_drops_both_tables_and_nothing_else"]
+
+[[unit]]
+text = "t2013_flag_approvals's downgrade drops flag_approval_requests and flag_environment_policies: every environment becomes unprotected and pending approval requests are lost; their audit entries stay."
+by = [
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_downgrade_drops_both_tables_and_nothing_else",
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_upgrade_and_the_downgrade_run_exactly_their_statements",
+    "test:backend/tests/unit/db/test_flag_approvals_revision.py::test_the_downgrade_drops_the_requests_table_then_the_policies_table",
+]
+
+[[unit]]
+text = "It does not refuse, and nothing restores them: an upgrade afterwards creates both tables empty."
+by = ["test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_downgrade_drops_both_tables_and_nothing_else"]
+
+[[unit]]
+text = "It waits at most 0.5 s for each lock it needs, on flag_approval_requests, feature_flags and users, then on flag_environment_policies, and holds them until it commits, so flag reads and every read of users wait until then."
+by = [
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_downgrade_holds_both_tables_and_both_tables_they_reference",
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_a_session_reading_the_flags_ends_the_downgrade_with_its_refusal",
+    "test:backend/tests/unit/db/test_flag_approvals_revision.py::test_the_bound_lives_in_one_constant",
+]
+
+[[unit]]
+text = "A lock that cannot be taken within its bound, or a deadlock, stops it with nothing changed, and it is run again."
+count = 2
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_a_session_reading_the_flags_ends_the_downgrade_with_its_refusal",
+    "test:backend/tests/unit/db/test_flag_prerequisites_revision.py::test_a_lock_timeout_or_a_deadlock_refuses_with_that_directions_text",
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_a_session_reading_the_flags_ends_the_downgrade_with_its_refusal",
+    "test:backend/tests/unit/db/test_flag_approvals_revision.py::test_a_lock_timeout_or_a_deadlock_in_any_block_refuses_with_that_blocks_text",
+]
+
+[[unit]]
+text = "Once the downgrade has committed, the release still serving answers 500 to every approval request route, to the environment list and to every flag change it checks for approval, until the API is rolled back: a flag's update, delete and status changes, a create that turns the flag on, a bulk toggle, a change or promotion in an environment, and a rollout schedule's activation, manual advance and changes to it or its stages."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_without_the_policy_table_a_flag_change_answers_500_and_changes_nothing",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_without_the_approval_tables_these_answer_500",
+]
+
+[[unit]]
+text = "Reading one flag, unarchiving a flag, a superuser's rollback and the other rollout schedule routes are still answered."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_without_the_policy_table_the_rest_is_still_answered",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_without_the_prerequisites_table_too_only_what_reads_it_stops_answering",
+]
+
+[[unit]]
+text = "Flag evaluation, flag lists and the ruleset are not: t2014_flag_prerequisites is undone before this revision, and they answer 500 once it is."
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_this_release_still_serving_below_t2013_answers_500_to_flag_reads_too",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_without_the_prerequisites_table_too_only_what_reads_it_stops_answering",
+]
+
+[[unit]]
+text = "This revision's own down_revision is t1934_metric_window; from a release that carries no later revision, this undoes this revision alone:"
+by = [
+    "test:backend/tests/unit/db/test_flag_approvals_revision.py::test_it_extends_t1934_metric_window_and_fits_the_version_table",
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+]
+
+[[unit]]
+text = "Past t2014_flag_prerequisites it also runs that revision's downgrade, which drops the table flag_prerequisites."
+by = [
+    "test:backend/tests/unit/db/test_alembic_commands.py::test_past_1ab99332f0ba_its_rerun_downgrade_also_undoes_the_later_revisions",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_an_empty_table_is_dropped_and_nothing_else",
+]
+
+[[unit]]
+text = "So it also stops while any flag requires another flag: that downgrade refuses, names those flags, and changes nothing (see t2014_flag_prerequisites)."
+by = ["test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_downgrade_refuses_while_any_flag_requires_another_and_changes_nothing"]
+
+[[unit]]
+text = "From a release that carries t2014_flag_prerequisites, it also runs that revision's downgrade, which drops flag_prerequisites, every flag's prerequisites, and refuses while any flag requires another flag (see t2014_flag_prerequisites)."
+count = 11
+by = [
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_downgrade_refuses_while_any_flag_requires_another_and_changes_nothing",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_an_empty_table_is_dropped_and_nothing_else",
+]
+
+[[unit]]
+text = "t2014_flag_prerequisites adds the flags each flag requires"
+by = ["test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_an_earlier_database_gains_the_table_and_no_data"]
+
+[[unit]]
+text = "This revision adds the table flag_prerequisites: one row for each flag that another flag requires, on or serving a named value."
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_an_earlier_database_gains_the_table_and_no_data",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_an_upgraded_database_and_a_bootstrapped_one_have_the_same_table",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_constraints_hold",
+    "test:backend/tests/unit/db/test_flag_prerequisites_revision.py::test_the_migration_creates_the_models_table",
+]
+
+[[unit]]
+text = "It is empty after the upgrade: no flag requires another, and every flag answers as before."
+by = ["test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_an_earlier_database_gains_the_table_and_no_data"]
+
+[[unit]]
+text = "The previous release, 0.49.0, runs against this schema unchanged: it names the table in no statement."
+by = ["test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_previous_release_serves_and_writes_on_this_schema"]
+
+[[unit]]
+text = "Deleting a flag deletes the prerequisites it has, and the database refuses to delete a flag that another flag requires."
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_constraints_hold",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_previous_release_serves_and_writes_on_this_schema",
+]
+
+[[unit]]
+text = "This upgrade waits at most 0.5 s for feature_flags: the new table's foreign keys need a lock on it."
+by = [
+    "test:backend/tests/unit/db/test_flag_prerequisites_revision.py::test_the_bound_is_half_a_second_and_one_block_makes_the_declared_bound",
+    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_50_0_starts_at_0_49_0s_heads_and_declares_two_and_a_half_seconds",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_upgrade_holds_exactly_what_it_declares",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_a_session_writing_the_flags_ends_the_upgrade_with_the_refusal",
+]
+
+[[unit]]
+text = "While it waits, and until it commits, flag changes wait; flag reads do not."
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_while_the_upgrade_holds_its_lock_reads_pass_writes_wait_and_nothing_is_scanned",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_sessions_reading_the_flags_or_inserting_a_child_do_not_hold_the_upgrade",
+]
+
+[[unit]]
+text = "Upgrading from 0.49.0, t2013_flag_approvals takes the same lock earlier in the same run, so this revision waits for nothing more."
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_one_run_from_0_49_0_holds_exactly_its_three_tables_before_its_commit",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_a_flag_writer_released_while_the_run_waits_lets_one_run_apply_all_three",
+]
+
+[[unit]]
+text = "The downgrade refuses while any flag requires another flag."
+by = ["test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_downgrade_refuses_while_any_flag_requires_another_and_changes_nothing"]
+
+[[unit]]
+text = "t2014_flag_prerequisites's downgrade drops flag_prerequisites, and the release it rolls back to would serve each such flag without its prerequisites, so while the table holds a row it refuses: it names up to ten of those flags and how many more there are, and changes nothing."
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_downgrade_refuses_while_any_flag_requires_another_and_changes_nothing",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_previous_release_serves_and_writes_on_this_schema",
+    "test:backend/tests/unit/db/test_flag_prerequisites_revision.py::test_the_downgrade_refuses_while_any_flag_requires_another",
+]
+
+[[unit]]
+text = "Clear each one's prerequisites first, while the release that stored them is still serving, and run it again."
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_downgrade_refuses_while_any_flag_requires_another_and_changes_nothing",
+    "test:backend/tests/unit/db/test_flag_prerequisites_revision.py::test_the_in_use_refusal_says_what_to_do_and_nothing_false",
+]
+
+[[unit]]
+text = "An empty table is dropped."
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_an_empty_table_is_dropped_and_nothing_else",
+    "test:backend/tests/unit/db/test_flag_prerequisites_revision.py::test_an_empty_table_is_dropped_in_one_block_after_both_locks",
+]
+
+[[unit]]
+text = "Once the downgrade has committed, the release still serving answers 500 to every flag evaluation (one flag or a user's flags), flag list and ruleset request, until the API is rolled back."
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_this_release_still_serving_after_the_downgrade_answers_500_to_flag_reads",
+    "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_prerequisites_that_cannot_be_read_answer_500_and_record_nothing",
+]
+
+[[unit]]
+text = "It waits at most 0.5 s for each lock it needs, on feature_flags and then on flag_prerequisites, and holds them until it commits, so flag reads wait until then."
+by = [
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_downgrade_holds_both_tables",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_a_session_reading_the_flags_ends_the_downgrade_with_its_refusal",
+    "test:backend/tests/unit/db/test_flag_prerequisites_revision.py::test_the_bound_lives_in_one_constant",
+]
+
+[[unit]]
+text = "This revision's own down_revision is t2013_flag_approvals; from a release that carries no later revision, this undoes this revision alone:"
+by = [
+    "test:backend/tests/unit/db/test_flag_prerequisites_revision.py::test_it_extends_t2013_flag_approvals_and_fits_the_version_table",
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+]
+
+[[unit]]
+text = "When the downgrade of t2014_flag_prerequisites refuses, nothing of either revision is changed, and every experiment keeps its coverage."
+by = ["test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_downgrade_refuses_while_any_flag_requires_another_and_changes_nothing"]
+
+[[unit]]
+text = "A release before 0.50.0 serves a flag without checking its prerequisites, and answers 500 to deleting a flag another flag requires, deleting nothing."
+by = ["test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_previous_release_serves_and_writes_on_this_schema"]
+
+[[unit]]
+text = "That is what a task still running 0.49.0 does during a rolling upgrade, and what the API does after its image is rolled back below 0.50.0."
+by = ["test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_previous_release_serves_and_writes_on_this_schema"]
+
+[[unit]]
+text = "So add prerequisites only once every API task runs 0.50.0."
+by = ["exempt:advice"]
+
+[[unit]]
+text = "A flag delete and both prerequisites routes answer 500 then too."
+by = ["test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_this_release_still_serving_after_the_downgrade_answers_500_to_flag_reads"]
+
+[[unit]]
+text = "Past t2218_guardrails it also runs that revision's downgrade, which drops the table guardrails: every guardrail (see t2218_guardrails)."
+by = [
+    "test:backend/tests/unit/db/test_alembic_commands.py::test_past_1ab99332f0ba_its_rerun_downgrade_also_undoes_the_later_revisions",
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_the_downgrade_drops_every_guardrail_and_nothing_of_metrics_or_schedules",
+]
+
+[[unit]]
+text = "From a release that carries t2218_guardrails, it also runs that revision's downgrade, which drops guardrails, every guardrail (see t2218_guardrails)."
+count = 13
+by = [
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_the_downgrade_drops_every_guardrail_and_nothing_of_metrics_or_schedules",
+]
+
+[[unit]]
+text = "t2218_guardrails adds the guardrails table"
+by = ["test:backend/tests/integration/database/test_guardrails_migration.py::test_an_earlier_database_gains_the_table_and_no_data"]
+
+[[unit]]
+text = "This revision adds the table guardrails, one row per guardrail: a harm threshold on one experiment metric (at most one per metric) or on one rollout schedule, never both and never neither."
+by = [
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_an_upgraded_and_a_bootstrapped_database_both_have_exactly_this_table",
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_the_defaults_and_the_constraints_hold",
+    "test:backend/tests/unit/db/test_guardrails_revision.py::test_the_migration_creates_the_models_table",
+]
+
+[[unit]]
+text = "A schedule's guardrail names its own metric (name, event name, metric type and whether lower is better)."
+by = [
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_an_upgraded_and_a_bootstrapped_database_both_have_exactly_this_table",
+    "test:backend/tests/unit/db/test_guardrails_revision.py::test_the_migration_creates_the_models_table",
+]
+
+[[unit]]
+text = "Each row holds the threshold (max_harm_percent), the action (alert unless set), the minimum number of users (1000 unless set), and the last check: its state (not_measured unless set), its reason (not_checked_yet unless set), when it ran, the rollout stage it measured, its reading, the last alert sent, and when the guardrail acted and with what result."
+by = [
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_an_upgraded_and_a_bootstrapped_database_both_have_exactly_this_table",
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_the_defaults_and_the_constraints_hold",
+    "test:backend/tests/unit/db/test_guardrails_revision.py::test_the_migration_creates_the_models_table",
+]
+
+[[unit]]
+text = "The table is empty after the upgrade, and nothing reads or writes it yet."
+by = [
+    "test:backend/tests/integration/database/test_alert_hooks_migration.py::test_a_database_at_the_previous_core_head_gains_the_table",
+    "test:backend/tests/unit/db/test_alert_hooks_revision.py::test_nothing_reads_or_writes_the_table_yet",
+]
+
+[[unit]]
+text = "The table is empty after the upgrade."
+by = ["test:backend/tests/integration/database/test_guardrails_migration.py::test_an_earlier_database_gains_the_table_and_no_data"]
+
+[[unit]]
+text = "This release writes an experiment metric's guardrail with its metric and the experiment scheduler checks it (A metric's guardrail); nothing writes a rollout schedule's yet."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail",
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_conversion_harm_pauses_the_experiment_once_and_says_so",
+    "test:backend/tests/unit/db/test_guardrails_revision.py::test_only_these_files_read_or_write_the_table",
+]
+
+[[unit]]
+text = "The previous release, 0.50.0, runs against this schema unchanged: it never reads or writes the table."
+by = ["test:backend/tests/integration/database/test_guardrails_migration.py::test_the_previous_release_reads_changes_and_deletes_what_carries_guardrails"]
+
+[[unit]]
+text = "Deleting an experiment, a metric (a draft's PUT replaces its metrics), a rollout schedule or a flag deletes its guardrails with it."
+by = [
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_the_previous_release_reads_changes_and_deletes_what_carries_guardrails",
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_this_release_replaces_a_drafts_metrics_and_their_guardrails_go_with_them",
+]
+
+[[unit]]
+text = "So while a 0.50.0 API still serves during a rolling upgrade, or after an API-only rollback, a draft's metrics saved through it lose their guardrails: an older dashboard, or an older replica, saves the metrics without them."
+by = [
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_the_previous_release_reads_changes_and_deletes_what_carries_guardrails",
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_a_put_that_leaves_a_guardrail_out_stores_none_and_one_that_sends_it_keeps_it",
+]
+
+[[unit]]
+text = "Running experiments are not changed, since their metrics cannot be changed."
+by = ["test:backend/tests/integration/api/test_guardrail_writes.py::test_after_draft_nobody_changes_a_guardrail"]
+
+[[unit]]
+text = "This upgrade waits for two locks, each with its own bound: at most 0.5 s for the lock that creating the table takes on metrics, then at most 0.5 s for the lock that adding its foreign key takes on rollout_schedules."
+by = [
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_the_upgrade_runs_exactly_its_statements",
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_a_session_writing_or_analyzing_a_table_ends_the_upgrade_with_its_refusal",
+    "test:backend/tests/unit/db/test_guardrails_revision.py::test_the_two_bounds_are_half_a_second_each_and_the_declared_second",
+    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_51_0_runs_t2218_t2217_then_t2213_and_in_a_full_tree_modules_0007_first_and_declares_two_and_a_half_seconds",
+]
+
+[[unit]]
+text = "Both are SHARE ROW EXCLUSIVE, which a session writing to that table, or a vacuum, analyze or schema change of it, holds up."
+by = [
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_the_upgrade_holds_exactly_metrics_and_rollout_schedules_in_share_row_exclusive",
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_a_session_writing_or_analyzing_a_table_ends_the_upgrade_with_its_refusal",
+]
+
+[[unit]]
+text = "Once taken, both are held until the whole upgrade commits: until then creating an experiment, changing a draft's metrics, deleting an experiment or a flag, and every write to a rollout schedule (the scheduler's included) wait; reads, assignment, tracking and flag evaluation go on; in an upgrade that also runs t2213_metric_library, a read of metrics can wait up to 0.5 s."
+by = [
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_while_the_run_is_held_reads_go_on_and_writes_wait_until_it_commits",
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_the_upgrade_holds_exactly_metrics_and_rollout_schedules_in_share_row_exclusive",
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_the_upgrade_commits_beside_readers_of_both_tables_and_the_sdk_tables",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_a_new_read_of_metrics_waits_with_the_run_and_is_answered_once_it_ends",
+]
+
+[[unit]]
+text = "The downgrade drops every guardrail."
+by = ["test:backend/tests/integration/database/test_guardrails_migration.py::test_the_downgrade_drops_every_guardrail_and_nothing_of_metrics_or_schedules"]
+
+[[unit]]
+text = "t2218_guardrails's downgrade drops the table guardrails and every guardrail in it; every metric, schedule and other row stays."
+by = [
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_the_downgrade_drops_every_guardrail_and_nothing_of_metrics_or_schedules",
+    "test:backend/tests/unit/db/test_guardrails_revision.py::test_the_downgrade_drops_the_foreign_key_then_the_table",
+]
+
+[[unit]]
+text = "It does not refuse over data, and nothing restores the guardrails: an upgrade afterwards creates the table empty."
+by = ["test:backend/tests/integration/database/test_guardrails_migration.py::test_the_downgrade_drops_every_guardrail_and_nothing_of_metrics_or_schedules"]
+
+[[unit]]
+text = "It takes ACCESS EXCLUSIVE on rollout_schedules, to drop the foreign key to it, then on metrics, to drop the table, and holds both until it commits."
+by = [
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_the_downgrade_runs_exactly_its_statements",
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_a_session_reading_a_table_the_downgrade_locks_ends_it_with_its_refusal",
+]
+
+[[unit]]
+text = "It waits at most 0.5 s for each lock it needs to drop the foreign key (on guardrails, then on rollout_schedules), then at most 0.5 s for each lock it needs to drop the table (on guardrails, then on metrics); a lock that cannot be taken within its bound, or a deadlock, stops it with nothing changed, and it is run again."
+by = [
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_a_session_reading_a_table_the_downgrade_locks_ends_it_with_its_refusal",
+    "test:backend/tests/unit/db/test_guardrails_revision.py::test_a_lock_timeout_or_a_deadlock_refuses_with_that_blocks_text",
+    "test:backend/tests/unit/db/test_guardrails_revision.py::test_each_downgrade_refusal_names_every_table_its_block_locks",
+]
+
+[[unit]]
+text = "This revision's own down_revision is t1932_experiment_coverage, and, from a release that carries no later revision, docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t1932_experiment_coverage undoes this revision alone."
+by = [
+    "test:backend/tests/unit/db/test_guardrails_revision.py::test_it_extends_t1932_experiment_coverage_and_fits_the_version_table",
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+]
+
+[[unit]]
+text = "From a release that carries t2218_guardrails, that revision's waits come before these."
+by = [
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_a_session_reading_a_table_the_downgrade_locks_ends_it_with_its_refusal",
+]
+
+[[unit]]
+text = "The SAML sign-in reads and writes it."
+by = [
+    "test:modules/backend/tests/unit/db/test_saml_requests_revision.py::test_only_the_saml_sign_in_reads_or_writes_the_table",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in_start.py::test_the_start_is_stored_with_ten_minutes_by_the_database_clock",
+]
+
+[[unit]]
+text = "Past t2217_alert_hooks it also runs that revision's downgrade, which drops the table alert_hooks: every alert hook (see t2217_alert_hooks)."
+by = [
+    "test:backend/tests/unit/db/test_alembic_commands.py::test_past_1ab99332f0ba_its_rerun_downgrade_also_undoes_the_later_revisions",
+    "test:backend/tests/integration/database/test_alert_hooks_migration.py::test_the_downgrade_drops_every_hook_and_no_other_table",
+]
+
+[[unit]]
+text = "From a release that carries t2217_alert_hooks, it also runs that revision's downgrade, which drops alert_hooks, every alert hook (see t2217_alert_hooks)."
+count = 14
+by = [
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+    "test:backend/tests/integration/database/test_alert_hooks_migration.py::test_the_downgrade_drops_every_hook_and_no_other_table",
+]
+
+[[unit]]
+text = "t2217_alert_hooks adds the alert hooks table"
+by = ["test:backend/tests/integration/database/test_alert_hooks_migration.py::test_a_database_at_the_previous_core_head_gains_the_table"]
+
+[[unit]]
+text = "This revision adds the table alert_hooks, one row per alert hook: its name, which is unique, its environment (production, staging or development; production unless set), the flags it covers, the percentage it rolls them back to (0 to 100; 0 unless set), whether it is active, and what it last received."
+by = [
+    "test:backend/tests/integration/database/test_alert_hooks_migration.py::test_an_upgraded_and_a_bootstrapped_database_both_have_exactly_this_table",
+    "test:backend/tests/integration/database/test_alert_hooks_migration.py::test_the_defaults_and_the_constraints_hold",
+    "test:backend/tests/unit/db/test_alert_hooks_revision.py::test_the_migration_creates_the_models_table",
+]
+
+[[unit]]
+text = "This upgrade takes no lock on an existing table: the table references none."
+by = [
+    "test:backend/tests/integration/database/test_alert_hooks_migration.py::test_the_upgrade_locks_no_table_that_existed_before_it",
+    "test:backend/tests/integration/database/test_alert_hooks_migration.py::test_the_upgrade_commits_beside_sessions_holding_the_sdk_tables_and_users",
+    "test:backend/tests/integration/database/test_alert_hooks_migration.py::test_the_upgrade_from_the_previous_core_head_runs_exactly_its_statements",
+]
+
+[[unit]]
+text = "Its one wait, behind another session that is creating a table of the same name or dropping the schema and has not committed, is bounded at 250 ms; if the lock cannot be taken in time, the upgrade stops with nothing applied, and is simply run again."
+by = [
+    "test:backend/tests/integration/database/test_alert_hooks_migration.py::test_a_concurrent_creation_of_the_table_ends_the_upgrade_with_the_refusal",
+    "test:backend/tests/unit/db/test_alert_hooks_revision.py::test_the_bound_is_a_quarter_second_and_the_calls_run_in_order",
+    "test:backend/tests/unit/db/test_alert_hooks_revision.py::test_a_lock_timeout_refuses_with_the_rerun_message",
+    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_51_0_runs_t2218_t2217_then_t2213_and_in_a_full_tree_modules_0007_first_and_declares_two_and_a_half_seconds",
+]
+
+[[unit]]
+text = "The downgrade drops the table."
+by = ["test:backend/tests/integration/database/test_alert_hooks_migration.py::test_the_downgrade_drops_every_hook_and_no_other_table"]
+
+[[unit]]
+text = "t2217_alert_hooks's downgrade drops alert_hooks and every alert hook in it, and no other table."
+by = [
+    "test:backend/tests/integration/database/test_alert_hooks_migration.py::test_the_downgrade_drops_every_hook_and_no_other_table",
+    "test:backend/tests/unit/db/test_alert_hooks_revision.py::test_the_downgrade_drops_the_index_then_the_table_and_nothing_else",
+]
+
+[[unit]]
+text = "It does not refuse, and nothing restores the hooks: an upgrade afterwards creates the table empty."
+by = ["test:backend/tests/integration/database/test_alert_hooks_migration.py::test_the_downgrade_drops_every_hook_and_no_other_table"]
+
+[[unit]]
+text = "This revision's own down_revision is t2218_guardrails, and, from a release that carries no later revision, docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2218_guardrails undoes this revision alone."
+by = [
+    "test:backend/tests/unit/db/test_alert_hooks_revision.py::test_it_extends_t2218_guardrails_and_fits_the_version_table",
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+]
+
+[[unit]]
+text = "Past t2213_metric_library it first runs that revision's downgrade, which drops metrics.library_metric_id and the table library_metrics: every metric's link to a library metric and every library metric (see t2213_metric_library)."
+by = [
+    "test:backend/tests/unit/db/test_alembic_commands.py::test_past_1ab99332f0ba_its_rerun_downgrade_also_undoes_the_later_revisions",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_the_downgrade_drops_the_column_and_the_table_and_nothing_else",
+]
+
+[[unit]]
+text = "From a release that carries t2213_metric_library, it first runs that revision's downgrade, which drops metrics.library_metric_id and library_metrics, every metric's link to a library metric and every library metric (see t2213_metric_library)."
+count = 15
+by = [
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_the_downgrade_drops_the_column_and_the_table_and_nothing_else",
+]
+
+[[unit]]
+text = "From a release that carries t2213_metric_library, that revision's waits come before those."
+by = [
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_a_session_reading_a_table_the_downgrade_locks_ends_it_with_its_refusal",
+]
+
+[[unit]]
+text = "t2213_metric_library adds the metric library"
+by = ["test:backend/tests/integration/database/test_metric_library_migration.py::test_an_earlier_database_gains_the_table_and_the_column_and_no_data"]
+
+[[unit]]
+text = "This revision adds the table library_metrics, where a metric is defined once to be copied into experiments, with the checks check_library_metric_type and check_library_metric_conversion_window and the unique index uq_library_metrics_active_name, and the column library_metric_id (uuid) to metrics, which records the library metric a metric was copied from."
+by = [
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_an_earlier_database_gains_the_table_and_the_column_and_no_data",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_an_upgraded_database_and_a_bootstrapped_one_have_the_same_library_and_metrics",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_the_checks_and_the_name_index_hold",
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_the_migration_creates_the_models_table",
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_the_migration_creates_the_models_two_indexes",
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_the_migration_adds_the_models_column",
+]
+
+[[unit]]
+text = "The table references no other table, and the column has no foreign key, no index and no default."
+by = [
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_the_migration_creates_the_models_table",
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_the_migration_adds_the_models_column",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_the_upgrade_holds_exactly_metrics_in_access_exclusive",
+]
+
+[[unit]]
+text = "Nothing reads or writes either yet: after the upgrade the table is empty and every metric's link is empty."
+by = [
+    "test:backend/tests/unit/services/test_metric_library_has_no_reader.py::test_only_the_models_the_etag_list_and_the_revision_name_the_library",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_an_earlier_database_gains_the_table_and_the_column_and_no_data",
+]
+
+[[unit]]
+text = "The previous release, 0.50.0, runs against this schema unchanged: it names neither the table nor the column, and a metric it creates has no link."
+by = ["test:backend/tests/integration/database/test_metric_library_migration.py::test_the_previous_release_writes_and_reads_metrics_on_this_schema"]
+
+[[unit]]
+text = "This upgrade waits at most 0.25 s to create the table, then at most 0.5 s for the lock it needs on metrics, behind any session that has read that table and not ended its transaction, a results request among them: 0.75 s in all."
+by = [
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_the_bounds_sum_to_the_declared_three_quarters_of_a_second",
+    "test:backend/tests/unit/db/test_upgrade_lock_budget.py::test_0_51_0_runs_t2218_t2217_then_t2213_and_in_a_full_tree_modules_0007_first_and_declares_two_and_a_half_seconds",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_a_session_reading_metrics_ends_the_upgrade_with_the_refusal",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_a_session_creating_the_same_table_ends_the_upgrade_at_the_tables_bound",
+]
+
+[[unit]]
+text = "Readers of metrics may wait up to 0.5 s while it waits for that lock."
+by = ["test:backend/tests/integration/database/test_metric_library_migration.py::test_a_new_read_of_metrics_waits_with_the_run_and_is_answered_once_it_ends"]
+
+[[unit]]
+text = "A session that holds metrics for longer stops the whole 0.51.0 upgrade, every revision of it, with nothing applied: run it again."
+by = [
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_a_session_reading_metrics_ends_the_upgrade_with_the_refusal",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_a_new_read_of_metrics_waits_with_the_run_and_is_answered_once_it_ends",
+]
+
+[[unit]]
+text = "A deadlock stops it the same way."
+by = [
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_a_deadlock_ends_the_upgrade_with_the_refusal_and_applies_nothing",
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_a_lock_timeout_or_a_deadlock_refuses_with_that_blocks_text",
+]
+
+[[unit]]
+text = "The downgrade drops the library and every link."
+by = ["test:backend/tests/integration/database/test_metric_library_migration.py::test_the_downgrade_drops_the_column_and_the_table_and_nothing_else"]
+
+[[unit]]
+text = "t2213_metric_library's downgrade drops metrics.library_metric_id, every metric's link to a library metric, then the table library_metrics, every library metric."
+by = [
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_the_downgrade_drops_the_column_and_the_table_and_nothing_else",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_the_downgrade_runs_exactly_its_statements",
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_the_downgrade_drops_the_column_then_the_table_by_name",
+]
+
+[[unit]]
+text = "Every metric stays."
+by = ["test:backend/tests/integration/database/test_metric_library_migration.py::test_the_downgrade_drops_the_column_and_the_table_and_nothing_else"]
+
+[[unit]]
+text = "It does not refuse, and nothing restores them: an upgrade afterwards creates the table empty and adds the column empty."
+by = [
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_the_downgrade_drops_the_column_and_the_table_and_nothing_else",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_an_earlier_database_gains_the_table_and_the_column_and_no_data",
+]
+
+[[unit]]
+text = "It waits at most 0.5 s for metrics, then at most 0.25 s for library_metrics; a lock that cannot be taken within its bound, or a deadlock, stops it with nothing changed, and it is run again."
+by = [
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_a_session_reading_a_table_the_downgrade_locks_ends_it_with_its_refusal",
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_each_bound_lives_in_one_constant",
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_a_lock_timeout_or_a_deadlock_refuses_with_that_blocks_text",
+]
+
+[[unit]]
+text = "This revision's own down_revision is t2217_alert_hooks, so docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2217_alert_hooks undoes this revision alone."
+by = [
+    "test:backend/tests/unit/db/test_metric_library_revision.py::test_it_extends_its_parent_and_fits_the_version_table",
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+]
+
+[[unit]]
+text = "Assignment, event tracking, flag evaluation and the ruleset are still answered."
+by = ["test:backend/tests/integration/database/test_metric_library_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema"]

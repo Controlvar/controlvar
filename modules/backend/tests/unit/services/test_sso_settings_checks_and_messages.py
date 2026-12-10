@@ -1,9 +1,9 @@
 """Single sign-on: the settings, what a SAML assertion must pass, and the messages (#1142).
 
-The SAML cases run python3-saml itself on responses signed when the test runs
-(the helpers of ``test_saml_library_validation.py``); each one changes one
-thing about a response the control accepts. The OIDC cases call the service
-and the routes with the database mocked.
+The SAML cases run the ACS's validation on responses signed when the test runs
+(``fake_saml_idp.py`` and the helpers of ``test_saml_library_validation.py``);
+each one changes one thing about a response the control accepts. The OIDC
+cases call the service and the routes with the database mocked.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 import ast
 import base64
 import datetime
+import inspect
 import logging
 import pathlib
 import tomllib
@@ -33,12 +34,13 @@ from modules.backend.app.api.v1.endpoints import sso as sso_endpoint
 from modules.backend.app.models.sso_config import SSOConfig, SSOProviderType
 from modules.backend.app.services import sso_service
 from modules.backend.app.settings import ModulesSettings
-from modules.backend.tests.unit.services import test_saml_library_validation as saml
+from modules.backend.tests.integration.sso import fake_saml_idp as idp
+from modules.backend.tests.unit.sso import test_saml_library_validation as saml
 
 REPO = pathlib.Path(__file__).resolve().parents[5]
 TREES = [REPO / "backend" / "app", REPO / "modules" / "backend" / "app"]
-SAML_NS = saml.SAML_NS
-SAMLP_NS = saml.SAMLP_NS
+SAML_NS = idp.SAML_NS
+SAMLP_NS = idp.SAMLP_NS
 ALICE = saml.ALICE
 
 
@@ -186,7 +188,8 @@ async def test_the_api_sign_in_compares_org_domain_exactly(monkeypatch):
             provider_type=SSOProviderType.OKTA,
             entity_id=None,
             sso_url=None,
-            client_secret=None,
+            client_secret_plaintext=None,
+            client_secret_ciphertext=None,
             role_mapping={},
             is_active=True,
         )
@@ -271,39 +274,64 @@ def test_callback_refusals_and_failures_are_logged(caplog):
 # ---------------------------------------------------------------------------
 
 
-def test_the_saml_sp_settings_and_their_defaults():
-    defaults = ModulesSettings(_env_file=None)
-    assert defaults.SAML_SP_ENTITY_ID == "https://experimently.example.com"
-    assert (
-        defaults.SAML_SP_ACS_URL == "https://experimently.example.com/auth/sso/saml/acs"
-    )
-    routes = {getattr(r, "path", "") for r in app.routes}
-    paths = set(app.openapi()["paths"])
-    assert "/auth/sso/saml/acs" not in routes | paths
+@pytest.fixture
+def public_base_url(monkeypatch):
+    """The deployment's PUBLIC_BASE_URL, which the SAML values are built from."""
+    monkeypatch.setattr(core_settings, "PUBLIC_BASE_URL", saml.PUBLIC_BASE_URL)
 
 
-def test_the_acs_url_is_one_setting_for_every_configuration():
+#: A second configuration, and its values as its IdP registers them.
+OTHER_CONFIG_ID = uuid.UUID("9e8d7c6b-5a49-4382-a1b0-c9d8e7f6a5b4")
+OTHER_ENTITY_ID = (
+    "https://sso.example.com/api/v1/auth/sso/saml/"
+    "9e8d7c6b-5a49-4382-a1b0-c9d8e7f6a5b4/metadata"
+)
+OTHER_ACS_URL = (
+    "https://sso.example.com/api/v1/auth/sso/saml/"
+    "9e8d7c6b-5a49-4382-a1b0-c9d8e7f6a5b4/acs"
+)
+
+
+def test_each_configuration_is_checked_against_its_own_acs_url_and_entity_id(
+    public_base_url,
+):
     seen = []
+    settings_seen = []
 
-    class Auth:
-        def __init__(self, request, settings):
-            seen.append(settings)
+    class Response:
+        def __init__(self, settings, saml_response):
+            pass
 
-        def process_response(self):
+        def is_valid(self, request, request_id, raise_exceptions=False):
+            seen.append((request, settings_seen[-1]))
             raise RuntimeError("stop here")
 
-    with patch.object(sso_service, "OneLogin_Saml2_Auth", Auth):
-        for _ in range(2):
-            with pytest.raises(HTTPException):
-                sso_service._parse_saml_response_with_library(
-                    saml._config("cert"), base64.b64encode(b"<x/>").decode()
+    with (
+        patch.object(
+            sso_service,
+            "OneLogin_Saml2_Settings",
+            lambda settings: settings_seen.append(settings) or settings,
+        ),
+        patch.object(sso_service, "OneLogin_Saml2_Response", Response),
+    ):
+        for config_id in (saml.CONFIG_ID, OTHER_CONFIG_ID):
+            config = saml._config("cert")
+            config.id = config_id
+            with pytest.raises(sso_service.SSORefusal):
+                sso_service.verify_saml_response(
+                    config, base64.b64encode(b"<x/>").decode(), "ONELOGIN_x"
                 )
-    urls = {s["sp"]["assertionConsumerService"]["url"] for s in seen}
-    assert urls == {sso_service.settings.SAML_SP_ACS_URL}
-    assert {s["sp"]["entityId"] for s in seen} == {
-        sso_service.settings.SAML_SP_ENTITY_ID
-    }
-    assert all(s["strict"] is True for s in seen)
+    assert [
+        (s["sp"]["entityId"], s["sp"]["assertionConsumerService"]["url"])
+        for _, s in seen
+    ] == [(saml.SP_ENTITY_ID, saml.SP_ACS_URL), (OTHER_ENTITY_ID, OTHER_ACS_URL)]
+    # The URL the library compares Destination and Recipient with is built
+    # from these keys: the ACS URL's own scheme, host and path.
+    assert [(r["https"], r["http_host"], r["script_name"]) for r, _ in seen] == [
+        ("on", "sso.example.com", f"/api/v1/auth/sso/saml/{saml.CONFIG_ID}/acs"),
+        ("on", "sso.example.com", f"/api/v1/auth/sso/saml/{OTHER_CONFIG_ID}/acs"),
+    ]
+    assert all(s["strict"] is True for _, s in seen)
 
 
 def test_provider_client_ids_and_secrets_are_configuration_fields_and_the_oidc_settings_are_unread():
@@ -379,9 +407,9 @@ def _assertion(
 ):
     now = datetime.datetime.now(datetime.timezone.utc)
     if audience == "default":
-        audience = sso_service.settings.SAML_SP_ENTITY_ID
+        audience = saml.SP_ENTITY_ID
     if recipient == "default":
-        recipient = sso_service.settings.SAML_SP_ACS_URL
+        recipient = saml.SP_ACS_URL
     later = _instant(now + datetime.timedelta(seconds=max(not_on_or_after, 300)))
     assertion_id = f"_{uuid.uuid4().hex}"
     audience_xml = (
@@ -403,7 +431,8 @@ def _assertion(
         "<saml:Subject>"
         f"<saml:NameID>{name_id}</saml:NameID>"
         '<saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">'
-        f'<saml:SubjectConfirmationData NotOnOrAfter="{later}"{recipient_xml}/>'
+        f'<saml:SubjectConfirmationData NotOnOrAfter="{later}"{recipient_xml}'
+        f' InResponseTo="{saml.REQUEST_ID}"/>'
         "</saml:SubjectConfirmation>"
         "</saml:Subject>"
         f'<saml:Conditions NotBefore="{_instant(now + datetime.timedelta(seconds=not_before))}"'
@@ -425,12 +454,13 @@ def _assertion(
 
 def _response(assertion, destination="default"):
     if destination == "default":
-        destination = sso_service.settings.SAML_SP_ACS_URL
+        destination = saml.SP_ACS_URL
     now = _instant(datetime.datetime.now(datetime.timezone.utc))
     destination_xml = f' Destination="{destination}"' if destination else ""
     return (
         f'<samlp:Response xmlns:samlp="{SAMLP_NS}" xmlns:saml="{SAML_NS}"'
-        f' ID="_{uuid.uuid4().hex}" Version="2.0" IssueInstant="{now}"{destination_xml}>'
+        f' ID="_{uuid.uuid4().hex}" Version="2.0" IssueInstant="{now}"{destination_xml}'
+        f' InResponseTo="{saml.REQUEST_ID}">'
         f"<saml:Issuer>{IDP}</saml:Issuer>"
         '<samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/>'
         "</samlp:Status>" + assertion + "</samlp:Response>"
@@ -440,23 +470,19 @@ def _response(assertion, destination="default"):
 @pytest.fixture(scope="module")
 def key():
     assert sso_service._SAML_AVAILABLE is True, "python3-saml is not importable"
-    return saml._new_signing_key("idp.example.com")
+    return idp.new_signing_key("idp.example.com")
 
 
 def _parse(key, assertion_kwargs=None, destination="default", certificate=None):
-    assertion = saml._signed(_assertion(**(assertion_kwargs or {})), key)
-    return saml._parse(
+    assertion = idp.sign(_assertion(**(assertion_kwargs or {})), key)
+    return saml._accept(
         certificate or key.certificate_pem, _response(assertion, destination)
     )
 
 
 ACCEPTED = {
     "control": {},
-    "no-audience": {"assertion": {"audience": None}},
-    "no-destination-or-recipient": {
-        "assertion": {"recipient": None},
-        "destination": None,
-    },
+    "no-destination": {"destination": None},
     "not-before-four-minutes-ahead": {"assertion": {"not_before": 240}},
     "expired-four-minutes-ago": {
         "assertion": {"not_on_or_after": -240, "not_before": -900}
@@ -469,12 +495,14 @@ REFUSED = {
     "audience-is-not-this-service": {
         "assertion": {"audience": "https://someone-else.example.com"}
     },
+    "no-audience": {"assertion": {"audience": None}},
     "destination-is-not-the-acs-url": {
         "destination": "https://elsewhere.example.com/acs"
     },
     "recipient-is-not-the-acs-url": {
         "assertion": {"recipient": "https://elsewhere.example.com/acs"}
     },
+    "no-recipient": {"assertion": {"recipient": None}},
     "not-before-six-minutes-ahead": {"assertion": {"not_before": 360}},
     "expired-six-minutes-ago": {
         "assertion": {"not_on_or_after": -360, "not_before": -900}
@@ -482,6 +510,7 @@ REFUSED = {
 }
 
 
+@pytest.mark.usefixtures("public_base_url")
 @pytest.mark.parametrize("case", list(ACCEPTED))
 def test_an_assertion_that_passes_every_check_is_accepted(key, case):
     spec = ACCEPTED[case]
@@ -489,15 +518,17 @@ def test_an_assertion_that_passes_every_check_is_accepted(key, case):
     assert info["email"] == ALICE
 
 
+@pytest.mark.usefixtures("public_base_url")
 @pytest.mark.parametrize("case", list(REFUSED))
 def test_each_check_refuses_an_assertion_that_fails_it(key, case):
     spec = REFUSED[case]
-    with pytest.raises(HTTPException) as refused:
+    with pytest.raises(sso_service.SSORefusal) as refused:
         _parse(key, spec.get("assertion"), spec.get("destination", "default"))
-    assert refused.value.status_code == 401
-    assert refused.value.detail.startswith("SAML validation failed: ")
+    assert refused.value.sso_error == "sso_failed"
+    assert refused.value.detail == sso_service.SAML_REFUSED_DETAIL
 
 
+@pytest.mark.usefixtures("public_base_url")
 def test_the_certificate_may_have_or_lack_its_pem_lines(key):
     bare = "".join(
         line for line in key.certificate_pem.splitlines() if "CERTIFICATE" not in line
@@ -507,6 +538,7 @@ def test_the_certificate_may_have_or_lack_its_pem_lines(key):
     assert _parse(key, certificate=key.certificate_pem)["email"] == ALICE
 
 
+@pytest.mark.usefixtures("public_base_url")
 def test_the_email_is_the_name_id_with_an_at_else_the_email_attribute_else_the_claim(
     key,
 ):
@@ -533,7 +565,7 @@ def test_the_email_is_the_name_id_with_an_at_else_the_email_attribute_else_the_c
     )
 
 
-def test_only_the_http_post_binding_and_no_authentication_request():
+def test_only_the_http_post_binding_and_only_the_sign_in_start_sends_a_request():
     acs = [
         r
         for r in app.routes
@@ -548,17 +580,32 @@ def test_only_the_http_post_binding_and_no_authentication_request():
     source = pathlib.Path(sso_service.__file__).read_text()
     assert source.count("bindings:HTTP-POST") >= 2
     assert "HTTP-Artifact" not in source
-    # IdP-initiated: nothing builds or sends an AuthnRequest.
+    # SP-initiated: one function builds an AuthnRequest, without a requested
+    # authentication context or a NameID policy; nothing calls the library's
+    # login(), which would add both and a RelayState of the request's URL.
+    builders = set()
     for tree in TREES:
         for path in tree.rglob("*.py"):
             text = path.read_text()
-            assert "AuthnRequest(" not in text, path
-            for node in ast.walk(ast.parse(text)):
+            parsed = ast.parse(text)
+            for function in ast.walk(parsed):
+                if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    names = {
+                        n.id for n in ast.walk(function) if isinstance(n, ast.Name)
+                    }
+                    if "OneLogin_Saml2_Authn_Request" in names:
+                        builders.add((path.name, function.name))
+            for node in ast.walk(parsed):
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
                     assert not (
                         node.func.attr == "login"
                         and "Saml2" in ast.unparse(node.func.value)
                     ), path
+    assert builders == {("sso_service.py", "start_saml_login")}
+    start = inspect.getsource(sso_service.start_saml_login)
+    assert '"requestedAuthnContext": False' in start
+    assert "set_nameid_policy=False" in start
+    assert '"authnRequestsSigned": False' in start
 
 
 def test_a_configuration_holds_one_certificate():

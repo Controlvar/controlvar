@@ -38,7 +38,7 @@ sample-ratio check is ``compute_srm`` on the same counts.
 
 ``ENDED_EXPERIMENT_PINS`` pins the whole answer of eight ended cases per engine
 version, and is registered in ``test_engine_versions_frozen.PIN_TABLES``. The
-answer is new in 1.15.0, so that is its first key. Each case has one metric or
+answer is new in 1.22.0, so that is its first key. Each case has one metric or
 none, so the order of several metrics cannot move a digest. The rules for an
 engine-changing change are ``test_engine_fingerprint.py``'s.
 """
@@ -590,10 +590,10 @@ _PIN_CASES: Dict[str, Tuple[ExperimentStatus, _Counts, Optional[str]]] = {
 
 #: sha256 of the canonical answer (``characterisation._canonical``) of each
 #: ended case, per engine version, less ``computed_at``, ``srm`` and the window
-#: keys.  First answered in 1.15.0.  A frozen version's entries are never
+#: keys.  First answered in 1.22.0.  A frozen version's entries are never
 #: edited, and no key is ever added under one.
 ENDED_EXPERIMENT_PINS: Dict[str, Dict[str, str]] = {
-    "1.15.0": {
+    "1.22.0": {
         "archived-below-minimum-lower-is-better": (
             "ef5791f0a2f3cc963abf1c27f3a461e51536947ebb4088b1f2f5303ebab47893"
         ),

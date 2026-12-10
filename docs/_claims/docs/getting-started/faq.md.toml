@@ -277,8 +277,9 @@ by = [
 ]
 
 [[unit]]
-text = "Bayesian (Beta-Binomial) | Posterior credible intervals, Bayes factors, probability of superiority, ROPE (the priors, loss threshold and credible level are set on the new-experiment form or through the API; the ROPE through the API only)"
+text = "Bayesian (Beta-Binomial; Student-t for a revenue, count, duration or custom metric) | Posterior credible intervals, Bayes factors, probability of superiority, ROPE (the priors, loss threshold and credible level are set on the new-experiment form or through the API; the ROPE through the API only)"
 by = [
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_two_arms_get_student_t_posteriors_with_the_pooled_variance",
     "test:backend/tests/integration/api/test_bayesian_results_api.py::TestBayesianResultsEnabled::test_bayesian_variant_results_structure",
     "test:backend/tests/integration/api/test_experiment_bayesian_config_api.py::TestTurningBayesianOn::test_create_persists_config_and_enables_analysis",
     "test:frontend/src/tests/pages/experiment-new-configuration.test.tsx::%s: alpha 2 sends the five-field object, as the API defines it",
@@ -499,8 +500,11 @@ text = "How does CUPED variance reduction work?"
 by = ["exempt:label"]
 
 [[unit]]
-text = "CUPED (Controlled-experiment Using Pre-Experiment Data) reduces result noise by adjusting each conversion rate for whether users sent the metric's event in the days before they were assigned."
-by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_cuped_recovers_the_seeded_history"]
+text = "CUPED (Controlled-experiment Using Pre-Experiment Data) reduces result noise by adjusting each metric for what users did in the days before they were assigned: a conversion rate for whether they sent the metric's event, and a revenue, count, duration or custom metric's mean for their events or values then."
+by = [
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_cuped_recovers_the_seeded_history",
+    "test:backend/tests/integration/api/test_cuped_of_a_mean_every_case.py::test_cuped_is_ols_on_each_users_history",
+]
 
 [[unit]]
 text = "The adjustment uses a regression slope (theta) pooled within the experiment's arms."

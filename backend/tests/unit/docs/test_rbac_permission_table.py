@@ -35,6 +35,13 @@ WORDS = {
     ("api/deps.py", "can_create_feature_flag"): [
         (("feature_flag", "create"), "Create flags")
     ],
+    # The role dependencies of the flag update and the experiment create.
+    ("api/deps.py", "require_feature_flag_update"): [
+        (("feature_flag", "update"), "Change any flag")
+    ],
+    ("api/deps.py", "require_experiment_create"): [
+        (("experiment", "create"), "Create and clone experiments")
+    ],
     ("api/deps.py", "get_experiment_change_access"): [
         (
             ("experiment", "update"),
@@ -99,6 +106,15 @@ WORDS = {
     ],
     (E + "flag_environments.py", "update_flag_environment"): [
         (("feature_flag", "update"), "its settings in each environment")
+    ],
+    # The flags a flag requires (#2014): a change of the flag, as unarchive is.
+    (E + "flag_prerequisites.py", "update_flag_prerequisites"): [
+        (("feature_flag", "update"), "Change any flag")
+    ],
+    # Who requested and who decided an approval request is shown as the
+    # audit log shows another user's entries (#2013).
+    ("api/flag_approval_gate.py", "read_requests"): [
+        (("audit_log", "read"), "other users' entries")
     ],
     (E + "global_holdout.py", "_require_developer"): [
         (("experiment", "create"), "read the global holdout")
@@ -167,11 +183,16 @@ NO_WORDS = {
     (E + "feature_flags.py", "list_feature_flags"),
     (E + "flag_environments.py", "_readable_flag"),
     (E + "flag_environments.py", "get_environment_flag_settings"),
+    (E + "flag_prerequisites.py", "get_flag_prerequisites"),
     (E + "global_holdout.py", "get_holdout_results"),
     (E + "llm_experiments.py", "get_llm_experiment"),
     (E + "llm_experiments.py", "list_llm_experiments"),
     (E + "llm_proxy.py", "get_llm_results"),
     (E + "llm_proxy.py", "llm_complete"),
+    # Asked before can_approve_flag_change, which no grant satisfies: a grant
+    # of feature_flag (update) admits no approval (#2013).
+    ("api/flag_approval_gate.py", "_read"),
+    (E + "flag_approvals.py", "_refuse_unless_approver"),
 }
 
 _ROW = re.compile(

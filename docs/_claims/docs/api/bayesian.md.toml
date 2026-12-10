@@ -63,6 +63,113 @@ by = [
 ]
 
 [[unit]]
+text = "A revenue, count, duration or custom metric"
+by = ["exempt:label"]
+
+[[unit]]
+text = "When the primary metric is a revenue, count, duration or custom metric, the analysis compares its mean per assigned user, on the values the results read for it."
+by = [
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_bayesian_analysis_of_a_mean_metric_compares_its_means",
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_route_compares_the_means_of_a_revenue_metric",
+]
+
+[[unit]]
+text = "A user's value is the total of their events' values, or for a count metric their number of events, counted within the metric's conversion window when it has one; a user with none is 0."
+by = [
+    "test:backend/tests/integration/api/test_bayesian_route_claims.py::test_a_mean_metric_is_analysed_by_each_users_value",
+    "test:backend/tests/integration/api/test_metric_window_results.py::test_every_view_counts_the_window_for_a_revenue_primary",
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_a_count_metric_is_compared_by_its_number_of_events",
+]
+
+[[unit]]
+text = "The response says \"analysis\": \"mean\", where a conversion metric's says \"proportion\", and metric_id names the metric."
+by = [
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_route_compares_the_means_of_a_revenue_metric",
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_a_conversion_metric_keeps_its_beta_analysis",
+    "test:backend/tests/integration/api/test_bayesian_route_claims.py::test_a_mean_metric_is_analysed_by_each_users_value",
+]
+
+[[unit]]
+text = "Each variant's posterior is a Student-t with N − k degrees of freedom (N the users of every variant, k the variants), centred on the variant's mean per user with scale √(s²p / n)."
+by = [
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_two_arms_get_student_t_posteriors_with_the_pooled_variance",
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_probability_to_be_best_at_two_users_each_is_the_student_ts",
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_credible_interval_at_two_degrees_of_freedom_is_the_student_ts",
+    "test:backend/tests/integration/api/test_bayesian_route_claims.py::test_a_mean_metric_is_analysed_by_each_users_value",
+]
+
+[[unit]]
+text = "It is the posterior of a Normal model whose variance the variants share, under the reference prior (flat on each mean and on log σ)."
+by = [
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_probability_to_be_best_at_two_users_each_is_the_student_ts",
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_expected_loss_at_eight_degrees_of_freedom_is_the_student_ts",
+    "test:backend/tests/unit/stats_validation/test_bayesian_means_battery.py::test_aa_experiments_call_few_winners_for_either_variant",
+]
+
+[[unit]]
+text = "The stored alpha and beta are not read: family is \"student_t\", with alpha and beta null."
+by = [
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_route_does_not_read_the_prior_for_a_mean",
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_route_compares_the_means_of_a_revenue_metric",
+    "test:backend/tests/integration/api/test_bayesian_route_claims.py::test_a_mean_metric_is_analysed_by_each_users_value",
+]
+
+[[unit]]
+text = "With many users it is the Normal N(ȳ, s²p / n); with few it is wider."
+by = [
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_probability_to_be_best_and_the_losses_are_the_posteriors",
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_credible_interval_at_two_degrees_of_freedom_is_the_student_ts",
+]
+
+[[unit]]
+text = "Here s²p is the variance per user pooled over every variant, and n the variant's users."
+by = [
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_an_uneven_split_reads_the_pooled_variance",
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_three_arms_pool_the_variance_over_every_arm",
+]
+
+[[unit]]
+text = "The posterior mean, the credible interval and the expected loss are in the metric's unit."
+by = [
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_probability_to_be_best_and_the_losses_are_the_posteriors",
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_answer_is_the_same_in_any_unit",
+]
+
+[[unit]]
+text = "For such a metric loss_threshold and rope are fractions of the control's mean per user: the winner's expected loss must be below loss_threshold times the absolute value of the control's mean, and each bound of the ROPE is multiplied by it too, so the decision is the same in any unit."
+by = [
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_stored_loss_threshold_is_a_fraction_of_the_control_mean",
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_rope_is_a_fraction_of_the_control_mean",
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_answer_is_the_same_in_any_unit",
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_route_reads_the_stored_loss_threshold_as_a_fraction",
+    "test:backend/tests/unit/stats_validation/test_bayesian_means_battery.py::test_the_winners_do_not_depend_on_the_unit",
+]
+
+[[unit]]
+text = "With the default 0.001 and a control at 12.40 per user, the expected loss must be below 0.0124."
+by = ["exempt:example"]
+
+[[unit]]
+text = "While the control's mean is 0 neither rule can fire: the decision is CONTINUE and decision_reason is \"control_mean_zero\"."
+by = ["test:backend/tests/unit/services/test_bayesian_means.py::test_a_control_mean_of_0_continues_and_says_why"]
+
+[[unit]]
+text = "While a variant has fewer than 2 users, or no user's value differs from their variant's mean, variant_results is empty and decision is null."
+by = [
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_nothing_is_measured_below_two_users_or_without_variance",
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_nothing_is_measured_when_each_arm_has_one_value",
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_a_mean_metric_without_a_control_variant_measures_nothing",
+]
+
+[[unit]]
+text = "The variance is pooled because, when most users have 0 and a few have a lot, a variant's own variance moves with its mean, and at an uneven split that calls false winners far more often."
+by = ["exempt:theory"]
+
+[[unit]]
+text = "With the pooled variance, 2,000 generated A/A experiments on such revenue call at most 73 winners for either variant at 5,000 against 5,000 users, 20,000 against 20,000, 600 against 5,400, 5,400 against 600 and 6,000 against 54,000."
+by = ["test:backend/tests/unit/stats_validation/test_bayesian_means_battery.py::test_aa_experiments_call_few_winners_for_either_variant"]
+
+[[unit]]
 text = "Reading the Bayesian results"
 by = ["exempt:baseline"]
 
@@ -195,36 +302,41 @@ text = "Field | Type | Default | Description"
 by = ["exempt:baseline"]
 
 [[unit]]
-text = "prior_family | string | beta | Stored only: beta, normal or gamma are accepted, and every config is analysed as Beta-Binomial"
+text = "prior_family | string | beta | Stored only: beta, normal or gamma are accepted; a conversion metric is analysed as Beta-Binomial whatever it says, and a revenue, count, duration or custom metric as above"
 by = [
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_route_does_not_read_the_prior_for_a_mean",
     "test:backend/tests/integration/api/test_bayesian_route_claims.py::test_every_prior_family_is_stored_and_analysed_as_beta_binomial",
     "test:backend/tests/integration/api/test_bayesian_route_claims.py::test_any_other_prior_family_is_refused",
 ]
 
 [[unit]]
-text = "alpha | float | 1.0 | Prior alpha (> 0)"
+text = "alpha | float | 1.0 | Prior alpha (> 0), for a conversion metric only"
 by = [
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_route_does_not_read_the_prior_for_a_mean",
     "test:backend/tests/unit/schemas/test_bayesian_schemas.py::test_bayesian_config_default_values",
     "test:backend/tests/unit/schemas/test_bayesian_schemas.py::test_bayesian_config_alpha_must_be_positive",
 ]
 
 [[unit]]
-text = "beta | float | 1.0 | Prior beta (> 0)"
+text = "beta | float | 1.0 | Prior beta (> 0), for a conversion metric only"
 by = [
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_route_does_not_read_the_prior_for_a_mean",
     "test:backend/tests/unit/schemas/test_bayesian_schemas.py::test_bayesian_config_default_values",
     "test:backend/tests/unit/schemas/test_bayesian_schemas.py::test_bayesian_config_beta_must_be_positive",
 ]
 
 [[unit]]
-text = "loss_threshold | float | 0.001 | Expected loss the leading variant must be below to be declared the winner (> 0); it also needs a probability to be best of at least 0.975 (see the decision values)"
+text = "loss_threshold | float | 0.001 | Expected loss the leading variant must be below to be declared the winner (> 0); it also needs a probability to be best of at least 0.975 (see the decision values). For a conversion metric, a difference in conversion rate; for a revenue, count, duration or custom metric, a fraction of the control's mean per user"
 by = [
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_stored_loss_threshold_is_a_fraction_of_the_control_mean",
     "test:backend/tests/unit/schemas/test_bayesian_schemas.py::test_bayesian_config_loss_threshold_must_be_positive",
     "test:backend/tests/unit/services/test_bayesian_service.py::test_stop_winner_needs_probability_and_loss",
 ]
 
 [[unit]]
-text = "rope | [float, float] | null | Region of Practical Equivalence, [lower, upper] with lower < upper, on the difference in conversion rate"
+text = "rope | [float, float] | null | Region of Practical Equivalence, [lower, upper] with lower < upper: for a conversion metric, on the difference in conversion rate; for a revenue, count, duration or custom metric, each bound a fraction of the control's mean per user"
 by = [
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_rope_is_a_fraction_of_the_control_mean",
     "test:backend/tests/unit/schemas/test_bayesian_schemas.py::test_bayesian_config_rope_invalid_order_raises",
     "test:backend/tests/unit/services/test_bayesian_service.py::test_should_stop_returns_stop_equivalent_with_rope",
 ]
@@ -287,8 +399,9 @@ text = "Value | When"
 by = ["exempt:baseline"]
 
 [[unit]]
-text = "STOP_WINNER | The variant most likely to be best has a probability to be best of at least 0.975, and its expected loss is below loss_threshold."
+text = "STOP_WINNER | The variant most likely to be best has a probability to be best of at least 0.975, and its expected loss is below loss_threshold (for a mean, times the absolute value of the control's mean)."
 by = [
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_the_stored_loss_threshold_is_a_fraction_of_the_control_mean",
     "test:backend/tests/unit/services/test_bayesian_service.py::test_stop_winner_needs_probability_and_loss",
     "test:backend/tests/unit/stats_validation/test_bayesian_stop_winner.py::test_the_bounds_are_the_binomial_quantiles",
 ]
@@ -298,8 +411,11 @@ text = "STOP_EQUIVALENT | rope is set, and for every other variant the probabili
 by = ["test:backend/tests/unit/services/test_bayesian_service.py::test_should_stop_returns_stop_equivalent_with_rope"]
 
 [[unit]]
-text = "CONTINUE | Neither of the above. Keep collecting data."
-by = ["test:backend/tests/unit/services/test_bayesian_service.py::test_stop_winner_needs_probability_and_loss"]
+text = "CONTINUE | Neither of the above. Keep collecting data. For a mean whose control's mean is 0, decision_reason says why: control_mean_zero."
+by = [
+    "test:backend/tests/unit/services/test_bayesian_service.py::test_stop_winner_needs_probability_and_loss",
+    "test:backend/tests/unit/services/test_bayesian_means.py::test_a_control_mean_of_0_continues_and_says_why",
+]
 
 [[unit]]
 text = "The decision is a recommendation: nothing stops the experiment or changes its status."
@@ -363,3 +479,13 @@ by = ["test:backend/tests/integration/api/test_analysis_snapshots_api.py::TestBa
 [[unit]]
 text = "500 Internal Server Error | The computation failed; detail is Could not compute the Bayesian results (request ID: <id>)., where <id> is the response's X-Request-ID, and the full error is in the server log under that ID"
 by = ["test:backend/tests/integration/api/test_experiment_errors_fixed_message.py::test_unexpected_error_answers_fixed_message"]
+
+[[unit]]
+text = "When the experiment stores the method winsorization, each user's value is capped first, at the cap of every variant's users, and winsorization says how (see Winsorization); it is null otherwise."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_only_the_method_turns_it_on",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_without_the_method_every_view_gives_the_previous_engines_answer",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_without_the_method_no_view_is_capped",
+]

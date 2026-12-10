@@ -61,7 +61,30 @@ text = "A user with no history stays in the analysis with X = 0."
 by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_n1_users_with_no_history_stay_in_with_x_zero"]
 
 [[unit]]
-text = "Each arm's adjusted conversion rate is:"
+text = "For a revenue, count, duration or custom metric, Y is the user's value as GET /results/{id} reads it: the total of their events' values, or for a count metric their number of events, within the conversion window when the metric has one, and 0 for a user with none."
+by = [
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_cuped_reads_each_arms_values_as_results_does",
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_cuped_compares_a_mean_metric_on_the_values_results_reads",
+    "test:backend/tests/integration/api/test_cuped_of_a_mean_every_case.py::test_a_windowed_metric_is_read_inside_its_window",
+]
+
+[[unit]]
+text = "X is read by the type of the metric whose event is the history: for a count metric the number of the user's history events, for a revenue, duration or custom metric the total of their values, for a conversion metric 1 or 0."
+by = [
+    "test:backend/tests/unit/services/test_cuped_of_a_mean.py::test_the_covariate_is_read_by_the_covariate_metrics_type",
+    "test:backend/tests/integration/services/test_cuped_covariate_window.py::test_a_count_or_value_covariate_reads_only_history",
+]
+
+[[unit]]
+text = "A conversion metric's X is always 1 or 0, whatever the type of the metric whose event is the history."
+by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_a_conversion_metric_reads_history_as_1_or_0_whatever_the_covariate"]
+
+[[unit]]
+text = "Each row's analysis says which: proportion or mean."
+by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_x2_a_mean_metric_is_compared_beside_a_conversion_metric"]
+
+[[unit]]
+text = "Each arm's adjusted mean (for a conversion metric, its adjusted conversion rate) is:"
 by = ["exempt:label"]
 
 [[unit]]
@@ -76,12 +99,18 @@ by = [
 ]
 
 [[unit]]
-text = "overall mean(X) is the share of all assigned users with history, so the adjusted rates stay on the conversion-rate scale"
-by = ["test:backend/tests/unit/services/test_cuped_metric_result.py::test_s3_effect_equals_ols_and_se_matches_hc2"]
+text = "overall mean(X) is the mean of X over all assigned users (for a conversion metric, the share with history), so the adjusted means stay on the outcome's scale"
+by = [
+    "test:backend/tests/unit/services/test_cuped_metric_result.py::test_s3_effect_equals_ols_and_se_matches_hc2",
+    "test:backend/tests/unit/services/test_cuped_of_a_mean.py::test_theta_the_effect_and_the_means_are_ols",
+]
 
 [[unit]]
-text = "The adjusted effect is the treatment's adjusted rate minus the control's."
-by = ["test:backend/tests/unit/services/test_cuped_metric_result.py::test_s3_effect_equals_ols_and_se_matches_hc2"]
+text = "The adjusted effect is the treatment's adjusted mean minus the control's."
+by = [
+    "test:backend/tests/unit/services/test_cuped_metric_result.py::test_s3_effect_equals_ols_and_se_matches_hc2",
+    "test:backend/tests/unit/services/test_cuped_of_a_mean.py::test_theta_the_effect_and_the_means_are_ols",
+]
 
 [[unit]]
 text = "Its variance is each arm's residual variance over its size, so the more of the outcome the history explains, the narrower the interval."
@@ -117,8 +146,12 @@ text = "it can carry any experiment key, any flag key, or none."
 by = ["test:backend/tests/integration/services/test_cuped_covariate_window.py::test_w5_a_fanned_out_copy_counts_once"]
 
 [[unit]]
-text = "One event is enough; a user with three copies of the same purchase still has X = 1;"
+text = "For a conversion metric's X one event is enough; a user with three copies of the same purchase still has X = 1."
 by = ["test:backend/tests/integration/services/test_cuped_covariate_window.py::test_w5_a_fanned_out_copy_counts_once"]
+
+[[unit]]
+text = "A count or value X counts each stored event: a purchase stored once per key it was sent with counts that many times;"
+by = ["test:backend/tests/integration/services/test_cuped_covariate_window.py::test_w5_a_fanned_out_copy_is_counted_per_stored_row"]
 
 [[unit]]
 text = "History counts only if the server received it before the user was assigned."
@@ -271,15 +304,6 @@ by = [
 ]
 
 [[unit]]
-text = "winsorization_percentile | float | 99.0 | Reserved: stored and validated (50–100), but no results view clips values with it. A mean metric's numbers are the unclipped ones"
-by = [
-    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_winsorization_in_the_stored_config_changes_no_number",
-    "test:backend/tests/unit/schemas/test_variance_reduction_schemas.py::TestVarianceReductionConfig::test_default_winsorization_percentile",
-    "test:backend/tests/unit/schemas/test_variance_reduction_schemas.py::TestVarianceReductionConfig::test_winsorization_percentile_min_50",
-    "test:backend/tests/unit/schemas/test_variance_reduction_schemas.py::TestVarianceReductionConfig::test_winsorization_percentile_max_100",
-]
-
-[[unit]]
 text = "none applies no adjustment: theta is 0 and the numbers are the unadjusted ones."
 by = [
     "test:backend/tests/unit/services/test_cuped_metric_result.py::test_adjust_false_is_the_method_none",
@@ -293,21 +317,6 @@ by = ["exempt:label"]
 [[unit]]
 text = "cuped_plus is currently computed as cuped: the response's top-level method says cuped_plus, and each row's method says cuped."
 by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_em6_cuped_plus_is_computed_as_cuped"]
-
-[[unit]]
-text = "winsorization is accepted and stored, but nothing clips values: a revenue metric's /results numbers are the same as with none, a whale included."
-by = [
-    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_winsorization_in_the_stored_config_changes_no_number",
-    "test:backend/tests/integration/api/test_cuped_results_api.py::test_winsorization_on_a_revenue_metric_is_listed_as_not_a_proportion_metric",
-]
-
-[[unit]]
-text = "A conversion metric is listed with unavailable_reason: \"winsorization_needs_mean_metric\"."
-by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_winsorization_on_a_conversion_metric_is_a_reason_not_zeroed"]
-
-[[unit]]
-text = "To limit a whale's effect today, cap or filter the value before you send the event."
-by = ["exempt:advice"]
 
 [[unit]]
 text = "The demo data creates checkout_button_color with the method cuped and a 7-day lookback."
@@ -344,8 +353,11 @@ text = "GET /api/v1/results/{experiment_id}/cuped"
 by = ["exempt:label"]
 
 [[unit]]
-text = "Returns one comparison per conversion metric and treatment, each against the control."
-by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_cuped_reports_every_treatment"]
+text = "Returns one comparison per metric and treatment, each against the control."
+by = [
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_cuped_reports_every_treatment",
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_x2_a_mean_metric_is_compared_beside_a_conversion_metric",
+]
 
 [[unit]]
 text = "It takes no query parameters: the method comes from the experiment, the interval uses the experiment's stored confidence_level, and corrected_p_value applies its stored correction_method across the metric's treatments (How results are judged)."
@@ -366,6 +378,14 @@ by = [
     "test:backend/tests/unit/api/test_cuped_api.py::TestCupedApiEndpoint::test_cuped_endpoint_requires_authentication",
     "test:backend/tests/integration/api/test_experiment_data_read_rule.py::test_every_shipped_role_keeps_its_answer_on_each_route",
     "test:backend/tests/integration/api/test_experiment_data_read_rule.py::test_no_base_role_is_refused_on_results_routes",
+]
+
+[[unit]]
+text = "One computation of a revenue, count, duration or custom metric runs at a time per API process, as for segment results; another answers 503 with a Retry-After header, and an experiment whose metrics are all conversion metrics is answered meanwhile."
+by = [
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_a_busy_slot_answers_503_for_a_mean_metric_only",
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_the_slot_is_free_again_after_a_failure",
+    "test:backend/tests/unit/api/test_cuped_api.py::TestCupedApiEndpoint::test_a_busy_computation_is_a_503_with_retry_after_and_no_snapshot",
 ]
 
 [[unit]]
@@ -416,8 +436,25 @@ text = "control_sample_size, treatment_sample_size | Users assigned to each, the
 by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_s6_sizes_and_conversions_are_the_results_routes"]
 
 [[unit]]
-text = "adjusted_control_mean, adjusted_treatment_mean | The two conversion rates, adjusted for history"
-by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_cuped_recovers_the_seeded_history"]
+text = "analysis | proportion for a conversion metric, mean for a revenue, count, duration or custom metric, as in GET /results/{id}"
+by = [
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_x2_a_mean_metric_is_compared_beside_a_conversion_metric",
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_cuped_compares_a_mean_metric_on_the_values_results_reads",
+]
+
+[[unit]]
+text = "winsorization | For a revenue, count, duration or custom metric under winsorization, how each user's total was capped: the object GET /results/{id} carries for the metric (Winsorization); null otherwise"
+by = [
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_winsorization_on_a_revenue_metric_compares_the_capped_values",
+    "test:backend/tests/unit/services/test_cuped_of_a_mean.py::test_a_reason_row_under_winsorization_carries_the_object",
+]
+
+[[unit]]
+text = "adjusted_control_mean, adjusted_treatment_mean | The two means, adjusted for history: conversion rates, or means per assigned user in the metric's unit"
+by = [
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_cuped_recovers_the_seeded_history",
+    "test:backend/tests/integration/api/test_cuped_of_a_mean_every_case.py::test_cuped_is_ols_on_each_users_history",
+]
 
 [[unit]]
 text = "adjusted_effect, adjusted_se | Treatment minus control, adjusted, and its standard error"
@@ -451,10 +488,11 @@ text = "variance_reduction_pct | 100 × (1 − adjusted variance / unadjusted va
 by = ["test:backend/tests/unit/services/test_cuped_metric_result.py::test_s1_planted_correlation_removes_60_to_68_percent"]
 
 [[unit]]
-text = "theta | The slope of the outcome on history, pooled within arms. 0 when no user (or every user) has history, and for none"
+text = "theta | The slope of the outcome on history, pooled within arms. 0 when history does not vary within any arm (no user has it, or every user has the same), and for none and winsorization"
 by = [
     "test:backend/tests/unit/services/test_cuped_metric_result.py::test_no_covariate_variation_gives_theta_zero_and_the_unadjusted_numbers",
     "test:backend/tests/unit/services/test_cuped_metric_result.py::test_adjust_false_is_the_method_none",
+    "test:backend/tests/unit/services/test_cuped_of_a_mean.py::test_winsorization_compares_the_capped_values_unadjusted",
 ]
 
 [[unit]]
@@ -537,10 +575,6 @@ text = "Value | Meaning"
 by = ["exempt:label"]
 
 [[unit]]
-text = "not_a_proportion_metric | The metric is not a conversion metric; this view computes conversion metrics only"
-by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_x2_a_mean_metric_is_listed_with_a_reason"]
-
-[[unit]]
 text = "winsorization_needs_mean_metric | The method is winsorization, which this view does not apply to a conversion metric"
 by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_winsorization_on_a_conversion_metric_is_a_reason_not_zeroed"]
 
@@ -552,7 +586,7 @@ by = [
 ]
 
 [[unit]]
-text = "no_variation | Neither arm's outcome varies (in each arm nobody, or everybody, converted): there is no standard error to compute"
+text = "no_variation | Neither arm's outcome varies (in each arm nobody, or everybody, converted, or every user's value is the same): there is no standard error to compute"
 by = ["test:backend/tests/unit/services/test_cuped_metric_result.py::test_no_variation_in_either_arm_is_a_reason"]
 
 [[unit]]
@@ -619,3 +653,296 @@ by = [
 [[unit]]
 text = "To use another method, clone the experiment (POST /api/v1/experiments/{id}/clone): the copy is a new experiment, a draft, and takes it."
 by = ["test:backend/tests/integration/api/test_experiment_analysis_settings_fixed.py::test_a_clone_of_a_running_experiment_takes_the_settings_as_a_draft"]
+
+[[unit]]
+text = "winsorization_percentile | float | 99.0 | With method winsorization, the percentile (50–100) of every assigned user's total that each user's total of a revenue, count, duration or custom metric is capped at. Read only then"
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_only_the_method_turns_it_on",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_without_the_method_every_view_gives_the_previous_engines_answer",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_without_the_method_no_view_is_capped",
+    "test:backend/tests/unit/schemas/test_variance_reduction_schemas.py::TestVarianceReductionConfig::test_default_winsorization_percentile",
+    "test:backend/tests/unit/schemas/test_variance_reduction_schemas.py::TestVarianceReductionConfig::test_winsorization_percentile_min_50",
+    "test:backend/tests/unit/schemas/test_variance_reduction_schemas.py::TestVarianceReductionConfig::test_winsorization_percentile_max_100",
+]
+
+[[unit]]
+text = "winsorization caps each user's total of a revenue, count, duration or custom metric in every results view: see Winsorization."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_winsorization_on_a_revenue_metric_compares_the_capped_values",
+]
+
+[[unit]]
+text = "This view compares such a metric on the capped totals without adjusting (theta is 0), and lists a conversion metric with unavailable_reason: \"winsorization_needs_mean_metric\"."
+by = [
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_winsorization_on_a_conversion_metric_is_a_reason_not_zeroed",
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_winsorization_on_a_revenue_metric_compares_the_capped_values",
+    "test:backend/tests/integration/api/test_cuped_of_a_mean_every_case.py::test_winsorization_is_unadjusted_on_the_values_results_caps",
+]
+
+[[unit]]
+text = "Winsorization"
+by = [
+    "exempt:label",
+]
+
+[[unit]]
+text = "With method winsorization, every results view of a revenue, count, duration or custom metric caps each user's total before it compares the variants."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+]
+
+[[unit]]
+text = "The cap is the winsorization_percentile-th percentile of every assigned user's total in the variants the view reads, users with none counted as 0, interpolated linearly between the two nearest users (numpy's default method)."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_winsorization_caps_the_top_percent_of_zero_inflated_revenue",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_the_cap_counts_users_with_no_value_as_0",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_the_percentile_is_interpolated_between_the_two_nearest_users",
+]
+
+[[unit]]
+text = "A total above the cap is set to it; a total equal to it, below it or negative is unchanged, so at the 100th percentile nothing changes."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_total_equal_to_the_cap_is_not_capped",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_negative_total_is_never_capped",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_the_100th_percentile_caps_nothing",
+]
+
+[[unit]]
+text = "A count metric's total, its number of events, is capped the same way."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_count_metric_is_capped_too",
+]
+
+[[unit]]
+text = "A conversion metric is not capped."
+by = [
+    "test:backend/tests/unit/schemas/test_variance_reduction_schemas.py::TestWinsorization::test_every_view_carries_the_one_schema_null_by_default",
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_winsorization_on_a_conversion_metric_is_a_reason_not_zeroed",
+]
+
+[[unit]]
+text = "Only method turns it on: every stored setting carries a winsorization_percentile, 99.0 by default, which nothing else reads."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_only_the_method_turns_it_on",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_without_the_method_every_view_gives_the_previous_engines_answer",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_without_the_method_no_view_is_capped",
+    "test:backend/tests/unit/schemas/test_variance_reduction_schemas.py::TestVarianceReductionConfig::test_default_winsorization_percentile",
+]
+
+[[unit]]
+text = "View | Whose totals set the cap"
+by = [
+    "exempt:label",
+]
+
+[[unit]]
+text = "GET /api/v1/results/{experiment_id}, the export, /bayesian | Every assigned user"
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_the_results_read_the_capped_values",
+]
+
+[[unit]]
+text = "/sequential | The control's and the treatment's users"
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+]
+
+[[unit]]
+text = "/daily, /daily-results | Every assigned user's total by the last day; each user's total by each day is capped at it, so the last cumulative point is the capped mean the results report"
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+]
+
+[[unit]]
+text = "?breakdown=, /balanced-groups, /segmented-results/{segment_by} | Every assigned user, so the rows add up to the capped results"
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+]
+
+[[unit]]
+text = "/segments/{segment_id} | The segment's members"
+by = [
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_a_segment_is_capped_at_its_own_members_cap",
+]
+
+[[unit]]
+text = "The live results stream | The snapshot's users"
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/integration/api/test_websocket_results.py::TestMeanMetricFieldsAreOnTheResultsStream::test_winsorization_is_on_the_stream_and_the_other_answers_do_not",
+]
+
+[[unit]]
+text = "/cuped | Every assigned user, as the results; its rows are not adjusted for history"
+by = [
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_winsorization_on_a_revenue_metric_compares_the_capped_values",
+    "test:backend/tests/integration/api/test_cuped_of_a_mean_every_case.py::test_winsorization_is_unadjusted_on_the_values_results_caps",
+]
+
+[[unit]]
+text = "Field | Meaning"
+by = [
+    "exempt:label",
+]
+
+[[unit]]
+text = "percentile | The stored winsorization_percentile; null under config_invalid"
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_stored_config_that_does_not_validate_is_not_applied_and_logged",
+]
+
+[[unit]]
+text = "cap | The percentile, in the metric's unit; null when none was computed. Every role that reads results sees it, as it sees the mean and std_dev"
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_fewer_than_2_users_all_variants_together_is_not_applied",
+    "test:backend/tests/unit/schemas/test_variance_reduction_schemas.py::TestWinsorization::test_cap_says_every_role_that_reads_results_sees_it",
+]
+
+[[unit]]
+text = "reason | Meaning"
+by = [
+    "exempt:label",
+]
+
+[[unit]]
+text = "cap_below_every_positive_value | The cap is below every user's positive total, or no user has one yet: capping would set them all to one value"
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_cap_below_every_buyer_is_not_applied",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_cap_below_every_buyer_leaves_every_view_as_it_was",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_a_cap_below_every_buyer_leaves_every_view_as_it_was",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_no_buyer_yet_is_not_applied_with_a_cap_of_0",
+]
+
+[[unit]]
+text = "config_invalid | The stored variance_reduction_config does not validate; the server logs it"
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_stored_config_that_does_not_validate_is_not_applied_and_logged",
+]
+
+[[unit]]
+text = "Whenever it is applied, the percentile caps its share of users, however few of them have a total."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_winsorization_caps_the_top_percent_of_zero_inflated_revenue",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_five_more_buyers_make_it_applied",
+]
+
+[[unit]]
+text = "With 15 buyers, spending 1 to 15, among 1,000 users, the 99th percentile is 5.01 and 10 of the 15 are capped."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_five_more_buyers_make_it_applied",
+]
+
+[[unit]]
+text = "With 10 buyers it is 0.01, below every buyer, and nothing is: the results page then says \"Not capped: the 99th percentile of each user's total, counting users with none as 0, is 0.01, below every user's positive total, so capping would set them all to one value."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_cap_below_every_buyer_is_not_applied",
+    "test:frontend/src/tests/components/MetricComparisonTable.winsorization.test.tsx::says why nothing is capped when the cap is below every positive total",
+]
+
+[[unit]]
+text = "A higher percentile can be set on a clone of the experiment.\""
+by = [
+    "test:frontend/src/tests/components/MetricComparisonTable.winsorization.test.tsx::says why nothing is capped when the cap is below every positive total",
+    "test:backend/tests/integration/api/test_experiment_analysis_settings_fixed.py::test_a_clone_of_a_running_experiment_takes_the_settings_as_a_draft",
+]
+
+[[unit]]
+text = "An experiment that stored winsorization before engine 1.20.0 is capped from that version on, started and ended ones included: see API Stability."
+by = [
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_mean_views_engine_bump.py::test_a_views_answer_moves_only_with_an_engine_bump",
+]
+
+[[unit]]
+text = "/sample-size | Every assigned user, when the baseline is the control's so far; the plan reads the control's capped totals. A sent baseline reads none, and winsorization is null"
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_plan_from_a_sent_baseline_reads_no_total_and_is_null",
+]
+
+[[unit]]
+text = "Each of those answers carries winsorization, null for a conversion metric and under any other method."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_only_the_method_turns_it_on",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_without_the_method_every_view_gives_the_previous_engines_answer",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_without_the_method_no_view_is_capped",
+    "test:backend/tests/unit/schemas/test_variance_reduction_schemas.py::TestWinsorization::test_every_view_carries_the_one_schema_null_by_default",
+]
+
+[[unit]]
+text = "variants | Per variant read: variant_id, users_with_value (its users with a total, whatever it is) and clipped_users (those set to cap; 0 when nothing was capped). Empty when the view read no variant"
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_five_more_buyers_make_it_applied",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_with_no_control_the_bayesian_view_says_fewer_than_2_users",
+]
+
+[[unit]]
+text = "fewer_than_2_users | Fewer than 2 users in the variants the view read, all of them together, none when it read no variant (unlike this view's fewer_than_2_units, which counts each comparison's control and treatment)"
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_fewer_than_2_users_all_variants_together_is_not_applied",
+    "test:backend/tests/unit/schemas/test_variance_reduction_schemas.py::TestWinsorization::test_an_unknown_reason_is_refused",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_with_no_control_the_bayesian_view_says_fewer_than_2_users",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_with_no_treatment_the_sequential_view_says_fewer_than_2_users",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_breakdown_with_no_rows_says_fewer_than_2_users",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_with_no_control_the_live_stream_says_fewer_than_2_users",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_with_no_control_the_sample_size_plan_says_fewer_than_2_users",
+]
+
+[[unit]]
+text = "applied | true when the cap was computed and used; clipped_users counts the totals set to it (0 at the 100th percentile, or when no total is above it)"
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_cap_below_every_buyer_is_not_applied",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_cap_below_every_buyer_leaves_every_view_as_it_was",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_a_cap_below_every_buyer_leaves_every_view_as_it_was",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_the_100th_percentile_caps_nothing",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_ties_at_the_cap_are_applied_with_none_clipped",
+]
+
+[[unit]]
+text = "reason | Why no cap was used; null when applied"
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_cap_below_every_buyer_is_not_applied",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_cap_below_every_buyer_leaves_every_view_as_it_was",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_a_cap_below_every_buyer_leaves_every_view_as_it_was",
+]
+
+[[unit]]
+text = "This lists the ones that have left draft, by key and status: curl -s 'localhost:8000/api/v1/experiments/?limit=500' -H \"Authorization: Bearer $TOKEN\" | jq -r '.items[] | select(.variance_reduction_config.method == \"winsorization\" and .status != \"draft\") | \"(.key) (.status)\"' (with more than 500 experiments, repeat with skip=500)."
+by = [
+    "exempt:instruction",
+]
+
+[[unit]]
+text = "A view with too few users still carries it, with fewer_than_2_users: one with no control, or no treatment, a breakdown with no rows, or a daily series with no day (an experiment never started), reads no variant."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_with_no_control_the_bayesian_view_says_fewer_than_2_users",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_with_no_treatment_the_sequential_view_says_fewer_than_2_users",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_breakdown_with_no_rows_says_fewer_than_2_users",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_with_no_control_the_live_stream_says_fewer_than_2_users",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_with_no_control_the_sample_size_plan_says_fewer_than_2_users",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_daily_series_with_no_day_says_fewer_than_2_users",
+]

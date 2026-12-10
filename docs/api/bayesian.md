@@ -27,6 +27,42 @@ The Monte Carlo seed is derived from the experiment id, the UTC day and the numb
 samples, and echoed in the response as `seed`, so two requests on the same day return the
 same numbers.
 
+### A revenue, count, duration or custom metric
+
+When the primary metric is a revenue, count, duration or custom metric, the analysis
+compares its mean per assigned user, on the values the results read for it. A user's
+value is the total of their events' values, or for a count metric their number of
+events, counted within the metric's conversion window when it has one; a user with
+none is 0. The response says `"analysis": "mean"`, where a conversion metric's says
+`"proportion"`, and `metric_id` names the metric. When the experiment stores the method
+`winsorization`, each user's value is capped first, at the cap of every variant's users,
+and `winsorization` says how (see [Winsorization](cuped.md#winsorization)); it is `null`
+otherwise.
+
+Each variant's posterior is a Student-t with N − k degrees of freedom (N the users of
+every variant, k the variants), centred on the variant's mean per user with scale
+√(s²p / n). It is the posterior of a Normal model whose variance the variants share,
+under the reference prior (flat on each mean and on log σ). The stored `alpha` and
+`beta` are not read: `family` is `"student_t"`, with `alpha` and `beta` `null`. With
+many users it is the Normal N(ȳ, s²p / n); with few it is wider. Here `s²p` is the
+variance per user pooled over every variant, and `n` the variant's users. The posterior
+mean, the credible interval and the expected loss are in the metric's unit.
+
+For such a metric `loss_threshold` and `rope` are fractions of the control's mean per
+user: the winner's expected loss must be below `loss_threshold` times the absolute
+value of the control's mean, and each bound of the ROPE is multiplied by it too, so the
+decision is the same in any unit. With the default 0.001 and a control at 12.40 per
+user, the expected loss must be below 0.0124. While the control's mean is 0 neither
+rule can fire: the decision is `CONTINUE` and `decision_reason` is
+`"control_mean_zero"`. While a variant has fewer than 2 users, or no user's value
+differs from their variant's mean, `variant_results` is empty and `decision` is `null`.
+
+The variance is pooled because, when most users have 0 and a few have a lot, a
+variant's own variance moves with its mean, and at an uneven split that calls false
+winners far more often. With the pooled variance, 2,000 generated A/A experiments on
+such revenue call at most 73 winners for either variant at 5,000 against 5,000 users,
+20,000 against 20,000, 600 against 5,400, 5,400 against 600 and 6,000 against 54,000.
+
 ---
 
 ## Reading the Bayesian results
@@ -133,11 +169,11 @@ it is answered as if it had not.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `prior_family` | `string` | `beta` | Stored only: `beta`, `normal` or `gamma` are accepted, and every config is analysed as Beta-Binomial |
-| `alpha` | `float` | `1.0` | Prior alpha (> 0) |
-| `beta` | `float` | `1.0` | Prior beta (> 0) |
-| `loss_threshold` | `float` | `0.001` | Expected loss the leading variant must be below to be declared the winner (> 0); it also needs a probability to be best of at least 0.975 (see [the decision values](#bayesiandecision-values)) |
-| `rope` | `[float, float]` | `null` | Region of Practical Equivalence, `[lower, upper]` with `lower < upper`, on the difference in conversion rate |
+| `prior_family` | `string` | `beta` | Stored only: `beta`, `normal` or `gamma` are accepted; a conversion metric is analysed as Beta-Binomial whatever it says, and a revenue, count, duration or custom metric as [above](#a-revenue-count-duration-or-custom-metric) |
+| `alpha` | `float` | `1.0` | Prior alpha (> 0), for a conversion metric only |
+| `beta` | `float` | `1.0` | Prior beta (> 0), for a conversion metric only |
+| `loss_threshold` | `float` | `0.001` | Expected loss the leading variant must be below to be declared the winner (> 0); it also needs a probability to be best of at least 0.975 (see [the decision values](#bayesiandecision-values)). For a conversion metric, a difference in conversion rate; for a revenue, count, duration or custom metric, a fraction of the control's mean per user |
+| `rope` | `[float, float]` | `null` | Region of Practical Equivalence, `[lower, upper]` with `lower < upper`: for a conversion metric, on the difference in conversion rate; for a revenue, count, duration or custom metric, each bound a fraction of the control's mean per user |
 | `credible_level` | `float` | `0.95` | Credible interval level, between 0 and 1 |
 
 A config that fails these checks is refused with `422`, and the error's `loc` names the
@@ -168,11 +204,15 @@ prior. With traffic, the full response looks like this; the numbers are illustra
 ```json
 {
   "is_enabled": true,
+  "metric_id": "3f1c2a90-5b7e-4d1a-9c8e-2f6b0d4e7a11",
+  "analysis": "proportion",
   "decision": "CONTINUE",
+  "decision_reason": null,
   "variant_results": [
     {
       "variant_key": "control",
       "posterior": {
+        "family": "beta",
         "alpha": 598.0,
         "beta": 4224.0,
         "mean": 0.1240,
@@ -186,6 +226,7 @@ prior. With traffic, the full response looks like this; the numbers are illustra
     {
       "variant_key": "treatment",
       "posterior": {
+        "family": "beta",
         "alpha": 658.0,
         "beta": 4139.0,
         "mean": 0.1372,
@@ -211,9 +252,9 @@ The rules are checked in this order:
 
 | Value | When |
 |---|---|
-| `STOP_WINNER` | The variant most likely to be best has a probability to be best of at least **0.975**, and its expected loss is below `loss_threshold`. |
+| `STOP_WINNER` | The variant most likely to be best has a probability to be best of at least **0.975**, and its expected loss is below `loss_threshold` (for a mean, times the absolute value of the control's mean). |
 | `STOP_EQUIVALENT` | `rope` is set, and for every other variant the probability that its difference from the best lies inside the ROPE is above 0.95. |
-| `CONTINUE` | Neither of the above. Keep collecting data. |
+| `CONTINUE` | Neither of the above. Keep collecting data. For a mean whose control's mean is 0, `decision_reason` says why: `control_mean_zero`. |
 
 The decision is a recommendation: nothing stops the experiment or changes its status.
 `STOP_FUTILE` is defined but no rule returns it.

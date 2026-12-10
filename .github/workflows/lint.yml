@@ -3,7 +3,7 @@ name: Lint
 # One fast job: everything that reads the tree without running it.
 #   ruff check / ruff format --check   backend/ modules/ scripts/ tests/acceptance/
 #                                      tests/ground_truth/ tests/usecases/ tests/personas/
-#                                      (replaces black + isort + flake8)
+#                                      relay/ (replaces black + isort + flake8)
 #   lint-imports                       the core/modules import boundary ([tool.importlinter]
 #                                      in pyproject.toml, backend/lambda/.importlinter)
 #   reuse lint                         every file carries a licence (REUSE.toml, LICENSES/)
@@ -11,7 +11,7 @@ name: Lint
 #                                      and the requirements files share their pins
 #   check_legacy_name.py               the former name only where the keep-list keeps it
 #   eslint + tsc                       frontend/
-#   hadolint                           the four Dockerfiles
+#   hadolint                           the five Dockerfiles
 #   actionlint                         .github/workflows
 #
 # Locally the same checks are `make lint`.
@@ -57,10 +57,10 @@ jobs:
       # Configuration lives in [tool.ruff] in pyproject.toml; the docs-journey
       # runner adds one rule of its own in tests/acceptance/docs/ruff.toml.
       - name: ruff check
-        run: ruff check backend/ modules/ scripts/ tests/acceptance/ tests/ground_truth/ tests/usecases/ tests/personas/ --output-format=github
+        run: ruff check backend/ modules/ scripts/ tests/acceptance/ tests/ground_truth/ tests/usecases/ tests/personas/ relay/ --output-format=github
 
       - name: ruff format --check
-        run: ruff format --check backend/ modules/ scripts/ tests/acceptance/ tests/ground_truth/ tests/usecases/ tests/personas/
+        run: ruff format --check backend/ modules/ scripts/ tests/acceptance/ tests/ground_truth/ tests/usecases/ tests/personas/ relay/
 
       # The core/modules boundary, statically: backend.app / backend.lambda
       # never import modules; backend.app never imports backend.tests, sdk,
@@ -121,7 +121,8 @@ jobs:
       - name: hadolint
         run: |
           hadolint backend/Dockerfile frontend/Dockerfile \
-                   demo/shoplab/Dockerfile demo/streampulse/Dockerfile
+                   demo/shoplab/Dockerfile demo/streampulse/Dockerfile \
+                   relay/Dockerfile
 
       - name: Install actionlint
         run: |

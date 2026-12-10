@@ -391,6 +391,10 @@ by = [
 ]
 
 [[unit]]
+text = "For a revenue, count, duration or custom primary metric each row's mean is the group's mean per user and its p-value Welch's t-test, as in a breakdown, and groups.analysis is mean."
+by = ["test:backend/tests/integration/api/test_balanced_groups_results.py::test_a_mean_primary_metrics_groups_are_its_mean_per_user"]
+
+[[unit]]
 text = "overall gives one estimate per treatment of the primary metric: each group's difference from the control, weighted by the group's share of all the users."
 by = [
     "test:backend/tests/unit/services/test_balanced_groups_estimate.py::test_the_hand_worked_example_gives_its_constants",
@@ -487,6 +491,10 @@ by = [
     "test:frontend/src/tests/pages/results-balanced-groups.test.tsx::users outside the blocks: %d, so the count note is %s",
     "test:frontend/src/tests/pages/results-balanced-groups.test.tsx::users with no stored group count in the split-without-balancing number, not in the unknown share",
 ]
+
+[[unit]]
+text = "For a revenue, count, duration or custom primary metric the groups' column is headed with the metric's value per user, such as Revenue per user, and shows amounts, not percentages."
+by = ["test:frontend/src/tests/pages/results-balanced-groups.test.tsx::heads the groups with revenue per user, shows amounts, and gives no estimate over them"]
 
 [[unit]]
 text = "All groups, weighted by size gives overall: each variant's users and each treatment's difference from the control in percentage points, with its interval and p-value."

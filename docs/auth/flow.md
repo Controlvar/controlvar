@@ -12,7 +12,8 @@ This document contains the flow diagrams for the Cognito authentication system i
     `local`, sign in with `POST /api/v1/auth/login`; an administrator creates accounts
     and resets passwords.
 
-    The dashboard does not yet sign in with Cognito. Sign in through the API with
+    The dashboard signs in with Cognito through the Hosted UI when
+    `COGNITO_DOMAIN` is set (beta: tested against a stand-in, not a real user pool). Sign in through the API with
     `POST /api/v1/auth/token`. SSO sign-in needs `AUTH_PROVIDER=local`.
 
 ## 1. Registration and Confirmation Flow

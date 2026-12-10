@@ -8,6 +8,7 @@ import {
   PRODUCTION_MARKER,
   parseFlagEnvironment,
 } from '@/utils/flagEnvironments';
+import { APPROVAL_REQUIRED, approvalRequiredOption, requiresApproval } from '@/utils/flagApprovals';
 
 /**
  * What the status says: the environment on screen, once the page has loaded it
@@ -59,12 +60,15 @@ function useAnnouncement({
  * status says which environment the page shows after it changes.
  */
 export function EnvironmentSwitcher() {
-  const { environment, choose, shown, routing } = useFlagEnvironment();
+  const { environment, choose, shown, routing, policy } = useFlagEnvironment();
   const id = useId();
   const announcement = useAnnouncement({ environment, shown, routing });
 
   if (!environment) return null;
   const production = environment === 'production';
+  // An environment that requires approval says so in its option and, while it
+  // is on screen, in a text marker (#2013).
+  const approvalHere = requiresApproval(policy, environment);
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-2" data-testid="environment-switcher">
@@ -84,7 +88,7 @@ export function EnvironmentSwitcher() {
         {/* Development first: the order a change usually travels in. */}
         {[...FLAG_ENVIRONMENTS].reverse().map((env) => (
           <option key={env} value={env}>
-            {FLAG_ENVIRONMENT_LABELS[env]}
+            {requiresApproval(policy, env) ? approvalRequiredOption(env) : FLAG_ENVIRONMENT_LABELS[env]}
           </option>
         ))}
       </select>
@@ -95,6 +99,14 @@ export function EnvironmentSwitcher() {
         >
           <span aria-hidden="true">●</span>
           {PRODUCTION_MARKER}
+        </span>
+      )}
+      {approvalHere && (
+        <span
+          className="inline-flex items-center rounded-full border border-slate-700 bg-white px-2 py-0.5 text-xs font-semibold text-slate-900"
+          data-testid="approval-required-marker"
+        >
+          {APPROVAL_REQUIRED}
         </span>
       )}
       <span role="status" className="sr-only" data-testid="environment-announcement">

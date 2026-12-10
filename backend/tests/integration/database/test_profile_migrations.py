@@ -402,13 +402,13 @@ def test_pruning_leaves_a_healthy_version_table_alone(test_db, scratch_schema):
 # ---------------------------------------------------------------------------
 RBAC_TABLES = ("custom_roles", "user_custom_roles", "direct_permission_grants")
 
-#: Unapply the whole modules branch -- all six of its revisions, so that
+#: Unapply the whole modules branch -- all seven of its revisions, so that
 #: ``modules_0001_rbac``'s own downgrade runs.  Not ``modules@base``: the branch
 #: is no longer an alembic *base*, and with a single tree root alembic cannot
 #: filter by branch label, so ``modules@base`` downgrades the whole core chain
-#: instead.  (``modules@-1`` unapplies only the head, modules_0006, and
-#: ``modules@-5`` stops short of modules_0001.)
-UNAPPLY_MODULES_BRANCH = "modules@-6"
+#: instead.  (``modules@-1`` unapplies only the head, modules_0007, and
+#: ``modules@-6`` stops short of modules_0001.)
+UNAPPLY_MODULES_BRANCH = "modules@-7"
 
 #: The tables ``modules_0002_warehouse_analysis`` owns.
 WAREHOUSE_TABLES = (

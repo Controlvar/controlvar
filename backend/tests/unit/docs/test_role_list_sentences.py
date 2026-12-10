@@ -119,6 +119,16 @@ def scan(trees) -> Set[Tuple[str, str]]:
 #: whitespace collapsed.
 CLASS_B: Dict[Tuple[str, str], str] = {
     (
+        "backend/app/api/flag_approval_gate.py",
+        'the DEVELOPER or ADMIN role"',
+    ): "class B: who may approve a flag change (#2013); no grant can make anyone "
+    "an approver",
+    (
+        "frontend/src/utils/flagApprovals.ts",
+        "the DEVELOPER or ADMIN role'",
+    ): "class B: the dashboard's copy of who may approve a flag change (#2013); no "
+    "grant can make anyone an approver",
+    (
         "backend/app/api/v1/endpoints/api_keys.py",
         "Only users who can change feature flags can create an API key with the "
         "{SDK_RULESET_SCOPE} scope; the ADMIN and DEVELOPER roles and superusers "

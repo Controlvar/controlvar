@@ -15,7 +15,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import ResultDetailPage from '@/pages/results/[id]';
-import { apiFetch, ApiFetchOptions } from '@/services/api';
+import { apiFetch, ApiFetchOptions, buildQuery } from '@/services/api';
 import {
   ALL_USERS,
   BAYESIAN_SEGMENT_NOTE,
@@ -348,6 +348,8 @@ it('F2, F8: choosing a segment makes one call, with the stored settings, and not
   // Nothing else: the list, then the one segment call.
   expect(mockedApiFetch.mock.calls.length - before).toBe(listCalls + 1);
   expect(calls('/api/v1/results/exp-1')).toHaveLength(1);
+  // A page load takes the cached results: only Refresh results sends use_cache.
+  expect(buildQuery(calls('/api/v1/results/exp-1')[0][1]?.query)).not.toContain('use_cache');
   expect(calls('/api/v1/results/exp-1/daily')).toHaveLength(1);
   expect(calls('/api/v1/results/exp-1/sample-size')).toHaveLength(1);
   expect(calls(/\/sequential$/)).toHaveLength(0);

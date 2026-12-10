@@ -821,7 +821,10 @@ class SafetyService:
         stage cannot raise the percentage again; the ids are in
         ``details["paused_schedules"]``. The flag row is locked first and
         nothing commits until the end, so the lock is held until the one
-        commit.
+        commit. The flag and its schedules are re-read under their locks, so
+        the decision follows the committed rows even when the caller's
+        session already holds them; changes the caller made to them and has
+        not flushed are discarded.
 
         The flag's safety configuration is read, never written: a flag with
         one keeps it, and a flag without one gets none, so it stays on the
@@ -839,10 +842,16 @@ class SafetyService:
         """
         trigger_name = str(getattr(trigger_type, "value", trigger_type))
         try:
+            # populate_existing: the caller's session may already hold this
+            # flag, read before another transaction changed it (the safety
+            # monitor reads every ACTIVE flag at the start of its cycle).
+            # Without it the lock returns that copy and the decision below is
+            # made on it.
             feature_flag = (
                 db.query(FeatureFlag)
                 .filter(FeatureFlag.id == feature_flag_id)
                 .with_for_update()
+                .populate_existing()
                 .first()
             )
             if not feature_flag:
@@ -894,7 +903,10 @@ class SafetyService:
             db.add(feature_flag)
 
             # The flag row is locked above; the schedules are locked after it,
-            # the order every other writer takes them in.
+            # the order every other writer takes them in. Re-read for the same
+            # reason as the flag: a schedule the session holds as PAUSED but
+            # someone has since resumed would otherwise be "paused" with no
+            # write.
             schedules = (
                 db.query(RolloutSchedule)
                 .filter(
@@ -903,6 +915,7 @@ class SafetyService:
                 )
                 .order_by(RolloutSchedule.id)
                 .with_for_update()
+                .populate_existing()
                 .all()
             )
             for schedule in schedules:

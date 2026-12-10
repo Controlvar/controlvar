@@ -280,6 +280,8 @@ def _mock_experiment():
         variants.append(v)
     exp.variants = variants
     metric = MagicMock()
+    # The response names the metric (#2214): a real id, not a mock's.
+    metric.id = uuid.UUID("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
     metric.is_primary = True
     metric.event_name = "purchase"
     exp.metric_definitions = [metric]

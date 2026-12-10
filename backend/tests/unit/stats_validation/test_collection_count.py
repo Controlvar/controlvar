@@ -28,6 +28,7 @@ REPO_ROOT = HERE.parents[3]
 #: test node id count per module, as ``pytest --collect-only -q`` lists them.
 EXPECTED = {
     "test_balanced_groups_estimate_rates.py": 8,
+    "test_bayesian_means_battery.py": 12,
     "test_bayesian_stop_winner.py": 13,
     "test_collection_count.py": 2,
     "test_false_winner_unequal_split.py": 13,
@@ -37,9 +38,12 @@ EXPECTED = {
     "test_golden_interval_coverage.py": 4,
     "test_golden_planted_lift.py": 3,
     "test_golden_srm.py": 4,
+    "test_guardrail_battery.py": 9,
+    "test_mean_hte_false_positive_rate.py": 9,
     "test_multiple_comparison_reference.py": 21,
     "test_permutation_test.py": 46,
     "test_sequential_confidence_sequence.py": 20,
+    "test_sequential_means_battery.py": 22,
     "test_sequential_p_value.py": 18,
     "test_sequential_unequal_arms.py": 12,
 }
