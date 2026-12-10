@@ -1,0 +1,464 @@
+# What verifies each unit of docs/self-hosting/flag-relay.md.
+# The contract is scripts/doc_claims.py's docstring; check with
+# `python scripts/doc_claims.py check`.
+document = "docs/self-hosting/flag-relay.md"
+
+[[unit]]
+text = "Flag relay (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The flag relay runs beside your applications and passes their SDK requests on to the Controlvar server."
+by = [
+    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:backend/tests/integration/relay/test_relay_forwards_to_the_server.py::test_evaluate_and_user_through_the_relay_equal_the_servers_own",
+]
+
+[[unit]]
+text = "Each request keeps the application's own API key, and the application gets the server's answer."
+by = [
+    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:relay/tests/test_forwarding.py::test_a_request_without_a_key_is_forwarded_and_the_server_answers_it",
+]
+
+[[unit]]
+text = "For now the relay only forwards: it answers no flag check itself, so while it cannot reach the server every request it forwards is answered 502 or 504."
+by = ["test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504"]
+
+[[unit]]
+text = "A local-evaluation SDK that already holds the ruleset keeps answering from it, as it does when it cannot reach the server."
+by = ["test:relay/tests/test_local_sdk_through_the_relay.py::test_while_the_server_cannot_be_reached_a_local_sdk_keeps_its_ruleset"]
+
+[[unit]]
+text = "The relay runs from source; there is no image of it yet."
+by = ["test:backend/tests/unit/infrastructure/test_release_credential_scan.py::test_every_job_that_pushes_an_image_is_covered"]
+
+[[unit]]
+text = "What it forwards"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Path | Relay | While the server is down"
+by = ["exempt:label"]
+
+[[unit]]
+text = "POST /api/v1/tracking/assign | Forwards it | 502 or 504"
+by = [
+    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
+]
+
+[[unit]]
+text = "POST /api/v1/tracking/assign/batch | Forwards it | 502 or 504"
+by = [
+    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
+]
+
+[[unit]]
+text = "POST /api/v1/tracking/track | Forwards it | 502 or 504"
+by = [
+    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
+    "test:backend/tests/integration/relay/test_relay_forwards_to_the_server.py::test_one_tracked_event_through_the_relay_is_stored_once",
+]
+
+[[unit]]
+text = "POST /api/v1/tracking/events | Forwards it | 502 or 504"
+by = [
+    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
+]
+
+[[unit]]
+text = "POST /api/v1/tracking/batch | Forwards it | 502 or 504"
+by = [
+    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
+]
+
+[[unit]]
+text = "POST /api/v1/tracking/alias | Forwards it | 502 or 504"
+by = [
+    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
+]
+
+[[unit]]
+text = "POST /api/v1/tracking/errors | Forwards it | 502 or 504"
+by = [
+    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
+]
+
+[[unit]]
+text = "POST /api/v1/tracking/errors/batch | Forwards it | 502 or 504"
+by = [
+    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
+]
+
+[[unit]]
+text = "POST /api/v1/tracking/evaluations | Forwards it | 502 or 504"
+by = [
+    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
+]
+
+[[unit]]
+text = "POST /api/v1/tracking/visual | Forwards it | 502 or 504"
+by = [
+    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
+]
+
+[[unit]]
+text = "POST /api/v1/tracking/visual/preview | Forwards it | 502 or 504"
+by = [
+    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
+]
+
+[[unit]]
+text = "GET /api/v1/tracking/assignments/{user_id} | Forwards it | 502 or 504"
+by = [
+    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
+]
+
+[[unit]]
+text = "GET /api/v1/feature-flags/evaluate/{flag_key} | Forwards it | 502 or 504"
+by = [
+    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
+    "test:backend/tests/integration/relay/test_relay_forwards_to_the_server.py::test_evaluate_and_user_through_the_relay_equal_the_servers_own",
+]
+
+[[unit]]
+text = "POST /api/v1/feature-flags/evaluate/{flag_key} | Forwards it | 502 or 504"
+by = [
+    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
+    "test:backend/tests/integration/relay/test_relay_forwards_to_the_server.py::test_evaluate_and_user_through_the_relay_equal_the_servers_own",
+]
+
+[[unit]]
+text = "GET /api/v1/feature-flags/user/{user_id} | Forwards it | 502 or 504"
+by = [
+    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
+    "test:backend/tests/integration/relay/test_relay_forwards_to_the_server.py::test_evaluate_and_user_through_the_relay_equal_the_servers_own",
+]
+
+[[unit]]
+text = "GET /api/v1/sdk/ruleset | Forwards it | 502 or 504"
+by = [
+    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
+    "test:backend/tests/integration/relay/test_relay_forwards_to_the_server.py::test_the_ruleset_through_the_relay_has_the_servers_etag_and_304",
+]
+
+[[unit]]
+text = "POST /api/v1/visual-editor/tickets/claim | Answers 404: the visual editor signs in at the server | 404"
+by = ["test:relay/tests/test_paths.py::test_the_visual_editor_sign_in_is_answered_404_and_never_sent"]
+
+[[unit]]
+text = "Any other path, or a listed path with another method, is answered 404 (Troubleshooting), and the server never sees it."
+by = [
+    "test:relay/tests/test_paths.py::test_a_path_not_in_the_table_is_answered_404",
+    "test:relay/tests/test_paths.py::test_a_listed_path_with_another_method_is_answered_404",
+]
+
+[[unit]]
+text = "The relay sends the server one request for each request it forwards, never sends it again, and follows no redirect: a 429 comes back with its Retry-After."
+by = [
+    "test:relay/tests/test_forwarding.py::test_a_429_comes_back_with_its_retry_after_and_is_not_retried",
+    "test:relay/tests/test_forwarding.py::test_a_redirect_comes_back_and_is_not_followed",
+]
+
+[[unit]]
+text = "The method, path, query and body reach the server unchanged, and of the request's headers only X-API-Key, Content-Type, Accept, If-None-Match and User-Agent."
+by = [
+    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:relay/tests/test_forwarding.py::test_only_the_listed_client_headers_reach_the_server",
+]
+
+[[unit]]
+text = "The server's answer comes back with its status, body and headers, except the headers that describe the connection; a compressed answer comes back decompressed."
+by = [
+    "test:relay/tests/test_forwarding.py::test_the_answer_drops_connection_headers_and_keeps_the_rest",
+    "test:relay/tests/test_forwarding.py::test_a_compressed_answer_is_sent_on_decoded_with_its_own_length",
+]
+
+[[unit]]
+text = "A request body larger than 5 MiB (5,242,880 bytes) is answered 413, with the server's own limit and sentence."
+by = [
+    "test:backend/tests/integration/relay/test_relay_forwards_to_the_server.py::test_the_relays_body_limit_and_sentence_are_the_servers",
+    "test:relay/tests/test_forwarding.py::test_a_body_declared_over_the_limit_is_answered_413_unread",
+    "test:relay/tests/test_forwarding.py::test_a_body_sent_in_chunks_over_the_limit_is_answered_413",
+]
+
+[[unit]]
+text = "Run it"
+by = ["exempt:label"]
+
+[[unit]]
+text = "In a clone of this repository, with Python 3.11:"
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Then start it with your server's URL:"
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "It listens on 127.0.0.1:8081 until you stop it."
+by = ["test:relay/tests/test_forwarding.py::test_uvicorn_runs_without_proxy_headers_so_the_address_is_the_connections"]
+
+[[unit]]
+text = "It has no rate limit of its own: put it behind your proxy, as you do the API."
+by = ["exempt:advice"]
+
+[[unit]]
+text = "Settings"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The relay reads these from its environment when it starts."
+by = ["test:relay/tests/test_settings.py::test_python_m_reads_the_process_environment"]
+
+[[unit]]
+text = "Setting | Default | What it is"
+by = ["exempt:label"]
+
+[[unit]]
+text = "CONTROLVAR_API_URL | none: required | The server's URL, http:// or https:// with a host and an optional port."
+by = [
+    "test:relay/tests/test_settings.py::test_the_server_url_and_the_host_it_gives",
+    "test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence",
+]
+
+[[unit]]
+text = "RELAY_SERVER_HOST | the host and port of CONTROLVAR_API_URL | The Host header every request to the server carries (The Host header)."
+by = [
+    "test:relay/tests/test_settings.py::test_the_server_url_and_the_host_it_gives",
+    "test:relay/tests/test_settings.py::test_the_host_setting_replaces_the_host",
+    "test:relay/tests/test_forwarding.py::test_host_is_the_servers_own_unless_the_host_setting_names_another",
+]
+
+[[unit]]
+text = "RELAY_LISTEN | 127.0.0.1:8081 | The address and port the relay listens on."
+by = [
+    "test:relay/tests/test_settings.py::test_the_defaults",
+    "test:relay/tests/test_settings.py::test_the_other_settings",
+]
+
+[[unit]]
+text = "RELAY_TIMEOUT_SECONDS | 10 | How long it waits for each step of a request to the server: connecting, sending, reading the answer."
+by = [
+    "test:relay/tests/test_settings.py::test_the_defaults",
+    "test:relay/tests/test_forwarding.py::test_the_timeout_setting_is_the_requests_timeout",
+]
+
+[[unit]]
+text = "CORS_ORIGINS | empty: no CORS headers | The sites a browser may call it from, separated by commas (Browsers)."
+by = [
+    "test:relay/tests/test_settings.py::test_the_defaults",
+    "test:relay/tests/test_settings.py::test_the_other_settings",
+    "test:relay/tests/test_cors.py::test_an_unlisted_sites_answer_has_no_cors_header",
+]
+
+[[unit]]
+text = "A value it cannot use stops it before it listens, with one of these lines on standard error and exit status 2:"
+by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
+
+[[unit]]
+text = "Setting | Line"
+by = ["exempt:label"]
+
+[[unit]]
+text = "CONTROLVAR_API_URL | CONTROLVAR_API_URL is required: the Controlvar server's URL, such as https://controlvar.example.com."
+by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
+
+[[unit]]
+text = "CONTROLVAR_API_URL | CONTROLVAR_API_URL must be an http:// or https:// URL with no user, path, query or fragment."
+by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
+
+[[unit]]
+text = "RELAY_SERVER_HOST | RELAY_SERVER_HOST must be a host name with an optional port, such as controlvar.example.com, with no scheme, path, user or space."
+by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
+
+[[unit]]
+text = "RELAY_LISTEN | RELAY_LISTEN must be a host and a port, such as 127.0.0.1:8081."
+by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
+
+[[unit]]
+text = "RELAY_TIMEOUT_SECONDS | RELAY_TIMEOUT_SECONDS must be a number of seconds above 0, such as 10."
+by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
+
+[[unit]]
+text = "CORS_ORIGINS | CORS_ORIGINS may not contain : list the sites instead."
+by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
+
+[[unit]]
+text = "CORS_ORIGINS | CORS_ORIGINS must be origins such as https://app.example.com, separated by commas, with no path."
+by = ["test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence"]
+
+[[unit]]
+text = "Point an SDK at it"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Give the SDK the relay's address where you would give it the server's, and keep each application's own API key."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Each SDK's page names the option: JavaScript, Python, Go, Java, .NET, Ruby, PHP, Elixir, React, React Native, Android, iOS, Flutter, Edge and OpenFeature."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "Serve the relay at the root of an origin of its own, as the server is: some SDKs, such as Go, take an origin only."
+by = ["exempt:advice"]
+
+[[unit]]
+text = "A local-evaluation SDK fetches its ruleset through the relay, so it answers flags itself as it does against the server (Local evaluation)."
+by = [
+    "test:relay/tests/test_local_sdk_through_the_relay.py::test_a_local_sdk_answers_every_local_case_from_the_ruleset_it_fetched_through_the_relay",
+    "test:relay/tests/test_local_sdk_through_the_relay.py::test_the_sdks_conditional_refresh_gets_the_servers_304_and_keeps_its_ruleset",
+]
+
+[[unit]]
+text = "A key without the sdk:ruleset scope gets the server's 403 there, as it does from the server."
+by = ["test:backend/tests/integration/relay/test_relay_forwards_to_the_server.py::test_a_key_without_the_ruleset_scope_gets_the_servers_403_through_the_relay"]
+
+[[unit]]
+text = "The Host header"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The relay connects to CONTROLVAR_API_URL and sends that URL's host and port as Host."
+by = ["test:relay/tests/test_forwarding.py::test_host_is_the_servers_own_unless_the_host_setting_names_another"]
+
+[[unit]]
+text = "A server whose PUBLIC_BASE_URL is set answers only on that host, or on ALLOWED_HOSTS when that is set, so a relay that reaches it by another name, such as http://api:8000 inside Docker Compose, gets 400 Invalid host header for every request."
+by = [
+    "test:backend/tests/integration/relay/test_relay_forwards_to_the_server.py::test_the_host_setting_sends_the_host_the_server_answers_on",
+    "test:backend/tests/unit/core/test_config_allowed_hosts.py::TestDerivation::test_it_derives_from_public_base_url",
+    "test:backend/tests/unit/core/test_config_allowed_hosts.py::TestDerivation::test_explicit_wins",
+]
+
+[[unit]]
+text = "Set RELAY_SERVER_HOST to the host the server answers on, such as controlvar.example.com: the relay still connects to CONTROLVAR_API_URL."
+by = [
+    "test:backend/tests/integration/relay/test_relay_forwards_to_the_server.py::test_the_host_setting_sends_the_host_the_server_answers_on",
+    "test:relay/tests/test_forwarding.py::test_host_is_the_servers_own_unless_the_host_setting_names_another",
+]
+
+[[unit]]
+text = "Set it rather than adding the relay's name to the server's ALLOWED_HOSTS, which replaces the host PUBLIC_BASE_URL gives."
+by = ["test:backend/tests/unit/core/test_config_allowed_hosts.py::TestDerivation::test_explicit_wins"]
+
+[[unit]]
+text = "Users' addresses and rate limits"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The relay adds each connection's address to the end of X-Forwarded-For, after any the request already carried."
+by = [
+    "test:relay/tests/test_forwarding.py::test_the_clients_address_is_appended_to_x_forwarded_for",
+    "test:relay/tests/test_forwarding.py::test_uvicorn_runs_without_proxy_headers_so_the_address_is_the_connections",
+]
+
+[[unit]]
+text = "The API believes that header only from the proxies it trusts (Users' addresses behind a proxy)."
+by = ["test:backend/tests/unit/infrastructure/test_proxy_headers_trust.py::test_the_list_each_topology_starts_with_believes_its_proxies_only"]
+
+[[unit]]
+text = "When it trusts the relay, it counts each application's requests by the application's own address; otherwise every request through the relay counts as the relay's, and the applications behind it share one address's SDK rate limit."
+by = ["test:backend/tests/unit/middleware/test_rate_limiter.py::TestGetClientIp::test_it_uses_the_resolved_client_and_not_the_header"]
+
+[[unit]]
+text = "Browsers"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A browser SDK can call the relay only from a site CORS_ORIGINS lists."
+by = [
+    "test:relay/tests/test_cors.py::test_a_listed_sites_answer_carries_the_relays_cors_headers_only",
+    "test:relay/tests/test_cors.py::test_an_unlisted_sites_answer_has_no_cors_header",
+]
+
+[[unit]]
+text = "The relay answers that site's preflight itself, allowing GET and POST, the Content-Type and X-API-Key headers, and no credentials."
+by = [
+    "test:relay/tests/test_cors.py::test_a_listed_sites_preflight_is_answered_by_the_relay",
+    "test:backend/tests/integration/relay/test_relay_forwards_to_the_server.py::test_a_preflight_through_the_relay_offers_what_the_server_offers_or_less",
+]
+
+[[unit]]
+text = "Any other site gets no CORS header, so the browser keeps the answer from the page."
+by = [
+    "test:relay/tests/test_cors.py::test_any_other_preflight_is_404_with_no_cors_header",
+    "test:relay/tests/test_cors.py::test_an_unlisted_sites_answer_has_no_cors_header",
+]
+
+[[unit]]
+text = "The server's own CORS headers are not passed on."
+by = [
+    "test:relay/tests/test_cors.py::test_a_listed_sites_answer_carries_the_relays_cors_headers_only",
+    "test:relay/tests/test_forwarding.py::test_the_answer_drops_connection_headers_and_keeps_the_rest",
+]
+
+[[unit]]
+text = "Logs"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The relay logs one line per request: the method, the path as the table above writes it, the status and the time taken, such as GET /api/v1/feature-flags/evaluate/{flag_key} 200 12.3 ms."
+by = ["test:relay/tests/test_logs.py::test_a_forwarded_request_is_one_line_with_its_template"]
+
+[[unit]]
+text = "A path not in the table is written (not listed)."
+by = ["test:relay/tests/test_logs.py::test_a_path_not_forwarded_is_logged_without_it"]
+
+[[unit]]
+text = "No line holds a flag key or user id from the path, the query or the API key."
+by = [
+    "test:relay/tests/test_logs.py::test_a_forwarded_request_is_one_line_with_its_template",
+    "test:relay/tests/test_logs.py::test_a_path_not_forwarded_is_logged_without_it",
+    "test:relay/tests/test_logs.py::test_a_failed_request_names_the_error_class_only",
+]
+
+[[unit]]
+text = "Troubleshooting"
+by = ["exempt:label"]
+
+[[unit]]
+text = "What you see | What to do"
+by = ["exempt:label"]
+
+[[unit]]
+text = "400 Invalid host header on every request | The server answers only on its own host: set RELAY_SERVER_HOST (The Host header)."
+by = ["test:backend/tests/integration/relay/test_relay_forwards_to_the_server.py::test_the_host_setting_sends_the_host_the_server_answers_on"]
+
+[[unit]]
+text = "404 The flag relay does not answer or forward this path. Send it to the Controlvar server. | The path is not in the table, or not with that method: send it to the server."
+by = [
+    "test:relay/tests/test_paths.py::test_a_path_not_in_the_table_is_answered_404",
+    "test:relay/tests/test_paths.py::test_a_listed_path_with_another_method_is_answered_404",
+]
+
+[[unit]]
+text = "413 Request body larger than 5242880 bytes | Send less than 5 MiB in one request, as to the server."
+by = ["test:backend/tests/integration/relay/test_relay_forwards_to_the_server.py::test_the_relays_body_limit_and_sentence_are_the_servers"]
+
+[[unit]]
+text = "502 The flag relay could not reach the Controlvar server. Nothing was sent. | Nothing reached the server: it is down, or CONTROLVAR_API_URL is wrong. Sending the request again is safe."
+by = ["test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504"]
+
+[[unit]]
+text = "504 The Controlvar server did not answer the flag relay in time. The request may have been stored. | The request may have reached the server: send an event again only with its event_id (How events count)."
+by = ["test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504"]
+
+[[unit]]
+text = "The visual editor does not open on your page | The relay answers the editor's sign-in 404: set the script's data-api-url to the server, not the relay (Visual experiments)."
+by = ["test:relay/tests/test_paths.py::test_the_visual_editor_sign_in_is_answered_404_and_never_sent"]

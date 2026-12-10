@@ -40,6 +40,8 @@ If you set `EXPERIMENTLY_SERVER_KEY` or `EXPERIMENTLY_API_URL` from an earlier v
   checked on every request.
 - Node 18 or later (the JavaScript SDK), or Python 3.9 or later (the Python SDK).
 
+A [flag relay](../self-hosting/flag-relay.md) (beta) forwards both routes to the server, so an SDK pointed at one evaluates locally as it does against the server.
+
 ## JavaScript
 
 ```typescript

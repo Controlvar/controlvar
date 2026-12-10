@@ -141,6 +141,13 @@ by = [
 ]
 
 [[unit]]
+text = "A flag relay (beta) forwards both routes to the server, so an SDK pointed at one evaluates locally as it does against the server."
+by = [
+    "test:relay/tests/test_local_sdk_through_the_relay.py::test_a_local_sdk_answers_every_local_case_from_the_ruleset_it_fetched_through_the_relay",
+    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+]
+
+[[unit]]
 text = "JavaScript"
 by = ["exempt:label"]
 

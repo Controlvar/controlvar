@@ -22,7 +22,7 @@ by = ["exempt:label"]
 [[unit]]
 text = "What you might expect | What happens instead"
 by = ["exempt:label"]
-count = 8
+count = 9
 
 [[unit]]
 text = "A flag that reports which of its values does better | A flag's split (3 to 10 values by weight, on a string, number or json flag) and a targeting rule's own value change only what the users the flag is on for are served: no exposure, assignment or result is recorded, and GET /api/v1/feature-flags/user/{user_id} answers every flag as on or off. To compare values, run a multivariate experiment: each variant carries a configuration, which POST /api/v1/tracking/assign returns."
@@ -500,6 +500,25 @@ by = [
     "test:sdk/react-native/__tests__/client.test.ts::sends nothing when the user has no cached assignments or flags",
     "test:sdk/edge/__tests__/client.test.ts::sends nothing when nothing is cached for the user",
 ]
+
+[[unit]]
+text = "Flag relay (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Flag checks answered by the flag relay while the server is down | The flag relay only forwards for now: while it cannot reach the server, every request it forwards is answered 502 or 504. A local-evaluation SDK that already holds the ruleset keeps answering from it."
+by = [
+    "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
+    "test:relay/tests/test_local_sdk_through_the_relay.py::test_while_the_server_cannot_be_reached_a_local_sdk_keeps_its_ruleset",
+]
+
+[[unit]]
+text = "The flag relay as an image, in Docker Compose or in the Helm chart | It runs from source only, in a clone of this repository."
+by = ["test:backend/tests/unit/infrastructure/test_release_credential_scan.py::test_every_job_that_pushes_an_image_is_covered"]
+
+[[unit]]
+text = "The visual editor opened on a page whose script points at the flag relay | The relay answers the editor's sign-in 404. Set the script's data-api-url to the server, not the relay."
+by = ["test:relay/tests/test_paths.py::test_the_visual_editor_sign_in_is_answered_404_and_never_sent"]
 
 [[unit]]
 text = "An experiment balanced within a nested or dotted attribute (user.tier) | A balanced experiment reads its attribute from the top level of the assign context only: a user sent {\"user\": {\"tier\": \"gold\"}} or {\"user.tier\": \"gold\"} is balanced in unknown, and the setting refuses a key with a dot. See Balance the split within groups."
