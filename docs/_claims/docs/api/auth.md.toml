@@ -1221,6 +1221,10 @@ text = "scripts/compose_upgrade.sh | Seeded accounts that never turn it on"
 by = ["mechanism:password-sign-ins"]
 
 [[unit]]
+text = "scripts/chart_kind.sh | Seeded accounts that never turn it on"
+by = ["mechanism:password-sign-ins"]
+
+[[unit]]
 text = "scripts/fuzz_local.sh | Seeded accounts that never turn it on"
 by = ["mechanism:password-sign-ins"]
 

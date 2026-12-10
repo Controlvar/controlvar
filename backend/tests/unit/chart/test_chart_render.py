@@ -68,7 +68,16 @@ SECRET_NAMES = {
     "AUDIT_HMAC_KEY",
     "REDIS_PASSWORD",
     "METRICS_TOKEN",
+    "CONTROLVAR_SERVER_KEY",
 }
+
+#: The flag relay turned on, for the tests that must see every workload.
+RELAY_ON = (
+    "--set",
+    "relay.enabled=true",
+    "--set-string",
+    "relay.existingSecret=relay-key",
+)
 
 HELM = os.environ.get("HELM") or shutil.which("helm")
 ENABLED = os.environ.get("EXPERIMENTLY_CHART_TESTS") == "1"
@@ -204,6 +213,10 @@ def test_images_are_profile_dash_app_version(docs, profile):
     assert container(deployment, "api")["image"] == api
     assert container(one(docs, "Deployment", f"{FULLNAME}-web"), "web")["image"] == web
     assert container(one(docs, "Pod", f"{FULLNAME}-smoke"), "smoke")["image"] == api
+    if profile == "full":
+        # The full CI values turn the flag relay on: one image, no profile.
+        relay = one(docs, "Deployment", f"{FULLNAME}-relay")
+        assert container(relay, "relay")["image"] == f"{API_REPOSITORY}-relay:{VERSION}"
 
 
 def test_a_digest_pins_the_image():
@@ -756,10 +769,11 @@ def test_an_ip_origin_is_accepted_with_the_ingress_off():
 
 
 def test_amd64_node_selector_is_on_our_images_only():
-    docs = render("core")
+    docs = render("core", *RELAY_ON)
     ours = {
         ("Deployment", f"{FULLNAME}-api"),
         ("Deployment", f"{FULLNAME}-web"),
+        ("Deployment", f"{FULLNAME}-relay"),
         ("Pod", f"{FULLNAME}-smoke"),
     }
     seen = set()
@@ -788,10 +802,11 @@ def test_amd64_node_selector_is_on_our_images_only():
         (f"{FULLNAME}-postgres", 70),
         (f"{FULLNAME}-redis", 999),
         (f"{FULLNAME}-smoke", 1001),
+        (f"{FULLNAME}-relay", 10001),
     ],
 )
 def test_pods_run_as_numeric_non_root_users_on_a_read_only_root(name, uid):
-    docs = render("core")
+    docs = render("core", *RELAY_ON)
     (workload,) = [w for w in workloads(docs) if w["metadata"]["name"] == name]
     spec = pod_spec(workload)
     assert spec["securityContext"]["runAsUser"] == uid
@@ -820,8 +835,11 @@ def test_every_pod_is_covered_by_the_security_test():
         f"{FULLNAME}-postgres",
         f"{FULLNAME}-redis",
         f"{FULLNAME}-smoke",
+        f"{FULLNAME}-relay",
     }
-    assert {w["metadata"]["name"] for w in workloads(render("core"))} == covered
+    assert {
+        w["metadata"]["name"] for w in workloads(render("core", *RELAY_ON))
+    } == covered
 
 
 def test_service_account_token_is_not_mounted(docs):

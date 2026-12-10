@@ -59,6 +59,11 @@ image:
   web:
     repository: ghcr.io/controlvar/controlvar-web
     digest: ""
+  # -- The flag relay's image (relay.enabled): one image for both profiles,
+  # tagged `<appVersion>` with no profile prefix; image.tag does not apply.
+  relay:
+    repository: ghcr.io/controlvar/controlvar-relay
+    digest: ""
 
 imagePullSecrets: []
 
@@ -129,6 +134,35 @@ web:
       memory: 64Mi
     limits:
       memory: 256Mi
+  podAnnotations: {}
+  nodeSelector:
+    kubernetes.io/arch: amd64
+  tolerations: []
+  affinity: {}
+
+# -- The flag relay (beta): answers SDK flag checks from the server's ruleset,
+# also while the server is down, and forwards the other SDK requests to the
+# API. Off, the chart renders nothing of it. On, it is a Deployment and a
+# ClusterIP Service on port 8081, named as the API's with `-relay` in place
+# of `-api`; the Ingress does not route to it.
+relay:
+  enabled: false
+  # -- Name of an existing Secret holding CONTROLVAR_SERVER_KEY: an API key
+  # with the sdk:ruleset scope, in the environment the relay serves. Required
+  # with enabled: true. The chart never takes the key as a value.
+  existingSecret: ""
+  replicaCount: 1
+  # -- RELAY_MAX_STALE_SECONDS: past this age the relay no longer answers from
+  # its ruleset, and the pod is not ready, so its Service sends it nothing
+  # until it reaches the API again. Empty: no limit. At least 30, the relay's
+  # refresh interval.
+  maxStaleSeconds: null
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 512Mi
   podAnnotations: {}
   nodeSelector:
     kubernetes.io/arch: amd64
