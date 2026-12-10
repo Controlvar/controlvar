@@ -54,6 +54,7 @@ CONSUMERS = {
     "demo/streampulse/simulator/rollout_story.py",
     "deploy/aws-installer/lib/steps.sh",
     "deploy/demo/probe.py",
+    "scripts/chart_kind.sh",
     "scripts/compose_upgrade.sh",
     "scripts/fuzz_local.sh",
     "scripts/scale_stack.py",
