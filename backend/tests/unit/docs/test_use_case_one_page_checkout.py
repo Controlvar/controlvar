@@ -730,6 +730,18 @@ def test_the_screens_hold_the_key_s_numbers(expected):
     ):
         assert re.escape(value).replace("\\ ", " ") in cuped, value
     assert f"{row['treatment_sample_size']} \\/ {row['control_sample_size']}" in cuped
+    # The badge is a status, never part of the row's name: the row's cell.
+    lines = [line.strip() for line in cuped.splitlines()]
+    (at,) = [
+        i
+        for i, line in enumerate(lines)
+        if line.startswith("- row /") and "percentage points" in line
+    ]
+    badge = "Significant" if row["is_significant"] else "Not Significant"
+    assert lines[at + 1 : at + 3] == [
+        "- cell:",
+        f"- status: {badge} (corrected p={row['corrected_p_value']:.3f})",
+    ]
 
 
 #: The page's Order value with CUPED: adjusted as a mean per user.

@@ -86,8 +86,8 @@ python backend/scripts/load_demo_history.py --plan /tmp/shoplab-checkout-plan.js
 ```
 
 It moves every time in the plan by whole weeks, so that the plan's last day is yesterday (UTC) or
-up to six days before it, and loads it in one transaction. It refuses an experiment that already has assignments, which is why
-ShopLab was seeded again without its history first.
+up to six days before it, and loads it in one transaction. It refuses an experiment that already
+has assignments, which is why ShopLab was seeded again without its history first.
 
 You will see `516 assignments, 1862 events (exposures included)` for the checkout test and
 `untagged history: 244 events`.
