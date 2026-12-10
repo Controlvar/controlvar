@@ -1,0 +1,698 @@
+# What verifies each unit of docs/use-cases/one-page-checkout.md (#2381).
+# The contract is scripts/doc_claims.py's docstring; check with
+# `python scripts/doc_claims.py check`.
+document = "docs/use-cases/one-page-checkout.md"
+
+[[unit]]
+text = "One-page checkout: CUPED narrows the interval on a small sample"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A storefront tests a one-page checkout against its three-step one on 516 shoppers: the plain interval on Purchase crosses 0, the interval CUPED gives by taking each shopper's purchases in the week before into account does not, and the product still says to keep testing."
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_checkout_key.py::test_at_seed_1_the_plain_interval_crosses_0_and_cuped_s_excludes_it",
+    "journey:one-page-checkout#check",
+    "journey:one-page-checkout#results",
+]
+
+[[unit]]
+text = "App: ShopLab, the demo storefront that comes with Controlvar."
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_journey_plan.py::test_baseline_is_the_seeds_catalogue",
+    "journey:one-page-checkout#quiet",
+]
+
+[[unit]]
+text = "The steps below are the one-page-checkout journey, run nightly by CI on the stack ./demo/setup-local.sh starts, with its live traffic stopped (the workflow)."
+by = [
+    "journey:one-page-checkout#quiet",
+    "journey:one-page-checkout#note",
+]
+
+[[unit]]
+text = "Each step says what to do and what you will see."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "The problem"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The storefront's checkout has three steps, and the growth team thinks some shoppers give up before the last one."
+by = ["exempt:example"]
+
+[[unit]]
+text = "They want to know whether a one-page checkout lifts the share of shoppers who buy once they begin checkout."
+by = ["exempt:example"]
+
+[[unit]]
+text = "Only those shoppers are in the test, so it is small, and many of them are returning shoppers whose purchases in the week before say a lot about whether they buy now."
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_returning_plan.py::test_history_follows_buying_as_the_analysis_reads_it",
+    "journey:one-page-checkout#check",
+]
+
+[[unit]]
+text = "Who runs it"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A growth PM designs the test and makes the decision."
+by = ["exempt:example"]
+
+[[unit]]
+text = "The storefront team builds the one-page checkout behind the experiment shoplab_checkout_flow; the storefront assigns a shopper when they begin checkout."
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_returning_plan.py::test_the_plan_at_seed_1_is_pinned",
+    "journey:one-page-checkout#find",
+]
+
+[[unit]]
+text = "An analyst reads the results, with and without CUPED."
+by = ["exempt:example"]
+
+[[unit]]
+text = "The design, and why"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Setting | Value | Why"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Variants | standard (3 steps, the control) and one_page, 50/50 | the control is the checkout the storefront has"
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_journey_plan.py::test_baseline_is_the_seeds_catalogue",
+    "journey:one-page-checkout#results",
+]
+
+[[unit]]
+text = "Primary metric | Purchase: the share of shoppers who begin checkout and buy (purchase) | what the change is meant to move"
+by = [
+    "journey:one-page-checkout#check",
+    "journey:one-page-checkout#results",
+]
+
+[[unit]]
+text = "Secondary metric | Order value: each shopper's purchases added up, averaged over every shopper in the arm | a shorter checkout should not lower what shoppers spend"
+by = [
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_a_revenue_metric_is_analysed_per_assigned_user",
+    "journey:one-page-checkout#check",
+]
+
+[[unit]]
+text = "Analysis | 95% confidence; Fisher's exact test on Purchase, a permutation test of Welch's t on Order value | the product's tests for a share and for a mean"
+by = [
+    "journey:one-page-checkout#results",
+    "journey:one-page-checkout#check",
+]
+
+[[unit]]
+text = "CUPED | on Purchase, from each shopper's purchases in the 7 days before they were assigned | a returning shopper's recent purchases predict whether they buy now, so taking them into account narrows the interval"
+by = [
+    "journey:one-page-checkout#check",
+    "journey:one-page-checkout#cuped-tab",
+]
+
+[[unit]]
+text = "Before you start"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Run ./demo/setup-local.sh from the repository root, as the demo guide on GitHub describes."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "It starts the API on http://localhost:8000, the dashboard on http://localhost:3100 and ShopLab on http://localhost:3200, seeds ShopLab with 14 days of history, and starts the demo's traffic."
+by = [
+    "test:backend/tests/unit/infrastructure/test_setup_local_runs_the_demo.py::test_the_ready_box_gives_the_addresses_and_the_admin_account",
+    "test:backend/tests/unit/infrastructure/test_setup_local_runs_the_demo.py::test_the_first_run_installs_the_python_and_node_dependencies_and_seeds_the_data",
+    "test:backend/tests/unit/infrastructure/test_setup_local_runs_the_demo.py::test_shoplab_and_streampulse_each_get_a_traffic_simulator_at_3_a_second",
+    "journey:one-page-checkout#sign-in-page",
+]
+
+[[unit]]
+text = "This use case reads the checkout test with no live traffic, from a history plan of its own, so first stop the traffic and seed ShopLab again without its history."
+by = ["journey:one-page-checkout#quiet"]
+
+[[unit]]
+text = "From the repository root:"
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "It stops the three traffic sources ./demo/setup-local.sh started (demo/shoplab/simulator/traffic.py, demo/streampulse/simulator/traffic.py and backend/scripts/simulate_live_events.py), checks that none is still running, and seeds ShopLab again without its history and with the same app key, which the open storefront reads."
+by = [
+    "test:backend/tests/unit/infrastructure/test_quiet_local.py::test_it_stops_the_three_sources_and_seeds_shoplab_again",
+    "test:backend/tests/unit/infrastructure/test_quiet_local.py::test_the_check_list_is_setup_locals_traffic_commands",
+    "test:backend/tests/unit/infrastructure/test_quiet_local.py::test_the_key_guards_are_in_order_around_the_reseed",
+    "journey:one-page-checkout#quiet",
+]
+
+[[unit]]
+text = "The API, the dashboard and the apps keep running."
+by = [
+    "test:backend/tests/unit/infrastructure/test_quiet_local.py::test_the_stop_list_is_the_three_sources_by_teardowns_names",
+    "journey:one-page-checkout#signed-in",
+]
+
+[[unit]]
+text = "You will see No live traffic is running, and ShopLab is seeded again without its history."
+by = ["journey:one-page-checkout#quiet"]
+
+[[unit]]
+text = "Steps"
+by = ["exempt:label"]
+
+[[unit]]
+text = "1. Write the history plan"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Your backend"
+by = ["exempt:label"]
+count = 5
+
+[[unit]]
+text = "The traffic generator writes 14 days of the storefront's traffic to a file, from its checkout-returning scenario at seed 1, and sends nothing:"
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_journey_plan.py::test_a_plan_is_written_from_the_command_line_and_sends_nothing",
+    "journey:one-page-checkout#plan",
+]
+
+[[unit]]
+text = "You will see 12099 assignments and 43494 events, scenario checkout-returning, seed 1, 14 days from 2026-01-05."
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_returning_plan.py::test_the_plan_at_seed_1_is_pinned",
+    "journey:one-page-checkout#plan",
+]
+
+[[unit]]
+text = "Apart from the time it was written, the plan is the same on every run and every machine: it is made on a fixed calendar whose day 0 is Monday 5 January 2026."
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_returning_plan.py::test_plans_made_at_two_times_differ_only_in_when_they_were_made",
+    "test:backend/tests/unit/scripts/test_shoplab_journey_plan.py::test_the_plan_calendar_starts_on_a_monday_and_every_arrival_is_inside_it",
+]
+
+[[unit]]
+text = "2. Load it"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Load the plan with the history loader, which is for a development database only:"
+by = [
+    "test:backend/tests/unit/scripts/test_load_demo_history.py::test_the_loader_refuses_outside_development_before_any_session",
+    "journey:one-page-checkout#load",
+]
+
+[[unit]]
+text = "It moves every time in the plan by whole weeks, so that the plan's last day is yesterday (UTC), and loads it in one transaction."
+by = [
+    "test:backend/tests/unit/scripts/test_load_demo_history.py::test_the_move_is_whole_weeks_and_keeps_every_weekday",
+    "test:backend/tests/unit/scripts/test_load_demo_history.py::test_a_failure_while_writing_leaves_nothing_written",
+    "journey:one-page-checkout#load",
+]
+
+[[unit]]
+text = "It refuses an experiment that already has assignments, which is why ShopLab was seeded again without its history first."
+by = [
+    "test:backend/tests/unit/scripts/test_load_demo_history.py::test_an_experiment_that_already_has_assignments_is_refused",
+    "journey:one-page-checkout#quiet",
+]
+
+[[unit]]
+text = "You will see 516 assignments, 1862 events (exposures included) for the checkout test and untagged history: 244 events."
+by = ["journey:one-page-checkout#load"]
+
+[[unit]]
+text = "3. Pause the experiment"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Find the experiment with GET /api/v1/experiments/?search=3%20steps%20vs%20one%20page and pause it with POST /api/v1/experiments/{id}/pause, with its id, each with the demo administrator's token: Quick Start step 2 shows how to get one."
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_checkout_key.py::test_the_search_is_a_fragment_of_the_checkout_s_seeded_name_alone",
+    "journey:one-page-checkout#find",
+    "journey:one-page-checkout#pause",
+]
+
+[[unit]]
+text = "The demo administrator is admin@demo.com, with the password Demo1234!."
+by = [
+    "test:backend/tests/unit/infrastructure/test_setup_local_runs_the_demo.py::test_the_ready_box_gives_the_addresses_and_the_admin_account",
+    "journey:one-page-checkout#signed-in",
+]
+
+[[unit]]
+text = "Pausing clears its cached results, and nothing visits the checkout after the plan, so every step below reads one frozen state."
+by = [
+    "test:backend/tests/integration/api/test_results_cache_status_change.py::test_a_status_change_through_the_routes_clears_the_cached_results",
+    "test:backend/tests/unit/infrastructure/test_quiet_local.py::test_it_stops_the_three_sources_and_seeds_shoplab_again",
+    "journey:one-page-checkout#check",
+]
+
+[[unit]]
+text = "You will see the experiment paused."
+by = ["journey:one-page-checkout#pause"]
+
+[[unit]]
+text = "4. Check it against the answer key"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The answer key's frozen moment computes what the results must say from the plan, with copies of the statistics written from the documentation rather than from the product, and reads the results uncached."
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_check.py::test_the_experiment_is_searched_by_name_and_results_read_uncached",
+    "test:backend/tests/unit/ground_truth/test_independence.py::test_a_fresh_interpreter_that_refuses_the_product_runs_the_library",
+    "test:backend/tests/unit/ground_truth/test_journey_checkout_key.py::test_the_key_passes_an_honest_server_on_the_seed_1_plan",
+]
+
+[[unit]]
+text = "You will see one line per row of the key and 3 of 3 assertions passed: Purchase, Order value and CUPED on Purchase."
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_keys.py::test_every_row_passing_is_n_of_n",
+    "test:backend/tests/unit/ground_truth/test_journey_checkout_key.py::test_the_key_reads_the_checkout_at_one_frozen_moment",
+    "journey:one-page-checkout#check",
+]
+
+[[unit]]
+text = "5. Open the results"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Dashboard"
+by = ["exempt:label"]
+count = 2
+
+[[unit]]
+text = "Open http://localhost:3100/login, fill in Email and Password with the demo administrator's, press Sign in, then open http://localhost:3100/results/{id}, with the experiment's id from step 3."
+by = [
+    "journey:one-page-checkout#sign-in-page",
+    "journey:one-page-checkout#email",
+    "journey:one-page-checkout#password",
+    "journey:one-page-checkout#signed-in",
+    "journey:one-page-checkout#overview",
+]
+
+[[unit]]
+text = "You will see Continue Testing and No statistically significant difference on Purchase yet (516 users assigned)., and on the Overview tab:"
+by = [
+    "journey:one-page-checkout#overview",
+    "journey:one-page-checkout#results",
+]
+
+[[unit]]
+text = "Metric | Variant | Users | Value | Change from the control, 95% interval"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Purchase | standard | 251 | 56.97%, 143 bought |"
+by = [
+    "journey:one-page-checkout#check",
+    "journey:one-page-checkout#overview",
+]
+
+[[unit]]
+text = "Purchase | one_page | 265 | 64.53%, 171 bought | +7.56 points (+13.3%), −0.86 to +15.84 points"
+by = [
+    "journey:one-page-checkout#check",
+    "journey:one-page-checkout#overview",
+]
+
+[[unit]]
+text = "Order value | standard | 251 | 51.92 |"
+by = [
+    "journey:one-page-checkout#check",
+    "journey:one-page-checkout#overview",
+]
+
+[[unit]]
+text = "Order value | one_page | 265 | 77.88 | +25.96, −6.77 to +58.70"
+by = [
+    "journey:one-page-checkout#check",
+    "journey:one-page-checkout#overview",
+]
+
+[[unit]]
+text = "Purchase is not significant (p = 0.087)."
+by = [
+    "journey:one-page-checkout#check",
+    "journey:one-page-checkout#results",
+]
+
+[[unit]]
+text = "Order value is marked significant, with a p-value of about 0.03."
+by = [
+    "test:backend/tests/unit/stats_validation/test_permutation_test.py::test_the_seed_key_is_pinned",
+    "journey:one-page-checkout#results",
+]
+
+[[unit]]
+text = "6. Open the CUPED tab"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Press the CUPED (beta) tab."
+by = ["journey:one-page-checkout#cuped-tab"]
+
+[[unit]]
+text = "You will see Purchase with CUPED: one_page at 64.85% against standard at 56.63%, a change of +8.22 points with a 95% interval of +0.73 to +15.72 points, 20.8% variance reduction, 33.1% of users with history, and significant (p = 0.032)."
+by = [
+    "journey:one-page-checkout#check",
+    "journey:one-page-checkout#cuped-tab",
+]
+
+[[unit]]
+text = "Order value is adjusted too, as a mean per user: a change of +26.90 per user with a 95% interval of −5.27 to +59.07, 2.6% variance reduction, and not significant (p = 0.101)."
+by = [
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_x2_a_mean_metric_is_compared_beside_a_conversion_metric",
+    "journey:one-page-checkout#cuped-tab",
+]
+
+[[unit]]
+text = "7. Break it down by device"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Read the results by the shopper's device with GET /api/v1/results/{id}?breakdown=device&use_cache=false."
+by = ["journey:one-page-checkout#devices"]
+
+[[unit]]
+text = "The dashboard's Breakdowns tab offers Platform, Country and User Tier; the traffic generator assigns each shopper with their device as device in the context, which the API breaks down by name."
+by = [
+    "test:frontend/src/tests/components/BreakdownSelector.test.tsx::renders all breakdown options including the empty default",
+    "test:backend/tests/unit/scripts/test_shoplab_journey_plan.py::test_every_plan_arm_is_the_documented_hash_and_every_assign_carries_its_context",
+    "journey:one-page-checkout#devices",
+]
+
+[[unit]]
+text = "You will see three segments, and the warning that the difference varies between them by more than chance usually produces:"
+by = [
+    "test:backend/tests/unit/services/test_dimensional_analysis_service.py::TestDetectHTE::test_hte_detected_when_effects_differ_strongly",
+    "journey:one-page-checkout#devices",
+]
+
+[[unit]]
+text = "Device | standard bought | one_page bought"
+by = ["exempt:label"]
+
+[[unit]]
+text = "desktop | 84 of 141 | 87 of 150"
+by = ["journey:one-page-checkout#devices"]
+
+[[unit]]
+text = "mobile | 53 of 93 | 71 of 97"
+by = ["journey:one-page-checkout#devices"]
+
+[[unit]]
+text = "tablet | 6 of 17 | 13 of 18"
+by = ["journey:one-page-checkout#devices"]
+
+[[unit]]
+text = "None is significant at the breakdown's threshold of 0.0167, which is 0.05 divided by the three segments."
+by = [
+    "test:backend/tests/unit/services/test_dimensional_analysis_service.py::TestGetAdjustedAlpha::test_three_segments_give_the_page_s_threshold",
+    "journey:one-page-checkout#devices",
+]
+
+[[unit]]
+text = "How the demo's traffic was generated"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The traffic generator's checkout-returning scenario (demo/shoplab/simulator/scenarios.py) brings 4,000 visitors over 14 days through the storefront, each assigned to the experiments of the pages they reach, so only those who begin checkout are in this test."
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_returning_plan.py::test_the_scenario_states_every_value_it_plants",
+    "test:backend/tests/unit/scripts/test_shoplab_journey_plan.py::test_arrivals_per_hour_over_14_days_are_pinned",
+    "test:backend/tests/unit/scripts/test_shoplab_returning_plan.py::test_the_plan_at_seed_1_is_pinned",
+]
+
+[[unit]]
+text = "Its history plan leaves out the demo's global holdout, 2% of users."
+by = ["test:backend/tests/unit/scripts/test_shoplab_journey_plan.py::test_no_plan_user_is_held_out_and_every_held_out_arrival_is_left_out"]
+
+[[unit]]
+text = "What the scenario plants | Value"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Shoppers who begin checkout and buy | standard 59.5%, one_page 66%"
+by = ["test:backend/tests/unit/scripts/test_shoplab_returning_plan.py::test_the_scenario_states_every_value_it_plants"]
+
+[[unit]]
+text = "Returning shoppers with purchases 1 to 6.5 days before they begin checkout | 95% of those who buy now and 24% of those who do not (standard); 90.4% and 19.4% (one_page)"
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_returning_plan.py::test_the_scenario_states_every_value_it_plants",
+    "test:backend/tests/unit/scripts/test_shoplab_returning_plan.py::test_every_plan_rule_holds_and_each_history_purchase_is_in_its_window",
+]
+
+[[unit]]
+text = "Those purchases | 1, 2 or 3 of them, weighted 70%, 20% and 10%"
+by = ["test:backend/tests/unit/scripts/test_shoplab_returning_plan.py::test_the_scenario_states_every_value_it_plants"]
+
+[[unit]]
+text = "Orders | 85 at the median; one order in 200 is worth 50 times that"
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_returning_plan.py::test_the_scenario_states_every_value_it_plants",
+    "test:backend/tests/unit/scripts/test_shoplab_returning_plan.py::test_whale_orders_make_revenue_per_checkout_shopper_skewed",
+]
+
+[[unit]]
+text = "The two arms' chances of history are chosen so that the history says nothing about the arm: it goes with buying, as a habit formed before the test would."
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_returning_plan.py::test_the_history_share_is_the_same_in_both_arms",
+    "test:backend/tests/unit/scripts/test_shoplab_returning_plan.py::test_history_follows_buying_as_the_analysis_reads_it",
+]
+
+[[unit]]
+text = "The generator draws each shopper's device on its own, and the checkout's rates do not depend on it."
+by = ["test:backend/tests/unit/ground_truth/test_journey_checkout_key.py::test_the_checkout_outcome_does_not_depend_on_the_device"]
+
+[[unit]]
+text = "At seed 1, CUPED's interval on Purchase excludes 0 and the plain one crosses it."
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_checkout_key.py::test_at_seed_1_the_plain_interval_crosses_0_and_cuped_s_excludes_it",
+    "journey:one-page-checkout#check",
+]
+
+[[unit]]
+text = "Both hold together in 16 of seeds 1-200; the values were chosen so seed 1 shows the case."
+by = ["test:backend/tests/unit/ground_truth/test_journey_checkout_key.py::test_the_pair_holds_in_exactly_the_pinned_seeds_of_1_to_200"]
+
+[[unit]]
+text = "In your app, real traffic replaces all of this."
+by = ["exempt:advice"]
+
+[[unit]]
+text = "Read the result and decide"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Read them in this order:"
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "The sample ratio."
+by = ["exempt:label"]
+
+[[unit]]
+text = "The split matches the allocation (p = 0.54), so the comparison can be read."
+by = [
+    "journey:one-page-checkout#results",
+    "journey:one-page-checkout#overview",
+]
+
+[[unit]]
+text = "Purchase, without CUPED."
+by = ["exempt:label"]
+
+[[unit]]
+text = "one_page is +7.6 points (+13.3%) above standard, but the 95% interval runs from −0.86 to +15.84 points: it crosses 0, and p = 0.087."
+by = [
+    "test:backend/tests/unit/services/test_difference_intervals.py::test_the_proportion_interval_is_newcombes",
+    "journey:one-page-checkout#check",
+]
+
+[[unit]]
+text = "Purchase, with CUPED."
+by = ["exempt:label"]
+
+[[unit]]
+text = "Taking each shopper's purchases in the 7 days before into account moves the change to +8.22 points and the interval to +0.73 to +15.72: it excludes 0, and p = 0.032."
+by = [
+    "journey:one-page-checkout#check",
+    "journey:one-page-checkout#cuped-tab",
+]
+
+[[unit]]
+text = "The CUPED interval is about 10% narrower: 14.99 points wide against 16.70."
+by = ["journey:one-page-checkout#check"]
+
+[[unit]]
+text = "It narrows because a third of the shoppers (33.1%) had such history, and having it goes with buying."
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_returning_plan.py::test_history_follows_buying_as_the_analysis_reads_it",
+    "journey:one-page-checkout#check",
+]
+
+[[unit]]
+text = "At most seeds of this scenario the pair does not appear, so this is not what CUPED usually does to the decision."
+by = ["test:backend/tests/unit/ground_truth/test_journey_checkout_key.py::test_the_pair_holds_in_exactly_the_pinned_seeds_of_1_to_200"]
+
+[[unit]]
+text = "Order value."
+by = ["exempt:label"]
+
+[[unit]]
+text = "one_page is +25.96 per shopper, with an interval of −6.77 to +58.70 that crosses 0, yet it is marked significant, with a p-value of about 0.03."
+by = [
+    "journey:one-page-checkout#check",
+    "journey:one-page-checkout#results",
+]
+
+[[unit]]
+text = "One order of 4,250.00 is in one_page, and it alone adds 16.04 to that arm's average."
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_returning_plan.py::test_whale_orders_make_revenue_per_checkout_shopper_skewed",
+    "journey:one-page-checkout#check",
+]
+
+[[unit]]
+text = "That order widens Welch's interval, while the p-value comes from a permutation test that shuffles the users between the arms, and for a mean the two can disagree (Limitations)."
+by = [
+    "test:backend/tests/unit/services/test_difference_intervals.py::test_the_mean_interval_is_welchs",
+    "test:backend/tests/unit/services/test_difference_intervals.py::test_the_mean_interval_against_significance",
+    "journey:one-page-checkout#results",
+]
+
+[[unit]]
+text = "The permutation test's draws are seeded by the metric's and the variants' ids, so the p-value moves by up to about 0.01 each time ShopLab is seeded again; the interval does not."
+by = [
+    "test:backend/tests/unit/stats_validation/test_permutation_test.py::test_the_seed_key_is_pinned",
+    "test:backend/tests/unit/stats_validation/test_permutation_test.py::test_the_ids_in_the_seed_are_canonical",
+]
+
+[[unit]]
+text = "Order value is a secondary metric, and one order carries most of its difference."
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_returning_plan.py::test_whale_orders_make_revenue_per_checkout_shopper_skewed",
+    "journey:one-page-checkout#check",
+]
+
+[[unit]]
+text = "Devices."
+by = ["exempt:label"]
+
+[[unit]]
+text = "The breakdown flags that the change differs between devices, and none of the three is significant at its threshold."
+by = ["journey:one-page-checkout#devices"]
+
+[[unit]]
+text = "The generator gives every device the same rates, so here the difference is chance: a breakdown is a lead to test again, not a result."
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_checkout_key.py::test_the_checkout_outcome_does_not_depend_on_the_device",
+    "journey:one-page-checkout#devices",
+]
+
+[[unit]]
+text = "The recommendation."
+by = ["exempt:label"]
+
+[[unit]]
+text = "Continue Testing: the recommendation reads Purchase without CUPED, and the Bayesian analysis reads the same unadjusted data."
+by = [
+    "journey:one-page-checkout#results",
+    "journey:one-page-checkout#check",
+]
+
+[[unit]]
+text = "Purchase needs 2,000 users in each arm, and each arm has under 300, so with this few the product would say to keep testing even if the plain result were significant."
+by = [
+    "test:backend/tests/unit/services/test_zero_conversion_control_winner.py::TestTheSummary::test_before_the_minimum_sample_the_winner_is_named_and_testing_continues",
+    "journey:one-page-checkout#results",
+]
+
+[[unit]]
+text = "The Bayesian analysis's draws change with the experiment and the day, so this guide quotes none of its numbers."
+by = ["test:backend/tests/unit/services/test_stats_determinism.py::TestAnalysisServiceSeed::test_compute_bayesian_results_uses_experiment_day_seed"]
+
+[[unit]]
+text = "The growth PM decides to keep the experiment running and writes why in its Notes (Notes and learnings): CUPED's interval on Purchase excludes 0 at this sample and the plain one does not, each arm is far below the 2,000 users Purchase needs, and Order value's difference rests on one order."
+by = [
+    "test:backend/tests/integration/api/test_experiments_lifecycle_api.py::TestUpdateExperimentMetadata::test_update_metadata",
+    "journey:one-page-checkout#note",
+]
+
+[[unit]]
+text = "Pitfalls"
+by = ["exempt:label"]
+
+[[unit]]
+text = "CUPED needs history from before each user's assignment: an event the server received after a user was assigned does not count for that user."
+by = ["test:backend/tests/integration/services/test_cuped_covariate_window.py::test_receive_guard_stored_after_assignment_is_not_history"]
+
+[[unit]]
+text = "See Sending pre-experiment history."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "The recommendation and the Bayesian analysis read the results without CUPED, so a narrower CUPED interval does not change the recommendation."
+by = [
+    "journey:one-page-checkout#results",
+    "journey:one-page-checkout#check",
+]
+
+[[unit]]
+text = "One very large order moves a revenue metric's mean and widens its interval."
+by = [
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_a_revenue_metric_is_analysed_per_assigned_user",
+]
+
+[[unit]]
+text = "Winsorization would cap each user's total, but only in an experiment whose method is winsorization instead of CUPED, so this one caps nothing (Limitations)."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_only_the_method_turns_it_on",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_without_the_method_no_view_is_capped",
+]
+
+[[unit]]
+text = "A paused experiment's results are kept for a day once computed: read /results with use_cache=false if its data changed after it was paused."
+by = ["test:backend/tests/unit/api/test_results_stored_settings.py::test_results_are_kept_300_seconds_while_running_and_86400_otherwise"]
+
+[[unit]]
+text = "What this use case covers"
+by = ["exempt:label"]
+
+[[unit]]
+text = "CUPED on a conversion metric (CUPED)."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "A conversion metric's interval, Newcombe's from each variant's Wilson interval, and a revenue metric's, Welch's (API endpoints)."
+by = [
+    "test:backend/tests/unit/services/test_difference_intervals.py::test_the_proportion_interval_is_newcombes",
+    "test:backend/tests/unit/services/test_difference_intervals.py::test_the_mean_interval_is_welchs",
+]
+
+[[unit]]
+text = "A breakdown by a context attribute through the API."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "A decision written in the experiment's Notes."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "Not covered:"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A live tail: this use case reads the history alone, and visitors arriving after it would move the intervals."
+by = ["exempt:theory"]
+
+[[unit]]
+text = "A flag for the checkout: ShopLab's checkout test has no flag, so nothing is rolled out here."
+by = ["test:backend/tests/unit/scripts/test_shoplab_journey_plan.py::test_baseline_is_the_seeds_catalogue"]
+
+[[unit]]
+text = "A recording of these steps."
+by = ["exempt:label"]
