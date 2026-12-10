@@ -132,6 +132,51 @@ def make_ab_experiment(db_session, make_experiment):
     _delete_rows(db_session, experiment_ids=created)
 
 
+@pytest.fixture
+def make_experiment_with_metrics(db_session, make_experiment):
+    """Factory: an ACTIVE A/B experiment with the metrics given, each
+    ``(name, event_name, metric_type, other columns)``, stored one at a time in
+    the order given."""
+    created = []
+
+    def _make(*metrics):
+        suffix = uuid.uuid4().hex[:8]
+        experiment = make_experiment(
+            name=f"Export API {suffix}",
+            key=f"export-api-{suffix}",
+            status=ExperimentStatus.ACTIVE,
+            experiment_type=ExperimentType.A_B,
+            start_date=datetime(2026, 9, 1, tzinfo=timezone.utc),
+        )
+        for variant_name, is_control in (("control", True), ("treatment", False)):
+            db_session.add(
+                Variant(
+                    experiment_id=experiment.id,
+                    name=variant_name,
+                    is_control=is_control,
+                    traffic_allocation=50,
+                )
+            )
+        db_session.commit()
+        for name, event_name, metric_type, columns in metrics:
+            db_session.add(
+                Metric(
+                    experiment_id=experiment.id,
+                    name=name,
+                    event_name=event_name,
+                    metric_type=metric_type,
+                    **columns,
+                )
+            )
+            db_session.commit()
+        db_session.refresh(experiment)
+        created.append(experiment.id)
+        return experiment
+
+    yield _make
+    _delete_rows(db_session, experiment_ids=created)
+
+
 def _variants(experiment):
     control = next(v for v in experiment.variants if v.is_control)
     treatment = next(v for v in experiment.variants if not v.is_control)
@@ -195,6 +240,26 @@ def _export(admin_client, route, experiment, fmt="json"):
     )
     assert response.status_code == 200, response.text
     return response
+
+
+def _complete(db_session, experiment):
+    """The experiment, completed."""
+    experiment.status = ExperimentStatus.COMPLETED
+    experiment.end_date = datetime(2026, 9, 29, tzinfo=timezone.utc)
+    db_session.commit()
+
+
+def _export_row_and_report(admin_client, experiment):
+    """The experiment's one row in the experiment export, and its report entry."""
+    rows = [
+        r
+        for r in _export(admin_client, "experiments", experiment).json()
+        if r["experiment_id"] == str(experiment.id)
+    ]
+    assert len(rows) == 1
+    report = admin_client.get(f"/api/v1/export/reports/experiments/{experiment.id}")
+    assert report.status_code == 200, report.text
+    return rows[0], report.json()["experiments"][0]
 
 
 @pytest.fixture
@@ -440,6 +505,110 @@ class TestExportEqualsResults:
         completed, completed_rows = _statements_for_export(db_session, [experiment])
         assert completed_rows[0]["recommendation"] == "INCONCLUSIVE"
         assert completed == active, (active, completed)
+
+    @pytest.mark.regression
+    def test_an_ended_experiment_with_no_primary_reads_the_metric_listed_first(
+        self, admin_client, db_session, make_experiment_with_metrics
+    ):
+        """With no metric marked primary, a completed experiment's answer is
+        that of the metric ``/results`` lists first, the first by name, whatever
+        order the metrics were stored in. Signup is stored first and has a
+        significant winner; Purchase is listed first and is flat. So
+        ``/results``, the experiment export and the report answer INCONCLUSIVE
+        with Purchase's reason."""
+        experiment = make_experiment_with_metrics(
+            ("Signup", "signup", MetricType.CONVERSION, {"is_primary": False}),
+            ("Purchase", "purchase", MetricType.CONVERSION, {"is_primary": False}),
+        )
+        assert AnalysisService.lead_metric(experiment).name == "Purchase"
+        control, treatment = _variants(experiment)
+        _seed(db_session, experiment, control, 400, 40, n_signups=10)
+        _seed(db_session, experiment, treatment, 400, 40, n_signups=60)
+        _complete(db_session, experiment)
+
+        body = _results(admin_client, experiment)
+        assert [m["metric_name"] for m in body["metrics"]] == ["Purchase", "Signup"]
+        assert body["metrics"][1]["winning_variant_id"] == str(treatment.id)
+        assert body["summary"]["has_winner"] is False
+        assert body["summary"]["recommendation"] == "INCONCLUSIVE"
+        assert body["summary"]["recommendation_reason"] == (
+            "No statistically significant difference on Purchase (800 users "
+            "assigned), and this experiment has ended. Clone it to test again."
+        )
+        row, report = _export_row_and_report(admin_client, experiment)
+        assert row["recommendation"] == report["recommendation"] == "INCONCLUSIVE"
+        assert row["winner_variant"] is None
+
+    @pytest.mark.regression
+    def test_an_ended_experiment_with_a_flat_revenue_primary_is_inconclusive(
+        self, admin_client, db_session, make_experiment_with_metrics
+    ):
+        """A completed experiment whose primary is a revenue metric, compared
+        on its mean per assigned user, with no significant difference: the
+        same reason as for a conversion metric, in ``/results``, the
+        experiment export and the report."""
+        experiment = make_experiment_with_metrics(
+            ("Revenue", "purchase", MetricType.REVENUE, {"is_primary": True}),
+        )
+        control, treatment = _variants(experiment)
+        _seed(db_session, experiment, control, 150, 15)
+        _seed(db_session, experiment, treatment, 150, 15)
+        _complete(db_session, experiment)
+
+        body = _results(admin_client, experiment)
+        primary = _primary(body)
+        assert primary["analysis"] == "mean"
+        assert not any(v["is_significant"] for v in primary["variants"])
+        assert body["summary"]["recommendation"] == "INCONCLUSIVE"
+        assert body["summary"]["recommendation_reason"] == (
+            "No statistically significant difference on Revenue (300 users "
+            "assigned), and this experiment has ended. Clone it to test again."
+        )
+        row, report = _export_row_and_report(admin_client, experiment)
+        assert row["recommendation"] == report["recommendation"] == "INCONCLUSIVE"
+        assert row["winner_variant"] is None
+
+    @pytest.mark.regression
+    def test_an_ended_experiment_with_a_revenue_winner_below_the_minimum_is_inconclusive(
+        self, admin_client, db_session, make_experiment_with_metrics
+    ):
+        """A completed experiment whose revenue primary has a significant
+        winner before every variant reached its minimum sample size (1000; 150
+        were assigned to each): the winner's sentence, then the sentence that
+        the experiment has ended, in ``/results``, the experiment export and
+        the report. The winner is still named."""
+        experiment = make_experiment_with_metrics(
+            (
+                "Revenue",
+                "purchase",
+                MetricType.REVENUE,
+                {"is_primary": True, "minimum_sample_size": 1000},
+            ),
+        )
+        control, treatment = _variants(experiment)
+        _seed(db_session, experiment, control, 150, 15)
+        _seed(db_session, experiment, treatment, 150, 60)
+        _complete(db_session, experiment)
+
+        body = _results(admin_client, experiment)
+        primary = _primary(body)
+        assert primary["analysis"] == "mean"
+        winner = next(v for v in primary["variants"] if not v["is_control"])
+        pct = winner["relative_improvement_pct"]
+        p = winner["adjusted_p_value"]
+        if p is None:
+            p = winner["p_value"]
+        assert body["summary"]["has_winner"] is True
+        assert body["summary"]["winning_variant_id"] == str(treatment.id)
+        assert body["summary"]["recommendation"] == "INCONCLUSIVE"
+        assert body["summary"]["recommendation_reason"] == (
+            f"treatment shows {pct:.1f}% improvement on Revenue (p={p:.4f}). "
+            "This experiment ended before every variant reached the minimum "
+            "sample size, so this result is not enough to ship on. Clone it to "
+            "test again."
+        )
+        row, report = _export_row_and_report(admin_client, experiment)
+        assert row["recommendation"] == report["recommendation"] == "INCONCLUSIVE"
 
     def test_no_winner_is_empty_and_recommendation_still_equals_results(
         self, admin_client, db_session, make_ab_experiment
