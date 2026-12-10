@@ -141,7 +141,7 @@ text = "A route whose numbers are beta is also marked x-stability: beta (the int
 by = ["test:backend/tests/unit/core/test_analysis_status.py::test_demoted_routes_are_beta_in_the_openapi_document"]
 
 [[unit]]
-text = "The CUPED route's numbers are ga (#217), and the route stays x-stability: beta while its response is still being shaped (mean metrics, #439); /interactions/scan stays stable, and its items keep their shape with the interaction, novelty and SUTVA sub-results null: the scan reports overlap only, and novelty and SUTVA are not offered."
+text = "The CUPED route's numbers are ga (#217), and the route stays x-stability: beta while its response is still being shaped: CUPED and winsorization cannot yet be set on one experiment; /interactions/scan stays stable, and its items keep their shape with the interaction, novelty and SUTVA sub-results null: the scan reports overlap only, and novelty and SUTVA are not offered."
 by = [
     "test:backend/tests/unit/core/test_analysis_status.py::test_the_table_holds_exactly_the_expected_statuses",
     "test:backend/tests/unit/core/test_analysis_status.py::test_the_neighbouring_routes_stay_stable",
@@ -2142,4 +2142,21 @@ by = [
     "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_with_no_control_the_live_stream_says_fewer_than_2_users",
     "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_with_no_control_the_sample_size_plan_says_fewer_than_2_users",
     "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_plan_from_a_sent_baseline_reads_no_total_and_is_null",
+]
+
+[[unit]]
+text = "GET /api/v1/results/{experiment_id}/cuped (beta) | #2214 (engine 1.21.0) | CUPED compares a revenue, count, duration or custom metric's mean per assigned user, on the values the results read for it, adjusted for each user's history before assignment: the number of those events for a count metric, their value total for a revenue, duration or custom metric, 1 or 0 for a conversion metric, read with the rule a conversion metric's history is read with. Under none and winsorization such a metric's rows are unadjusted, under winsorization on each user's capped total. A conversion metric gives the numbers it gave before, its history read as 1 or 0 whatever the type of the metric whose event is the history. Not additive: such a metric's rows carry numbers where they were listed with unavailable_reason not_a_proportion_metric, which this route no longer answers. Additive: analysis (proportion or mean) and winsorization on every row; one computation of such a metric per API process at a time, another answering 503 with Retry-After. The OpenAPI document changes in CupedMetricResult's two fields and descriptions, in /cuped's 503 response, in the descriptions of /cuped, VarianceReductionConfig and covariate_metric_id, and in the engine_version defaults."
+by = [
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_cuped_compares_a_mean_metric_on_the_values_results_reads",
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_cuped_reads_each_arms_values_as_results_does",
+    "test:backend/tests/unit/services/test_cuped_of_a_mean.py::test_the_covariate_is_read_by_the_covariate_metrics_type",
+    "test:backend/tests/integration/services/test_cuped_covariate_window.py::test_a_count_or_value_covariate_reads_only_history",
+    "test:backend/tests/integration/services/test_cuped_covariate_window.py::test_the_users_with_history_are_the_users_history_is_read_for",
+    "test:backend/tests/integration/api/test_cuped_of_a_mean_every_case.py::test_none_is_the_difference_in_means_with_the_results_users",
+    "test:backend/tests/integration/api/test_cuped_of_a_mean_every_case.py::test_winsorization_is_unadjusted_on_the_values_results_caps",
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_a_conversion_metric_reads_history_as_1_or_0_whatever_the_covariate",
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_x2_a_mean_metric_is_compared_beside_a_conversion_metric",
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_a_busy_slot_answers_503_for_a_mean_metric_only",
+    "test:backend/tests/unit/services/test_mean_views_engine_bump.py::test_cupeds_answer_on_a_mean_moves_only_with_an_engine_bump",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]

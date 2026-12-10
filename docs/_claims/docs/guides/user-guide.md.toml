@@ -2052,10 +2052,11 @@ by = [
 ]
 
 [[unit]]
-text = "For an experiment whose method is cuped or cuped_plus, the results page has a CUPED (beta) tab: each conversion metric's change with and without CUPED, how much the variance shrank, and the share of users with history."
+text = "For an experiment whose method is cuped or cuped_plus, the results page has a CUPED (beta) tab: each metric's change with and without CUPED (a conversion rate in percentage points, a revenue, count, duration or custom metric in its own unit per user), how much the variance shrank, and the share of users with history."
 by = [
     "test:frontend/src/tests/pages/results-cuped.test.tsx::sits after the Overview, Trends and Sample Size tabs and before Breakdowns",
     "test:frontend/src/tests/pages/results-cuped.test.tsx::shows variance reduction and users with history as the API sent them, a negative one with a real minus",
+    "test:frontend/src/tests/pages/results-cuped.test.tsx::shows a mean row's means, change and interval as amounts per user, never in percent",
 ]
 
 [[unit]]

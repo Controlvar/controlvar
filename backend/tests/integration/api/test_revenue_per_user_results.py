@@ -389,23 +389,101 @@ class _SharedSession:
         pass
 
 
-def test_cuped_does_not_analyse_a_mean_metric(admin_client, mean_experiment):
-    """CUPED does not analyse a metric analysed as a mean (a revenue, count,
-    duration or custom metric).  Every other analysis reads its values:
-    ``test_the_sequential_analysis_of_a_mean_metric_compares_its_means``,
+@pytest.mark.regression
+def test_cuped_compares_a_mean_metric_on_the_values_results_reads(
+    admin_client, mean_experiment
+):
+    """CUPED compares a metric analysed as a mean (a revenue, count, duration
+    or custom metric) on each assigned user's value, as ``/results`` reads
+    it: with the experiment's method ``none``, the same users and the same
+    difference in means, unadjusted.  Every other analysis reads its values
+    too: ``test_the_sequential_analysis_of_a_mean_metric_compares_its_means``,
     ``test_the_bayesian_analysis_of_a_mean_metric_compares_its_means``,
     ``test_the_sample_size_and_daily_series_of_a_mean_metric_read_its_values``,
     ``test_the_live_stream_of_a_mean_metric_reads_its_values`` and, for the
     breakdowns, ``test_revenue_breakdown_mean_per_user.py``."""
     experiment = mean_experiment
-    body = _results(admin_client, experiment)
-    assert body["metrics"][0]["analysis"] == "mean"
+    metric, control, treatment = _arms(_results(admin_client, experiment))
+    assert metric["analysis"] == "mean"
 
     cuped = admin_client.get(f"/api/v1/results/{experiment.id}/cuped")
     assert cuped.status_code == 200, cuped.text
-    assert {row["unavailable_reason"] for row in cuped.json()["metrics"]} == {
-        "not_a_proportion_metric"
-    }
+    [row] = cuped.json()["metrics"]
+    assert row["unavailable_reason"] is None
+    assert (row["analysis"], row["method"], row["theta"]) == ("mean", "none", 0.0)
+    assert (row["control_sample_size"], row["treatment_sample_size"]) == (
+        control["sample_size"],
+        treatment["sample_size"],
+    )
+    assert row["adjusted_control_mean"] == pytest.approx(control["mean"], rel=1e-12)
+    assert row["adjusted_treatment_mean"] == pytest.approx(treatment["mean"], rel=1e-12)
+    control_y, treatment_y = PER_USER[metric["metric_type"]]
+    assert row["unadjusted_effect"] == pytest.approx(
+        treatment_y.mean() - control_y.mean(), rel=1e-12
+    )
+
+
+@pytest.mark.regression
+def test_cuped_reads_each_arms_values_as_results_does(
+    admin_client, experiment, db_session, monkeypatch
+):
+    """CUPED's values per arm, before they are centred, are the ones
+    ``/results`` reads: the same users and total per arm.  A purchase tagged
+    with the control from a user assigned to the treatment, and one tagged
+    with the control from a user with no assignment, count in no arm: the
+    control's events read by user hold 20, 35.5, 1,000 and 500, its users'
+    values only 20 and 35.5."""
+    from backend.app.api.v1.endpoints import results as results_module
+    from backend.app.services.analysis_service import AnalysisService
+    from backend.app.services.mean_arms import _value_map, prepare_mean_arms
+
+    exp = experiment
+    ids = _variant_ids(exp)
+    db_session.add(
+        Event(
+            event_type="purchase",
+            event_name="purchase",
+            user_id=f"rpu-{exp.key}-unassigned",
+            experiment_id=exp.id,
+            variant_id=ids["control"],
+            value=500.0,
+            created_at=(datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(),
+        )
+    )
+    db_session.commit()
+    seen = []
+    real = results_module.prepare_cuped_mean_arms
+
+    def spy(*args, **kwargs):
+        prepared = real(*args, **kwargs)
+        seen.append(prepared)
+        return prepared
+
+    monkeypatch.setattr(results_module, "prepare_cuped_mean_arms", spy)
+    response = admin_client.get(f"/api/v1/results/{exp.id}/cuped")
+    assert response.status_code == 200, response.text
+
+    [prepared] = seen
+    service = AnalysisService(db_session)
+    metric = exp.metric_definitions[0]
+    counts = service.calculate_metric_results(exp, metric)["variant_results"]
+    headline = prepare_mean_arms(service, exp, metric, counts)
+
+    def by_arm(arms):
+        return {
+            str(variant.id): (n, math.fsum(values), sorted(values))
+            for variant, n, _, values in arms
+        }
+
+    assert by_arm(prepared.arms) == by_arm(headline.arms)
+    assert by_arm(prepared.arms)[str(ids["control"])] == (USERS, 55.5, [20.0, 35.5])
+    assert by_arm(prepared.arms)[str(ids["treatment"])] == (
+        USERS,
+        167.75,
+        [12.25, 35.5, 60.0, 60.0],
+    )
+    read_by_user = _value_map(db_session, exp.id, ids["control"], metric)
+    assert sorted(read_by_user.values()) == [20.0, 35.5, 500.0, 1000.0]
 
 
 @pytest.mark.regression

@@ -129,12 +129,17 @@ def _callers(name: str) -> set:
 
 
 def test_the_one_reader_of_history_before_assignment_is_the_cuped_results():
-    """The CUPED hold keeps what ``covariate_user_ids`` can read. A second
-    reader of history before assignment (another results view) must be
-    checked against the hold before it is added here."""
-    assert _callers("covariate_user_ids") == {
-        ("backend/app/api/v1/endpoints/results.py", "get_cuped_results_data")
+    """The CUPED hold keeps what ``covariate_history`` can read: a user's
+    events of the covariate's name, with their values, before an assignment,
+    whatever experiment they are tagged with. A second reader of history
+    before assignment (another results view) must be checked against the
+    hold before it is added here. ``covariate_user_ids`` reads through
+    ``covariate_history`` and nothing in the application calls it."""
+    assert _callers("covariate_history") == {
+        ("backend/app/api/v1/endpoints/results.py", "_cuped_rows"),
+        ("backend/app/services/event_matching.py", "covariate_user_ids"),
     }
+    assert _callers("covariate_user_ids") == set()
 
 
 def _sql(statement) -> str:

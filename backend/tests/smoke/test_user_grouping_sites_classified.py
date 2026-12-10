@@ -26,8 +26,9 @@ these:
 * ``STATED_LIMIT``: counts ids, pinned as it behaves by IA-A3, IA-A4, IA-A7
   or IA-A11.
 
-``BY_HAND`` are the grouping sites the patterns do not reach (a whole-row count, a
-covariate lookup by id, the audience preview's read); each must still exist.
+``BY_HAND`` are the grouping sites the patterns do not reach (a whole-row count, the
+covariate lookup by id and the set it answers, the audience preview's read);
+each must still exist.
 """
 
 from __future__ import annotations
@@ -118,12 +119,16 @@ INVENTORY: Dict[str, str] = {
     # BY_HAND below.
     "backend/app/services/export_service.py::ExportService._count_assignments": PER_ROW,
     "backend/app/services/event_matching.py::covariate_user_ids": STATED_LIMIT,
+    # Groups each user's history events in Python, by the id they are stored
+    # under (the same lookup as covariate_user_ids, which reads its keys).
+    "backend/app/services/event_matching.py::covariate_history": STATED_LIMIT,
     "backend/app/services/audience_service.py::recent_exposures_statement": STATED_LIMIT,
 }
 
 BY_HAND = {
     "backend/app/services/export_service.py::ExportService._count_assignments",
     "backend/app/services/event_matching.py::covariate_user_ids",
+    "backend/app/services/event_matching.py::covariate_history",
     "backend/app/services/audience_service.py::recent_exposures_statement",
 }
 
@@ -133,7 +138,7 @@ COUNTS = {
     RESOLVED_AT_WRITE: 10,
     RESOLVED_IN_CODE: 9,
     NOT_ROUTED: 3,
-    STATED_LIMIT: 5,
+    STATED_LIMIT: 6,
 }
 
 

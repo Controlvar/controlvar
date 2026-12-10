@@ -136,7 +136,7 @@ Yes, if it is Snowflake, BigQuery or Amazon Redshift. Warehouse analysis (beta, 
 
 ### How does CUPED variance reduction work?
 
-CUPED (Controlled-experiment Using Pre-Experiment Data) reduces result noise by adjusting each conversion rate for whether users sent the metric's event in the days before they were assigned. The adjustment uses a regression slope (`theta`) pooled within the experiment's arms.
+CUPED (Controlled-experiment Using Pre-Experiment Data) reduces result noise by adjusting each metric for what users did in the days before they were assigned: a conversion rate for whether they sent the metric's event, and a revenue, count, duration or custom metric's mean for their events or values then. The adjustment uses a regression slope (`theta`) pooled within the experiment's arms.
 
 When that history predicts the outcome, lower variance means you reach statistical significance with fewer users, or detect smaller effects with the same sample size. History counts only if the server received it before the user was assigned, so send it before you start the experiment. `GET /api/v1/results/{experiment_id}/cuped` reports it; see [CUPED documentation](../api/cuped.md).
 

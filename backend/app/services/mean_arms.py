@@ -59,6 +59,13 @@ splits them by the segments of a breakdown, for its rows: each segment's arms
 hold the values of its members only.  ``welch_arms`` compares each arm's mean
 with the control's by Welch's t-test, for the live stream and the breakdown's
 rows.
+
+``prepare_cuped_mean_arms`` reads the same values keyed by user, for the
+variant's assigned users, so that each can be paired with that user's
+history (``event_matching.covariate_history``), and sums them for
+``cuped_mean_metric_result``, the CUPED comparison: centred on the means over
+every assigned user, so sums of values near ``VALUE_BOUND`` keep their
+precision.  The batched export's service has no user keys and is refused.
 """
 
 from __future__ import annotations
@@ -86,6 +93,7 @@ from backend.app.schemas.variance_reduction import (
 )
 from backend.app.services.event_matching import (
     WINDOW_EVENT_BATCH,
+    CovariateHistory,
     MetricEvents,
     _assignment_starts,
     _event_instant,
@@ -99,6 +107,7 @@ from backend.app.services.sufficient_stats_analysis import (
     MEAN_METRIC_TYPES,
     BinomialVariant,
     PerUserTotals,
+    cuped_metric_result,
     metric_type_name,
 )
 
@@ -169,6 +178,31 @@ def winsorization_without_arms(experiment: Any) -> Optional[WinsorizationOutcome
 
 
 @dataclass(frozen=True)
+class CupedMeanSums:
+    """The sums CUPED compares one mean metric on (``prepare_cuped_mean_arms``).
+
+    ``arms`` holds one ``(variant, n, sum_y, sum_x, sum_y2, sum_x2, sum_xy)``
+    per variant, the shape ``cuped_metric_result`` takes, over the variant's
+    ``n`` assigned users: ``y`` is a user's value (0 for none) and ``x`` their
+    history's (0 for none), each with ``y_centre`` and ``x_centre`` taken
+    away before it is summed.  The centres are the means of ``y`` and of ``x``
+    over every assigned user of every variant, so the sums stay near 0 even
+    when the values are near ``VALUE_BOUND``.  Theta, the effects, their
+    standard errors and the variance reduction do not depend on the centres;
+    an arm's adjusted mean does, and ``cuped_mean_metric_result`` adds
+    ``y_centre`` back to it.
+
+    ``with_history`` holds, per variant in the same order, its assigned users
+    with at least one event of history.
+    """
+
+    arms: Tuple[Tuple[Any, int, float, float, float, float, float], ...]
+    y_centre: float
+    x_centre: float
+    with_history: Tuple[int, ...]
+
+
+@dataclass(frozen=True)
 class PreparedMeanArms:
     """One mean metric's arms, as ``prepare_mean_arms`` read them.
 
@@ -179,11 +213,14 @@ class PreparedMeanArms:
     metric's conversion window (None for none), which the values were read
     within.  ``winsorization`` is what winsorization did (the module's
     docstring), None when the experiment does not store the method.
+    ``cuped`` is the sums CUPED compares, from ``prepare_cuped_mean_arms``
+    only (None otherwise).
     """
 
     arms: Tuple[PerUserTotals, ...]
     window_hours: Optional[int] = None
     winsorization: Optional[WinsorizationOutcome] = None
+    cuped: Optional[CupedMeanSums] = None
 
 
 def _stored_percentile(
@@ -666,6 +703,200 @@ def prepare_segment_mean_arms(
         )
         for arms in capped
     )
+
+
+def prepare_cuped_mean_arms(
+    reader: Any,
+    experiment: Any,
+    metric: Any,
+    counts: Sequence[Mapping[str, Any]],
+    assigned: Mapping[str, Sequence[str]],
+    *,
+    history: Optional[Mapping[str, CovariateHistory]] = None,
+    covariate_metric: Any = None,
+) -> PreparedMeanArms:
+    """Each arm's values of a mean metric by user, and the sums CUPED
+    compares them on (``cuped_mean_metric_result``).
+
+    Args:
+        reader: the service whose session (``reader.db``) is read.
+        experiment: the experiment; its ``id`` and
+            ``variance_reduction_config`` are read.
+        metric: the metric, of a type in ``MEAN_METRIC_TYPES``.
+        counts: one row per variant (``variant_id``, ``variant_name``,
+            ``is_control``, ``conversions``), one arm each, in report order.
+        assigned: each variant id's assigned users (user ids as text); an
+            arm's ``n`` is their number.
+        history: each user's history (``event_matching.covariate_history``),
+            or None to read none: every ``x`` is then 0.
+        covariate_metric: the metric whose event ``history`` was read for;
+            its type decides ``x``.
+
+    ``y`` is each assigned user's value, read with the rule of
+    ``prepare_mean_arms`` (``_value_map``: the events tagged with the
+    variant, inside the conversion window when the metric has one) for the
+    users assigned to that variant only, and 0 for one with none; per arm its
+    ``n`` and the total of its values are ``prepare_mean_arms``'.  When the
+    experiment stores winsorization they are capped as there, at the cap of
+    every arm given.  ``x`` is the user's history read by the covariate
+    metric's type: a count metric's is the number of the history's events,
+    a revenue, duration or custom metric's their value total, and any other
+    metric's 1 (any history) or 0.  A user with no history is ``x`` 0 and is
+    still one of the arm's users.
+
+    ``arms`` holds ``(variant, n, conversions, values)`` per variant, as
+    ``prepare_mean_arms`` does, and ``cuped`` the centred sums
+    (``CupedMeanSums``).
+
+    Raises:
+        TypeError: the metric is not a mean metric.
+        ValueError: no row is the control's; ``reader`` is the batched
+            export's service, whose rows carry no user ids; or ``history`` is
+            given without ``covariate_metric``.
+    """
+    if metric_type_name(metric) not in MEAN_METRIC_TYPES:
+        raise TypeError(
+            f"a {metric_type_name(metric)} metric is not analysed as a mean; "
+            "prepare_cuped_mean_arms reads "
+            f"{', '.join(MEAN_METRIC_TYPES)} metrics"
+        )
+    rows = list(counts)
+    if not any(row["is_control"] for row in rows):
+        raise ValueError("No variant is the control")
+    if _reads_batched_rows(reader):
+        raise ValueError(
+            "the batched export's rows carry no user ids, so they cannot be "
+            "read for CUPED"
+        )
+    if history is not None and covariate_metric is None:
+        raise ValueError("history is read by the covariate metric's type")
+    events = metric_events(metric)
+    users_of: List[List[str]] = []
+    valued: List[List[str]] = []
+    arms: List[PerUserTotals] = []
+    for row in rows:
+        users = list(assigned.get(str(row["variant_id"]), ()))
+        values_of = _value_map(reader.db, experiment.id, row["variant_id"], metric)
+        keys = [user for user in users if user in values_of]
+        users_of.append(users)
+        valued.append(keys)
+        arms.append(
+            (
+                BinomialVariant(
+                    row["variant_id"], row["variant_name"], row["is_control"]
+                ),
+                len(users),
+                row["conversions"],
+                [values_of[user] for user in keys],
+            )
+        )
+    (capped,), winsorization = _winsorize(experiment, [arms])
+    y_of: Dict[str, float] = {}
+    for keys, (_, _, _, values) in zip(valued, capped):
+        y_of.update(zip(keys, values))
+    x_of = _covariate_values(history, covariate_metric)
+    users_total = sum(len(users) for users in users_of)
+    y_centre = math.fsum(y_of.values()) / users_total if users_total else 0.0
+    x_centre = (
+        math.fsum(x_of.get(user, 0.0) for users in users_of for user in users)
+        / users_total
+        if users_total
+        else 0.0
+    )
+    sums: List[Tuple[Any, int, float, float, float, float, float]] = []
+    with_history: List[int] = []
+    for (variant, n, _, _), users in zip(capped, users_of):
+        ys = [y_of.get(user, 0.0) - y_centre for user in users]
+        xs = [x_of.get(user, 0.0) - x_centre for user in users]
+        sums.append(
+            (
+                variant,
+                n,
+                math.fsum(ys),
+                math.fsum(xs),
+                math.fsum(y * y for y in ys),
+                math.fsum(x * x for x in xs),
+                math.fsum(y * x for y, x in zip(ys, xs)),
+            )
+        )
+        with_history.append(
+            sum(1 for user in users if history is not None and user in history)
+        )
+    return PreparedMeanArms(
+        arms=tuple(capped),
+        window_hours=events.window_hours if events else None,
+        winsorization=winsorization,
+        cuped=CupedMeanSums(
+            arms=tuple(sums),
+            y_centre=y_centre,
+            x_centre=x_centre,
+            with_history=tuple(with_history),
+        ),
+    )
+
+
+def _covariate_values(
+    history: Optional[Mapping[str, CovariateHistory]], covariate_metric: Any
+) -> Dict[str, float]:
+    """Each user's ``x``, by the covariate metric's type
+    (``prepare_cuped_mean_arms``); a user with no history is absent (0)."""
+    if history is None:
+        return {}
+    kind = (
+        metric_type_name(covariate_metric)
+        if getattr(covariate_metric, "metric_type", None) is not None
+        else None
+    )
+    if kind in EVENT_COUNT_METRIC_TYPES:
+        return {user: float(h.events) for user, h in history.items()}
+    if kind in MEAN_METRIC_TYPES:
+        return {user: float(h.value) for user, h in history.items()}
+    return dict.fromkeys(history, 1.0)
+
+
+def cuped_mean_metric_result(
+    prepared: PreparedMeanArms,
+    confidence_level: float,
+    correction_method: str,
+    *,
+    metric: Any,
+    adjust: bool = True,
+) -> List[Dict[str, Any]]:
+    """One mean metric's CUPED comparisons, every treatment against the
+    control, from the sums ``prepare_cuped_mean_arms`` read.
+
+    ``cuped_metric_result`` on ``prepared.cuped``'s centred sums, with
+    ``y_centre`` added back to each arm's adjusted mean, so the means are in
+    the metric's own unit per assigned user; every other number is the same
+    whatever the centre.  ``adjust`` False (the methods ``none`` and
+    ``winsorization``) gives theta 0 and the unadjusted numbers.
+
+    Raises:
+        TypeError: ``prepared`` is not a ``PreparedMeanArms``.
+        ValueError: ``prepared`` carries no CUPED sums (it was not read by
+            ``prepare_cuped_mean_arms``), or as ``cuped_metric_result``.
+        SufficientStatsNotComputed, SufficientStatsRefused: as
+            ``cuped_metric_result``.
+    """
+    if not isinstance(prepared, PreparedMeanArms):
+        raise TypeError(
+            "cuped_mean_metric_result takes the PreparedMeanArms that "
+            f"prepare_cuped_mean_arms reads, not {type(prepared).__name__}"
+        )
+    if prepared.cuped is None:
+        raise ValueError("these arms were not read by prepare_cuped_mean_arms")
+    rows = cuped_metric_result(
+        prepared.cuped.arms,
+        confidence_level,
+        correction_method,
+        metric=metric,
+        adjust=adjust,
+    )
+    for row in rows:
+        for key in ("adjusted_control_mean", "adjusted_treatment_mean"):
+            if row[key] is not None:
+                row[key] = row[key] + prepared.cuped.y_centre
+    return rows
 
 
 def prepared_for_tests(

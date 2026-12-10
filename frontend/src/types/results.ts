@@ -505,6 +505,15 @@ export type VarianceReductionMethod = 'none' | 'cuped' | 'cuped_plus' | 'winsori
 export interface CupedMetricResult {
   metric_id: string;
   metric_name: string;
+  /**
+   * 'mean' for a revenue, count, duration or custom metric: the means are per
+   * assigned user and the effect is in the metric's unit per user. 'proportion'
+   * for a conversion metric. Absent from servers older than the field, which
+   * compared conversion metrics only.
+   */
+  analysis?: MetricAnalysis;
+  /** Under the method `winsorization`, how a mean metric's totals were capped; null otherwise. */
+  winsorization?: WinsorizationResult | null;
   /** Null only when the experiment has no control or no treatment. */
   variant_id: string | null;
   variant_name: string | null;

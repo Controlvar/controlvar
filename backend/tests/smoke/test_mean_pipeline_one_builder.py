@@ -146,6 +146,7 @@ HOMES: Dict[str, str] = {
     "value_totals": _AS + "AnalysisService.value_totals",
     "event_counts": _AS + "AnalysisService.event_counts",
     "_member_values": _S + "mean_arms.py::_member_values",
+    "_value_map": _S + "mean_arms.py::_value_map",
     "windowed_users": _EM + "windowed_users",
     "apply_winsorization": _S + "cuped_service.py::CupedService.apply_winsorization",
     "metric_rows": _RB + "metric_rows",
@@ -177,13 +178,16 @@ def _a(*names: str) -> Pairs:
 ALLOWED: Dict[str, Pairs] = {
     # The one reader of per-user values.
     _S + "mean_arms.py::*": _a(
-        "event_counts", "value_totals", "windowed_users", "_member_values"
+        "event_counts", "value_totals", "windowed_users", "_member_values", "_value_map"
     )
     | {EVENT_VALUE},
     _AS + "AnalysisService._per_user_mean_result": _a("per_user_mean_metric_result"),
     _AS + "AnalysisService.event_counts": _a("windowed_users"),
     _AS + "AnalysisService.value_totals": _a("windowed_users") | {EVENT_VALUE},
     _EM + "windowed_users": frozenset({EVENT_VALUE}),
+    # Each user's history for CUPED, before assignment: not the metric's
+    # values, which mean_arms reads.
+    _EM + "covariate_history": frozenset({EVENT_VALUE}),
     _EM + "_windowed_converters": _a("windowed_users"),
     _EM + "converter_pairs_any": _a("windowed_users"),
     # The batched export reads the same rows for a group of experiments.
@@ -220,13 +224,16 @@ CHECKED: Dict[str, Tuple[str, bool]] = {
     _S + "mean_arms.py::control_mean_and_std_dev": ("prepared", False),
     _S + "guardrail_check.py::check_mean_arms": ("prepared", False),
     _S + "mean_arms.py::welch_arms": ("prepared", False),
+    _S + "mean_arms.py::cuped_mean_metric_result": ("prepared", False),
 }
 
 #: What the scan sees at this base with no entry at all: sites per rule, and
 #: ``PreparedMeanArms`` named in an admitted form outside ``mean_arms.py``
 #: (``"forms"``: five imports, five annotations, five ``isinstance``).
-#: Rule (b)'s eighth site is the daily series' read in ``mean_arms.py``.
-RAW_COUNTS = {A: 47, B: 8, C: 0, D: 0, "forms": 15}
+#: Rule (b)'s eighth site is the daily series' read in ``mean_arms.py``, its
+#: ninth CUPED's history (``event_matching.covariate_history``); rule (a)'s
+#: last four are ``_value_map``'s definition and its three callers.
+RAW_COUNTS = {A: 51, B: 9, C: 0, D: 0, "forms": 15}
 
 
 class Site(NamedTuple):
