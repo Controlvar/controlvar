@@ -49,6 +49,7 @@ The list under the table says why some of these stay API only.
 | Set a rollout schedule's own start and end dates, maximum percentage and minimum stage duration | Dashboard | [Gradual rollouts](../feature-flags/rollouts.md#in-the-dashboard) |
 | Set a rollout schedule's guardrails and a metric-based stage | Dashboard | [Gradual rollouts](../feature-flags/rollouts.md#in-the-dashboard) |
 | See a rollout schedule's guardrails and their last check | Dashboard | [Gradual rollouts](../feature-flags/rollouts.md#in-the-dashboard) |
+| Fill a rollout schedule's guardrail from the metric library | Dashboard | [Gradual rollouts](../feature-flags/rollouts.md#in-the-dashboard) |
 | Delete a feature flag | Dashboard | [Deleting a flag](../feature-flags/create.md#deleting-a-flag) |
 | Archive and unarchive a feature flag | Dashboard | [Archived flags](user-guide.md#archived-flags) |
 | Unarchive an experiment | Dashboard | [Running experiments](user-guide.md#pausing-and-stopping) |

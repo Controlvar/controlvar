@@ -1,9 +1,12 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { LibraryMetricPicker } from '@/components/experiments/new/LibraryMetricPicker';
+import type { LibraryMetric } from '@/services/metricLibrary';
 import {
   ACTION_LEGEND,
   ADD_GUARDRAIL,
   EMPTY_ROLLOUT_GUARDRAIL,
   GUARDRAILS_TOO_MANY,
+  offeredForRollout,
   parseMinUsers,
   parseThreshold,
   ROLLOUT_ACTION_LABELS,
@@ -16,9 +19,11 @@ import {
   ROLLOUT_WHAT_COUNTS,
   RolloutGuardrailDraft,
   RolloutGuardrailField,
+  rolloutGuardrailFromLibrary,
   rolloutReadBack,
   settingFrom,
 } from '@/utils/guardrails';
+import { ROLLOUT_PICKER_WORDS, fromLibraryLine } from '@/utils/metricLibrary';
 
 /** The id of a guardrail's input in the schedule form, which a problem names to mark and focus it. */
 export function guardrailInputId(idPrefix: string, index: number, field: RolloutGuardrailField): string {
@@ -55,12 +60,30 @@ interface RolloutGuardrailFieldsProps {
  * "+ Add guardrail" up to 10. What counts and what a roll back does are
  * under each action choice. Nothing here sends anything: the create sends
  * the list with its stages, and the edit form's Save guardrails sends it all.
+ *
+ * Beside "+ Add guardrail", "Fill a guardrail from the library" (beta) lists
+ * the metric library's conversion metrics with no conversion window, once it
+ * is pressed, and adds a guardrail filled from the one picked (its name,
+ * event and whether lower is better), with focus on its name. The guardrail
+ * is a copy: "From the library" under it lasts while the form is open.
  */
 export function RolloutGuardrailFields({ idPrefix, drafts, onChange, problemFor, disabled, children }: RolloutGuardrailFieldsProps) {
   const full = drafts.length >= ROLLOUT_GUARDRAILS_MAX;
   const change = (index: number, next: Partial<RolloutGuardrailDraft>) =>
     onChange(drafts.map((d, i) => (i === index ? { ...d, ...next } : d)));
   const maxId = `${idPrefix}-max`;
+  // The guardrail a pick just added: focus goes to its name once it is rendered.
+  const [focusIndex, setFocusIndex] = useState<number | null>(null);
+  useEffect(() => {
+    if (focusIndex !== null && drafts.length > focusIndex) {
+      document.getElementById(guardrailInputId(idPrefix, focusIndex, 'name'))?.focus();
+      setFocusIndex(null);
+    }
+  }, [focusIndex, drafts.length, idPrefix]);
+  const fill = (metric: LibraryMetric) => {
+    onChange([...drafts, rolloutGuardrailFromLibrary(metric)]);
+    setFocusIndex(drafts.length);
+  };
   return (
     <fieldset className="space-y-3" data-testid="rollout-guardrails-fieldset">
       <legend className="text-sm font-medium text-slate-800">{ROLLOUT_GUARDRAILS_LEGEND}</legend>
@@ -86,6 +109,7 @@ export function RolloutGuardrailFields({ idPrefix, drafts, onChange, problemFor,
         const minUsers = settingFrom(draft.min_users, draft.stored?.min_users, parseMinUsers);
         const readBackId = `${id('threshold')}-readback`;
         const countsId = `${idPrefix}-${index}-counts`;
+        const libraryLineId = `${id('name')}-library`;
         const actionProblem = problemFor(id('action'));
         return (
           <div
@@ -96,6 +120,11 @@ export function RolloutGuardrailFields({ idPrefix, drafts, onChange, problemFor,
             data-testid="rollout-guardrail-fields"
           >
             <p className="text-sm font-medium text-slate-800">Guardrail {n}</p>
+            {draft.fromLibrary !== undefined && (
+              <p id={libraryLineId} className="text-xs text-slate-600" data-testid="rollout-guardrail-library-line">
+                {fromLibraryLine(draft.fromLibrary)}
+              </p>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor={id('name')} className="block text-sm font-medium text-slate-700">
@@ -110,7 +139,7 @@ export function RolloutGuardrailFields({ idPrefix, drafts, onChange, problemFor,
                   onChange={(e) => change(index, { name: e.target.value })}
                   className={INPUT}
                   data-testid="rollout-guardrail-name"
-                  {...marks('name')}
+                  {...marks('name', draft.fromLibrary !== undefined ? [libraryLineId] : [])}
                 />
                 {error('name')}
               </div>
@@ -224,17 +253,28 @@ export function RolloutGuardrailFields({ idPrefix, drafts, onChange, problemFor,
         );
       })}
       <div>
-        <button
-          type="button"
-          id={addGuardrailId(idPrefix)}
-          onClick={() => onChange([...drafts, { ...EMPTY_ROLLOUT_GUARDRAIL }])}
-          disabled={disabled || full}
-          aria-describedby={full ? maxId : undefined}
-          className={ADD}
-          data-testid="rollout-guardrail-add"
-        >
-          {ADD_GUARDRAIL}
-        </button>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <button
+            type="button"
+            id={addGuardrailId(idPrefix)}
+            onClick={() => onChange([...drafts, { ...EMPTY_ROLLOUT_GUARDRAIL }])}
+            disabled={disabled || full}
+            aria-describedby={full ? maxId : undefined}
+            className={ADD}
+            data-testid="rollout-guardrail-add"
+          >
+            {ADD_GUARDRAIL}
+          </button>
+          <LibraryMetricPicker
+            rows={drafts}
+            onPick={fill}
+            offered={offeredForRollout}
+            words={ROLLOUT_PICKER_WORDS}
+            data-testid="rollout-guardrail-library-picker"
+            disabled={disabled || full}
+            describedBy={full ? maxId : undefined}
+          />
+        </div>
         {full && (
           <p id={maxId} className="mt-1 text-xs text-slate-600">
             {GUARDRAILS_TOO_MANY}

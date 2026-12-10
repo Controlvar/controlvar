@@ -187,6 +187,11 @@ WITNESSES: Dict[str, str] = {
         "rollout-guardrails-fieldset"
     ),
     "See a rollout schedule's guardrails and their last check": "rollout-guardrails-view",
+    # #2213: "Fill a guardrail from the library" beside "+ Add guardrail" in
+    # the schedule form.
+    "Fill a rollout schedule's guardrail from the metric library": (
+        "rollout-guardrail-library-picker"
+    ),
     "Delete a feature flag": "flag-delete",
     "Archive and unarchive a feature flag": "flag-archive",
     # #2278: the archived experiment's page, offered when it can come back.

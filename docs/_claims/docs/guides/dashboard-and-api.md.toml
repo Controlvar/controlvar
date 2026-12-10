@@ -192,6 +192,13 @@ text = "See a rollout schedule's guardrails and their last check | Dashboard | G
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
+text = "Fill a rollout schedule's guardrail from the metric library | Dashboard | Gradual rollouts"
+by = [
+    "mechanism:dashboard-and-api",
+    "test:frontend/src/tests/pages/feature-flag-rollout-library.test.tsx::%s gets it in the create form, beside + Add guardrail",
+]
+
+[[unit]]
 text = "Delete a feature flag | Dashboard | Deleting a flag"
 by = ["mechanism:dashboard-and-api"]
 
