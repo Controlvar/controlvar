@@ -473,6 +473,23 @@
 # the ids reused by the operations after it, which only a run can say. The
 # lists are 141 for superuser, 215 for viewer and 9 for sdk.
 
+# Then #2497 gave each metric of the experiment create and update schemas a
+# guardrail (beta). As #1607 found, a change to the requests generated for one
+# operation changes the ids Schemathesis reuses from earlier answers in the
+# operations after it: the coverage phase sends POST /api/v1/experiments/ 33
+# more requests (1,005 against 972, counted from the report's cases), and the
+# superuser pass now sends a
+# POST /api/v1/experiments/{experiment_id}/complete that names an experiment
+# the coverage phase created and started (200), so it reaches it, and that
+# entry is gone. The viewer and sdk lists do not change. Read from
+# fuzz_check's evaluation of local runs of the superuser pass at this seed: on
+# 4fe1d1f6, before #2497, it was not reached; on b4568774, 73e31fbc and
+# 3119ee98 it was, with the counts of fuzz.yml run 48275924999 on b4568774
+# (one listed but reached, no other change). The runs on 4fe1d1f6 and
+# b4568774 sent the same requests (method, path, query and body, ids aside)
+# and got the same status codes, in the same order, up to that coverage
+# phase. The lists are 140 for superuser, 215 for viewer and 9 for sdk.
+
 # --- superuser: the seeded demo administrator's bearer token ----------------
 
 [[unreached]]
@@ -544,11 +561,6 @@ reason = "The handler refuses the generated values (400); ids that name no store
 pass = "superuser"
 operation = "POST /api/v1/experiments/{experiment_id}/pause"
 reason = "No request names an active experiment: every id sent that passes validation names one the handler refuses to pause (400), and the other requests fail validation (422)."
-
-[[unreached]]
-pass = "superuser"
-operation = "POST /api/v1/experiments/{experiment_id}/complete"
-reason = "No request names an active or paused experiment: every stored id sent answers 400, an id that names no stored row 404, and the other requests fail validation (422)."
 
 [[unreached]]
 pass = "superuser"
