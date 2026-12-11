@@ -42,6 +42,10 @@ what it has always been.
     each arm is the documented assignment hash's, and a user the scenario's global holdout
     keeps out writes nothing (live, the server applies the holdout itself). ``write_plan``
     documents the format.
+  * ``--scenario checkout-returning`` (``scenarios.py``) plants a small checkout lift and
+    whale orders in live runs and history plans alike; its history plan also gives
+    returning shoppers who begin checkout purchases in the days before (``exp: null``
+    lines), which live traffic, sending no ``timestamp``, never does.
 """
 from __future__ import annotations
 
@@ -195,6 +199,10 @@ class Funnel:
     direct_pdp: float
     order_value_median: float
     order_value_sigma: float
+    # A whale order is worth the median times whale_multiple; at a share of 0 the walk
+    # takes no draw for it, so the default walk's draws are unchanged.
+    whale_share: float = 0.0
+    whale_multiple: float = 0.0
     mean_hero_cta: float = field(init=False)
     mean_plp_click: float = field(init=False)
     mean_pdp_add: float = field(init=False)
@@ -247,6 +255,8 @@ class Funnel:
             direct_pdp=scenario.direct_pdp,
             order_value_median=scenario.order_value_median,
             order_value_sigma=scenario.order_value_sigma,
+            whale_share=scenario.whale_share,
+            whale_multiple=scenario.whale_multiple,
         )
 
     def begin_checkout_share(self, intent: float) -> float:
@@ -480,7 +490,10 @@ def simulate_visitor(
         emit("begin_checkout", {"items": items, "flow": flow}, value=cart_total)
         purchase = rng.random() < clamp(rate_for(funnel.checkout_purchase, checkout_variant) + persona.purchase_shift)
         if purchase:
-            plan.order_value = round(rng.lognormvariate(math.log(funnel.order_value_median), funnel.order_value_sigma), 2)
+            if funnel.whale_share > 0 and rng.random() < funnel.whale_share:
+                plan.order_value = round(funnel.order_value_median * funnel.whale_multiple, 2)
+            else:
+                plan.order_value = round(rng.lognormvariate(math.log(funnel.order_value_median), funnel.order_value_sigma), 2)
             order_id = "SL-" + uuid.UUID(int=rng.getrandbits(128)).hex[:10].upper()
             emit("purchase", {"items": items, "flow": flow, "order_id": order_id}, value=plan.order_value)
 
@@ -972,9 +985,38 @@ def history_arrivals(scenario: Any, seed: int, days: int) -> list[int]:
     return list(scenario.rhythm.arrivals(stream, base, start, end=start + days * _rhythm.DAY))
 
 
+def returning_purchases(scenario: Any, seed: int, plan: VisitorPlan, checkout_at: int) -> list[dict[str, Any]]:
+    """The ``exp: null`` purchases a returning shopper made before their checkout
+    assignment at second *checkout_at*: with the scenario's chance for their checkout arm,
+    given whether they buy now, one or more, each a whole number of seconds inside the
+    scenario's history window before the assignment, at the usual order value (never a
+    whale). Drawn from the shopper's own history stream after the walk, so the walk is
+    the same with history or without."""
+    chances = scenario.returning_history.get(plan.assignments.get(CHECKOUT_KEY))
+    if chances is None or not plan.attributes.get("returning"):
+        return []
+    stream = random.Random(f"{seed}:{plan.user_id}:history")
+    if_buy, if_not = chances
+    if stream.random() >= (if_buy if plan.outcomes.get("purchase") else if_not):
+        return []
+    weights = scenario.history_orders
+    orders = stream.choices(range(1, len(weights) + 1), weights=weights, k=1)[0]
+    nearest, farthest = (int(round(days * _rhythm.DAY)) for days in scenario.history_window)
+    purchases = []
+    for _ in range(orders):
+        at = checkout_at - stream.randint(nearest, farthest)
+        value = round(stream.lognormvariate(math.log(scenario.order_value_median), scenario.order_value_sigma), 2)
+        purchases.append((at, value))
+    return [
+        {"v": 1, "kind": "event", "user": plan.user_id, "exp": None, "name": "purchase", "value": value, "at": _plan_time(at)}
+        for at, value in sorted(purchases)
+    ]
+
+
 def history_visit(scenario: Any, funnel: Funnel, seed: int, n: int, arrival: int, end: int, lib: Any) -> list[dict[str, Any]]:
     """The plan's lines for history visitor *n*, who arrives at second *arrival*: none
-    when the holdout keeps them out or the visit would end at or after *end*."""
+    when the holdout keeps them out or the visit would end at or after *end*. A returning
+    shopper's purchases before the period (``returning_purchases``) come first."""
     user_id = journey_user_id("h", seed, n)
     if lib.holdout.held_out(user_id, scenario.holdout_salt, scenario.holdout_percentage):
         return []
@@ -999,6 +1041,9 @@ def history_visit(scenario: Any, funnel: Funnel, seed: int, n: int, arrival: int
     for number, event in zip(plan.emission, plan.events):
         events.setdefault(number, []).append(event)
     records: list[dict[str, Any]] = []
+    if CHECKOUT_KEY in plan.assignments:
+        checkout_at = times[min(plan.assigned_after[CHECKOUT_KEY], len(times) - 1)]
+        records.extend(returning_purchases(scenario, seed, plan, checkout_at))
     for number in range(plan.emissions + 1):
         at = _plan_time(times[min(number, len(times) - 1)])
         for key, variant in plan.assignments.items():
@@ -1089,8 +1134,10 @@ def write_plan(
 
     Every ``at`` is ``YYYY-MM-DDTHH:MM:SS+00:00``, at or after ``day0`` for an assign, and
     before ``day0`` + ``days``. There are no exposure lines: a loader writes each
-    assign's exposure. Users are in arrival order, each user's lines in time order. This
-    generator writes no ``exp: null`` event and no ``history_only`` line yet.
+    assign's exposure. Users are in arrival order, each user's lines in time order. Only a
+    scenario with returning history writes ``exp: null`` events: ``purchase`` lines
+    inside its history window before the user's checkout assign, which may fall before
+    ``day0``. This generator writes no ``history_only`` line.
     """
     counts: dict[str, int] = {}
     for record in plan_records(scenario, seed, days, generated_at, order=order):
