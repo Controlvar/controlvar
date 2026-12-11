@@ -2,8 +2,9 @@
 
 One row per guardrail. An experiment metric's guardrail is written with its
 metric (``services/experiment_service.py``) and checked by the experiment
-scheduler (``services/experiment_guardrails.py``); nothing writes a rollout
-schedule's yet. This is its schema:
+scheduler (``services/experiment_guardrails.py``); a rollout schedule's is
+written with its schedule (``services/rollout_service.py``) and checked by the
+rollout scheduler (``services/rollout_guardrails.py``). This is its schema:
 
 * ``id``, ``created_at``, ``updated_at``: :class:`BaseModel`'s columns;
 * exactly one parent (``check_guardrail_one_parent``): ``metric_id``, an

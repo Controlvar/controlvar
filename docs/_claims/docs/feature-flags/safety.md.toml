@@ -170,6 +170,10 @@ by = [
 ]
 
 [[unit]]
+text = "A rollout guardrail's rollback is separate from this rule: it counts the evaluations and events of every production key, browser and mobile keys included (see Guardrails)."
+by = ["test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_breach_rolls_the_flag_back_and_pauses_the_schedule"]
+
+[[unit]]
 text = "GET /api/v1/metrics/summary counts errors by the same rule: its error_rate leaves out the reports that do not count, and its uncounted_error_count is the number of them in its period, in production."
 by = [
     "test:backend/tests/integration/api/test_metrics_summary_error_rule.py::test_the_summary_counts_errors_by_the_safety_checks_rule",
@@ -561,6 +565,25 @@ by = [
 ]
 
 [[unit]]
+text = "So they are off on a fresh database; the demo seeds turn them on, and seed_streampulse.py turns them back on."
+by = [
+    "test:backend/tests/unit/services/test_automatic_rollbacks_default_off.py::test_the_first_read_creates_the_settings_switched_off",
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_the_demo_seeds_turn_automatic_rollbacks_on_and_streampulse_back_on",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_with_no_safety_settings_row_automatic_rollbacks_are_off",
+]
+
+[[unit]]
+text = "With them on, a rollout guardrail set to roll_back can roll a flag back too."
+by = [
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_breach_rolls_the_flag_back_and_pauses_the_schedule",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_with_automatic_rollbacks_off_the_schedule_is_paused_and_the_flag_kept",
+]
+
+[[unit]]
+text = "A rollout guardrail's rollback is separate from the rule in Which errors count: it counts the evaluations and events of every production key, browser and mobile keys included."
+by = ["test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_breach_rolls_the_flag_back_and_pauses_the_schedule"]
+
+[[unit]]
 text = "Update Global Settings"
 by = ["exempt:label"]
 
@@ -840,6 +863,10 @@ text = "enable_automatic_rollbacks is off | Check reports unhealthy; no rollback
 by = ["test:backend/tests/unit/schedulers/test_safety_scheduler_rollback.py::test_no_rollback_when_automatic_rollbacks_disabled"]
 
 [[unit]]
+text = "A rollout schedule's guardrail set to roll_back is breached, with enable_automatic_rollbacks on | Rollback to the configuration's rollback_percentage, trigger type guardrail (see Guardrails)"
+by = ["test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_breach_rolls_the_flag_back_and_pauses_the_schedule"]
+
+[[unit]]
 text = "Rollback History"
 by = ["exempt:label"]
 
@@ -868,6 +895,10 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
     "test:frontend/src/tests/admin/SafetyDashboard.test.tsx::says automatic rollbacks are not listed under the session table",
 ]
+
+[[unit]]
+text = "A rollout guardrail's rollback is recorded with trigger type guardrail, and its trigger_reason names the guardrail and the schedule; its safety_rollback audit entry is written by system:rollout-scheduler."
+by = ["test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_breach_rolls_the_flag_back_and_pauses_the_schedule"]
 
 [[unit]]
 text = "Manual Rollback"
@@ -924,6 +955,14 @@ by = ["exempt:label"]
 [[unit]]
 text = "After investigating and resolving the root cause, bring the flag back in this order."
 by = ["exempt:instruction"]
+
+[[unit]]
+text = "After a rollout guardrail's rollback, resuming the schedule does not roll the flag back again: the guardrail has acted."
+by = ["test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_crash_after_the_rollback_is_reconciled_and_never_rolls_back_twice"]
+
+[[unit]]
+text = "To have it act again, pause the schedule and send its guardrails again (see Guardrails)."
+by = ["test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_a_put_replaces_them_and_one_without_them_keeps_them"]
 
 [[unit]]
 text = "The percentage the flag had before the rollback is the rollback response's previous_percentage (50 above)."

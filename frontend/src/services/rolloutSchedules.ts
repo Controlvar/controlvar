@@ -13,7 +13,11 @@ import type { RolloutSchedule, RolloutStage } from '@/services/featureFlags';
  * value with no zone as UTC (`UTCDateTime`).
  */
 
-/** The two triggers the dashboard offers. `metric_based` never starts by itself. */
+/**
+ * The two triggers the dashboard offers. `metric_based` is set through the
+ * API: such a stage starts or completes when its schedule's guardrails show
+ * no breach at a check.
+ */
 export type DashboardTrigger = 'manual' | 'time_based';
 
 /** A stage of `POST /rollout-schedules/` and `POST /{schedule_id}/stages`. */

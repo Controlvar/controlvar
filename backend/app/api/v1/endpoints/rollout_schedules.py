@@ -5,7 +5,7 @@ This module provides endpoints for creating, updating, and monitoring
 feature flag rollout schedules.
 """
 
-from typing import Any, Optional
+from typing import Any, List, Optional, Sequence
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
@@ -34,6 +34,7 @@ from backend.app.models.rollout_schedule import (
 from backend.app.models.user import User
 from backend.app.schemas.rollout_schedule import (
     END_DATE_AFTER_START,
+    RolloutGuardrailResponse,
     RolloutScheduleCreate,
     RolloutScheduleListResponse,
     RolloutScheduleResponse,
@@ -47,7 +48,12 @@ from backend.app.services.audit_service import (
     audit_changes,
     audit_snapshot,
 )
-from backend.app.services.rollout_service import RolloutRuleConflict, RolloutService
+from backend.app.services.rollout_guardrails import guardrails_by_schedule
+from backend.app.services.rollout_service import (
+    MetricStageRefused,
+    RolloutRuleConflict,
+    RolloutService,
+)
 
 logger = get_logger(__name__)
 
@@ -82,6 +88,37 @@ def _schedule_dates_refused() -> RequestValidationError:
                 "msg": f"Value error, {END_DATE_AFTER_START}",
             }
         ]
+    )
+
+
+def _answers(
+    db: Session, schedules: Sequence[RolloutSchedule]
+) -> List[RolloutScheduleResponse]:
+    """Each schedule as the routes answer it, with its guardrails (#2218):
+    read for every schedule of the answer in one query."""
+    by_schedule = guardrails_by_schedule(db, [schedule.id for schedule in schedules])
+    return [
+        RolloutScheduleResponse.model_validate(schedule).model_copy(
+            update={
+                "guardrails": [
+                    RolloutGuardrailResponse.model_validate(row)
+                    for row in by_schedule.get(schedule.id, [])
+                ]
+            }
+        )
+        for schedule in schedules
+    ]
+
+
+def _answer(db: Session, schedule: RolloutSchedule) -> RolloutScheduleResponse:
+    return _answers(db, [schedule])[0]
+
+
+def _metric_stage_refused(error: MetricStageRefused) -> HTTPException:
+    """The 422 for a metric-based stage the guardrails could not decide: its
+    one fixed sentence, which comes from no request text."""
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
     )
 
 
@@ -204,7 +241,9 @@ def create_rollout_schedule(
                 db, current_user, flag.id, before, "created"
             ),
         )
-        return schedule
+        return _answer(db, schedule)
+    except MetricStageRefused as e:
+        raise _metric_stage_refused(e) from None
     except RolloutRuleConflict as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
     except ValueError as e:
@@ -274,7 +313,12 @@ def get_rollout_schedules(
             limit=limit,
         )
 
-        return {"items": schedules, "total": total, "skip": skip, "limit": limit}
+        return {
+            "items": _answers(db, schedules),
+            "total": total,
+            "skip": skip,
+            "limit": limit,
+        }
     except Exception as e:
         logger.error(f"Error getting rollout schedules: {e!s}")
         raise HTTPException(
@@ -308,7 +352,7 @@ def get_rollout_schedule(
             detail=f"Rollout schedule not found with ID: {schedule_id}",
         )
 
-    return schedule
+    return _answer(db, schedule)
 
 
 @router.put(
@@ -330,6 +374,10 @@ def update_rollout_schedule(
     take `stages`: a request that contains it answers 422. Add a stage with
     `POST /api/v1/rollout-schedules/{schedule_id}/stages` and change one with
     `PUT /api/v1/rollout-schedules/stages/{stage_id}`.
+
+    `guardrails` (beta), when sent, replaces the schedule's guardrails, each
+    with a fresh state; only a draft or paused schedule takes it (400
+    otherwise), and `[]` on a schedule with a metric-based stage answers 422.
     """
     flag = _require_update_on_flag(db, current_user, IF_ACTIVE, schedule_id=schedule_id)
     before = audit_snapshot(EntityType.FEATURE_FLAG, flag)
@@ -349,7 +397,9 @@ def update_rollout_schedule(
                 detail=f"Rollout schedule not found with ID: {schedule_id}",
             )
 
-        return schedule
+        return _answer(db, schedule)
+    except MetricStageRefused as e:
+        raise _metric_stage_refused(e) from None
     except RolloutRuleConflict as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
     except ValueError as e:
@@ -435,7 +485,9 @@ def activate_rollout_schedule(
     Activate a rollout schedule.
 
     This endpoint transitions a schedule from DRAFT or PAUSED to ACTIVE status,
-    which enables its automatic processing by the scheduler.
+    which enables its automatic processing by the scheduler. A schedule with
+    a metric-based stage and no guardrail, or with a metric-based first
+    stage, answers 422.
     """
     flag = _require_update_on_flag(db, current_user, ALWAYS, schedule_id=schedule_id)
     before = audit_snapshot(EntityType.FEATURE_FLAG, flag)
@@ -454,7 +506,9 @@ def activate_rollout_schedule(
                 detail=f"Rollout schedule not found with ID: {schedule_id}",
             )
 
-        return schedule
+        return _answer(db, schedule)
+    except MetricStageRefused as e:
+        raise _metric_stage_refused(e) from None
     except RolloutRuleConflict as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
     except ValueError as e:
@@ -501,7 +555,7 @@ def pause_rollout_schedule(
                 detail=f"Rollout schedule not found with ID: {schedule_id}",
             )
 
-        return schedule
+        return _answer(db, schedule)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     except Exception as e:
@@ -546,7 +600,7 @@ def cancel_rollout_schedule(
                 detail=f"Rollout schedule not found with ID: {schedule_id}",
             )
 
-        return schedule
+        return _answer(db, schedule)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     except Exception as e:
@@ -595,6 +649,8 @@ def add_rollout_stage(
             )
 
         return stage
+    except MetricStageRefused as e:
+        raise _metric_stage_refused(e) from None
     except RolloutRuleConflict as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
     except ValueError as e:
@@ -646,6 +702,8 @@ def update_rollout_stage(
             )
 
         return stage
+    except MetricStageRefused as e:
+        raise _metric_stage_refused(e) from None
     except RolloutRuleConflict as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
     except ValueError as e:
@@ -719,7 +777,9 @@ def manually_advance_stage(
     Manually advance a stage with manual trigger type.
 
     This endpoint allows manually triggering a stage transition
-    for stages with manual trigger types.
+    for stages with manual trigger types. Completing a stage starts the next
+    one, unless that one is metric-based: it stays pending until the
+    scheduler finds the schedule's guardrails show no breach.
     """
     flag = _require_update_on_flag(db, current_user, ALWAYS, stage_id=stage_id)
     before = audit_snapshot(EntityType.FEATURE_FLAG, flag)

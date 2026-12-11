@@ -854,10 +854,11 @@ by = [
 ]
 
 [[unit]]
-text = "safety_rollback | feature_flag | A safety rollback, manual (POST /safety/feature-flags/{id}/rollback, by the calling user) or by the safety monitor. new_value is {\"trigger_type\", \"previous_percentage\", \"new_percentage\", \"deactivated\", \"paused_schedules\"}; reason is the rollback's reason. It appears in the flag's history"
+text = "safety_rollback | feature_flag | A safety rollback, manual (POST /safety/feature-flags/{id}/rollback, by the calling user), by the safety monitor, or by a rollout schedule's guardrail (beta), by the rollout scheduler. new_value is {\"trigger_type\", \"previous_percentage\", \"new_percentage\", \"deactivated\", \"paused_schedules\"}; reason is the rollback's reason. It appears in the flag's history"
 by = [
     "test:backend/tests/integration/services/test_audit_service_sites.py::test_manual_rollback_is_recorded_by_the_calling_user",
     "test:backend/tests/integration/services/test_audit_service_sites.py::test_monitor_rollback_is_recorded_by_the_safety_monitor",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_breach_rolls_the_flag_back_and_pauses_the_schedule",
 ]
 
 [[unit]]
@@ -888,6 +889,17 @@ by = [
 [[unit]]
 text = "feature_flag_update | feature_flag | The rollout scheduler starts a rollout stage and sets the flag's rollout percentage. reason is rollout schedule stage started"
 by = ["test:backend/tests/integration/services/test_audit_service_sites.py::test_stage_start_is_recorded_by_the_rollout_scheduler"]
+
+[[unit]]
+text = "guardrail_breached, guardrail_not_measured | feature_flag | The rollout scheduler's check of a rollout schedule's guardrail (beta) changes its state and reason to breached, or to not_measured with a reason other than not_checked_yet: one entry each time. new_value is {\"guardrail_id\", \"rollout_schedule_id\", \"state\", \"reason\"}; reason names the guardrail's id and name and the schedule"
+by = [
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_breach_rolls_the_flag_back_and_pauses_the_schedule",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_four_ticks_of_one_episode_act_and_alert_once",
+]
+
+[[unit]]
+text = "feature_flag_update | feature_flag | A rollout schedule's guardrail (beta) pauses its schedule without rolling the flag back. reason starts rollout schedule paused by guardrail, names the guardrail's id and name, and ends nothing_to_roll_back or automatic_rollbacks_off"
+by = ["test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_nothing_to_roll_back_still_pauses_the_schedule"]
 
 [[unit]]
 text = "user_create | user | A user's first Cognito sign-in creates their account. The actor is the new user; reason is first sign-in"
@@ -1068,6 +1080,15 @@ by = [
 ]
 
 [[unit]]
+text = "system:rollout-scheduler | The rollout scheduler: each rollout stage it starts, and each rollout guardrail alert, rollback and pause"
+by = [
+    "test:backend/tests/integration/services/test_audit_service_sites.py::test_the_reserved_actors_are_exactly_these",
+    "test:backend/tests/integration/services/test_audit_service_sites.py::test_stage_start_is_recorded_by_the_rollout_scheduler",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_breach_rolls_the_flag_back_and_pauses_the_schedule",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_nothing_to_roll_back_still_pauses_the_schedule",
+]
+
+[[unit]]
 text = "guardrail_breached, guardrail_not_measured | experiment | The experiment scheduler's check of a metric's guardrail (beta) changes its state and reason to breached, or to not_measured with a reason other than not_checked_yet: one entry each time. new_value is {\"guardrail_id\", \"state\", \"reason\"}; reason names the guardrail's id and its metric"
 by = [
     "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_conversion_harm_pauses_the_experiment_once_and_says_so",
@@ -1080,13 +1101,6 @@ text = "experiment_pause | experiment | A guardrail whose action is pause is bre
 by = [
     "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_conversion_harm_pauses_the_experiment_once_and_says_so",
     "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_start_after_the_pause_is_not_undone_by_the_next_tick",
-]
-
-[[unit]]
-text = "system:rollout-scheduler | The rollout scheduler: each rollout stage it starts"
-by = [
-    "test:backend/tests/integration/services/test_audit_service_sites.py::test_the_reserved_actors_are_exactly_these",
-    "test:backend/tests/integration/services/test_audit_service_sites.py::test_stage_start_is_recorded_by_the_rollout_scheduler",
 ]
 
 [[unit]]

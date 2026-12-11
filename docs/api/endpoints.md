@@ -2393,6 +2393,47 @@ DELETE /api/v1/rollout-schedules/stages/{stage_id}    — Delete stage
 POST   /api/v1/rollout-schedules/stages/{stage_id}/advance — Manual advance
 ```
 
+#### A rollout schedule's guardrails (beta)
+
+A schedule's `guardrails`, sent on create or on a `PUT` of a draft or paused schedule, are harm
+thresholds the rollout scheduler checks while the schedule is active
+([Guardrails](../feature-flags/rollouts.md#guardrails-beta)). Each takes `name` and
+`event_name` (each required, 1 to 100 characters), `metric_type` (`conversion`, the default),
+`lower_is_better` (`false` by default), `max_harm_percent` (required, from 0 to 100), `action`
+and `min_users` (from 100 to 1,000,000, 1000 by default). `action` is `alert` (the default) or
+`roll_back`. A rollout guardrail's rollback is separate from the error-rate rule of safety
+monitoring: it counts the evaluations and events of every production key, browser and mobile
+keys included. A guardrail does not replace the error-rate check.
+
+Every schedule response carries `guardrails`, `[]` for none, each with `id` and its last check:
+`state`, `reason`, `checked_at`, `measured_stage_id`, `reading`, `acted_at` and `action_result`
+(`rolled_back`, `nothing_to_roll_back`, `automatic_rollbacks_off` or `failed`). A guardrail read
+with `GET` can be sent back as it is: those keys are dropped, and any other key answers 422. A
+`PUT` that sends `guardrails` replaces them all, and one that leaves them out keeps them.
+
+| Sent | Answer |
+|---|---|
+| `action` `pause` | 422: A rollout schedule's guardrail can alert or roll back; pause is an experiment's. |
+| `metric_type` other than `conversion` | 422: A rollout schedule's guardrail takes a conversion metric only for now. |
+| An eleventh guardrail | 422: A rollout schedule takes at most 10 guardrails. |
+| Two guardrails with one name | 422: Each guardrail of a schedule needs its own name. |
+| `name` with a control character or `<`, `>`, `&` | 422: name must not contain a control character or any of < > &. |
+| `guardrails: null` on a `PUT` | 422: guardrails cannot be null; leave it out to keep it |
+| `guardrails` on a `PUT` of a schedule that is not a draft or paused | 400: Pause the schedule to change its guardrails. |
+| A metric-based stage on a schedule with no guardrail, on create, a `PUT` that sends `guardrails: []`, a stage added or changed, or `/activate` | 422: A metric-based stage needs a guardrail on its schedule. |
+| A metric-based first stage, the same ways | 422: A schedule's first stage cannot be metric-based. |
+
+`POST /api/v1/rollout-schedules/stages/{stage_id}/advance` on a manual stage in progress
+completes it and leaves a metric-based next stage pending. On a stage that is not manual it
+answers 400: Only a manual stage can be advanced. To advance a metric-based stage by hand, change
+its trigger to manual first.
+
+A `flag_evaluation` row's value is 1 when the percentage rollout decided the answer and it was
+on, 0 when it was off, and none when a targeting rule, an inactive flag or an error decided it.
+So a `flag_evaluation` aggregate of `GET /api/v1/metrics/aggregated` has, as `sum_value`, the
+number of those on answers, and as `min_value` and `max_value` 0 or 1, or null when it counts no
+such answer.
+
 ---
 
 ### Audit Logs & Bulk Toggle

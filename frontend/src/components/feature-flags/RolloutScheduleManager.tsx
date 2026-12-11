@@ -114,8 +114,8 @@ export function cancelConfirm(schedule: Pick<RolloutSchedule, 'name'>, flagPerce
 export function pausedNote(flagPercentage: number): string {
   return (
     `Paused. No stage starts or completes until you resume it, and the flag stays at ${flagPercentage}%. ` +
-    'A safety rollback pauses a schedule this way too, by safety monitoring or an alert hook: ' +
-    "the flag's audit entry says which and why. Find out before you resume."
+    'A safety rollback pauses a schedule this way too, by safety monitoring, an alert hook or a guardrail: ' +
+    "the Slack alert and the flag's audit entry say which and why. Find out before you resume."
   );
 }
 
@@ -123,6 +123,9 @@ export function pausedNote(flagPercentage: number): string {
 export function pauseConfirm(schedule: Pick<RolloutSchedule, 'name'>): string {
   return `Pause “${schedule.name}”? ${PAUSE_APPROVAL_NOTE}`;
 }
+
+/** When a metric-based stage moves: the scheduler's check of the schedule's guardrails. */
+const ON_NO_BREACH = "at a check where the schedule's guardrails show no breach";
 
 export function startConfirm(stage: Pick<RolloutStage, 'name' | 'target_percentage'>): string {
   return `Start “${stage.name}” now? The flag goes to ${stage.target_percentage}% of users.`;
@@ -135,6 +138,12 @@ export function completeConfirm(
 ): string {
   if (!next) {
     return `Complete “${stage.name}” now? This completes the schedule; the flag stays at ${flagPercentage}%.`;
+  }
+  if (next.trigger_type === 'metric_based') {
+    return (
+      `Complete “${stage.name}” now? “${next.name}” is metric-based: it starts ${ON_NO_BREACH}, ` +
+      `and the flag stays at ${flagPercentage}% until then.`
+    );
   }
   const whatever = next.trigger_type === 'time_based' ? `, whatever ${next.name}'s start time` : '';
   return (
@@ -159,11 +168,17 @@ export function resumeConfirm(schedule: RolloutSchedule): string {
   const sets = (stage: RolloutStage) =>
     `sets the flag to ${stage.target_percentage}%, which can be above what a rollback set. ${RISES_OFF}`;
   if (current) {
+    if (current.trigger_type === 'metric_based') {
+      return `${head} “${current.name}” completes ${ON_NO_BREACH}.`;
+    }
     if (current.trigger_type !== 'time_based') {
       return `${head} No stage starts by itself: “${current.name}” waits for you to complete it.`;
     }
     const due = `At the next check, if “${current.name}”'s time is up (time paused included)`;
     if (!next) return `${head} ${due}, the schedule completes.`;
+    if (next.trigger_type === 'metric_based') {
+      return `${head} ${due}, it completes, and “${next.name}” then starts ${ON_NO_BREACH}.`;
+    }
     if (next.trigger_type !== 'time_based') {
       return `${head} ${due}, it completes, and “${next.name}” then waits for you to start it.`;
     }
@@ -171,6 +186,9 @@ export function resumeConfirm(schedule: RolloutSchedule): string {
     return `${head} ${due}${startPassed}, “${next.name}” starts and ${sets(next)}`;
   }
   if (!next) return head;
+  if (next.trigger_type === 'metric_based') {
+    return `${head} “${next.name}” starts ${ON_NO_BREACH}.`;
+  }
   if (next.trigger_type !== 'time_based') {
     return `${head} No stage starts by itself: “${next.name}” waits for you to start it.`;
   }

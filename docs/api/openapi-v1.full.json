@@ -360,7 +360,7 @@
                 "type": "null"
               }
             ],
-            "description": "Maximum value",
+            "description": "Maximum value. For `flag_evaluation`: 0 or 1 once a percentage rollout answer is counted, else null",
             "title": "Max Value"
           },
           "metadata": {
@@ -389,7 +389,7 @@
                 "type": "null"
               }
             ],
-            "description": "Minimum value",
+            "description": "Minimum value. For `flag_evaluation`: 0 or 1 once a percentage rollout answer is counted, else null",
             "title": "Min Value"
           },
           "period": {
@@ -424,7 +424,7 @@
                 "type": "null"
               }
             ],
-            "description": "Sum of values",
+            "description": "Sum of values. For `flag_evaluation`: the number of answers the percentage rollout decided that were on (each such evaluation is 1 when on, 0 when off; one a targeting rule, an inactive flag or an error decided has no value)",
             "title": "Sum Value"
           },
           "targeting_rule_id": {
@@ -16285,6 +16285,223 @@
         "title": "RollbackResponse",
         "type": "object"
       },
+      "RolloutGuardrailResponse": {
+        "description": "A rollout schedule's guardrail and its last check (#2218, beta).",
+        "properties": {
+          "acted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acted At"
+          },
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "action_result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Once it has acted: `rolled_back`, `nothing_to_roll_back` or `automatic_rollbacks_off` (the schedule paused in each case); `failed` while a rollback that failed waits for the next check.",
+            "title": "Action Result"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "event_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Name"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lower_is_better": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lower Is Better"
+          },
+          "max_harm_percent": {
+            "title": "Max Harm Percent",
+            "type": "number"
+          },
+          "measured_stage_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stage whose users the last check compared.",
+            "title": "Measured Stage Id"
+          },
+          "metric_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric Type"
+          },
+          "min_users": {
+            "title": "Min Users",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "reading": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The numbers the last check read; null before the first check, after a failed one and for a flag evaluated in the app.",
+            "title": "Reading"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it is not measured: `not_checked_yet`, `too_few_users`, `no_recent_events`, `no_comparison_group`, `control_is_zero`, `no_variance`, `evaluated_locally` or `check_failed`; null when measured.",
+            "title": "Reason"
+          },
+          "state": {
+            "description": "`not_measured`, `no_breach` or `breached`.",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "max_harm_percent",
+          "action",
+          "min_users",
+          "state"
+        ],
+        "title": "RolloutGuardrailResponse",
+        "type": "object"
+      },
+      "RolloutGuardrailSettings": {
+        "additionalProperties": false,
+        "description": "A rollout schedule's guardrail as a request sets it (#2218, beta).",
+        "properties": {
+          "action": {
+            "default": "alert",
+            "description": "`alert`: an audit entry and the configured alerts. `roll_back`: also roll the flag back and pause the schedule, once.",
+            "enum": [
+              "alert",
+              "roll_back"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "event_name": {
+            "description": "The event a user converts with, as the tracking API sends it.",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Event Name",
+            "type": "string"
+          },
+          "lower_is_better": {
+            "default": false,
+            "description": "True when a higher rate with the flag on is the harm.",
+            "title": "Lower Is Better",
+            "type": "boolean"
+          },
+          "max_harm_percent": {
+            "description": "How much worse with the flag on than off the rate may be, as a percentage of the off group's rate: a number from 0 to 100.",
+            "title": "Max Harm Percent",
+            "type": "number"
+          },
+          "metric_type": {
+            "default": "conversion",
+            "description": "`conversion`, the only type a schedule's guardrail takes for now.",
+            "enum": [
+              "conversion"
+            ],
+            "title": "Metric Type",
+            "type": "string"
+          },
+          "min_users": {
+            "default": 1000,
+            "description": "The users each group (flag on, flag off) needs before the guardrail is measured: a whole number from 100 to 1,000,000.",
+            "title": "Min Users",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Unique within the schedule; no control character or `<`, `>`, `&`.",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "event_name",
+          "max_harm_percent"
+        ],
+        "title": "RolloutGuardrailSettings",
+        "type": "object"
+      },
       "RolloutScheduleCreate": {
         "description": "Model for creating a new rollout schedule.",
         "example": {
@@ -16344,6 +16561,14 @@
             "format": "uuid",
             "title": "Feature Flag Id",
             "type": "string"
+          },
+          "guardrails": {
+            "description": "Beta. Harm thresholds the rollout scheduler checks on each run (every 15 minutes by default) while the schedule is active, comparing the users the percentage rollout served the flag to with those it did not, since the stage in progress (or the last completed one) started. At most 10, each with its own `name`. `event_name`: the conversion event; `metric_type`: `conversion` (the only type for now); `lower_is_better`: false by default; `max_harm_percent`: how much worse with the flag on than off it may be, as a percentage of the off group's rate, from 0 to 100; `action`: `alert` (the default) or `roll_back`, which rolls the flag back to its safety configuration's `rollback_percentage` and pauses the schedule once, when automatic rollbacks are on, and pauses the schedule alone when they are off or there is nothing to lower; `min_users`: the users each group needs before the guardrail is measured, from 100 to 1,000,000, 1000 by default. A metric-based stage starts, or completes, only when every guardrail shows no breach at that run.",
+            "items": {
+              "$ref": "#/components/schemas/RolloutGuardrailSettings"
+            },
+            "title": "Guardrails",
+            "type": "array"
           },
           "max_percentage": {
             "default": 100,
@@ -16520,6 +16745,14 @@
             "title": "Feature Flag Id",
             "type": "string"
           },
+          "guardrails": {
+            "description": "Beta. The schedule's guardrails, by name, each with its last check; [] when it has none.",
+            "items": {
+              "$ref": "#/components/schemas/RolloutGuardrailResponse"
+            },
+            "title": "Guardrails",
+            "type": "array"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -16658,6 +16891,21 @@
             ],
             "description": "Date when the schedule should end",
             "title": "End Date"
+          },
+          "guardrails": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RolloutGuardrailSettings"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta. Harm thresholds the rollout scheduler checks on each run (every 15 minutes by default) while the schedule is active, comparing the users the percentage rollout served the flag to with those it did not, since the stage in progress (or the last completed one) started. At most 10, each with its own `name`. `event_name`: the conversion event; `metric_type`: `conversion` (the only type for now); `lower_is_better`: false by default; `max_harm_percent`: how much worse with the flag on than off it may be, as a percentage of the off group's rate, from 0 to 100; `action`: `alert` (the default) or `roll_back`, which rolls the flag back to its safety configuration's `rollback_percentage` and pauses the schedule once, when automatic rollbacks are on, and pauses the schedule alone when they are off or there is nothing to lower; `min_users`: the users each group needs before the guardrail is measured, from 100 to 1,000,000, 1000 by default. A metric-based stage starts, or completes, only when every guardrail shows no breach at that run. Sent, it replaces every guardrail of the schedule, each with a fresh state; left out, they are kept; null is refused. Only a draft or paused schedule's guardrails can be changed.",
+            "title": "Guardrails"
           },
           "max_percentage": {
             "anyOf": [
@@ -38688,7 +38936,7 @@
     },
     "/api/v1/rollout-schedules/stages/{stage_id}/advance": {
       "post": {
-        "description": "Manually advance a stage with manual trigger type.\n\nThis endpoint allows manually triggering a stage transition\nfor stages with manual trigger types.",
+        "description": "Manually advance a stage with manual trigger type.\n\nThis endpoint allows manually triggering a stage transition\nfor stages with manual trigger types. Completing a stage starts the next\none, unless that one is metric-based: it stays pending until the\nscheduler finds the schedule's guardrails show no breach.",
         "operationId": "manually_advance_stage_api_v1_rollout_schedules_stages__stage_id__advance_post",
         "parameters": [
           {
@@ -38830,7 +39078,7 @@
         ]
       },
       "put": {
-        "description": "Update an existing rollout schedule.\n\nThis endpoint updates the properties of a rollout schedule. It does not\ntake `stages`: a request that contains it answers 422. Add a stage with\n`POST /api/v1/rollout-schedules/{schedule_id}/stages` and change one with\n`PUT /api/v1/rollout-schedules/stages/{stage_id}`.",
+        "description": "Update an existing rollout schedule.\n\nThis endpoint updates the properties of a rollout schedule. It does not\ntake `stages`: a request that contains it answers 422. Add a stage with\n`POST /api/v1/rollout-schedules/{schedule_id}/stages` and change one with\n`PUT /api/v1/rollout-schedules/stages/{stage_id}`.\n\n`guardrails` (beta), when sent, replaces the schedule's guardrails, each\nwith a fresh state; only a draft or paused schedule takes it (400\notherwise), and `[]` on a schedule with a metric-based stage answers 422.",
         "operationId": "update_rollout_schedule_api_v1_rollout_schedules__schedule_id__put",
         "parameters": [
           {
@@ -38891,7 +39139,7 @@
     },
     "/api/v1/rollout-schedules/{schedule_id}/activate": {
       "post": {
-        "description": "Activate a rollout schedule.\n\nThis endpoint transitions a schedule from DRAFT or PAUSED to ACTIVE status,\nwhich enables its automatic processing by the scheduler.",
+        "description": "Activate a rollout schedule.\n\nThis endpoint transitions a schedule from DRAFT or PAUSED to ACTIVE status,\nwhich enables its automatic processing by the scheduler. A schedule with\na metric-based stage and no guardrail, or with a metric-based first\nstage, answers 422.",
         "operationId": "activate_rollout_schedule_api_v1_rollout_schedules__schedule_id__activate_post",
         "parameters": [
           {

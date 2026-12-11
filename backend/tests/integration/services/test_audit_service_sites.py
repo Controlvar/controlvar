@@ -630,6 +630,136 @@ def test_a_refused_entry_keeps_neither_the_stage_start_nor_the_entry(
     _one(fresh, flag_id, "feature_flag_update", email=ROLLOUT_SCHEDULER)
 
 
+def _guarded_schedule(fresh, flag_id):
+    """An ACTIVE schedule whose stage has run for an hour, with one
+    ``roll_back`` guardrail on ``purchase``, and a planted harm: 20% of the
+    users the flag was off for convert, 5% of those it was on for."""
+    from backend.app.models.guardrail import Guardrail
+
+    started = datetime.now(timezone.utc) - timedelta(hours=1)
+    s = fresh()
+    try:
+        schedule = RolloutSchedule(
+            name=f"{P} guarded",
+            feature_flag_id=flag_id,
+            status=RolloutScheduleStatus.ACTIVE,
+        )
+        s.add(schedule)
+        s.flush()
+        s.add(
+            RolloutStage(
+                rollout_schedule_id=schedule.id,
+                name="stage 1",
+                stage_order=1,
+                target_percentage=20,
+                status=RolloutStageStatus.IN_PROGRESS,
+                trigger_type=TriggerType.MANUAL,
+                started_at=started,
+                updated_at=started,
+            )
+        )
+        guardrail = Guardrail(
+            rollout_schedule_id=schedule.id,
+            name="Checkout",
+            event_name="purchase",
+            metric_type="conversion",
+            lower_is_better=False,
+            max_harm_percent=1.0,
+            action="roll_back",
+            min_users=1000,
+        )
+        s.add(guardrail)
+        s.flush()
+        at = (datetime.now(timezone.utc) - timedelta(minutes=20)).replace(tzinfo=None)
+        got = (datetime.now(timezone.utc) - timedelta(minutes=10)).replace(tzinfo=None)
+        for group, value, converting in (("off", 0.0, 200), ("on", 1.0, 50)):
+            user = f"{P}-{guardrail.id.hex[:8]}-{group}-"
+            s.execute(
+                text(
+                    "INSERT INTO raw_metrics (id, created_at, updated_at, metric_type, "
+                    "timestamp, feature_flag_id, user_id, value, count) SELECT "
+                    "gen_random_uuid(), :at, :at, 'flag_evaluation', :at, :f, "
+                    ":u || g, :v, 1 FROM generate_series(1, 1000) g"
+                ),
+                {"at": at, "f": flag_id, "u": user, "v": value},
+            )
+            s.execute(
+                text(
+                    "INSERT INTO events (id, event_type, event_name, user_id, "
+                    "created_at, updated_at) SELECT gen_random_uuid(), 'purchase', "
+                    "'purchase', :u || g, :c, :got FROM generate_series(1, :n) g"
+                ),
+                {"u": user, "c": got.isoformat(), "got": got, "n": converting},
+            )
+        s.commit()
+        return schedule.id, guardrail.id
+    finally:
+        s.close()
+
+
+def test_a_refused_entry_keeps_neither_a_guardrail_s_pause_nor_its_entry(
+    fresh, db_session
+):
+    """Fail-closed, as a stage start: with automatic rollbacks off, a breached
+    ``roll_back`` guardrail pauses its schedule together with the
+    ``feature_flag_update`` entry, by the rollout scheduler. With the entry
+    refused neither is kept and the guardrail is ``failed``; the next tick
+    does both."""
+    from backend.app.models.guardrail import Guardrail
+    from backend.app.models.safety import SafetySettings
+
+    s = fresh()
+    settings_row = s.query(SafetySettings).first()
+    before = None if settings_row is None else settings_row.enable_automatic_rollbacks
+    if settings_row is None:
+        s.add(SafetySettings(enable_automatic_rollbacks=False))
+    else:
+        settings_row.enable_automatic_rollbacks = False
+    s.commit()
+    s.close()
+    try:
+        flag_id = _flag(fresh, percentage=20)
+        schedule_id, guardrail_id = _guarded_schedule(fresh, flag_id)
+        with refuse_audit(db_session, only_entity=flag_id):
+            _rollout_tick(db_session)
+        s = fresh()
+        try:
+            assert s.get(RolloutSchedule, schedule_id).status == (
+                RolloutScheduleStatus.ACTIVE
+            )
+            row = s.get(Guardrail, guardrail_id)
+            assert (row.acted_at, row.action_result) == (None, "failed")
+        finally:
+            s.close()
+        assert _rows(fresh, flag_id, "feature_flag_update") == []
+
+        _rollout_tick(db_session)
+        s = fresh()
+        try:
+            assert s.get(RolloutSchedule, schedule_id).status == (
+                RolloutScheduleStatus.PAUSED
+            )
+            assert s.get(Guardrail, guardrail_id).action_result == (
+                "automatic_rollbacks_off"
+            )
+        finally:
+            s.close()
+        paused = _one(fresh, flag_id, "feature_flag_update", email=ROLLOUT_SCHEDULER)
+        assert paused.reason.startswith(
+            f"rollout schedule paused by guardrail {guardrail_id}"
+        )
+        _no_canary(paused)
+    finally:
+        s = fresh()
+        row = s.query(SafetySettings).first()
+        if before is None:
+            s.delete(row)
+        else:
+            row.enable_automatic_rollbacks = before
+        s.commit()
+        s.close()
+
+
 # --- safety rollback ------------------------------------------------------------
 
 

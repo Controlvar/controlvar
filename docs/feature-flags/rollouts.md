@@ -72,8 +72,8 @@ changes nothing.
   pending stages. A stage that has started cannot be changed there.
 - On an active schedule, **Start stage** starts the first pending stage when it is manual and
   no stage is in progress, and **Complete stage** completes the manual stage in progress and
-  starts the next one at once (see [Manual Advancement](#manual-advancement)). No other stage
-  is offered.
+  starts the next one at once, unless that one is metric-based (see
+  [Manual Advancement](#manual-advancement)). No other stage is offered.
 - When something has changed since the page loaded (a stage started, or another schedule of
   the flag became active), the page says so; reload it to see the rollout as it is.
 - A schedule has four settings of its own, in the **Schedule settings** group of the form: a
@@ -264,7 +264,7 @@ lowering `max_percentage` answers `409`, and nothing is changed.
 |--------------|-------------|
 | `time_based` | Before the schedule's `end_date`, the stage starts by itself once its `start_date` has passed and every stage before it is complete; with no `start_date`, on the scheduler's first pass after that. The scheduler completes it no sooner than 24 hours after it starts, or the hours its `trigger_configuration` gives as `duration`. |
 | `manual` | The stage starts only when you advance it. |
-| `metric_based` | Accepted, but not implemented in this release: such a stage never starts by itself. |
+| `metric_based` | The stage starts, or completes, at a scheduler check where every guardrail of its schedule shows no breach (see [Metric-based stages](#metric-based-stages)). |
 
 `trigger_configuration.duration` is a number of hours from 0 to 8760; if it is missing the
 default is 24. Any other value, a string, `null` or a boolean included, is refused with
@@ -327,6 +327,87 @@ while the schedule was paused completes on the scheduler's first pass after you 
 
 ---
 
+## Guardrails (beta)
+
+A schedule's `guardrails` are harm thresholds on conversion metrics, set through the API on
+create or on a `PUT`; the dashboard does not show them yet. While the schedule is active, the
+rollout scheduler checks them on each run, every 15 minutes by default. Each check compares the
+users the percentage rollout served the flag to with the users it did not serve it to, from the
+start of the stage in progress, or of the last completed stage when none is in progress.
+
+```json
+{"guardrails": [{"name": "Checkout", "event_name": "purchase", "max_harm_percent": 2, "action": "roll_back"}]}
+```
+
+| Field | Value |
+|---|---|
+| `name` | Required, 1 to 100 characters with no control character or `<`, `>`, `&`, and each guardrail of a schedule has its own. |
+| `event_name` | Required, 1 to 100 characters: the event a user converts with. |
+| `metric_type` | `conversion`, the default and the only type for now. |
+| `lower_is_better` | `false` by default; `true` makes a higher rate with the flag on the harm. |
+| `max_harm_percent` | Required: how much worse with the flag on than off the rate may be, as a percentage of the off group's rate, from 0 to 100. |
+| `action` | `alert`, the default, or `roll_back`. |
+| `min_users` | The users each group needs before the guardrail is measured, from 100 to 1,000,000; 1000 by default. |
+
+A schedule takes at most 10. A `PUT` that sends `guardrails` replaces all of them, each not
+checked yet; a `PUT` that leaves them out keeps them, and `null` answers `422`. Only a draft or
+paused schedule takes them; an active one answers `400`. A guardrail read with `GET` can be sent
+back as it is.
+
+A rollout guardrail's rollback is separate from the error-rate rule of
+[safety monitoring](safety.md#which-errors-count): it counts the evaluations and events of every
+production key, browser and mobile keys included. A guardrail does not replace the error-rate
+check.
+
+A user is compared when the server evaluated the flag for them in the window and the percentage
+rollout decided the answer: they are in the flag's on group if any of those answers was on, and
+in its off group otherwise. Users a targeting rule matched are not compared. A user converted
+when an event named `event_name` was received after their first evaluation in the window. Each
+stage's users are compared from that stage's start.
+
+Each check writes the guardrail's `state`, `reason`, `checked_at`, `measured_stage_id` and
+`reading`, with the states and reasons of an experiment's guardrail
+([Guardrails](../guides/user-guide.md#guardrails-beta)) and one more reason,
+`evaluated_locally`: the flag is evaluated in your app, by local evaluation or a relay, whose
+counts name no user, so the groups cannot be compared. A breach, and each new reason the
+guardrail is not measured, writes a `guardrail_breached` or `guardrail_not_measured` audit entry
+on the flag and sends one alert ([Alerting](../api/alerting.md#rollout-guardrail-alerts-beta)).
+
+With `roll_back`, the first breach acts once, and `action_result` says what it did:
+
+- `rolled_back`: automatic rollbacks are on, so the flag is rolled back to its safety
+  configuration's `rollback_percentage` (0, which turns it off, by default), as a
+  [safety rollback](safety.md#what-a-rollback-changes) does, with trigger type `guardrail`, and
+  the schedule is paused.
+- `nothing_to_roll_back`: the flag is already at or below that percentage; the schedule is
+  paused.
+- `automatic_rollbacks_off`: automatic rollbacks are off; the schedule is paused and the flag is
+  kept.
+- `failed`: the rollback failed and nothing changed; it is tried again at the next check.
+
+Resuming the schedule does not make a guardrail that has acted act again; each guardrail that has
+not acted is checked afresh and may act once. To have one act again, pause the schedule and send
+its `guardrails` again.
+
+How often a harm is caught was measured: in 2,000 generated rollouts at a 10% stage of 200,000
+users, checked every 15 minutes for 14 days, a 5% conversion rate falling to 4.5% with the flag
+on was caught in 1,291, with `max_harm_percent` 0. With no difference, 24 of the 2,000 were
+breached in each direction. With several guardrails, the chance that one of them breaches with no
+harm is higher.
+
+### Metric-based stages
+
+A `metric_based` stage starts, or completes, at a check where every guardrail of its schedule was
+measured on the stage that ran last and shows no breach. A guardrail not measured, for any
+reason, holds it, and so does one that the check did not reach. A metric-based stage moves only
+to the schedule's own next stage. A schedule with a metric-based stage needs at least one
+guardrail, and its first stage cannot be metric-based: a create, a `PUT` that sends
+`guardrails: []`, a stage added or changed, and an activation that would break either answer
+`422` ([the messages](../api/endpoints.md#a-rollout-schedules-guardrails-beta)). To move past a
+stage that stays not measured, change its trigger to `manual`, then advance it.
+
+---
+
 ## Manual Advancement
 
 Advance a manual stage to start it. This starts the canary:
@@ -344,9 +425,12 @@ curl -s localhost:8000/api/v1/feature-flags/$FLAG_ID \
 The stage is `in_progress`, and the flag is now at `10`%.
 
 Advancing a manual stage that is in progress completes it and starts the next stage at once,
-whatever that stage's trigger and `start_date`. The advance takes effect at once, and the
-schedule must be active. Only a manual stage can be advanced; advancing a time-based one
-answers `400`. Stages start in `stage_order`, one at a time: advancing a pending stage while
+whatever that stage's `start_date`. A metric-based next stage is not started: it stays pending
+until its schedule's guardrails show no breach, and the flag stays at the completed stage's
+percentage. The advance takes effect at once, and the schedule must be active. Only a manual
+stage can be advanced; advancing any other answers `400`. To advance a metric-based stage by
+hand, change its trigger to `manual` first. Stages start in `stage_order`, one at a time:
+advancing a pending stage while
 another stage is in progress, or before every earlier stage has completed, answers `409`, and
 nothing changes. A manual advance is not held back by `min_stage_duration`.
 `min_stage_duration` (in hours) applies only to the stages the scheduler starts.
@@ -368,7 +452,8 @@ curl -s -X POST localhost:8000/api/v1/rollout-schedules/$SCHEDULE_ID/pause \
 
 It prints `"paused"`. Pausing does not change the flag's current rollout percentage; it only
 stops future stage transitions. A [safety rollback](safety.md#what-a-rollback-changes) pauses
-the flag's active schedule the same way, and it stays paused until you resume it. When you have investigated and resolved the issue, resume the
+the flag's active schedule the same way, and so does a [guardrail](#guardrails-beta); it stays
+paused until you resume it. When you have investigated and resolved the issue, resume the
 schedule by activating it again:
 
 ```{.bash exec}

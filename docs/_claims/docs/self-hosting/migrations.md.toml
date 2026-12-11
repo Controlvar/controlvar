@@ -3684,11 +3684,14 @@ text = "The table is empty after the upgrade."
 by = ["test:backend/tests/integration/database/test_guardrails_migration.py::test_an_earlier_database_gains_the_table_and_no_data"]
 
 [[unit]]
-text = "This release writes an experiment metric's guardrail with its metric and the experiment scheduler checks it (A metric's guardrail); nothing writes a rollout schedule's yet."
+text = "This release writes an experiment metric's guardrail with its metric and the experiment scheduler checks it (A metric's guardrail); it writes a rollout schedule's guardrails with the schedule, on create and on a PUT of a draft or paused schedule, and the rollout scheduler checks them (A rollout schedule's guardrails)."
 by = [
     "test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail",
     "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_conversion_harm_pauses_the_experiment_once_and_says_so",
     "test:backend/tests/unit/db/test_guardrails_revision.py::test_only_these_files_read_or_write_the_table",
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_a_put_replaces_them_and_one_without_them_keeps_them",
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_only_a_draft_or_paused_schedule_takes_them",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_breach_rolls_the_flag_back_and_pauses_the_schedule",
 ]
 
 [[unit]]

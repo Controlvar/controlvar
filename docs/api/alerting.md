@@ -23,6 +23,7 @@ Notification failure is always non-fatal — if a Slack message or email cannot 
 | Scheduled experiment change | ✅ | ❌ | The scheduler started, resumed or completed an experiment; the start, pause and complete routes send nothing |
 | Rollout stage advance | ✅ | ❌ | Rollout schedule progressed to next stage |
 | Metric guardrail (beta) | ✅ | ❌ | A metric's guardrail was breached, or could not be measured; see below |
+| Rollout guardrail (beta) | ✅ | ❌ | A rollout schedule's guardrail was breached, could not be measured, or acted; see below |
 
 ### Metric guardrail alerts (beta)
 
@@ -35,6 +36,19 @@ in the same event, with `action_result` `paused`; there is no event of its own. 
 that fails is not sent again. These messages carry the metric's numbers, such as each group's
 users and mean, to the channel and the address you configured. See
 [Guardrails](../guides/user-guide.md#guardrails-beta).
+
+### Rollout guardrail alerts (beta)
+
+A rollout schedule's guardrail alerts the same way, from the rollout scheduler: one Slack message
+and one `guardrail_breached` or `guardrail_not_measured` event each time it is found breached, or
+not measured for a new reason, and one when it acts. The event's `metadata` is
+`feature_flag_id`, `feature_flag_key`, `rollout_schedule_id`, `rollout_schedule_name`,
+`guardrail_id`, `guardrail_name`, `event_name`, `state`, `reason`, `action`, `action_result` and
+`reading`. When it rolls the flag back, a `safety_rollback` event follows with the safety
+monitor's metadata keys, `metric`, `value`, `threshold` and `error_rate` null, and
+`source: "guardrail"`, `guardrail_id` and `guardrail_name`; there is no second Slack message.
+These messages carry each group's users and conversion rate. See
+[Guardrails](../feature-flags/rollouts.md#guardrails-beta).
 
 ---
 

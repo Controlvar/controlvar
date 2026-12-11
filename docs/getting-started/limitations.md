@@ -59,7 +59,10 @@ the row links it.
 | A balanced 34/33/33 split | Every share of a balanced experiment must be a multiple of 5, such as 50/50, 20/80, 35/35/30 or 40/30/30; any other split is refused with `422`. |
 | A balanced bandit or split URL experiment | Both are refused with `422`: a bandit moves traffic between variants as results come in, and the edge router sends no user attributes. |
 | Changing what a running experiment balances within | `balance_within` cannot be changed once the experiment leaves draft (`400`). A clone copies it and can be changed while it is a draft. |
-| A metric's guardrail (beta) on the dashboard | The dashboard does not show guardrails yet; use the API. See [Guardrails](../guides/user-guide.md#guardrails-beta). |
+| A guardrail (beta) on the dashboard, a metric's or a rollout schedule's, or a metric-based stage | The dashboard does not show guardrails yet, and offers no metric-based stage; use the API. See [Guardrails](../guides/user-guide.md#guardrails-beta) and [rollout guardrails](../feature-flags/rollouts.md#guardrails-beta). |
+| A rollout schedule's guardrail on a revenue, count, duration or custom metric | Not yet: a schedule's guardrail takes a conversion metric only, and any other type answers `422`. |
+| Users a targeting rule matched, in a rollout schedule's guardrail | They are not compared: a rollout guardrail compares only the users whose answer the percentage rollout decided. |
+| A rollout schedule's guardrail on a flag evaluated in your app | Local evaluation or a relay, even for some of the users, reads not measured (`evaluated_locally`), and a metric-based stage holds. |
 | A guardrail that pauses an experiment on a revenue, count, duration or custom metric | Not yet: such a guardrail can only alert, and `action` `pause` on it answers `422`. |
 | A guardrail that stops one variant | A guardrail's pause pauses the whole experiment, every variant. |
 | A guardrail from a template's or the AI design assistant's guardrail metrics | Their guardrail metrics are names only: they set no guardrail. Add one through the API. |
