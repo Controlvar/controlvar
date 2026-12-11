@@ -109,9 +109,12 @@ entry written for each flag that succeeded, including one that was already in th
 }
 ```
 
-A flag the caller may not change (an ANALYST or VIEWER changes none, unless a custom role or
-direct grant gives them `feature_flag (update)`) fails with
-`"Not enough permissions to change this feature flag"` and is left as it was.
+A caller who may not change flags (an ANALYST or VIEWER, unless a custom role or direct
+grant gives them `feature_flag (update)`) gets 403
+`"Not enough permissions to update this feature flag"` for the whole request, before its
+body is validated: no flag is changed and no entry is written. A body sent as JSON that
+does not parse, or that holds a number that is not finite, answers 422 before the
+permission is checked.
 
 ---
 

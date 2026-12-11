@@ -5,10 +5,12 @@ The same rule as the per-flag routes (test_feature_flag_ownership.py): ADMIN and
 DEVELOPER may change any flag, ANALYST and VIEWER may change none -- not even a
 flag they own -- and ownership never changes the answer.
 
-Bulk-toggle is partial-success by design: it answers 200 and reports each flag
-separately, so these tests assert each flag's ``success`` and re-read the row,
-never just the status code.  A rollout schedule moves its flag's rollout
-percentage, so every change to a schedule or a stage needs UPDATE on the flag.
+Bulk-toggle answers a caller who may not change flags 403 for the whole
+request (#2453).  For a caller it admits it is partial-success by design: it
+answers 200 and reports each flag separately, so these tests assert each
+flag's ``success`` and re-read the row, never just the status code.  A rollout
+schedule moves its flag's rollout percentage, so every change to a schedule or
+a stage needs UPDATE on the flag.
 """
 
 import uuid
@@ -46,6 +48,8 @@ ACTORS = {
 }
 READ_ONLY = ("analyst", "viewer")
 OWNERSHIP = ["own", "other", "null"]
+#: The 403 of a caller refused by the role dependency of bulk-toggle.
+BULK_REFUSED = {"detail": "Not enough permissions to update this feature flag"}
 
 
 @pytest.fixture
@@ -144,18 +148,17 @@ def test_bulk_toggle_refuses_flags_the_user_cannot_update(
         "/api/v1/feature-flags/bulk-toggle",
         json={"flag_ids": [str(flag.id)], "action": action},
     )
-    assert response.status_code == 200, response.text
-    (result,) = response.json()["results"]
 
     db_session.expire_all()
     stored = db_session.query(FeatureFlag).filter(FeatureFlag.id == flag.id).one()
     if actor in READ_ONLY:
-        assert result["success"] is False, result
+        assert (response.status_code, response.json()) == (403, BULK_REFUSED)
         assert stored.status == start, (
-            f"{actor} was refused but the flag changed from {start} to "
-            f"{stored.status} (the final commit covers refused flags too)"
+            f"{actor} was refused but the flag changed from {start} to {stored.status}"
         )
     else:
+        assert response.status_code == 200, response.text
+        (result,) = response.json()["results"]
         assert result["success"] is True, result
         assert stored.status == end
 
@@ -492,15 +495,15 @@ def test_bulk_toggle_follows_a_flag_update_grant(
         "/api/v1/feature-flags/bulk-toggle",
         json={"flag_ids": [str(flag.id)], "action": action},
     )
-    assert response.status_code == 200, response.text
-    (result,) = response.json()["results"]
     db_session.expire_all()
     stored = db_session.query(FeatureFlag).filter(FeatureFlag.id == flag.id).one()
     if GRANT_ACTORS[actor]:
+        assert response.status_code == 200, response.text
+        (result,) = response.json()["results"]
         assert result["success"] is True, f"{actor}, {ownership} owner: {result}"
         assert stored.status == end
     else:
-        assert result["success"] is False, result
+        assert (response.status_code, response.json()) == (403, BULK_REFUSED)
         assert stored.status == start
 
 

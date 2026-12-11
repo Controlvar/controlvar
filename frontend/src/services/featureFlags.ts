@@ -134,9 +134,10 @@ export interface BulkToggleResult {
 }
 
 /**
- * `BulkToggleResponse` from `POST /feature-flags/bulk-toggle`. Partial success
- * by design: a flag the server refused (no permission, not found) is a result
- * with `success: false` inside a 200, never an error status.
+ * `BulkToggleResponse` from `POST /feature-flags/bulk-toggle`. A caller whose
+ * role may not change flags gets 403 for the whole request. For a caller it
+ * admits it is partial success by design: a flag the server refused (not
+ * found, say) is a result with `success: false` inside a 200.
  */
 export interface BulkToggleResponse {
   total: number;

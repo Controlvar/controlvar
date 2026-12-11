@@ -1,8 +1,9 @@
 """The audit log's rules, read from the code that writes and reads it (#1142).
 
-A refused flag in a bulk toggle; the entity types; an entity's history order;
-the experiment scheduler's reasons; what no entry holds; a failed write's one
-ERROR line and counter; and nothing that deletes an entry.
+A bulk toggle by a caller who may not change flags; the entity types; an
+entity's history order; the experiment scheduler's reasons; what no entry
+holds; a failed write's one ERROR line and counter; and nothing that deletes
+an entry.
 """
 
 from __future__ import annotations
@@ -67,10 +68,11 @@ def test_a_flag_the_caller_may_not_change_is_refused_and_left_as_it_was(role):
     finally:
         app.dependency_overrides.pop(deps.get_current_active_user, None)
         app.dependency_overrides.pop(deps.get_db, None)
-    assert response.status_code == 200, response.text
-    (result,) = response.json()["results"]
-    assert result["success"] is False
-    assert result["error"] == "Not enough permissions to change this feature flag"
+    # Refused for the whole request by the route's role dependency (#2453).
+    assert (response.status_code, response.json()) == (
+        403,
+        {"detail": "Not enough permissions to update this feature flag"},
+    )
     assert flag.status == FeatureFlagStatus.ACTIVE
     recorded.assert_not_called()
 

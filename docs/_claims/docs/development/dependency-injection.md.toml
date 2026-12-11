@@ -109,10 +109,57 @@ by = [
 ]
 
 [[unit]]
-text = "The flag update and the environment update also take the async route dependency deps.require_feature_flag_update, so a role that may not change flags gets 403 before the path and the body are checked; the route still calls can_act_on_feature_flag once the flag is loaded."
+text = "Every flag change but five also takes an async route dependency, so a role that may not make the change gets 403 before the path and the body are validated; the route still calls can_act_on_feature_flag once the flag is loaded."
 by = [
+    "test:backend/tests/smoke/test_flag_change_routes_guarded.py::test_every_flag_change_is_gated_or_exempt",
     "test:backend/tests/smoke/test_flag_change_routes_guarded.py::test_each_route_is_guarded_as_classified",
-    "test:backend/tests/smoke/test_flag_change_routes_guarded.py::test_each_role_dependency_is_async_and_takes_the_active_user",
+    "test:backend/tests/smoke/test_flag_change_routes_guarded.py::test_each_flag_gate_is_async_and_takes_the_active_user",
     "test:backend/tests/integration/api/test_flag_experiment_change_answer_order.py::test_a_role_that_may_not_make_the_change_gets_403_before_404_and_422",
+    "test:backend/tests/integration/api/test_flag_experiment_change_answer_order.py::test_every_flag_change_refuses_a_role_that_may_not_first",
     "test:backend/tests/integration/api/test_flag_experiment_change_answer_order.py::test_the_flag_routes_still_apply_the_flag_scope_once_the_flag_is_loaded",
+    "test:backend/tests/integration/api/test_flag_experiment_change_answer_order.py::test_the_other_flag_changes_still_apply_the_flag_scope_once_loaded",
+]
+
+[[unit]]
+text = "deps.require_feature_flag_update gates the flag update, the environment update, the prerequisites update, activate, deactivate, toggle, enable, disable, unarchive, bulk-toggle, promote and the ten rollout-schedule and stage changes."
+by = [
+    "test:backend/tests/smoke/test_flag_change_routes_guarded.py::test_each_route_carries_its_gate_and_no_other",
+    "test:backend/tests/smoke/test_flag_change_routes_guarded.py::test_every_flag_change_is_gated_or_exempt",
+]
+
+[[unit]]
+text = "deps.require_feature_flag_delete gates the delete, because a custom role or grant can hold delete without update."
+by = [
+    "test:backend/tests/smoke/test_flag_change_routes_guarded.py::test_each_route_carries_its_gate_and_no_other",
+    "test:backend/tests/smoke/test_flag_change_routes_guarded.py::test_each_gate_asks_the_action_its_route_asks",
+    "test:backend/tests/unit/api/test_flag_gate_grants.py::test_a_delete_only_grant_passes_the_delete_gate_and_no_other",
+]
+
+[[unit]]
+text = "Evaluate has none, because it is an API-key call that changes nothing."
+by = [
+    "test:backend/tests/smoke/test_flag_change_routes_guarded.py::test_every_flag_change_is_gated_or_exempt",
+    "test:backend/tests/smoke/test_flag_change_routes_guarded.py::test_each_route_is_guarded_as_classified",
+]
+
+[[unit]]
+text = "Approve and reject have none, because their 403 names the approver role of the request's environment, which needs the loaded request."
+by = [
+    "test:backend/tests/smoke/test_flag_change_routes_guarded.py::test_every_flag_change_is_gated_or_exempt",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_who_may_approve_and_reject",
+]
+
+[[unit]]
+text = "Cancel has none, because its rule is the requester or a superuser, whatever the requester's role is now."
+by = [
+    "test:backend/tests/smoke/test_flag_change_routes_guarded.py::test_every_flag_change_is_gated_or_exempt",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_requester_whose_role_was_lowered_still_cancels",
+]
+
+[[unit]]
+text = "The alert receiver has none, because its caller is an alert hook's token, not a user with a role, and it acts only on the hook's own flags."
+by = [
+    "test:backend/tests/smoke/test_flag_change_routes_guarded.py::test_every_flag_change_is_gated_or_exempt",
+    "test:backend/tests/smoke/test_flag_change_routes_guarded.py::test_each_route_is_guarded_as_classified",
+    "test:backend/tests/integration/api/test_alert_hook_receiver.py::test_an_alert_rolls_back_and_pauses_each_covered_flag",
 ]

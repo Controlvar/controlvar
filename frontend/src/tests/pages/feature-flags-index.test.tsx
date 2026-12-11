@@ -184,7 +184,7 @@ describe('FeatureFlagsPage', () => {
           method: 'POST',
           path: '/api/v1/feature-flags/flag-1/enable',
           handler: () => {
-            throw apiError(403, 'Not enough permissions to enable this feature flag');
+            throw apiError(403, 'Not enough permissions to update this feature flag');
           },
         },
       ]) as unknown as typeof apiFetch,
@@ -226,7 +226,7 @@ describe('FeatureFlagsPage', () => {
           method: 'POST',
           path: '/api/v1/feature-flags/flag-1/enable',
           handler: () => {
-            throw apiError(403, 'Not enough permissions to enable this feature flag');
+            throw apiError(403, 'Not enough permissions to update this feature flag');
           },
         },
       ]) as unknown as typeof apiFetch,
@@ -239,7 +239,7 @@ describe('FeatureFlagsPage', () => {
     expect(toggle).toHaveAttribute('aria-checked', 'true');
 
     expect(await screen.findByTestId('flag-toggle-error')).toHaveTextContent(
-      'Not enough permissions to enable this feature flag',
+      'Not enough permissions to update this feature flag',
     );
     expect(toggle).toHaveAttribute('aria-checked', 'false');
     expect(toggle).not.toHaveAttribute('aria-disabled');

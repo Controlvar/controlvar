@@ -635,6 +635,29 @@ def test_only_the_requester_or_a_superuser_cancels(client, db_session, fresh, pe
     assert approved.json() == {"detail": gate.decided_refusal_text("cancelled")}
 
 
+@pytest.mark.regression
+def test_a_requester_whose_role_was_lowered_still_cancels(
+    client, db_session, fresh, people
+):
+    """Cancel has no role dependency (#2453): its rule is the requester or a
+    superuser, so a requester lowered to VIEWER after filing still cancels."""
+    requester = people["requester"]
+    flag = make_flag(db_session, PREFIX, requester, ACTIVE, 10)
+    protect(db_session, "production")
+    held = _held(
+        _put(client, requester, flag.id, "production", {"rollout_percentage": 20})
+    )
+    requester.role = UserRole.VIEWER
+    db_session.commit()
+
+    response = client.post(f"{REQUESTS}/{held['id']}/cancel", headers=auth(requester))
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "cancelled"
+    assert _request(fresh, held["id"]).status == "cancelled"
+    assert _stored(fresh, flag.id).rollout_percentage == 10
+
+
 def test_a_superuser_cancels_another_users_request(client, db_session, fresh, people):
     requester = people["requester"]
     flag = make_flag(db_session, PREFIX, requester, ACTIVE, 10)

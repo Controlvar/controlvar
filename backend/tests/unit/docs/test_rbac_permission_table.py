@@ -35,9 +35,13 @@ WORDS = {
     ("api/deps.py", "can_create_feature_flag"): [
         (("feature_flag", "create"), "Create flags")
     ],
-    # The role dependencies of the flag update and the experiment create.
+    # The role dependencies of the flag changes, the flag delete and the
+    # experiment create.
     ("api/deps.py", "require_feature_flag_update"): [
         (("feature_flag", "update"), "Change any flag")
+    ],
+    ("api/deps.py", "require_feature_flag_delete"): [
+        (("feature_flag", "delete"), "Delete any flag")
     ],
     ("api/deps.py", "require_experiment_create"): [
         (("experiment", "create"), "Create and clone experiments")

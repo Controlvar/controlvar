@@ -85,10 +85,18 @@ fully-qualified path.
 ### Feature Flag Access
 
 Access to a flag is by role, not ownership. Every route that changes a flag calls the
-one rule, which is synchronous. The flag update and the environment update also take
-the async route dependency `deps.require_feature_flag_update`, so a role that may not
-change flags gets 403 before the path and the body are checked; the rule still runs
-once the flag is loaded, because `FEATURE_FLAG_SCOPE` needs its owner:
+one rule, which is synchronous. Every flag change but five also takes an async route
+dependency, so a role that may not make the change gets 403 before the path and the
+body are validated (#2453); the rule still runs once the flag is loaded, because
+`FEATURE_FLAG_SCOPE` needs its owner. `deps.require_feature_flag_update` gates the
+flag update, the environment update, the prerequisites update, `activate`,
+`deactivate`, `toggle`, `enable`, `disable`, `unarchive`, `bulk-toggle`, `promote` and
+the ten rollout-schedule and stage changes; `deps.require_feature_flag_delete` the
+delete; `deps.can_create_feature_flag` the create; `deps.get_current_superuser` the
+three safety changes, the three alert-hook changes and `PUT /environments/{environment}`;
+`flag_import.may_import` the import. Evaluate, approve, reject, cancel and the alert
+receiver have none, each for the reason
+`backend/tests/smoke/test_flag_change_routes_guarded.py` gives:
 
 ```python
 from backend.app.core.permissions import Action, can_act_on_feature_flag

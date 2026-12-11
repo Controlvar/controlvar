@@ -11,19 +11,31 @@ Routes are read through ``effective_route_contexts``: FastAPI >= 0.141 keeps
 ``include_router`` as a lazy entry, so plain ``app.routes`` holds only a handful
 of entries and would see none of these (``test_app_routes_alone_would_see_nothing``).
 
-The flag update, environment update and prerequisites update (#2014), and the
-experiment create and update, also carry a role dependency, so a role that
-may not make the change is refused before the path and the body are checked;
-the routes keep their own check after it. Every mutating route whose body is
-one of those operations' models must carry one of the four gates
-(``test_each_body_of_a_gated_change_is_gated``),
+Every one of these routes but five carries a gate (#2453): a role dependency
+that refuses a caller who may not make the change before the path and the
+body are validated and any flag is looked up. ``GATED`` names each route's
+gate and ``EXEMPT`` gives each of the five its reason
+(``test_every_flag_change_is_gated_or_exempt``,
+``test_each_route_carries_its_gate_and_no_other``). The routes keep their own
+check after the gate, and each gate asks the action that check asks
+(``test_each_gate_asks_the_action_its_route_asks``). A mutating route outside
+the inventory whose module calls a flag check, or which depends on a flag
+gate, fails ``test_no_flag_change_is_outside_the_inventory``.
+
+The experiment create and update carry a role dependency too. Every mutating
+route whose body is one of the gated operations' models must carry one of the
+four gates (``test_each_body_of_a_gated_change_is_gated``),
 and every route that saves a segment's model its segment dependency
 (``test_a_segment_save_is_role_gated_and_the_preview_is_not``).
 """
 
 from __future__ import annotations
 
+import ast
+import importlib.util
 import inspect
+import sys
+import textwrap
 import typing
 
 import pytest
@@ -31,7 +43,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.routing import APIRoute
 
 from backend.app.api import deps
-from backend.app.api.v1.endpoints import alert_hooks, flag_approvals
+from backend.app.api.v1.endpoints import alert_hooks, flag_approvals, flag_import
 from backend.app.api.v1.endpoints import experiments as experiment_routes
 from backend.app.api.v1.endpoints import segments as segment_routes
 from backend.app.api.v1.endpoints.flag_prerequisites import FlagPrerequisitesUpdate
@@ -53,7 +65,8 @@ PREFIXES = (
 )
 MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 
-# How each route is guarded.
+# What each route checks itself, after its gate (GATED) or without one
+# (EXEMPT).
 FLAG_RULE = "calls can_act_on_feature_flag"
 UPDATE_GATE = (
     "role-gated via Depends(require_feature_flag_update), then calls "
@@ -61,12 +74,12 @@ UPDATE_GATE = (
 )
 ROLLOUT_RULE = "calls _require_update_on_flag (UPDATE on the schedule's flag)"
 CREATE_GATE = "role-gated via Depends(can_create_feature_flag)"
-SUPERUSER = "exempt: superuser-only (Depends(get_current_superuser))"
+SUPERUSER = "superuser-only (Depends(get_current_superuser))"
 API_KEY = "exempt: an API-key evaluation that changes nothing"
 APPROVER = "calls can_approve_flag_change (after UPDATE on the request's flag)"
 REQUESTER_OR_SUPERUSER = "calls can_cancel_flag_change (the requester or a superuser)"
 ALERT_HOOK_TOKEN = (
-    "an alert hook's token (Depends(require_alert_hook)): rolls back only the "
+    "an alert hook's token (Depends(require_alert_hook)): acts only on the "
     "hook's own flags, as a superuser set them"
 )
 
@@ -121,6 +134,97 @@ INVENTORY = {
     ("POST", "/api/v1/safety/alert-hooks"): SUPERUSER,
     ("PATCH", "/api/v1/safety/alert-hooks/{hook_id}"): SUPERUSER,
     ("DELETE", "/api/v1/safety/alert-hooks/{hook_id}"): SUPERUSER,
+}
+
+# --- the gates (#2453) ---------------------------------------------------------
+
+_UPDATE = deps.require_feature_flag_update
+
+#: Each gated route's gate: a route dependency, compared by identity.
+GATED = {
+    ("POST", "/api/v1/feature-flags/"): deps.can_create_feature_flag,
+    ("POST", "/api/v1/feature-flags"): deps.can_create_feature_flag,
+    ("POST", "/api/v1/feature-flags/bulk-toggle"): _UPDATE,
+    ("PUT", "/api/v1/feature-flags/{flag_id}"): _UPDATE,
+    ("DELETE", "/api/v1/feature-flags/{flag_id}"): deps.require_feature_flag_delete,
+    ("POST", "/api/v1/feature-flags/{flag_id}/activate"): _UPDATE,
+    ("POST", "/api/v1/feature-flags/{flag_id}/deactivate"): _UPDATE,
+    ("POST", "/api/v1/feature-flags/{flag_id}/toggle"): _UPDATE,
+    ("POST", "/api/v1/feature-flags/{flag_id}/enable"): _UPDATE,
+    ("POST", "/api/v1/feature-flags/{flag_id}/disable"): _UPDATE,
+    ("POST", "/api/v1/feature-flags/{flag_id}/unarchive"): _UPDATE,
+    ("PUT", "/api/v1/feature-flags/{flag_id}/environments/{environment}"): _UPDATE,
+    ("POST", "/api/v1/feature-flags/{flag_id}/environments/{target}/promote"): _UPDATE,
+    ("PUT", "/api/v1/feature-flags/{flag_id}/prerequisites"): _UPDATE,
+    ("POST", "/api/v1/rollout-schedules/"): _UPDATE,
+    ("PUT", "/api/v1/rollout-schedules/{schedule_id}"): _UPDATE,
+    ("DELETE", "/api/v1/rollout-schedules/{schedule_id}"): _UPDATE,
+    ("POST", "/api/v1/rollout-schedules/{schedule_id}/activate"): _UPDATE,
+    ("POST", "/api/v1/rollout-schedules/{schedule_id}/pause"): _UPDATE,
+    ("POST", "/api/v1/rollout-schedules/{schedule_id}/cancel"): _UPDATE,
+    ("POST", "/api/v1/rollout-schedules/{schedule_id}/stages"): _UPDATE,
+    ("PUT", "/api/v1/rollout-schedules/stages/{stage_id}"): _UPDATE,
+    ("DELETE", "/api/v1/rollout-schedules/stages/{stage_id}"): _UPDATE,
+    ("POST", "/api/v1/rollout-schedules/stages/{stage_id}/advance"): _UPDATE,
+    ("POST", "/api/v1/safety/settings"): deps.get_current_superuser,
+    (
+        "POST",
+        "/api/v1/safety/feature-flags/{feature_flag_id}/config",
+    ): deps.get_current_superuser,
+    (
+        "POST",
+        "/api/v1/safety/feature-flags/{feature_flag_id}/rollback",
+    ): deps.get_current_superuser,
+    ("POST", "/api/v1/safety/alert-hooks"): deps.get_current_superuser,
+    ("PATCH", "/api/v1/safety/alert-hooks/{hook_id}"): deps.get_current_superuser,
+    ("DELETE", "/api/v1/safety/alert-hooks/{hook_id}"): deps.get_current_superuser,
+    ("PUT", "/api/v1/environments/{environment}"): deps.get_current_superuser,
+    ("POST", "/api/v1/feature-flags/import"): flag_import.may_import,
+}
+
+_APPROVER_REASON = (
+    "its 403 names the approver role of the request's environment, so it "
+    "needs the loaded request, and the dashboard shows that sentence; UPDATE "
+    "on the request's flag is asked first, in _refuse_unless_approver"
+)
+#: The flag changes without a gate, each with its reason.
+EXEMPT = {
+    ("POST", "/api/v1/feature-flags/evaluate/{flag_key}"): (
+        "an API-key evaluation: it changes nothing, and its caller is a key, "
+        "not a user with a role"
+    ),
+    ("POST", "/api/v1/approval-requests/{request_id}/approve"): _APPROVER_REASON,
+    ("POST", "/api/v1/approval-requests/{request_id}/reject"): _APPROVER_REASON,
+    ("POST", "/api/v1/approval-requests/{request_id}/cancel"): (
+        "the requester or a superuser may cancel, whatever the requester's "
+        "role: a gate would stop a requester whose role was lowered after "
+        "filing from cancelling"
+    ),
+    ("POST", "/api/v1/safety/alerts/{hook_id}"): (
+        "an alert hook's token, not a user with a role: it acts only on the "
+        "hook's own flags, as a superuser set them"
+    ),
+}
+
+#: The gates of the flag changes.
+FLAG_GATES = {
+    deps.can_create_feature_flag,
+    deps.require_feature_flag_update,
+    deps.require_feature_flag_delete,
+    deps.get_current_superuser,
+    flag_import.may_import,
+}
+#: The gates that ask ``check_permission`` one action on flags, which the
+#: route's own check must ask too.
+ACTION_GATES = (deps.require_feature_flag_update, deps.require_feature_flag_delete)
+#: The gates that read the caller from ``get_current_active_user``.
+ACTIVE_USER_GATES = (*ACTION_GATES, deps.get_current_superuser, flag_import.may_import)
+#: What a module that changes flags calls, and the gates it depends on.
+FLAG_CHECKS = ("can_act_on_feature_flag(", "_require_update_on_flag(")
+CHANGE_GATES = {
+    deps.can_create_feature_flag,
+    deps.require_feature_flag_update,
+    deps.require_feature_flag_delete,
 }
 
 
@@ -228,6 +332,213 @@ def test_each_route_is_guarded_as_classified(key):
         assert deps.get_api_key not in calls
     else:  # pragma: no cover - a typo in INVENTORY
         pytest.fail(f"unknown guard {guard!r}")
+
+
+# --- every flag change is gated, or exempt with its reason (#2453) -------------
+
+
+def _names(functions):
+    return sorted(function.__name__ for function in functions)
+
+
+def test_every_flag_change_is_gated_or_exempt():
+    """Each route is in exactly one of the two maps, and the counts are
+    literal: a route moved from one to the other fails here."""
+    assert set(GATED) & set(EXEMPT) == set()
+    assert set(GATED) | set(EXEMPT) == set(INVENTORY)
+    assert (len(INVENTORY), len(GATED), len(EXEMPT)) == (37, 32, 5)
+    assert all(reason.strip() for reason in EXEMPT.values())
+    per_gate = {gate.__name__: list(GATED.values()).count(gate) for gate in FLAG_GATES}
+    assert per_gate == {
+        "can_create_feature_flag": 2,
+        "require_feature_flag_update": 21,
+        "require_feature_flag_delete": 1,
+        "get_current_superuser": 7,
+        "may_import": 1,
+    }
+
+
+def test_each_route_carries_its_gate_and_no_other():
+    """Read from the app's dependency graph, as one dict: a gate dropped,
+    swapped for another, or put on an exempt route shows as its route."""
+    routes = _mutating_routes(app)
+    found = {
+        key: _names(FLAG_GATES & set(_dependency_calls(routes[key].dependant)))
+        for key in INVENTORY
+    }
+    assert found == {
+        key: [GATED[key].__name__] if key in GATED else [] for key in INVENTORY
+    }
+
+
+def _called(call):
+    """The name a call calls: ``f`` of ``f(...)`` and of ``module.f(...)``."""
+    if isinstance(call.func, ast.Name):
+        return call.func.id
+    return getattr(call.func, "attr", None)
+
+
+def _calls(function, name):
+    """The calls of *name* in *function*'s source."""
+    tree = ast.parse(textwrap.dedent(inspect.getsource(function)))
+    return [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and _called(node) == name
+    ]
+
+
+def _action(call, position):
+    """The action a call passes, by keyword or at *position*."""
+    for keyword in call.keywords:
+        if keyword.arg == "action":
+            return ast.unparse(keyword.value)
+    return ast.unparse(call.args[position]) if len(call.args) > position else None
+
+
+def _gate_action(gate):
+    """The action *gate* asks ``check_permission`` on feature flags."""
+    calls = _calls(gate, "check_permission")
+    assert len(calls) == 1, f"{gate.__name__} asks check_permission {len(calls)}x"
+    assert ast.unparse(calls[0].args[1]) == "ResourceType.FEATURE_FLAG", gate
+    return _action(calls[0], 2)
+
+
+def _route_actions(endpoint):
+    """The actions a route's own check asks ``can_act_on_feature_flag``: in
+    its handler, or in the ``_require_update_on_flag`` the handler calls."""
+    handler = inspect.unwrap(endpoint)
+    actions = {_action(c, 2) for c in _calls(handler, "can_act_on_feature_flag")}
+    if _calls(handler, "_require_update_on_flag"):
+        helper = handler.__globals__["_require_update_on_flag"]
+        actions |= {_action(c, 2) for c in _calls(helper, "can_act_on_feature_flag")}
+    return actions
+
+
+def test_each_gate_asks_the_action_its_route_asks():
+    """The action of each route's gate, read from the gate's source, is the
+    one action the route's own check asks once the flag is loaded. A route
+    whose check asks nothing, or asks another action, is named here: an
+    UPDATE gate on a delete would refuse a delete-only grant the route
+    admits."""
+    routes = _mutating_routes(app)
+    checked, wrong = 0, {}
+    for key in sorted(INVENTORY):
+        ctx = routes[key]
+        gates = [g for g in ACTION_GATES if g in set(_dependency_calls(ctx.dependant))]
+        if not gates:
+            continue
+        checked += 1
+        want = {_gate_action(gate) for gate in gates}
+        got = _route_actions(ctx.endpoint)
+        if len(want) != 1 or got != want:
+            wrong[key] = (sorted(want), sorted(got))
+    assert wrong == {}
+    assert checked == 22
+
+
+@pytest.mark.parametrize(
+    "key",
+    sorted(key for key, gate in GATED.items() if gate in ACTIVE_USER_GATES),
+    ids=lambda k: f"{k[0]} {k[1]}",
+)
+def test_each_flag_gate_is_async_and_takes_the_active_user(key):
+    """An inactive account still answers 400 before the gate's 403, and the
+    gate runs on the event loop."""
+    gate = GATED[key]
+    assert inspect.iscoroutinefunction(gate)
+    found = [
+        dep
+        for dep in _sub_dependants(_mutating_routes(app)[key].dependant)
+        if dep.call is gate
+    ]
+    assert found, f"{gate.__name__} is not a dependency of {key}"
+    for dep in found:
+        assert [sub.call for sub in dep.dependencies] == [deps.get_current_active_user]
+
+
+def test_the_active_user_check_covers_30_routes():
+    gated = [key for key, gate in GATED.items() if gate in ACTIVE_USER_GATES]
+    assert len(gated) == 30
+
+
+# --- no flag change outside the inventory --------------------------------------
+
+
+def _outside_the_inventory(application):
+    """The mutating routes of *application*, outside the inventory, whose
+    module calls a flag check or which depend on a flag gate."""
+    sources, found = {}, []
+    for key, ctx in _all_mutating_routes(application).items():
+        if key in INVENTORY:
+            continue
+        name = getattr(inspect.unwrap(ctx.endpoint), "__module__", None)
+        if name not in sources:
+            module = sys.modules.get(name) if name else None
+            sources[name] = inspect.getsource(module) if module else None
+        if (
+            sources[name] is None
+            or any(check in sources[name] for check in FLAG_CHECKS)
+            or CHANGE_GATES & set(_dependency_calls(ctx.dependant))
+        ):
+            found.append(key)
+    return sorted(found)
+
+
+def test_no_flag_change_is_outside_the_inventory():
+    assert _outside_the_inventory(app) == []
+
+
+#: Route modules written under ``tmp_path`` by the next test: each mounts one
+#: route outside every prefix above.
+_PROBES = {
+    "calls_the_flag_check": (
+        "from backend.app.core.permissions import Action, can_act_on_feature_flag\n"
+        "\n"
+        "\n"
+        "def change(project_id: str) -> bool:\n"
+        "    return can_act_on_feature_flag(None, None, Action.UPDATE)\n"
+    ),
+    "depends_on_a_gate": (
+        "from fastapi import Depends\n"
+        "\n"
+        "from backend.app.api import deps\n"
+        "\n"
+        "\n"
+        "def change(project_id: str, _=Depends(deps.require_feature_flag_delete)):\n"
+        "    return None\n"
+    ),
+    "the_negative_control": ("def change(project_id: str) -> None:\n    return None\n"),
+}
+
+
+@pytest.mark.parametrize("probe", sorted(_PROBES))
+def test_the_closure_finds_a_flag_change_in_another_module(
+    probe, tmp_path, monkeypatch
+):
+    """Not vacuous: a route in a module other than this one, which calls the
+    flag check or depends on a gate, is found; one that does neither is not."""
+    name = f"flag_closure_probe_{probe}"
+    path = tmp_path / f"{name}.py"
+    path.write_text(_PROBES[probe], encoding="utf-8")
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, name, module)
+    spec.loader.exec_module(module)
+    router = APIRouter()
+    router.add_api_route(
+        "/api/v1/projects/{project_id}", module.change, methods=["POST"]
+    )
+    application = FastAPI()
+    application.include_router(router)
+
+    found = _outside_the_inventory(application)
+
+    assert module.change.__module__ == name
+    if probe == "the_negative_control":
+        assert found == []
+    else:
+        assert found == [("POST", "/api/v1/projects/{project_id}")]
 
 
 # --- the role dependencies of the flag and experiment changes ----------------

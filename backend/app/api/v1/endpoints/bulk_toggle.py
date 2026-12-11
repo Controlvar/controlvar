@@ -85,11 +85,15 @@ async def bulk_toggle_flags(
     request: BulkToggleRequest,
     db: Session = Depends(deps.get_db),
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
 ):
     """
     Toggle multiple feature flags in a single operation.
-    Each flag's result is reported individually.
-    Requires UPDATE permission on feature_flag resource.
+    Requires UPDATE permission on feature_flag resource: a caller without it
+    gets 403 for the whole request, before the body is validated, and no flag
+    is changed. Otherwise each flag's result is reported individually.
+    A body sent as JSON that does not parse, or that holds a number that is
+    not finite, answers 422 before the permission is checked.
     Creates one audit log entry per successfully-processed flag.
     The operation is partial-success by design: if some flags fail,
     the endpoint still returns 200 with per-flag results.
@@ -128,6 +132,8 @@ async def bulk_toggle_flags(
             # Before any change to the row: a refused flag must be left exactly
             # as it was, because the final commit below covers every flag.
             # Archive is a status change, so all three actions need UPDATE.
+            # A caller without UPDATE was refused by the route's dependency;
+            # this refuses a flag ``FEATURE_FLAG_SCOPE`` keeps from the caller.
             if not can_act_on_feature_flag(current_user, flag.owner_id, Action.UPDATE):
                 results.append(
                     BulkToggleResult(

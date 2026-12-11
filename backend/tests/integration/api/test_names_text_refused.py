@@ -27,10 +27,11 @@ audit entry.
   ``PUT .../stages/{id}``: a stage's three.
 
 The check runs as the body is read: authentication still answers 401 first,
-and on a flag create or update a role that may not create or change flags
-answers 403 first (a dependency); the 403 and 404 the routes answer
-themselves now come after it, as every other body 422 there does. A valid
-surrogate pair (an emoji) is saved as before.
+and on a flag create or update, and on a rollout schedule's or stage's save
+(#2453), a role that may not create or change flags answers 403 first (a
+dependency); the 403 and 404 the routes answer themselves now come after it,
+as every other body 422 there does. A valid surrogate pair (an emoji) is
+saved as before.
 
 The bodies are sent as raw JSON text: a JSON client cannot encode ``\\ud800``,
 and sending the escapes is what a client on the wire does.
@@ -914,13 +915,16 @@ def test_on_a_flag_create_the_403_still_comes_first(client, fresh, viewer):
     assert _totals(fresh) == before
 
 
-def test_on_a_flag_update_the_403_comes_before_the_422(
-    client, fresh, db_session, superuser, developer, viewer
+@pytest.mark.parametrize(
+    "route",
+    ["flag-update", "schedule-create", "schedule-update", "stage-add", "stage-update"],
+)
+def test_on_a_flag_change_the_403_comes_before_the_422(
+    client, fresh, db_session, superuser, developer, viewer, route
 ):
-    """The update's role check is a dependency too."""
-    method, path, body = _routes(client, db_session, superuser, developer)[
-        "flag-update"
-    ]
+    """The update's role check is a dependency too, and so is a rollout
+    schedule's or stage's (#2453)."""
+    method, path, body = _routes(client, db_session, superuser, developer)[route]
     before = _totals(fresh)
 
     refused = _send(client, method, path, body, NUL, viewer)
@@ -942,10 +946,6 @@ REFUSED_ROLE = {
     "group-update": "viewer",
     "user-create": "admin",
     "user-update": "developer",
-    "schedule-create": "viewer",
-    "schedule-update": "viewer",
-    "stage-add": "viewer",
-    "stage-update": "viewer",
 }
 
 

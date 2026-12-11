@@ -174,12 +174,16 @@ by = [
 ]
 
 [[unit]]
-text = "A flag the caller may not change (an ANALYST or VIEWER changes none, unless a custom role or direct grant gives them feature_flag (update)) fails with \"Not enough permissions to change this feature flag\" and is left as it was."
+text = "A caller who may not change flags (an ANALYST or VIEWER, unless a custom role or direct grant gives them feature_flag (update)) gets 403 \"Not enough permissions to update this feature flag\" for the whole request, before its body is validated: no flag is changed and no entry is written."
 by = [
     "test:backend/tests/unit/services/test_audit_log_rules.py::test_a_flag_the_caller_may_not_change_is_refused_and_left_as_it_was",
     "test:backend/tests/integration/api/test_flag_change_routes_access.py::test_bulk_toggle_refuses_flags_the_user_cannot_update",
     "test:backend/tests/integration/api/test_flag_change_routes_access.py::test_bulk_toggle_follows_a_flag_update_grant",
 ]
+
+[[unit]]
+text = "A body sent as JSON that does not parse, or that holds a number that is not finite, answers 422 before the permission is checked."
+by = ["test:backend/tests/integration/api/test_flag_experiment_change_answer_order.py::test_a_body_that_is_not_json_answers_422_first_and_then_authentication_401"]
 
 [[unit]]
 text = "Audit Log API"
