@@ -27,8 +27,12 @@ text = "Step | What you set"
 by = ["exempt:label"]
 
 [[unit]]
-text = "1. Type | A/B Test or Multivariate"
-by = ["journey:experiment-wizard#new-experiment"]
+text = "1. Type | A/B Test, Multivariate, Bandit, Split URL (full profile) or Visual; Visual replaces the steps below with one"
+by = [
+    "journey:experiment-wizard#new-experiment",
+    "test:frontend/src/tests/pages/experiment-new-split-url.test.tsx::guided setup (full): five radios, Split URL after Bandit and before Visual, with its description",
+    "test:frontend/src/tests/pages/experiment-new-visual.test.tsx::replaces the later steps with one: the name, the page and the note",
+]
 
 [[unit]]
 text = "2. Details | Name, key, description, hypothesis, and the metrics (each with its own name), one of them primary"
@@ -352,15 +356,41 @@ by = ["test:frontend/src/tests/pages/experiment-new-create-errors.test.tsx"]
 [[unit]]
 text = "Guided setup offers A/B Test, Multivariate and Bandit."
 by = [
-    "test:frontend/src/tests/pages/experiment-new-guided.test.tsx::offers exactly the types the single-page form offers",
-    "test:frontend/src/tests/pages/experiment-new-bandit.test.tsx::guided setup has three radios in the order A/B Test, Multivariate, Bandit",
+    "test:frontend/src/tests/pages/experiment-new-guided.test.tsx::offers the types the single-page form offers, then Visual",
+    "test:frontend/src/tests/pages/experiment-new-bandit.test.tsx::guided setup has radios in the order A/B Test, Multivariate, Bandit, then Visual",
 ]
 
 [[unit]]
-text = "In the full profile it offers Split URL last, and asks for each variant's page."
+text = "In the full profile it offers Split URL after them, and asks for each variant's page."
 by = [
-    "test:frontend/src/tests/pages/experiment-new-split-url.test.tsx::guided setup (full): four radios, Split URL last, with its description",
+    "test:frontend/src/tests/pages/experiment-new-split-url.test.tsx::guided setup (full): five radios, Split URL after Bandit and before Visual, with its description",
     "test:frontend/src/tests/pages/experiment-new-split-url.test.tsx::guided setup shows split-url-config on the Variants step, not before",
+]
+
+[[unit]]
+text = "Visual comes last."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-visual.test.tsx::is the last choice in the core profile",
+    "test:frontend/src/tests/pages/experiment-new-visual.test.tsx::is the last choice in the full profile, after Split URL, with its description",
+]
+
+[[unit]]
+text = "Its one step, Name it and choose the page, asks for a name and the address of a page of your site."
+by = ["test:frontend/src/tests/pages/experiment-new-visual.test.tsx::replaces the later steps with one: the name, the page and the note"]
+
+[[unit]]
+text = "Create and open the editor creates an A/B experiment with a control and Variant B at 50% each, on that page only, and opens the visual editor on the page in a new tab, where you choose who can join, the split and what to measure."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-visual.test.tsx::sends exactly the visual request: A/B, two variants at 50%, no targeting, no metric, the page",
+    "test:frontend/src/tests/pages/experiment-new-visual.test.tsx::opens a window in the click, creates, asks for the link, sends the window to it, and goes to the new page",
+    "test:frontend/src/tests/pages/experiment-new-visual.test.tsx::replaces the later steps with one: the name, the page and the note",
+]
+
+[[unit]]
+text = "If the Controlvar server does not accept the page's site, the step says so, and the experiment can still be created."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-visual.test.tsx::asks once when the box is left, with the page alone, and shows the server's words for a site it does not accept",
+    "test:frontend/src/tests/pages/experiment-new-visual.test.tsx::a site the server does not accept still creates the experiment",
 ]
 
 [[unit]]

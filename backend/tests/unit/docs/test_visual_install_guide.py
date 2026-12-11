@@ -15,10 +15,12 @@ tests hold the parts of the page that copy something the script defines:
   ``tests/sdk-contract/visitor-attributes.json`` (the vocabulary the script's
   and the server's tests hold to), and the words around it name that file's
   values, its visit length, its data-collect values and the server's limits;
-* while the visual editor is not yet available, the page says so and is not
-  in the navigation, the limitations page's lines about the script sit under a
-  heading that says so, and nothing in the dashboard names the script but the
-  module that writes a visual experiment's site tag and its test;
+* the page says where a visual experiment's tag comes from, naming the
+  dashboard's button as the dashboard labels it, and says nothing is "not yet
+  available"; the navigation lists it under SDKs; nothing in the dashboard names
+  the script but the module that writes that tag and its test; and the
+  limitations page's lines about the script sit under their own heading,
+  which says nothing is "not yet available" either;
 * no page and no dashboard source says no IP address is stored anywhere.
 
 Reads files only (no git), so it runs the same in core_build's copy.
@@ -46,15 +48,25 @@ DETAILS_HEADER = (
     "| Detail | Where it comes from | Example | Sent to Controlvar | Stored and where |"
 )
 MKDOCS = REPO_ROOT / "mkdocs.yml"
+#: The page's line in the navigation's SDKs section.
+NAV_ENTRY = "  - Visual Experiments Browser Script: sdk/visual.md"
 FRONTEND_SRC = REPO_ROOT / "frontend" / "src"
 #: The dashboard files that name the script: the site tag's module and its test.
 SITE_TAG_FILES = [
     "frontend/src/tests/utils/siteTag.test.ts",
     "frontend/src/utils/siteTag.ts",
 ]
+#: Where the button that gives a site its tag is labelled.
+WEBSITE_KEYS = FRONTEND_SRC / "components" / "experiments" / "WebsiteKeys.tsx"
+#: The page's sentence saying where the tag comes from, around the button's label.
+TAG_SENTENCE = (
+    "A visual experiment's page in Controlvar gives you the tag below for each of"
+    " its sites: **{button}** fills in your Controlvar's addresses and a new"
+    " website key."
+)
 
-NOT_YET = "The visual editor is not yet available"
-LIMITATIONS_HEADING = "## Visual experiments (not yet available)"
+NOT_YET = "not yet available"
+LIMITATIONS_HEADING = "## Visual experiments"
 FORBIDDEN_SOURCES = ("'unsafe-inline'", "'unsafe-eval'", "*", "data:")
 NO_IP_ANYWHERE = re.compile(
     r"(?i)\bno\s+IP\s+address(?:es)?\s+(?:is|are)\s+stored\s+anywhere\b"
@@ -217,22 +229,38 @@ def _dashboard_files_naming_the_script() -> List[str]:
     ]
 
 
-def test_the_page_says_not_yet_available_nothing_offers_the_script_and_no_nav_lists_it():
-    assert NOT_YET in PAGE.read_text(encoding="utf-8")
-    assert "sdk/visual.md" not in MKDOCS.read_text(encoding="utf-8")
+def _tag_button() -> str:
+    found = re.search(
+        r"^\s*create: '([^'\n]+)',$", WEBSITE_KEYS.read_text(encoding="utf-8"), re.M
+    )
+    assert found, f"no create label in {WEBSITE_KEYS.relative_to(REPO_ROOT)}"
+    return found.group(1)
+
+
+def test_the_page_names_the_button_that_gives_the_tag_and_only_the_site_tag_names_the_script():
+    text = PAGE.read_text(encoding="utf-8")
+    assert TAG_SENTENCE.format(button=_tag_button()) in text, "the tag's sentence"
+    assert NOT_YET not in text.lower(), "the page says something is not yet available"
+    assert NAV_ENTRY in MKDOCS.read_text(encoding="utf-8").splitlines(), (
+        "not in the navigation"
+    )
     # Only the module that writes a visual experiment's site tag as text, and
     # its own test, name the script.
     assert _dashboard_files_naming_the_script() == SITE_TAG_FILES
 
 
-def test_the_limitations_lines_sit_under_a_heading_that_says_not_yet_available():
+def test_the_limitations_lines_sit_under_the_visual_experiments_heading():
     text = LIMITATIONS.read_text(encoding="utf-8")
-    assert text.count(LIMITATIONS_HEADING) == 1
-    section = text.split(LIMITATIONS_HEADING, 1)[1].split("\n## ", 1)[0]
-    assert NOT_YET in section
+    assert (
+        len(re.findall(r"^" + re.escape(LIMITATIONS_HEADING) + r"$", text, re.M)) == 1
+    )
+    section = text.split(LIMITATIONS_HEADING + "\n", 1)[1].split("\n## ", 1)[0]
+    assert NOT_YET not in section.lower(), (
+        "the section says something is not yet available"
+    )
     for words in ("hydration error", "keeps updating", "hash routing"):
         assert words in section, words
-        assert words not in text.split(LIMITATIONS_HEADING, 1)[0], words
+        assert words not in text.split(LIMITATIONS_HEADING + "\n", 1)[0], words
 
 
 def test_no_page_or_dashboard_source_says_no_ip_address_is_stored_anywhere():

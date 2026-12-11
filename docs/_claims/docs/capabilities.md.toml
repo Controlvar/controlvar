@@ -310,7 +310,7 @@ by = ["exempt:label"]
 [[unit]]
 text = "Guided setup: an A/B or multivariate experiment in five steps, with an optional sample-size estimate."
 by = [
-    "test:frontend/src/tests/pages/experiment-new-guided.test.tsx::offers exactly the types the single-page form offers",
+    "test:frontend/src/tests/pages/experiment-new-guided.test.tsx::offers the types the single-page form offers, then Visual",
     "journey:experiment-wizard#new-experiment",
 ]
 

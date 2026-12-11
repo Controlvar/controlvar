@@ -2127,27 +2127,27 @@ MECHANISMS: Dict[str, Mechanism] = {
             " visitor, referrer, utm and landing, separated by commas.",
         ),
     ),
-    # While the visual editor is not offered: the page says so, is not in the
-    # navigation, and nothing in the dashboard names the script.
-    "visual-not-yet-available": Mechanism(
+    # The page says where a visual experiment's tag comes from, naming the
+    # dashboard's button as the dashboard labels it, and nothing in the
+    # dashboard names the script but the module that writes that tag.
+    "visual-site-tag": Mechanism(
         "backend/tests/unit/docs/test_visual_install_guide.py"
-        "::test_the_page_says_not_yet_available_nothing_offers_the_script_and_no_nav_lists_it",
+        "::test_the_page_names_the_button_that_gives_the_tag_and_only_the_site_tag_names_the_script",
         holds=_whole(
             "docs/sdk/visual.md",
-            "Not yet available",
-            "The visual editor is not yet available in Controlvar, and only the page of a"
-            " visual experiment (made through the API, or cloned from one) offers this script.",
+            "A visual experiment's page in Controlvar gives you the tag below for each of its"
+            " sites: Create a key for your website fills in your Controlvar's addresses and a"
+            " new website key.",
         ),
     ),
-    # The limitations page's lines about the visual script sit under a heading
-    # that says the editor is not yet available.
+    # The limitations page's lines about the visual editor and its script sit
+    # under their own heading.
     "visual-limitations-heading": Mechanism(
         "backend/tests/unit/docs/test_visual_install_guide.py"
-        "::test_the_limitations_lines_sit_under_a_heading_that_says_not_yet_available",
+        "::test_the_limitations_lines_sit_under_the_visual_experiments_heading",
         holds=_whole(
             "docs/getting-started/limitations.md",
-            "Visual experiments (not yet available)",
-            "The visual editor is not yet available.",
+            "Visual experiments",
         ),
     ),
 }

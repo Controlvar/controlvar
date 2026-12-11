@@ -1,0 +1,148 @@
+document = "docs/guides/visual-experiments.md"
+
+[[unit]]
+text = "Visual experiments"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A visual experiment changes text, images and styles on a page of your site."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-visual.test.tsx::is the last choice in the full profile, after Split URL, with its description",
+    "test:frontend/src/tests/visual-editor/panel-changes.test.tsx::Edit text builds exactly its change, and the preview carries it",
+    "test:frontend/src/tests/visual-editor/panel-changes.test.tsx::Style builds one change of the fields that have a value",
+]
+
+[[unit]]
+text = "You make the changes in the visual editor, on the page itself, with no code."
+by = [
+    "test:frontend/src/tests/visual-editor/panel-changes.test.tsx::chooses the first variant that is not the control, lists its changes, and previews them after ready",
+    "test:frontend/src/tests/visual-editor/open-editor.test.tsx::opens a window in the click, asks for the link, and sends the window to exactly that link",
+]
+
+[[unit]]
+text = "1. Add the tag to your site"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A developer adds the Controlvar tag to each page an experiment may change, once for each site."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Visual experiments: the browser script says where the tag goes, what the script sends and what it stores."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "On a visual experiment's page in Controlvar, Create a key for your website gives each of the experiment's sites its tag, with a new website key in it."
+by = [
+    "test:frontend/src/tests/visual-editor/site-tag.test.tsx::is the site tag for this dashboard, its API on the same address, and the new key",
+    "test:frontend/src/tests/visual-editor/site-tag.test.tsx::is not shown without a key; a sentence says how to get it",
+]
+
+[[unit]]
+text = "2. Create the experiment"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Go to Experiments → + New Experiment, choose Visual, then Next."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Type a name and the full address of the page to change."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Choose Create and open the editor."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Controlvar creates a draft with a control and Variant B at 50% each, and opens the visual editor on your page in a new tab."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-visual.test.tsx::sends exactly the visual request: A/B, two variants at 50%, no targeting, no metric, the page",
+    "test:frontend/src/tests/pages/experiment-new-visual.test.tsx::opens a window in the click, creates, asks for the link, sends the window to it, and goes to the new page",
+]
+
+[[unit]]
+text = "If your Controlvar server does not accept requests from that site, the step says so."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-visual.test.tsx::asks once when the box is left, with the page alone, and shows the server's words for a site it does not accept",
+    "test:frontend/src/tests/pages/experiment-new-visual.test.tsx::a site the server does not accept still creates the experiment",
+]
+
+[[unit]]
+text = "Ask whoever runs Controlvar to add the site to CORS_ORIGINS."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "3. Make the changes on your page"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The editor's steps are Page changes, Who can join, Split, Metrics and Start, in any order."
+by = ["test:frontend/src/tests/visual-editor/panel-audience.test.tsx::lists the steps, marks the one shown, and moves focus to a step's heading"]
+
+[[unit]]
+text = "Page changes: pick an element on the page, then edit its text, replace an image, change a link, change its style or hide it."
+by = [
+    "test:frontend/src/tests/visual-editor/panel-changes.test.tsx::Edit text builds exactly its change, and the preview carries it",
+    "test:frontend/src/tests/visual-editor/panel-changes.test.tsx::Replace image needs a description or decorative before Save; decorative is an empty description",
+    "test:frontend/src/tests/visual-editor/panel-changes.test.tsx::Change link and Hide build exactly their changes",
+    "test:frontend/src/tests/visual-editor/panel-changes.test.tsx::Style builds one change of the fields that have a value",
+]
+
+[[unit]]
+text = "Who can join: everyone on the experiment's pages, or visitors who match details such as their device type or campaign."
+by = ["test:frontend/src/tests/visual-editor/panel-audience.test.tsx::offers the website details by name, a saved segment and a name the site sends, never an app attribute"]
+
+[[unit]]
+text = "Split: each variant's share; the shares must add up to 100%."
+by = ["test:frontend/src/tests/visual-editor/panel-split.test.tsx::says when the shares do not add up to 100, and does not save"]
+
+[[unit]]
+text = "Metrics: a click you pick on the page, a page someone visits, or an event your site already sends."
+by = [
+    "test:frontend/src/tests/visual-editor/panel-metrics.test.tsx::[Use this click] makes the pick a metric named after it, with a click goal; nothing is saved",
+    "test:frontend/src/tests/visual-editor/panel-metrics.test.tsx::adds a page-view goal with its metric, and says where it counts",
+    "test:frontend/src/tests/visual-editor/panel-metrics.test.tsx::adds a metric on an event the site sends, with no goal",
+]
+
+[[unit]]
+text = "Start: a summary of the design, and a link to the experiment's page."
+by = [
+    "test:frontend/src/tests/visual-editor/panel-start.test.tsx::says who can join, the split, the group, the holdout, each variant's page changes and the metrics",
+    "test:frontend/src/tests/visual-editor/panel-start.test.tsx::links to the experiment's page in a new tab, twice; no preview link, no code, no start request",
+]
+
+[[unit]]
+text = "4. Review and start"
+by = ["exempt:label"]
+
+[[unit]]
+text = "On the experiment's page, Start first shows what goes live: where the changes show, how many changes each variant has, who joins, the split and the success metric."
+by = ["test:frontend/src/tests/pages/experiment-detail-visual-start.test.tsx::says where the changes show, how many each variant has, who joins, the split and the success metric"]
+
+[[unit]]
+text = "Confirm to start the experiment."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "A visual experiment has no scheduled start: it starts only from Start."
+by = ["test:frontend/src/tests/pages/experiment-detail-visual-schedule.test.tsx::has no start picker: the line stands in its place, and the end picker stays"]
+
+[[unit]]
+text = "Until then, Open the visual editor on the experiment's page opens the editor again."
+by = [
+    "test:frontend/src/tests/visual-editor/open-editor.test.tsx::opens a window in the click, asks for the link, and sends the window to exactly that link",
+    "test:frontend/src/tests/pages/visual-editor-offered.test.tsx::a visual draft's page offers its editor once, and nothing else there is named visual",
+]
+
+[[unit]]
+text = "5. Read the results"
+by = ["exempt:label"]
+
+[[unit]]
+text = "On the results page, the Breakdowns tab breaks a visual experiment's results down by the website details the script records, such as device type and browser."
+by = ["test:frontend/src/tests/components/WebsiteBreakdowns.test.tsx::a visual experiment offers exactly the website details, by their names, in the dashboard's order"]
+
+[[unit]]
+text = "Each treatment's reading in a group is at the corrected threshold."
+by = ["test:frontend/src/tests/components/WebsiteBreakdowns.test.tsx::read each treatment at the corrected threshold; the control reads nothing"]

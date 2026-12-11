@@ -689,15 +689,11 @@ by = [
 ]
 
 [[unit]]
-text = "Visual experiments (not yet available)"
+text = "Visual experiments"
 by = ["mechanism:visual-limitations-heading"]
 
 [[unit]]
-text = "The visual editor is not yet available."
-by = ["mechanism:visual-limitations-heading"]
-
-[[unit]]
-text = "These lines are about the browser script and the sign-in it will use."
+text = "These lines are about the visual editor, the browser script it works through and its sign-in."
 by = ["exempt:navigation"]
 
 [[unit]]

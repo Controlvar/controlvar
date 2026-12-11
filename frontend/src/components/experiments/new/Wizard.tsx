@@ -26,7 +26,9 @@ import {
   validateStep,
   varianceReductionOf,
   varianceReductionProblem,
+  visualStepProblem,
 } from './formState';
+import { VISUAL_STEP_COPY, VisualStep } from './VisualStep';
 import { createVarianceReductionProblem, CUPED_ON, winsorizationClause } from '@/components/experiments/varianceReduction';
 import { parseWindowHours, windowEstimateLine, windowReviewText } from '@/utils/conversionWindow';
 import { metricGuardrailLine } from '@/utils/guardrails';
@@ -58,20 +60,26 @@ import { RulesSummary } from '@/components/experiments/RulesSummary';
 
 export const NEW_EXPERIMENT_PATH = '/experiments/new';
 
-export const STEP_LABELS: Record<FormStep, string> = {
+/** The steps with the Visual card chosen (#1545): the type, then the name and the page. */
+export const VISUAL_STEPS = ['type', 'page'] as const;
+export type WizardStep = FormStep | (typeof VISUAL_STEPS)[number];
+
+export const STEP_LABELS: Record<WizardStep, string> = {
   type: 'Type',
   details: 'Details',
   variants: 'Variants',
   estimate: 'Estimate',
   review: 'Review',
+  page: 'Page',
 };
 
-export const STEP_HEADINGS: Record<FormStep, string> = {
+export const STEP_HEADINGS: Record<WizardStep, string> = {
   type: 'What kind of experiment?',
   details: 'Name it and choose what to measure',
   variants: 'Set up the versions users will see',
   estimate: 'How results will be judged, and how many users you need',
   review: 'Check and create',
+  page: 'Name it and choose the page',
 };
 
 export const FRESH_LOAD_NOTICE =
@@ -87,10 +95,10 @@ const TYPE_DESCRIPTIONS: Record<string, string> = {
 /** Input types where Enter means "Next" on the first three steps. */
 const ENTER_ADVANCES = new Set(['text', 'number', 'email', 'search', 'url', 'tel']);
 
-/** The step a `?step=` value names: its index, 0 when absent, -1 when unknown. */
-function parseStep(raw: string | string[] | undefined): number {
+/** The step a `?step=` value names: its index in `steps`, 0 when absent, -1 when unknown. */
+function parseStep(raw: string | string[] | undefined, steps: readonly WizardStep[]): number {
   if (raw === undefined) return 0;
-  return FORM_STEPS.indexOf((Array.isArray(raw) ? raw[0] : raw) as FormStep);
+  return steps.indexOf((Array.isArray(raw) ? raw[0] : raw) as WizardStep);
 }
 
 interface WizardProps {
@@ -105,6 +113,14 @@ interface WizardProps {
   freshLoad: boolean;
   /** True when the API lists the split_url module: the Type step then offers Split URL (#1961). */
   splitUrl?: boolean;
+  /**
+   * True when the user may also change experiments: the Type step then offers
+   * the Visual card (#1545), whose step creates the experiment and opens the
+   * visual editor on it.
+   */
+  offerVisual?: boolean;
+  /** Create a visual experiment and open the editor; called in the click, after the step's own checks. */
+  onCreateVisual?: () => void;
 }
 
 const primaryButton =
@@ -133,11 +149,16 @@ export function Wizard({
   onClearError,
   freshLoad,
   splitUrl = false,
+  offerVisual = false,
+  onCreateVisual,
 }: WizardProps) {
   const router = useRouter();
   const rawStep = router.query.step;
-  const requested = parseStep(rawStep);
-  const maxReachable = maxReachableStep(state);
+  // With the Visual card chosen there are two steps, the type and the page.
+  const visual = offerVisual && state.visual === true;
+  const steps: readonly WizardStep[] = visual ? VISUAL_STEPS : FORM_STEPS;
+  const requested = parseStep(rawStep, steps);
+  const maxReachable = visual ? steps.length - 1 : maxReachableStep(state);
 
   // A step this view has asked the router for and not yet seen in the URL.
   const [pinned, setPinned] = useState<number | null>(null);
@@ -154,13 +175,15 @@ export function Wizard({
   // Set by the duplicate-key "Edit details": the next step change focuses the
   // key field rather than the step heading.
   const focusKeyRef = useRef(false);
+  // The Visual step's box its refusal is about, while that refusal is shown.
+  const [visualProblem, setVisualProblem] = useState<'name' | 'page' | null>(null);
 
   const current = pinned ?? (requested < 0 ? 0 : Math.min(requested, maxReachable));
-  const step = FORM_STEPS[current];
+  const step = steps[Math.min(current, steps.length - 1)];
 
   // The Review row names the saved segments the setting lists, never their ids.
   // A bandit (#1956) or a split URL experiment (#1961) sends no setting, so there is nothing to name.
-  const bandit = state.type === 'bandit';
+  const bandit = !visual && state.type === 'bandit';
   const segmentList = useSegmentList(
     !bandit && state.type !== 'split_url' && state.balance.on && state.balance.groupBy === 'segments' && state.balance.segments.length > 0,
   );
@@ -180,7 +203,7 @@ export function Wizard({
         setPinned(null);
       }
     };
-    navigate({ pathname: NEW_EXPERIMENT_PATH, query: { step: FORM_STEPS[index] } }, undefined, {
+    navigate({ pathname: NEW_EXPERIMENT_PATH, query: { step: steps[index] } }, undefined, {
       shallow: true,
     }).then(
       (moved) => {
@@ -226,21 +249,26 @@ export function Wizard({
       if (key instanceof HTMLInputElement) {
         key.focus();
         key.select();
-      } else if (error?.balance && FORM_STEPS[current] === 'variants') {
+      } else if (error?.balance && steps[current] === 'variants') {
         // "Edit balance": the control the API's refusal is about, not the heading.
         focusBalanceField(error.balance.field);
       } else {
         headingRef.current?.focus();
       }
       setStepError(null);
+      setVisualProblem(null);
     }
     shownRef.current = current;
     // Runs when the step changes; the error is read as it stands.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current]);
 
+  /** A step's own check: guided setup's, or the Visual step's. */
+  const stepProblem = (s: WizardStep): string | null =>
+    s === 'page' ? visualStepProblem(state) : validateStep(s, state);
+
   const next = () => {
-    const problem = validateStep(step, state);
+    const problem = stepProblem(step);
     if (problem) {
       setStepError(problem);
       // A configuration problem may sit in a closed section: open it and focus it.
@@ -275,6 +303,21 @@ export function Wizard({
     moveTo(current - 1, 'push');
   };
 
+  // The Visual step's create: its own checks first, then the page's create, in
+  // this click, so the editor's window can open in it.
+  const createVisual = () => {
+    if (isSubmitting) return;
+    const problem = visualStepProblem(state);
+    if (problem) {
+      setStepError(problem);
+      setVisualProblem(state.name.trim() === '' ? 'name' : 'page');
+      return;
+    }
+    setStepError(null);
+    setVisualProblem(null);
+    onCreateVisual?.();
+  };
+
   const goTo = (index: number) => {
     if (index === current || index > maxReachable) return;
     moveTo(index, 'push');
@@ -299,7 +342,7 @@ export function Wizard({
     if (e.key !== 'Enter' || e.defaultPrevented) return;
     // An IME confirming a composition also sends Enter.
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-    if (step === 'estimate' || step === 'review') return;
+    if (step === 'estimate' || step === 'review' || step === 'page') return;
     const target = e.target;
     if (!(target instanceof HTMLInputElement) || !ENTER_ADVANCES.has(target.type)) return;
     e.preventDefault();
@@ -322,21 +365,21 @@ export function Wizard({
 
   return (
     <div data-testid="guided-setup">
-      <PageTitle title={`New Experiment – Step ${current + 1} of 5: ${STEP_LABELS[step]}`} />
+      <PageTitle title={`New Experiment – Step ${current + 1} of ${steps.length}: ${STEP_LABELS[step]}`} />
 
       <nav aria-label="Guided setup steps" className="mb-6">
         <p className="text-sm text-slate-600 mb-2" data-testid="wizard-step-count">
-          Step {current + 1} of {FORM_STEPS.length}
+          Step {current + 1} of {steps.length}
         </p>
         <ol className="flex flex-wrap gap-2" data-testid="wizard-stepper">
-          {FORM_STEPS.map((s, index) => {
+          {steps.map((s, index) => {
             const isCurrent = index === current;
             const reachable = index <= maxReachable;
             // Each step's own check, independently: a problem on one step never
             // marks another. Review is the whole form.
             const problem =
               !isCurrent && index <= visitedMax
-                ? validateStep(s, state)
+                ? stepProblem(s)
                 : null;
             const status = isCurrent
               ? 'current step'
@@ -416,14 +459,14 @@ export function Wizard({
                   <label
                     key={t}
                     className={`flex gap-3 items-start rounded-lg border p-4 cursor-pointer ${
-                      state.type === t ? 'border-blue-600 bg-blue-50' : 'border-slate-500'
+                      !visual && state.type === t ? 'border-blue-600 bg-blue-50' : 'border-slate-500'
                     }`}
                   >
                     <input
                       type="radio"
                       name="wizard_experiment_type"
                       value={t}
-                      checked={state.type === t}
+                      checked={!visual && state.type === t}
                       onChange={() => dispatch({ type: 'setType', experimentType: t })}
                       className="mt-1"
                       data-testid={`wizard-type-${t}`}
@@ -436,10 +479,40 @@ export function Wizard({
                     </span>
                   </label>
                 ))}
+                {offerVisual && (
+                  <label
+                    className={`flex gap-3 items-start rounded-lg border p-4 cursor-pointer ${
+                      visual ? 'border-blue-600 bg-blue-50' : 'border-slate-500'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="wizard_experiment_type"
+                      value="visual"
+                      checked={visual}
+                      onChange={() => dispatch({ type: 'setVisual' })}
+                      className="mt-1"
+                      data-testid="wizard-type-visual"
+                    />
+                    <span>
+                      <span className="block text-sm font-semibold text-slate-900">{VISUAL_STEP_COPY.label}</span>
+                      <span className="block text-sm text-slate-600">{VISUAL_STEP_COPY.description}</span>
+                    </span>
+                  </label>
+                )}
               </div>
               {/* Under the radios, in DOM order; choosing Bandit moves no focus. */}
               {bandit && <OptimizationTypeField value={state.optimizationType} dispatch={dispatch} />}
             </fieldset>
+          )}
+
+          {step === 'page' && (
+            <VisualStep
+              state={state}
+              dispatch={dispatch}
+              createError={error ? (footMessage(error) ?? error.message) : null}
+              problemField={visualProblem}
+            />
           )}
 
           {step === 'details' && (
@@ -742,6 +815,17 @@ export function Wizard({
                 data-testid="wizard-create"
               >
                 {isSubmitting ? 'Creating…' : 'Create Experiment'}
+              </button>
+            ) : step === 'page' ? (
+              <button
+                type="button"
+                onClick={createVisual}
+                disabled={isSubmitting}
+                aria-describedby={stepError ? 'wizard-step-error' : undefined}
+                className={primaryButton}
+                data-testid="wizard-create-visual"
+              >
+                {VISUAL_STEP_COPY.create}
               </button>
             ) : (
               <button

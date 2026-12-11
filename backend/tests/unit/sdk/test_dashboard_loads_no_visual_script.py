@@ -1,7 +1,8 @@
 """Nothing in the dashboard loads the visual editor's browser script (#1545).
 
-The guide's list of what stays API only says the visual editor is not available
-yet and that nothing in the dashboard loads its script. This reads the
+The dashboard opens the visual editor on a site's own page, and gives each
+site the tag that loads the script there; it never loads the script itself.
+This reads the
 dashboard's source files, both profiles' (``frontend/src`` and, where present,
 ``modules/frontend/src``), outside the tests, and finds the script's file name
 in one module only: the one that writes a visual experiment's site tag as text

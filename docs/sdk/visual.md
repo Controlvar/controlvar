@@ -1,8 +1,6 @@
 # Visual experiments: the browser script
 
-!!! note "Not yet available"
-    The visual editor is not yet available in Controlvar, and only the page of a visual experiment (made through the API, or cloned from one) offers this script.
-    This page describes what the script does on your pages, so that it can be reviewed before it is offered.
+A visual experiment's page in Controlvar gives you the tag below for each of its sites: **Create a key for your website** fills in your Controlvar's addresses and a new website key.
 
 ## The tag
 

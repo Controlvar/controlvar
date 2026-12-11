@@ -151,9 +151,9 @@ views a second is in that range.
 | One flag relay for several environments | A relay answers only for the keys of its own key's environment, and forwards the others. Run one relay per environment. |
 | The visual editor opened on a page whose script points at the flag relay | The relay answers the editor's sign-in `404`. Set the script's `data-api-url` to the server, not the relay. |
 
-## Visual experiments (not yet available)
+## Visual experiments
 
-The visual editor is not yet available. These lines are about the browser script and the sign-in it will use.
+These lines are about the visual editor, the browser script it works through and its sign-in.
 
 | What you might expect | What happens instead |
 |---|---|

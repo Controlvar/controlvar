@@ -23,6 +23,7 @@ import {
   MetricType,
   OptimizationType,
   CreateExperimentRequest,
+  VisualConfig,
 } from '@/types/experiments';
 import { CorrectionMethod } from '@/types/results';
 import {
@@ -270,6 +271,15 @@ export interface ExperimentFormState {
    * only when the form's differs from it.
    */
   balanceStored?: BalanceWithin | null;
+  /**
+   * Guided setup's Visual card is chosen (#1545): its one step then asks for
+   * the name and the page, and creates the experiment with
+   * `buildVisualCreatePayload`. Absent until chosen; choosing any type clears
+   * it. `type` is left as it was, so no other type's request changes.
+   */
+  visual?: boolean;
+  /** The page a visual experiment is created for, as typed. */
+  visualPage?: string;
 }
 
 // --- Advanced Bayesian settings (#442) ---------------------------------------
@@ -942,6 +952,46 @@ export function buildCreatePayload(state: ExperimentFormState): CreateExperiment
   return payload;
 }
 
+// --- guided setup's Visual card (#1545) -------------------------------------
+
+/** A create request that makes a visual experiment. */
+export interface VisualCreateRequest extends CreateExperimentRequest {
+  visual_config: VisualConfig;
+}
+
+/** The refusal of a blank page address on the Visual card's step. */
+export const VISUAL_PAGE_REQUIRED =
+  'Enter the full address of a page, starting with https:// (or http:// for a local site).';
+
+/** The Visual card's step: the name, then the page; the first problem, or null. */
+export function visualStepProblem(state: Pick<ExperimentFormState, 'name' | 'visualPage'>): string | null {
+  return checkName(state.name) ?? ((state.visualPage ?? '').trim() === '' ? VISUAL_PAGE_REQUIRED : null);
+}
+
+/**
+ * The `POST /api/v1/experiments` body of the Visual card: an A/B experiment
+ * with a control and Variant B at 50% each, no targeting and no metric (the
+ * editor asks for who can join, the split and the metrics, on the page), and
+ * one page, which is also the page the editor opens. The page is sent as
+ * typed, trimmed: the API decides whether it can be one. No key is sent, so
+ * the API makes one from the name.
+ */
+export function buildVisualCreatePayload(
+  state: Pick<ExperimentFormState, 'name' | 'visualPage'>,
+): VisualCreateRequest {
+  const page = (state.visualPage ?? '').trim();
+  return {
+    name: state.name.trim(),
+    experiment_type: 'a_b',
+    variants: [
+      { name: 'Control', is_control: true, traffic_allocation: 50 },
+      { name: 'Variant B', is_control: false, traffic_allocation: 50 },
+    ],
+    metrics: [],
+    visual_config: { version: 1, editor_url: page, pages: [{ match: 'exact', url: page }] },
+  };
+}
+
 // --- design edit: a draft's variants and metrics (#1453) ---------------------
 //
 // `PUT /api/v1/experiments/{id}` REPLACES both lists in one commit: a variant
@@ -1189,6 +1239,9 @@ export type ExperimentFormAction =
   | { type: 'setDescription'; description: string }
   | { type: 'setHypothesis'; hypothesis: string }
   | { type: 'setType'; experimentType: ExperimentType }
+  /** Guided setup's Visual card (#1545). */
+  | { type: 'setVisual' }
+  | { type: 'setVisualPage'; page: string }
   | { type: 'setOptimizationType'; optimizationType: BanditOptimizationType }
   | { type: 'setRules'; rules: TargetingRules }
   | { type: 'setConfidenceLevel'; confidenceLevel: number }
@@ -1244,7 +1297,14 @@ export function experimentFormReducer(
     case 'setHypothesis':
       return { ...state, hypothesis: action.hypothesis };
     case 'setType':
-      return { ...state, type: action.experimentType };
+      // Choosing a type leaves the Visual card; the page typed there is kept for a return to it.
+      return state.visual === undefined
+        ? { ...state, type: action.experimentType }
+        : { ...state, type: action.experimentType, visual: undefined };
+    case 'setVisual':
+      return { ...state, visual: true };
+    case 'setVisualPage':
+      return { ...state, visualPage: action.page };
     case 'setOptimizationType':
       return { ...state, optimizationType: action.optimizationType };
     case 'setRules':

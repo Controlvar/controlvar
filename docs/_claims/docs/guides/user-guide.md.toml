@@ -165,15 +165,23 @@ by = ["exempt:label"]
 [[unit]]
 text = "Choose A/B Test, Multivariate or Bandit; a bandit also asks for its Optimization algorithm."
 by = [
-    "test:frontend/src/tests/pages/experiment-new-bandit.test.tsx::guided setup has three radios in the order A/B Test, Multivariate, Bandit",
+    "test:frontend/src/tests/pages/experiment-new-bandit.test.tsx::guided setup has radios in the order A/B Test, Multivariate, Bandit, then Visual",
     "test:frontend/src/tests/pages/experiment-new-bandit.test.tsx::%s: a native select of three algorithms, Thompson sampling first and chosen, no fixed split",
 ]
 
 [[unit]]
-text = "In the full profile, Split URL is offered last, and asks for each variant's page on the Variants step."
+text = "In the full profile, Split URL is offered after them, and asks for each variant's page on the Variants step."
 by = [
-    "test:frontend/src/tests/pages/experiment-new-split-url.test.tsx::guided setup (full): four radios, Split URL last, with its description",
+    "test:frontend/src/tests/pages/experiment-new-split-url.test.tsx::guided setup (full): five radios, Split URL after Bandit and before Visual, with its description",
     "test:frontend/src/tests/pages/experiment-new-split-url.test.tsx::guided setup shows split-url-config on the Variants step, not before",
+]
+
+[[unit]]
+text = "Visual, offered last, asks only for a name and a page of your site, then opens the visual editor on that page (Guided experiment builder)."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-visual.test.tsx::is the last choice in the core profile",
+    "test:frontend/src/tests/pages/experiment-new-visual.test.tsx::replaces the later steps with one: the name, the page and the note",
+    "test:frontend/src/tests/pages/experiment-new-visual.test.tsx::opens a window in the click, creates, asks for the link, sends the window to it, and goes to the new page",
 ]
 
 [[unit]]

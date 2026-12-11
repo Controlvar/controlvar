@@ -1,14 +1,13 @@
-"""The dashboard does not open the visual editor yet (#1545).
+"""The dashboard opens the visual editor from one module (#1545).
 
-The API serves the visual editor's sign-in and session, and the limitations
-page and the environment guide say the editor is not yet available in the
-dashboard. That holds while no dashboard source calls the route that opens
-it, making the editor link, and only the editor's own panel calls the
+The API serves the visual editor's sign-in and session. In the dashboard, one
+module asks for the link that opens the editor on a visual draft's page
+(``LINK_MODULES``): no other dashboard source names the route that makes the
+link, the panel's included, and only the editor's own panel calls the
 editor's routes. The panel (frontend/src/pages/visual-editor/ and
 frontend/src/visual-editor/) is the page the editor shows inside a site, not
 a way to open the editor; utils/routes.ts names its path once, to render it
-on its own. The change that adds the dashboard's editor button fails this
-test, and changes those sentences with it.
+on its own.
 
 Reads files only, with no git, so it runs the same in
 ``scripts/core_build.sh``'s copy, where ``modules/`` is gone.
@@ -30,8 +29,10 @@ SOURCE_ROOTS = (
     REPO_ROOT / "modules" / "frontend" / "src",
 )
 SUFFIXES = frozenset({".ts", ".tsx", ".js", ".jsx"})
-#: The path that makes the editor link: no scanned file calls it, the panel's included.
+#: The path that makes the editor link: only the modules below name it, the panel's files not among them.
 LINK_PATH = "/visual/editor-tickets"
+#: The one dashboard module that asks for the editor link.
+LINK_MODULES = ["frontend/src/services/visualEditorLink.ts"]
 #: The editor's own routes: only the panel calls them.
 EDITOR_ROUTES = "/visual-editor/"
 #: The panel's files.
@@ -61,20 +62,24 @@ def _routes_ts_names_only_the_panel(text: str) -> bool:
     return text.count(EDITOR_ROUTES) == 1 and text.count(PANEL_ROUTE) == 1
 
 
-def test_the_dashboard_does_not_open_the_visual_editor_yet() -> None:
+def test_the_dashboard_opens_the_visual_editor_from_one_module() -> None:
     sources = list(_sources())
     assert len(sources) > 200, f"the scan sees the dashboard: {len(sources)} files"
+    naming_the_link = []
     found = []
     for path in sources:
         text = path.read_text(encoding="utf-8", errors="replace")
         where = path.relative_to(REPO_ROOT)
         if LINK_PATH in text:
-            found.append(f"{where}: {LINK_PATH}")
+            naming_the_link.append(where.as_posix())
         if EDITOR_ROUTES not in text or _in_panel(path):
             continue
         if path == ROUTES_TS and _routes_ts_names_only_the_panel(text):
             continue
         found.append(f"{where}: {EDITOR_ROUTES} x{text.count(EDITOR_ROUTES)}")
+    assert naming_the_link == LINK_MODULES, (
+        f"these ask for the editor link ({LINK_PATH}): {naming_the_link}"
+    )
     assert found == [], f"the dashboard calls the visual editor: {sorted(found)}"
 
 

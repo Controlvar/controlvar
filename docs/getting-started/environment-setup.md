@@ -99,8 +99,8 @@ SDK_RATE_LIMIT_PER_MINUTE=6000
   staging or production is accepted, allows every origin without credentials, and is
   reported with a WARNING at start-up; every staging or production start-up logs the
   effective list in one INFO line.
-- The visual editor, not yet available in the dashboard, opens only on sites listed
-  here, and a draft is not opened in it while the list contains `*`. It also needs the
+- The visual editor opens only on sites listed here, and a draft is not opened in it
+  while the list contains `*`. It also needs the
   dashboard's address, as SSO sign-in does: `DASHBOARD_ORIGINS`, or `PUBLIC_BASE_URL`
   when the dashboard is served from it.
 - `SDK_RATE_LIMIT_PER_MINUTE` is the per-IP ceiling for SDK traffic (`/api/v1/tracking/*`
