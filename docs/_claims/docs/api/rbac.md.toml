@@ -194,15 +194,15 @@ text = "feature_flag (read) | Every built-in role already has it."
 by = ["test:modules/backend/tests/integration/rbac/test_rbac_enforcement_routes.py::test_a_grant_admits_its_pair_and_only_its_pair"]
 
 [[unit]]
-text = "feature_flag (update) | Change any flag: on and off, targeting, values, rollout and rollout schedules, including bulk toggle, and its settings in each environment and promoting them (beta). Also: create and use server-side SDK keys (API keys with the sdk:ruleset scope); assigning users in a batch with such a key also needs experiment (update)."
+text = "feature_flag (update) | Change any flag: on and off, targeting, values, rollout and rollout schedules, including bulk toggle, and its settings in each environment and promoting them (beta). It does not let anyone approve a change that an environment holds for approval. Also: create and use server-side SDK keys (API keys with the sdk:ruleset scope); assigning users in a batch with such a key also needs experiment (update)."
 by = [
     "test:modules/backend/tests/integration/rbac/test_rbac_enforcement_routes.py::test_a_grant_admits_its_pair_and_only_its_pair",
     "test:backend/tests/integration/api/test_flag_change_routes_access.py::test_bulk_toggle_follows_a_flag_update_grant",
     "test:backend/tests/integration/api/test_flag_change_routes_access.py::test_rollout_schedule_changes_follow_a_flag_update_grant",
     "test:backend/tests/integration/api/test_flag_change_routes_access.py::test_environment_changes_follow_a_flag_update_grant",
     "test:modules/backend/tests/integration/rbac/test_rbac_server_keys.py::test_option_b_flag_update_gives_a_server_key_and_batch_needs_experiment_update",
+    "test:modules/backend/tests/integration/rbac/test_flag_approval_grants.py::test_a_grant_holder_never_approves",
 ]
-
 [[unit]]
 text = "feature_flag (delete) | Delete any flag."
 by = ["test:modules/backend/tests/integration/rbac/test_rbac_enforcement_routes.py::test_a_grant_admits_its_pair_and_only_its_pair"]
@@ -1223,3 +1223,24 @@ by = [
     "test:modules/backend/tests/unit/services/test_rbac_layers_take_effect.py::test_the_three_data_models",
     "test:modules/backend/tests/integration/rbac/test_rbac_activation.py::test_rows_written_by_the_previous_code_stay_inactive_until_made_again",
 ]
+
+[[unit]]
+text = "Approving flag changes: approving or rejecting an approval request follows the environment's approver role and the superuser flag, and nobody does it to their own request."
+by = [
+    "test:modules/backend/tests/integration/rbac/test_flag_approval_grants.py::test_a_grant_holder_never_approves",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_who_may_approve_and_reject",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_nobody_decides_their_own_request",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_requester_who_does_not_own_the_flag_still_cannot_decide_it",
+]
+
+[[unit]]
+text = "Cancelling one is the requester's, or a superuser's."
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_only_the_requester_or_a_superuser_cancels"]
+
+[[unit]]
+text = "See Approvals."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "The approval setting: whether an environment requires approval for flag changes, and who approves there, is changed by a superuser."
+by = ["test:backend/tests/integration/api/test_flag_environment_policy.py::test_only_a_superuser_changes_the_approval_setting"]

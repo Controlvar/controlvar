@@ -1108,3 +1108,17 @@ by = [
     "test:backend/tests/integration/api/test_safety_defaults_and_manual_rollback.py::test_a_manual_rollback_sends_no_alert_and_no_webhook_event",
     "test:backend/tests/unit/schedulers/test_safety_scheduler_rollback.py::test_automatic_rollback_alert_carries_the_measured_error_rate",
 ]
+
+[[unit]]
+text = "A rollback never waits for approval, in an environment that requires it too: the safety monitor's applies at once, and so does a superuser's."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_the_safety_monitor_rolls_back_a_protected_production_at_once",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_superusers_rollback_applies_in_a_protected_production",
+]
+
+[[unit]]
+text = "A production change waiting for approval when a rollback lands then fails when it is approved."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_after_a_rollback_fails_and_the_rollback_stands",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_after_an_automatic_rollback_the_earlier_request_fails",
+]

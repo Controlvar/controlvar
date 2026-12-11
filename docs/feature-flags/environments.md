@@ -145,7 +145,9 @@ change, and `"targeting_rules": null` clears the rules. A string, number or json
 takes `split` ([Multi-way flags](multi-way.md)), and `"split": null` removes it. Anyone signed in can read; changing needs
 the permission to change flags: the ADMIN and DEVELOPER roles, and in the full profile anyone whose
 custom role or direct grant gives `feature_flag (update)`. A `PUT` to `production` is the change
-`PUT /api/v1/feature-flags/{flag_id}` makes.
+`PUT /api/v1/feature-flags/{flag_id}` makes, except where an environment
+[requires approval](#approvals-beta): the `PUT` to it then files a request and answers `202`, and
+the stable route answers `403`.
 
 This turns the flag on in staging at 100%. The development settings are as they were, and the
 production key is still answered on:
@@ -185,10 +187,12 @@ their permissions are in [API endpoints](../api/endpoints.md#flag-environments-b
 The flag list and a flag's page have an **Environment** switch: Development, Staging and
 Production. Production is marked **Live** beside it, and for anyone who may change flags its page says
 `You are editing Production. Changes affect live users.` The environment is in the page's address,
-as `?env=staging`, so a reload or a copied link opens the same one.
+as `?env=staging`, so a reload or a copied link opens the same one. Where an environment
+[requires approval](#approvals-beta), the page differs, as that section says.
 
 - A save in Staging or Development reads **Save changes in Staging** (or Development), and changes
-  that environment only. A save in Production changes the flag as it always has.
+  that environment only. A save in Production changes the flag as it always has, unless
+  Production requires approval.
 - A flag with no settings in Staging or Development shows **Off**, with
   `Not configured in Staging`.
 - **Compare environments** shows the flag's status, rollout and targeting rules in Development,
@@ -239,6 +243,160 @@ Other flag routes read a flag's settings in staging and development as well. Arc
 bulk toggle turns it off there too, and unarchiving it leaves it off. A flag that is on in staging
 or development is not [stale](stale-flags.md). A segment that a flag's staging or development rules
 use is in use, and is listed with the environments that use it.
+
+## Approvals (beta)
+
+A superuser can require approval for flag changes in an environment. There, a change to what the
+environment serves waits for an approver, and nothing changes until another user approves it.
+Approvals are in beta: their routes and the dashboard may change. No environment requires approval
+until a superuser turns it on.
+
+### What is held
+
+In an environment that requires approval, these wait for an approver: turning the flag on or off,
+its rollout percentage, its targeting rules, its split, and a promotion into the environment. The
+flag's name, description and tags are never held.
+
+The environment `PUT` and the promotion file the change as an approval request. They answer `202`
+with the request, `{"approval_request": …}` with the status `pending`, and apply nothing. A change
+that would change nothing is saved as before, and so is one in an environment that does not require
+approval. While a change waits, another to the same flag in the same environment answers `409`.
+
+Everything else that would change what such an environment serves is refused with `403`, and
+nothing is changed:
+
+| What | Where it is refused | Answer |
+|---|---|---|
+| A changed serving setting on `PUT /api/v1/feature-flags/{flag_id}`, and `activate`, `deactivate`, `toggle`, `enable` and `disable`, whatever the flag's status | Production requires approval | `Production requires approval for flag changes. Request this change with PUT /api/v1/feature-flags/<id>/environments/production; it applies when an approver approves it. Nothing was changed.` |
+| Creating a flag with `is_active: true` | Production requires approval | `Production requires approval for flag changes. Create the flag off, then request turning it on there. Nothing was created.` |
+| A flag's key, values, prerequisites, archiving and deletion | any environment requires approval | `A flag's key, values, prerequisites, archiving and deletion apply in every environment and cannot be sent for approval yet, so they are refused while an environment requires approval (<environments>). A superuser can turn approval off. Nothing was changed.` |
+| A rollout schedule's activation, resuming and manual stage advance, and a change to an active schedule or its stages | Production requires approval | `Production requires approval for flag changes, so a rollout schedule cannot be activated, resumed, advanced by hand or changed while it is active. A superuser can turn approval off. Nothing was changed.` |
+
+A stable `PUT` that sends a changed serving setting is refused whole, even with a new name. A name,
+description or tags alone apply. Bulk toggle reports the same refusals as each flag's `error`.
+With only Staging requiring approval, Production's changes apply as before.
+
+### Who approves
+
+A superuser approves, and so does a user with the environment's approver role: **Admins and
+superusers**, or **Developers, admins and superusers**. A custom role or a direct grant never gives
+approval. Nobody approves their own request, superusers included. The audit log records who
+requested a change and who approved it.
+
+| Request | Who | Refused with |
+|---|---|---|
+| Approve or reject | an approver, never the requester; no custom role or grant makes one | `Only an approver for <environment> can approve or reject this change: a user with the ADMIN role, or a superuser.` |
+| Approve or reject your own request | nobody | `You requested this change. Another approver must approve it.` |
+| Cancel | the requester or a superuser | `Only the user who requested this change, or a superuser, can cancel it.` |
+| Approve a request that is not pending | nobody | `This approval request is already <status>.` |
+| Approve after the environment's settings changed | nobody | `This flag's settings in <environment> changed after the request was made, so the request failed and nothing was applied. Request the change again.` |
+| Request a second change | nobody | `This flag already has a change waiting for approval in <environment> (approval request <id>). Nothing was changed.` |
+
+Under a Developers policy the first of these names `the DEVELOPER or ADMIN role`, and a custom role or
+direct grant still approves nothing.
+
+Approving applies the change at once, as the approver, and only while the environment still has the
+settings the request was made against. A safety rollback or any other change in between changes
+them, so the request fails and an approval never puts back a value that was rolled back. Rejecting
+needs a reason. A request is `pending` until it is `applied`, `failed`, `rejected` or `cancelled`.
+Turning approval off leaves a waiting request waiting: its approvers are those the setting names.
+
+Who asked and who decided are shown to anyone who may read the whole audit log. Who asked is also
+shown to that environment's approvers and to the requester, and who decided to the one who decided.
+Anyone else sees `Another user`.
+
+### In the dashboard
+
+A superuser sets it in **Admin → Environments**. Each environment has **Require approval for flag
+changes** and **Who can approve**. Turning approval on asks first, and lists what the API then
+refuses. Turning it off, and changing who approves, ask nothing.
+
+Where an environment requires approval, the **Environment** switch names it `Production (approval
+required)` and shows **Approval required** beside it, and Production's page says
+`You are editing Production. Changes need approval before they reach live users.`
+
+- The on and off switch reads **Request turning on** or **Request turning off**, and Save reads
+  **Request change in Production**. Both go to the environment `PUT`.
+- After a request, the page shows the values being served and says
+  `Sent for approval. Production is unchanged until an approver approves it.` A banner shows the
+  waiting request, who asked and when (UTC), with **Cancel request**.
+- While a request waits, the request buttons do nothing and say
+  `A change to this flag is waiting for approval in Production.`
+- A promotion into the environment reads **Request promotion to Production**.
+- A key, values, prerequisites, archiving and deletion, and a rollout schedule's controls, show
+  the refusal's words from the table above.
+- The flag list links **Approval requests (n pending)**. Its page, `/feature-flags/approvals`, has
+  a table with the columns Flag, Environment, Change, Requested by, Requested (UTC), Status and
+  Actions. **Approve** asks `Approving applies this change to Production now.` **Reject** needs a
+  reason of up to 2,000 characters, which is shown on the row.
+
+### What is never held
+
+Safety rollbacks apply at once: the safety monitor's, and a superuser's from **Admin → Safety**. So
+does an active schedule's time-based stage. A production request filed before a rollback then
+fails when it is approved, and the rollback stands.
+
+### The API
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/v1/approval-requests` | Lists requests, newest first. Any signed-in user |
+| `GET /api/v1/approval-requests/{request_id}` | Reads one |
+| `POST /api/v1/approval-requests/{request_id}/approve` | Applies the change |
+| `POST /api/v1/approval-requests/{request_id}/reject` | Rejects it, with a required `comment` |
+| `POST /api/v1/approval-requests/{request_id}/cancel` | Cancels it |
+| `PUT /api/v1/environments/{environment}` | Turns approval on or off, and sets who approves. A superuser only |
+
+The routes, their bodies and their errors are in
+[API endpoints](../api/endpoints.md#approval-requests-beta).
+
+### Known limits
+
+- A flag's key, values, prerequisites, archiving and deletion cannot be sent for approval. While
+  any environment requires approval they are refused.
+- While Production requires approval, its rollout schedules cannot be activated, resumed or advanced
+  by hand, and an active one cannot be changed.
+- **Segment edits change what a protected environment serves without approval.** A segment edit
+  also moves the flags that require a flag using the segment.
+- Look in **Approval requests** for new requests.
+
+### Starting a schedule in a protected Production
+
+Either request each percentage change, or have a superuser turn approval off, activate the
+schedule, and turn approval on again. The schedule's time-based stages then advance on their own.
+A manual stage cannot be completed while Production requires approval.
+
+### A one-person install
+
+When nobody else can approve, a superuser turns approval off for the change, which is audited, and
+turns it on again. A superuser's own request cannot be approved by that superuser, so cancel the
+request that waited (**Cancel request**), or the next change to that flag answers `409`.
+
+### Turning a flag off in an emergency
+
+A superuser rolls the flag back to 0% in **Admin → Safety**, or turns approval off. Where
+Production requires approval, the on and off routes and the stable `PUT` refuse everyone,
+superusers included.
+
+## Upgrading to 0.51.0
+
+**Approvals for flag changes (beta).** A superuser can require approval for flag changes in
+production, staging or development (**Admin → Environments**). There, turning a flag on or off,
+changing its rollout percentage, targeting rules or split, or promoting into it creates an approval
+request, and nothing changes until another user with the approver role approves it; nobody approves
+their own change. Safety rollbacks apply at once. While production requires approval, the stable
+flag routes answer 403 for such a change; while any environment requires it, a flag's key,
+values, prerequisites, archiving and deletion are refused; while production requires approval, a
+rollout schedule cannot be activated, resumed, advanced by hand or changed while active. Segment
+edits are not held. Upgrading changes nothing: approvals are off in every environment until a
+superuser turns them on.
+
+- Turn approval on only once every API task runs 0.51.0.
+- Rolling the API back below 0.50.0 stops approval being enforced. Turn approval off in every
+  environment before rolling the API back below 0.51.0.
+- Downgrading the database below `t2013_flag_approvals` deletes every approval setting and every
+  pending request. Their audit entries stay. See
+  [the rollback runbook](../deployment/rollback-runbook.md#rolling-back-past-flag-approvals).
 
 ## Upgrading to 0.49.0
 

@@ -1503,3 +1503,37 @@ by = [
     "test:backend/tests/integration/api/test_flag_change_routes_access.py::test_bulk_toggle_refuses_flags_the_user_cannot_update",
     "test:backend/tests/integration/api/test_flag_change_routes_access.py::test_bulk_toggle_follows_a_flag_update_grant",
 ]
+
+[[unit]]
+text = "approval_request_create | feature_flag | PUT /feature-flags/{id}/environments/{environment} or a promotion (beta) files a change in an environment that requires approval. new_value is {\"approval_request\", \"environment\", \"changes\"}, with from for a promotion; rules and a split are named in changed_fields, never stored"
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_held_change_names_rules_and_never_records_them"]
+
+[[unit]]
+text = "approval_request_approve, approval_request_reject, approval_request_cancel | feature_flag | POST /approval-requests/{id}/approve, /reject, /cancel (beta). old_value names the request and its status pending, and new_value the request, its new status and what it changes. Approving also writes the applied change's own entries, with the approver as the actor and a reason that names the request"
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approved_change_is_recorded_by_the_approver_naming_the_request",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_rejected_request_is_never_approved",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_only_the_requester_or_a_superuser_cancels",
+]
+
+[[unit]]
+text = "approval_request_fail | feature_flag | Approving a request that cannot be applied as it was reviewed: the environment's settings changed since, or the change is refused now. Nothing is applied, and the request's status becomes failed"
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_after_a_rollback_fails_and_the_rollback_stands",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_after_a_split_changed_while_approval_was_off_fails",
+]
+
+[[unit]]
+text = "environment_policy_update | environment | PUT /environments/{environment} (beta) turns approval on or off there, or changes who approves. old_value and new_value are {\"requires_approval\", \"approver_role\"}. A call that changes nothing writes no entry"
+by = [
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_a_superuser_turns_approval_on_and_off_and_each_is_recorded",
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_an_empty_body_answers_200_and_writes_nothing",
+]
+
+[[unit]]
+text = "An approval request filed, approved, rejected or cancelled, or the approval setting of an environment changed | Nothing is saved and the response is 500: a request is not filed, or stays pending (an approved one with its change not applied), and the setting is as it was. Resend it once the problem is fixed"
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_whose_entry_is_refused_applies_nothing",
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_with_its_entry_refused_the_setting_is_unchanged",
+    "test:backend/tests/integration/api/test_flag_approval_procedures.py::test_a_request_filed_rejected_or_cancelled_with_its_entry_refused_changes_nothing",
+]

@@ -1138,7 +1138,8 @@ development a flag is off until someone configures it there.
 
 | Endpoint | What it does |
 |---|---|
-| `GET /api/v1/environments` | The three environments |
+| `GET /api/v1/environments` | The three environments, each with `requires_approval` and `approver_role` |
+| `PUT /api/v1/environments/{environment}` | Turn approval for flag changes on or off there, and say who approves. A superuser only |
 | `GET /api/v1/feature-flags/{flag_id}/environments` | The flag's settings in each |
 | `GET /api/v1/feature-flags/{flag_id}/environments/{environment}` | Its settings in one |
 | `GET /api/v1/environments/{environment}/feature-flag-settings?flag_id={id}` | Several flags' settings in one: `flag_id` 1 to 100 times; an id that names no flag has no entry |
@@ -1155,16 +1156,79 @@ development a flag is off until someone configures it there.
 - **PUT body**: `{"is_active", "rollout_percentage", "targeting_rules", "split"}`, each optional;
   only the fields sent change, and `targeting_rules: null` clears the rules, `split: null` the
   split. A change to `production` is
-  the one `PUT /api/v1/feature-flags/{flag_id}` makes
+  the one `PUT /api/v1/feature-flags/{flag_id}` makes, except where the environment requires
+  approval
 - **Promote body**: `{"from": environment}`. `is_active`, `rollout_percentage`,
   `targeting_rules` and `split` are copied, all four together, and nothing else: not the flag's
   value type, on value and off value, its rollout schedules or its safety configuration
 - **Errors**: 400 for `is_active: true` on an archived flag; 403 without permission to change
-  flags; 404 for an unknown flag; 422 for a name that is not an environment, for a field the
+  flags; 404 for an unknown flag; 409 when the environment requires approval and the flag already
+  has a change waiting there; 422 for a name that is not an environment, for a field the
   routes do not read, for rules a flag update refuses, or for `from` naming the target; 500 when
   the change cannot be saved with its audit entry, and then nothing is changed
+- **202**: where the environment requires approval and the change would change what it serves,
+  the `PUT` and the promotion apply nothing and answer `{"approval_request": {...}}`, the request
+  with the status `pending`. A change that would change nothing answers 200 as before
+- **Approval setting body**: `{"requires_approval", "approver_role"}`, each optional; only the fields
+  sent change. `approver_role` is `ADMIN` or `DEVELOPER`, who approves besides superusers. The
+  answer is the environment as stored: `{"key", "name", "default", "requires_approval", "approver_role"}`.
+  An empty body, or values the environment already has, change nothing and write no audit entry. A
+  request that is waiting stays waiting, and an approver of the stored role decides it
+- **Approval setting errors**: 403 `Not enough permissions` for anyone but a superuser; 422 for an
+  unknown field, a null or a value that is not allowed; 500 when the setting cannot be saved with
+  its audit entry, and then nothing is changed. The change is recorded as `environment_policy_update`
 - Archiving a flag with bulk toggle turns it off in staging and development too; unarchiving it
   leaves it off there
+
+### Approval requests (beta)
+Where an environment [requires approval](../feature-flags/environments.md#approvals-beta), a change
+to what it serves is filed as an approval request, and an approver applies it later.
+
+| Endpoint | Who may call it | What it does |
+|---|---|---|
+| `GET /api/v1/approval-requests` | any signed-in user | A page of requests, newest first |
+| `GET /api/v1/approval-requests/{request_id}` | any signed-in user | One request |
+| `POST /api/v1/approval-requests/{request_id}/approve` | an approver for the request's environment: a superuser, an ADMIN, and under a `DEVELOPER` policy a DEVELOPER; never the requester | Applies the change now |
+| `POST /api/v1/approval-requests/{request_id}/reject` | the same | Rejects it; nothing is applied |
+| `POST /api/v1/approval-requests/{request_id}/cancel` | the requester or a superuser | Cancels it; nothing is applied |
+
+- **Headers**: Authorization: Bearer {token}
+- **List query**: `status` (`pending`, the default, `applied`, `rejected`, `cancelled` or
+  `failed`), `environment`, `feature_flag_id` and `limit` (1 to 100, default 50). The answer is
+  `{"items", "total", "limit"}`: the newest `limit` matches, and `total` counts every match
+- **A request carries**: `id`, `feature_flag_id`, `flag_key`, `environment`, `status`,
+  `requested_at`, `decided_at`, `decision_comment`, `can_approve` and `can_cancel`, the last two
+  for the caller. Who asked is `requested_by` and `requested_by_email`, who decided
+  `decided_by` and `decided_by_email`. They are filled for whoever may read the whole audit log,
+  who asked also for the requester and for that environment's approvers, who decided also for the
+  decider, and are `null` for everyone else
+- **Summary**: every answer about a request carries `summary`, the change to each of `is_active`,
+  `rollout_percentage`, `targeting_rules` and `split` as `{"before", "after"}`, `null` for a
+  setting the request leaves as it was; the rules and the split are only `none` or `set`. A list
+  item carries no more; an answer about one request also carries `changes`, the settings it sends,
+  and `base`, the environment's settings when it was requested
+- **Approve body**: `{"comment"}`, optional, up to 2,000 characters. The answer is the request,
+  now `applied`. It applies only while the environment still has the settings the request was made
+  against: otherwise the request is `failed` and the answer is 409. A change refused now (the
+  flag archived since: 400; rules, a split or a segment that cannot be used: 422) fails the
+  request too
+- **Reject body**: `{"comment"}`, the reason, 1 to 2,000 characters and required. The answer is the
+  request, now `rejected`
+- **Cancel**: no body. The answer is the request, now `cancelled`
+- **Errors**:
+  - 401 without a sign-in.
+  - 403 for someone who may not decide: `Only an approver for <environment> can approve or reject this change: a user with the ADMIN role, or a superuser.`
+  - A custom role or direct grant is not an approver, and under a `DEVELOPER` policy that text names `the DEVELOPER or ADMIN role`.
+  - 403 for the requester: `You requested this change. Another approver must approve it.`
+  - 403 for anyone but the requester or a superuser who cancels: `Only the user who requested this change, or a superuser, can cancel it.`
+  - 404 for an unknown request.
+  - 409 for a request that is not pending: `This approval request is already <status>.`
+  - 409 when approving after the environment's settings changed: `This flag's settings in <environment> changed after the request was made, so the request failed and nothing was applied. Request the change again.`
+  - 422 for a missing or too long reason.
+  - 500 when the decision cannot be saved with its audit entry, and then nothing is changed.
+- A request, its decision and an applied change are in the audit log as `approval_request_create`,
+  `approval_request_approve`, `approval_request_reject`, `approval_request_cancel` and
+  `approval_request_fail`; see [Audit logging](audit-logging.md#action-types)
 
 ### Flag prerequisites (beta)
 A flag can require other flags. It is on for a user only while each flag it requires is on for
