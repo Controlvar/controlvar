@@ -1,0 +1,748 @@
+# The version-gated rollout: StreamPulse's Player v2 goes to employees and 5% of
+# devices, then 25%; Android 12 devices crash, the safety monitor rolls the flag
+# back to 5% and pauses the schedule; a rule serves the fixed build (app 3.2.1) in
+# full; the schedule resumes to 50%, then 100% with the rules removed. The api
+# moments are demo/streampulse/simulator/rollout_story.py's steps 1, 2, 4, 5, 6
+# and 7, read after each step; the plan moment reads the adoption scenario's
+# history plan (seed 1, 15 days).
+#
+# Not asserted: the error rate and the Unhealthy state (a 15-minute window),
+# who rolled back (the safety monitor, or the story by hand after two of its
+# passes), the Slack message and the history link.
+#
+# Read by tests/ground_truth/journey_check.py; the format is
+# tests/ground_truth/ground_truth/journey.py's.
+
+journey = "version-gated-rollout"
+app = "streampulse"
+title = "A version-gated rollout"
+flag = "streampulse_player_v2"
+applies_to = ["core", "full"]
+features = [
+    "targeting rules",
+    "rollout schedule",
+    "safety configuration",
+    "safety rollback",
+    "semantic-version targeting",
+    "adoption curve",
+    "resume",
+]
+
+# demo/streampulse/simulator/scenarios.py's ADOPTION_3_2_1 and its `adoption`
+# scenario, at the plan's seed and length.
+[planted]
+scenario = "adoption"
+seed = 1
+days = 15
+version = "3.2.1"
+previous = "3.2.0"
+release = 0
+knots = [
+    [0, 0.0],
+    [1, 0.01],
+    [2, 0.02],
+    [3, 0.05],
+    [4, 0.1],
+    [5, 0.2],
+    [6, 0.5],
+    [7, 0.7],
+    [14, 0.85],
+    [28, 0.95],
+    [90, 0.99],
+]
+
+# step 1: the seeded start, employees and 5%. The seed starts stage 1 two days
+# ago, time-based; the rollout scheduler completes a time-based stage 24 hours
+# after it starts, so its first tick completes stage 1, and stage 2, which
+# starts tomorrow, stays pending: nothing is in progress and the flag stays at
+# 5%. The checker waits up to settle_seconds for that tick.
+[[moment]]
+name = "internal-5"
+source = "api"
+settle_seconds = 150
+
+[[moment.row]]
+id = "internal-5.flag"
+kind = "flag"
+feature = "targeting rules"
+tolerance = "exact"
+status = "active"
+rollout_percentage = 5
+rules = [[["employee", "equals", true]]]
+
+[[moment.row]]
+id = "internal-5.schedule"
+kind = "schedule"
+feature = "rollout schedule"
+tolerance = "exact"
+status = "active"
+stages = [5, 25, 50, 100]
+in_progress = []
+
+[[moment.row]]
+id = "internal-5.safety-config"
+kind = "safety_config"
+feature = "safety configuration"
+tolerance = "exact"
+enabled = true
+rollback_percentage = 5
+error_rate_warning = 0.02
+error_rate_critical = 0.05
+error_rate_comparison = "greater_than"
+stored = true
+
+[[moment.row]]
+id = "internal-5.sp-iphone-15-us-premium"
+kind = "evaluate"
+feature = "rollout schedule"
+tolerance = "exact"
+user = "sp-iphone-15-us-premium"
+context = {device_id = "sp-iphone-15-us-premium", os = "iOS", os_version = "17.4.0", app_version = "3.2.1", region = "US", tier = "premium", employee = false, device_model = "iPhone 15"}
+enabled = false
+reason = "rollout"
+
+[[moment.row]]
+id = "internal-5.sp-pixel-7-de-free"
+kind = "evaluate"
+feature = "rollout schedule"
+tolerance = "exact"
+user = "sp-pixel-7-de-free"
+context = {device_id = "sp-pixel-7-de-free", os = "Android", os_version = "14.0.0", app_version = "3.2.0", region = "DE", tier = "free", employee = false, device_model = "Pixel 7"}
+enabled = false
+reason = "rollout"
+
+[[moment.row]]
+id = "internal-5.sp-galaxy-s10-us-premium"
+kind = "evaluate"
+feature = "rollout schedule"
+tolerance = "exact"
+user = "sp-galaxy-s10-us-premium"
+context = {device_id = "sp-galaxy-s10-us-premium", os = "Android", os_version = "12.0.0", app_version = "3.1.0", region = "US", tier = "premium", employee = false, device_model = "Galaxy S10"}
+enabled = false
+reason = "rollout"
+
+[[moment.row]]
+id = "internal-5.sp-iphone-14-gb-free"
+kind = "evaluate"
+feature = "rollout schedule"
+tolerance = "exact"
+user = "sp-iphone-14-gb-free"
+context = {device_id = "sp-iphone-14-gb-free", os = "iOS", os_version = "16.7.0", app_version = "3.2.0", region = "GB", tier = "free", employee = false, device_model = "iPhone 14"}
+enabled = false
+reason = "rollout"
+
+[[moment.row]]
+id = "internal-5.sp-internal-tester"
+kind = "evaluate"
+feature = "targeting rules"
+tolerance = "exact"
+user = "sp-internal-tester"
+context = {device_id = "sp-internal-tester", os = "iOS", os_version = "17.4.0", app_version = "3.2.1", region = "US", tier = "premium", employee = true, device_model = "iPhone 15"}
+enabled = true
+reason = "targeting_rule"
+
+[[moment.row]]
+id = "internal-5.rollout-device-075"
+kind = "evaluate"
+feature = "rollout schedule"
+tolerance = "exact"
+user = "rollout-device-075"
+context = {app_version = "3.2.0", employee = false}
+enabled = true
+reason = "rollout"
+
+# step 2: the schedule advanced to stage 2.
+[[moment]]
+name = "quarter"
+source = "api"
+
+[[moment.row]]
+id = "quarter.flag"
+kind = "flag"
+feature = "rollout schedule"
+tolerance = "exact"
+status = "active"
+rollout_percentage = 25
+rules = [[["employee", "equals", true]]]
+
+[[moment.row]]
+id = "quarter.schedule"
+kind = "schedule"
+feature = "rollout schedule"
+tolerance = "exact"
+status = "active"
+stages = [5, 25, 50, 100]
+in_progress = [2]
+
+[[moment.row]]
+id = "quarter.sp-iphone-15-us-premium"
+kind = "evaluate"
+feature = "rollout schedule"
+tolerance = "exact"
+user = "sp-iphone-15-us-premium"
+context = {device_id = "sp-iphone-15-us-premium", os = "iOS", os_version = "17.4.0", app_version = "3.2.1", region = "US", tier = "premium", employee = false, device_model = "iPhone 15"}
+enabled = false
+reason = "rollout"
+
+[[moment.row]]
+id = "quarter.sp-pixel-7-de-free"
+kind = "evaluate"
+feature = "rollout schedule"
+tolerance = "exact"
+user = "sp-pixel-7-de-free"
+context = {device_id = "sp-pixel-7-de-free", os = "Android", os_version = "14.0.0", app_version = "3.2.0", region = "DE", tier = "free", employee = false, device_model = "Pixel 7"}
+enabled = false
+reason = "rollout"
+
+[[moment.row]]
+id = "quarter.sp-galaxy-s10-us-premium"
+kind = "evaluate"
+feature = "rollout schedule"
+tolerance = "exact"
+user = "sp-galaxy-s10-us-premium"
+context = {device_id = "sp-galaxy-s10-us-premium", os = "Android", os_version = "12.0.0", app_version = "3.1.0", region = "US", tier = "premium", employee = false, device_model = "Galaxy S10"}
+enabled = true
+reason = "rollout"
+
+[[moment.row]]
+id = "quarter.sp-iphone-14-gb-free"
+kind = "evaluate"
+feature = "rollout schedule"
+tolerance = "exact"
+user = "sp-iphone-14-gb-free"
+context = {device_id = "sp-iphone-14-gb-free", os = "iOS", os_version = "16.7.0", app_version = "3.2.0", region = "GB", tier = "free", employee = false, device_model = "iPhone 14"}
+enabled = false
+reason = "rollout"
+
+[[moment.row]]
+id = "quarter.sp-internal-tester"
+kind = "evaluate"
+feature = "targeting rules"
+tolerance = "exact"
+user = "sp-internal-tester"
+context = {device_id = "sp-internal-tester", os = "iOS", os_version = "17.4.0", app_version = "3.2.1", region = "US", tier = "premium", employee = true, device_model = "iPhone 15"}
+enabled = true
+reason = "targeting_rule"
+
+[[moment.row]]
+id = "quarter.rollout-device-075"
+kind = "evaluate"
+feature = "rollout schedule"
+tolerance = "exact"
+user = "rollout-device-075"
+context = {app_version = "3.2.0", employee = false}
+enabled = true
+reason = "rollout"
+
+# step 4: rolled back to 5%, the schedule paused.
+[[moment]]
+name = "rolled-back"
+source = "api"
+
+[[moment.row]]
+id = "rolled-back.flag"
+kind = "flag"
+feature = "safety rollback"
+tolerance = "exact"
+status = "active"
+rollout_percentage = 5
+rules = [[["employee", "equals", true]]]
+
+[[moment.row]]
+id = "rolled-back.schedule"
+kind = "schedule"
+feature = "safety rollback"
+tolerance = "exact"
+status = "paused"
+stages = [5, 25, 50, 100]
+in_progress = [2]
+
+[[moment.row]]
+id = "rolled-back.audit"
+kind = "audit"
+feature = "safety rollback"
+tolerance = "exact"
+previous_percentage = 25
+new_percentage = 5
+deactivated = false
+paused_schedule = true
+
+[[moment.row]]
+id = "rolled-back.sp-iphone-15-us-premium"
+kind = "evaluate"
+feature = "safety rollback"
+tolerance = "exact"
+user = "sp-iphone-15-us-premium"
+context = {device_id = "sp-iphone-15-us-premium", os = "iOS", os_version = "17.4.0", app_version = "3.2.1", region = "US", tier = "premium", employee = false, device_model = "iPhone 15"}
+enabled = false
+reason = "rollout"
+
+[[moment.row]]
+id = "rolled-back.sp-pixel-7-de-free"
+kind = "evaluate"
+feature = "safety rollback"
+tolerance = "exact"
+user = "sp-pixel-7-de-free"
+context = {device_id = "sp-pixel-7-de-free", os = "Android", os_version = "14.0.0", app_version = "3.2.0", region = "DE", tier = "free", employee = false, device_model = "Pixel 7"}
+enabled = false
+reason = "rollout"
+
+[[moment.row]]
+id = "rolled-back.sp-galaxy-s10-us-premium"
+kind = "evaluate"
+feature = "safety rollback"
+tolerance = "exact"
+user = "sp-galaxy-s10-us-premium"
+context = {device_id = "sp-galaxy-s10-us-premium", os = "Android", os_version = "12.0.0", app_version = "3.1.0", region = "US", tier = "premium", employee = false, device_model = "Galaxy S10"}
+enabled = false
+reason = "rollout"
+
+[[moment.row]]
+id = "rolled-back.sp-iphone-14-gb-free"
+kind = "evaluate"
+feature = "safety rollback"
+tolerance = "exact"
+user = "sp-iphone-14-gb-free"
+context = {device_id = "sp-iphone-14-gb-free", os = "iOS", os_version = "16.7.0", app_version = "3.2.0", region = "GB", tier = "free", employee = false, device_model = "iPhone 14"}
+enabled = false
+reason = "rollout"
+
+[[moment.row]]
+id = "rolled-back.sp-internal-tester"
+kind = "evaluate"
+feature = "safety rollback"
+tolerance = "exact"
+user = "sp-internal-tester"
+context = {device_id = "sp-internal-tester", os = "iOS", os_version = "17.4.0", app_version = "3.2.1", region = "US", tier = "premium", employee = true, device_model = "iPhone 15"}
+enabled = true
+reason = "targeting_rule"
+
+[[moment.row]]
+id = "rolled-back.rollout-device-075"
+kind = "evaluate"
+feature = "safety rollback"
+tolerance = "exact"
+user = "rollout-device-075"
+context = {app_version = "3.2.0", employee = false}
+enabled = true
+reason = "rollout"
+
+# step 5: the fixed-build rule added beside the employee rule.
+[[moment]]
+name = "fixed-build"
+source = "api"
+
+[[moment.row]]
+id = "fixed-build.flag"
+kind = "flag"
+feature = "semantic-version targeting"
+tolerance = "exact"
+status = "active"
+rollout_percentage = 5
+rules = [[["employee", "equals", true]], [["app_version", "semver_gte", "3.2.1"]]]
+
+[[moment.row]]
+id = "fixed-build.schedule"
+kind = "schedule"
+feature = "safety rollback"
+tolerance = "exact"
+status = "paused"
+stages = [5, 25, 50, 100]
+in_progress = [2]
+
+[[moment.row]]
+id = "fixed-build.sp-iphone-15-us-premium"
+kind = "evaluate"
+feature = "semantic-version targeting"
+tolerance = "exact"
+user = "sp-iphone-15-us-premium"
+context = {device_id = "sp-iphone-15-us-premium", os = "iOS", os_version = "17.4.0", app_version = "3.2.1", region = "US", tier = "premium", employee = false, device_model = "iPhone 15"}
+enabled = true
+reason = "targeting_rule"
+
+[[moment.row]]
+id = "fixed-build.sp-pixel-7-de-free"
+kind = "evaluate"
+feature = "safety rollback"
+tolerance = "exact"
+user = "sp-pixel-7-de-free"
+context = {device_id = "sp-pixel-7-de-free", os = "Android", os_version = "14.0.0", app_version = "3.2.0", region = "DE", tier = "free", employee = false, device_model = "Pixel 7"}
+enabled = false
+reason = "rollout"
+
+[[moment.row]]
+id = "fixed-build.sp-galaxy-s10-us-premium"
+kind = "evaluate"
+feature = "safety rollback"
+tolerance = "exact"
+user = "sp-galaxy-s10-us-premium"
+context = {device_id = "sp-galaxy-s10-us-premium", os = "Android", os_version = "12.0.0", app_version = "3.1.0", region = "US", tier = "premium", employee = false, device_model = "Galaxy S10"}
+enabled = false
+reason = "rollout"
+
+[[moment.row]]
+id = "fixed-build.sp-galaxy-s10-us-premium@3.2.1"
+kind = "evaluate"
+feature = "semantic-version targeting"
+tolerance = "exact"
+user = "sp-galaxy-s10-us-premium"
+context = {device_id = "sp-galaxy-s10-us-premium", os = "Android", os_version = "12.0.0", app_version = "3.2.1", region = "US", tier = "premium", employee = false, device_model = "Galaxy S10"}
+enabled = true
+reason = "targeting_rule"
+
+[[moment.row]]
+id = "fixed-build.sp-iphone-14-gb-free"
+kind = "evaluate"
+feature = "safety rollback"
+tolerance = "exact"
+user = "sp-iphone-14-gb-free"
+context = {device_id = "sp-iphone-14-gb-free", os = "iOS", os_version = "16.7.0", app_version = "3.2.0", region = "GB", tier = "free", employee = false, device_model = "iPhone 14"}
+enabled = false
+reason = "rollout"
+
+[[moment.row]]
+id = "fixed-build.sp-internal-tester"
+kind = "evaluate"
+feature = "targeting rules"
+tolerance = "exact"
+user = "sp-internal-tester"
+context = {device_id = "sp-internal-tester", os = "iOS", os_version = "17.4.0", app_version = "3.2.1", region = "US", tier = "premium", employee = true, device_model = "iPhone 15"}
+enabled = true
+reason = "targeting_rule"
+
+[[moment.row]]
+id = "fixed-build.rollout-device-075"
+kind = "evaluate"
+feature = "safety rollback"
+tolerance = "exact"
+user = "rollout-device-075"
+context = {app_version = "3.2.0", employee = false}
+enabled = true
+reason = "rollout"
+
+# step 6: the schedule resumed and advanced to stage 3.
+[[moment]]
+name = "half"
+source = "api"
+
+[[moment.row]]
+id = "half.flag"
+kind = "flag"
+feature = "resume"
+tolerance = "exact"
+status = "active"
+rollout_percentage = 50
+rules = [[["employee", "equals", true]], [["app_version", "semver_gte", "3.2.1"]]]
+
+[[moment.row]]
+id = "half.schedule"
+kind = "schedule"
+feature = "resume"
+tolerance = "exact"
+status = "active"
+stages = [5, 25, 50, 100]
+in_progress = [3]
+
+[[moment.row]]
+id = "half.sp-iphone-15-us-premium"
+kind = "evaluate"
+feature = "semantic-version targeting"
+tolerance = "exact"
+user = "sp-iphone-15-us-premium"
+context = {device_id = "sp-iphone-15-us-premium", os = "iOS", os_version = "17.4.0", app_version = "3.2.1", region = "US", tier = "premium", employee = false, device_model = "iPhone 15"}
+enabled = true
+reason = "targeting_rule"
+
+[[moment.row]]
+id = "half.sp-pixel-7-de-free"
+kind = "evaluate"
+feature = "resume"
+tolerance = "exact"
+user = "sp-pixel-7-de-free"
+context = {device_id = "sp-pixel-7-de-free", os = "Android", os_version = "14.0.0", app_version = "3.2.0", region = "DE", tier = "free", employee = false, device_model = "Pixel 7"}
+enabled = true
+reason = "rollout"
+
+[[moment.row]]
+id = "half.sp-galaxy-s10-us-premium"
+kind = "evaluate"
+feature = "resume"
+tolerance = "exact"
+user = "sp-galaxy-s10-us-premium"
+context = {device_id = "sp-galaxy-s10-us-premium", os = "Android", os_version = "12.0.0", app_version = "3.1.0", region = "US", tier = "premium", employee = false, device_model = "Galaxy S10"}
+enabled = true
+reason = "rollout"
+
+[[moment.row]]
+id = "half.sp-galaxy-s10-us-premium@3.2.1"
+kind = "evaluate"
+feature = "semantic-version targeting"
+tolerance = "exact"
+user = "sp-galaxy-s10-us-premium"
+context = {device_id = "sp-galaxy-s10-us-premium", os = "Android", os_version = "12.0.0", app_version = "3.2.1", region = "US", tier = "premium", employee = false, device_model = "Galaxy S10"}
+enabled = true
+reason = "targeting_rule"
+
+[[moment.row]]
+id = "half.sp-iphone-14-gb-free"
+kind = "evaluate"
+feature = "resume"
+tolerance = "exact"
+user = "sp-iphone-14-gb-free"
+context = {device_id = "sp-iphone-14-gb-free", os = "iOS", os_version = "16.7.0", app_version = "3.2.0", region = "GB", tier = "free", employee = false, device_model = "iPhone 14"}
+enabled = false
+reason = "rollout"
+
+[[moment.row]]
+id = "half.sp-internal-tester"
+kind = "evaluate"
+feature = "targeting rules"
+tolerance = "exact"
+user = "sp-internal-tester"
+context = {device_id = "sp-internal-tester", os = "iOS", os_version = "17.4.0", app_version = "3.2.1", region = "US", tier = "premium", employee = true, device_model = "iPhone 15"}
+enabled = true
+reason = "targeting_rule"
+
+[[moment.row]]
+id = "half.rollout-device-075"
+kind = "evaluate"
+feature = "resume"
+tolerance = "exact"
+user = "rollout-device-075"
+context = {app_version = "3.2.0", employee = false}
+enabled = true
+reason = "rollout"
+
+# step 7: stage 4 completed, the rules removed.
+[[moment]]
+name = "complete"
+source = "api"
+
+[[moment.row]]
+id = "complete.flag"
+kind = "flag"
+feature = "rollout schedule"
+tolerance = "exact"
+status = "active"
+rollout_percentage = 100
+rules = []
+
+[[moment.row]]
+id = "complete.schedule"
+kind = "schedule"
+feature = "rollout schedule"
+tolerance = "exact"
+status = "completed"
+stages = [5, 25, 50, 100]
+in_progress = []
+
+[[moment.row]]
+id = "complete.sp-iphone-15-us-premium"
+kind = "evaluate"
+feature = "rollout schedule"
+tolerance = "exact"
+user = "sp-iphone-15-us-premium"
+context = {device_id = "sp-iphone-15-us-premium", os = "iOS", os_version = "17.4.0", app_version = "3.2.1", region = "US", tier = "premium", employee = false, device_model = "iPhone 15"}
+enabled = true
+reason = "rollout"
+
+[[moment.row]]
+id = "complete.sp-pixel-7-de-free"
+kind = "evaluate"
+feature = "rollout schedule"
+tolerance = "exact"
+user = "sp-pixel-7-de-free"
+context = {device_id = "sp-pixel-7-de-free", os = "Android", os_version = "14.0.0", app_version = "3.2.0", region = "DE", tier = "free", employee = false, device_model = "Pixel 7"}
+enabled = true
+reason = "rollout"
+
+[[moment.row]]
+id = "complete.sp-galaxy-s10-us-premium"
+kind = "evaluate"
+feature = "rollout schedule"
+tolerance = "exact"
+user = "sp-galaxy-s10-us-premium"
+context = {device_id = "sp-galaxy-s10-us-premium", os = "Android", os_version = "12.0.0", app_version = "3.1.0", region = "US", tier = "premium", employee = false, device_model = "Galaxy S10"}
+enabled = true
+reason = "rollout"
+
+[[moment.row]]
+id = "complete.sp-galaxy-s10-us-premium@3.2.1"
+kind = "evaluate"
+feature = "rollout schedule"
+tolerance = "exact"
+user = "sp-galaxy-s10-us-premium"
+context = {device_id = "sp-galaxy-s10-us-premium", os = "Android", os_version = "12.0.0", app_version = "3.2.1", region = "US", tier = "premium", employee = false, device_model = "Galaxy S10"}
+enabled = true
+reason = "rollout"
+
+[[moment.row]]
+id = "complete.sp-iphone-14-gb-free"
+kind = "evaluate"
+feature = "rollout schedule"
+tolerance = "exact"
+user = "sp-iphone-14-gb-free"
+context = {device_id = "sp-iphone-14-gb-free", os = "iOS", os_version = "16.7.0", app_version = "3.2.0", region = "GB", tier = "free", employee = false, device_model = "iPhone 14"}
+enabled = true
+reason = "rollout"
+
+[[moment.row]]
+id = "complete.sp-internal-tester"
+kind = "evaluate"
+feature = "rollout schedule"
+tolerance = "exact"
+user = "sp-internal-tester"
+context = {device_id = "sp-internal-tester", os = "iOS", os_version = "17.4.0", app_version = "3.2.1", region = "US", tier = "premium", employee = true, device_model = "iPhone 15"}
+enabled = true
+reason = "rollout"
+
+[[moment.row]]
+id = "complete.rollout-device-075"
+kind = "evaluate"
+feature = "rollout schedule"
+tolerance = "exact"
+user = "rollout-device-075"
+context = {app_version = "3.2.0", employee = false}
+enabled = true
+reason = "rollout"
+
+# The adoption scenario's history plan: per day after the release, the devices
+# that arrived and those of them on 3.2.1 (each device's first assign).
+[[moment]]
+name = "plan"
+source = "plan"
+
+[[moment.row]]
+id = "plan.day-00"
+kind = "plan_share"
+feature = "adoption curve"
+tolerance = "exact"
+day = 0
+arrived = 416
+on_version = 1
+
+[[moment.row]]
+id = "plan.day-01"
+kind = "plan_share"
+feature = "adoption curve"
+tolerance = "exact"
+day = 1
+arrived = 463
+on_version = 7
+
+[[moment.row]]
+id = "plan.day-02"
+kind = "plan_share"
+feature = "adoption curve"
+tolerance = "exact"
+day = 2
+arrived = 405
+on_version = 17
+
+[[moment.row]]
+id = "plan.day-03"
+kind = "plan_share"
+feature = "adoption curve"
+tolerance = "exact"
+day = 3
+arrived = 402
+on_version = 26
+
+[[moment.row]]
+id = "plan.day-04"
+kind = "plan_share"
+feature = "adoption curve"
+tolerance = "exact"
+day = 4
+arrived = 402
+on_version = 66
+
+[[moment.row]]
+id = "plan.day-05"
+kind = "plan_share"
+feature = "adoption curve"
+tolerance = "exact"
+day = 5
+arrived = 399
+on_version = 141
+
+[[moment.row]]
+id = "plan.day-06"
+kind = "plan_share"
+feature = "adoption curve"
+tolerance = "exact"
+day = 6
+arrived = 404
+on_version = 242
+
+[[moment.row]]
+id = "plan.day-07"
+kind = "plan_share"
+feature = "adoption curve"
+tolerance = "exact"
+day = 7
+arrived = 445
+on_version = 325
+
+[[moment.row]]
+id = "plan.day-08"
+kind = "plan_share"
+feature = "adoption curve"
+tolerance = "exact"
+day = 8
+arrived = 385
+on_version = 283
+
+[[moment.row]]
+id = "plan.day-09"
+kind = "plan_share"
+feature = "adoption curve"
+tolerance = "exact"
+day = 9
+arrived = 432
+on_version = 323
+
+[[moment.row]]
+id = "plan.day-10"
+kind = "plan_share"
+feature = "adoption curve"
+tolerance = "exact"
+day = 10
+arrived = 423
+on_version = 336
+
+[[moment.row]]
+id = "plan.day-11"
+kind = "plan_share"
+feature = "adoption curve"
+tolerance = "exact"
+day = 11
+arrived = 406
+on_version = 323
+
+[[moment.row]]
+id = "plan.day-12"
+kind = "plan_share"
+feature = "adoption curve"
+tolerance = "exact"
+day = 12
+arrived = 436
+on_version = 356
+
+[[moment.row]]
+id = "plan.day-13"
+kind = "plan_share"
+feature = "adoption curve"
+tolerance = "exact"
+day = 13
+arrived = 423
+on_version = 340
+
+[[moment.row]]
+id = "plan.day-14"
+kind = "plan_share"
+feature = "adoption curve"
+tolerance = "exact"
+day = 14
+arrived = 453
+on_version = 382

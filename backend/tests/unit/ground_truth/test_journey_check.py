@@ -1,0 +1,841 @@
+"""The journey checker (``tests/ground_truth/journey_check.py``) against a fake
+server (httpx's MockTransport), with no database and no network.
+
+The fake server tells the version-gated rollout as the product does at each
+moment: the flag, its schedule, its safety config and audit history, and its
+evaluations by the flag hash. Against it the checker passes every moment;
+against each of a list of defects (a matched rule ignored, ``<=`` for ``<``,
+the experiment hash, a rollback that turns the flag off, ...) some row fails,
+and every row of the key fails under at least one of them, so no row passes
+for any answer. The checker sends GET only, paced under 200 a minute, each
+credential only in its own header; it exits 0, 1, 2 or 4 as documented, and
+refuses before connecting when a credential is missing. Time is a fake clock.
+"""
+
+from __future__ import annotations
+
+import importlib
+import io
+import json
+import os
+import subprocess
+import sys
+import uuid
+from dataclasses import dataclass, field, replace
+from typing import Any
+
+import httpx
+import pytest
+
+from backend.tests.unit.ground_truth.library import (
+    LIBRARY_ROOT,
+    generator,
+    hashing,
+    journey,
+    replay,
+)
+from backend.tests.unit.scripts import streampulse_journey as sj
+
+# tests/ground_truth is on sys.path once library is imported.
+journey_check = importlib.import_module("journey_check")
+
+pytestmark = pytest.mark.unit
+
+KEY_PATH = LIBRARY_ROOT / "journeys" / "version-gated-rollout.toml"
+KEY = journey.load(KEY_PATH)
+API_MOMENTS = [m.name for m in KEY.moments if m.source == "api"]
+CHECKER = LIBRARY_ROOT / "journey_check.py"
+#: Nothing listens here.
+DEAD_URL = "http://127.0.0.1:58459"
+#: Stand-ins with no entropy, so no secret scanner mistakes them for one.
+TOKEN = "T" * 40
+API_KEY = "K" * 32
+ENV = {journey_check.TOKEN_VARIABLE: TOKEN, journey_check.API_KEY_VARIABLE: API_KEY}
+
+FLAG_KEY = KEY.flag
+FLAG_ID = str(uuid.uuid5(uuid.NAMESPACE_URL, "journey-check:flag"))
+OTHER_FLAG_ID = str(uuid.uuid5(uuid.NAMESPACE_URL, "journey-check:other-flag"))
+SCHEDULE_ID = str(uuid.uuid5(uuid.NAMESPACE_URL, "journey-check:schedule"))
+CONFIG_ID = str(uuid.uuid5(uuid.NAMESPACE_URL, "journey-check:config"))
+EVALUATE_PATH = journey_check.EVALUATE.format(key=FLAG_KEY)
+STAGES = (5, 25, 50, 100)
+EMPLOYEE = {
+    "id": "grp-employees",
+    "logical_operator": "AND",
+    "conditions": [
+        {"id": "c1", "attribute": "employee", "operator": "equals", "value": True}
+    ],
+}
+FIXED_BUILD = {
+    "id": "grp-fixed-build",
+    "logical_operator": "AND",
+    "conditions": [
+        {
+            "id": "c2",
+            "attribute": "app_version",
+            "operator": "semver_gte",
+            "value": "3.2.1",
+        }
+    ],
+}
+P, R, C = "pending", "in_progress", "completed"
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+        self.sleeps: list[float] = []
+
+    def time(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+@dataclass
+class State:
+    """What the server holds at one moment of the story."""
+
+    status: str = "active"
+    percentage: int = 5
+    groups: tuple[dict[str, Any], ...] = (EMPLOYEE,)
+    schedule: str = "active"
+    stages: tuple[str, ...] = (R, P, P, P)
+    safety_stored: bool = True
+    rollback: dict[str, Any] | None = None
+
+
+ROLLBACK = {
+    "trigger_type": "automatic",
+    "previous_percentage": 25,
+    "new_percentage": 5,
+    "deactivated": False,
+    "paused_schedules": [SCHEDULE_ID],
+}
+HONEST = {
+    # The rollout scheduler's first tick has completed the seed's stage 1
+    # (time-based, started two days ago); stage 2 starts tomorrow.
+    "internal-5": State(stages=(C, P, P, P)),
+    "quarter": State(percentage=25, stages=(C, R, P, P)),
+    "rolled-back": State(schedule="paused", stages=(C, R, P, P), rollback=ROLLBACK),
+    "fixed-build": State(
+        groups=(EMPLOYEE, FIXED_BUILD),
+        schedule="paused",
+        stages=(C, R, P, P),
+        rollback=ROLLBACK,
+    ),
+    "half": State(
+        percentage=50,
+        groups=(EMPLOYEE, FIXED_BUILD),
+        stages=(C, C, R, P),
+        rollback=ROLLBACK,
+    ),
+    "complete": State(
+        percentage=100,
+        groups=(),
+        schedule="completed",
+        stages=(C, C, C, C),
+        rollback=ROLLBACK,
+    ),
+}
+#: Defects in what the server holds, each as the moments it changes.
+STATE_DEFECTS = {
+    "stage started early": {
+        "internal-5": {"percentage": 25, "stages": (C, R, P, P)},
+    },
+    # The seed's state, as before the scheduler's first tick.
+    "scheduler never ticks": {"internal-5": {"stages": (R, P, P, P)}},
+    # An advance that moves nothing: each moment keeps the previous one's stage
+    # and percentage.
+    "stage stuck": {
+        "quarter": {"percentage": 5, "stages": (C, P, P, P)},
+        "half": {"percentage": 5, "stages": (C, R, P, P)},
+        "complete": {"percentage": 50, "schedule": "active", "stages": (C, C, R, P)},
+    },
+    # Nothing in the story turns the flag back on, so it stays off.
+    "rollback deactivates": {
+        moment: {"status": "inactive", "rollback": {**ROLLBACK, "deactivated": True}}
+        for moment in ("rolled-back", "fixed-build", "half", "complete")
+    },
+    "schedule left active": {
+        moment: {"schedule": "active", "rollback": {**ROLLBACK, "paused_schedules": []}}
+        for moment in ("rolled-back", "fixed-build")
+    },
+    "audit percentages swapped": {
+        moment: {
+            "rollback": {**ROLLBACK, "previous_percentage": 5, "new_percentage": 25}
+        }
+        for moment in ("rolled-back", "fixed-build", "half", "complete")
+    },
+    "default safety config": {moment: {"safety_stored": False} for moment in HONEST},
+    "rules kept": {"complete": {"groups": (EMPLOYEE, FIXED_BUILD)}},
+}
+#: Defects in how the server evaluates a flag.
+EVALUATION_DEFECTS = (
+    "rule ignored",
+    "rule matches every device",
+    "<=",
+    "experiment hash",
+)
+
+
+def story(moment: str, defect: str | None = None) -> State:
+    return replace(HONEST[moment], **STATE_DEFECTS.get(defect, {}).get(moment, {}))
+
+
+def _semver(text: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in text.split("."))
+
+
+def _group_matches(group: dict[str, Any], context: dict[str, Any]) -> bool:
+    for condition in group["conditions"]:
+        attribute, value = condition["attribute"], condition["value"]
+        if attribute not in context:
+            return False
+        if condition["operator"] == "equals" and context[attribute] != value:
+            return False
+        if condition["operator"] == "semver_gte" and _semver(context[attribute]) < (
+            _semver(value)
+        ):
+            return False
+    return True
+
+
+def serve(state: State, user: str, context: dict[str, Any], defect: str | None):
+    """``(enabled, reason)``: the flag as the server evaluates it."""
+    if state.status != "active":
+        return False, "inactive"
+    matched = any(_group_matches(g, context) for g in state.groups)
+    if defect == "rule matches every device":
+        matched = bool(state.groups)
+    if matched and defect != "rule ignored":
+        return True, "targeting_rule"  # the story's rules carry no percentage
+    if defect == "experiment hash":
+        bucket = hashing.bucket(user, FLAG_KEY)
+    else:
+        bucket = hashing.flag_bucket(user, FLAG_KEY)
+    if state.percentage <= 0:
+        return False, "rollout"
+    if state.percentage >= 100:
+        return True, "rollout"
+    inside = bucket <= state.percentage if defect == "<=" else bucket < state.percentage
+    return inside, "rollout"
+
+
+def _audit(state: State) -> list[dict[str, Any]]:
+    """The flag's audit history, newest first as the route orders it; an older
+    rollback, from a run before this one, comes first, so only the times say
+    which is newest."""
+    entries = [
+        {
+            "action_type": "safety_rollback",
+            "timestamp": "2026-11-20T10:00:00",
+            "new_value": json.dumps(
+                {
+                    "previous_percentage": 50,
+                    "new_percentage": 5,
+                    "deactivated": True,
+                    "paused_schedules": [],
+                }
+            ),
+        },
+        {
+            "action_type": "update",
+            "timestamp": "2026-11-29T12:00:00",
+            "new_value": "{}",
+        },
+    ]
+    if state.rollback is not None:
+        entries.append(
+            {
+                "action_type": "safety_rollback",
+                "timestamp": "2026-11-29T11:00:00.250000",
+                "new_value": json.dumps(state.rollback, sort_keys=True),
+            }
+        )
+    return entries
+
+
+@dataclass
+class FakeServer:
+    """The routes the checker reads, answering the story at ``moment``.
+    ``script`` holds answers to give first, per path: an ``httpx.Response`` or
+    an exception to raise."""
+
+    clock: Clock
+    moment: str = "internal-5"
+    defect: str | None = None
+    sent: list[tuple[float, httpx.Request]] = field(default_factory=list)
+    script: dict[str, list[Any]] = field(default_factory=dict)
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.sent.append((self.clock.now, request))
+        path = request.url.path
+        if self.script.get(path):
+            answer = self.script[path].pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        state = story(self.moment, self.defect)
+        params = request.url.params
+        if path == EVALUATE_PATH:
+            if request.headers.get("X-API-Key") != API_KEY:
+                return httpx.Response(401, json={"detail": "API key missing"})
+            context = json.loads(params["context"])
+            enabled, reason = serve(state, params["user_id"], context, self.defect)
+            return httpx.Response(
+                200,
+                json={
+                    "key": FLAG_KEY,
+                    "enabled": enabled,
+                    "value": enabled,
+                    "value_type": "boolean",
+                    "config": None,
+                    "reason": reason,
+                },
+            )
+        if request.headers.get("Authorization") != f"Bearer {TOKEN}":
+            return httpx.Response(401, json={"detail": "Not authenticated"})
+        if path == journey_check.FLAGS:
+            assert params["search"] == FLAG_KEY
+            return httpx.Response(
+                200,
+                json={
+                    "items": [
+                        {"id": OTHER_FLAG_ID, "key": f"{FLAG_KEY}_beta"},
+                        {"id": FLAG_ID, "key": FLAG_KEY},
+                    ],
+                    "total": 2,
+                },
+            )
+        if path == journey_check.FLAG.format(id=FLAG_ID):
+            rules = (
+                {"logical_operator": "OR", "groups": list(state.groups)}
+                if state.groups
+                else {}
+            )
+            return httpx.Response(
+                200,
+                json={
+                    "id": FLAG_ID,
+                    "key": FLAG_KEY,
+                    "status": state.status,
+                    "is_active": state.status == "active",
+                    "rollout_percentage": state.percentage,
+                    "targeting_rules": rules,
+                },
+            )
+        if path == journey_check.SCHEDULES:
+            items = []
+            if params.get("feature_flag_id") == FLAG_ID:
+                stages = [
+                    {"stage_order": n, "target_percentage": t, "status": s}
+                    for n, (t, s) in enumerate(zip(STAGES, state.stages), 1)
+                ]
+                items = [
+                    {
+                        "id": SCHEDULE_ID,
+                        "feature_flag_id": FLAG_ID,
+                        "status": state.schedule,
+                        "stages": stages[::-1],
+                    }
+                ]
+            return httpx.Response(200, json={"items": items, "total": len(items)})
+        if path == journey_check.SAFETY.format(id=FLAG_ID):
+            if state.safety_stored:
+                body = {
+                    "id": CONFIG_ID,
+                    "feature_flag_id": FLAG_ID,
+                    "enabled": True,
+                    "rollback_percentage": 5,
+                    "metrics": {
+                        "error_rate": {
+                            "warning_threshold": 0.02,
+                            "critical_threshold": 0.05,
+                            "comparison_type": "greater_than",
+                        }
+                    },
+                }
+            else:
+                body = {
+                    "id": journey.NIL_ID,
+                    "feature_flag_id": FLAG_ID,
+                    "enabled": True,
+                    "rollback_percentage": 0,
+                    "metrics": {},
+                }
+            return httpx.Response(200, json=body)
+        if path == journey_check.AUDIT.format(id=FLAG_ID):
+            return httpx.Response(200, json=_audit(state))
+        return httpx.Response(404, json={"detail": "Not Found"})
+
+    def paths(self) -> list[str]:
+        return [request.url.path for _, request in self.sent]
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+def server(clock: Clock) -> FakeServer:
+    return FakeServer(clock)
+
+
+def run(
+    server: FakeServer,
+    clock: Clock,
+    *args: str,
+    moment: str = "internal-5",
+    environ: dict[str, str] | None = None,
+    key: str | os.PathLike = KEY_PATH,
+    url: str = DEAD_URL,
+) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    argv = [str(key), "--moment", moment, "--api-url", url, "--profile", "core", *args]
+    code = journey_check.main(
+        argv,
+        environ=ENV if environ is None else environ,
+        transport=httpx.MockTransport(server),
+        clock=clock.time,
+        sleep=clock.sleep,
+        out=out,
+        err=err,
+    )
+    return code, out.getvalue(), err.getvalue()
+
+
+# ---------------------------------------------------------------------------
+# An honest server passes; each defect fails a row; every row fails under one
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("moment", API_MOMENTS)
+def test_an_honest_server_passes_every_moment(server, clock, moment):
+    server.moment = moment
+    code, out, err = run(server, clock, moment=moment)
+    rows = len(KEY.moment(moment).rows)
+    assert (code, err) == (0, ""), out + err
+    assert out.splitlines()[-2:] == [f"{rows} of {rows} assertions passed", "PASS"]
+
+
+def _failed_rows(moment: str, defect: str | None, clock: Clock) -> set[str]:
+    server = FakeServer(clock, moment=moment, defect=defect)
+    with httpx.Client(
+        base_url=DEAD_URL, transport=httpx.MockTransport(server)
+    ) as client:
+        reader = journey_check.Reader(
+            client,
+            FLAG_KEY,
+            token=TOKEN,
+            api_key=API_KEY,
+            clock=clock.time,
+            sleep=clock.sleep,
+        )
+        observations = reader.observe(KEY.moment(moment))
+    report = journey.judge(KEY, KEY.moment(moment), observations, profile="core")
+    return {v.row_id for v in report.verdicts if not v.passed}
+
+
+def _plan_failures(lines: list[str]) -> set[str]:
+    plan = KEY.moment("plan")
+    # Any start line: the defect is the plan's content, not its name.
+    shares = journey.plan_adoption(lines, KEY.planted.version, expect={})
+    report = journey.judge(
+        KEY, plan, journey.observe_plan(plan, shares), profile="core"
+    )
+    return {v.row_id for v in report.verdicts if not v.passed}
+
+
+def test_every_row_fails_under_at_least_one_defect(clock):
+    for moment in API_MOMENTS:
+        assert _failed_rows(moment, None, clock) == set(), moment
+    honest_plan = sj.plan_text(scenario=sj.ADOPTION, days=KEY.planted.days)
+    assert _plan_failures(honest_plan.splitlines()) == set()
+
+    moved: dict[str, set[str]] = {}
+    for defect in (*STATE_DEFECTS, *EVALUATION_DEFECTS):
+        moved[defect] = set().union(
+            *(_failed_rows(moment, defect, clock) for moment in API_MOMENTS)
+        )
+    # A plan with no adoption curve: the same arrivals, a fifth of them on
+    # 3.2.1 from the first day.
+    baseline = sj.plan_text(scenario=sj.BASELINE, days=KEY.planted.days)
+    moved["baseline plan"] = _plan_failures(baseline.splitlines())
+
+    caught = set().union(*moved.values())
+    still = [
+        f"{row.id} does not move"
+        for moment in KEY.moments
+        for row in moment.rows
+        if row.id not in caught
+    ]
+    assert still == [], "\n".join(still)
+    idle = [defect for defect, rows in moved.items() if not rows]
+    assert idle == [], f"defects that fail no row: {idle}"
+
+
+# ---------------------------------------------------------------------------
+# What the checker sends
+# ---------------------------------------------------------------------------
+
+
+def test_the_checker_sends_get_only(server, clock):
+    for moment in API_MOMENTS:
+        server.moment = moment
+        run(server, clock, moment=moment)
+    assert server.sent
+    assert {request.method for _, request in server.sent} == {"GET"}
+
+
+def test_each_credential_goes_only_in_its_own_header(server, clock):
+    outputs = []
+    for moment in API_MOMENTS:
+        server.moment = moment
+        code, out, err = run(server, clock, moment=moment)
+        assert code == 0
+        outputs.append(out + err)
+    for _, request in server.sent:
+        assert TOKEN not in str(request.url) and API_KEY not in str(request.url)
+        if request.url.path == EVALUATE_PATH:
+            assert request.headers["X-API-Key"] == API_KEY
+            assert "Authorization" not in request.headers
+        else:
+            assert request.headers["Authorization"] == f"Bearer {TOKEN}"
+            assert "X-API-Key" not in request.headers
+        for name, value in request.headers.items():
+            if name.lower() not in ("authorization", "x-api-key"):
+                assert TOKEN not in value and API_KEY not in value
+    text = "".join(outputs)
+    assert TOKEN not in text and API_KEY not in text
+
+
+def test_the_reads_are_paced_under_200_a_minute(server, clock):
+    run(server, clock, moment="half")
+    times = [at for at, _ in server.sent]
+    # The flag list, the flag, its schedule and seven evaluations.
+    assert len(times) == 10
+    gaps = [later - earlier for earlier, later in zip(times, times[1:])]
+    assert min(gaps) >= journey_check.MIN_INTERVAL - 1e-9
+    assert 60 / journey_check.MIN_INTERVAL < 200
+
+
+@dataclass
+class LateScheduler(FakeServer):
+    """The seed's schedule (stage 1 in progress) for the first ``late`` reads
+    of the schedule list, the scheduler's first tick after that."""
+
+    late: int = 3
+    schedule_reads: int = 0
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == journey_check.SCHEDULES:
+            self.schedule_reads += 1
+            unsettled = self.schedule_reads <= self.late
+            self.defect = "scheduler never ticks" if unsettled else None
+        return super().__call__(request)
+
+
+def test_a_settling_moment_waits_for_the_scheduler_s_first_tick(clock):
+    server = LateScheduler(clock, late=3)
+    started = clock.now
+    code, out, _ = run(server, clock)
+    assert code == 0, out
+    assert out.splitlines()[-2:] == ["9 of 9 assertions passed", "PASS"]
+    assert server.schedule_reads == 4
+    assert clock.sleeps.count(journey_check.SETTLE_INTERVAL) == 3
+    # Every other read is made once, after the schedule settled.
+    assert server.paths().count(EVALUATE_PATH) == 6
+    assert server.paths().count(journey_check.FLAGS) == 1
+    assert clock.now - started < KEY.moment("internal-5").settle_seconds
+
+
+def test_a_schedule_that_never_settles_fails_once_the_wait_is_over(clock):
+    server = LateScheduler(clock, late=10_000)
+    settle = KEY.moment("internal-5").settle_seconds
+    started = clock.now
+    code, out, _ = run(server, clock)
+    assert code == 1
+    assert "FAIL internal-5.schedule: in_progress expected [], got [1]" in out
+    assert out.splitlines()[-2:] == ["8 of 9 assertions passed", "FAIL"]
+    assert server.schedule_reads <= settle / journey_check.SETTLE_INTERVAL + 2
+    assert settle <= clock.now - started < settle + 60
+
+
+def test_each_read_is_made_once_and_only_those_the_moment_needs(server, clock):
+    server.moment = "rolled-back"
+    run(server, clock, moment="rolled-back")
+    paths = server.paths()
+    assert paths.count(journey_check.FLAGS) == 1
+    assert paths.count(journey_check.SCHEDULES) == 1
+    assert paths.count(journey_check.AUDIT.format(id=FLAG_ID)) == 1
+    assert journey_check.SAFETY.format(id=FLAG_ID) not in paths
+    assert paths.count(EVALUATE_PATH) == 6
+
+
+# ---------------------------------------------------------------------------
+# Exit statuses
+# ---------------------------------------------------------------------------
+
+
+def test_a_429_fails_its_row_naming_the_route_and_is_not_sent_again(server, clock):
+    server.script[EVALUATE_PATH] = [
+        httpx.Response(429, json={"detail": "Too Many Requests"})
+    ]
+    code, out, _ = run(server, clock)
+    assert code == 1
+    assert (
+        "FAIL internal-5.sp-iphone-15-us-premium: GET"
+        " /api/v1/feature-flags/evaluate/{key} answered 429" in out
+    )
+    assert out.splitlines()[-2:] == ["8 of 9 assertions passed", "FAIL"]
+    assert server.paths().count(EVALUATE_PATH) == 6
+
+
+def test_a_flag_list_that_fails_fails_the_rows_that_need_it(server, clock):
+    server.script[journey_check.FLAGS] = [httpx.Response(500, json={})]
+    code, out, _ = run(server, clock)
+    assert code == 1
+    for row in ("flag", "schedule", "safety-config"):
+        assert f"FAIL internal-5.{row}: GET /api/v1/feature-flags/ answered 500" in out
+
+
+def test_no_answer_exits_4(server, clock):
+    server.script[journey_check.FLAGS] = [httpx.ConnectError("connection refused")]
+    code, out, err = run(server, clock)
+    assert code == 4 and out == ""
+    assert (
+        err == "unreachable: GET /api/v1/feature-flags/ got no answer (ConnectError)\n"
+    )
+
+
+def test_a_missing_credential_exits_2_before_any_request(server, clock):
+    for environ in ({}, {journey_check.TOKEN_VARIABLE: TOKEN}):
+        code, out, err = run(server, clock, environ=environ)
+        assert code == 2 and out == ""
+        assert journey_check.API_KEY_VARIABLE in err
+    assert server.sent == []
+
+
+def test_no_api_url_exits_2_before_any_request(server, clock, capsys):
+    out, err = io.StringIO(), io.StringIO()
+    argv = [str(KEY_PATH), "--moment", "internal-5", "--profile", "core"]
+    code = journey_check.main(
+        argv,
+        environ=ENV,
+        transport=httpx.MockTransport(server),
+        clock=clock.time,
+        sleep=clock.sleep,
+        out=out,
+        err=err,
+    )
+    assert code == 2
+    assert "--api-url" in capsys.readouterr().err
+    assert server.sent == []
+
+
+#: Each URL breaks one rule only, so each clause of the check has its own case.
+REFUSED_URLS = {
+    "a user": "http://reader:pw-placeholder@127.0.0.1:58459",
+    "a path": "http://127.0.0.1:58459/api",
+    "a query": "http://127.0.0.1:58459/?x=1",
+    "a fragment": "http://127.0.0.1:58459/#top",
+    "another scheme": "ftp://127.0.0.1:58459",
+    "no scheme": "127.0.0.1:58459",
+}
+
+
+@pytest.mark.parametrize(
+    "url", list(REFUSED_URLS.values()), ids=list(REFUSED_URLS.keys())
+)
+def test_a_url_with_a_user_path_query_fragment_or_other_scheme_is_refused(
+    server, clock, url
+):
+    code, out, err = run(server, clock, url=url)
+    assert code == 2 and out == ""
+    assert "pw-placeholder" not in err
+    assert server.sent == []
+
+
+def test_a_url_with_a_trailing_slash_is_accepted(server, clock):
+    code, out, _ = run(server, clock, url=DEAD_URL + "/")
+    assert code == 0, out
+
+
+@pytest.mark.parametrize(
+    "variable,value",
+    [
+        (journey_check.TOKEN_VARIABLE, "T" * 39 + "é"),
+        (journey_check.API_KEY_VARIABLE, "K" * 31 + "é"),
+        (journey_check.API_KEY_VARIABLE, "K" * 16 + " " + "K" * 15),
+        (journey_check.TOKEN_VARIABLE, "T" * 20 + "\n" + "T" * 19),
+    ],
+    ids=[
+        "non-ASCII token",
+        "non-ASCII key",
+        "key with a space",
+        "token with a newline",
+    ],
+)
+def test_a_credential_that_is_not_printable_ascii_exits_2_before_any_request(
+    server, clock, variable, value
+):
+    code, out, err = run(server, clock, environ={**ENV, variable: value})
+    assert code == 2 and out == ""
+    assert err.startswith(f"refused: {variable} must be printable ASCII")
+    assert value not in err and value[:8] not in err
+    assert server.sent == []
+
+
+def test_the_client_takes_nothing_from_the_environment(server, clock, monkeypatch):
+    made: list[dict] = []
+    real = journey_check.httpx.Client
+
+    def client(**kwargs):
+        made.append(kwargs)
+        return real(**kwargs)
+
+    monkeypatch.setattr(journey_check.httpx, "Client", client)
+    code, _, _ = run(server, clock)
+    assert code == 0
+    (kwargs,) = made
+    assert kwargs["trust_env"] is False
+    assert kwargs["follow_redirects"] is False
+
+
+def test_a_refused_key_or_moment_exits_2(server, clock, tmp_path):
+    bad = tmp_path / "bad.toml"
+    bad.write_text('owner = "x"\n' + KEY_PATH.read_text(encoding="utf-8"))
+    code, _, err = run(server, clock, key=bad)
+    assert code == 2 and "the key has unknown field 'owner'" in err
+    code, _, err = run(server, clock, moment="day-9")
+    assert code == 2 and "the key has no moment 'day-9'" in err
+    assert server.sent == []
+
+
+def test_a_ledger_the_library_refuses_exits_2(server, clock, tmp_path):
+    bad = tmp_path / "ledger.jsonl"
+    bad.write_text("not a ledger\n")
+    code, out, err = run(server, clock, "--ledger", str(bad))
+    assert code == 2 and out == ""
+    assert err.startswith("refused: the ledger is refused: ")
+    assert server.sent == []
+
+
+def test_a_ledger_the_library_reads_is_accepted(server, clock, tmp_path):
+    scenario = generator.Scenario(
+        name="journey",
+        experiment_key="gt-journey",
+        arms=(generator.Arm("control", 50, 0.3), generator.Arm("treatment", 50, 0.3)),
+        users=10,
+        event_name="purchase",
+        metrics=(generator.Metric("buyers", "purchase", "conversion"),),
+    )
+    good = tmp_path / "ledger.jsonl"
+    good.write_text(replay(generator.simulate(1, scenario)))
+    code, out, _ = run(server, clock, "--ledger", str(good))
+    assert code == 0, out
+
+
+def test_the_plan_moment_reads_the_plan_and_no_server(server, clock, tmp_path):
+    plan = tmp_path / "plan.jsonl"
+    plan.write_text(sj.plan_text(scenario=sj.ADOPTION, days=KEY.planted.days))
+    code, out, err = run(server, clock, "--plan", str(plan), moment="plan", environ={})
+    assert (code, err) == (0, "")
+    assert out.splitlines()[-2:] == ["15 of 15 assertions passed", "PASS"]
+    assert server.sent == []
+
+
+def test_a_plan_moment_without_a_plan_or_with_another_run_s_exits_2(
+    server, clock, tmp_path
+):
+    code, _, err = run(server, clock, moment="plan")
+    assert code == 2 and "give --plan" in err
+    baseline = tmp_path / "plan.jsonl"
+    baseline.write_text(sj.plan_text(scenario=sj.BASELINE, days=KEY.planted.days))
+    code, _, err = run(server, clock, "--plan", str(baseline), moment="plan")
+    assert code == 2
+    assert "start line says scenario 'baseline'; the key says 'adoption'" in err
+
+
+def _daily_key(tmp_path) -> str:
+    text = KEY_PATH.read_text(encoding="utf-8")
+    marker = 'name = "internal-5"\nsource = "api"\n'
+    assert marker in text
+    path = tmp_path / "daily.toml"
+    path.write_text(text.replace(marker, marker + "daily = true\n"))
+    return str(path)
+
+
+def test_a_daily_moment_needs_its_tail_and_a_split_tail_reads_nothing(
+    server, clock, tmp_path
+):
+    daily = _daily_key(tmp_path)
+    code, _, err = run(server, clock, key=daily)
+    assert code == 2 and "is daily" in err
+    split = (
+        "--tail-started",
+        "2026-11-29T23:59:30Z",
+        "--tail-ended",
+        "2026-11-30T00:00:30Z",
+    )
+    code, out, _ = run(server, clock, *split, key=daily)
+    assert code == 1
+    assert out.count("the live tail spans two UTC dates; daily rows not judged") == 9
+    assert server.sent == []
+    same = (
+        "--tail-started",
+        "2026-11-29T00:00:30Z",
+        "--tail-ended",
+        "2026-11-29T23:59:30Z",
+    )
+    code, out, _ = run(server, clock, *same, key=daily)
+    assert code == 0, out
+
+
+def test_a_profile_the_journey_does_not_apply_to(server, clock, tmp_path):
+    text = KEY_PATH.read_text(encoding="utf-8")
+    applies = 'applies_to = ["core", "full"]\n'
+    full_only = tmp_path / "full-only.toml"
+    full_only.write_text(text.replace(applies, 'applies_to = ["full"]\n'))
+    code, out, _ = run(server, clock, key=full_only)
+    assert code == 1 and "gives no reason" in out
+    reason = tmp_path / "with-reason.toml"
+    reason.write_text(
+        text.replace(
+            applies,
+            'applies_to = ["full"]\nnot_applicable = {core = "a full-profile route"}\n',
+        )
+    )
+    code, out, _ = run(server, clock, key=reason)
+    assert code == 0
+    assert "NOT APPLICABLE on core: a full-profile route" in out
+    assert server.sent == []
+
+
+def test_as_a_program_with_no_credentials_it_exits_2_and_connects_nowhere():
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            str(CHECKER),
+            str(KEY_PATH),
+            "--moment",
+            "internal-5",
+            "--api-url",
+            DEAD_URL,
+            "--profile",
+            "core",
+        ],
+        env={"PATH": os.environ.get("PATH", "")},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    # 4 would mean it tried the dead URL.
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert journey_check.TOKEN_VARIABLE in result.stderr
+    assert "unreachable" not in result.stdout + result.stderr
