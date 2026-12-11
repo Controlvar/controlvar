@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import secrets
+import uuid
 from pathlib import Path
 
 import pytest
@@ -16,6 +18,8 @@ from modules.backend.app.warehouse.connectors import (
     is_enabled,
     require_enabled,
 )
+from modules.backend.tests.live_warehouse import harness
+from modules.backend.tests.unit.warehouse import databricks_fake
 
 pytestmark = pytest.mark.unit
 
@@ -25,7 +29,14 @@ RECORDED = Path(__file__).parent / "recorded"
 VENDOR_DOC_ROOTS = {
     "bigquery": ("https://docs.cloud.google.com/", "https://developers.google.com/"),
     "snowflake": ("https://docs.snowflake.com/",),
+    "databricks": ("https://docs.databricks.com/",),
 }
+#: The only ids a committed Databricks recording may hold: the test fake's.
+DATABRICKS_FAKE_IDS = (
+    databricks_fake.WAREHOUSE_ID,
+    databricks_fake.CLIENT_ID,
+    databricks_fake.STATEMENT_ID,
+)
 
 
 #: The connectors whose real check has passed, each enabled by its own pull
@@ -117,3 +128,126 @@ def test_recorded_fixtures_declare_provenance(path):
     vendor = path.relative_to(RECORDED).parts[0]
     assert provenance.get("url", "").startswith(VENDOR_DOC_ROOTS[vendor])
     assert isinstance(provenance.get("note"), str) and provenance["note"].strip()
+
+
+def _databricks_problems(root: Path) -> list:
+    return harness.recorded_databricks_problems(
+        root, DATABRICKS_FAKE_IDS, VENDOR_DOC_ROOTS["databricks"]
+    )
+
+
+def test_committed_databricks_recordings_name_no_workspace_person_or_id():
+    """Every file under recorded/databricks, and any other that names a
+    Databricks run, holds no databricks.com name, @, URL, or UUID or hex id
+    other than the fake's.  One plain test over every file (the function reads
+    them all), so an empty directory is a pass and not a skip."""
+    assert VENDOR_DOC_ROOTS["databricks"] == ("https://docs.databricks.com/",)
+    assert _databricks_problems(RECORDED) == []
+
+
+def _write(root: Path, relative: str, text: str) -> Path:
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _docs_recording(url_tail: str = "api/workspace/statementexecution", **body) -> dict:
+    return {
+        "_provenance": {
+            "source": "vendor documentation",
+            "vendor_docs_row": "Statement Execution API: a submit's answer",
+            "url": VENDOR_DOC_ROOTS["databricks"][0] + url_tail,
+            "note": "Written from the documentation.",
+        },
+        "status": 200,
+        "body": body
+        or {
+            "statement_id": databricks_fake.STATEMENT_ID,
+            "status": {"state": "PENDING"},
+        },
+    }
+
+
+def test_the_databricks_recording_rule_reads_every_file_and_refuses_each_plant(
+    tmp_path,
+):
+    root = tmp_path / "recorded"
+    clean = json.dumps(_docs_recording(), indent=2)
+    _write(root, "databricks/001_post_sql_statements.json", clean)
+    # The harness names a poll by its path: the fake's id, its dashes made "_".
+    fake_name = "002_get_statements_" + databricks_fake.STATEMENT_ID.replace("-", "_")
+    _write(root, f"databricks/{fake_name}.json", clean)
+    _write(root, "snowflake/001_other_vendor.json", '{"v": "a@b"}')  # not ours
+    assert _databricks_problems(root) == []
+
+    root_text = VENDOR_DOC_ROOTS["databricks"][0]
+    planted = {
+        "the documentation root in the body": json.dumps(
+            _docs_recording(note=root_text)
+        ),
+        "an @": json.dumps(_docs_recording(owner="someone@example.org")),
+        "a databricks.com name": json.dumps(
+            _docs_recording(host="x.cloud.databricks.com")
+        ),
+        "an escaped slash": clean.replace(
+            '"status": 200', '"status": 200, "link": "https:\\/\\/x"'
+        ),
+        "an escaped @": clean.replace(
+            '"status": 200', '"status": 200, "a": "x\\u0040y"'
+        ),
+        # A reader that keeps the last of two keys sees only the clean one.
+        "a second url": clean.replace('"url": ', '"url": "b@c", "url": ', 1),
+        "a second body": clean.replace(
+            '"status": 200,', '"body": {"a": "b@c"}, "status": 200,'
+        ),
+        "text after the documentation root": json.dumps(
+            _docs_recording(url_tail="https://example.org/")
+        ),
+        "a workspace host's label": json.dumps(
+            _docs_recording(label=databricks_fake.HOST.split(".", 1)[0])
+        ),
+        "a UUID other than the fake's": json.dumps(
+            _docs_recording(id=str(uuid.uuid4()))
+        ),
+        "a hex id other than the fake's": json.dumps(
+            _docs_recording(id=secrets.token_hex(8))
+        ),
+        "not JSON": clean[:-1],
+    }
+    for name, text in planted.items():
+        case = tmp_path / name.replace(" ", "_").replace("'", "")
+        _write(case, "databricks/001_x.json", text)
+        assert _databricks_problems(case) != [], name
+    # Any file under databricks/, not only *.json, and a Databricks run filed
+    # under another vendor.
+    case = tmp_path / "not_json_suffix"
+    _write(case, "databricks/notes.txt", "owner: someone@example.org")
+    assert _databricks_problems(case) != []
+    case = tmp_path / "filed_elsewhere"
+    misfiled = {
+        "_provenance": {"real_run_id": harness.new_run_id("databricks")},
+        "status": 200,
+        "body": {"host": "x.cloud.databricks.com"},
+    }
+    _write(case, "snowflake/001_x.json", json.dumps(misfiled))
+    assert _databricks_problems(case) != []
+    # Another id in a file name alone, in either form; the contents are clean.
+    for name in (
+        "002_get_statements_" + str(uuid.uuid4()).replace("-", "_"),
+        "002_post_" + str(uuid.uuid4()) + "_cancel",
+    ):
+        _write(tmp_path / name, f"databricks/{name}.json", clean)
+        assert _databricks_problems(tmp_path / name) != [], name
+    # A symbolic link, to a directory or a file: the search does not follow one.
+    elsewhere = tmp_path / "elsewhere"
+    _write(elsewhere, "001_x.json", '{"v": "a@b"}')
+    case = tmp_path / "linked_directory"
+    case.mkdir()
+    (case / "databricks").symlink_to(elsewhere, target_is_directory=True)
+    assert _databricks_problems(case) == ["databricks: is a symbolic link"]
+    case = tmp_path / "linked_file"
+    (case / "databricks").mkdir(parents=True)
+    linked = case / "databricks" / "001_x.json"
+    linked.symlink_to(root / f"databricks/{fake_name}.json")
+    assert _databricks_problems(case) == ["databricks/001_x.json: is a symbolic link"]

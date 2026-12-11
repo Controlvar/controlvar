@@ -38,7 +38,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from modules.backend.app.services import warehouse_runner
+from modules.backend.app.services import warehouse_clients, warehouse_runner
 from modules.backend.app.services.warehouse_query_builder import (
     REDSHIFT_SQL,
     AnalysisWindow,
@@ -57,16 +57,29 @@ from modules.backend.app.warehouse.bigquery import (
     BigQueryConnection,
     parse_service_account_json,
 )
+from modules.backend.app.warehouse.databricks import (
+    STATEMENTS_PATH,
+    TOKEN_PATH,
+    DatabricksAdapter,
+    DatabricksSecret,
+    error_for_http,
+)
 from modules.backend.app.warehouse.deadlines import Deadline
-from modules.backend.app.warehouse.egress import OutboundResponse
+from modules.backend.app.warehouse.egress import (
+    GuardedTransport,
+    OutboundClient,
+    OutboundResponse,
+)
 from modules.backend.app.warehouse.errors import WarehouseError, WarehouseErrorCode
 from modules.backend.app.warehouse.redshift import RedshiftAdapter
 from modules.backend.app.warehouse.snowflake import SnowflakeAdapter
 from modules.backend.tests.live_warehouse import harness, selection
+from modules.backend.tests.unit.warehouse import databricks_fake as dbx_fake
 from modules.backend.tests.unit.warehouse import numeric_fixtures as nf
 from modules.backend.tests.unit.warehouse import redshift_fake as fake
 from modules.backend.tests.unit.warehouse.conftest import FakeClock
 from modules.backend.tests.unit.warehouse.duckdb_adapter import DUCKDB_SQL
+from modules.backend.tests.unit.warehouse.test_databricks import World
 
 pytestmark = pytest.mark.unit
 
@@ -154,11 +167,11 @@ def test_the_marker_collects_every_check():
     run = _pytest("--collect-only", "-q", "-m", selection.MARKER, LIVE)
     assert run.returncode == 0, run.stdout[-3000:] + run.stderr[-3000:]
     names = [i.rsplit("::", 1)[-1] for i in _node_ids(run.stdout)]
-    # The files in name order: test_bigquery_live, test_redshift_live,
-    # test_snowflake_live.
+    # The files in name order: test_bigquery_live, test_databricks_live,
+    # test_redshift_live, test_snowflake_live.
     expected = [
         "test_" + c
-        for target in ("bigquery", "redshift", "snowflake")
+        for target in ("bigquery", "databricks", "redshift", "snowflake")
         for c in harness.EXPECTED_CHECKS[target]
     ]
     assert names == expected
@@ -268,6 +281,42 @@ def test_a_named_live_file_with_the_marker_passes_the_second_gate(tmp_path):
     out = run.stdout + run.stderr
     assert run.returncode == 4, out[-3000:]
     assert harness.ENV_TARGET in out and "without -m" not in out, out[-3000:]
+
+
+#: A request that fails below the connector, its header made from a variable.
+_FAILS_BELOW_THE_CONNECTOR = """
+import os
+from modules.backend.app.warehouse.deadlines import Deadline
+from modules.backend.app.warehouse.egress import GuardedTransport, OutboundClient
+from modules.backend.app.warehouse.egress import exact_host_destination as only
+
+def unreachable(host, port):
+    raise OSError("no route")
+
+def test_sign_in():
+    deadline = Deadline(30)
+    transport = GuardedTransport(deadline, resolver=unreachable, destination_check=only("h.invalid"))
+    header = "Basic " + os.environ["LIVE_TB_VALUE"]
+    with OutboundClient(deadline, warehouse="databricks", transport=transport) as client:
+        client.request("POST", "https://h.invalid/t", headers={"Authorization": header})
+"""
+_LONG = ("--tb=long", "--showlocals", "--full-trace")
+
+
+@pytest.mark.parametrize("flags", [(), _LONG], ids=["default", "long"])
+def test_a_live_session_prints_no_frame_arguments_or_locals(tmp_path, flags):
+    """The live conftest prints every failure short, whatever the command asks."""
+    value = secrets.token_hex(16)
+    test_file = tmp_path / "test_fails_below.py"
+    test_file.write_text(_FAILS_BELOW_THE_CONNECTOR, encoding="utf-8")
+    conftest = "modules.backend.tests.live_warehouse.conftest"
+    run = _pytest(
+        "-q", "-p", conftest, *flags, str(test_file), env={"LIVE_TB_VALUE": value}
+    )
+    out = run.stdout + run.stderr
+    assert run.returncode == 1 and "WarehouseError: unreachable" in out, out[-3000:]
+    assert value not in out
+    assert "in request" in out  # the frame is printed, without its arguments
 
 
 def test_load_config_refusals(tmp_path):
@@ -1046,6 +1095,7 @@ def test_the_preview_check_reads_the_redshift_connectors_answers(
 
 LIVE_FILES = {
     "bigquery": "test_bigquery_live.py",
+    "databricks": "test_databricks_live.py",
     "redshift": "test_redshift_live.py",
     "snowflake": "test_snowflake_live.py",
 }
@@ -1117,6 +1167,25 @@ def test_the_private_calls_the_live_check_makes_still_exist():
                 "_submit",
                 "_wait",
                 "_result",
+                "run_query",
+                "table_columns",
+                "check_connection",
+            ),
+        ),
+        (
+            DatabricksAdapter,
+            (
+                "_client",
+                "_execute",
+                "_submit",
+                "_poll",
+                "_statement_id",
+                "_statement_path",
+                "_url",
+                "_basic",
+                "_bearer",
+                "access_token",
+                "submit_body",
                 "run_query",
                 "table_columns",
                 "check_connection",
@@ -1313,3 +1382,617 @@ def test_new_run_ids_are_distinct_and_name_the_target():
     assert len(ids) == 20
     assert all(re.fullmatch(r"wl-snowflake-\d{8}T\d{6}Z-[0-9a-f]{8}", i) for i in ids)
     assert uuid.UUID(int=0)  # the runner's run id placeholder is a valid UUID
+
+
+# -- Databricks ------------------------------------------------------------------------
+
+#: The ids a committed Databricks recording may hold: the test fake's.
+FAKE_IDS = (dbx_fake.WAREHOUSE_ID, dbx_fake.CLIENT_ID, dbx_fake.STATEMENT_ID)
+
+DBX_CHECKS = (
+    "dbx_sign_in_oauth",
+    "dbx_cold_start",
+    "dbx_scope_status_and_cancel",
+    "dbx_timezone",
+    "dbx_wire_probe",
+    "dbx_table_columns",
+    "dbx_ntz_column",
+    "dbx_ansi_cast",
+    "dbx_load_fidelity",
+    "dbx_preview",
+    "dbx_mean_parity",
+    "dbx_runner_parity",
+    "dbx_missing_grant",
+    "dbx_missing_table",
+    "dbx_wrong_warehouse_id",
+    "dbx_bad_secret",
+    "dbx_create_refused",
+    "dbx_time_limit_and_cancel",
+    "dbx_engine_facts",
+)
+
+
+def test_the_databricks_checks_are_these_in_this_order_with_these_classes():
+    assert harness.EXPECTED_CHECKS["databricks"] == DBX_CHECKS
+    assert len(harness.EXPECTED_CHECKS["databricks"]) == 19
+    assert list(harness.DBX_CHECK_CLASSES) == list(DBX_CHECKS)
+    by_class: dict = {}
+    for name, kind in harness.DBX_CHECK_CLASSES.items():
+        by_class.setdefault(kind, set()).add(name)
+    assert by_class == {
+        "asserted": {
+            "dbx_sign_in_oauth",
+            "dbx_scope_status_and_cancel",
+            "dbx_timezone",
+            "dbx_table_columns",
+            "dbx_load_fidelity",
+            "dbx_preview",
+            "dbx_mean_parity",
+            "dbx_runner_parity",
+            "dbx_ntz_column",
+            "dbx_missing_grant",
+            "dbx_missing_table",
+            "dbx_wrong_warehouse_id",
+            "dbx_bad_secret",
+            "dbx_create_refused",
+            "dbx_time_limit_and_cancel",
+        },
+        "asserted in part": {"dbx_wire_probe", "dbx_ansi_cast"},
+        "recorded": {"dbx_cold_start", "dbx_engine_facts"},
+    }
+    assert [len(by_class[k]) for k in sorted(by_class)] == [15, 2, 2]
+
+
+def test_a_recorded_databricks_check_has_no_assert_and_every_other_one_has_one():
+    tree = ast.parse(
+        (selection.LIVE_DIRECTORY / LIVE_FILES["databricks"]).read_text(
+            encoding="utf-8"
+        )
+    )
+    tests = {
+        node.name[len("test_") :]: node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
+    }
+    assert set(tests) == set(harness.DBX_CHECK_CLASSES)
+    for name, node in tests.items():
+        asserts = sum(isinstance(n, ast.Assert) for n in ast.walk(node))
+        if harness.DBX_CHECK_CLASSES[name] == "recorded":
+            assert asserts == 0, name
+        else:
+            assert asserts > 0, name
+
+
+def _dbx_secret_file(tmp_path: Path, text: str | None = None, mode: int = 0o600):
+    path = tmp_path / "dbx-client-secret"
+    path.write_text((dbx_fake.CLIENT_SECRET if text is None else text) + "\n")
+    os.chmod(path, mode)
+    return path
+
+
+def _dbx_env(tmp_path: Path, **extra: str) -> dict:
+    """A complete (fake) Databricks configuration; the secret is made at run time."""
+    env = {
+        harness.ENV_TARGET: "databricks",
+        harness.ENV_DBX_HOST: dbx_fake.HOST,
+        harness.ENV_DBX_WAREHOUSE_ID: dbx_fake.WAREHOUSE_ID,
+        harness.ENV_DBX_CLIENT_ID: dbx_fake.CLIENT_ID,
+        harness.ENV_DBX_SECRET_FILE: str(_dbx_secret_file(tmp_path)),
+        harness.ENV_DBX_CATALOG: "live",
+        harness.ENV_DBX_SCHEMA: "live_check",
+        harness.ENV_DBX_WAREHOUSE_TIMEOUT: "300",
+    }
+    env.update(extra)
+    return env
+
+
+def test_a_databricks_configuration_loads_and_keeps_its_secret_out_of_sight(
+    tmp_path,
+):
+    config = harness.load_config(_dbx_env(tmp_path))
+    assert isinstance(config, harness.DatabricksLiveConfig)
+    assert config.target == "databricks"
+    assert (config.host, config.warehouse_id, config.client_id) == (
+        dbx_fake.HOST,
+        dbx_fake.WAREHOUSE_ID,
+        dbx_fake.CLIENT_ID,
+    )
+    assert config.client_secret == dbx_fake.CLIENT_SECRET  # the newline is dropped
+    assert (config.catalog, config.schema) == ("live", "live_check")
+    assert config.query_timeout_seconds == harness.DBX_DEFAULT_TIMEOUT_SECONDS
+    assert config.warehouse_timeout_seconds == 300
+    assert harness.config_secrets(config) == [dbx_fake.CLIENT_SECRET]
+    assert set(config.public()) == {
+        "workspace_host",
+        "warehouse_id",
+        "client_id",
+        "catalog",
+        "schema",
+        "query_timeout_seconds",
+        "warehouse_timeout_seconds",
+    }
+    assert dbx_fake.CLIENT_SECRET not in json.dumps(config.public())
+    assert dbx_fake.CLIENT_SECRET not in repr(config)
+    for declared in ("120", "600"):
+        env = _dbx_env(tmp_path, **{harness.ENV_DBX_WAREHOUSE_TIMEOUT: declared})
+        assert harness.load_config(env).warehouse_timeout_seconds == int(declared)
+    env = _dbx_env(tmp_path, **{harness.ENV_DBX_TIMEOUT: "120"})
+    assert harness.load_config(env).query_timeout_seconds == 120
+
+
+def test_a_databricks_session_names_every_missing_variable(tmp_path):
+    with pytest.raises(harness.LiveConfigError) as missing:
+        harness.load_config({harness.ENV_TARGET: "databricks"})
+    for name in harness.DBX_REQUIRED:
+        assert name in str(missing.value)
+    assert harness.ENV_DBX_TIMEOUT not in str(missing.value)  # has a default
+    assert harness.ENV_DBX_WAREHOUSE_TIMEOUT in harness.DBX_REQUIRED
+    for name in harness.DBX_REQUIRED:
+        env = _dbx_env(tmp_path)
+        del env[name]
+        with pytest.raises(harness.LiveConfigError, match="are not set") as one:
+            harness.load_config(env)
+        assert name in str(one.value)
+
+
+#: Each refusal, the setting that causes it, and the words of its own message.
+DBX_REFUSALS = {
+    "an Azure host": (
+        {harness.ENV_DBX_HOST: "adb-1234567890123456.7.azuredatabricks.net"},
+        "is not a Databricks workspace host on AWS",
+    ),
+    "an upper-case host": (
+        {harness.ENV_DBX_HOST: dbx_fake.HOST.upper()},
+        "is not a Databricks workspace host on AWS",
+    ),
+    "the account console's host": (
+        {harness.ENV_DBX_HOST: "accounts.cloud.databricks.com"},
+        "is not a Databricks workspace host on AWS",
+    ),
+    "a warehouse id in upper case": (
+        {harness.ENV_DBX_WAREHOUSE_ID: dbx_fake.WAREHOUSE_ID.upper()},
+        "is not a SQL warehouse id",
+    ),
+    "a client id that is not a UUID": (
+        {harness.ENV_DBX_CLIENT_ID: "live-check-principal"},
+        "is not a service principal's client id",
+    ),
+    "a secret file inside the repository": (
+        {harness.ENV_DBX_SECRET_FILE: str(selection.LIVE_DIRECTORY / "__init__.py")},
+        "names a file inside the repository",
+    ),
+    "a secret file that is not there": (
+        {harness.ENV_DBX_SECRET_FILE: "/nonexistent/dbx-client-secret"},
+        "which is not a file",
+    ),
+    "a secret file others can read": ("mode 0o644", "names a file others can read"),
+    "a secret file its group can read": ("mode 0o640", "names a file others can read"),
+    "an empty secret file": ("text ", "names an empty file"),
+    "a secret too short": ("text short", "does not hold an OAuth secret"),
+    "a secret with a space": (
+        "text two words in a secret",
+        "does not hold an OAuth secret",
+    ),
+    "the system catalog": (
+        {harness.ENV_DBX_CATALOG: "system"},
+        "names a catalog the check may not read",
+    ),
+    "SPARK_CATALOG": (
+        {harness.ENV_DBX_CATALOG: "SPARK_CATALOG"},
+        "names a catalog the check may not read",
+    ),
+    "a schema with a dollar sign": (
+        {harness.ENV_DBX_SCHEMA: "live$check"},
+        "is not a schema name the check can use",
+    ),
+    "a warehouse timeout of 119": (
+        {harness.ENV_DBX_WAREHOUSE_TIMEOUT: "119"},
+        "must be the SQL warehouse's own STATEMENT_TIMEOUT",
+    ),
+    "a warehouse timeout of 601": (
+        {harness.ENV_DBX_WAREHOUSE_TIMEOUT: "601"},
+        "must be the SQL warehouse's own STATEMENT_TIMEOUT",
+    ),
+    "a warehouse timeout that is not a number": (
+        {harness.ENV_DBX_WAREHOUSE_TIMEOUT: "x"},
+        "must be the SQL warehouse's own STATEMENT_TIMEOUT",
+    ),
+    "a statement limit of 121": (
+        {harness.ENV_DBX_TIMEOUT: "121"},
+        "above this check's hard cap of 120",
+    ),
+    "DATABRICKS_TOKEN set": (
+        {"DATABRICKS_TOKEN": "value-" + secrets.token_hex(8)},
+        "Unset DATABRICKS_TOKEN first",
+    ),
+    "DATABRICKS_HOST set": (
+        {"DATABRICKS_HOST": "value-" + secrets.token_hex(8)},
+        "Unset DATABRICKS_HOST first",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(DBX_REFUSALS))
+def test_each_databricks_refusal_says_what_to_set_and_no_value(tmp_path, case):
+    change, words = DBX_REFUSALS[case]
+    env = _dbx_env(tmp_path)
+    if isinstance(change, dict):
+        env.update(change)
+        planted = list(change.values())
+    elif change.startswith("mode "):
+        _dbx_secret_file(tmp_path, mode=int(change.split()[1], 8))
+        planted = []
+    else:
+        planted = [change[len("text ") :]]
+        _dbx_secret_file(tmp_path, text=planted[0])
+    with pytest.raises(harness.LiveConfigError, match=re.escape(words)) as refused:
+        harness.load_config(env)
+    message = str(refused.value)
+    assert dbx_fake.CLIENT_SECRET not in message
+    assert dbx_fake.HOST not in message
+    for value in planted:
+        if len(value) > 3 and not value.startswith("/"):
+            assert value not in message, case
+    if case.startswith("DATABRICKS_"):
+        assert "does not start while any DATABRICKS_* variable is set" in message
+
+
+@pytest.mark.parametrize(
+    ("status", "refusal"),
+    [
+        (400, True),
+        (401, True),
+        (403, True),
+        (404, True),
+        (499, True),
+        (429, False),
+        (200, False),
+        (399, False),
+        (500, False),
+        (503, False),
+        (None, False),
+        (True, False),
+        ("400", False),
+    ],
+)
+def test_a_refusal_status_is_a_4xx_other_than_429(status, refusal):
+    assert harness.is_refusal_status(status) is refusal
+
+
+REFUSED_SET = (
+    WarehouseErrorCode.PERMISSION_DENIED,
+    WarehouseErrorCode.OBJECT_NOT_FOUND,
+    WarehouseErrorCode.UNRECOGNISED_WAREHOUSE_ERROR,
+)
+
+
+def _dbx_error(code, status=None) -> WarehouseError:
+    return WarehouseError(code, warehouse="databricks", http_status=status)
+
+
+@pytest.mark.parametrize(
+    ("error", "statement_only", "refusal"),
+    [
+        (_dbx_error(WarehouseErrorCode.PERMISSION_DENIED), False, True),
+        (_dbx_error(WarehouseErrorCode.PERMISSION_DENIED, 403), False, True),
+        (_dbx_error(WarehouseErrorCode.OBJECT_NOT_FOUND, 404), False, True),
+        (_dbx_error(WarehouseErrorCode.UNRECOGNISED_WAREHOUSE_ERROR, 400), False, True),
+        (_dbx_error(WarehouseErrorCode.UNRECOGNISED_WAREHOUSE_ERROR), True, True),
+        (_dbx_error(WarehouseErrorCode.UNRECOGNISED_WAREHOUSE_ERROR, 400), True, False),
+        (
+            _dbx_error(WarehouseErrorCode.UNRECOGNISED_WAREHOUSE_ERROR, 429),
+            False,
+            False,
+        ),
+        (
+            _dbx_error(WarehouseErrorCode.UNRECOGNISED_WAREHOUSE_ERROR, 500),
+            False,
+            False,
+        ),
+        (
+            _dbx_error(WarehouseErrorCode.UNRECOGNISED_WAREHOUSE_ERROR, 503),
+            False,
+            False,
+        ),
+        (_dbx_error(WarehouseErrorCode.TIME_LIMIT), False, False),
+        (_dbx_error(WarehouseErrorCode.UNREACHABLE), False, False),
+        (_dbx_error(WarehouseErrorCode.AUTH_FAILED, 401), False, False),
+        (None, False, False),
+        (ValueError("x"), False, False),
+    ],
+    ids=lambda v: getattr(getattr(v, "code", None), "value", repr(v)),
+)
+def test_a_refusal_is_a_fixed_code_answered_by_the_warehouse(
+    error, statement_only, refusal
+):
+    problems = harness.refusal_problems(
+        error, REFUSED_SET, statement_only=statement_only
+    )
+    assert (problems == []) is refusal, problems
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+def test_a_busy_or_failed_submit_lands_in_the_code_set_but_is_no_refusal(status):
+    """Why the status is part of a refusal: the connector maps these to a code
+    the missing-table and wrong-id checks accept."""
+    error = error_for_http(OutboundResponse(status, {}, b"{}"), submit=True)
+    assert error.code in REFUSED_SET
+    assert harness.refusal_problems(error, REFUSED_SET) != []
+
+
+def test_databricks_has_its_own_spend_caps_and_an_unknown_target_none():
+    assert harness.spend_caps("databricks") == {
+        "default_query_timeout_seconds": harness.DBX_DEFAULT_TIMEOUT_SECONDS,
+        "hard_max_query_timeout_seconds": harness.DBX_HARD_MAX_TIMEOUT_SECONDS,
+        "refusal_check_timeout_seconds": harness.DBX_TAMPER_TIMEOUT_SECONDS,
+        "warehouse_timeout_declared": True,
+        "read_by_hand_before_first_statement": [
+            "size",
+            "auto_stop",
+            "statement_timeout",
+        ],
+    }
+    assert (
+        harness.DBX_DEFAULT_TIMEOUT_SECONDS,
+        harness.DBX_HARD_MAX_TIMEOUT_SECONDS,
+        harness.DBX_TAMPER_TIMEOUT_SECONDS,
+    ) == (60, 120, 10)
+    assert (
+        harness.DBX_MIN_WAREHOUSE_TIMEOUT_SECONDS,
+        harness.DBX_MAX_WAREHOUSE_TIMEOUT_SECONDS,
+    ) == (120, 600)
+    assert 0 < harness.DBX_COLD_START_FALLBACK_SECONDS <= 120
+    assert harness.spend_caps("snowflake")["resource_monitor_required"] is True
+    for target in ("athena", "", "DATABRICKS", "postgres"):
+        with pytest.raises(ValueError, match="no spend caps are defined"):
+            harness.spend_caps(target)
+
+
+def _dbx_recorder(tmp_path: Path, **kwargs) -> harness.EvidenceRecorder:
+    return harness.EvidenceRecorder(
+        target="databricks",
+        run_id=harness.new_run_id("databricks"),
+        root=tmp_path,
+        **kwargs,
+    )
+
+
+def test_databricks_recording_keeps_no_token_and_names_no_workspace(tmp_path):
+    """The real connector against the fake, wrapped as the live check wraps it:
+    the sign-in answer is kept without its body and its token is searched for,
+    the submit is kept with its wait, and no written recording names the
+    workspace or holds an id other than the fake's."""
+    dbx_fake.reset()
+    world = World(dbx_fake.happy(status=[dbx_fake.offset()]))
+    recorder = _dbx_recorder(tmp_path, secrets=[dbx_fake.CLIENT_SECRET])
+    harness.record_databricks(world.adapter, recorder, lambda: "dbx_timezone")
+    assert world.adapter.check_connection(world.deadline()).session_offset == "+00:00"
+    signed_in = [x for x in recorder.exchanges if x["request"]["path"] == TOKEN_PATH]
+    submits = [x for x in recorder.exchanges if x["request"]["path"] == STATEMENTS_PATH]
+    assert len(signed_in) == 1 and len(submits) == 1
+    assert "body" not in signed_in[0]
+    assert signed_in[0]["body_keys"] == [
+        "access_token",
+        "expires_in",
+        "scope",
+        "token_type",
+    ]
+    assert dbx_fake.ACCESS_TOKEN in recorder.secrets
+    assert submits[0]["request"] == {
+        "method": "POST",
+        "host": dbx_fake.HOST,
+        "path": STATEMENTS_PATH,
+        "wait_timeout": "20s",
+        "on_wait_timeout": "CANCEL",
+    }
+    assert submits[0]["body"]["statement_id"] == dbx_fake.STATEMENT_ID
+    path = recorder.write()
+    for written in _written(tmp_path):
+        text = written.read_text()
+        assert dbx_fake.ACCESS_TOKEN not in text
+        assert dbx_fake.CLIENT_SECRET not in text
+    recordings = sorted((path.parent / "recordings" / "databricks").glob("*.json"))
+    assert len(recordings) == 2  # the submit and the poll; the sign-in has no body
+    for recording in recordings:
+        assert harness.recording_file_problems(recording, FAKE_IDS, ()) == []
+        assert "host" not in json.loads(recording.read_text())["_provenance"]["request"]
+    # Their names hold the fake's id as the harness writes it, and pass too.
+    assert any(dbx_fake.STATEMENT_ID.replace("-", "_") in r.name for r in recordings)
+    recorded_root = path.parent / "recordings"
+    assert harness.recorded_databricks_problems(recorded_root, FAKE_IDS, ()) == []
+    assert dbx_fake.unexpected_requests() == []
+    # An analysis statement's submit is recorded with its own wait.
+    world = World(dbx_fake.happy())
+    harness.record_databricks(world.adapter, recorder, lambda: "dbx_mean_parity")
+    world.adapter.run_query(
+        BuiltQuery(kind="preview", dialect="databricks", sql="SELECT 1 AS v"),
+        world.deadline(),
+    )
+    last = [x for x in recorder.exchanges if x["request"]["path"] == STATEMENTS_PATH]
+    assert last[-1]["request"]["wait_timeout"] == "0s"
+    assert last[-1]["request"]["on_wait_timeout"] == "CONTINUE"
+    assert dbx_fake.unexpected_requests() == []
+
+
+def test_the_recorded_databricks_client_reaches_its_workspace_and_no_other(tmp_path):
+    dbx_fake.reset()
+    world = World(dbx_fake.happy())
+    recorder = _dbx_recorder(tmp_path)
+    assert harness.record_databricks(world.adapter, recorder, lambda: None) is (
+        world.adapter
+    )
+    client = world.adapter._client(world.deadline())
+    assert isinstance(client, harness.RecordingClient)
+    assert isinstance(client._inner.transport, GuardedTransport)
+    form = b"grant_type=client_credentials"
+    with client:
+        answer = client.request(
+            "POST", f"https://{dbx_fake.HOST}{TOKEN_PATH}", content=form
+        )
+        assert answer.status_code == 200
+        assert len(world.fake.requests) == 1
+        with pytest.raises(WarehouseError) as refused:
+            client.request(
+                "POST", f"https://{dbx_fake.OTHER_HOST}{TOKEN_PATH}", content=form
+            )
+    assert refused.value.code is WarehouseErrorCode.DESTINATION_NOT_ALLOWED
+    assert len(world.fake.requests) == 1  # nothing was sent to the other host
+    assert dbx_fake.unexpected_requests() == []
+    with pytest.raises(ValueError):
+        harness.record_databricks(world.adapter, recorder, lambda: None)
+    for other in (object(), None, SimpleNamespace(_client=lambda deadline: None)):
+        with pytest.raises(TypeError):
+            harness.record_databricks(other, recorder, lambda: None)
+    assert "_client" not in vars(World(dbx_fake.happy()).adapter)  # one instance only
+
+
+def _dbx_config(**changes) -> harness.DatabricksLiveConfig:
+    values = {
+        "host": dbx_fake.HOST,
+        "warehouse_id": dbx_fake.WAREHOUSE_ID,
+        "client_id": dbx_fake.CLIENT_ID,
+        "client_secret": dbx_fake.CLIENT_SECRET,
+        "catalog": "live",
+        "schema": "live_check",
+        "query_timeout_seconds": 60,
+        "warehouse_timeout_seconds": 300,
+    }
+    values.update(changes)
+    return harness.DatabricksLiveConfig(**values)
+
+
+def test_the_live_databricks_client_is_built_from_its_stored_form(monkeypatch):
+    specs = []
+    real = warehouse_clients.build_client
+
+    def watched(spec):
+        specs.append(spec)
+        return real(spec)
+
+    monkeypatch.setattr(warehouse_clients, "build_client", watched)
+    config = _dbx_config()
+    client = harness.databricks_client(config)
+    assert len(specs) == 1
+    spec = specs[0]
+    assert spec.warehouse_type == "databricks"
+    assert dict(spec.parameters) == {
+        "workspace_host": dbx_fake.HOST,
+        "warehouse_id": dbx_fake.WAREHOUSE_ID,
+        "client_id": dbx_fake.CLIENT_ID,
+    }
+    assert spec.query_timeout_seconds == 60
+    assert spec.max_bytes_per_query is None
+    stored = DatabricksSecret.from_blob(spec.credential)
+    assert (stored.host, stored.client_id, stored.client_secret) == (
+        config.host,
+        config.client_id,
+        config.client_secret,
+    )
+    assert isinstance(client.adapter, DatabricksAdapter)
+    assert client.warehouse_type == "databricks"
+    other_id = secrets.token_hex(8)
+    other_secret = "wrong-" + secrets.token_hex(16)
+    for changes in (
+        {"warehouse_id": other_id},
+        {"client_secret": other_secret},
+        {"query_timeout_seconds": harness.DBX_TAMPER_TIMEOUT_SECONDS},
+    ):
+        harness.databricks_client(config, **changes)
+        changed = specs[-1]
+        assert changed.parameters["warehouse_id"] == changes.get(
+            "warehouse_id", dbx_fake.WAREHOUSE_ID
+        )
+        assert DatabricksSecret.from_blob(changed.credential).client_secret == (
+            changes.get("client_secret", dbx_fake.CLIENT_SECRET)
+        )
+        assert changed.query_timeout_seconds == changes.get("query_timeout_seconds", 60)
+        assert changed.parameters["workspace_host"] == dbx_fake.HOST
+        assert changed.parameters["client_id"] == dbx_fake.CLIENT_ID
+    assert len(specs) == 4
+
+
+def test_a_databricks_run_without_one_expected_check_fails(tmp_path):
+    recorder = _dbx_recorder(tmp_path)
+    left_out = "dbx_missing_grant"
+    for check in harness.EXPECTED_CHECKS["databricks"]:
+        if check != left_out:
+            recorder.outcome(check, "passed")
+    assert len(recorder.outcomes) == 18
+    document = recorder.document()
+    assert document["outcome"] == "failed"
+    assert document["expected_checks_not_run"] == [left_out]
+    assert document["not_verified_rows"]["databricks_codes"]["settled_by_this_run"] is (
+        False
+    )
+    recorder.outcome(left_out, "passed")
+    document = recorder.document()
+    assert document["outcome"] == "passed"
+    assert document["expected_checks_not_run"] == []
+    rows = [
+        row
+        for row in document["not_verified_rows"].values()
+        if row["warehouse"] == "databricks"
+    ]
+    assert len(rows) == 8 and all(row["settled_by_this_run"] for row in rows)
+    assert document["spend_caps"] == harness.spend_caps("databricks")
+
+
+def _a_jwt_shape() -> str:
+    return ".".join(
+        "eyJ" + secrets.token_urlsafe(12) if i < 2 else secrets.token_urlsafe(12)
+        for i in range(3)
+    )
+
+
+def test_what_a_committed_databricks_recording_may_not_hold():
+    """Each rule, planted with a value made here; the description names the
+    rule, never the value."""
+    sixteen_digits = str(10**15 + secrets.randbelow(9 * 10**15))
+    planted = {
+        "a UUID other than an allowed id": [
+            str(uuid.uuid4()),
+            str(uuid.uuid4()).replace("-", "_"),
+        ],
+        "16 or more hex digits other than an allowed id": [
+            secrets.token_hex(16),
+            "f" + secrets.token_hex(8)[1:],
+            sixteen_digits,
+        ],
+        "a databricks.com name": ["DATABRICKS.COM"],
+        "a workspace label (dbc-)": [
+            "DBC-" + secrets.token_hex(2),
+            dbx_fake.HOST.split(".", 1)[0],
+        ],
+        "an @ (an e-mail address or a user)": ["a@b"],
+        "a URL (://)": ["https://x"],
+        "a signed token (JWT)": [_a_jwt_shape()],
+    }
+    for description, values in planted.items():
+        for value in values:
+            problems = harness.recording_problems(f'{{"v": "{value}"}}', FAKE_IDS)
+            assert description in problems, (description, problems)
+            assert value not in " ".join(problems)
+    for accepted in (
+        *FAKE_IDS,
+        dbx_fake.CLIENT_ID.upper(),
+        dbx_fake.WAREHOUSE_ID.upper(),
+        "0.30000000000000004",
+        "-2.5000000000000004e-07",
+        "1.2345678901234567E8",
+        "1e+16",
+        "1796920548538",
+        harness.new_run_id("databricks"),
+        "/api/2.0/sql/statements/" + dbx_fake.STATEMENT_ID + "/cancel",
+        "002_post_" + dbx_fake.STATEMENT_ID.replace("-", "_") + "_cancel.json",
+    ):
+        assert harness.recording_problems(f'{{"v": "{accepted}"}}', FAKE_IDS) == [], (
+            accepted
+        )
+    # An allowed id inside a longer run is not that id.
+    for joined in (
+        "x" + dbx_fake.STATEMENT_ID,
+        dbx_fake.STATEMENT_ID + "-x",
+        dbx_fake.WAREHOUSE_ID + "ab",
+        dbx_fake.STATEMENT_ID.replace("-", "_") + "9",
+    ):
+        assert harness.recording_problems(joined, FAKE_IDS) != []

@@ -28,6 +28,15 @@ from modules.backend.tests.live_warehouse.selection import (
 _STATE: Dict[str, Any] = {}
 
 
+def pytest_configure(config):
+    # Failures are printed short whatever the command asks: a long traceback
+    # shows each frame's arguments and locals (below a connector, its headers).
+    if config.option.tbstyle not in ("line", "no"):
+        config.option.tbstyle = "short"
+    config.option.showlocals = False
+    config.option.fulltrace = False
+
+
 def pytest_collection_modifyitems(session, config, items):
     live = [item for item in items if is_live_path(item.path)]
     if not live:

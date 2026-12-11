@@ -462,7 +462,7 @@ class OutboundClient:
         assert failure is not None
         failure.warehouse = failure.warehouse or (
             self.warehouse
-            if self.warehouse in ("bigquery", "snowflake", "athena")
+            if self.warehouse in ("bigquery", "snowflake", "athena", "databricks")
             else None
         )
         raise sanitised(failure)

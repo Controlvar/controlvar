@@ -125,6 +125,7 @@ _WAREHOUSE_NAMES = {
     "snowflake": "Snowflake",
     "athena": "Amazon Athena",
     "redshift": "Amazon Redshift",
+    "databricks": "Databricks",
 }
 
 
