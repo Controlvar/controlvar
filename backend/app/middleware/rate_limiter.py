@@ -8,6 +8,7 @@ middleware attaches standard rate-limit headers to every response and records
 Prometheus counters for hits and rejections.
 """
 
+import hashlib
 import logging
 import threading
 import time
@@ -20,6 +21,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
 from starlette.types import ASGIApp
 
+from backend.app.core.alert_hook_tokens import presented_token
 from backend.app.core.logger import get_logger
 
 logger = logging.getLogger(__name__)
@@ -389,6 +391,40 @@ EXPORT_RATE_LIMIT: Tuple[int, int] = (10, 60)  # 10 req/min, all exports togethe
 AI_INTERPRET_PATH_PREFIX = "/api/v1/ai/interpret/"
 AI_INTERPRET_RATE_LIMIT: Tuple[int, int] = (10, 60)  # 10 req/min, every id together
 
+# The alert hook receiver, ``POST /api/v1/safety/alerts/{hook_id}`` (#2217).
+# It takes no sign-in: the hook's token, in ``ALERT_HOOK_TOKEN_HEADER``, is
+# the one thing it reads. Its counter gets a tag for that header's value (see
+# ``alert_token_tag``), so requests from one address that do not carry the
+# hook's token never spend the budget of the alerts that do.
+ALERT_HOOK_RECEIVER_PREFIX = "/api/v1/safety/alerts/"
+#: The header the receiver reads the token from: the same name as the
+#: receiver's own ``ALERT_TOKEN_HEADER``.
+ALERT_HOOK_TOKEN_HEADER = "X-Controlvar-Alert-Token"
+#: The tag when the receiver would read no token: no header, an empty one, or
+#: one longer than it reads.
+NO_ALERT_TOKEN_TAG = "none"
+#: Hashed in ahead of the token, so that a tag is never the start of the
+#: token's stored digest.
+_ALERT_TOKEN_TAG_DOMAIN = b"controlvar-rate-limit\0"
+
+
+def alert_token_tag(value: Optional[str]) -> str:
+    """The tag on the receiver's counter for a token header's *value*.
+
+    :data:`NO_ALERT_TOKEN_TAG` when the receiver would read no token from it
+    (``presented_token`` gives None). Otherwise the first 16 hex characters of
+    the SHA-256 of :data:`_ALERT_TOKEN_TAG_DOMAIN` followed by the token's
+    UTF-8 bytes: neither the token nor its stored digest is part of a
+    counter's name.
+    """
+    token = presented_token(value)
+    if token is None:
+        return NO_ALERT_TOKEN_TAG
+    digest = hashlib.sha256(
+        _ALERT_TOKEN_TAG_DOMAIN + token.encode("utf-8", "surrogatepass")
+    )
+    return digest.hexdigest()[:16]
+
 
 #: The names of the limits that are not a ``RATE_LIMIT_CONFIG`` entry. With the
 #: ``RATE_LIMIT_CONFIG`` keys they are every value
@@ -444,6 +480,10 @@ def rate_limit_key(client_ip: str, path: str) -> str:
     ``client_ip:/api/v1/export/`` -- one budget across the export routes and
     across the experiment ids in their paths -- and all AI interpretation
     paths share ``client_ip:/api/v1/ai/interpret/``, whatever the id.
+
+    The alert hook receiver's counter is this key with a tag after it, which
+    :class:`RateLimitMiddleware` appends: ``client_ip:path:<tag>``, the tag
+    from :func:`alert_token_tag`.
     """
     if path.startswith(EXPORT_PATH_PREFIX) and path not in RATE_LIMIT_CONFIG:
         return f"{client_ip}:{EXPORT_PATH_PREFIX}"
@@ -501,6 +541,12 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
     ``DEFAULT_RATE_LIMIT`` for everything else.
     Responses include standard ``X-RateLimit-*`` headers so clients can
     implement back-off without guessing.
+
+    The counter is :func:`rate_limit_key`'s, except at the alert hook
+    receiver (:data:`ALERT_HOOK_RECEIVER_PREFIX`), where it also gets a tag
+    for the token header's value (:func:`alert_token_tag`): each token value,
+    and no token, is counted on its own, under the same limit. The tag is
+    never logged.
     """
 
     def __init__(self, app: ASGIApp, enabled: bool = True) -> None:
@@ -554,6 +600,11 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         bucket, (limit, window) = resolve_rate_limit_bucket(path, self._sdk_limit)
 
         rate_key = rate_limit_key(client_ip, path)
+        if path.startswith(ALERT_HOOK_RECEIVER_PREFIX):
+            # One counter per token value: requests without the hook's token
+            # never spend the budget of the alerts that carry it.
+            tag = alert_token_tag(request.headers.get(ALERT_HOOK_TOKEN_HEADER))
+            rate_key = f"{rate_key}:{tag}"
         allowed, remaining = self._limiter.is_allowed(rate_key, limit, window)
 
         # Record Prometheus metrics, labelled by the limit, not the path
