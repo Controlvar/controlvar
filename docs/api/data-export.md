@@ -2,6 +2,9 @@
 
 This document describes the data export and reporting endpoints available under `/api/v1/export/`.
 
+To move flags and segments between installations, or in from another tool, follow
+[Moving Flags In and Out](../feature-flags/moving-flags.md).
+
 ---
 
 ## Authentication

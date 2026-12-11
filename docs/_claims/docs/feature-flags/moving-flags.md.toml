@@ -1,0 +1,125 @@
+# What verifies each unit of docs/feature-flags/moving-flags.md (#2216).
+# The contract is scripts/doc_claims.py's docstring; check with
+# `python scripts/doc_claims.py check`. Each unit is a heading, a step or a
+# pointer to the section that holds the fact, so each is exempt.
+document = "docs/feature-flags/moving-flags.md"
+
+[[unit]]
+text = "Moving Flags In and Out (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "To move flags and segments into an installation, follow the four steps below in order: get a flag document, dry run it, read what the dry run lists, then apply it."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "What may change in a beta route is in API stability."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "1. Get a flag document"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Take the one way that fits where your flags are now:"
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "From another Controlvar installation, download the document there with GET /api/v1/export/flags."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "If the download is refused, read When it answers 409."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "From LaunchDarkly or Unleash, convert their data on your own machine, as Converting from LaunchDarkly or Converting from Unleash says."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "From another tool, write the document yourself, as What the document holds lays it out."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "2. Dry run"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Send the file as it is, with --data-binary @controlvar-flags.json, to POST /api/v1/feature-flags/import with mode=dry_run."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Add replace_existing=true only if you mean to replace flags and segments that are already here, and then add it to the apply too."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "3. Read the rows and the warnings"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Before you apply, read each row's action, reasons and warnings, and the document's warnings:"
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "the actions, in POST /api/v1/feature-flags/import;"
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "the reasons, in When it answers 409 or 422 and in the export's When it answers 409;"
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "the warnings, in Warnings."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "For a converted file, also read the converter's notes and its \"Not converted\" table, in Converting from LaunchDarkly or Converting from Unleash."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "4. Apply"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Send the same file, with the same parameters, with mode=apply in place of mode=dry_run."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "What the apply records is in What it records."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "When an environment requires approval"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Before you apply where an environment requires approval, read Approvals and the import's reasons in When it answers 409 or 422."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "What is not moved"
+by = ["exempt:label"]
+
+[[unit]]
+text = "For what a flag document does not carry, read the \"Not in it\" item of What the document holds."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "For what a converter leaves out, read its \"Not converted\" table in Converting from LaunchDarkly or Converting from Unleash."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "For the limits on moving flags, read the \"Feature flags\" table of Limitations."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "Before you share the file"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Before you share a flag document, or keep an old one, read What the document holds and \"What is not deleted\" in Erase an app user's data."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "Do not send your LaunchDarkly SDK key or your Unleash backend token to Controlvar."
+by = ["exempt:instruction"]

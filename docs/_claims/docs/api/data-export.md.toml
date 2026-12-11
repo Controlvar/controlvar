@@ -12,6 +12,10 @@ text = "This document describes the data export and reporting endpoints availabl
 by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot"]
 
 [[unit]]
+text = "To move flags and segments between installations, or in from another tool, follow Moving Flags In and Out."
+by = ["exempt:navigation"]
+
+[[unit]]
 text = "Authentication"
 by = ["exempt:label"]
 

@@ -88,6 +88,7 @@ universe = [
     "docs/feature-flags/create.md",
     "docs/feature-flags/environments.md",
     "docs/feature-flags/kill-switch.md",
+    "docs/feature-flags/moving-flags.md",
     "docs/feature-flags/multi-way.md",
     "docs/feature-flags/rollouts.md",
     "docs/feature-flags/safety.md",
