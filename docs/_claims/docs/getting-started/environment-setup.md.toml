@@ -404,6 +404,25 @@ text = "See Users' addresses behind a proxy."
 by = ["exempt:navigation"]
 
 [[unit]]
+text = "VISITOR_COUNTRY_HEADER and VISITOR_COUNTRY_SECRET let the API record each visitor's country on visual experiments, from the CDN in front of it."
+by = [
+    "test:backend/tests/integration/api/test_visual_visitor_country.py::test_a_request_through_the_cdn_records_its_country_and_one_without_does_not",
+    "test:backend/tests/integration/api/test_visual_visitor_country.py::test_the_cloudfront_header_is_read_when_it_is_the_one_named",
+]
+
+[[unit]]
+text = "With both unset (the default), it records none; setting only one, or a header other than CloudFront-Viewer-Country or CF-IPCountry, stops the API at start-up."
+by = [
+    "test:backend/tests/integration/api/test_visual_visitor_country.py::test_off_or_without_a_secret_setting_nothing_is_recorded",
+    "test:backend/tests/unit/core/test_visitor_country.py::test_the_start_up_check_refuses_it",
+    "test:backend/tests/unit/core/test_visitor_country.py::test_the_settings_refuse_it",
+]
+
+[[unit]]
+text = "See Behind a CDN."
+by = ["exempt:navigation"]
+
+[[unit]]
 text = "A proxy in front of Controlvar that removes the Origin header turns every visual editor write into a 403: the editor's routes refuse a write that carries none."
 by = [
     "test:backend/tests/integration/api/test_visual_editor_sign_in.py::test_the_session_routes_take_the_dashboards_origin",

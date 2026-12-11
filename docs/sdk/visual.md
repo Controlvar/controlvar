@@ -80,6 +80,8 @@ The device type is phone, tablet or desktop; the browser is chrome, edge, firefo
 The script never asks the browser for its detailed model: the device type comes from the user agent, whether the browser says it is a mobile, and its touch points.
 The referring site is a host only, never a path or a query, and is left out when the page that linked here has this page's host name; a link from another of your own subdomains is sent.
 
+The script never sends the visitor's country: Controlvar records it as `web_country` only when the operator of your Controlvar API turns that on, from the CDN in front of the API ([Behind a CDN](../self-hosting/proxies.md#visitors-country)).
+
 A visit ends after 30 minutes without a page view, and every tab on the same origin shares it.
 A page view is each page load the script starts on and each path change it follows.
 The campaign values and the landing page are the visit's first page's: a later page of the same visit does not change them.

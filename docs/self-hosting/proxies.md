@@ -70,6 +70,63 @@ no `X-Forwarded-For`.
 - The dashboard, or an SDK, is answered `429 Too Many Requests` in ordinary use.
 - Every access line shows the same address.
 
+## Behind a CDN
+
+A CDN in front of the API connects to it from the CDN's own addresses and adds each
+visitor's address to `X-Forwarded-For`. Add the address ranges your CDN connects from
+to the setting for your install above, so that the API resolves each visitor's own
+address. Without them, every visitor resolves to an address of the CDN, and visitors
+share one rate-limit count.
+
+### Visitors' country
+
+The API can record each visitor's country on the exposures of visual experiments, as
+`web_country`, from a header the CDN adds: `CloudFront-Viewer-Country` from Amazon
+CloudFront, or `CF-IPCountry` from Cloudflare. It is off unless both settings below are
+set.
+
+- `VISITOR_COUNTRY_HEADER` names that header, `CloudFront-Viewer-Country` or
+  `CF-IPCountry`, in any mix of capitals; any other value stops the API at start-up,
+  with a line that names the setting.
+- `VISITOR_COUNTRY_SECRET` is a random value of at least 32 characters, each a letter, a
+  digit or ASCII punctuation, with no spaces: `openssl rand -hex 32` makes one. Staging
+  and production also refuse a placeholder.
+- Setting only one of the two stops the API at start-up.
+- Have the CDN add the header `X-Controlvar-CDN-Secret`, holding that value, to every
+  request it sends to the API, and pass its country header on.
+- Use HTTPS between the CDN and the API: the value is in every request.
+- With the Helm chart, set both in `api.extraEnv`, or the secret from a Kubernetes Secret
+  through `api.extraEnvFrom`. Docker Compose (`deploy/compose`) and the AWS (CDK) stacks
+  do not pass these settings to the API.
+
+On `POST /api/v1/tracking/visual`, the call a page's visual script makes, the API then
+records the country only when the request carries `X-Controlvar-CDN-Secret` once,
+holding that value, and the country header once, holding two capital letters other than
+`XX`. Any other request is answered as before, without a country. A `web_country` the
+page itself sends is dropped, as before. The API looks up no address: the country is
+the one the CDN sent. An experiment's audience can then use `web_country`, and
+`GET /api/v1/results/{experiment_id}?breakdown=web_country` breaks its results down by
+it.
+
+When it is on, the API logs one line at start-up naming the header; when it is off, it
+logs nothing about it. It also logs, once per process, the first visual request that
+comes without the CDN's value, and the first that carries the value but no country
+header.
+
+The `X-Controlvar-CDN-Secret` header shows that a request came through your CDN, not
+that the CDN wrote the country header. Before you rely on the country, check it once
+with a test experiment: send one visual request through your CDN, as the page's script
+does, with your own country header holding `ZZ` (`CF-IPCountry: ZZ`, or
+`CloudFront-Viewer-Country: ZZ`), then read the experiment's results with
+`breakdown=web_country`. `ZZ` there means your CDN passes on the header a visitor sends:
+unset both settings.
+
+If no country is recorded, check that the CDN passes the header on: CloudFront sends
+`CloudFront-Viewer-Country` to the API only when the distribution's origin request
+policy includes it, and Cloudflare adds `CF-IPCountry` only while its IP geolocation is
+on. On 2026-12-01, this had been tested only with requests carrying the headers a CDN
+adds, never behind a real CloudFront or Cloudflare distribution.
+
 ## Idle connections
 
 `UVICORN_TIMEOUT_KEEP_ALIVE` is how many seconds the API keeps an idle connection

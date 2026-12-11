@@ -23,6 +23,7 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from backend.app.core import visitor_country
 from backend.app.core.demo_mode import (
     OUTBOUND_SETTINGS,
     demo_account_published,
@@ -576,6 +577,14 @@ class Settings(BaseSettings):
     # answers 504.
     COGNITO_TOKEN_TIMEOUT_SECONDS: float = Field(default=10, gt=0, le=60)
 
+    # The visitor's country on POST /api/v1/tracking/visual, from the CDN in
+    # front of the API (backend/app/core/visitor_country.py). Both unset or
+    # empty (the default) is off. The rules are
+    # `visitor_country.setting_problems`, which the container's start-up check
+    # applies too.
+    VISITOR_COUNTRY_HEADER: Optional[str] = None
+    VISITOR_COUNTRY_SECRET: Optional[str] = None
+
     model_config = SettingsConfigDict(
         case_sensitive=True,
         extra="ignore",  # Ignore unknown fields to catch typos
@@ -864,6 +873,21 @@ class Settings(BaseSettings):
         )
         if message:
             raise ValueError(message)
+        return self
+
+    @model_validator(mode="after")
+    def check_the_visitor_country_settings(self) -> "Settings":
+        """Refuse visitor-country settings that cannot be used, every problem
+        at once (`visitor_country.setting_problems`, which the container's
+        start-up check applies too). The placeholder rule is staging's and
+        production's only. No message holds the secret."""
+        problems = visitor_country.setting_problems(
+            self.VISITOR_COUNTRY_HEADER,
+            self.VISITOR_COUNTRY_SECRET,
+            hardened=self.ENVIRONMENT in HARDENED_ENVIRONMENTS,
+        )
+        if problems:
+            raise ValueError(" ".join(problems))
         return self
 
     @field_validator("BACKEND_CORS_ORIGINS", mode="before")
