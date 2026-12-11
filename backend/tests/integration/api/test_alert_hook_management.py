@@ -5,9 +5,10 @@ Superuser only, through the real routes on PostgreSQL:
 * create answers 201 with the token once, ``url_path``, ``covered_flags``
   and ``automatic_rollbacks_enabled``; no answer after it, and no audit entry,
   holds the token or its digest;
-* flags are given by key and stored by id: an unknown key, an empty list or a
+* flags given by key are stored by id: an unknown key, no key and no tag, or a
   non-production environment is refused (422), a taken name is 409, and a
-  renamed flag stays covered; matching is by the exact key;
+  renamed flag stays covered; matching is by the exact key (by tag:
+  ``test_alert_hook_tags.py``);
 * ``PATCH`` changes only the fields sent and never the environment;
   ``DELETE`` makes the URL answer 401;
 * every create, change and delete writes its ``alert_hook_*`` entry;
@@ -104,6 +105,7 @@ def test_create_answers_the_token_once(client, fresh, db_session, superuser, swi
         "name": body["name"],
         "environment": "production",
         "flag_ids": [str(b.id), str(a.id)],
+        "tags": [],
         "rollback_percentage": 25,
         "is_active": True,
     }
@@ -120,7 +122,10 @@ def test_the_switch_shows_on_the_hook(client, db_session, superuser, switch):
 @pytest.mark.parametrize(
     "change, message",
     [
-        ({"flag_keys": []}, "An alert hook covers at least one flag: give flag_keys."),
+        (
+            {"flag_keys": []},
+            "An alert hook covers at least one flag: give flag_keys, tags or both.",
+        ),
         (
             {"environment": "staging"},
             "An alert hook acts in production only, where a rollback changes a "
@@ -155,7 +160,7 @@ def test_create_refusals_say_why(client, db_session, superuser, change, message)
 @pytest.mark.parametrize(
     "change",
     [
-        {"tags": ["checkout"]},
+        {"tags": "checkout"},
         {"token": "chosen"},
         {"recent_alert_ids": []},
         {"name": ""},
@@ -253,7 +258,6 @@ def test_patch_changes_only_what_is_sent(client, fresh, db_session, superuser):
     for refused in (
         {"environment": "production"},
         {"environment": "staging"},
-        {"tags": []},
         {"name": None},
         {"flag_keys": None},
         {"flag_keys": []},

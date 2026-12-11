@@ -409,6 +409,58 @@ def test_flag_update_records_only_what_changed(client, fresh, db_session, develo
     assert new == {"name": f"{P} renamed", "changed_fields": ["description"]}
 
 
+@pytest.mark.regression
+def test_a_change_of_a_flags_tags_alone_is_named(client, fresh, db_session, developer):
+    """A flag's tags decide which flags an alert hook covers (#2217): the
+    entry names them, and never holds their text."""
+    flag = _flag(db_session)
+    tag = f"ae221tag{uuid.uuid4().hex[:8]}"
+    w = Written(fresh)
+    response = client.put(
+        f"{V1}/feature-flags/{flag.id}", json={"tags": [tag]}, headers=_auth(developer)
+    )
+    assert response.status_code == 200, response.text
+    row = _one(w, "feature_flag_update", "feature_flag", flag.id, developer, v2_delta=1)
+    assert _values(row) == (None, {"changed_fields": ["tags"]})
+    for column in (row.entity_name, row.old_value, row.new_value, row.reason):
+        assert tag not in (column or "")
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("tagged", [True, False], ids=["with-tags", "without"])
+def test_a_flag_created_with_tags_names_them(client, fresh, developer, tagged):
+    """A flag created with tags is covered at once by every alert hook with
+    one of them (#2217): its create entry names them, never their text, as a
+    change of them does. A flag created without tags names nothing."""
+    tag = f"ae221tag{uuid.uuid4().hex[:8]}"
+    body = {"key": f"{P}-{uuid.uuid4().hex[:8]}", "name": f"{P} tagged"}
+    if tagged:
+        body["tags"] = [tag]
+    w = Written(fresh)
+    response = client.post(f"{V1}/feature-flags/", json=body, headers=_auth(developer))
+    assert response.status_code == 201, response.text
+    row = _one(
+        w,
+        "feature_flag_create",
+        "feature_flag",
+        response.json()["id"],
+        developer,
+        v2_delta=1,
+    )
+    old, new = _values(row)
+    assert old is None
+    assert new == {
+        "key": body["key"],
+        "name": body["name"],
+        "status": "INACTIVE",
+        "rollout_percentage": 0,
+        "value_type": "boolean",
+        **({"changed_fields": ["tags"]} if tagged else {}),
+    }
+    for column in (row.entity_name, row.old_value, row.new_value, row.reason):
+        assert tag not in (column or "")
+
+
 def test_flag_delete(client, fresh, db_session, developer):
     flag = _flag(db_session)
     w = Written(fresh)
@@ -2385,6 +2437,17 @@ def test_alert_hook_changes_and_alerts_write_their_entries(
         hook_id = created["id"]
         created_row = _one(w, "alert_hook_create", "alert_hook", hook_id, superuser)
         assert created_row.entity_name == f"{P} hook"
+        assert _values(created_row) == (
+            None,
+            {
+                "name": f"{P} hook",
+                "environment": "production",
+                "flag_ids": [str(flag.id)],
+                "tags": [],
+                "rollback_percentage": 10,
+                "is_active": True,
+            },
+        )
         session = fresh()
         try:
             digest = session.get(AlertHook, uuid.UUID(hook_id)).token_hash

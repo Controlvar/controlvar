@@ -2,8 +2,9 @@
 
 * the alert: ``status`` and ``alert_id`` as documented, nothing else accepted,
   and ``title`` never refused for what it says;
-* a hook: a name with no control character or ``<>&``, 1-100 flag keys,
-  production only, and no field the contract does not name.
+* a hook: a name with no control character or ``<>&``, at most 100 flag keys
+  and 20 tags of 1-100 characters (each tag kept once, in order), at least one
+  key or tag, production only, and no field the contract does not name.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from pydantic import ValidationError
 from backend.app.schemas.alert_hook import (
     ALERT_ID_REFUSED,
     NAME_REFUSED,
-    NO_FLAG_KEYS,
+    NO_KEYS_OR_TAGS,
     PRODUCTION_ONLY,
     STATUS_REFUSED,
     AlertHookAlert,
@@ -110,7 +111,8 @@ def test_a_name_with_a_refused_character(name):
 @pytest.mark.parametrize(
     "changes, message",
     [
-        ({"flag_keys": []}, NO_FLAG_KEYS),
+        ({"flag_keys": []}, NO_KEYS_OR_TAGS),
+        ({"flag_keys": [], "tags": []}, NO_KEYS_OR_TAGS),
         ({"environment": "staging"}, PRODUCTION_ONLY),
         ({"environment": "development"}, PRODUCTION_ONLY),
     ],
@@ -121,10 +123,43 @@ def test_create_refusals_in_words(changes, message):
     assert _messages(error.value) == [message]
 
 
+def test_neither_keys_nor_tags_is_refused():
+    with pytest.raises(ValidationError) as error:
+        AlertHookCreate(name="checkout")
+    assert _messages(error.value) == [NO_KEYS_OR_TAGS]
+
+
+@pytest.mark.parametrize(
+    "changes, keys, tags",
+    [
+        ({"flag_keys": [], "tags": ["checkout"]}, [], ["checkout"]),
+        (
+            {"tags": ["b", "a", "b", " a", "A", "*"]},
+            ["checkout-v2"],
+            ["b", "a", " a", "A", "*"],
+        ),
+        ({"tags": ["t" * 100] + [str(i) for i in range(19)]}, ["checkout-v2"], None),
+        ({"tags": ["<!channel>"]}, ["checkout-v2"], ["<!channel>"]),
+    ],
+)
+def test_tags_are_taken_as_given_each_once(changes, keys, tags):
+    hook = _create(**changes)
+    assert hook.flag_keys == keys
+    assert hook.tags == (changes["tags"] if tags is None else tags)
+
+
 @pytest.mark.parametrize(
     "changes",
     [
-        {"tags": ["checkout"]},
+        {"tags": "checkout"},
+        {"tags": ["t"] * 21},
+        {"tags": [""]},
+        {"tags": ["t" * 101]},
+        {"tags": [5]},
+        {"tags": [None]},
+        {"tags": [["checkout"]]},
+        {"tags": ["a\u0000b"]},
+        {"tags": ["a\ud800b"]},
         {"flag_keys": ["k"] * 101},
         {"flag_keys": [""]},
         {"rollback_percentage": -1},
@@ -147,8 +182,21 @@ def test_an_update_never_moves_the_environment_or_takes_null():
         with pytest.raises(ValidationError) as error:
             AlertHookUpdate(**changes)
         assert _messages(error.value) == [PRODUCTION_ONLY]
-    for field in ("name", "flag_keys", "rollback_percentage", "is_active"):
+    for field in ("name", "flag_keys", "tags", "rollback_percentage", "is_active"):
         with pytest.raises(ValidationError) as error:
             AlertHookUpdate(**{field: None})
         assert error.value.errors()[0]["type"] == "null_not_allowed"
     assert AlertHookUpdate().model_dump(exclude_unset=True) == {}
+
+
+def test_an_update_leaves_the_cover_to_the_hook_as_it_would_be():
+    """An empty list is a valid change on its own: whether the hook still
+    covers a flag depends on what it holds, which the service checks."""
+    assert AlertHookUpdate(flag_keys=[]).model_dump(exclude_unset=True) == {
+        "flag_keys": []
+    }
+    assert AlertHookUpdate(tags=[]).model_dump(exclude_unset=True) == {"tags": []}
+    assert AlertHookUpdate(tags=["a", "b", "a"]).tags == ["a", "b"]
+    for refused in (["t"] * 21, [""], ["t" * 101], [5], ["a\u0000b"]):
+        with pytest.raises(ValidationError):
+            AlertHookUpdate(tags=refused)
