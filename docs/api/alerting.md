@@ -22,6 +22,19 @@ Notification failure is always non-fatal — if a Slack message or email cannot 
 | Safety rollback | ✅ | ❌ | Feature flag auto-rolled back due to error rate or latency threshold |
 | Scheduled experiment change | ✅ | ❌ | The scheduler started, resumed or completed an experiment; the start, pause and complete routes send nothing |
 | Rollout stage advance | ✅ | ❌ | Rollout schedule progressed to next stage |
+| Metric guardrail (beta) | ✅ | ❌ | A metric's guardrail was breached, or could not be measured; see below |
+
+### Metric guardrail alerts (beta)
+
+Each time the experiment scheduler finds a metric's guardrail breached, or not measured for a new
+reason, it sends one Slack message and, with `NOTIFICATION_WEBHOOK_URL` set, one webhook event:
+`guardrail_breached` or `guardrail_not_measured`. A guardrail that pauses its experiment says so
+in the same event, with `action_result` `paused`; there is no event of its own. The event's
+`metadata` is `experiment_id`, `experiment_name`, `metric_name`, `guardrail_id`, `state`,
+`reason`, `action`, `action_result` and `reading`, and its `message` is the Slack message. A send
+that fails is not sent again. These messages carry the metric's numbers, such as each group's
+users and mean, to the channel and the address you configured. See
+[Guardrails](../guides/user-guide.md#guardrails-beta).
 
 ---
 

@@ -157,12 +157,15 @@ def test_scheduled_changes_go_to_slack_and_no_route_sends_a_notification():
                 importers.add(path)
     # The three schedulers send the events; the two routes are the test
     # routes. The experiment start, pause and complete routes are not here.
+    # An alert hook's service sends the safety monitor's rollback alert for
+    # each flag an outside alert rolls back (#2217); no route imports it.
     assert importers == {
         "backend/app/core/scheduler.py",
         "backend/app/core/rollout_scheduler.py",
         "backend/app/core/safety_scheduler.py",
         "backend/app/api/v1/endpoints/notifications.py",
         "backend/app/api/v1/endpoints/scheduler_health.py",
+        "backend/app/services/alert_hook_service.py",
     }
 
 

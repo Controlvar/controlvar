@@ -474,6 +474,10 @@ class Metric(Base, BaseModel):
     # (event_matching.windowed_users); create and a draft's PUT set it
     # (MetricBase).
     conversion_window_hours = Column(Integer, nullable=True)
+    # The library metric this metric was copied from (#2213), or NULL. A record
+    # only: no foreign key, no index and no default, and nothing reads or writes
+    # it yet. ``t2213_metric_library`` adds it.
+    library_metric_id = Column(UUID(as_uuid=True), nullable=True)
 
     # Relationships
     experiment = relationship("Experiment", back_populates="metric_definitions")

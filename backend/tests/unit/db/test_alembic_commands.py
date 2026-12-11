@@ -27,10 +27,10 @@ ALEMBIC_INI = REPO_ROOT / "backend" / "app" / "db" / "alembic.ini"
 CORE_VERSIONS = REPO_ROOT / "backend" / "app" / "db" / "migrations" / "versions"
 ENV_PY = REPO_ROOT / "backend" / "app" / "db" / "migrations" / "env.py"
 
-#: The core chain's head (#1932).
-CORE_HEAD = "t1932_experiment_coverage"
-#: The modules branch's head (#123).
-MODULES_HEAD = "modules_0006_saml_requests"
+#: The core chain's head (#2213).
+CORE_HEAD = "t2213_metric_library"
+#: The modules branch's head.
+MODULES_HEAD = "modules_0007_sso_client_secret"
 #: The revision 1ab99332f0ba's re-run recipe downgrades to, and what lies past it.
 EVENTS_UTC = "1ab99332f0ba"
 BEFORE_EVENTS_UTC = "a89544fb1075"
@@ -136,8 +136,9 @@ def test_history_marks_the_newest_revision_of_each_branch_and_labels_the_modules
     if FULL:
         # modules_0001_rbac, modules_0002_warehouse_analysis,
         # modules_0003_lower_is_better, modules_0004_rbac_activation,
-        # modules_0005_redshift and modules_0006_saml_requests.
-        assert len(labelled) == 6, labelled
+        # modules_0005_redshift, modules_0006_saml_requests and
+        # modules_0007_sso_client_secret.
+        assert len(labelled) == 7, labelled
         assert all(" -> modules_" in line for line in labelled), labelled
     else:
         assert labelled == []
@@ -216,8 +217,15 @@ def test_past_1ab99332f0ba_its_rerun_downgrade_also_undoes_the_later_revisions()
     # refuses while any flag requires another.
     assert "t2014_flag_prerequisites" in from_head
     # And traffic coverage's (#1932), which drops
-    # experiments.coverage_percentage, first of all.
-    assert from_head[0] == "t1932_experiment_coverage", from_head
+    # experiments.coverage_percentage.
+    assert "t1932_experiment_coverage" in from_head
+    # And the guardrails table's (#2218), which drops guardrails.
+    assert "t2218_guardrails" in from_head
+    # And the alert hooks table's (#2217), which drops alert_hooks.
+    assert "t2217_alert_hooks" in from_head
+    # And the metric library's (#2213), which drops metrics.library_metric_id
+    # and library_metrics, first of all.
+    assert from_head[0] == "t2213_metric_library", from_head
 
 
 def _bootstrap_url(env: dict[str, str]) -> str:

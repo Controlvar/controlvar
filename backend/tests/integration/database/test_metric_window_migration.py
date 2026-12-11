@@ -107,9 +107,10 @@ REVISION = "t1934_metric_window"
 PREVIOUS_CORE_HEAD = "t2012_flag_split"
 FLAG_ENVIRONMENTS = "t2011_flag_environments"
 RELEASED_CORE_HEAD = "t449_identity_aliases"
-#: The core head of this tree.
-CORE_HEAD = "t1932_experiment_coverage"
-MODULES_HEAD = "modules_0006_saml_requests"
+#: The core head of this tree: ``t2213_metric_library`` (#2213), whose
+#: downgrade drops ``metrics.library_metric_id`` and ``library_metrics``.
+CORE_HEAD = "t2213_metric_library"
+MODULES_HEAD = "modules_0007_sso_client_secret"
 
 PREVIOUS_ROWS = {
     CORE: {PREVIOUS_CORE_HEAD},
@@ -983,8 +984,10 @@ def test_this_release_from_its_heads_answers_500_to_flag_reads_below_this_revisi
     test_db, scratch_schema, tmp_path
 ):
     """A downgrade below this revision from this release's heads undoes
-    ``t1932_experiment_coverage`` (#1932), ``t2014_flag_prerequisites`` and
-    ``t2013_flag_approvals`` first, in the same run. Once it has committed,
+    ``t2213_metric_library`` (#2213), ``t2217_alert_hooks`` (#2217),
+    ``t2218_guardrails`` (#2218), ``t1932_experiment_coverage`` (#1932),
+    ``t2014_flag_prerequisites`` and ``t2013_flag_approvals`` first, in the
+    same run. Once it has committed,
     the release still serving answers 500 to every flag evaluation, flag list
     and ruleset request: they read the table the run dropped. It answers 500
     to assignment and event tracking too: they read the column
@@ -1021,7 +1024,10 @@ def test_this_release_from_its_heads_answers_500_to_flag_reads_below_this_revisi
     assert down.returncode == 0, down.stderr[-3000:]
     undone = re.findall(r"Running downgrade (\S+) -> (\S+),", down.stderr)
     assert undone == [
-        (CORE_HEAD, "t2014_flag_prerequisites"),
+        (CORE_HEAD, "t2217_alert_hooks"),
+        ("t2217_alert_hooks", "t2218_guardrails"),
+        ("t2218_guardrails", "t1932_experiment_coverage"),
+        ("t1932_experiment_coverage", "t2014_flag_prerequisites"),
         ("t2014_flag_prerequisites", "t2013_flag_approvals"),
         ("t2013_flag_approvals", REVISION),
         (REVISION, PREVIOUS_CORE_HEAD),

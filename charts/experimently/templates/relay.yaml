@@ -1,0 +1,152 @@
+{{- /*
+The flag relay (beta), only with relay.enabled: it answers SDK flag checks
+from the server's ruleset, also while the server is down, and forwards the
+other SDK requests to the API Service. A Deployment and a ClusterIP Service;
+the Ingress does not route to it. Off, nothing here renders and its image is
+never pulled.
+*/ -}}
+{{- if .Values.relay.enabled }}
+{{- $fullname := include "controlvar.fullname" . }}
+{{- $image := include "controlvar.relayImage" . }}
+{{- $secret := required "relay.existingSecret is required with relay.enabled: the name of a Secret in this namespace holding CONTROLVAR_SERVER_KEY, an API key with the sdk:ruleset scope" .Values.relay.existingSecret }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-relay
+  labels:
+    {{- include "controlvar.labels" . | nindent 4 }}
+    app.kubernetes.io/component: relay
+spec:
+  replicas: {{ .Values.relay.replicaCount }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      {{- include "controlvar.selectorLabels" (dict "ctx" . "component" "relay") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "controlvar.selectorLabels" (dict "ctx" . "component" "relay") | nindent 8 }}
+      {{- with .Values.relay.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "controlvar.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      # The image's own user (relay/Dockerfile): the relay keeps its ruleset
+      # only in a directory that user owns and no one else can write.
+      securityContext:
+        {{- include "controlvar.podSecurity" (dict "uid" 10001 "gid" 10001) | nindent 8 }}
+      # An emptyDir's root is not that user's and others can write it, so the
+      # relay would refuse it. This makes the directory it uses inside it, as
+      # the pod's user, mode 0700; `-p` leaves one that exists as it is.
+      initContainers:
+        - name: data-dir
+          image: {{ $image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["mkdir", "-p", "-m", "0700", "/var/lib/controlvar-relay/ruleset"]
+          securityContext:
+            {{- include "controlvar.containerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.relay.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/controlvar-relay
+      containers:
+        - name: relay
+          image: {{ $image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8081
+              protocol: TCP
+          env:
+            - name: CONTROLVAR_API_URL
+              value: http://{{ $fullname }}-api:8000
+            # The API answers only on publicBaseUrl's host (and allowedHosts):
+            # the relay connects to the Service and sends that Host.
+            - name: RELAY_SERVER_HOST
+              value: {{ include "controlvar.publicHost" . | quote }}
+            - name: RELAY_DATA_DIR
+              value: /var/lib/controlvar-relay/ruleset
+            {{- with .Values.relay.maxStaleSeconds }}
+            - name: RELAY_MAX_STALE_SECONDS
+              value: {{ . | int64 | quote }}
+            {{- end }}
+            - name: CONTROLVAR_SERVER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: CONTROLVAR_SERVER_KEY
+          # Ready only while the relay holds a ruleset, a stale one included:
+          # during a server outage it stays in service and answers from it.
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 5
+            failureThreshold: 12
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            {{- include "controlvar.containerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.relay.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/controlvar-relay
+      # Kept across a restart of the relay's container, not when the pod is
+      # replaced: a new pod starts empty and is ready once it reaches the API.
+      volumes:
+        - name: data
+          emptyDir: {}
+      {{- with .Values.relay.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.relay.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.relay.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-relay
+  labels:
+    {{- include "controlvar.labels" . | nindent 4 }}
+    app.kubernetes.io/component: relay
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- include "controlvar.selectorLabels" (dict "ctx" . "component" "relay") | nindent 4 }}
+{{- end }}

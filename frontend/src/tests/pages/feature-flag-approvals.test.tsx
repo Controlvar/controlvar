@@ -113,14 +113,18 @@ function policy(protectedEnvironments: string[], role = 'ADMIN') {
   ].map((env) => ({ ...env, requires_approval: protectedEnvironments.includes(env.key), approver_role: role }));
 }
 
-/** A request as the API answers it. */
-function request(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
+/** An answer about one request: its summary, and the settings it sets and was made against. */
+type RequestRead = ApprovalRequest & { changes: Record<string, unknown>; base: Record<string, unknown> };
+
+/** A request as the API answers it on its own (a 202, a decision). */
+function request(overrides: Partial<RequestRead> = {}): RequestRead {
   return {
     id: '9d0c8b7a-6f5e-4d3c-8b2a-190807060504',
     feature_flag_id: FLAG_ID,
     flag_key: 'checkout_v2',
     environment: 'production',
     source_environment: null,
+    summary: { is_active: null, rollout_percentage: { before: 25, after: 60 }, targeting_rules: null, split: null },
     changes: { rollout_percentage: 60 },
     base: { is_active: true, rollout_percentage: 25, targeting_rules: US_RULES, split: null },
     status: 'pending',
@@ -135,6 +139,12 @@ function request(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
     can_cancel: true,
     ...overrides,
   };
+}
+
+/** The same request as a list item: its summary, without the settings. */
+function listed(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
+  const { changes, base, ...item } = request(overrides);
+  return item;
 }
 
 const DRAFT_SCHEDULE: RolloutSchedule = {
@@ -212,6 +222,12 @@ function install(o: Setup = {}) {
         approval_request: request({
           environment: p.split('/')[6],
           source_environment: 'staging',
+          summary: {
+            is_active: null,
+            rollout_percentage: { before: 25, after: 40 },
+            targeting_rules: { before: 'set', after: 'none' },
+            split: null,
+          },
           changes: { is_active: true, rollout_percentage: 40, targeting_rules: null, split: null },
         }),
       }),
@@ -291,7 +307,7 @@ describe('the mocked answers are the API’s', () => {
     for (const entry of policy(['production'], 'DEVELOPER')) expect(shapeErrors('FlagEnvironmentRead', entry)).toEqual([]);
     expect(shapeErrors('FlagApprovalRequestRead', request())).toEqual([]);
     expect(shapeErrors('HeldChange', { approval_request: request() })).toEqual([]);
-    expect(shapeErrors('FlagApprovalRequestList', { items: [request()], total: 1, limit: 1 })).toEqual([]);
+    expect(shapeErrors('FlagApprovalRequestList', { items: [listed()], total: 1, limit: 1 })).toEqual([]);
     expect(shapeErrors('FlagEnvironmentUpdate', { rollout_percentage: 60 })).toEqual([]);
   });
 });
@@ -334,6 +350,10 @@ describe('Production requires approval', () => {
     expect(screen.queryByText('Changes saved successfully.')).not.toBeInTheDocument();
     expect(screen.getByTestId('rollout-value')).toHaveTextContent('25%');
     expect(screen.getByTestId('approval-pending')).toHaveTextContent(WAITING);
+    // The change as the held answer's summary says it.
+    expect(within(screen.getByTestId('approval-pending')).getByTestId('approval-change-rollout_percentage')).toHaveTextContent(
+      'Rollout percentage: 25% → to 60%',
+    );
   });
 
   it('sends no serving field to the stable flag PUT', async () => {
@@ -404,14 +424,21 @@ describe('Production requires approval', () => {
     await waitFor(() => expect(callsTo(PROD_PUT)).toBe(1));
     expect(bodyOf(PROD_PUT)).toEqual({ is_active: false });
     expect(screen.getByTestId('flag-status')).toHaveTextContent('On');
-    await act(async () => answer({ approval_request: request({ changes: { is_active: false } }) }));
+    await act(async () =>
+      answer({
+        approval_request: request({
+          summary: { is_active: { before: true, after: false }, rollout_percentage: null, targeting_rules: null, split: null },
+          changes: { is_active: false },
+        }),
+      }),
+    );
     await screen.findByText(SENT);
     expect(screen.getByTestId('flag-status')).toHaveTextContent('On');
     expect(calls().filter((c) => /\/(enable|disable)$/.test(c))).toEqual([]);
   });
 
   it('shows the waiting request, and the request controls do nothing and say why', async () => {
-    install({ pending: request({ requested_by_email: 'dev@example.com', requested_by: 'b2b2b2b2-0000-4000-8000-000000000002' }) });
+    install({ pending: listed({ requested_by_email: 'dev@example.com', requested_by: 'b2b2b2b2-0000-4000-8000-000000000002' }) });
     renderPage();
     await loaded();
     const banner = await screen.findByTestId('approval-pending');
@@ -441,7 +468,7 @@ describe('Production requires approval', () => {
   });
 
   it('names a requester the API did not answer as Another user', async () => {
-    install({ pending: request({ requested_by: null, requested_by_email: null, can_cancel: false }) });
+    install({ pending: listed({ requested_by: null, requested_by_email: null, can_cancel: false }) });
     renderPage();
     await loaded();
     const banner = await screen.findByTestId('approval-pending');
@@ -451,7 +478,7 @@ describe('Production requires approval', () => {
 
   it('cancels the waiting request for whoever the API says may', async () => {
     install({
-      pending: request(),
+      pending: listed(),
       first: [
         {
           method: 'POST',
@@ -514,7 +541,7 @@ describe('Production requires approval', () => {
   });
 
   it('has no axe violations with a request waiting (colour contrast is not computable in jsdom)', async () => {
-    install({ pending: request(), schedules: [DRAFT_SCHEDULE] });
+    install({ pending: listed(), schedules: [DRAFT_SCHEDULE] });
     const { container } = renderPage();
     await loaded();
     await screen.findByTestId('approval-pending');

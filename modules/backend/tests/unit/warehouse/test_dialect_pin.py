@@ -5,11 +5,14 @@ change can regenerate, so they cannot show that a change meant for one
 dialect left the others alone.  This file can: each literal below was
 written once, from the text before the change, and is never regenerated.
 
-* The four production dialects x five kinds, built by
+* The five production dialects x five kinds, built by
   ``test_golden_sql.build_case``.  The Athena, BigQuery and Snowflake literals
   are ``sha256`` of ``golden/{athena,bigquery,snowflake}_*.sql`` at main
   c60470ed, before the Redshift fix of #826 (those goldens equal the built
   statements there); the Redshift literals are those of the fix's goldens.
+  The Databricks literals are ``sha256`` of ``golden/databricks_*.sql`` as the
+  change that added the dialect wrote them; the other twenty did not move in
+  that change.
 * The DuckDB token set the semantics tests run, for the three kinds it can
   build (it has no ``epoch_seconds``, so no preview), from the fixed mapping
   below passed to the builders.  Its literals were computed at main c60470ed.
@@ -102,6 +105,23 @@ PINNED = {
     ),
     ("redshift", "preview_metric"): (
         "10a9d36e3d6a466e713298e98e901bc70850619b911028fae7119198536f6468"
+    ),
+    # Databricks: the sha256 of the goldens the change that added the dialect
+    # wrote, computed once from those files.
+    ("databricks", "diagnostics"): (
+        "7fbd53a68d14eb46fad95b529d27d171f2d246bfbea1ea648c54ce43ba2aae80"
+    ),
+    ("databricks", "metric_mean"): (
+        "edd5ebb87c8531b9c8521aa274fa82644084f6390b2aa042a4558929240e87da"
+    ),
+    ("databricks", "metric_proportion"): (
+        "b23d55f9147cec9e8fdf49be6f2aa0ff62f1b09caaa6c237f37c7b90fca39bce"
+    ),
+    ("databricks", "preview_assignment"): (
+        "991743fa36acc07f86441574e5bf96f2f32171bafc07aad3646ec55591944c4d"
+    ),
+    ("databricks", "preview_metric"): (
+        "6cecd1ebf26e82132859e55e25abbbbd0262a76c553ef00d777322e57ce53087"
     ),
 }
 

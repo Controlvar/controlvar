@@ -32,12 +32,19 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-/** "24 Nov 2026, 23:40 UTC"; null for a time that cannot be read. */
-export function computedAtText(value: string | null | undefined): string | null {
+/**
+ * "24 Nov 2026, 23:40 UTC", or with `seconds` "24 Nov 2026, 23:40:05 UTC";
+ * null for a time that cannot be read.
+ */
+export function computedAtText(
+  value: string | null | undefined,
+  { seconds = false }: { seconds?: boolean } = {},
+): string | null {
   if (!value) return null;
   const at = parseApiTimestamp(value);
   if (Number.isNaN(at.getTime())) return null;
-  return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}, ${pad(at.getUTCHours())}:${pad(at.getUTCMinutes())} UTC`;
+  const time = `${pad(at.getUTCHours())}:${pad(at.getUTCMinutes())}${seconds ? `:${pad(at.getUTCSeconds())}` : ''}`;
+  return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}, ${time} UTC`;
 }
 
 const count = (n: number) => n.toLocaleString('en-US');

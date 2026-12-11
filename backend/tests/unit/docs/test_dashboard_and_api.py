@@ -12,7 +12,8 @@ Then, by reading files only:
 * a ``Dashboard`` row whose witness is not in the source fails: the docs claim
   a screen that does not exist;
 * a ``Dashboard`` row whose witness no page test asserts fails. A test counts
-  when it imports a module under ``frontend/src/pages/`` and calls
+  when it imports a page module (``@/pages/``, ``@modules/pages/`` or a
+  relative ``../pages/``) and calls
   ``getByTestId`` / ``findByTestId`` (or the ``All`` forms, which throw when
   nothing matches) on the witness, outside any skipped test: a call inside
   ``it.skip`` / ``test.skip`` / ``describe.skip`` (and their ``.each`` forms),
@@ -27,6 +28,29 @@ written ``"stem-*"`` is instead the template literal
 for a screen that repeats per item (one per variant). Nothing else counts: an
 id built any other way at run time is invisible to this check.
 
+The dashboard's source has two roots. ``frontend/src`` is core, and every
+image ships it, ``frontend/src/modules-stub`` included. ``modules/frontend/src``
+is the modules' dashboard code, in the full profile only: a tree is full when
+it has ``modules/``, which ``scripts/core_build.sh`` deletes whole. So:
+
+* an ``API only`` row fails when its witness is in either root;
+* each ``(full profile)`` row is in exactly one of ``SCREEN_IN_MODULES`` and
+  ``FULL_PROFILE_SCREEN_IN_CORE``, which say where its screen lives;
+* a ``SCREEN_IN_MODULES`` row fails, in both profiles, when ``frontend/src``
+  carries its witness. In the full profile a ``Dashboard`` one must have its
+  witness in ``modules/frontend/src``, asserted by a page test from either
+  root; a core tree cannot see that screen, so there the first check is the
+  one it makes;
+* every other ``Dashboard`` row is a core screen: its witness is in
+  ``frontend/src`` and a page test under ``frontend/src`` asserts it, in both
+  profiles, so the full profile never counts a test a core tree cannot run.
+
+Each root must read its own named files (``SOURCE_FLOOR`` and
+``PAGE_TEST_FLOOR``; in the full profile also ``MODULE_SOURCE_FLOOR`` and
+``MODULE_PAGE_TEST_FLOOR``), so a scan rooted in the wrong place fails instead
+of passing on nothing. A core tree reads no module root, and a test says why:
+``modules/`` is absent.
+
 The second half is a sweep of sentences that were false, or became false, about
 what the dashboard does (see ``STALE``). Like test_no_stale_dashboard_claims.py
 it forbids the removed phrasings, not every new wording of them.
@@ -40,15 +64,30 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional, Sequence, Set, Tuple
+from typing import Dict, FrozenSet, Iterator, List, Optional, Sequence, Set, Tuple
 
 import pytest
+
+from backend.tests.smoke.modules_manifest import MODULES_DIR
 
 pytestmark = [pytest.mark.unit, pytest.mark.regression]
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 PAGE = REPO_ROOT / "docs" / "guides" / "dashboard-and-api.md"
 FRONTEND_SRC = REPO_ROOT / "frontend" / "src"
+MODULES_SRC = REPO_ROOT / "modules" / "frontend" / "src"
+#: The full profile is a tree with modules/ in it, the rule the backend tests
+#: use (test_alembic_commands.py). scripts/core_build.sh deletes modules/ whole,
+#: so a core tree has no module dashboard code to read.
+FULL = (REPO_ROOT / "modules").is_dir()
+#: A scanned path, in a message and in the checker's input, starts at the
+#: repository root: a path under MODULES_ROOT is a module's, any other is core
+#: (frontend/src, frontend/src/modules-stub included). Module paths are spelled
+#: through MODULES_DIR, as the other core tests that read module files do
+#: (test_core_boundary.py checks that no core file names a module otherwise).
+CORE_ROOT = "frontend/src/"
+MODULES_ROOT = f"{MODULES_DIR}/frontend/src/"
+FULL_PROFILE = " (full profile)"
 
 DASHBOARD = "Dashboard"
 API_ONLY = "API only"
@@ -158,16 +197,19 @@ WITNESSES: Dict[str, str] = {
     "Turn on sequential testing (beta) when creating an experiment": (
         "analysis-sequential"
     ),
-    # #1454 (C13): an existing draft's switch and its alpha: reserved; no
-    # screen planned.
+    # #2282: a draft's page turns it on or off and sets alpha and tau²; the
+    # witness is that page's form.
     "Turn sequential testing (beta) on or off for an existing draft, and set its "
     "alpha": "experiment-sequential-settings",
-    # Reserved (#2285): the screen is not built; the id is not in any source file.
-    # A pull request that builds one adds the id and flips its row.
+    # #2279: the Edit user dialog.
     "Set another user's password; change their name, email, username and superuser flag": (
         "user-edit-form"
     ),
+    # #2281: the new-experiment form and a draft's page set the method and the
+    # value it reads; only a draft's page chooses the history. The witnesses are
+    # the draft page's form and, under Winsorization, its percentile group.
     "Turn CUPED on, and choose its covariate and lookback": ("cuped-settings-form"),
+    "Turn winsorization on, and choose its percentile": ("winsorization-settings-form"),
     "Read the change history of one flag, experiment or person": ("item-history-link"),
     "Write notes and learnings on an experiment": ("experiment-notes"),
     "See a feature flag's evaluations, latency and client error log": (
@@ -199,6 +241,26 @@ WITNESSES: Dict[str, str] = {
     "Read audit statistics and the live stream of audit entries": ("audit-stats-page"),
 }
 
+#: Where the screen of each " (full profile)" row lives; every such row is in
+#: exactly one of the two sets. A screen in modules/frontend/src ships only in
+#: the full profile, so a core tree cannot see it; what both profiles check is
+#: that frontend/src, which the core dashboard ships (modules-stub included),
+#: does not carry its witness.
+SCREEN_IN_MODULES: FrozenSet[str] = frozenset(
+    {
+        "Preview a split-URL experiment (full profile)",
+        "HIPAA administration (full profile)",
+        "Integrations (full profile)",
+        "Custom roles and direct permission grants (full profile)",
+        "Delete a workspace (full profile)",
+    }
+)
+#: Core code that the dashboard shows only in the full profile, at run time:
+#: the new-experiment form's split-URL fields. Checked like any core row.
+FULL_PROFILE_SCREEN_IN_CORE: FrozenSet[str] = frozenset(
+    {"Split-URL experiments (full profile)"}
+)
+
 #: Files the scans must have read. A scan rooted in the wrong place, or a
 #: filter that drops everything, fails here instead of passing on nothing.
 SOURCE_FLOOR = (
@@ -213,14 +275,29 @@ PAGE_TEST_FLOOR = (
     "tests/pages/feature-flag-detail.test.tsx",
     "tests/pages/experiment-new-guided.test.tsx",
 )
+#: The same for modules/frontend/src, read in the full profile. Each source
+#: path also exists under frontend/src (a re-export page and a stub), so these
+#: are checked against the module root's own scan only.
+MODULE_SOURCE_FLOOR = (
+    "pages/admin/roles.tsx",
+    "pages/workspaces/index.tsx",
+    "pages/warehouse/index.tsx",
+    "pages/sso/complete.tsx",
+)
+MODULE_PAGE_TEST_FLOOR = (
+    "tests/pages/admin-roles.test.tsx",
+    "tests/pages/workspace-dialogs.test.tsx",
+    "tests/pages/sso-complete.test.tsx",
+)
 
 _SOURCE_SUFFIXES = (".ts", ".tsx", ".js", ".jsx")
 _LINK = re.compile(r"\[[^\]\n]+\]\(([^)\s#]+)(#[^)\s]*)?\)")
-#: A test that loads a page module: `from '@/pages/x'`, a relative
-#: `../../pages/x`, or the same in `import()` / `require()` / `jest.requireActual`.
+#: A test that loads a page module: `from '@/pages/x'`, a module's
+#: `from '@modules/pages/x'`, a relative `../../pages/x`, or the same in
+#: `import()` / `require()` / `jest.requireActual`.
 _PAGE_IMPORT = re.compile(
     r"""(?:\bfrom\s+|\bimport\s*\(\s*|\brequire(?:Actual)?\s*\(\s*)"""
-    r"""['"](?:@/pages/|(?:\.\./)+pages/)[^'"]+['"]"""
+    r"""['"](?:@/pages/|@modules/pages/|(?:\.\./)+pages/)[^'"]+['"]"""
 )
 
 
@@ -407,45 +484,141 @@ def where_witnessed(stem: str, files: Dict[str, str], pattern) -> List[str]:
     return sorted(rel for rel, text in files.items() if rx.search(text))
 
 
+def _in_modules(rel: str) -> bool:
+    return rel.startswith(MODULES_ROOT)
+
+
+def rooted(
+    *scans: Tuple[str, Tuple[Dict[str, str], Dict[str, str]]],
+) -> Tuple[Dict[str, str], Dict[str, str]]:
+    """Several roots' scans as one, each path prefixed with its root."""
+    sources: Dict[str, str] = {}
+    page_tests: Dict[str, str] = {}
+    for root, (root_sources, root_page_tests) in scans:
+        sources.update((root + rel, text) for rel, text in root_sources.items())
+        page_tests.update((root + rel, text) for rel, text in root_page_tests.items())
+    return sources, page_tests
+
+
+def _classification_problems(
+    table: Dict[str, str],
+    screen_in_modules: FrozenSet[str],
+    screen_in_core: FrozenSet[str],
+) -> List[str]:
+    """Each full-profile row in exactly one of the two sets; nothing else in them."""
+    found: List[str] = []
+    for capability in sorted(c for c in table if c.endswith(FULL_PROFILE)):
+        if capability in screen_in_modules and capability in screen_in_core:
+            found.append(
+                f"{capability!r} is in both SCREEN_IN_MODULES and "
+                "FULL_PROFILE_SCREEN_IN_CORE: keep it in the one that says where "
+                "its screen lives"
+            )
+        elif capability not in screen_in_modules | screen_in_core:
+            found.append(
+                f"{capability!r} is in neither SCREEN_IN_MODULES nor "
+                "FULL_PROFILE_SCREEN_IN_CORE: add it to the one that says where "
+                "its screen lives"
+            )
+    for name in sorted(screen_in_modules | screen_in_core):
+        if name not in table:
+            found.append(
+                f"{name!r} is in SCREEN_IN_MODULES or FULL_PROFILE_SCREEN_IN_CORE "
+                "but no row is named that: a row was deleted or renamed"
+            )
+        elif not name.endswith(FULL_PROFILE):
+            found.append(
+                f"{name!r} is in SCREEN_IN_MODULES or FULL_PROFILE_SCREEN_IN_CORE, "
+                f"which hold only rows that end {FULL_PROFILE.strip()!r}"
+            )
+    return found
+
+
 def problems(
     rows: Sequence[Tuple[str, str, str]],
     witnesses: Dict[str, str],
     sources: Dict[str, str],
     page_tests: Dict[str, str],
+    *,
+    full: bool,
+    screen_in_modules: FrozenSet[str] = frozenset(),
+    screen_in_core: FrozenSet[str] = frozenset(),
 ) -> List[str]:
-    """Every disagreement between the table and the dashboard, one per line."""
+    """Every disagreement between the table and the dashboard, one per line.
+
+    ``sources`` and ``page_tests`` are keyed by path, as ``rooted()`` gives
+    them: a path under modules/frontend/src/ is a module's, any other is core.
+    ``full`` is the tree's profile: a module screen's presence is checked only
+    in the full profile, because a core tree has no modules/ to read. Every
+    other rule is the same in both.
+    """
     found: List[str] = []
     table = {capability: where for capability, where, _ in rows}
     for name in sorted(set(witnesses) - set(table)):
         found.append(f"no row for {name!r}: a row was deleted or renamed")
     for name in sorted(set(table) - set(witnesses)):
         found.append(f"{name!r} has no witness in WITNESSES: add one")
+    found += _classification_problems(table, screen_in_modules, screen_in_core)
+    live = {rel: live_text(text) for rel, text in page_tests.items()}
+    core_live = {rel: text for rel, text in live.items() if not _in_modules(rel)}
     for capability, where in table.items():
         stem: Optional[str] = witnesses.get(capability)
         if stem is None:
             continue
         in_source = where_witnessed(stem, sources, _source_pattern)
+        in_core = [rel for rel in in_source if not _in_modules(rel)]
+        in_modules = [rel for rel in in_source if _in_modules(rel)]
+        module_screen = capability in screen_in_modules
         if where == API_ONLY and in_source:
             found.append(
                 f"{capability!r} says {API_ONLY} but the dashboard has its screen "
                 f"(data-testid {stem!r} in {', '.join(in_source)}): change the row "
                 f"to {DASHBOARD}"
             )
-        if where == DASHBOARD and not in_source:
+        if module_screen and in_core:
+            found.append(
+                f"{capability!r} is in SCREEN_IN_MODULES but frontend/src, which "
+                f"the core dashboard ships, carries data-testid {stem!r} "
+                f"({', '.join(in_core)}): put the screen in modules/frontend/src, "
+                "or take the row out of SCREEN_IN_MODULES"
+            )
+        if where != DASHBOARD or (module_screen and not full):
+            # A core tree cannot see a module screen; the check above is the
+            # one it can make, and it makes it for every such row.
+            continue
+        if module_screen:
+            root, screen = MODULES_ROOT.rstrip("/"), in_modules
+            asserting, tests_from = live, f"frontend/src or {root}"
+        else:
+            root, screen = CORE_ROOT.rstrip("/"), in_core
+            asserting, tests_from = core_live, root
+        if not screen:
+            hint = ""
+            if in_modules and not module_screen:
+                hint = (
+                    f"; {', '.join(in_modules)} does, and a screen there ships "
+                    "only in the full profile, so the row must end "
+                    f"{FULL_PROFILE.strip()!r} and be in SCREEN_IN_MODULES"
+                )
             found.append(
                 f"{capability!r} says {DASHBOARD} but no non-test file under "
-                f"frontend/src carries data-testid {stem!r}"
+                f"{root} carries data-testid {stem!r}{hint}"
             )
-        if where == DASHBOARD and in_source:
-            live = {rel: live_text(text) for rel, text in page_tests.items()}
-            if not where_witnessed(stem, live, _assert_pattern):
-                found.append(
-                    f"{capability!r} says {DASHBOARD} but no test that renders a "
-                    f"page under frontend/src/pages/ asserts data-testid {stem!r} "
-                    "(getByTestId / findByTestId) outside a skipped test"
+        elif not where_witnessed(stem, asserting, _assert_pattern):
+            hint = ""
+            elsewhere = where_witnessed(stem, live, _assert_pattern)
+            if elsewhere and not module_screen:
+                hint = (
+                    f"; {', '.join(elsewhere)} does, but a core screen needs a "
+                    "test a core tree also runs"
                 )
-    for rel, text in sorted(page_tests.items()):
-        if _FOCUSED_CALL.search(live_text(text)):
+            found.append(
+                f"{capability!r} says {DASHBOARD} but no test that renders a "
+                f"page (a test under {tests_from}) asserts data-testid {stem!r} "
+                f"(getByTestId / findByTestId) outside a skipped test{hint}"
+            )
+    for rel, text in sorted(live.items()):
+        if _FOCUSED_CALL.search(text):
             found.append(
                 f"{rel} uses .only / fit / fdescribe, which skips every other "
                 "test in the file: remove it"
@@ -466,6 +639,34 @@ def tree() -> Tuple[Dict[str, str], Dict[str, str]]:
     return scan(FRONTEND_SRC)
 
 
+def module_scan() -> Tuple[Dict[str, str], Dict[str, str]]:
+    """The module root's scan in the full profile; nothing in a core tree."""
+    if not FULL:
+        return {}, {}
+    return scan(MODULES_SRC)
+
+
+def both_roots(
+    tree: Tuple[Dict[str, str], Dict[str, str]],
+) -> Tuple[Dict[str, str], Dict[str, str]]:
+    return rooted((CORE_ROOT, tree), (MODULES_ROOT, module_scan()))
+
+
+def module_floor_problems(
+    sources: Dict[str, str], page_tests: Dict[str, str], *, full: bool
+) -> List[str]:
+    """In the full profile, the module root's named files, by their own paths."""
+    if not full:
+        return []
+    wanted = [MODULES_ROOT + f for f in MODULE_SOURCE_FLOOR]
+    missing = [f for f in wanted if f not in sources]
+    wanted = [MODULES_ROOT + f for f in MODULE_PAGE_TEST_FLOOR]
+    missing += [f for f in wanted if f not in page_tests]
+    if not missing:
+        return []
+    return [f"the module scan did not read {missing}: it is broken, not clean"]
+
+
 def test_the_scans_read_the_named_files(tree):
     sources, page_tests = tree
     missing = [f for f in SOURCE_FLOOR if f not in sources]
@@ -473,9 +674,40 @@ def test_the_scans_read_the_named_files(tree):
     assert not missing, f"the scan did not read {missing}: it is broken, not clean"
 
 
+def test_the_module_scan_reads_the_named_files(tree):
+    found = module_floor_problems(*both_roots(tree), full=FULL)
+    if FULL and not MODULES_SRC.is_dir():
+        found.insert(
+            0, "modules/ is present but modules/frontend/src is not a directory"
+        )
+    assert not found, "\n".join(found)
+
+
+def test_the_module_root_is_read_exactly_when_modules_is_present():
+    sources, page_tests = module_scan()
+    if FULL:
+        assert sources and page_tests, "modules/ is present, so its code must be read"
+    else:
+        # The one reason a tree reads no module root: it has no modules/.
+        assert not (REPO_ROOT / "modules").exists(), (
+            "modules/ exists but is not a directory"
+        )
+        assert not sources and not page_tests, (
+            "modules/ is absent (a core tree), so modules/frontend/src is not read"
+        )
+
+
 def test_the_table_and_the_dashboard_agree(rows, tree):
-    sources, page_tests = tree
-    found = problems(rows, WITNESSES, sources, page_tests)
+    sources, page_tests = both_roots(tree)
+    found = problems(
+        rows,
+        WITNESSES,
+        sources,
+        page_tests,
+        full=FULL,
+        screen_in_modules=SCREEN_IN_MODULES,
+        screen_in_core=FULL_PROFILE_SCREEN_IN_CORE,
+    )
     assert not found, "\n".join(found)
 
 
@@ -557,7 +789,7 @@ _PAGE_TEST = {
     ],
 )
 def test_the_checker_on_planted_trees(rows_, sources, page_tests, expect):
-    found = problems(rows_, _PLANTED, sources, page_tests)
+    found = problems(rows_, _PLANTED, sources, page_tests, full=FULL)
     if expect is None:
         assert found == []
     else:
@@ -591,6 +823,7 @@ def test_a_per_item_witness(sources, page_tests, expect):
         {"Clone an experiment": "experiment-clone-*"},
         sources,
         page_tests,
+        full=FULL,
     )
     if expect is None:
         assert found == []
@@ -621,7 +854,11 @@ def test_a_skipped_or_commented_assertion_does_not_count(body):
         "it('runs', () => { expect(1).toBe(1); });\n" + body
     }
     found = problems(
-        [("Clone an experiment", DASHBOARD, "x.md")], _PLANTED, _SHIPPED, page_test
+        [("Clone an experiment", DASHBOARD, "x.md")],
+        _PLANTED,
+        _SHIPPED,
+        page_test,
+        full=FULL,
     )
     assert any("outside a skipped test" in f for f in found), found
 
@@ -640,7 +877,11 @@ def test_a_running_assertion_still_counts(body):
         "tests/pages/x.test.tsx": "import P from '@/pages/experiments/[id]';\n" + body
     }
     found = problems(
-        [("Clone an experiment", DASHBOARD, "x.md")], _PLANTED, _SHIPPED, page_test
+        [("Clone an experiment", DASHBOARD, "x.md")],
+        _PLANTED,
+        _SHIPPED,
+        page_test,
+        full=FULL,
     )
     assert found == [], found
 
@@ -663,7 +904,11 @@ def test_a_focused_page_test_fails(body):
         + _ASSERT
     }
     found = problems(
-        [("Clone an experiment", DASHBOARD, "x.md")], _PLANTED, _SHIPPED, page_test
+        [("Clone an experiment", DASHBOARD, "x.md")],
+        _PLANTED,
+        _SHIPPED,
+        page_test,
+        full=FULL,
     )
     assert any(".only / fit / fdescribe" in f for f in found), found
 
@@ -715,6 +960,236 @@ def test_an_absence_check_or_another_id_is_not_an_assertion(text):
 def test_the_parser_refuses_a_malformed_table(text, refusal):
     with pytest.raises(AssertionError, match=refusal):
         parse_table(text)
+
+
+# ---------------------------------------------------------------------------
+# Module screens and the two profiles, on planted inputs (paths from the
+# repository root, as rooted() gives them)
+# ---------------------------------------------------------------------------
+_MODULE_ROW = "Integrations (full profile)"
+_MODULE_WITNESS = {_MODULE_ROW: "integrations-page"}
+_MODULE_PAGE = MODULES_ROOT + "pages/admin/roles.tsx"
+_MODULE_TEST = MODULES_ROOT + "tests/pages/x.test.tsx"
+_MODULE_SOURCE = {_MODULE_PAGE: '<div data-testid="integrations-page">'}
+_STUB_SOURCE = {
+    "frontend/src/modules-stub/pages/admin/roles.tsx": (
+        '<div data-testid="integrations-page">'
+    )
+}
+_MODULE_ASSERT = "expect(screen.getByTestId('integrations-page')).toBeInTheDocument();"
+_MODULE_IMPORT = "import P from '@modules/pages/admin/roles';\n"
+_MODULE_PAGE_TEST = {_MODULE_TEST: _MODULE_IMPORT + _MODULE_ASSERT}
+_CORE_PAGE_TEST = {
+    "frontend/src/tests/pages/x.test.tsx": _MODULE_IMPORT + _MODULE_ASSERT
+}
+
+
+def _module_row_problems(where, sources, page_tests, full, in_modules, in_core):
+    return problems(
+        [(_MODULE_ROW, where, "x.md")],
+        _MODULE_WITNESS,
+        sources,
+        page_tests,
+        full=full,
+        screen_in_modules=in_modules,
+        screen_in_core=in_core,
+    )
+
+
+_MODULES = frozenset({_MODULE_ROW})
+_NONE: FrozenSet[str] = frozenset()
+
+
+@pytest.mark.parametrize(
+    "where, sources, page_tests, full, expect",
+    [
+        # A module screen, with its own page test: seen in the full profile.
+        (DASHBOARD, _MODULE_SOURCE, _MODULE_PAGE_TEST, True, None),
+        # A core tree has no modules/: the row is still held to frontend/src.
+        (DASHBOARD, {}, {}, False, None),
+        (DASHBOARD, {}, {}, True, "no non-test file under modules/frontend/src"),
+        (DASHBOARD, _MODULE_SOURCE, {}, True, "no test that renders a page"),
+        (
+            DASHBOARD,
+            _MODULE_SOURCE,
+            {
+                _MODULE_TEST: _MODULE_IMPORT
+                + f"it.skip('x', () => {{ {_MODULE_ASSERT} }});"
+            },
+            True,
+            "outside a skipped test",
+        ),
+        (
+            DASHBOARD,
+            _MODULE_SOURCE,
+            {
+                _MODULE_TEST: _MODULE_IMPORT
+                + "it.only('x', () => {});\n"
+                + _MODULE_ASSERT
+            },
+            True,
+            f"{_MODULE_TEST} uses .only",
+        ),
+        # A module screen on a row that still says API only.
+        (
+            API_ONLY,
+            _MODULE_SOURCE,
+            {},
+            True,
+            "says API only but the dashboard has its screen (data-testid "
+            f"'integrations-page' in {_MODULE_PAGE})",
+        ),
+        (API_ONLY, {}, {}, True, None),
+        (API_ONLY, {}, {}, False, None),
+    ],
+)
+def test_a_module_screen_on_planted_trees(where, sources, page_tests, full, expect):
+    found = _module_row_problems(where, sources, page_tests, full, _MODULES, _NONE)
+    if expect is None:
+        assert found == []
+    else:
+        assert any(expect in f for f in found), found
+
+
+@pytest.mark.parametrize("full", [True, False])
+@pytest.mark.parametrize(
+    "where, page_tests",
+    [(API_ONLY, {}), (DASHBOARD, _CORE_PAGE_TEST), (DASHBOARD, _MODULE_PAGE_TEST)],
+)
+def test_a_module_row_fails_when_frontend_src_carries_its_witness(
+    where, page_tests, full
+):
+    """modules-stub is under frontend/src, which the core dashboard ships."""
+    found = _module_row_problems(where, _STUB_SOURCE, page_tests, full, _MODULES, _NONE)
+    assert any("is in SCREEN_IN_MODULES but frontend/src" in f for f in found), found
+
+
+@pytest.mark.parametrize("full", [True, False])
+@pytest.mark.parametrize(
+    "rows_, in_modules, in_core, expect",
+    [
+        ([(_MODULE_ROW, API_ONLY, "x.md")], _NONE, _NONE, "is in neither"),
+        ([(_MODULE_ROW, API_ONLY, "x.md")], _MODULES, _MODULES, "is in both"),
+        (
+            [(_MODULE_ROW, API_ONLY, "x.md")],
+            _MODULES | {"Gone (full profile)"},
+            _NONE,
+            "'Gone (full profile)' is in SCREEN_IN_MODULES or "
+            "FULL_PROFILE_SCREEN_IN_CORE but no row is named that",
+        ),
+        (
+            [
+                (_MODULE_ROW, API_ONLY, "x.md"),
+                ("Clone an experiment", API_ONLY, "x.md"),
+            ],
+            _MODULES,
+            frozenset({"Clone an experiment"}),
+            "which hold only rows that end '(full profile)'",
+        ),
+        ([(_MODULE_ROW, API_ONLY, "x.md")], _NONE, _MODULES, None),
+        ([(_MODULE_ROW, API_ONLY, "x.md")], _MODULES, _NONE, None),
+    ],
+)
+def test_every_full_profile_row_is_placed(rows_, in_modules, in_core, expect, full):
+    found = problems(
+        rows_,
+        {name: f"witness-{i}" for i, (name, _, _) in enumerate(rows_)},
+        {},
+        {},
+        full=full,
+        screen_in_modules=in_modules,
+        screen_in_core=in_core,
+    )
+    if expect is None:
+        assert found == []
+    else:
+        assert any(expect in f for f in found), found
+
+
+@pytest.mark.parametrize("full", [True, False])
+def test_a_core_screen_needs_a_page_test_from_frontend_src(full):
+    """A core tree runs only frontend/src's tests, so the full one may not count more."""
+    module_test = {_MODULE_TEST: _MODULE_IMPORT + _ASSERT}
+    found = problems(
+        [("Clone an experiment", DASHBOARD, "x.md")],
+        _PLANTED,
+        {"frontend/src/pages/x.tsx": '<b data-testid="experiment-clone">'},
+        module_test,
+        full=full,
+    )
+    assert any(
+        "no test that renders a page (a test under frontend/src)" in f
+        and f"{_MODULE_TEST} does" in f
+        for f in found
+    ), found
+
+
+def test_a_core_row_whose_screen_is_in_modules_is_sent_to_the_set():
+    found = problems(
+        [("Clone an experiment", DASHBOARD, "x.md")],
+        _PLANTED,
+        {MODULES_ROOT + "pages/x.tsx": '<b data-testid="experiment-clone">'},
+        {},
+        full=True,
+    )
+    assert any(
+        "no non-test file under frontend/src" in f and "SCREEN_IN_MODULES" in f
+        for f in found
+    ), found
+
+
+@pytest.mark.parametrize(
+    "text, counts",
+    [
+        ("import P from '@modules/pages/admin/roles';", True),
+        ("const P = await import('@modules/pages/admin/roles');", True),
+        ("const P = require('@modules/pages/admin/roles');", True),
+        ("jest.requireActual('@modules/pages/admin/roles')", True),
+        ("import P from '@/pages/admin/users';", True),
+        ("import P from '../../pages/admin/roles';", True),
+        ("import R from '@modules/components/rbac/RoleTable';", False),
+        ("jest.mock('@modules/pages/admin/roles');", False),
+    ],
+)
+def test_a_page_test_may_load_a_page_from_either_root(text, counts):
+    assert bool(_PAGE_IMPORT.search(text)) is counts
+
+
+#: frontend/src with the module floor's names: its re-export pages and stubs.
+_CORE_ONLY_SCAN = rooted(
+    (
+        CORE_ROOT,
+        (
+            dict.fromkeys(
+                MODULE_SOURCE_FLOOR
+                + tuple("modules-stub/" + f for f in MODULE_SOURCE_FLOOR),
+                "x",
+            ),
+            dict.fromkeys(MODULE_PAGE_TEST_FLOOR, "x"),
+        ),
+    )
+)
+
+
+@pytest.mark.parametrize(
+    "scanned, full, expect",
+    [
+        (({}, {}), True, "the module scan did not read"),
+        # The four module pages also exist under frontend/src: that is not a
+        # module scan, and the message names all seven files.
+        (_CORE_ONLY_SCAN, True, "it is broken, not clean"),
+        (_CORE_ONLY_SCAN, False, None),
+        (({}, {}), False, None),
+    ],
+)
+def test_the_module_floor_on_planted_scans(scanned, full, expect):
+    found = module_floor_problems(*scanned, full=full)
+    if expect is None:
+        assert found == []
+    else:
+        assert len(found) == 1 and expect in found[0], found
+        named = [MODULES_ROOT + f for f in MODULE_SOURCE_FLOOR + MODULE_PAGE_TEST_FLOOR]
+        assert all(repr(f) in found[0] for f in named), found
 
 
 # ---------------------------------------------------------------------------
@@ -857,6 +1332,21 @@ STALE: Tuple[Tuple[str, str], ...] = (
         r"sets a new password for you through the api",
         "#2279: the Edit user dialog sets it; the API is the other way",
     ),
+    # #2284: the Power Calculator plans a mean per user too.
+    (
+        r"power calculator (page )?plans? conversion rates only",
+        "#2284: the Power Calculator plans a mean per user too (Metric Type)",
+    ),
+    # #2281: the new-experiment form and a draft's page set CUPED and winsorization.
+    (
+        r"the method is set through the api",
+        "#2281: the new-experiment form and a draft's page set the method; the API is the other way",
+    ),
+    # #2282: the new-experiment form sends alpha and tau² once they leave their defaults.
+    (
+        r"sends sequential_testing_enabled: true and no sequential_testing_config",
+        "#2282: the new-experiment form sends alpha and tau² once one leaves its default",
+    ),
 )
 
 _DROP = frozenset("*`")
@@ -986,6 +1476,17 @@ def test_no_page_repeats_a_removed_dashboard_claim():
         "password.",
         "administrator with a superuser account sets a new password for you through the API, without\n"
         "knowing the old one: `PUT /api/v1/admin/users/{user_id}` with a JSON body of",
+        # #2284: power-analysis.md's Planning a mean, and the results page's
+        # Sample Size tab notes.
+        "The dashboard's Power Calculator plans conversion rates only. Through the API, send",
+        "This tab and the\nPower Calculator page plan conversion rates only.",
+        "The Power Calculator plans conversion rates only,\nso it cannot plan a count metric either.",
+        # #2281: user-guide.md's CUPED section.
+        "and the share of users with history. The method is set through the API when the experiment is\n"
+        "created or while it is a draft.",
+        # #2282: sequential-testing.md's dashboard paragraph.
+        "**Analysis settings**. The dashboard then sends `sequential_testing_enabled: true` and no\n"
+        "`sequential_testing_config`.",
     ],
 )
 def test_the_sweep_catches_the_removed_wording(removed):

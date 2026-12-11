@@ -3,9 +3,13 @@
 The guide's list of what stays API only says the visual editor is not available
 yet and that nothing in the dashboard loads its script. This reads the
 dashboard's source files, both profiles' (``frontend/src`` and, where present,
-``modules/frontend/src``), outside the tests, and finds no reference to the
-script's file name or its npm package. It reads files only (no git), so it
-runs the same in ``scripts/core_build.sh``'s copy, which has no ``modules/``.
+``modules/frontend/src``), outside the tests, and finds the script's file name
+in one module only: the one that writes a visual experiment's site tag as text
+for a person to copy. That module is TypeScript, names neither the npm package
+nor anything that loads a script (``document``, ``createElement``, ``import(``,
+``next/script``), and no other source names the file or the package. It reads
+files only (no git), so it runs the same in ``scripts/core_build.sh``'s copy,
+which has no ``modules/``.
 """
 
 from __future__ import annotations
@@ -21,6 +25,16 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 #: The script's file name and its npm package.
 SCRIPT_NAMES = ("controlvar-visual", "@controlvar/visual")
 SUFFIXES = {".ts", ".tsx", ".js", ".jsx", ".html", ".json", ".mjs"}
+#: The one source that may name the script's file: it writes the site tag as text.
+TAG_MODULE = "frontend/src/utils/siteTag.ts"
+#: What that module must never hold: the package, or a way to load a script.
+NOT_IN_THE_TAG_MODULE = (
+    "@controlvar/visual",
+    "document",
+    "createElement",
+    "import(",
+    "next/script",
+)
 
 
 def _sources() -> List[Path]:
@@ -70,6 +84,45 @@ def test_a_reference_to_the_script_is_found(tmp_path):
     assert _references([imported]) == [imported.as_posix()]
 
 
+def _loading(path: Path) -> List[str]:
+    """What the tag module holds that it must not, or that it is not TypeScript."""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    found = [form for form in NOT_IN_THE_TAG_MODULE if form in text]
+    if path.suffix != ".ts":
+        found.append(f"a {path.suffix} file")
+    return found
+
+
+def test_a_tag_module_that_loads_the_script_is_found(tmp_path):
+    clean = tmp_path / "siteTag.ts"
+    clean.write_text(
+        'export const tag = (o: string) => `<script src="${o}/controlvar-visual.js"></script>`;',
+        encoding="utf-8",
+    )
+    assert _loading(clean) == []
+    for line, form in (
+        ("const s = document.createElement('script');", "document"),
+        ("const s = createElement('script');", "createElement"),
+        ("void import('/controlvar-visual.js');", "import("),
+        ("import Script from 'next/script';", "next/script"),
+        ("import { start } from '@controlvar/visual';", "@controlvar/visual"),
+    ):
+        planted = tmp_path / f"planted-{len(line)}.ts"
+        planted.write_text(
+            clean.read_text(encoding="utf-8") + "\n" + line, encoding="utf-8"
+        )
+        assert form in _loading(planted), line
+    as_tsx = tmp_path / "siteTag.tsx"
+    as_tsx.write_text(clean.read_text(encoding="utf-8"), encoding="utf-8")
+    assert _loading(as_tsx) == ["a .tsx file"]
+
+
 def test_no_dashboard_source_loads_the_visual_script():
-    found = _references(_sources())
-    assert not found, f"these load the visual editor's script: {found}"
+    found = [
+        Path(path).relative_to(REPO_ROOT).as_posix() for path in _references(_sources())
+    ]
+    others = [path for path in found if path != TAG_MODULE]
+    assert not others, f"these load the visual editor's script: {others}"
+    assert found == [TAG_MODULE], f"the tag module is not where it was: {found}"
+    problems = _loading(REPO_ROOT / TAG_MODULE)
+    assert not problems, f"the tag module loads or imports the script: {problems}"

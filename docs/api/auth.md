@@ -497,6 +497,7 @@ sign-in on:
 | `.github/workflows/compose-production.yml` | Seeded accounts that never turn it on |
 | `.github/workflows/pr-qa-gate.yml` | Seeded accounts that never turn it on |
 | `scripts/compose_upgrade.sh` | Seeded accounts that never turn it on |
+| `scripts/chart_kind.sh` | Seeded accounts that never turn it on |
 | `scripts/fuzz_local.sh` | Seeded accounts that never turn it on |
 | `demo/streampulse/simulator/rollout_story.py` | Seeded accounts that never turn it on |
 | `tests/ground_truth/driver.py` | Seeded accounts that never turn it on |

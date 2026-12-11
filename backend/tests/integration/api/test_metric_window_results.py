@@ -14,6 +14,7 @@ Python, so no session setting can move it.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import logging
 import uuid
@@ -41,6 +42,7 @@ from backend.app.services.event_matching import (
     metric_events,
     windowed_users,
 )
+from backend.app.services.results_streaming_service import ResultsStreamingService
 from backend.app.services.sequential_testing_service import SequentialTestingService
 from backend.tests.integration import identity_alias_world
 from backend.tests.integration import metric_window_world as mw
@@ -52,6 +54,7 @@ from backend.tests.integration.api.test_converting_users_consistency import (
     _results_counts,
     _segmented_conversions,
     _sequential_inputs,
+    _SharedSession,
     _streaming_counts,
 )
 from backend.tests.integration.conftest import make_client_for_user
@@ -355,15 +358,61 @@ def _bayesian_means(block):
     }
 
 
+def _weighted_means(rows):
+    """Each variant's mean over ``(variant name, users, mean)`` rows, each row
+    weighted by its users: a breakdown's rows added up to the headline."""
+    users: Dict[str, int] = {}
+    totals: Dict[str, float] = {}
+    for name, n, mean in rows:
+        users[name] = users.get(name, 0) + n
+        totals[name] = totals.get(name, 0.0) + n * mean
+    return {
+        name: (pytest.approx(totals[name] / users[name], rel=1e-12),) for name in users
+    }
+
+
+def _breakdown_means(results):
+    return _weighted_means(
+        (v["variant_name"], v["sample_size"], v["mean"])
+        for segment in results["breakdown"]["segments"]
+        for v in segment["variants"]
+    )
+
+
+def _segmented_means(client, exp):
+    body = _get(client, f"/api/v1/experiments/{exp.id}/segmented-results/country")
+    rows = []
+    for segment in body["segments"]:
+        (metric,) = segment["metrics"]
+        assert metric["analysis"] == "mean", metric
+        rows.extend(
+            (v["variant_name"], v["sample_size"], v["mean"]) for v in metric["variants"]
+        )
+    return _weighted_means(rows)
+
+
+def _streaming_means(db_session, exp):
+    """The live snapshot's mean per variant, computed on the test session."""
+    service = ResultsStreamingService(lambda: _SharedSession(db_session))
+    snapshot = asyncio.run(service.get_live_snapshot(str(exp.id)))
+    assert snapshot.get("analysis") == "mean", snapshot
+    return {
+        v["name"]: (pytest.approx(v["mean"], rel=1e-12),) for v in snapshot["variants"]
+    }
+
+
 def test_every_view_counts_the_window_for_a_revenue_primary(
     zoned, client, admin_user, worlds
 ):
     """The same rows with a revenue primary (``mw.REVENUE_IN_A_DAY``).
-    ``/results``, ``/sequential`` and the Bayesian analysis read its values
-    per user inside the window (``mw.REVENUE_MEANS``).  Every other view here
-    still reads the share of users who sent the event, so it counts the same
-    7 of 12 and 4 of 11 as for a conversion primary; a view that moves to the
-    mean changes its own line to ``mw.REVENUE_MEANS``."""
+    ``/results``, ``/sequential``, the Bayesian analysis, the sample-size plan,
+    both daily series, the breakdowns and the live stream read its values per
+    user inside the window (``mw.REVENUE_MEANS``; the plan's baseline is the
+    control's 70 / 12 with the standard deviation of seven 10s and five 0s;
+    the breakdowns' rows, weighted by their users, are the headline's means).
+    The breakdown's conversions and the live stream's conversion counts are
+    still the 7 of 12 and 4 of 11 users who sent the event inside the
+    window, as for a conversion primary."""
     world = _build(zoned, admin_user, worlds, metrics=[mw.REVENUE_IN_A_DAY])
     exp = world.experiment
     base = f"/api/v1/results/{exp.id}"
@@ -377,24 +426,85 @@ def test_every_view_counts_the_window_for_a_revenue_primary(
     assert _results_counts(results) == EXPECTED
     assert _bayesian_means(results["bayesian_results"]) == means
     assert _breakdown_conversions(results) == EXPECTED
+    assert results["breakdown"]["analysis"] == "mean"
+    assert _breakdown_means(results) == means
+    assert _segmented_means(client, exp) == means
     assert _bayesian_means(_get(client, f"{base}/bayesian")) == means
     sequential_means, difference = _sequential_means(client, exp)
     assert sequential_means == means
     assert difference == pytest.approx(
         mw.REVENUE_MEANS["treatment"] - mw.REVENUE_MEANS["control"], rel=1e-12
     )
-    assert _cumulative_counts(_get(client, f"{base}/daily")) == EXPECTED
+    daily = _get(client, f"{base}/daily")
+    assert daily["analysis"] == "mean"
+    assert _cumulative_counts(daily) == EXPECTED
+    assert {
+        s["variant_name"]: (pytest.approx(s["cumulative"][-1]["mean"], rel=1e-12),)
+        for s in daily["series"]
+    } == means
+    by_day = _get(client, f"/api/v1/experiments/{exp.id}/daily-results")
+    (last,) = by_day[-1]["metrics"]
+    assert last["analysis"] == "mean"
+    assert {
+        v["variant_name"]: (pytest.approx(v["cumulative_mean"], rel=1e-12),)
+        for v in last["variants"]
+    } == means
     sample_size = _get(client, f"{base}/sample-size")
-    assert (sample_size["baseline_users"], sample_size["baseline_rate"]) == (
-        12,
-        pytest.approx(7 / 12),
+    assert sample_size["analysed_as"] == "mean"
+    assert (sample_size["baseline_users"], sample_size["baseline_rate"]) == (12, None)
+    assert sample_size["baseline_mean"] == pytest.approx(70 / 12, rel=1e-12)
+    assert sample_size["baseline_std_dev"] == pytest.approx(
+        ((700 - 70**2 / 12) / 11) ** 0.5, rel=1e-12
     )
     assert _streaming_counts(zoned, exp) == EXPECTED
+    assert _streaming_means(zoned, exp) == means
 
     batched = AnalysisService(zoned).get_experiment_results_many([exp.id])
     assert _by_variant(_metric(batched[str(exp.id)], "Revenue in a day"), "mean") == (
         means
     )
+
+
+def test_the_winsorization_cap_counts_only_the_window(
+    zoned, client, admin_user, worlds
+):
+    """The revenue primary with winsorization stored at the 99th percentile:
+    the cap is read from the values inside the window, every buyer's 10, so
+    it is 10.0 and nobody is capped, in ``/results``, the daily series and
+    the breakdown alike.  u08's 100 before the window and u09's 1,000 after
+    it are in neither the cap nor the values (with them the cap would be
+    812.0)."""
+    world = _build(
+        zoned,
+        admin_user,
+        worlds,
+        metrics=[mw.REVENUE_IN_A_DAY],
+        variance_reduction_config={
+            "method": "winsorization",
+            "winsorization_percentile": 99,
+        },
+    )
+    exp = world.experiment
+    base = f"/api/v1/results/{exp.id}"
+    means = {
+        name: (pytest.approx(mean, rel=1e-12),)
+        for name, mean in mw.REVENUE_MEANS.items()
+    }
+
+    results = _get(client, base, breakdown="country")
+    metric = _metric(results, "Revenue in a day")
+    state = metric["winsorization"]
+    assert (state["applied"], state["cap"], state["reason"]) == (True, 10.0, None)
+    assert {v["clipped_users"] for v in state["variants"]} == {0}
+    assert _by_variant(metric, "mean") == means
+    assert results["breakdown"]["winsorization"] == state
+    assert _breakdown_means(results) == means
+    daily = _get(client, f"{base}/daily")
+    assert daily["winsorization"] == state
+    assert {
+        s["variant_name"]: (pytest.approx(s["cumulative"][-1]["mean"], rel=1e-12),)
+        for s in daily["series"]
+    } == means
 
 
 def test_the_balanced_groups_count_the_window(zoned, client, admin_user, worlds):

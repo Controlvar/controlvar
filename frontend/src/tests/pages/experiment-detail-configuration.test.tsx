@@ -146,9 +146,9 @@ describe('the header rows', () => {
     expect(screen.queryByTestId('experiment-bayesian')).not.toBeInTheDocument();
   });
 
-  // #1449: sequential testing is turned on through the API only; the page
-  // says whether it is on. Bayesian is set the other way each time, so a row
-  // that read the wrong field fails.
+  // #1449: the header row says whether sequential testing is on, reading
+  // `sequential_testing_enabled`. Bayesian is set the other way each time, so
+  // a row that read the wrong field fails.
   it.each([
     [true, false, 'On'],
     [false, true, 'Off'],

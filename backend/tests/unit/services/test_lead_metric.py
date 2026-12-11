@@ -196,7 +196,7 @@ def test_the_live_results_stream_reads_the_lead_metric():
     with patch(
         "backend.app.services.event_matching.count_converting_users", converting
     ):
-        variants = ResultsStreamingService(MagicMock())._compute_variant_results(
+        _, _, variants = ResultsStreamingService(MagicMock())._compute_variant_results(
             "exp-1", experiment, db
         )
     assert read == [ZETA, ZETA]

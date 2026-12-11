@@ -1,8 +1,8 @@
 """While an environment requires approval, what is refused is refused (#2013).
 
 The real routes on Postgres, signed in with local tokens, the policy written
-through the model (nothing can turn approval on through the API yet), read
-back in a session of the test's own:
+through the model (the policy's own PUT is test_flag_environment_policy.py's),
+read back in a session of the test's own:
 
 * every flag change route behaves as ``APPROVAL_CLASS``
   (``backend/tests/smoke/test_flag_approval_classes.py``) says, parametrized
@@ -38,8 +38,10 @@ from backend.app.api import deps
 from backend.app.api import flag_approval_gate as gate
 from backend.app.api.v1.endpoints import feature_flags as flag_routes
 from backend.app.api.v1.endpoints.auth import create_local_access_token
+from backend.app.core.alert_hook_tokens import generate_token, hash_token
 from backend.app.core.config import settings
 from backend.app.main import app
+from backend.app.models.alert_hook import AlertHook
 from backend.app.models.api_key import APIKey
 from backend.app.models.audit_log import AuditLog
 from backend.app.models.feature_flag import FeatureFlag, FeatureFlagStatus
@@ -71,6 +73,7 @@ from backend.tests.smoke.test_flag_approval_classes import (
     FLAG_LEVEL_403,
     GATED_202,
     NOT_SERVING,
+    POLICY,
     REFUSED_403,
     ROLLOUT_403,
     ROLLOUT_403_IF_ACTIVE,
@@ -85,7 +88,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.requires_db]
 #
 # The policy is one global table, so every test that protects an environment
 # leaves it empty again (``remove_what_the_test_created``). Rows are written
-# through the models: nothing can turn approval on through the API yet.
+# through the models; the policy's own PUT is test_flag_environment_policy.py's.
 
 SCHEMA = "test_experimentation"
 V1 = "/api/v1"
@@ -319,6 +322,9 @@ def remove_what_the_test_created(db: Session, prefix: str) -> None:
     """Every row a test with *prefix* wrote, and every policy row."""
     db.rollback()
     db.query(FlagEnvironmentPolicy).delete(synchronize_session=False)
+    db.query(AlertHook).filter(AlertHook.name.like(f"{prefix}%")).delete(
+        synchronize_session=False
+    )
     flag_ids = [
         r.id
         for r in db.query(FeatureFlag.id).filter(FeatureFlag.key.like(f"{prefix}%"))
@@ -379,8 +385,9 @@ ACTIVE = FeatureFlagStatus.ACTIVE
 INACTIVE = FeatureFlagStatus.INACTIVE
 ARCHIVED = FeatureFlagStatus.ARCHIVED
 
-#: The classes whose change is refused, and those whose change applies.
-REFUSING = {REFUSED_403, FLAG_LEVEL_403, BULK, ROLLOUT_403}
+#: The classes whose change is refused, and those whose change applies. The
+#: approval setting is refused to everyone but a superuser.
+REFUSING = {REFUSED_403, FLAG_LEVEL_403, BULK, ROLLOUT_403, POLICY}
 APPLYING = {ALLOWED, ROLLOUT_ALLOWED, SYSTEM, NOT_SERVING, API_KEY, APPROVE}
 #: Held: answers 202 with an approval request.
 HELD = {GATED_202}
@@ -458,7 +465,8 @@ def people(db_session):
 class World:
     """A flag on at 10% in production with rules, on in staging; an archived
     flag; a schedule of the first flag in a given status with one pending
-    manual stage; a production API key and a ruleset key."""
+    manual stage; a production API key and a ruleset key; an alert hook over
+    the first flag, rolling it back to 0%."""
 
     def __init__(
         self, db, people, schedule_status: RolloutScheduleStatus, waiting=False
@@ -478,6 +486,14 @@ class World:
         self.schedule_id = self.stage.rollout_schedule_id
         self.key = environment_key(db, owner, "production")
         self.ruleset = ruleset_key(db, owner)
+        self.hook_token = generate_token()
+        self.hook = AlertHook(
+            name=f"{PREFIX} hook {uuid.uuid4().hex[:10]}",
+            token_hash=hash_token(self.hook_token),
+            flag_ids=[str(self.flag.id)],
+        )
+        db.add(self.hook)
+        db.commit()
         self.new_key = f"{PREFIX}-{uuid.uuid4().hex[:10]}"
         settings_row = db.query(SafetySettings).first()
         self.automatic = (
@@ -496,6 +512,8 @@ _STAGE = {
     "target_percentage": 100,
     "trigger_type": "manual",
 }
+#: The alert hook receiver.
+ALERT = ("POST", f"{S}/alerts/{{hook_id}}")
 REQUESTS: Dict[Tuple[str, str], Tuple[str, Callable[[World], Tuple]]] = {
     ("POST", f"{F}/"): (
         "person",
@@ -574,6 +592,14 @@ REQUESTS: Dict[Tuple[str, str], Tuple[str, Callable[[World], Tuple]]] = {
             None,
         ),
     ),
+    ("PUT", "/api/v1/environments/{environment}"): (
+        "person",
+        lambda w: (
+            "/api/v1/environments/production",
+            {"requires_approval": False},
+            None,
+        ),
+    ),
     ("POST", f"{R}/"): (
         "person",
         lambda w: (
@@ -640,6 +666,31 @@ REQUESTS: Dict[Tuple[str, str], Tuple[str, Callable[[World], Tuple]]] = {
             {"percentage": 0, "reason": "r1"},
         ),
     ),
+    # An alert for the world's hook, and the routes that manage hooks (#2217).
+    ALERT: (
+        "alert_hook",
+        lambda w: (
+            f"{S}/alerts/{w.hook.id}",
+            {"status": "triggered", "alert_id": "a1"},
+            None,
+        ),
+    ),
+    ("POST", f"{S}/alert-hooks"): (
+        "superuser",
+        lambda w: (
+            f"{S}/alert-hooks",
+            {"name": f"{PREFIX} hook {w.new_key}", "flag_keys": [w.flag.key]},
+            None,
+        ),
+    ),
+    ("PATCH", f"{S}/alert-hooks/{{hook_id}}"): (
+        "superuser",
+        lambda w: (f"{S}/alert-hooks/{w.hook.id}", {"is_active": False}, None),
+    ),
+    ("DELETE", f"{S}/alert-hooks/{{hook_id}}"): (
+        "superuser",
+        lambda w: (f"{S}/alert-hooks/{w.hook.id}", None, None),
+    ),
     ("POST", f"{A}/{{request_id}}/approve"): (
         "approver",
         lambda w: (f"{A}/{w.request.id}/approve", None, None),
@@ -667,6 +718,9 @@ def _send(client, world: World, people, key, persona: str):
         headers = world.key
     elif who == "superuser":
         headers = auth(people["superuser"])
+    elif who == "alert_hook":
+        # No sign-in: the hook's token is the one credential.
+        headers = {"X-Controlvar-Alert-Token": world.hook_token}
     elif who == "approver":
         # An ADMIN who is not a superuser, and not the requester.
         headers = auth(people["admin"])
@@ -704,6 +758,8 @@ def _what_changed(old: Dict[str, Any], new: Dict[str, Any]) -> str:
 
 
 def _expected_refusal(cls: str, key, world: World) -> str:
+    if cls == POLICY:
+        return "Not enough permissions"
     if cls == FLAG_LEVEL_403:
         return gate.flag_level_refusal_text(["production"])
     if cls in (ROLLOUT_403, ROLLOUT_403_IF_ACTIVE):
@@ -729,12 +785,14 @@ def _refused_here(cls: str, status: str) -> bool:
 
 
 #: R1 runs as a DEVELOPER who is not a superuser; the refused cells also as an
-#: ADMIN who is not one, and as a superuser: the gate does not ask who.
+#: ADMIN who is not one, and as a superuser: the gate does not ask who. The
+#: approval setting is the superuser's own, so its cell has no superuser.
 PERSONA_CELLS = [
     (persona, *cell)
     for cell in _cells()
     for persona in ("developer", "admin", "superuser")
-    if persona == "developer" or _refused_here(cell[1], cell[2])
+    if persona == "developer"
+    or (_refused_here(cell[1], cell[2]) and (cell[1], persona) != (POLICY, "superuser"))
 ]
 
 
@@ -751,6 +809,9 @@ def test_each_route_behaves_as_classified_in_a_protected_production(
     schedule_status = RolloutScheduleStatus(status)
     method, path = key
     waiting = path.startswith(A)
+    if key == ALERT:
+        # With automatic rollbacks on, an alert rolls the flag back.
+        request.getfixturevalue("automatic_rollbacks")
     if not _refused_here(cls, status):
         # Applies: what it answers with nothing protected, on a twin world.
         twin = World(db_session, people, schedule_status, waiting)
@@ -772,6 +833,21 @@ def test_each_route_behaves_as_classified_in_a_protected_production(
                 assert stored.rollout_percentage == 20, "the approval applied nothing"
             finally:
                 session.close()
+        if key == ALERT:
+            # Acted on at once, as with nothing protected: the flag is off.
+            assert response.status_code == 200, response.text
+            acted = [
+                (r.json()["outcome"], [f["outcome"] for f in r.json()["flags"]])
+                for r in (response, unprotected)
+            ]
+            assert acted[0] == acted[1] == ("acted", ["rolled_back"])
+            session = fresh()
+            try:
+                stored = session.get(FeatureFlag, world.flag.id)
+                assert (stored.status, stored.rollout_percentage) == (INACTIVE, 0)
+            finally:
+                session.close()
+            assert requests_of(fresh, [world.flag.id]) == []
         return
 
     world = World(db_session, people, schedule_status)
@@ -826,6 +902,16 @@ def test_each_route_behaves_as_classified_in_a_protected_production(
     poll = client.get(RULESET, headers={**world.ruleset, "If-None-Match": before[2]})
     assert poll.status_code == 304
     assert requests_of(fresh, [world.flag.id]) == []
+    if cls == POLICY:
+        session = fresh()
+        try:
+            (policy,) = session.query(FlagEnvironmentPolicy).all()
+            assert (policy.environment, policy.requires_approval) == (
+                "production",
+                True,
+            ), "approval turned off by a user who is not a superuser"
+        finally:
+            session.close()
     if key[1] in (f"{F}/", F):
         session = fresh()
         try:

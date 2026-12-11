@@ -228,10 +228,19 @@ PREREQUISITE_WRITES = "backend/app/services/flag_prerequisite_writes.py"
 #: called that; the two vector generators build a transient row of their own
 #: corpus, never saved. Approvals (#2013) name it among the fields an entry
 #: names only, and compare it, never write it: an approval applies a request
-#: through ``_save``.
+#: through ``_save``. A request's summary names it as one of the settings the
+#: database summarises, and its schema has a field of that name; neither
+#: writes it. Ruleset schema 2 writes none either: its builder reads
+#: the flag's split into the document's ``split`` (``build_flag_entry_2``),
+#: and the route's documentation model declares that field.
 EXPECTED: Dict[str, Dict[str, List[str]]] = {
-    GATE: {MODULE: ["string"]},
+    GATE: {MODULE: ["string", "string"]},
+    "backend/app/schemas/flag_approval.py": {MODULE: ["name assigned"]},
     "backend/app/core/balanced_blocks.py": {"balance_problem": ["keyword argument"]},
+    RULESET_ROUTE: {MODULE: ["name assigned"]},
+    "backend/app/services/sdk_ruleset.py": {
+        "build_flag_entry_2": ["name assigned", "string", "string"]
+    },
     VALUES: {
         "_split_of": ["string"],
         "_unservable": ["name assigned"],
@@ -254,6 +263,7 @@ EXPECTED: Dict[str, Dict[str, List[str]]] = {
     "backend/scripts/generate_ruleset_vectors.py": {
         "Corpus.flag": ["parameter", "string"],
         "_multi_way_flags": ["keyword argument", "string"],
+        "_schema_2_flags": ["keyword argument", "keyword argument"],
         "stored_flag": ["keyword argument", "string"],
     },
     "backend/scripts/generate_value_vectors.py": {

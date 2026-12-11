@@ -201,7 +201,8 @@ test("no axe issues on the experiment's page with the preview code and a new web
   await variantB(page).getByRole("button", { name: "Show a code for your phone" }).click();
   await expect(page.getByRole("img", { name: "Code that opens the preview of Variant B on your phone" })).toBeVisible();
   await page.getByRole("button", { name: "Create a key for your website" }).first().click();
-  await expect(page.getByText(KEY)).toBeVisible();
+  // The key is shown once on its own and again inside the website's tag; exact text finds the key itself.
+  await expect(page.getByText(KEY, { exact: true })).toBeVisible();
   const results = await new AxeBuilder({ page }).include("main").analyze();
   const issues = results.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`);
   expect(issues, "axe issues on the experiment's page").toEqual([]);

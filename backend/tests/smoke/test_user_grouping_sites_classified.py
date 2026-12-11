@@ -26,8 +26,9 @@ these:
 * ``STATED_LIMIT``: counts ids, pinned as it behaves by IA-A3, IA-A4, IA-A7
   or IA-A11.
 
-``BY_HAND`` are the grouping sites the patterns do not reach (a whole-row count, a
-covariate lookup by id, the audience preview's read); each must still exist.
+``BY_HAND`` are the grouping sites the patterns do not reach (a whole-row count, the
+covariate lookup by id and the set it answers, the audience preview's read);
+each must still exist.
 """
 
 from __future__ import annotations
@@ -71,7 +72,7 @@ INVENTORY: Dict[str, str] = {
     _A + "value_totals": RESOLVED_AT_WRITE,
     _A + "_assignment_count": PER_ROW,
     _A + "_experiment_totals": PER_ROW,
-    _A + "get_daily_results": PER_ROW,
+    _A + "_daily_entries": PER_ROW,
     _A + "_bayesian_observations": PER_ROW,
     # assign_user's helpers, each called with the holder or an id never
     # linked. _stored_assignment is also the split URL preview's read of the
@@ -111,28 +112,33 @@ INVENTORY: Dict[str, str] = {
     "backend/app/services/results_streaming_service.py::ResultsStreamingService"
     "._compute_variant_results": PER_ROW,
     "backend/app/services/segment_breakdown.py::user_values": RESOLVED_AT_WRITE,
-    "backend/app/services/mean_arms.py::_member_values": RESOLVED_AT_WRITE,
+    "backend/app/services/mean_arms.py::_value_map": RESOLVED_AT_WRITE,
+    "backend/app/services/mean_arms.py::_daily_assignments": PER_ROW,
     "backend/app/services/segment_results.py::experiment_users": PER_ROW,
     "backend/app/services/srm_service.py::compute_srm_for_experiment": PER_ROW,
     # BY_HAND below.
     "backend/app/services/export_service.py::ExportService._count_assignments": PER_ROW,
     "backend/app/services/event_matching.py::covariate_user_ids": STATED_LIMIT,
+    # Groups each user's history events in Python, by the id they are stored
+    # under (the same lookup as covariate_user_ids, which reads its keys).
+    "backend/app/services/event_matching.py::covariate_history": STATED_LIMIT,
     "backend/app/services/audience_service.py::recent_exposures_statement": STATED_LIMIT,
 }
 
 BY_HAND = {
     "backend/app/services/export_service.py::ExportService._count_assignments",
     "backend/app/services/event_matching.py::covariate_user_ids",
+    "backend/app/services/event_matching.py::covariate_history",
     "backend/app/services/audience_service.py::recent_exposures_statement",
 }
 
 #: Per class, at this base, in both profiles (modules/backend/app has none).
 COUNTS = {
-    PER_ROW: 19,
+    PER_ROW: 20,
     RESOLVED_AT_WRITE: 10,
     RESOLVED_IN_CODE: 9,
     NOT_ROUTED: 3,
-    STATED_LIMIT: 5,
+    STATED_LIMIT: 6,
 }
 
 

@@ -1,7 +1,7 @@
 # Visual experiments: the browser script
 
 !!! note "Not yet available"
-    The visual editor is not yet available in Controlvar, and nothing in Controlvar offers this script yet.
+    The visual editor is not yet available in Controlvar, and only the page of a visual experiment (made through the API, or cloned from one) offers this script.
     This page describes what the script does on your pages, so that it can be reviewed before it is offered.
 
 ## The tag
@@ -9,16 +9,20 @@
 Put the tag first in the `<head>` of each page an experiment may change:
 
 ```html
-<script src="https://controlvar.example.com/controlvar-visual.js" data-api-url="https://api.controlvar.example.com" data-api-key="YOUR_WEBSITE_KEY" data-require-consent></script>
+<script src="https://controlvar.example.com/controlvar-visual.js" data-api-url="https://api.controlvar.example.com" data-api-key="YOUR_WEBSITE_KEY" data-require-consent data-editor-origin="https://controlvar.example.com"></script>
 ```
 
 Placed anywhere else (in `<body>`, with `defer` or `async`, or added by a tag manager), the script may not hide the page, so visitors can see the original page before its changes.
+
+Your Controlvar dashboard serves the script at `/controlvar-visual.js` on its own address, with the visual editor's picker beside it at `/controlvar-visual-editor.js`.
+Browsers check the dashboard for a new copy of each file each time a page loads it, so your pages run the new script after an upgrade.
 
 | Attribute | What it does |
 |---|---|
 | `data-api-url` | Your Controlvar API's address. Without it, or without the key, the script logs one error and does nothing. |
 | `data-api-key` | An API key with no scopes, made for your website. A key with any scope is refused, because anyone who opens the page can read it, and so is a `staging` or `development` key, because experiments run in production only. |
 | `data-require-consent` | The script waits for `controlvar.visual.consent()` before it reads, stores or sends anything about the visitor. |
+| `data-editor-origin` | Your Controlvar dashboard's address. A visual editor link opens the editor on the page only when this is set. |
 | `data-timeout-ms` | How long the page may stay hidden while its changes are applied: 0 to 4000 milliseconds, 1000 by default; 0 never hides it. |
 | `data-user-id` | Your own id for the visitor, at most 255 characters. Use an id that does not identify a person, such as an account number, not an email address: anyone with your page's key can ask what that id is assigned to. |
 | `data-cookie-name` | Without `data-user-id`, the script keeps a random id in a cookie of this name, `controlvar_uid` by default. |

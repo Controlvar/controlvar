@@ -46,7 +46,7 @@ Superusers (`is_superuser=True`) pass every permission check.
 | `experiment (list)` | Every built-in role already has it. |
 | `feature_flag (create)` | Create flags. |
 | `feature_flag (read)` | Every built-in role already has it. |
-| `feature_flag (update)` | Change any flag: on and off, targeting, values, rollout and rollout schedules, including bulk toggle, and its settings in each environment and promoting them (beta). Also: create and use server-side SDK keys (API keys with the `sdk:ruleset` scope); assigning users in a batch with such a key also needs `experiment (update)`. |
+| `feature_flag (update)` | Change any flag: on and off, targeting, values, rollout and rollout schedules, including bulk toggle, and its settings in each environment and promoting them (beta). It does not let anyone approve a change that an environment holds for approval. Also: create and use server-side SDK keys (API keys with the `sdk:ruleset` scope); assigning users in a batch with such a key also needs `experiment (update)`. |
 | `feature_flag (delete)` | Delete any flag. |
 | `feature_flag (list)` | Every built-in role already has it. |
 | `audit_log (read)` | Read the audit log, including other users' entries, its statistics and each item's history. Without it, Developer and Viewer users read only their own entries. It does not give the compliance audit events, reports or exports. |
@@ -56,6 +56,8 @@ Superusers (`is_superuser=True`) pass every permission check.
 A custom role or direct grant holds only the eleven permissions above and only adds to the built-in role. Whatever a user's roles and grants hold, these stay with the built-in role or the superuser flag:
 
 - **Administration:** managing users; defining custom roles, assigning them and making grants (ADMIN); other users' API keys; creating, activating and ending global holdouts, and archiving or unarchiving exclusion groups (ADMIN); erasing one app user's data (superuser); safety settings; and the optional modules' administration (ETL, HIPAA, integrations, SSO, resetting counters).
+- **Approving flag changes:** approving or rejecting an approval request follows the environment's approver role and the superuser flag, and nobody does it to their own request. Cancelling one is the requester's, or a superuser's. See [Approvals](../feature-flags/environments.md#approvals-beta).
+- **The approval setting:** whether an environment requires approval for flag changes, and who approves there, is changed by a superuser.
 - **The compliance audit trail:** the compliance audit events (`GET /api/v1/compliance/audit-events`) and reports (`GET /api/v1/compliance/reports/{standard}`) need ADMIN or ANALYST, and the compliance export (`GET /api/v1/compliance/export`) needs ADMIN; a superuser reads all three. `audit_log (read)` reads the audit log, not this trail.
 - **Other built-in-role decisions:** the split-URL preview, interaction analysis, notifications and the warehouse analysis roles.
 

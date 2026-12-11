@@ -41,6 +41,7 @@ export const ACTIONS: Readonly<Record<string, { label: string; group: ActionGrou
   approval_request_reject: { label: 'Approval request rejected', group: 'Flags' },
   approval_request_cancel: { label: 'Approval request cancelled', group: 'Flags' },
   approval_request_fail: { label: 'Approval request failed', group: 'Flags' },
+  environment_policy_update: { label: 'Approval setting changed', group: 'Flags' },
   toggle_enable: { label: 'Flag turned on', group: 'Flags' },
   toggle_disable: { label: 'Flag turned off', group: 'Flags' },
   experiment_create: { label: 'Experiment created', group: 'Experiments' },
@@ -54,6 +55,8 @@ export const ACTIONS: Readonly<Record<string, { label: string; group: ActionGrou
   visual_editor_session_opened: { label: 'Visual editor opened', group: 'Experiments' },
   visual_editor_session_closed: { label: 'Visual editor closed', group: 'Experiments' },
   visual_editor_ticket_reused: { label: 'Visual editor link used twice', group: 'Experiments' },
+  guardrail_breached: { label: 'Guardrail breached', group: 'Experiments' },
+  guardrail_not_measured: { label: 'Guardrail not measured', group: 'Experiments' },
   user_create: { label: 'User created', group: 'Users and access' },
   user_update: { label: 'User changed', group: 'Users and access' },
   user_delete: { label: 'User deleted', group: 'Users and access' },
@@ -76,6 +79,8 @@ export const ACTIONS: Readonly<Record<string, { label: string; group: ActionGrou
   api_key_revoke: { label: 'API key revoked', group: 'Users and access' },
   app_user_erase_started: { label: 'App user erase started', group: 'Users and access' },
   app_user_erased: { label: 'App user data erased', group: 'Users and access' },
+  retention_delete_started: { label: 'Deletion by age started', group: 'Users and access' },
+  retention_deleted: { label: 'Data deleted by age', group: 'Users and access' },
   holdout_create: { label: 'Holdout created', group: 'Holdouts, groups and segments' },
   holdout_update: { label: 'Holdout changed', group: 'Holdouts, groups and segments' },
   holdout_activate: { label: 'Holdout activated', group: 'Holdouts, groups and segments' },
@@ -97,6 +102,9 @@ export const ACTIONS: Readonly<Record<string, { label: string; group: ActionGrou
   segment_archive: { label: 'Segment archived', group: 'Holdouts, groups and segments' },
   safety_rollback: { label: 'Safety rollback', group: 'Safety' },
   safety_config_update: { label: 'Safety settings changed', group: 'Safety' },
+  alert_hook_create: { label: 'Alert hook created', group: 'Safety' },
+  alert_hook_update: { label: 'Alert hook changed', group: 'Safety' },
+  alert_hook_delete: { label: 'Alert hook deleted', group: 'Safety' },
 };
 
 /** The label for an action type; an unknown type (an older entry) shows as itself. */
@@ -126,6 +134,8 @@ export const ENTITY_LABELS: Readonly<Record<string, string>> = {
   segment: 'Segment',
   safety_config: 'Safety settings',
   app_user: 'App user',
+  data_retention: 'Data retention',
+  environment: 'Environment',
 };
 
 /** The label for an entity type; an unknown one shows as itself. */
@@ -145,6 +155,8 @@ export const SYSTEM_ACTORS: Readonly<Record<string, string>> = {
   'system:sso-sync': 'SSO sync',
   'system:operator-cli': 'Operator command',
   'system:visual-editor': 'Visual editor',
+  'system:data-retention': 'Data retention',
+  'system:alert-hook': 'Alert hook',
 };
 
 /**

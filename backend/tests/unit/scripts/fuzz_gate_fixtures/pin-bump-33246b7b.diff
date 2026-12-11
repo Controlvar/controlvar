@@ -1,0 +1,17 @@
+diff --git a/.github/workflows/_platform.yml b/.github/workflows/_platform.yml
+index 345ed206..cb213e7d 100644
+--- a/.github/workflows/_platform.yml
++++ b/.github/workflows/_platform.yml
+@@ -145 +145 @@ jobs:
+-        uses: actions/setup-java@v4
++        uses: actions/setup-java@v6
+diff --git a/.github/workflows/sdk-unit-tests.yml b/.github/workflows/sdk-unit-tests.yml
+index 679c2007..a030e66f 100644
+--- a/.github/workflows/sdk-unit-tests.yml
++++ b/.github/workflows/sdk-unit-tests.yml
+@@ -221 +221 @@ jobs:
+-        uses: actions/setup-java@v4
++        uses: actions/setup-java@v6
+@@ -340 +340 @@ jobs:
+-      - uses: actions/setup-java@v4
++      - uses: actions/setup-java@v6

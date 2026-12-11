@@ -49,7 +49,11 @@ pytestmark = [pytest.mark.integration]
 #: This revision, and the core revision it extends.
 REVISION = "4c2c09a2b3e8"
 PREVIOUS_CORE_HEAD = "37dcb2969766"
-#: The core head of this tree: ``t1932_experiment_coverage`` (#1932), whose
+#: The core head of this tree: ``t2213_metric_library`` (#2213), whose downgrade
+#: drops ``metrics.library_metric_id`` and ``library_metrics``, after
+#: ``t2217_alert_hooks`` (#2217), whose downgrade
+#: drops ``alert_hooks``, after ``t2218_guardrails`` (#2218), whose downgrade
+#: drops ``guardrails``, after ``t1932_experiment_coverage`` (#1932), whose
 #: downgrade drops ``experiments.coverage_percentage``, after
 #: ``t2014_flag_prerequisites`` (#2014), whose
 #: downgrade drops ``flag_prerequisites``, after ``t2013_flag_approvals``
@@ -61,8 +65,8 @@ PREVIOUS_CORE_HEAD = "37dcb2969766"
 #: ``t1812_user_totp`` (#1812), ``4955571d232c`` (#1545),
 #: ``c448_balance_within`` (#448), ``7b6b4b4fe246`` (#1528), ``85dd4796bb8b``
 #: (#1543) and ``607c51a59bf5`` (#1497), the revision after this one.
-CORE_HEAD = "t1932_experiment_coverage"
-MODULES_HEAD = "modules_0006_saml_requests"
+CORE_HEAD = "t2213_metric_library"
+MODULES_HEAD = "modules_0007_sso_client_secret"
 #: The rows of a database at this revision, before the next one is applied.
 AT_REVISION_ROWS = {
     CORE: {REVISION},

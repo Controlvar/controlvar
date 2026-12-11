@@ -807,7 +807,7 @@ by = ["exempt:label"]
 
 [[unit]]
 text = "Headers: Authorization: Bearer {token}"
-count = 20
+count = 21
 by = [
     "test:backend/tests/unit/api/test_api_key_is_not_a_sign_in.py::test_a_route_outside_the_sdk_and_mcp_read_sets_refuses_a_request_that_carries_only_an_api_key",
     "test:backend/tests/integration/api/test_mcp_read_scope_api.py::test_a_valid_bearer_does_not_read_the_key",
@@ -1799,9 +1799,11 @@ count = 2
 by = ["exempt:label"]
 
 [[unit]]
-text = "GET /api/v1/environments | The three environments"
-by = ["test:backend/tests/integration/api/test_flag_environments_api.py::test_the_environments_are_listed_for_every_role"]
-
+text = "GET /api/v1/environments | The three environments, each with requires_approval and approver_role"
+by = [
+    "test:backend/tests/integration/api/test_flag_environments_api.py::test_the_environments_are_listed_for_every_role",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_the_environments_say_whether_they_require_approval",
+]
 [[unit]]
 text = "GET /api/v1/feature-flags/{flag_id}/environments | The flag's settings in each"
 by = ["test:backend/tests/integration/api/test_flag_environments_api.py::test_each_environment_answers_its_own_settings"]
@@ -1860,9 +1862,11 @@ by = [
 ]
 
 [[unit]]
-text = "A change to production is the one PUT /api/v1/feature-flags/{flag_id} makes"
-by = ["test:backend/tests/integration/api/test_flag_environments_api.py::test_a_put_to_production_is_the_stable_put"]
-
+text = "A change to production is the one PUT /api/v1/feature-flags/{flag_id} makes, except where the environment requires approval"
+by = [
+    "test:backend/tests/integration/api/test_flag_environments_api.py::test_a_put_to_production_is_the_stable_put",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_with_only_staging_protected_its_changes_are_held_and_productions_apply",
+]
 [[unit]]
 text = "Promote body: {\"from\": environment}."
 by = [
@@ -1880,7 +1884,7 @@ by = [
 ]
 
 [[unit]]
-text = "Errors: 400 for is_active: true on an archived flag; 403 without permission to change flags; 404 for an unknown flag; 422 for a name that is not an environment, for a field the routes do not read, for rules a flag update refuses, or for from naming the target; 500 when the change cannot be saved with its audit entry, and then nothing is changed"
+text = "Errors: 400 for is_active: true on an archived flag; 403 without permission to change flags; 404 for an unknown flag; 409 when the environment requires approval and the flag already has a change waiting there; 422 for a name that is not an environment, for a field the routes do not read, for rules a flag update refuses, or for from naming the target; 500 when the change cannot be saved with its audit entry, and then nothing is changed"
 by = [
     "test:backend/tests/integration/api/test_flag_environments_api.py::test_an_archived_flag_is_not_turned_on_in_any_environment",
     "test:backend/tests/integration/api/test_flag_change_routes_access.py::test_environment_changes_require_update_on_the_flag",
@@ -1890,11 +1894,108 @@ by = [
     "test:backend/tests/integration/api/test_flag_environments_api.py::test_a_body_a_flag_update_would_refuse_is_refused",
     "test:backend/tests/integration/api/test_flag_environments_api.py::test_promoting_into_the_source_is_refused",
     "test:backend/tests/integration/api/test_flag_change_audit_strict.py::test_a_refused_entry_saves_nothing_and_answers_500",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_one_request_waits_per_flag_and_environment",
 ]
-
 [[unit]]
 text = "Archiving a flag with bulk toggle turns it off in staging and development too; unarchiving it leaves it off there"
 by = ["test:backend/tests/integration/api/test_flag_environments_api.py::test_bulk_archive_turns_the_flag_off_everywhere_and_names_where"]
+
+[[unit]]
+text = "The flag ruleset's second format (beta)"
+by = [
+    "test:backend/tests/unit/api/test_sdk_ruleset_schema_parameter.py::test_the_parameter_is_declared_as_optional_text",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
+
+[[unit]]
+text = "Endpoint: GET /api/v1/sdk/ruleset?schema=2"
+by = ["test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestTheSchemaParameter::test_each_value_through_the_real_key_check"]
+
+[[unit]]
+text = "Description: The ruleset a server-side SDK evaluates flags from (Local evaluation) has two formats."
+by = [
+    "test:backend/tests/unit/api/test_sdk_ruleset_schema_parameter.py::test_the_table_covers_both_formats_and_the_refusal",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_the_two_formats_of_the_same_flags_never_share_a_version",
+]
+
+[[unit]]
+text = "With no schema, or schema=1, the route answers schema 1, the format the SDKs read, exactly as before the parameter."
+by = [
+    "test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestSchemaOneUnchanged::test_no_parameter_and_schema_1_serve_what_schema_1_served",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_schema_1_is_the_document_it_was",
+    "test:backend/tests/unit/api/test_sdk_ruleset_schema_parameter.py::test_each_value_gets_its_format_or_the_one_refusal",
+]
+
+[[unit]]
+text = "With schema=2 it answers schema 2, in which a string, number or json flag with a split or with a rule's own value, and a flag that requires other flags, are local entries rather than remote ones."
+by = [
+    "test:backend/tests/unit/services/test_sdk_ruleset_vectors_2.py::test_the_flags_schema_2_makes_local_are_these",
+    "test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestVectors2ThroughTheRoutes::test_the_served_schema_2_entries_are_the_vectors_entries",
+]
+
+[[unit]]
+text = "Headers: X-API-Key: {api_key}, a key with the sdk:ruleset scope: the keys that get schema 1 get schema 2, and no others."
+by = [
+    "test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestTheSchemaParameter::test_no_key_or_an_unknown_key_is_401_first",
+    "test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestTheSchemaParameter::test_a_key_without_the_scope_is_403_first",
+    "test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestStagingKey::test_a_staging_keys_schema_2_entries_answer_as_staging_does",
+]
+
+[[unit]]
+text = "Schema 2 adds: split_bucketing (md5-mod100-split-v1) to the document, and to a local entry split (each value and its whole-number weight, in stored order), a value on each rule and default_rule that has one of its own, and prerequisites (each {\"key\", \"is\": \"on\"} or {\"key\", \"value\"}, sorted by key)."
+by = [
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_the_header_names_both_bucketing_functions",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_a_split_flag_is_local_with_its_split_in_stored_order",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_a_weight_is_written_as_a_whole_number",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_a_rule_value_is_found_by_the_rules_id_not_its_place",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_a_flag_that_requires_others_is_local_with_them_sorted_by_key",
+]
+
+[[unit]]
+text = "Each is there only when the flag has one."
+by = [
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_a_field_is_there_only_when_the_flag_has_one",
+    "test:backend/tests/unit/services/test_sdk_ruleset_vectors_2.py::test_each_field_is_there_only_when_the_flag_has_one",
+]
+
+[[unit]]
+text = "A flag that requires others stays remote when one of them, directly or through another, is remote or missing, when a boolean flag is required by value, when its prerequisites form a cycle, a chain of more than 3 links or reach more than 20 flags, or when it has a requirement it cannot read."
+by = [
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_a_requirement_a_local_sdk_cannot_answer_as_the_server_is_remote",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_a_remote_prerequisite_makes_every_flag_above_it_remote",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_a_flag_that_is_not_in_the_document_is_remote",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_a_boolean_flag_required_by_value_is_left_to_the_server",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_a_cycle_is_remote",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_a_chain_longer_than_the_limit_is_remote",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_more_flags_reached_than_the_limit_is_remote",
+]
+
+[[unit]]
+text = "ETag: each format has its own, and one format's never answers 304 to the other's request"
+by = [
+    "test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestTheSchemaParameter::test_an_etag_answers_304_only_for_its_own_format",
+    "test:backend/tests/unit/services/test_sdk_ruleset_schema_2.py::test_the_two_formats_of_the_same_flags_never_share_a_version",
+]
+
+[[unit]]
+text = "Errors: anything but exactly one 1 or one 2 (3, 02, 2.0, an empty value, or schema given twice, even with the same value) answers 422 with {\"detail\": \"The ruleset schema must be 1 or 2.\"}, after the key's 401 or 403."
+by = [
+    "test:backend/tests/unit/api/test_sdk_ruleset_schema_parameter.py::test_each_value_gets_its_format_or_the_one_refusal",
+    "test:backend/tests/unit/api/test_sdk_ruleset_schema_parameter.py::test_no_key_is_401_before_the_parameter_is_read",
+    "test:backend/tests/unit/api/test_sdk_ruleset_schema_parameter.py::test_a_key_without_the_scope_is_403_before_the_parameter_is_read",
+    "test:backend/tests/integration/api/test_sdk_ruleset_api.py::TestTheSchemaParameter::test_each_value_through_the_real_key_check",
+]
+
+[[unit]]
+text = "Schema=2 is another parameter: it is ignored, and the answer is schema 1."
+by = ["test:backend/tests/unit/api/test_sdk_ruleset_schema_parameter.py::test_each_value_gets_its_format_or_the_one_refusal"]
+
+[[unit]]
+text = "The published SDKs ask for schema 1, and each one refuses a schema 2 document by its format."
+by = [
+    "test:tests/sdk-contract/test_published_ruleset_schema_2.py::test_every_published_release_refuses_the_schema_2_vectors",
+    "test:sdk/python/tests/test_local.py::test_an_unknown_format_discards_and_defers",
+]
 
 [[unit]]
 text = "Tracking Endpoints"
@@ -2853,6 +2954,7 @@ by = ["test:backend/tests/integration/api/test_admin_users_api.py::TestPatchSupe
 [[unit]]
 text = "Errors:"
 by = ["exempt:label"]
+count = 2
 
 [[unit]]
 text = "400 \"You can't change your own role."
@@ -3742,8 +3844,11 @@ text = "See Statistical Power Analysis for the method."
 by = ["exempt:navigation"]
 
 [[unit]]
-text = "Returns the users each variant needs to detect a relative lift of mde over the baseline on the primary metric (a two-sided two-proportion test), the smallest variant's users so far, the power they give at that MDE, and every input used with where it came from."
-by = ["test:backend/tests/integration/api/test_results_sample_size_api.py::test_plans_from_the_observed_control_rate_and_counts_the_smallest_arm"]
+text = "Returns the users each variant needs to detect a relative lift of mde over the baseline on the primary metric (a two-sided two-proportion test; for a revenue, count, duration or custom metric a two-sided z-test on the mean per assigned user), the smallest variant's users so far, the power they give at that MDE, and every input used with where it came from."
+by = [
+    "test:backend/tests/integration/api/test_results_sample_size_api.py::test_plans_from_the_observed_control_rate_and_counts_the_smallest_arm",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_mean_metric_is_planned_on_its_mean_and_spread_per_user",
+]
 
 [[unit]]
 text = "Query params (all optional; send only what you want to change):"
@@ -3754,8 +3859,34 @@ text = "Parameter | Default | Range"
 by = ["exempt:label"]
 
 [[unit]]
-text = "baseline_conversion_rate | the control variant's observed rate so far | above 0, below 1"
-by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot"]
+text = "baseline_conversion_rate | the control variant's observed rate so far | above 0, below 1; not for a revenue, count, duration or custom metric"
+by = [
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_conversion_rate_on_a_mean_metric_answers_422",
+]
+
+[[unit]]
+text = "baseline_mean | the control's mean per assigned user so far, users with none counted as 0 | any finite number but 0; a revenue, count, duration or custom metric only, with baseline_std_dev"
+by = [
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_mean_metric_is_planned_on_its_mean_and_spread_per_user",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_sent_baseline_mean_and_standard_deviation_are_planned_from",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_negative_baseline_mean_plans_a_change_of_its_size",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_one_of_the_two_alone_answers_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_the_two_on_a_metric_that_is_not_a_mean_answer_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_conversion_rate_on_a_mean_metric_answers_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_baseline_mean_of_zero_answers_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_sent_baseline_with_no_finite_size_answers_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_value_that_is_not_a_finite_number_answers_422",
+]
+
+[[unit]]
+text = "baseline_std_dev | the control's standard deviation per assigned user so far | above 0; with baseline_mean"
+by = [
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_standard_deviation_that_is_not_above_zero_answers_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_one_of_the_two_alone_answers_422",
+]
 
 [[unit]]
 text = "mde | the primary metric's expected_effect when it is above 0 and below 1, else 0.05 (relative: 12% → 12.6%) | above 0, below 1"
@@ -3778,23 +3909,34 @@ text = "correction_method | the experiment's stored correction_method | none, bo
 by = ["test:backend/tests/integration/api/test_results_sample_size_api.py::test_a_correction_plans_each_comparison_at_alpha_over_k_minus_1"]
 
 [[unit]]
-text = "Response (SampleSizeResult): required_sample_size_per_variant, current_sample_size_per_variant (the smallest variant), is_adequate, achieved_power, baseline_rate, baseline_source (observed or request), baseline_users, mde, mde_source (request, experiment or default), mde_absolute, confidence_level, alpha (per comparison), comparisons, correction_method, power_target, metric_id, metric_name, metric_type, analysed_as (always conversion today), guide_only_reasons (why a fixed sample size is only a guide here: adaptive_allocation, unequal_allocation, sequential_testing, bayesian) and unavailable_reason."
-by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot"]
-
-[[unit]]
 text = "days_to_significance and projected_completion_date are always null."
 by = ["test:backend/tests/integration/api/test_results_sample_size_api.py::test_the_days_to_significance_and_the_completion_date_are_always_null"]
 
 [[unit]]
-text = "With nothing to plan from, the answer is still 200: required_sample_size_per_variant, achieved_power and baseline_rate are null, and unavailable_reason is one of no_metric, no_control_data, no_control_conversions, rate_at_boundary (every control user converted), effect_out_of_range (the observed rate raised by mde reaches 100%) or effect_too_small (the observed rate raised by mde changes too little for the size to be a finite number)."
-by = ["test:backend/tests/integration/api/test_results_sample_size_api.py::test_no_assignments_answers_200_with_nulls"]
+text = "With nothing to plan from, the answer is still 200: required_sample_size_per_variant, achieved_power and baseline_rate are null, and unavailable_reason is one of no_metric, no_control_data, no_control_conversions, rate_at_boundary (every control user converted), effect_out_of_range (the observed rate raised by mde reaches 100%), effect_too_small (the observed baseline raised by mde changes too little for the size to be a finite number), control_mean_zero (a mean whose control mean so far is 0) or control_std_dev_zero (a mean whose control values so far do not vary, or only one control user so far)."
+by = [
+    "test:backend/tests/integration/api/test_results_sample_size_api.py::test_no_assignments_answers_200_with_nulls",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_control_mean_of_zero_gives_control_mean_zero",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_control_whose_values_do_not_vary_gives_control_std_dev_zero",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_one_control_user_gives_control_std_dev_zero",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_an_observed_baseline_too_small_for_a_size_gives_effect_too_small",
+]
 
 [[unit]]
-text = "A baseline_conversion_rate that mde raises to 100% or more answers 422, and so does one that mde changes too little for the size to be a finite number; an unknown experiment answers 404, whatever the other parameters."
+text = "A baseline_conversion_rate that mde raises to 100% or more answers 422, and so does one that mde changes too little for the size to be a finite number; so do baseline_mean or baseline_std_dev sent alone, either of them for a metric that is not a mean, baseline_conversion_rate for one that is, a baseline_mean of 0, two that give no finite size, and a value that is not a finite number."
 by = [
     "test:backend/tests/integration/api/test_results_sample_size_api.py::test_a_requested_baseline_the_effect_raises_past_100_percent_is_refused",
-    "test:backend/tests/integration/api/test_planned_sample_effect.py::test_an_unknown_experiment_with_a_bad_baseline_is_404",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_one_of_the_two_alone_answers_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_the_two_on_a_metric_that_is_not_a_mean_answer_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_conversion_rate_on_a_mean_metric_answers_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_baseline_mean_of_zero_answers_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_sent_baseline_with_no_finite_size_answers_422",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_value_that_is_not_a_finite_number_answers_422",
 ]
+
+[[unit]]
+text = "An unknown experiment answers 404, whatever the other parameters."
+by = ["test:backend/tests/integration/api/test_planned_sample_effect.py::test_an_unknown_experiment_with_a_bad_baseline_is_404"]
 
 [[unit]]
 text = "CUPED Variance Reduction"
@@ -3805,8 +3947,11 @@ text = "See CUPED Guide for full documentation."
 by = ["exempt:navigation"]
 
 [[unit]]
-text = "Returns, for each conversion metric and each treatment, the effect against the control adjusted for each user's own events before assignment, with the variance reduction and the share of users with history."
-by = ["test:backend/tests/integration/api/test_cuped_results_api.py::test_cuped_reports_every_treatment"]
+text = "Returns, for each metric and each treatment, the effect against the control adjusted for each user's own events before assignment, with the variance reduction and the share of users with history: a conversion metric's change in its conversion rate, a revenue, count, duration or custom metric's in its mean per assigned user."
+by = [
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_cuped_reports_every_treatment",
+    "test:backend/tests/integration/api/test_cuped_results_api.py::test_x2_a_mean_metric_is_compared_beside_a_conversion_metric",
+]
 
 [[unit]]
 text = "History counts only if the server received it before the user was assigned."
@@ -3837,6 +3982,10 @@ by = [
     "test:backend/tests/integration/api/test_experiments_lifecycle_api.py::TestSegmentedExperimentResults::test_get_segmented_results_draft_returns_400",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "A revenue, count, duration or custom metric also carries analysis mean, and its variants mean, their mean per assigned user in the segment."
+by = ["test:backend/tests/integration/api/test_revenue_breakdown_mean_per_user.py::test_segmented_results_give_the_same_mean_per_user"]
 
 [[unit]]
 text = "The breakdown with a test per segment is GET /api/v1/results/{experiment_id}?breakdown= (see the guide)."
@@ -4864,3 +5013,366 @@ by = ["exempt:label"]
 [[unit]]
 text = "Add prerequisites only once every API task runs this release: a release before 0.50.0 serves a flag without checking its prerequisites."
 by = ["test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_previous_release_serves_and_writes_on_this_schema"]
+
+[[unit]]
+text = "A metric's guardrail (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A metric's guardrail, sent on create, on a draft's PUT or in the visual editor's save (PATCH /visual-editor/sessions/current/experiment), is a harm threshold the experiment scheduler checks while the experiment is active (Guardrails)."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail",
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_the_editor_s_save_carries_the_guardrail_and_moves_the_etag",
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_conversion_harm_pauses_the_experiment_once_and_says_so",
+]
+
+[[unit]]
+text = "It takes three keys: max_harm_percent, a number from 0 to 100; action, alert (the default) or pause; and min_users, a whole number from 100 to 1,000,000, 1000 by default."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_each_refusal_answers_its_one_sentence_at_the_field",
+    "test:backend/tests/unit/services/test_guardrail_writes.py::test_create_and_put_take_a_guardrail_and_fill_its_defaults",
+]
+
+[[unit]]
+text = "null, or leaving it out, means none."
+by = ["test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail"]
+
+[[unit]]
+text = "Every experiment response carries it with its last check: state, reason, checked_at, reading, acted_at and action_result."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail",
+    "test:backend/tests/unit/services/test_guardrail_writes.py::test_the_service_dict_answers_the_guardrail_and_its_last_check",
+]
+
+[[unit]]
+text = "A guardrail read with GET can be sent back as it is: those six keys are dropped, and any other key answers 422."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_a_get_then_put_of_a_draft_keeps_its_guardrail",
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_a_key_a_guardrail_does_not_have_is_refused",
+]
+
+[[unit]]
+text = "A clone copies the three settings with a fresh state, and they cannot be changed once the experiment leaves draft (400)."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail",
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_after_draft_nobody_changes_a_guardrail",
+]
+
+[[unit]]
+text = "A PUT that sends metrics replaces them, so a metric resent without guardrail no longer has one."
+by = ["test:backend/tests/integration/api/test_guardrail_writes.py::test_a_put_that_leaves_a_guardrail_out_stores_none_and_one_that_sends_it_keeps_it"]
+
+[[unit]]
+text = "Each refusal answers 422 at the field, with one sentence that does not repeat what was sent:"
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_each_refusal_answers_its_one_sentence_at_the_field",
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_a_refusal_never_repeats_what_was_sent",
+]
+
+[[unit]]
+text = "Sent | Message"
+by = ["exempt:label"]
+
+[[unit]]
+text = "action roll_back | An experiment's guardrail can alert or pause; roll_back is a rollout schedule's."
+by = ["test:backend/tests/integration/api/test_guardrail_writes.py::test_each_refusal_answers_its_one_sentence_at_the_field"]
+
+[[unit]]
+text = "action pause on a revenue, count, duration or custom metric | A guardrail on a revenue, count, duration or custom metric can only alert for now."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_each_refusal_answers_its_one_sentence_at_the_field",
+    "test:backend/tests/unit/services/test_guardrail_writes.py::test_a_mean_metric_s_guardrail_only_alerts",
+]
+
+[[unit]]
+text = "A guardrail on a bandit experiment, on create or on any update that sends metrics or optimization_type, in any status | A bandit experiment cannot have a guardrail."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_a_bandit_cannot_have_a_guardrail",
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_a_superuser_cannot_make_a_running_guarded_experiment_a_bandit",
+]
+
+[[unit]]
+text = "max_harm_percent outside 0 to 100, or true | max_harm_percent must be a finite number from 0 to 100"
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_each_refusal_answers_its_one_sentence_at_the_field",
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_a_number_that_is_not_finite_is_refused",
+]
+
+[[unit]]
+text = "min_users outside 100 to 1,000,000, or not a whole number (true, 1000.0, \"1000\") | min_users must be an integer from 100 to 1,000,000"
+by = ["test:backend/tests/integration/api/test_guardrail_writes.py::test_each_refusal_answers_its_one_sentence_at_the_field"]
+
+[[unit]]
+text = "Response (SampleSizeResult): required_sample_size_per_variant, current_sample_size_per_variant (the smallest variant), is_adequate, achieved_power, baseline_rate, baseline_source (observed or request), baseline_users, mde, mde_source (request, experiment or default), mde_absolute, confidence_level, alpha (per comparison), comparisons, correction_method, power_target, metric_id, metric_name, metric_type, analysed_as (conversion, or mean for a revenue, count, duration or custom metric, whose baseline is baseline_mean and baseline_std_dev and whose baseline_rate is null), winsorization (for such a metric of an experiment that stores the method winsorization, how its observed baseline was capped: see Winsorization), guide_only_reasons (why a fixed sample size is only a guide here: adaptive_allocation, unequal_allocation, sequential_testing, bayesian) and unavailable_reason."
+by = [
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_mean_metric_is_planned_on_its_mean_and_spread_per_user",
+    "test:backend/tests/unit/api/test_sample_size_of_a_mean.py::test_a_conversion_metric_is_still_planned_as_a_conversion",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_only_the_method_turns_it_on",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_without_the_method_every_view_gives_the_previous_engines_answer",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_without_the_method_no_view_is_capped",
+]
+
+[[unit]]
+text = "PUT /api/v1/environments/{environment} | Turn approval for flag changes on or off there, and say who approves. A superuser only"
+by = [
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_only_a_superuser_changes_the_approval_setting",
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_a_superuser_turns_approval_on_and_off_and_each_is_recorded",
+]
+
+[[unit]]
+text = "202: where the environment requires approval and the change would change what it serves, the PUT and the promotion apply nothing and answer {\"approval_request\": {...}}, the request with the status pending."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_each_route_behaves_as_classified_in_a_protected_production",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_with_only_staging_protected_its_changes_are_held_and_productions_apply",
+]
+
+[[unit]]
+text = "A change that would change nothing answers 200 as before"
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_change_that_changes_nothing_is_saved_not_held"]
+
+[[unit]]
+text = "Approval setting body: {\"requires_approval\", \"approver_role\"}, each optional; only the fields sent change."
+by = [
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_an_unknown_field_a_null_or_a_bad_value_answers_422",
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_an_empty_body_answers_200_and_writes_nothing",
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_a_superuser_turns_approval_on_and_off_and_each_is_recorded",
+]
+
+[[unit]]
+text = "approver_role is ADMIN or DEVELOPER, who approves besides superusers."
+by = [
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_an_unknown_field_a_null_or_a_bad_value_answers_422",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_who_may_approve_and_reject",
+]
+
+[[unit]]
+text = "The answer is the environment as stored: {\"key\", \"name\", \"default\", \"requires_approval\", \"approver_role\"}."
+by = ["test:backend/tests/integration/api/test_flag_environment_policy.py::test_a_superuser_turns_approval_on_and_off_and_each_is_recorded"]
+
+[[unit]]
+text = "An empty body, or values the environment already has, change nothing and write no audit entry."
+by = [
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_an_empty_body_answers_200_and_writes_nothing",
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_the_values_it_already_has_write_nothing",
+]
+
+[[unit]]
+text = "A request that is waiting stays waiting, and an approver of the stored role decides it"
+by = ["test:backend/tests/integration/api/test_flag_environment_policy.py::test_turning_approval_off_leaves_a_waiting_request_to_the_stored_role"]
+
+[[unit]]
+text = "Approval setting errors: 403 Not enough permissions for anyone but a superuser; 422 for an unknown field, a null or a value that is not allowed; 500 when the setting cannot be saved with its audit entry, and then nothing is changed."
+by = [
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_only_a_superuser_changes_the_approval_setting",
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_an_unknown_field_a_null_or_a_bad_value_answers_422",
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_with_its_entry_refused_the_setting_is_unchanged",
+]
+
+[[unit]]
+text = "The change is recorded as environment_policy_update"
+by = ["test:backend/tests/integration/api/test_flag_environment_policy.py::test_a_superuser_turns_approval_on_and_off_and_each_is_recorded"]
+
+[[unit]]
+text = "Approval requests (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Where an environment requires approval, a change to what it serves is filed as an approval request, and an approver applies it later."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_with_only_staging_protected_its_changes_are_held_and_productions_apply",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_change_is_held_exactly_when_an_approval_would_store_it",
+]
+
+[[unit]]
+text = "Endpoint | Who may call it | What it does"
+by = ["exempt:label"]
+
+[[unit]]
+text = "GET /api/v1/approval-requests | any signed-in user | A page of requests, newest first"
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_the_list_filters_pages_and_counts",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_every_request_route_needs_a_sign_in",
+]
+
+[[unit]]
+text = "GET /api/v1/approval-requests/{request_id} | any signed-in user | One request"
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_can_approve_and_can_cancel_are_the_callers",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_names_follow_the_audit_logs_reader_rule",
+]
+
+[[unit]]
+text = "POST /api/v1/approval-requests/{request_id}/approve | an approver for the request's environment: a superuser, an ADMIN, and under a DEVELOPER policy a DEVELOPER; never the requester | Applies the change now"
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_who_may_approve_and_reject"]
+
+[[unit]]
+text = "POST /api/v1/approval-requests/{request_id}/reject | the same | Rejects it; nothing is applied"
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_who_may_approve_and_reject",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_rejected_request_is_never_approved",
+]
+
+[[unit]]
+text = "POST /api/v1/approval-requests/{request_id}/cancel | the requester or a superuser | Cancels it; nothing is applied"
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_only_the_requester_or_a_superuser_cancels",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_superuser_cancels_another_users_request",
+]
+
+[[unit]]
+text = "List query: status (pending, the default, applied, rejected, cancelled or failed), environment, feature_flag_id and limit (1 to 100, default 50)."
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_the_list_filters_pages_and_counts"]
+
+[[unit]]
+text = "The answer is {\"items\", \"total\", \"limit\"}: the newest limit matches, and total counts every match"
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_the_list_filters_pages_and_counts"]
+
+[[unit]]
+text = "Summary: every answer about a request carries summary, the change to each of is_active, rollout_percentage, targeting_rules and split as {\"before\", \"after\"}, null for a setting the request leaves as it was; the rules and the split are only none or set."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_summary_says_what_each_setting_becomes",
+    "test:backend/tests/unit/api/test_approval_list_summary.py::test_the_summary_names_the_four_settings_and_never_their_content",
+]
+
+[[unit]]
+text = "A list item carries no more; an answer about one request also carries changes, the settings it sends, and base, the environment's settings when it was requested"
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_list_item_carries_a_summary_and_one_request_its_settings"]
+
+[[unit]]
+text = "A request carries: id, feature_flag_id, flag_key, environment, status, requested_at, decided_at, decision_comment, can_approve and can_cancel, the last two for the caller."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_can_approve_and_can_cancel_are_the_callers",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_names_follow_the_audit_logs_reader_rule",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
+
+[[unit]]
+text = "Who asked is requested_by and requested_by_email, who decided decided_by and decided_by_email."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_names_follow_the_audit_logs_reader_rule",
+    "test:modules/backend/tests/integration/rbac/test_flag_approval_grants.py::test_an_audit_log_read_grant_shows_who_requested",
+]
+
+[[unit]]
+text = "They are filled for whoever may read the whole audit log, who asked also for the requester and for that environment's approvers, who decided also for the decider, and are null for everyone else"
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_names_follow_the_audit_logs_reader_rule",
+    "test:modules/backend/tests/integration/rbac/test_flag_approval_grants.py::test_an_audit_log_read_grant_shows_who_requested",
+]
+
+[[unit]]
+text = "Approve body: {\"comment\"}, optional, up to 2,000 characters."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approved_change_is_recorded_by_the_approver_naming_the_request",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
+
+[[unit]]
+text = "The answer is the request, now applied."
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approved_change_is_recorded_by_the_approver_naming_the_request"]
+
+[[unit]]
+text = "It applies only while the environment still has the settings the request was made against: otherwise the request is failed and the answer is 409."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_after_a_rollback_fails_and_the_rollback_stands",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_after_a_split_changed_while_approval_was_off_fails",
+]
+
+[[unit]]
+text = "A change refused now (the flag archived since: 400; rules, a split or a segment that cannot be used: 422) fails the request too"
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_of_a_flag_archived_since_fails_with_400",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_naming_a_segment_deactivated_since_fails_with_422",
+]
+
+[[unit]]
+text = "Reject body: {\"comment\"}, the reason, 1 to 2,000 characters and required."
+by = [
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_rejected_request_is_never_approved",
+]
+
+[[unit]]
+text = "The answer is the request, now rejected"
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_rejected_request_is_never_approved"]
+
+[[unit]]
+text = "Cancel: no body."
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_only_the_requester_or_a_superuser_cancels"]
+
+[[unit]]
+text = "The answer is the request, now cancelled"
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_superuser_cancels_another_users_request"]
+
+[[unit]]
+text = "Another approver must approve it."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_nobody_decides_their_own_request",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_requester_who_does_not_own_the_flag_still_cannot_decide_it",
+]
+
+[[unit]]
+text = "Request the change again."
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_after_a_rollback_fails_and_the_rollback_stands"]
+
+[[unit]]
+text = "A request, its decision and an applied change are in the audit log as approval_request_create, approval_request_approve, approval_request_reject, approval_request_cancel and approval_request_fail; see Audit logging"
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approved_change_is_recorded_by_the_approver_naming_the_request",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_held_change_names_rules_and_never_records_them",
+]
+
+[[unit]]
+text = "401 without a sign-in."
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_every_request_route_needs_a_sign_in"]
+
+[[unit]]
+text = "403 for someone who may not decide: Only an approver for <environment> can approve or reject this change: a user with the ADMIN role, or a superuser."
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_who_may_approve_and_reject"]
+
+[[unit]]
+text = "A custom role or direct grant is not an approver, and under a DEVELOPER policy that text names the DEVELOPER or ADMIN role."
+by = [
+    "test:modules/backend/tests/integration/rbac/test_flag_approval_grants.py::test_a_grant_holder_never_approves",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_who_may_approve_and_reject",
+]
+
+[[unit]]
+text = "403 for the requester: You requested this change."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_nobody_decides_their_own_request",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_requester_who_does_not_own_the_flag_still_cannot_decide_it",
+]
+
+[[unit]]
+text = "403 for anyone but the requester or a superuser who cancels: Only the user who requested this change, or a superuser, can cancel it."
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_only_the_requester_or_a_superuser_cancels"]
+
+[[unit]]
+text = "404 for an unknown request."
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_the_list_filters_pages_and_counts"]
+
+[[unit]]
+text = "409 for a request that is not pending: This approval request is already <status>."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_rejected_request_is_never_approved",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_two_approvals_of_one_request_apply_it_once",
+]
+
+[[unit]]
+text = "409 when approving after the environment's settings changed: This flag's settings in <environment> changed after the request was made, so the request failed and nothing was applied."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_after_a_rollback_fails_and_the_rollback_stands",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_after_a_split_changed_while_approval_was_off_fails",
+]
+
+[[unit]]
+text = "422 for a missing or too long reason."
+by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot"]
+
+[[unit]]
+text = "500 when the decision cannot be saved with its audit entry, and then nothing is changed."
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_whose_entry_is_refused_applies_nothing"]

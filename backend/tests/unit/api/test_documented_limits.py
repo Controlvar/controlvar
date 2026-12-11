@@ -11,6 +11,7 @@ request (its registry under ``docs/_claims/`` names this test).
 from __future__ import annotations
 
 import re
+from collections import Counter
 from pathlib import Path
 from typing import get_args
 
@@ -25,7 +26,6 @@ from backend.app.models.feature_flag import FeatureFlag
 from backend.app.schemas.auth import LoginRequest
 from backend.app.schemas.experiment import ExperimentCreate
 from backend.app.schemas.feature_flag import FeatureFlagCreate, FeatureFlagUpdate
-from backend.app.schemas.results import SampleSizeResult
 from backend.app.schemas.tracking import AssignmentRequest
 from backend.app.services.audit_service import (
     AUDIT_NAME_ONLY_FIELDS,
@@ -38,11 +38,17 @@ ROOT = Path(__file__).resolve().parents[4]
 APP = ROOT / "backend" / "app"
 
 
-def _app_sources():
+def _app_roots():
+    """The application code: backend/app, and modules/backend/app when the
+    optional modules are present."""
     roots = [APP]
     if (ROOT / "modules" / "backend" / "app").is_dir():
         roots.append(ROOT / "modules" / "backend" / "app")
-    for root in roots:
+    return roots
+
+
+def _app_sources(roots=None):
+    for root in _app_roots() if roots is None else roots:
         for path in sorted(root.rglob("*.py")):
             yield path.relative_to(ROOT).as_posix(), path.read_text(encoding="utf-8")
 
@@ -216,12 +222,6 @@ def test_variant_weights_under_100_are_refused_with_the_documented_message():
 
 def test_the_experiment_has_no_traffic_allocation_of_its_own():
     assert "traffic_allocation" not in Experiment.__table__.columns
-
-
-def test_every_metric_is_planned_as_a_conversion():
-    field = SampleSizeResult.model_fields["analysed_as"]
-    assert field.default == "conversion"
-    assert field.annotation.__args__ == ("conversion",)
 
 
 def test_the_alias_route_is_the_one_call_that_links_two_user_ids(routes):
@@ -446,13 +446,53 @@ def test_one_route_erases_an_app_users_data_and_none_sets_retention(routes):
     assert deletes == []
 
 
-def test_nothing_calls_the_event_purge():
-    callers = [
+#: The two helpers that delete every event, or every assignment, of one
+#: experiment. Nothing calls them; a caller added later (a tick deleting old
+#: experiments' rows with them, say) fails here.
+EXPERIMENT_ROW_HELPERS = {
+    "backend/app/services/event_service.py": "delete_events_by_experiment",
+    "backend/app/services/assignment_service.py": "delete_assignments_by_experiment",
+}
+
+
+def test_nothing_calls_the_event_and_assignment_delete_helpers():
+    """Each helper's name is in the application once, at its own ``def``: no
+    call, no reference, no ``getattr`` by that name."""
+    found = {
+        name: [
+            rel
+            for rel, text in _app_sources()
+            for _ in re.finditer(rf"\b{name}\b", text)
+        ]
+        for name in EXPERIMENT_ROW_HELPERS.values()
+    }
+    assert found == {name: [rel] for rel, name in EXPERIMENT_ROW_HELPERS.items()}
+
+
+#: The run that deletes ended experiments' assignments and events by age
+#: (#2042). Nothing calls or imports it yet: its name is in the application
+#: once, at its own ``def``, and its module's name in no other file. While
+#: that holds, its two delete statements are classified with what each
+#: deletes (``BY_EXPERIMENT``); whatever calls it moves them to ``BY_AGE``.
+RETENTION_MODULE = "backend/app/services/experiment_retention.py"
+RETENTION_ENTRY = "purge_ended_experiments"
+
+
+def test_nothing_calls_or_imports_the_purge_of_ended_experiments():
+    sources = list(_app_sources())
+    named = [
         rel
-        for rel, text in _app_sources()
-        if "purge_old_events(" in text and "def purge_old_events(" not in text
+        for rel, text in sources
+        for _ in re.finditer(rf"\b{RETENTION_ENTRY}\b", text)
     ]
-    assert callers == []
+    assert named == [RETENTION_MODULE]
+    module = Path(RETENTION_MODULE).stem
+    importing = sorted(
+        rel
+        for rel, text in sources
+        if rel != RETENTION_MODULE and re.search(rf"\b{module}\b", text)
+    )
+    assert importing == []
 
 
 # ---------------------------------------------------------------------------
@@ -556,49 +596,344 @@ def test_the_audit_trail_is_append_only(routes):
     assert [rel for rel, text in _app_sources() if pattern.search(text)] == []
 
 
+# The inventory of delete statements and calls, by what the sites delete.
+BY_AGE = "rows older than a cut-off"
+BY_ID = "rows the caller names"
+BY_EXPERIMENT = "every event, or every assignment, of one experiment"
+EXPERIMENT_ROWS = (
+    "an experiment or a variant row, and through the ORM its events and "
+    "assignments (an experiment in draft only)"
+)
+ONE_APP_USER = "one app user's rows, events and assignments among them"
+CACHE = "cache entries, no row"
+MIGRATION = "rows a migration rewrites, once, at upgrade"
+UNREAD_SQL = "SQL text built at run time; it deletes nothing"
+NOT_A_COLLECTION = "a plain object's attribute, not an ORM collection"
+
+#: Every function in backend/app that holds a delete statement or call, SQL
+#: text that deletes, an ORM collection change that can delete rows, or SQL
+#: text the scan cannot read, with its number of such sites; grouped by what
+#: they delete.
+DELETE_SITES = {
+    BY_AGE: {
+        "backend/app/services/analysis_snapshot_service.py::purge_expired_history": 2,
+        "backend/app/services/sdk_evaluation_service.py::_prune": 1,
+    },
+    BY_EXPERIMENT: {
+        "backend/app/services/assignment_service.py::AssignmentService.delete_assignments_by_experiment": 1,
+        "backend/app/services/event_service.py::EventService.delete_events_by_experiment": 1,
+        # Nothing calls or imports it yet (#2042):
+        # test_nothing_calls_or_imports_the_purge_of_ended_experiments.
+        "backend/app/services/experiment_retention.py::<module>": 2,
+    },
+    EXPERIMENT_ROWS: {
+        "backend/app/api/v1/endpoints/experiments.py::delete_experiment": 1,
+        "backend/app/services/experiment_service.py::ExperimentService.delete_experiment": 1,
+        "backend/app/services/experiment_service.py::ExperimentService.update_experiment": 2,
+    },
+    ONE_APP_USER: {
+        "backend/app/services/app_user_erasure.py::statements": 3,
+    },
+    BY_ID: {
+        "backend/app/api/v1/endpoints/admin.py::delete_user": 1,
+        "backend/app/api/v1/endpoints/api_keys.py::delete_api_key": 1,
+        "backend/app/api/v1/endpoints/users.py::delete_user": 1,
+        "backend/app/crud/base.py::CRUDBase.remove": 1,
+        "backend/app/db/bootstrap.py::prune_redundant_revisions": 2,
+        "backend/app/routers/api_key_routes.py::delete_api_key": 1,
+        "backend/app/services/alert_hook_service.py::delete_hook": 1,
+        "backend/app/services/audience_service.py::AudienceService.remove_members": 1,
+        "backend/app/services/feature_flag_service.py::FeatureFlagService.delete_feature_flag": 2,
+        "backend/app/services/flag_prerequisite_writes.py::replace_prerequisites": 1,
+        "backend/app/services/rollout_service.py::RolloutService.delete_rollout_schedule": 1,
+        "backend/app/services/rollout_service.py::RolloutService.delete_rollout_stage": 1,
+        "backend/app/services/two_factor_service.py::TwoFactorService.disable": 1,
+        "backend/app/services/two_factor_service.py::TwoFactorService.reset": 1,
+    },
+    CACHE: {
+        "backend/app/api/experiment_cache.py::drop_cached_experiment_details": 1,
+        "backend/app/api/v1/endpoints/admin.py::clear_cache": 1,
+        "backend/app/api/v1/endpoints/experiments.py::_invalidate_computed_results": 1,
+        "backend/app/api/v1/endpoints/experiments.py::_invalidate_experiment_cache": 2,
+        "backend/app/api/v1/endpoints/results.py::clear_cached_results": 1,
+        "backend/app/services/cache.py::CacheService.clear": 1,
+        "backend/app/services/cache.py::CacheService.delete": 1,
+    },
+    MIGRATION: {
+        "backend/app/db/migrations/versions/f6a7b8c9d0e1_unique_analysis_snapshot_per_day.py::<module>": 1,
+        "backend/app/db/migrations/versions/f6a7b8c9d0e1_unique_analysis_snapshot_per_day.py::upgrade": 2,
+    },
+    UNREAD_SQL: {
+        "backend/app/api/flag_approval_gate.py::change_summaries": 1,
+        "backend/app/db/bootstrap.py::ensure_first_superuser": 1,
+        "backend/app/db/migrations/versions/1ab99332f0ba_events_created_at_in_utc.py::_rewrite": 10,
+        "backend/app/db/migrations/versions/t1932_experiment_coverage_traffic_coverage.py::upgrade.add": 1,
+        "backend/app/db/migrations/versions/t2013_flag_approvals_environment_policies_and_approval_requests.py::_create_absent_requests": 1,
+        "backend/app/db/migrations/versions/t2213_metric_library_table_and_metric_link.py::upgrade.create": 2,
+        "backend/app/models/flag_approval.py::FlagApprovalRequest.__table_args__": 1,
+        "backend/app/models/library_metric.py::LibraryMetric.__table_args__": 1,
+        # Its fixed SET LOCAL lines, from LOCAL_SETTINGS.
+        "backend/app/services/experiment_retention.py::_settings": 1,
+    },
+    NOT_A_COLLECTION: {
+        "backend/app/services/results_batch.py::load_group": 1,
+        "backend/app/services/results_batch.py::load_rows": 1,
+    },
+}
+
+# The optional modules' application code has its own inventory, in this form
+# and checked by delete_site_problems, beside the modules' tests:
+# modules/backend/tests/unit/api/test_documented_limits_modules.py. It is not
+# here because a core file may not name a module's file
+# (backend/tests/smoke/test_core_boundary.py).
+
 #: Every function that deletes rows older than a cut-off. Events, assignments
-#: and audit records are not among them; the event purge has no caller
-#: (test_nothing_calls_the_event_purge).
+#: and audit records are not among them.
 AGE_DELETIONS = {
     "backend/app/services/analysis_snapshot_service.py::purge_expired_history",
-    "backend/app/services/event_service.py::purge_old_events",
     "backend/app/services/sdk_evaluation_service.py::_prune",
 }
 
+_DELETING_SQL = re.compile(r"\b(?:delete\s+from|truncate)\b", re.I)
+_COLLECTION_REMOVALS = {"remove", "clear", "pop", "discard", "popitem"}
 
-def _deletes_by_age(tree):
+
+def _collections_that_delete():
+    """The names of the ORM relationships whose change can delete an event or
+    an assignment: delete-orphan collections of either table, or of a table
+    whose own delete-orphan collections reach one (``Experiment.variants``)."""
+    from sqlalchemy.orm import configure_mappers
+
+    from backend.app.db.session import Base
+    from backend.app.models import register_core_models
+
+    register_core_models()
+    configure_mappers()
+    reach, names = {"events", "assignments"}, set()
+    while True:
+        found = {
+            (name, mapper.local_table.name)
+            for mapper in Base.registry.mappers
+            for name, relation in mapper.relationships.items()
+            if relation.cascade.delete_orphan
+            and relation.mapper.local_table.name in reach
+        }
+        if {name for name, _ in found} <= names and {t for _, t in found} <= reach:
+            return names
+        names |= {name for name, _ in found}
+        reach |= {table for _, table in found}
+
+
+def _literal(node):
+    """The text of a string literal, of literals joined with ``+``, or of an
+    f-string's literal parts; None for anything else."""
     import ast
 
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, right = _literal(node.left), _literal(node.right)
+        return None if left is None or right is None else left + right
+    if isinstance(node, ast.JoinedStr):
+        return " ".join(v.value for v in node.values if isinstance(v, ast.Constant))
+    return None
+
+
+def _delete_sites(text, collections):
+    """``(function, site)`` for each delete site in one module's source;
+    ``function`` is the dotted name of the enclosing classes and functions,
+    ``<module>`` at module level. A decorator (``@router.delete``) is not a
+    site."""
+    import ast
+
+    tree = ast.parse(text)
+    decorators = {
+        id(part)
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        for decorator in node.decorator_list
+        for part in ast.walk(decorator)
+    }
+    aliases = {"delete", "Delete"}
     for node in ast.walk(tree):
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith(
+            "sqlalchemy"
+        ):
+            aliases |= {a.asname or a.name for a in node.names if a.name in aliases}
+        elif isinstance(node, ast.Assign) and (
+            (isinstance(node.value, ast.Attribute) and node.value.attr in aliases)
+            or (isinstance(node.value, ast.Name) and node.value.id in aliases)
+        ):
+            aliases |= {t.id for t in node.targets if isinstance(t, ast.Name)}
+    added = {
+        id(node.target) for node in ast.walk(tree) if isinstance(node, ast.AugAssign)
+    }
+    sites, scope, read = [], [], set()
+
+    def site(kind):
+        sites.append((".".join(scope) or "<module>", kind))
+
+    class Scan(ast.NodeVisitor):
+        def visit_FunctionDef(self, node):
+            scope.append(node.name)
+            self.generic_visit(node)
+            scope.pop()
+
+        visit_AsyncFunctionDef = visit_ClassDef = visit_FunctionDef
+
+        def visit(self, node):
+            if id(node) not in decorators and id(node) not in read:
+                super().visit(node)
+
+        def visit_Attribute(self, node):
+            if node.attr in ("delete", "Delete"):
+                site("delete")
+            elif (
+                node.attr in collections
+                and isinstance(node.ctx, (ast.Store, ast.Del))
+                and id(node) not in added
+            ):
+                site("collection")
+            self.generic_visit(node)
+
+        def visit_Name(self, node):
+            if isinstance(node.ctx, ast.Load) and node.id in aliases:
+                site("delete")
+
+        def visit_Subscript(self, node):
+            value = node.value
+            if (
+                isinstance(node.ctx, (ast.Store, ast.Del))
+                and isinstance(value, ast.Attribute)
+                and value.attr in collections
+            ):
+                site("collection")
+            self.generic_visit(node)
+
+        def visit_Call(self, node):
+            func = node.func
+            name = getattr(func, "attr", None) or getattr(func, "id", None)
+            at = {"getattr": 1, "attrgetter": 0, "methodcaller": 0}.get(name)
+            if at is not None and len(node.args) > at:
+                if _literal(node.args[at]) in ("delete", "Delete"):
+                    site("delete")
+            if (
+                isinstance(func, ast.Attribute)
+                and func.attr in _COLLECTION_REMOVALS
+                and isinstance(func.value, ast.Attribute)
+                and func.value.attr in collections
+            ):
+                site("collection")
+            if name in ("text", "exec_driver_sql") and node.args:
+                if _literal(node.args[0]) is None:
+                    site("unread sql")
+            self.generic_visit(node)
+
+        def visit_BinOp(self, node):
+            self._string(node) or self.generic_visit(node)
+
+        def visit_JoinedStr(self, node):
+            self._string(node) or self.generic_visit(node)
+
+        def visit_Constant(self, node):
+            self._string(node)
+
+        def _string(self, node):
+            value = _literal(node)
+            if value is None:
+                return False
+            read.update(id(part) for part in ast.walk(node))
+            if _DELETING_SQL.search(value):
+                site("sql")
+            return True
+
+    Scan().visit(tree)
+    return sites
+
+
+def _scanned_delete_sites(roots):
+    """``{"file::function": sites}`` for the application code under each of
+    ``roots`` (read by ``_app_sources``), and what is wrong with what was
+    read: a root that is not there, or a scan whose top-level directories are
+    not those on disk that hold Python files."""
+    collections = _collections_that_delete()
+    assert {"variants", "events", "assignments"} <= collections, collections
+    found, problems = Counter(), []
+    for root in roots:
+        name = root.relative_to(ROOT).as_posix()
+        if not root.is_dir():
+            problems.append(f"{name} is not there")
             continue
-        deletes = any(
-            isinstance(n, ast.Call)
-            and (
-                (isinstance(n.func, ast.Attribute) and n.func.attr == "delete")
-                or (isinstance(n.func, ast.Name) and n.func.id == "delete")
+        read = set()
+        for rel, text in _app_sources([root]):
+            parts = Path(rel).relative_to(name).parts
+            if len(parts) > 1:
+                read.add(parts[0])
+            for function, _ in _delete_sites(text, collections):
+                found[f"{rel}::{function}"] += 1
+        on_disk = {
+            path.name
+            for path in root.iterdir()
+            if path.is_dir() and any(path.rglob("*.py"))
+        }
+        if read != on_disk:
+            problems.append(
+                f"the scan of {name} read the directories {sorted(read)}, "
+                f"and {sorted(on_disk)} are there"
             )
-            for n in ast.walk(node)
-        )
-        by_age = any(
-            isinstance(n, ast.Compare)
-            and any(isinstance(op, (ast.Lt, ast.LtE)) for op in n.ops)
-            and re.search(r"cutoff|timedelta|now\(", ast.unparse(n), re.I)
-            for n in ast.walk(node)
-        )
-        if deletes and by_age:
-            yield node.name
+    return found, problems
+
+
+def delete_site_problems(roots, inventory):
+    """What is wrong with ``inventory`` (what the sites delete, then
+    ``{"file::function": sites}``) against the scan of ``roots``. The optional
+    modules' inventory is checked with this too."""
+    found, problems = _scanned_delete_sites(roots)
+    expected = {key: n for sites in inventory.values() for key, n in sites.items()}
+    problems += [
+        f"unclassified delete site: {key} ({found[key]})"
+        for key in sorted(set(found) - set(expected))
+    ]
+    problems += [
+        f"classified delete site is gone: {key}"
+        for key in sorted(set(expected) - set(found))
+    ]
+    problems += [
+        f"{key}: {found[key]} sites, the inventory says {expected[key]}"
+        for key in sorted(set(found) & set(expected))
+        if found[key] != expected[key]
+    ]
+    return problems
+
+
+def _delete_site_problems():
+    return delete_site_problems([APP], DELETE_SITES)
+
+
+def test_every_delete_statement_and_call_is_in_the_inventory():
+    """The inventory is exact: a new delete site, one that moved or one that
+    is gone fails here until it is classified, and so does a scan that did
+    not read every top-level directory of backend/app. It reads source text,
+    so it cannot see a statement read from a file, a name built at run time,
+    or a database cascade (deleting an experiment row deletes its
+    assignments).
+    backend/tests/integration/database/test_nothing_deletes_by_age.py reads
+    the rows instead, for every scheduler tick."""
+    problems = _delete_site_problems()
+    assert not problems, "\n".join(problems)
 
 
 def test_only_analysis_history_and_evaluation_counters_are_deleted_by_age():
-    import ast
-
-    found = {
-        f"{rel}::{name}"
-        for rel, text in _app_sources()
-        for name in _deletes_by_age(ast.parse(text))
-    }
-    assert found == AGE_DELETIONS
+    """The inventory's rows older than a cut-off, checked against the scan
+    first so that a stale inventory cannot pass. The run that deletes ended
+    experiments' rows (experiment_retention.py) is not among them while
+    nothing calls or imports it
+    (test_nothing_calls_or_imports_the_purge_of_ended_experiments): its two
+    statements are classified with what each deletes, every event or every
+    assignment of one experiment."""
+    problems = _delete_site_problems()
+    assert not problems, "\n".join(problems)
+    assert set(DELETE_SITES[BY_AGE]) == AGE_DELETIONS
 
 
 # ---------------------------------------------------------------------------

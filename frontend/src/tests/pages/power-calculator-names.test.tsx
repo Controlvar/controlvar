@@ -17,6 +17,7 @@ jest.mock('next/head', () => { const H=({children}:{children:React.ReactNode})=>
 jest.mock('next/router', () => ({ useRouter: () => ({ pathname:'/power-calculator', query:{}, push:jest.fn(), replace:jest.fn(), isReady:true }) }));
 
 const CONTROLS: Array<[string, string]> = [
+  ['Metric Type', 'combobox'],
   ['Baseline Conversion Rate', 'slider'],
   ['Minimum Detectable Effect (relative)', 'slider'],
   ['Significance Level (alpha)', 'combobox'],

@@ -275,9 +275,12 @@ by = [
 ]
 
 [[unit]]
-text = "A PUT to production is the change PUT /api/v1/feature-flags/{flag_id} makes."
-by = ["test:backend/tests/integration/api/test_flag_environments_api.py::test_a_put_to_production_is_the_stable_put"]
-
+text = "A PUT to production is the change PUT /api/v1/feature-flags/{flag_id} makes, except where an environment requires approval: the PUT to it then files a request and answers 202, and the stable route answers 403."
+by = [
+    "test:backend/tests/integration/api/test_flag_environments_api.py::test_a_put_to_production_is_the_stable_put",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_with_only_staging_protected_its_changes_are_held_and_productions_apply",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_each_route_behaves_as_classified_in_a_protected_production",
+]
 [[unit]]
 text = "This turns the flag on in staging at 100%."
 by = ["docex:docs/feature-flags/environments.md#{\"environment\":\"staging\",\"status\":\"active\",\"rollout_percentage\":100,\"configured\":true}"]
@@ -308,6 +311,7 @@ by = ["exempt:navigation"]
 [[unit]]
 text = "In the dashboard"
 by = ["exempt:label"]
+count = 2
 
 [[unit]]
 text = "The flag list and a flag's page have an Environment switch: Development, Staging and Production."
@@ -348,9 +352,11 @@ by = [
 ]
 
 [[unit]]
-text = "A save in Production changes the flag as it always has."
-by = ["test:frontend/src/tests/pages/feature-flag-environments.test.tsx::a Production save goes to the stable PUT, and never to an environment route"]
-
+text = "A save in Production changes the flag as it always has, unless Production requires approval."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-environments.test.tsx::a Production save goes to the stable PUT, and never to an environment route",
+    "test:frontend/src/tests/pages/feature-flag-approvals.test.tsx::leaves Production as it was before approvals, and refuses the values there",
+]
 [[unit]]
 text = "A flag with no settings in Staging or Development shows Off, with Not configured in Staging."
 by = [
@@ -608,3 +614,596 @@ by = ["exempt:navigation"]
 [[unit]]
 text = "Migrations says what the database downgrade loses and how the upgrade waits for its locks."
 by = ["exempt:navigation"]
+
+[[unit]]
+text = "Where an environment requires approval, the page differs, as that section says."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "Approvals (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A superuser can require approval for flag changes in an environment."
+by = ["test:backend/tests/integration/api/test_flag_environment_policy.py::test_a_superuser_turns_approval_on_and_off_and_each_is_recorded"]
+
+[[unit]]
+text = "There, a change to what the environment serves waits for an approver, and nothing changes until another user approves it."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_with_only_staging_protected_its_changes_are_held_and_productions_apply",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_change_is_held_exactly_when_an_approval_would_store_it",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_who_may_approve_and_reject",
+]
+
+[[unit]]
+text = "Approvals are in beta: their routes and the dashboard may change."
+by = [
+    "test:backend/tests/unit/api/test_flag_environment_operations.py::test_each_operation_is_beta_and_answers_what_it_says",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
+
+[[unit]]
+text = "No environment requires approval until a superuser turns it on."
+by = [
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_an_earlier_database_gains_both_tables_and_no_data",
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_a_superuser_turns_approval_on_and_off_and_each_is_recorded",
+]
+
+[[unit]]
+text = "What is held"
+by = ["exempt:label"]
+
+[[unit]]
+text = "In an environment that requires approval, these wait for an approver: turning the flag on or off, its rollout percentage, its targeting rules, its split, and a promotion into the environment."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_with_only_staging_protected_its_changes_are_held_and_productions_apply",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_change_is_held_exactly_when_an_approval_would_store_it",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_promotion_that_moves_only_the_split_is_held",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_split_change_is_held_on_the_environment_route",
+]
+
+[[unit]]
+text = "The flag's name, description and tags are never held."
+by = ["test:backend/tests/integration/api/test_flag_approval_refusals.py::test_values_and_serving_fields_sent_unchanged_apply"]
+
+[[unit]]
+text = "The environment PUT and the promotion file the change as an approval request."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_with_only_staging_protected_its_changes_are_held_and_productions_apply",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_change_is_held_exactly_when_an_approval_would_store_it",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_promotion_that_moves_only_the_split_is_held",
+]
+
+[[unit]]
+text = "They answer 202 with the request, {\"approval_request\": …} with the status pending, and apply nothing."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_each_route_behaves_as_classified_in_a_protected_production",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_with_only_staging_protected_its_changes_are_held_and_productions_apply",
+]
+
+[[unit]]
+text = "A change that would change nothing is saved as before, and so is one in an environment that does not require approval."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_change_that_changes_nothing_is_saved_not_held",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_with_only_staging_protected_its_changes_are_held_and_productions_apply",
+]
+
+[[unit]]
+text = "While a change waits, another to the same flag in the same environment answers 409."
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_one_request_waits_per_flag_and_environment"]
+
+[[unit]]
+text = "Everything else that would change what such an environment serves is refused with 403, and nothing is changed:"
+by = ["test:backend/tests/integration/api/test_flag_approval_refusals.py::test_each_route_behaves_as_classified_in_a_protected_production"]
+
+[[unit]]
+text = "What | Where it is refused | Answer"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A changed serving setting on PUT /api/v1/feature-flags/{flag_id}, and activate, deactivate, toggle, enable and disable, whatever the flag's status | Production requires approval | Production requires approval for flag changes. Request this change with PUT /api/v1/feature-flags/<id>/environments/production; it applies when an approver approves it. Nothing was changed."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_serving_field_that_differs_is_refused_on_the_stable_route",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_each_route_behaves_as_classified_in_a_protected_production",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_status_route_that_would_change_nothing_is_refused",
+]
+
+[[unit]]
+text = "Creating a flag with is_active: true | Production requires approval | Production requires approval for flag changes. Create the flag off, then request turning it on there. Nothing was created."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_flag_created_off_is_created_in_a_protected_production",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_each_route_behaves_as_classified_in_a_protected_production",
+]
+
+[[unit]]
+text = "A flag's key, values, prerequisites, archiving and deletion | any environment requires approval | A flag's key, values, prerequisites, archiving and deletion apply in every environment and cannot be sent for approval yet, so they are refused while an environment requires approval (<environments>). A superuser can turn approval off. Nothing was changed."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_flag_level_field_that_differs_is_refused_while_any_is_protected",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_each_route_behaves_as_classified_in_a_protected_production",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_flags_prerequisites_are_refused_while_any_is_protected",
+]
+
+[[unit]]
+text = "A rollout schedule's activation, resuming and manual stage advance, and a change to an active schedule or its stages | Production requires approval | Production requires approval for flag changes, so a rollout schedule cannot be activated, resumed, advanced by hand or changed while it is active. A superuser can turn approval off. Nothing was changed."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_each_route_behaves_as_classified_in_a_protected_production",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_schedule_put_with_status_active_does_not_start_a_draft_schedule",
+    "test:backend/tests/integration/api/test_flag_approval_procedures.py::test_starting_a_schedule_in_a_protected_production_by_turning_approval_off_and_on",
+]
+
+[[unit]]
+text = "A stable PUT that sends a changed serving setting is refused whole, even with a new name."
+by = ["test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_serving_field_that_differs_is_refused_on_the_stable_route"]
+
+[[unit]]
+text = "A name, description or tags alone apply."
+by = ["test:backend/tests/integration/api/test_flag_approval_refusals.py::test_values_and_serving_fields_sent_unchanged_apply"]
+
+[[unit]]
+text = "Bulk toggle reports the same refusals as each flag's error."
+by = ["test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_bulk_toggle_in_a_protected_production_reports_each_flag"]
+
+[[unit]]
+text = "With only Staging requiring approval, Production's changes apply as before."
+by = ["test:backend/tests/integration/api/test_flag_approval_refusals.py::test_with_only_staging_protected_production_changes_apply"]
+
+[[unit]]
+text = "Who approves"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A superuser approves, and so does a user with the environment's approver role: Admins and superusers, or Developers, admins and superusers."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_who_may_approve_and_reject",
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_a_superuser_turns_approval_on_and_off_and_each_is_recorded",
+]
+
+[[unit]]
+text = "A custom role or a direct grant never gives approval."
+by = ["test:modules/backend/tests/integration/rbac/test_flag_approval_grants.py::test_a_grant_holder_never_approves"]
+
+[[unit]]
+text = "Nobody approves their own request, superusers included."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_nobody_decides_their_own_request",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_requester_who_does_not_own_the_flag_still_cannot_decide_it",
+]
+
+[[unit]]
+text = "The audit log records who requested a change and who approved it."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approved_change_is_recorded_by_the_approver_naming_the_request",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_held_change_names_rules_and_never_records_them",
+]
+
+[[unit]]
+text = "Request | Who | Refused with"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Approve or reject your own request | nobody | You requested this change. Another approver must approve it."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_nobody_decides_their_own_request",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_requester_who_does_not_own_the_flag_still_cannot_decide_it",
+]
+
+[[unit]]
+text = "Cancel | the requester or a superuser | Only the user who requested this change, or a superuser, can cancel it."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_only_the_requester_or_a_superuser_cancels",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_superuser_cancels_another_users_request",
+]
+
+[[unit]]
+text = "Approve a request that is not pending | nobody | This approval request is already <status>."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_rejected_request_is_never_approved",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_two_approvals_of_one_request_apply_it_once",
+]
+
+[[unit]]
+text = "Approve after the environment's settings changed | nobody | This flag's settings in <environment> changed after the request was made, so the request failed and nothing was applied. Request the change again."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_after_a_rollback_fails_and_the_rollback_stands",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_after_a_split_changed_while_approval_was_off_fails",
+]
+
+[[unit]]
+text = "Request a second change | nobody | This flag already has a change waiting for approval in <environment> (approval request <id>). Nothing was changed."
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_one_request_waits_per_flag_and_environment"]
+
+[[unit]]
+text = "Approving applies the change at once, as the approver, and only while the environment still has the settings the request was made against."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approved_change_is_recorded_by_the_approver_naming_the_request",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_after_a_rollback_fails_and_the_rollback_stands",
+]
+
+[[unit]]
+text = "A safety rollback or any other change in between changes them, so the request fails and an approval never puts back a value that was rolled back."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_after_a_rollback_fails_and_the_rollback_stands",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_after_an_automatic_rollback_the_earlier_request_fails",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_after_a_previous_release_wrote_the_flag_fails",
+]
+
+[[unit]]
+text = "Rejecting needs a reason."
+by = [
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_rejected_request_is_never_approved",
+]
+
+[[unit]]
+text = "A request is pending until it is applied, failed, rejected or cancelled."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_rejected_request_is_never_approved",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_two_approvals_of_one_request_apply_it_once",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_of_a_flag_archived_since_fails_with_400",
+]
+
+[[unit]]
+text = "Turning approval off leaves a waiting request waiting: its approvers are those the setting names."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_request_stays_decidable_after_approval_is_turned_off",
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_turning_approval_off_leaves_a_waiting_request_to_the_stored_role",
+]
+
+[[unit]]
+text = "Who asked and who decided are shown to anyone who may read the whole audit log."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_names_follow_the_audit_logs_reader_rule",
+    "test:modules/backend/tests/integration/rbac/test_flag_approval_grants.py::test_an_audit_log_read_grant_shows_who_requested",
+]
+
+[[unit]]
+text = "Who asked is also shown to that environment's approvers and to the requester, and who decided to the one who decided."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_names_follow_the_audit_logs_reader_rule",
+    "test:modules/backend/tests/integration/rbac/test_flag_approval_grants.py::test_an_audit_log_read_grant_shows_who_requested",
+]
+
+[[unit]]
+text = "Anyone else sees Another user."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_names_follow_the_audit_logs_reader_rule",
+    "test:modules/backend/tests/integration/rbac/test_flag_approval_grants.py::test_an_audit_log_read_grant_shows_who_requested",
+    "test:frontend/src/tests/pages/feature-flag-approval-requests.test.tsx::names a requester the API did not answer as Another user, and gives the approver reason",
+]
+
+[[unit]]
+text = "A superuser sets it in Admin → Environments."
+by = ["test:frontend/src/tests/admin/EnvironmentsPage.test.tsx::shows each environment with its two controls, as stored"]
+
+[[unit]]
+text = "Each environment has Require approval for flag changes and Who can approve."
+by = ["test:frontend/src/tests/admin/EnvironmentsPage.test.tsx::shows each environment with its two controls, as stored"]
+
+[[unit]]
+text = "Turning approval on asks first, and lists what the API then refuses."
+by = ["test:frontend/src/tests/admin/EnvironmentsPage.test.tsx::asks before turning approval on, naming what Production then refuses"]
+
+[[unit]]
+text = "Turning it off, and changing who approves, ask nothing."
+by = [
+    "test:frontend/src/tests/admin/EnvironmentsPage.test.tsx::changes who approves without asking, sending the role alone",
+    "test:frontend/src/tests/admin/EnvironmentsPage.test.tsx::turns approval off without asking",
+]
+
+[[unit]]
+text = "Where an environment requires approval, the Environment switch names it Production (approval required) and shows Approval required beside it, and Production's page says You are editing Production."
+by = ["test:frontend/src/tests/pages/feature-flag-approvals.test.tsx::says so in the switcher, the banner, and names the emergency off"]
+
+[[unit]]
+text = "Changes need approval before they reach live users."
+by = ["test:frontend/src/tests/pages/feature-flag-approvals.test.tsx::says so in the switcher, the banner, and names the emergency off"]
+
+[[unit]]
+text = "The on and off switch reads Request turning on or Request turning off, and Save reads Request change in Production."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-approvals.test.tsx::sends a save to the Production environment PUT, says it was sent for approval, and puts the form back",
+    "test:frontend/src/tests/pages/feature-flag-approvals.test.tsx::sends no serving field to the stable flag PUT",
+    "test:frontend/src/tests/pages/feature-flag-approvals.test.tsx::never flips the switch before an approver approves",
+]
+
+[[unit]]
+text = "Both go to the environment PUT."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-approvals.test.tsx::sends a save to the Production environment PUT, says it was sent for approval, and puts the form back",
+    "test:frontend/src/tests/pages/feature-flag-approvals.test.tsx::sends no serving field to the stable flag PUT",
+]
+
+[[unit]]
+text = "After a request, the page shows the values being served and says Sent for approval."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-approvals.test.tsx::sends a save to the Production environment PUT, says it was sent for approval, and puts the form back",
+    "test:frontend/src/tests/pages/feature-flag-approvals.test.tsx::sends no serving field to the stable flag PUT",
+]
+
+[[unit]]
+text = "Production is unchanged until an approver approves it."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-approvals.test.tsx::sends a save to the Production environment PUT, says it was sent for approval, and puts the form back",
+    "test:frontend/src/tests/pages/feature-flag-approvals.test.tsx::sends no serving field to the stable flag PUT",
+]
+
+[[unit]]
+text = "A banner shows the waiting request, who asked and when (UTC), with Cancel request."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-approvals.test.tsx::shows the waiting request, and the request controls do nothing and say why",
+    "test:frontend/src/tests/pages/feature-flag-approvals.test.tsx::cancels the waiting request for whoever the API says may",
+]
+
+[[unit]]
+text = "While a request waits, the request buttons do nothing and say A change to this flag is waiting for approval in Production."
+by = ["test:frontend/src/tests/pages/feature-flag-approvals.test.tsx::shows the waiting request, and the request controls do nothing and say why"]
+
+[[unit]]
+text = "A promotion into the environment reads Request promotion to Production."
+by = ["test:frontend/src/tests/pages/feature-flag-approvals.test.tsx::asks to request it, says it was sent for approval, and does not report it as promoted"]
+
+[[unit]]
+text = "A key, values, prerequisites, archiving and deletion, and a rollout schedule's controls, show the refusal's words from the table above."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-prerequisites.test.tsx::names the protected environment, though it is not the one on screen",
+    "test:frontend/src/tests/pages/feature-flag-approvals.test.tsx::refuses the values, archive and delete with the API’s reason, never the role sentence",
+    "test:frontend/src/tests/pages/feature-flag-approvals.test.tsx::refuses a schedule’s Activate with the API’s reason",
+]
+
+[[unit]]
+text = "The flag list links Approval requests (n pending)."
+by = ["test:frontend/src/tests/pages/feature-flags-index-approvals.test.tsx::in Production that requires approval: no switches, each row links to its page, and the list links the requests"]
+
+[[unit]]
+text = "Its page, /feature-flags/approvals, has a table with the columns Flag, Environment, Change, Requested by, Requested (UTC), Status and Actions."
+by = ["test:frontend/src/tests/pages/feature-flag-approval-requests.test.tsx::lists the newest requests in a table with headers, each with what changes, who asked and when (UTC)"]
+
+[[unit]]
+text = "Approve asks Approving applies this change to Production now."
+by = ["test:frontend/src/tests/pages/feature-flag-approval-requests.test.tsx::approves only after asking, then says what it did and reads the list again"]
+
+[[unit]]
+text = "Reject needs a reason of up to 2,000 characters, which is shown on the row."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-approval-requests.test.tsx::rejects only with a reason, and sends it",
+    "test:frontend/src/tests/pages/feature-flag-approval-requests.test.tsx::shows a rejected request’s reason and a failed request’s sentence on its row",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
+
+[[unit]]
+text = "What is never held"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Safety rollbacks apply at once: the safety monitor's, and a superuser's from Admin → Safety."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_the_safety_monitor_rolls_back_a_protected_production_at_once",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_superusers_rollback_applies_in_a_protected_production",
+]
+
+[[unit]]
+text = "So does an active schedule's time-based stage."
+by = ["test:backend/tests/integration/api/test_flag_approval_refusals.py::test_an_active_schedule_keeps_advancing_in_a_protected_production"]
+
+[[unit]]
+text = "The API"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Endpoint | What it does"
+by = ["exempt:label"]
+
+[[unit]]
+text = "GET /api/v1/approval-requests | Lists requests, newest first. Any signed-in user"
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_the_list_filters_pages_and_counts",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_every_request_route_needs_a_sign_in",
+]
+
+[[unit]]
+text = "GET /api/v1/approval-requests/{request_id} | Reads one"
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_can_approve_and_can_cancel_are_the_callers",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_names_follow_the_audit_logs_reader_rule",
+]
+
+[[unit]]
+text = "POST /api/v1/approval-requests/{request_id}/approve | Applies the change"
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_who_may_approve_and_reject",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approved_change_is_recorded_by_the_approver_naming_the_request",
+]
+
+[[unit]]
+text = "POST /api/v1/approval-requests/{request_id}/reject | Rejects it, with a required comment"
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_who_may_approve_and_reject",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_rejected_request_is_never_approved",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
+
+[[unit]]
+text = "POST /api/v1/approval-requests/{request_id}/cancel | Cancels it"
+by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_only_the_requester_or_a_superuser_cancels"]
+
+[[unit]]
+text = "PUT /api/v1/environments/{environment} | Turns approval on or off, and sets who approves. A superuser only"
+by = [
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_only_a_superuser_changes_the_approval_setting",
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_a_superuser_turns_approval_on_and_off_and_each_is_recorded",
+]
+
+[[unit]]
+text = "The routes, their bodies and their errors are in API endpoints."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "Known limits"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A flag's key, values, prerequisites, archiving and deletion cannot be sent for approval."
+by = ["test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_flag_level_field_that_differs_is_refused_while_any_is_protected", "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_flags_prerequisites_are_refused_while_any_is_protected"]
+
+[[unit]]
+text = "While any environment requires approval they are refused."
+by = ["test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_flag_level_field_that_differs_is_refused_while_any_is_protected", "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_flags_prerequisites_are_refused_while_any_is_protected"]
+
+[[unit]]
+text = "While Production requires approval, its rollout schedules cannot be activated, resumed or advanced by hand, and an active one cannot be changed."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_each_route_behaves_as_classified_in_a_protected_production",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_schedule_put_with_status_active_does_not_start_a_draft_schedule",
+]
+
+[[unit]]
+text = "Segment edits change what a protected environment serves without approval."
+by = ["test:backend/tests/integration/api/test_flag_approval_procedures.py::test_a_segment_edit_changes_what_a_protected_production_serves_with_no_request"]
+
+[[unit]]
+text = "A segment edit also moves the flags that require a flag using the segment."
+by = ["test:backend/tests/integration/api/test_flag_approval_procedures.py::test_a_segment_edit_changes_what_a_protected_production_serves_with_no_request"]
+
+[[unit]]
+text = "Look in Approval requests for new requests."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Starting a schedule in a protected Production"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Either request each percentage change, or have a superuser turn approval off, activate the schedule, and turn approval on again."
+by = ["test:backend/tests/integration/api/test_flag_approval_procedures.py::test_starting_a_schedule_in_a_protected_production_by_turning_approval_off_and_on"]
+
+[[unit]]
+text = "The schedule's time-based stages then advance on their own."
+by = ["test:backend/tests/integration/api/test_flag_approval_procedures.py::test_starting_a_schedule_in_a_protected_production_by_turning_approval_off_and_on"]
+
+[[unit]]
+text = "A manual stage cannot be completed while Production requires approval."
+by = ["test:backend/tests/integration/api/test_flag_approval_procedures.py::test_starting_a_schedule_in_a_protected_production_by_turning_approval_off_and_on"]
+
+[[unit]]
+text = "A one-person install"
+by = ["exempt:label"]
+
+[[unit]]
+text = "When nobody else can approve, a superuser turns approval off for the change, which is audited, and turns it on again."
+by = ["test:backend/tests/integration/api/test_flag_approval_procedures.py::test_a_one_person_install_turns_approval_off_for_the_change_and_on_again"]
+
+[[unit]]
+text = "Turning a flag off in an emergency"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A superuser rolls the flag back to 0% in Admin → Safety, or turns approval off."
+by = ["test:backend/tests/integration/api/test_flag_approval_procedures.py::test_a_superusers_rollback_to_zero_turns_a_flag_off_where_the_routes_refuse"]
+
+[[unit]]
+text = "Where Production requires approval, the on and off routes and the stable PUT refuse everyone, superusers included."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_procedures.py::test_a_superusers_rollback_to_zero_turns_a_flag_off_where_the_routes_refuse",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_status_route_that_would_change_nothing_is_refused",
+]
+
+[[unit]]
+text = "Upgrading to 0.51.0"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Approvals for flag changes (beta)."
+by = ["exempt:label"]
+
+[[unit]]
+text = "A superuser can require approval for flag changes in production, staging or development (Admin → Environments)."
+by = [
+    "test:backend/tests/integration/api/test_flag_environment_policy.py::test_a_superuser_turns_approval_on_and_off_and_each_is_recorded",
+    "test:frontend/src/tests/admin/EnvironmentsPage.test.tsx::shows each environment with its two controls, as stored",
+]
+
+[[unit]]
+text = "There, turning a flag on or off, changing its rollout percentage, targeting rules or split, or promoting into it creates an approval request, and nothing changes until another user with the approver role approves it; nobody approves their own change."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_with_only_staging_protected_its_changes_are_held_and_productions_apply",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_change_is_held_exactly_when_an_approval_would_store_it",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_who_may_approve_and_reject",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_nobody_decides_their_own_request",
+]
+
+[[unit]]
+text = "Safety rollbacks apply at once."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_the_safety_monitor_rolls_back_a_protected_production_at_once",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_superusers_rollback_applies_in_a_protected_production",
+]
+
+[[unit]]
+text = "Segment edits are not held."
+by = ["test:backend/tests/integration/api/test_flag_approval_procedures.py::test_a_segment_edit_changes_what_a_protected_production_serves_with_no_request"]
+
+[[unit]]
+text = "Upgrading changes nothing: approvals are off in every environment until a superuser turns them on."
+by = ["test:backend/tests/integration/database/test_flag_approvals_migration.py::test_an_earlier_database_gains_both_tables_and_no_data"]
+
+[[unit]]
+text = "Turn approval on only once every API task runs 0.51.0."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Rolling the API back below 0.50.0 stops approval being enforced."
+by = ["test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_previous_release_serves_and_writes_on_this_schema"]
+
+[[unit]]
+text = "Turn approval off in every environment before rolling the API back below 0.51.0."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Downgrading the database below t2013_flag_approvals deletes every approval setting and every pending request."
+by = ["test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_downgrade_drops_both_tables_and_nothing_else"]
+
+[[unit]]
+text = "Their audit entries stay."
+by = ["test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_downgrade_drops_both_tables_and_nothing_else"]
+
+[[unit]]
+text = "See the rollback runbook."
+by = ["exempt:navigation"]
+
+
+[[unit]]
+text = "Approve or reject | an approver, never the requester; no custom role or grant makes one | Only an approver for <environment> can approve or reject this change: a user with the ADMIN role, or a superuser."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_who_may_approve_and_reject",
+    "test:modules/backend/tests/integration/rbac/test_flag_approval_grants.py::test_a_grant_holder_never_approves",
+]
+
+[[unit]]
+text = "Under a Developers policy the first of these names the DEVELOPER or ADMIN role, and a custom role or direct grant still approves nothing."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_who_may_approve_and_reject",
+    "test:modules/backend/tests/integration/rbac/test_flag_approval_grants.py::test_a_grant_holder_never_approves",
+]
+
+[[unit]]
+text = "A production request filed before a rollback then fails when it is approved, and the rollback stands."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_after_a_rollback_fails_and_the_rollback_stands",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_after_an_automatic_rollback_the_earlier_request_fails",
+]
+
+[[unit]]
+text = "A superuser's own request cannot be approved by that superuser, so cancel the request that waited (Cancel request), or the next change to that flag answers 409."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_procedures.py::test_a_one_person_install_turns_approval_off_for_the_change_and_on_again",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_nobody_decides_their_own_request",
+]
+
+[[unit]]
+text = "While production requires approval, the stable flag routes answer 403 for such a change; while any environment requires it, a flag's key, values, prerequisites, archiving and deletion are refused; while production requires approval, a rollout schedule cannot be activated, resumed, advanced by hand or changed while active."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_flags_prerequisites_are_refused_while_any_is_protected",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_each_route_behaves_as_classified_in_a_protected_production",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_flag_level_field_that_differs_is_refused_while_any_is_protected",
+    "test:backend/tests/integration/api/test_flag_approval_procedures.py::test_starting_a_schedule_in_a_protected_production_by_turning_approval_off_and_on",
+]

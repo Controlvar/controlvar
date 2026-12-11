@@ -46,10 +46,15 @@ pytestmark = pytest.mark.skipif(
 #: ``t1812_user_totp`` (#1812), ``t449_identity_aliases`` (#449),
 #: ``t2011_flag_environments`` (#2011), ``t2012_flag_split`` (#2012),
 #: ``t1934_metric_window`` (#1934), ``t2013_flag_approvals`` (#2013),
-#: ``t2014_flag_prerequisites`` (#2014) or ``t1932_experiment_coverage``
-#: (#1932) it undoes those too, as the
-#: documents now say; ``t2014_flag_prerequisites`` (#1932, the self-hosting
-#: page's command for undoing ``t1932_experiment_coverage`` alone),
+#: ``t2014_flag_prerequisites`` (#2014), ``t1932_experiment_coverage``
+#: (#1932), ``t2218_guardrails`` (#2218), ``t2217_alert_hooks`` (#2217) or
+#: ``t2213_metric_library`` (#2213) it undoes those too, as the documents now
+#: say; ``t2217_alert_hooks`` (#2213, the self-hosting page's command for
+#: undoing ``t2213_metric_library`` alone), ``t2218_guardrails`` (#2217, the
+#: same for ``t2217_alert_hooks``),
+#: ``t1932_experiment_coverage`` (#2218, the same for ``t2218_guardrails``),
+#: ``t2014_flag_prerequisites`` (#1932, the same for
+#: ``t1932_experiment_coverage``),
 #: ``t2013_flag_approvals`` (#2014, the same for
 #: ``t2014_flag_prerequisites``),
 #: ``t1934_metric_window`` (#2013, the same for
@@ -68,23 +73,47 @@ pytestmark = pytest.mark.skipif(
 #: the documents that name a target must say what the downgrades it runs drop
 #: (``test_documented_downgrade_targets.py``).
 NAMED_DOWNGRADES = {
-    "t2014_flag_prerequisites": ["t1932_experiment_coverage"],
+    "t2217_alert_hooks": ["t2213_metric_library"],
+    "t2218_guardrails": ["t2213_metric_library", "t2217_alert_hooks"],
+    "t1932_experiment_coverage": [
+        "t2213_metric_library",
+        "t2217_alert_hooks",
+        "t2218_guardrails",
+    ],
+    "t2014_flag_prerequisites": [
+        "t2213_metric_library",
+        "t2217_alert_hooks",
+        "t2218_guardrails",
+        "t1932_experiment_coverage",
+    ],
     "t2013_flag_approvals": [
+        "t2213_metric_library",
+        "t2217_alert_hooks",
+        "t2218_guardrails",
         "t1932_experiment_coverage",
         "t2014_flag_prerequisites",
     ],
     "t1934_metric_window": [
+        "t2213_metric_library",
+        "t2217_alert_hooks",
+        "t2218_guardrails",
         "t1932_experiment_coverage",
         "t2014_flag_prerequisites",
         "t2013_flag_approvals",
     ],
     "t2012_flag_split": [
+        "t2213_metric_library",
+        "t2217_alert_hooks",
+        "t2218_guardrails",
         "t1932_experiment_coverage",
         "t2014_flag_prerequisites",
         "t2013_flag_approvals",
         "t1934_metric_window",
     ],
     "t2011_flag_environments": [
+        "t2213_metric_library",
+        "t2217_alert_hooks",
+        "t2218_guardrails",
         "t1932_experiment_coverage",
         "t2014_flag_prerequisites",
         "t2013_flag_approvals",
@@ -92,6 +121,9 @@ NAMED_DOWNGRADES = {
         "t2012_flag_split",
     ],
     "t449_identity_aliases": [
+        "t2213_metric_library",
+        "t2217_alert_hooks",
+        "t2218_guardrails",
         "t1932_experiment_coverage",
         "t2014_flag_prerequisites",
         "t2013_flag_approvals",
@@ -100,6 +132,9 @@ NAMED_DOWNGRADES = {
         "t2011_flag_environments",
     ],
     "t1812_user_totp": [
+        "t2213_metric_library",
+        "t2217_alert_hooks",
+        "t2218_guardrails",
         "t1932_experiment_coverage",
         "t2014_flag_prerequisites",
         "t2013_flag_approvals",
@@ -109,6 +144,9 @@ NAMED_DOWNGRADES = {
         "t449_identity_aliases",
     ],
     "4955571d232c": [
+        "t2213_metric_library",
+        "t2217_alert_hooks",
+        "t2218_guardrails",
         "t1932_experiment_coverage",
         "t2014_flag_prerequisites",
         "t2013_flag_approvals",
@@ -119,6 +157,9 @@ NAMED_DOWNGRADES = {
         "t1812_user_totp",
     ],
     "c448_balance_within": [
+        "t2213_metric_library",
+        "t2217_alert_hooks",
+        "t2218_guardrails",
         "t1932_experiment_coverage",
         "t2014_flag_prerequisites",
         "t2013_flag_approvals",
@@ -130,6 +171,9 @@ NAMED_DOWNGRADES = {
         "4955571d232c",
     ],
     "7b6b4b4fe246": [
+        "t2213_metric_library",
+        "t2217_alert_hooks",
+        "t2218_guardrails",
         "t1932_experiment_coverage",
         "t2014_flag_prerequisites",
         "t2013_flag_approvals",
@@ -145,6 +189,9 @@ NAMED_DOWNGRADES = {
     # on", "Going one further", "Going further", "Going further still",
     # "Further again" and "Further still".
     "85dd4796bb8b": [
+        "t2213_metric_library",
+        "t2217_alert_hooks",
+        "t2218_guardrails",
         "t1932_experiment_coverage",
         "t2014_flag_prerequisites",
         "t2013_flag_approvals",
@@ -158,6 +205,9 @@ NAMED_DOWNGRADES = {
         "7b6b4b4fe246",
     ],
     "607c51a59bf5": [
+        "t2213_metric_library",
+        "t2217_alert_hooks",
+        "t2218_guardrails",
         "t1932_experiment_coverage",
         "t2014_flag_prerequisites",
         "t2013_flag_approvals",
@@ -172,6 +222,9 @@ NAMED_DOWNGRADES = {
         "85dd4796bb8b",
     ],
     "4c2c09a2b3e8": [
+        "t2213_metric_library",
+        "t2217_alert_hooks",
+        "t2218_guardrails",
         "t1932_experiment_coverage",
         "t2014_flag_prerequisites",
         "t2013_flag_approvals",
@@ -187,6 +240,9 @@ NAMED_DOWNGRADES = {
         "607c51a59bf5",
     ],
     "37dcb2969766": [
+        "t2213_metric_library",
+        "t2217_alert_hooks",
+        "t2218_guardrails",
         "t1932_experiment_coverage",
         "t2014_flag_prerequisites",
         "t2013_flag_approvals",
@@ -203,6 +259,9 @@ NAMED_DOWNGRADES = {
         "4c2c09a2b3e8",
     ],
     "d29a479daafe": [
+        "t2213_metric_library",
+        "t2217_alert_hooks",
+        "t2218_guardrails",
         "t1932_experiment_coverage",
         "t2014_flag_prerequisites",
         "t2013_flag_approvals",
@@ -220,6 +279,9 @@ NAMED_DOWNGRADES = {
         "37dcb2969766",
     ],
     "806901fb7735": [
+        "t2213_metric_library",
+        "t2217_alert_hooks",
+        "t2218_guardrails",
         "t1932_experiment_coverage",
         "t2014_flag_prerequisites",
         "t2013_flag_approvals",
@@ -238,6 +300,9 @@ NAMED_DOWNGRADES = {
         "d29a479daafe",
     ],
     "1ab99332f0ba": [
+        "t2213_metric_library",
+        "t2217_alert_hooks",
+        "t2218_guardrails",
         "t1932_experiment_coverage",
         "t2014_flag_prerequisites",
         "t2013_flag_approvals",
@@ -258,25 +323,33 @@ NAMED_DOWNGRADES = {
     ],
     # docs/deployment/rollback-runbook.md, Step 2, and the operator page's
     # Rolling Back: the modules branch, back to a named revision (#1386, #891,
-    # #826, #123).  The help text's modules_0001_rbac "also undoes every later
+    # #826, #123, and the OIDC client secret column).  The help text's modules_0001_rbac "also undoes every later
     # modules revision": the last entry.
-    "modules_0005_redshift": ["modules_0006_saml_requests"],
+    "modules_0006_saml_requests": ["modules_0007_sso_client_secret"],
+    "modules_0005_redshift": [
+        "modules_0007_sso_client_secret",
+        "modules_0006_saml_requests",
+    ],
     "modules_0004_rbac_activation": [
+        "modules_0007_sso_client_secret",
         "modules_0006_saml_requests",
         "modules_0005_redshift",
     ],
     "modules_0003_lower_is_better": [
+        "modules_0007_sso_client_secret",
         "modules_0006_saml_requests",
         "modules_0005_redshift",
         "modules_0004_rbac_activation",
     ],
     "modules_0002_warehouse_analysis": [
+        "modules_0007_sso_client_secret",
         "modules_0006_saml_requests",
         "modules_0005_redshift",
         "modules_0004_rbac_activation",
         "modules_0003_lower_is_better",
     ],
     "modules_0001_rbac": [
+        "modules_0007_sso_client_secret",
         "modules_0006_saml_requests",
         "modules_0005_redshift",
         "modules_0004_rbac_activation",
@@ -416,11 +489,12 @@ def test_the_branch_point_also_unapplies_the_modules_branch():
     """Backs the help text: "a core id at or below a7b8c9d0e1f2 also unapplies
     the modules branch"."""
     plan = _downgrade_plan(_script(), BRANCH_POINT)
-    # The twenty-three core revisions above it (through
-    # t1932_experiment_coverage, #1932) and the modules branch's six (through
-    # modules_0006_saml_requests, #123).
-    assert len(plan) == 29, plan
+    # The twenty-six core revisions above it (through t2213_metric_library,
+    # #2213) and the modules branch's seven (through
+    # modules_0007_sso_client_secret).
+    assert len(plan) == 33, plan
     assert [r for r in plan if r.startswith(MODULES_PREFIX)] == [
+        "modules_0007_sso_client_secret",
         "modules_0006_saml_requests",
         "modules_0005_redshift",
         "modules_0004_rbac_activation",

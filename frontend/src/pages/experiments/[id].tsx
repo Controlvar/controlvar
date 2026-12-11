@@ -8,6 +8,8 @@ import { BanditWeightHistory } from '@/components/experiments/BanditWeightHistor
 import { BanditWeightsSection } from '@/components/experiments/BanditWeightsSection';
 import { ExperimentManageSection } from '@/components/experiments/ExperimentManageSection';
 import { ExperimentNotesSection } from '@/components/experiments/ExperimentNotesSection';
+import { ExperimentVarianceReductionSection } from '@/components/experiments/ExperimentVarianceReductionSection';
+import { ExperimentSequentialSection } from '@/components/experiments/ExperimentSequentialSection';
 import { TargetingSection } from '@/components/experiments/TargetingSection';
 import { VisualPagesSection, type VisualSectionStatus } from '@/components/experiments/VisualPagesSection';
 import { START_CONFIRM_COPY, VisualStartConfirm } from '@/components/experiments/VisualStartConfirm';
@@ -19,7 +21,6 @@ import { EligibilityUser, useExperimentEligibility } from '@/hooks/useExperiment
 import { useSegmentList } from '@/hooks/useSegmentList';
 import { BALANCE_RESULTS_LINK, balanceSummary } from '@/components/experiments/new/balanceWithin';
 import { isApiError } from '@/services/api';
-import { docsUrl } from '@/services/docs';
 import { ExperimentsService } from '@/services/experiments';
 import { MutualExclusionGroup } from '@/types/eligibility';
 import { holdoutLabel } from '@/utils/holdouts';
@@ -280,7 +281,7 @@ function EligibilityRows({
   );
 }
 
-/** A link in the note under the header: always underlined, never on hover only (WCAG 1.4.1). */
+/** A link in the header's rows: always underlined, never on hover only (WCAG 1.4.1). */
 const NOTE_LINK = 'text-blue-700 underline';
 
 /**
@@ -670,16 +671,7 @@ export default function ExperimentDetailPage() {
                 <EligibilityRows groupId={experiment.mutual_exclusion_group_id} user={user} />
               </dl>
               <p className="mt-2 text-xs text-slate-600" data-testid="experiment-api-settings-note">
-                Set through the API, not on this page:{' '}
-                <a
-                  href={docsUrl('api/sequential-testing', 'turning-it-on')}
-                  className={NOTE_LINK}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  turning sequential testing on or off after creation
-                </a>
-                .
+                Once the experiment starts, nobody can change its analysis settings. Clone it to use others.
               </p>
             </div>
 
@@ -986,6 +978,10 @@ export default function ExperimentDetailPage() {
 
         {/* A visual experiment's pages and page changes (#1545); nothing for any other. */}
         <VisualPagesSection experiment={experiment} status={sectionStatus} mayChange={mayChange} />
+
+        <ExperimentVarianceReductionSection experiment={experiment} mayChange={mayChange} onSaved={onSaved} />
+
+        <ExperimentSequentialSection experiment={experiment} mayChange={mayChange} onSaved={onSaved} />
 
         <TargetingSection
           experiment={experiment}

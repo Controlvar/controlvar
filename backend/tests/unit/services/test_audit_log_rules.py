@@ -89,6 +89,10 @@ def test_the_entity_types():
         "mutual_exclusion_group",
         "segment",
         "app_user",
+        "data_retention",
+        # #2013: an environment's approval setting.
+        "environment",
+        "alert_hook",
     }
 
 

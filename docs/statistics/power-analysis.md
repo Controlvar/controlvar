@@ -11,7 +11,7 @@ This guide explains how to use the pre-experiment Power Calculator to plan your 
 
 ### 1. Baseline Rate
 
-The current performance of your metric before any change. For a conversion rate experiment, this might be 5% (0.05). A rate must be between 0 and 1 exclusive. Through the API you can also plan a metric that is an average per user, such as order value, from its mean: see [Planning a mean](#planning-a-mean).
+The current performance of your metric before any change. For a conversion rate experiment, this might be 5% (0.05). A rate must be between 0 and 1 exclusive. In the dashboard and through the API you can also plan a metric that is an average per user, such as order value, from its mean: see [Planning a mean](#planning-a-mean).
 
 ### 2. Minimum Detectable Effect (MDE)
 
@@ -29,6 +29,15 @@ and **Minimum Detectable Effect (relative)** with their sliders, and choose
 users each variant needs, by the formula below, with the Bonferroni correction of
 [Multi-Variant Experiments](#multi-variant-experiments) when there are more than two
 variants; **MDE (absolute)** shows the effect in percentage points.
+
+For a metric that is an average per user, such as revenue, a count or a duration, set
+**Metric Type** to **Mean per user (revenue, count or duration)**. **Baseline Mean per User**
+and **Standard Deviation per User** then take the place of the baseline rate's slider: the
+metric's average per assigned user before the change, and how much it varies between users,
+in its own units, users with none counted as 0. The size is the one in
+[Planning a mean](#planning-a-mean), and **MDE (absolute)** is in the metric's units, not
+percentage points: a 10% effect on a mean of 45 with a standard deviation of 12 (the
+defaults) is +4.5, from 45 to 49.5, and needs 112 users per variant.
 
 ---
 
@@ -105,6 +114,9 @@ plans again from the experiment's own data, with the same formula as above:
   far, counted the way the results count it (users with a conversion, over users assigned).
   You can type a different rate instead. The results page is cached for up to five minutes and
   the tab is not, so for that long the tab's rate can be newer than the one on the Overview.
+  For a revenue, count, duration or custom metric, the control's mean and standard deviation per
+  assigned user instead, users with none counted as 0, read as the results read the metric's
+  values; you can type the two instead (`baseline_mean` and `baseline_std_dev`).
 - **MDE**: the effect saved with the experiment, its primary metric's `expected_effect`, when
   it is above 0 and below 1; otherwise 5% relative. You can type another. The response's
   `mde_source` says which: `experiment`, `default` or `request`.
@@ -119,11 +131,14 @@ plans again from the experiment's own data, with the same formula as above:
 - **Progress** is the smallest variant's users against the planned number, and the achieved
   power is the power to detect the planned MDE at that size, not the effect observed so far.
 
-The tab plans a conversion rate (a two-proportion test) whatever the metric's type, and it
-says so. For a revenue, count, duration or custom metric, which the results analyse as a mean
-per user, the plan is for the share of users who send its event. To plan the mean per user itself, send `metric_type` `mean` to
-`POST /api/v1/power/sample-size`: see [Planning a mean](#planning-a-mean). Nothing typed on the tab is
-saved.
+The tab plans a conversion metric as a conversion rate (a two-proportion test), and a revenue,
+count, duration or custom metric as its mean per assigned user, as the results analyse it
+(`analysed_as` `mean`): the formula of [Planning a mean](#planning-a-mean), with the difference
+the MDE times the baseline mean's size. Nothing typed on the tab is saved. When the experiment
+stores the method `winsorization`, the observed baseline is the control's capped values,
+capped at the cap of every variant's users as the results cap them, and the answer's
+`winsorization` says how (see [Winsorization](../api/cuped.md#winsorization)); with a typed
+baseline nothing is read and it is `null`.
 
 **Worked example**: a control rate of 12% so far, a 5% relative MDE, 80% power, 5%
 significance, two variants (so the correction changes nothing):
@@ -136,7 +151,10 @@ significance, two variants (so the correction changes nothing):
 
 When there is nothing to plan from yet (no users in control, no control conversions, or every
 control user converted) the tab asks for the rate you expect, and the API answers 200 with
-`required_sample_size_per_variant: null` and an `unavailable_reason`.
+`required_sample_size_per_variant: null` and an `unavailable_reason`. For a mean the reasons
+are no users in control, a control mean of 0 so far (`control_mean_zero`: no effect is relative
+to it) and a control whose values do not vary, or only one control user so far
+(`control_std_dev_zero`).
 
 ---
 
@@ -185,7 +203,7 @@ Compute the required sample size per variant.
 
 #### Planning a mean
 
-The dashboard's Power Calculator plans conversion rates only. Through the API, send `"metric_type": "mean"` to plan a metric that is an average per user, such as order value. `baseline_rate` is then the metric's mean before the change, in its own units, and `baseline_std` is required: the standard deviation of the metric across users, in the same units. Any finite mean above 0 is accepted; a mean of 0 or below cannot be planned with a relative effect and answers 422. `minimum_detectable_effect` is still relative: `0.05` on a mean of `45` plans for a change to `47.25`. `"metric_type": "ratio"` is planned exactly as `"mean"`.
+The dashboard's Power Calculator plans a mean when its **Metric Type** is **Mean per user (revenue, count or duration)**: see [The Power Calculator in the dashboard](#the-power-calculator-in-the-dashboard). Through the API, send `"metric_type": "mean"` to plan a metric that is an average per user, such as revenue per user. `baseline_rate` is then the metric's mean before the change per assigned user, users with none counted as 0, in its own units, and `baseline_std` is required: the standard deviation of that value per assigned user, users with none counted as 0, in the same units. Any finite mean above 0 is accepted; a mean of 0 or below cannot be planned with a relative effect and answers 422. `minimum_detectable_effect` is still relative: `0.05` on a mean of `45` plans for a change to `47.25`. `"metric_type": "ratio"` is planned exactly as `"mean"`.
 
 **Request body**:
 ```json
@@ -220,6 +238,8 @@ The size is a two-sample z-test on means, rounded up, with the same Bonferroni c
 ```text
 n = 2 * baseline_std^2 * (z_alpha + z_power)^2 / (baseline_rate * minimum_detectable_effect)^2
 ```
+
+`z_alpha` is as in [The Formula](#the-formula): it leaves out a significant result in the wrong direction, so a two-sided solver can give one user fewer.
 
 Here that is 447 users per variant, 894 in all. Without `metric_type`, a `baseline_rate` of 1 or more answers 422 with a message saying to send `"metric_type": "mean"`.
 

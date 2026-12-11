@@ -34,16 +34,32 @@ experiment in five steps:
 - Below them, **Also test the primary metric sequentially (beta)** turns on
   [sequential testing](../api/sequential-testing.md#turning-it-on) for the new experiment;
   it is off by default. Like those two, it cannot be changed once the experiment leaves
+  draft. While it is ticked, **Advanced sequential settings** (closed until a value leaves
+  its default) sets **Significance level (alpha)** (above 0 and at most 0.2; 0.05 by
+  default) and **Mixing parameter (tau²)** (above 0 and at most 1; 0.001 by default).
+  **Next** refuses a value outside those, at its field, and only a value that has left its
+  default is sent. The experiment's page changes the box and both values while it is a
   draft. The Review step's **Analysis** row then ends **Sequential testing
   (beta) on**, as does the single-page form's **Analysis settings** summary.
+- After them, **Variance reduction (beta)** is **None** by default. **CUPED (beta)** asks for
+  **History before assignment (days)** (1 to 90; 7 by default) and reads each metric's own
+  events as its history; another metric's events are chosen on the experiment's page while it
+  is a draft. **Winsorization** asks for **Cap at percentile** (50 to 100; 99 by default).
+  **Next** refuses a value outside those, at its field. The choice is saved as
+  `variance_reduction_config` ([CUPED](../api/cuped.md#choosing-the-method)) and cannot be
+  changed once the experiment leaves draft. The Review step's **Analysis** row then ends
+  **CUPED (beta) on** or, say, **Winsorization at the 95th percentile**, as does the
+  single-page form's **Analysis settings** summary.
 - The rest of the step is the estimate. Its **minimum detectable effect** is saved with
   the experiment, as the primary metric's `expected_effect` (10% is saved as `0.1`), and
   the results page's **Planned sample** plans the sample for it; leave it blank and the
   results page plans for 5%. An effect below 0.1%, or of 100% or more, cannot be saved:
   **Next** says so and stays on the step. Nothing else in the estimate is saved: the
-  results page plans from the control variant's own conversion rate, at 80% power. The
-  Review step's **Sample size** row says what is saved, and the single-page form shows a
-  saved effect read-only under the metrics.
+  results page plans from the control variant's own conversion rate, at 80% power. For a
+  revenue, count, duration or custom primary metric, the results page plans from the
+  control's mean and standard deviation per assigned user instead, and the estimate says
+  that it plans a conversion rate. The Review step's **Sample size** row says what is
+  saved, and the single-page form shows a saved effect read-only under the metrics.
 - The estimate calls the sample-size endpoint shown [below](#sample-size-guidance) at a significance of
   1 − the confidence level and with the correction chosen above, treats the minimum
   detectable effect as a *relative* change (5% of a 12% baseline is 12.6%, not 17%), and

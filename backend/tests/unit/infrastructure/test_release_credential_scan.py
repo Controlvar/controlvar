@@ -19,6 +19,12 @@ pass for the wrong reason, and every one was measured against trivy 0.74.0:
 * a scan placed after the push, or a status swallowed by the summary step,
   reports a finding about an image that is already public.
 
+The image jobs are read from release.yml's build steps (:func:`image_jobs`),
+not typed, and every build step's ``push:`` must be the literal true or false,
+so a new image job, or one that pushes through an expression, cannot sit
+outside the gate. A job that builds and pushes nothing (the flag relay's,
+while it is not published) gets the same scans and may hold no way to push.
+
 These parse YAML and text and call nothing -- no git, docker, trivy or npm --
 so they run in the ordinary unit job and in ``scripts/core_build.sh``'s copy,
 which has no ``.git``. The two helper scripts are run with this interpreter.
@@ -65,11 +71,17 @@ TRIVY_ALLOW_RULE_IDS = {
 TRIVY_VERSION = "0.74.0"
 TRIVY_SHA256 = "2ae6fe3ee734b7fdf11335663e18c75ea12dccc76062f09f164a3b0f8be4371a"
 
-#: The image jobs, what the load build tags, and the paths copied out of the
-#: image for the payload scan.
-IMAGE_JOBS = {
-    "api-images": ("release-scan/api:", ["/app"]),
-    "web-images": ("release-scan/web:", ["/usr/share/nginx/html", "/etc/nginx"]),
+#: For each Dockerfile release.yml builds: what its load build tags, and the
+#: paths copied out of the image for the payload scan. A job that builds a
+#: Dockerfile not listed here fails image_jobs(), so a new image cannot be
+#: outside the gate.
+FAMILIES = {
+    "backend/Dockerfile": ("release-scan/api:", ["/app"]),
+    "frontend/Dockerfile": (
+        "release-scan/web:",
+        ["/usr/share/nginx/html", "/etc/nginx"],
+    ),
+    "relay/Dockerfile": ("release-scan/relay:", ["/app"]),
 }
 
 #: The flags every trivy invocation must carry, with their values.
@@ -101,6 +113,38 @@ def load_workflow(text: str | None = None) -> dict:
 
 def is_build_push(step: dict) -> bool:
     return str(step.get("uses", "")).startswith("docker/build-push-action@")
+
+
+def pushes(step: dict) -> bool:
+    """Whether a build-push step pushes. Only the YAML literal ``true`` is
+    read as a push; test_every_build_push_step_says_push_true_or_false fails
+    any other value, so an expression cannot push unseen."""
+    return is_build_push(step) and (step.get("with") or {}).get("push") is True
+
+
+def image_jobs(workflow: dict) -> dict[str, tuple[str, list[str], bool]]:
+    """Every job with a build-push step, found from the workflow's steps, not
+    typed: ``{job: (load-build tag prefix, payload paths, pushes)}``, the first
+    two by the Dockerfile the job builds (:data:`FAMILIES`)."""
+    jobs: dict[str, tuple[str, list[str], bool]] = {}
+    for name, job in workflow["jobs"].items():
+        builds = [s for s in job.get("steps", []) if is_build_push(s)]
+        if not builds:
+            continue
+        files = {str((s.get("with") or {}).get("file")) for s in builds}
+        assert len(files) == 1, f"{name} builds {sorted(files)}: one Dockerfile per job"
+        (file,) = files
+        assert file in FAMILIES, (
+            f"{name} builds {file}, which no family here describes: add it to "
+            "FAMILIES so its scan is checked"
+        )
+        prefix, payload = FAMILIES[file]
+        jobs[name] = (prefix, payload, any(pushes(s) for s in builds))
+    return jobs
+
+
+#: Read from release.yml when this module loads, for the parametrised tests.
+IMAGE_JOBS = image_jobs(load_workflow()) if RELEASE.is_file() else {}
 
 
 def trivy_commands(run: str) -> list[list[str]]:
@@ -153,20 +197,77 @@ def check_install(workflow: dict) -> list[str]:
     return problems
 
 
+#: A command that puts an image in a registry other than through a
+#: build-push step's ``push: true``, read with continuation lines joined
+#: (:func:`pushes_by_hand`).
+HAND_PUSH = re.compile(
+    r"\bdocker\s+(?:image\s+)?push\b"
+    r"|\bdocker[\s-]+compose\b[^\n]*\spush\b"
+    r"|\bimagetools\s+create\b"
+    r"|\bbuildx\s+build\b[^\n]*--push\b"
+    r"|(?:--output|\s-o)[=\s]+\S*(?:type=registry|push=true)"
+    r"|\bcrane\s+(?:copy|cp|push|append|mutate|tag)\b"
+    # `docker --debug push`, `docker buildx bake --push`: a flag before the
+    # verb, and any buildx command with --push.
+    r"|\bdocker\b[^\n;|&]*\spush(?=\s|$)"
+    r"|\bbuildx\b[^\n;|&]*\s--push\b"
+)
+
+
+def pushes_by_hand(run: str) -> bool:
+    return HAND_PUSH.search(run.replace("\\\n", " ")) is not None
+
+
+def build_only_problems(job_name: str, job: dict) -> list[str]:
+    """A job that builds an image and pushes nothing can push nothing: it
+    holds no permission beyond reading the repository, logs in nowhere, reads
+    no secret, and runs nothing that signs, attests, uploads or pushes."""
+    problems: list[str] = []
+    if job.get("permissions") != {"contents": "read"}:
+        problems.append(
+            f"{job_name}: permissions are {job.get('permissions')!r}, not contents: read alone"
+        )
+    if "secrets." in yaml.safe_dump(job):
+        problems.append(f"{job_name}: reads a secret")
+    for step in job.get("steps", []):
+        uses = str(step.get("uses", ""))
+        run = str(step.get("run", ""))
+        where = f"{job_name}: {step.get('name') or uses}"
+        if uses.startswith("docker/login-action"):
+            problems.append(f"{where}: logs in to a registry")
+        if uses.startswith(
+            ("sigstore/", "anchore/", "actions/upload-artifact")
+        ) or re.search(r"\bcosign\b", run):
+            problems.append(f"{where}: signs, attests or uploads")
+        if pushes_by_hand(run):
+            problems.append(f"{where}: pushes an image")
+    return problems
+
+
 def check_job(workflow: dict, job_name: str) -> list[str]:
-    """Every property of one image job's scan, as a list of problems."""
-    tag_prefix, payload_paths = IMAGE_JOBS[job_name]
-    steps = workflow["jobs"][job_name]["steps"]
+    """Every property of one image job's scan, as a list of problems.
+
+    A job that pushes: the load build, both scans, the push, then the check
+    that the pushed layers are the scanned ones before anything signs. A job
+    that only builds and scans (``relay-image``): the same build and scans,
+    and nothing that could push, sign or upload, with no permission to.
+    """
+    tag_prefix, payload_paths, pushing = image_jobs(workflow)[job_name]
+    job = workflow["jobs"][job_name]
+    steps = job["steps"]
     problems: list[str] = []
 
-    def index_of(pred, what: str) -> int:
+    def index_of(pred, what: str, wanted: int = 1) -> int:
         hits = [i for i in range(len(steps)) if pred(steps[i])]
-        if len(hits) != 1:
+        if len(hits) != wanted:
             problems.append(
-                f"{job_name}: expected exactly one {what}, found {len(hits)}"
+                f"{job_name}: expected exactly {wanted or 'no'} {what}, found {len(hits)}"
             )
             return -1
-        return hits[0]
+        return hits[0] if hits else -2
+
+    if not pushing:
+        problems += build_only_problems(job_name, job)
 
     install = index_of(
         lambda s: (
@@ -178,10 +279,10 @@ def check_job(workflow: dict, job_name: str) -> list[str]:
         lambda s: is_build_push(s) and (s.get("with") or {}).get("load") is True,
         "load build",
     )
-    push = index_of(
-        lambda s: is_build_push(s) and (s.get("with") or {}).get("push") is True,
-        "push build",
-    )
+    # A build-only job has no push and no identity check: index -2, which
+    # sorts after every step, so the order checks below hold it to "both
+    # scans after the load build" alone.
+    push = index_of(pushes, "push build", 1 if pushing else 0)
     image_scan = index_of(
         lambda s: any(
             c[1:2] == ["image"] for c in trivy_commands(str(s.get("run", "")))
@@ -193,10 +294,14 @@ def check_job(workflow: dict, job_name: str) -> list[str]:
         "trivy fs step",
     )
     identity = index_of(
-        lambda s: "check_scanned_layers.py" in str(s.get("run", "")), "identity step"
+        lambda s: "check_scanned_layers.py" in str(s.get("run", "")),
+        "identity step",
+        1 if pushing else 0,
     )
     if -1 in (install, load, push, image_scan, payload_scan, identity):
         return problems
+    if not pushing:
+        push = identity = len(steps)
 
     # Order: install, load build, both scans, push, identity -- and the
     # identity check before anything signs or attests the pushed digest.
@@ -208,7 +313,7 @@ def check_job(workflow: dict, job_name: str) -> list[str]:
         problems.append(
             f"{job_name}: the payload scan is not between the load build and the push"
         )
-    if not push < identity:
+    if pushing and not push < identity:
         problems.append(f"{job_name}: the identity check is not after the push")
     for i in range(push + 1, identity):
         step = steps[i]
@@ -219,12 +324,12 @@ def check_job(workflow: dict, job_name: str) -> list[str]:
             )
 
     load_with = steps[load].get("with") or {}
-    push_with = steps[push].get("with") or {}
+    push_with = (steps[push].get("with") or {}) if pushing else load_with
     if "id" in steps[load]:
         problems.append(
             f"{job_name}: the load build has an id ({steps[load]['id']}); steps.build must be the push"
         )
-    if steps[push].get("id") != "build":
+    if pushing and steps[push].get("id") != "build":
         problems.append(f"{job_name}: the push build is not `id: build`")
     if load_with.get("push") is not False:
         problems.append(f"{job_name}: the load build does not say push: false")
@@ -238,7 +343,7 @@ def check_job(workflow: dict, job_name: str) -> list[str]:
         for s in steps
         if is_build_push(s) and "cache-to" in (s.get("with") or {})
     ]
-    if writers != [steps[push].get("name")]:
+    if writers != ([steps[push].get("name")] if pushing else []):
         problems.append(
             f"{job_name}: cache-to is written by {writers}, not the push build alone"
         )
@@ -457,16 +562,96 @@ def test_each_image_is_scanned_before_it_is_pushed(job_name):
     assert check_job(load_workflow(), job_name) == []
 
 
-def test_every_job_that_pushes_an_image_is_covered():
-    """A new image job is not silently outside the gate."""
+def test_the_image_jobs_are_found_from_the_workflow():
+    """A positive control for the parametrised test above: the jobs are read
+    from release.yml's build steps, so a new image job is checked as soon as
+    it exists, and the reader must still find the ones known to push."""
+    jobs = image_jobs(load_workflow())
+    assert {"api-images", "web-images"} <= set(jobs), sorted(jobs)
+    assert jobs["api-images"][2] and jobs["web-images"][2]
+
+
+@pytest.mark.regression
+def test_every_build_push_step_says_push_true_or_false():
+    """`push:` is the YAML literal true or false on every build-push step. An
+    expression (`${{ ... }}`) or a string ("true") pushes when it evaluates
+    true, and a check that reads only `push is True` would not see that step
+    as pushing at all, so its image would reach the registry unscanned."""
     workflow = load_workflow()
-    pushing = {
-        name
+    wrong = [
+        f"{name}: {step.get('name')}: push is {(step.get('with') or {}).get('push')!r}"
         for name, job in workflow["jobs"].items()
         for step in job.get("steps", [])
-        if is_build_push(step) and (step.get("with") or {}).get("push") is True
-    }
-    assert pushing == set(IMAGE_JOBS)
+        if is_build_push(step)
+        and not isinstance((step.get("with") or {}).get("push"), bool)
+    ]
+    assert wrong == []
+
+
+@pytest.mark.regression
+def test_no_build_push_step_names_its_own_output():
+    """`outputs:` (type=registry, type=image,push=true, ...) pushes whatever
+    `push:` says, and no check here reads it."""
+    workflow = load_workflow()
+    wrong = [
+        f"{name}: {step.get('name')}"
+        for name, job in workflow["jobs"].items()
+        for step in job.get("steps", [])
+        if is_build_push(step) and "outputs" in (step.get("with") or {})
+    ]
+    assert wrong == []
+
+
+@pytest.mark.regression
+def test_no_image_is_pushed_by_hand_outside_the_floating_tags_job():
+    """`floating-tags` re-points tags at digests the image jobs pushed. No
+    other job puts anything in a registry except through a scanned build's
+    `push: true`."""
+    workflow = load_workflow()
+    wrong = [
+        f"{name}: {step.get('name')}"
+        for name, job in workflow["jobs"].items()
+        if name != "floating-tags"
+        for step in job.get("steps", [])
+        if pushes_by_hand(str(step.get("run", "")))
+    ]
+    assert wrong == []
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        "docker push x",
+        "docker image push x",
+        "docker --debug push x",
+        "docker --config /tmp/c push x",
+        "docker -H tcp://h:1 image push x",
+        "docker compose -f x push",
+        "docker buildx build -t x --push .",
+        "docker buildx build -t x \\\n  --push .",
+        "docker buildx bake --push",
+        "docker buildx --builder b bake -f x.hcl --push",
+        "docker buildx imagetools create -t x y",
+        "docker buildx build --output type=registry .",
+        "crane copy x y",
+    ],
+)
+def test_each_form_of_a_hand_push_is_seen(run):
+    assert pushes_by_hand(run)
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        "docker buildx imagetools inspect x",
+        "docker buildx build --load -t x .",
+        "docker build -t push-test .; docker run --rm push-test",
+        "docker pull x && git push origin main",
+        "docker buildx bake --load",
+    ],
+)
+def test_a_command_that_pushes_no_image_is_not_a_hand_push(run):
+    assert not pushes_by_hand(run)
 
 
 def test_the_trivy_configuration_is_the_workflows_own():

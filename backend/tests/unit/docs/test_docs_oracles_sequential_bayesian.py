@@ -55,6 +55,7 @@ if str(RUNNER_ROOT) not in sys.path:
 from docs_runner import log, oracles
 
 JOURNEY = RUNNER_ROOT / "journeys" / "experiment-results.yaml"
+SEQUENTIAL_PAGE = REPO_ROOT / "docs" / "api" / "sequential-testing.md"
 
 #: ``api/sequential-testing.md`` ("Turning it on"): the defaults.
 DEFAULT_TAU_SQUARED = 0.001
@@ -118,10 +119,20 @@ def test_the_half_width_is_the_pages_at_a_ten_percent_rate(users, places, printe
 
 
 def test_ten_users_a_variant_at_half_is_clipped_to_the_whole_range():
-    """ "with 10 users per arm at a 50% rate the formula gives about +/-3.27,
-    and the response reports [-1, 1]" """
+    """ "with 10 users per arm at a 50% rate the formula gives about +/-4.35,
+    and the response reports [-1, 1]": the number is read from the page, so
+    a page left on Agresti-Caffo's variance alone (+/-3.27) fails here. The
+    pooled variance, 1/18, is the larger (Agresti-Caffo's is 1/24)."""
+    page = " ".join(SEQUENTIAL_PAGE.read_text(encoding="utf-8").split())
+    printed = re.findall(
+        r"with 10 users per arm at a 50% rate the formula gives about ±(\d+\.\d+)",
+        page,
+    )
+    assert len(printed) == 1, printed
     _, variance, tau_squared = oracles._msprt_terms(10, 5, 10, 5, DEFAULT_TAU_SQUARED)
-    assert round(oracles._half_width(variance, tau_squared, DEFAULT_ALPHA), 2) == 3.27
+    assert variance == pytest.approx(1 / 18, rel=1e-15)
+    half_width = round(oracles._half_width(variance, tau_squared, DEFAULT_ALPHA), 2)
+    assert half_width == float(printed[0]) == 4.35
     assert _cs(10, 5, 10, 5) == (-1.0, 1.0)
 
 
@@ -170,13 +181,27 @@ def test_the_always_valid_p_value_is_one_over_lambda_and_at_most_one():
     assert oracles.msprt_always_valid_p(500, 0, 500, 0) == 1.0
 
 
-def test_v_is_the_agresti_caffo_variance_and_the_estimate_the_raw_difference():
+def test_v_is_the_larger_of_agresti_caffo_and_pooled_and_the_estimate_the_raw_difference():
+    """The page: V is the larger of the Agresti-Caffo and the pooled variance.
+    At 40 of 400 against 64 of 400 Agresti-Caffo's is the larger; at the
+    journey's floor case, 6 of 60 against 24 of 60, the pooled one is."""
     estimate, variance, tau_squared = oracles._msprt_terms(400, 40, 400, 64, 0.001)
     p_c, p_t = Fraction(41, 402), Fraction(65, 402)
     by_hand = p_c * (1 - p_c) / 402 + p_t * (1 - p_t) / 402
+    pooled = (
+        (Fraction(40 * 360, 400) + Fraction(64 * 336, 400)) / 798 * Fraction(2, 400)
+    )
+    assert by_hand > pooled
     assert variance == pytest.approx(float(by_hand), rel=1e-15)
     assert estimate == pytest.approx(64 / 400 - 40 / 400, rel=1e-15)
     assert tau_squared == 0.001
+
+    _, variance, _ = oracles._msprt_terms(60, 6, 60, 24, 0.01)
+    p_c, p_t = Fraction(7, 62), Fraction(25, 62)
+    agresti_caffo = p_c * (1 - p_c) / 62 + p_t * (1 - p_t) / 62
+    pooled = (Fraction(6 * 54, 60) + Fraction(24 * 36, 60)) / 118 * Fraction(2, 60)
+    assert pooled == Fraction(33, 5900) > agresti_caffo
+    assert variance == pytest.approx(float(pooled), rel=1e-15)
 
 
 def _mixture(estimate: float, variance: float, tau_squared: float) -> float:
@@ -688,6 +713,15 @@ def _plain_variance(counts: Dict[str, int]) -> float:
     )
 
 
+def _agresti_caffo_variance(counts: Dict[str, int]) -> float:
+    """The variance before #2513: Agresti-Caffo's alone."""
+    p_c = (counts["control_converted"] + 1) / (counts["control_users"] + 2)
+    p_t = (counts["treatment_converted"] + 1) / (counts["treatment_users"] + 2)
+    return p_c * (1 - p_c) / (counts["control_users"] + 2) + p_t * (1 - p_t) / (
+        counts["treatment_users"] + 2
+    )
+
+
 def _lambda_from(estimate: float, variance: float, tau_squared: float) -> float:
     return math.exp(
         0.5 * math.log(variance / (variance + tau_squared))
@@ -700,6 +734,7 @@ def _defect_answers(
 ) -> Dict[str, Dict[str, float]]:
     estimate, variance, _ = oracles._msprt_terms(**counts, tau_squared=tau_squared)
     plain = _plain_variance(counts)
+    agresti_caffo = _agresti_caffo_variance(counts)
     hw = oracles._half_width(variance, tau_squared, alpha)
 
     def answers(estimate, variance, tau_squared, half_width, ratio=None):
@@ -714,8 +749,14 @@ def _defect_answers(
         }
 
     return {
-        "the plain variance in place of Agresti-Caffo's": answers(
+        "the plain variance in place of V": answers(
             estimate, plain, tau_squared, oracles._half_width(plain, tau_squared, alpha)
+        ),
+        "Agresti-Caffo's variance alone in place of the larger": answers(
+            estimate,
+            agresti_caffo,
+            tau_squared,
+            oracles._half_width(agresti_caffo, tau_squared, alpha),
         ),
         "control minus treatment": answers(-estimate, variance, tau_squared, hw),
         "the default tau_squared in place of the stored one": answers(
@@ -789,7 +830,7 @@ def test_the_sequential_tolerance_refuses_every_defects_answer():
         for defect, (_, moved) in _read_defects(read_id).items():
             assert moved < 1e-12 or moved > 0.004, (read_id, defect, moved)
             caught[defect] = max(caught.get(defect, 0.0), moved)
-    assert len(caught) == 6
+    assert len(caught) == 7
     assert min(caught.values()) > 0.004, caught
 
 

@@ -7,6 +7,7 @@ sample size / power analysis, cache invalidation, and sequential testing analysi
 
 import logging
 import math
+import threading
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set, Tuple
 from uuid import UUID
@@ -55,7 +56,13 @@ from backend.app.schemas.variance_reduction import (
     VarianceReductionMethod,
 )
 from backend.app.services import segment_results as segment_results_service
-from backend.app.services.analysis_service import AnalysisService
+from backend.app.services.analysis_service import (
+    DAILY_MEAN_BUSY,
+    DAILY_MEAN_BUSY_RESPONSE,
+    DAILY_MEAN_RETRY_AFTER_SECONDS,
+    AnalysisService,
+    DailyMeanBusy,
+)
 from backend.app.services.analysis_settings import resolve_analysis_settings
 from backend.app.services.analysis_snapshot_service import record_snapshot
 from backend.app.services.balanced_groups_estimate import (
@@ -70,17 +77,31 @@ from backend.app.services.balanced_groups_results import (
 from backend.app.services.cache import CacheService
 from backend.app.services.dimensional_analysis_service import DimensionalAnalysisService
 from backend.app.services.event_matching import (
+    CovariateHistory,
     assignment_times,
     converting_user_ids,
-    covariate_user_ids,
+    covariate_history,
     metric_events,
 )
-from backend.app.services.mean_arms import PreparedMeanArms, prepare_mean_arms
+from backend.app.services.mean_arms import (
+    PreparedMeanArms,
+    control_mean_and_std_dev,
+    cuped_mean_metric_result,
+    prepare_cuped_mean_arms,
+    prepare_mean_arms,
+    prepare_segment_mean_arms,
+    reads_values,
+    welch_arms,
+    winsorization_dict,
+    winsorization_without_arms,
+)
 from backend.app.services.power_calculator_service import (
     SAMPLE_SIZE_NOT_FINITE_MESSAGE,
     TREATMENT_RATE_CEILING_MESSAGE,
+    PowerCalculatorService,
     SampleSizeNotFiniteError,
     compute_power,
+    compute_power_means,
     sample_size_two_proportions,
 )
 from backend.app.services.segment_breakdown import (
@@ -257,10 +278,20 @@ def _compute_dimensional_breakdown(
     response lists first, so per variant the rows add up to that metric's
     headline.  DimensionalAnalysisService computes the statistics.
 
+    For a revenue, count, duration or custom metric each row's ``mean`` is
+    the mean per assigned user of the segment's users, from the values
+    ``/results`` reads (``mean_arms.prepare_segment_mean_arms``), so per
+    variant the rows' users times their means add up to the headline's
+    total; each treatment is compared with the segment's control by Welch's
+    t-test (``mean_arms.welch_arms``) and the heterogeneity test is Cochran's
+    Q (``detect_mean_hte``).  A conversion metric's rows are the share of
+    users, as before.  The response names the metric (``metric_id``) and how
+    it was compared (``analysis``).
+
     ``base_alpha`` is 1 minus the confidence level the results are computed
     at, and has no default.  Each segment is tested at ``base_alpha`` divided
     by the number of segments (Bonferroni); the heterogeneity test across the
-    segments (``detect_hte``) at ``base_alpha`` itself.
+    segments (``detect_hte``, ``detect_mean_hte``) at ``base_alpha`` itself.
 
     ``value_source`` is passed to ``segment_rows`` when given: the
     balanced-groups route passes ``stored_strata``.  ``/results`` passes
@@ -294,12 +325,35 @@ def _compute_dimensional_breakdown(
     experiment = db.query(Experiment).filter(Experiment.id == experiment_id).first()
     metrics = AnalysisService._ordered_metrics(experiment) if experiment else []
     events = metric_events(metrics[0]) if metrics else None
+    as_mean = bool(metrics) and reads_values(metrics[0])
 
-    if value_source is None:
+    if value_source is None and not as_mean:
         rows = segment_rows(db, experiment_id, dimension, [events])
-    else:
+    elif value_source is None:
+        rows = segment_rows(db, experiment_id, dimension, [events], members=True)
+    elif not as_mean:
         rows = segment_rows(
             db, experiment_id, dimension, [events], value_source=value_source
+        )
+    else:
+        rows = segment_rows(
+            db,
+            experiment_id,
+            dimension,
+            [events],
+            value_source=value_source,
+            members=True,
+        )
+    if as_mean:
+        return _mean_breakdown(
+            experiment,
+            metrics[0],
+            events,
+            rows,
+            experiment_variants,
+            dimension,
+            db,
+            base_alpha,
         )
     for row in rows:
         # Every variant is listed, with zero counts where it has no users.
@@ -333,7 +387,97 @@ def _compute_dimensional_breakdown(
         if segments
         else base_alpha
     )
+    return _breakdown_response(
+        dimension,
+        segment_results,
+        has_hte,
+        adjusted_alpha,
+        metric_id=_metric_id(metrics[0]) if metrics else None,
+        analysis="proportion",
+    )
 
+
+def _metric_id(metric: Any) -> Optional[str]:
+    """A metric's id as text, None for an object without one."""
+    metric_id = getattr(metric, "id", None)
+    return None if metric_id is None else str(metric_id)
+
+
+def _mean_breakdown(
+    experiment: Experiment,
+    metric: Metric,
+    events: Any,
+    rows: List[Any],
+    experiment_variants: List[Tuple[str, str, bool]],
+    dimension: str,
+    db: Session,
+    base_alpha: float,
+) -> DimensionalBreakdownResponse:
+    """``_compute_dimensional_breakdown`` for a revenue, count, duration or
+    custom metric: each row's arms hold its members' values
+    (``prepare_segment_mean_arms``), compared by Welch's t-test at the
+    Bonferroni threshold (``welch_arms``), and the heterogeneity test is
+    Cochran's Q at ``base_alpha`` (``detect_mean_hte``).  When the
+    experiment stores winsorization the values are capped at the
+    experiment's cap, and ``winsorization`` says so."""
+    dim_service = DimensionalAnalysisService()
+    names = {vid: (name, is_control) for vid, name, is_control in experiment_variants}
+    segments = []
+    for row in rows:
+        listed = [vid for vid, _, _ in experiment_variants] + [
+            vid for vid in row.users if vid not in names
+        ]
+        counts = [
+            {
+                "variant_id": vid,
+                "variant_name": names.get(vid, (vid, False))[0],
+                "is_control": names.get(vid, (vid, False))[1],
+                "sample_size": row.users.get(vid, 0),
+                "conversions": row.converters[events].get(vid, 0),
+            }
+            for vid in listed
+        ]
+        segments.append((counts, row.members))
+    adjusted_alpha = (
+        dim_service.get_adjusted_alpha(base_alpha, len(rows)) if rows else base_alpha
+    )
+    prepared = prepare_segment_mean_arms(
+        AnalysisService(db), experiment, metric, segments
+    )
+    arms = {
+        row.value: welch_arms(segment, adjusted_alpha)
+        for row, segment in zip(rows, prepared)
+    }
+    segment_results = dim_service.compute_mean_segment_results(arms, adjusted_alpha)
+    has_hte = dim_service.detect_mean_hte(list(arms.values()), alpha=base_alpha)
+    return _breakdown_response(
+        dimension,
+        segment_results,
+        has_hte,
+        adjusted_alpha,
+        metric_id=_metric_id(metric),
+        analysis="mean",
+        winsorization=(
+            winsorization_dict(
+                prepared[0].winsorization
+                if prepared
+                else winsorization_without_arms(experiment)
+            )
+        ),
+    )
+
+
+def _breakdown_response(
+    dimension: str,
+    segment_results: List[Any],
+    has_hte: bool,
+    adjusted_alpha: float,
+    *,
+    metric_id: Optional[str],
+    analysis: str,
+    winsorization: Optional[Dict[str, Any]] = None,
+) -> DimensionalBreakdownResponse:
+    """The breakdown's response from the service's rows."""
     hte_warning = (
         (
             "The first treatment's difference from the control varies between "
@@ -372,6 +516,9 @@ def _compute_dimensional_breakdown(
 
     return DimensionalBreakdownResponse(
         dimension=dimension,
+        metric_id=metric_id,
+        analysis=analysis,
+        winsorization=winsorization,
         is_exploratory=True,
         adjusted_alpha=adjusted_alpha,
         has_heterogeneous_effects=has_hte,
@@ -633,7 +780,21 @@ def _record_results_snapshots(db: Session, response: ExperimentResultsResponse) 
 # ---------------------------------------------------------------------------
 
 
-@router.get("/{experiment_id}/daily", response_model=DailyResultsResponse)
+def daily_mean_busy() -> HTTPException:
+    """The 503 the daily routes answer while another process-local daily
+    series of a mean metric is being computed."""
+    return HTTPException(
+        status_code=503,
+        detail=DAILY_MEAN_BUSY,
+        headers={"Retry-After": str(DAILY_MEAN_RETRY_AFTER_SECONDS)},
+    )
+
+
+@router.get(
+    "/{experiment_id}/daily",
+    response_model=DailyResultsResponse,
+    responses={503: {"description": DAILY_MEAN_BUSY_RESPONSE}},
+)
 def get_experiment_daily_results(
     experiment_id: UUID,
     metric_id: Optional[UUID] = Query(default=None),
@@ -647,14 +808,26 @@ def get_experiment_daily_results(
 
     Returns both a raw daily view and a running cumulative view per variant,
     suitable for rendering trend charts.  Optionally filter to a single metric
-    and/or a date range.
+    and/or a date range.  The series is for ``metric_id``, or without it the
+    primary metric (the first ``GET /results`` lists); ``analysis`` in the
+    response says how it is read.  For a revenue, count,
+    duration or custom metric (``analysis`` ``"mean"``) each point's ``mean``
+    is read from the values per user (see ``DailyDataPoint.mean``), and the
+    date range only chooses the days shown: ``cumulative`` still counts from
+    the experiment's start.  Such a series is computed by one request at a
+    time per API process; another answers 503 with ``Retry-After``.
     """
     try:
         service = AnalysisService(db)
         daily_data: List[Dict] = service.get_daily_results(
             experiment_id,
             metric_id=metric_id,
+            first_metric_only=True,
         )
+    except DailyMeanBusy:
+        # Raised outside the failure mapping below: a busy slot is a 503 with
+        # Retry-After, never a 500, and logs no traceback.
+        raise daily_mean_busy()
     except ValueError:
         raise HTTPException(status_code=404, detail="Experiment not found")
     except Exception as exc:
@@ -691,6 +864,21 @@ def get_experiment_daily_results(
     #
     # We need to invert this into per-variant VariantTimeSeries objects,
     # each containing a list of daily data points plus cumulative totals.
+
+    # The metric answered for: the first the service lists (it lists only
+    # that one). A mean's series names it in metric_id; a conversion's keeps
+    # the request's, as before.
+    answered = next(
+        (day["metrics"][0] for day in daily_data if day.get("metrics")), None
+    )
+    if answered is not None and answered.get("analysis") == "mean":
+        return DailyResultsResponse(
+            experiment_id=experiment_id,
+            metric_id=UUID(answered["metric_id"]),
+            analysis="mean",
+            winsorization=answered.get("winsorization"),
+            series=_mean_daily_series(daily_data, start_date, end_date),
+        )
 
     # Collect per-variant daily points.  Key = variant_id (str).
     variant_daily: Dict[str, List[Dict]] = {}  # variant_id -> list of daily dicts
@@ -781,8 +969,93 @@ def get_experiment_daily_results(
     return DailyResultsResponse(
         experiment_id=experiment_id,
         metric_id=metric_id,
+        winsorization=(
+            None if daily_data else _no_day_winsorization(db, experiment_id, metric_id)
+        ),
         series=series,
     )
+
+
+def _no_day_winsorization(
+    db: Session, experiment_id: Any, metric_id: Optional[Any]
+) -> Optional[Dict[str, Any]]:
+    """``winsorization`` of a daily series with no day (an experiment never
+    started): what winsorization says for a view that reads no variant, when
+    the metric answered for is a mean of an experiment that stores the
+    method, so the field is the object here too; None otherwise."""
+    experiment = db.query(Experiment).filter(Experiment.id == experiment_id).first()
+    if experiment is None:
+        return None
+    metric = next(
+        (
+            m
+            for m in AnalysisService._ordered_metrics(experiment)
+            if not metric_id or str(m.id) == str(metric_id)
+        ),
+        None,
+    )
+    if metric is None or not reads_values(metric):
+        return None
+    return winsorization_dict(winsorization_without_arms(experiment))
+
+
+def _mean_daily_series(
+    daily_data: List[Dict], start_date: Optional[str], end_date: Optional[str]
+) -> List[VariantTimeSeries]:
+    """A mean metric's ``VariantTimeSeries`` from ``get_daily_results``'
+    entries: ``values`` are each day's ``mean`` with its assignments and
+    conversions, ``cumulative`` its ``cumulative_mean`` with the users assigned
+    and converted so far.  The running counts start at the first day whatever
+    the date range, which only chooses the days shown."""
+    values: Dict[str, List[DailyDataPoint]] = {}
+    cumulative: Dict[str, List[DailyDataPoint]] = {}
+    meta: Dict[str, Dict] = {}
+    so_far: Dict[str, Tuple[int, int]] = {}
+    for day_entry in sorted(daily_data, key=lambda d: d.get("date", "")):
+        date_str = day_entry.get("date", "")
+        metrics_list = day_entry.get("metrics", [])
+        if not metrics_list:
+            continue
+        for v in metrics_list[0].get("variants", []):
+            vid = str(v["variant_id"])
+            assigned, converted = so_far.get(vid, (0, 0))
+            assigned += v.get("assignments", 0)
+            converted += v.get("conversions") or 0
+            so_far[vid] = (assigned, converted)
+            if (start_date and date_str < start_date) or (
+                end_date and date_str > end_date
+            ):
+                continue
+            if vid not in meta:
+                meta[vid] = v
+                values[vid] = []
+                cumulative[vid] = []
+            values[vid].append(
+                DailyDataPoint(
+                    date=date_str,
+                    sample_size=v.get("assignments", 0),
+                    conversions=v.get("conversions"),
+                    mean=v["mean"],
+                )
+            )
+            cumulative[vid].append(
+                DailyDataPoint(
+                    date=date_str,
+                    sample_size=assigned,
+                    conversions=converted,
+                    mean=v["cumulative_mean"],
+                )
+            )
+    return [
+        VariantTimeSeries(
+            variant_id=UUID(vid),
+            variant_name=meta[vid].get("variant_name", ""),
+            is_control=meta[vid].get("is_control", False),
+            values=values[vid],
+            cumulative=cumulative[vid],
+        )
+        for vid in meta
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -793,6 +1066,29 @@ def get_experiment_daily_results(
 #: The relative MDE planned for when neither the request nor the experiment
 #: names one.
 DEFAULT_SAMPLE_SIZE_MDE = 0.05
+
+# The 422s of the sample-size plan's baseline parameters. Fixed text: none
+# repeats a submitted value or names an id.
+MEAN_BASELINE_PAIR_MESSAGE = (
+    "Send baseline_mean and baseline_std_dev together, or neither."
+)
+MEAN_BASELINE_NEEDS_MEAN_METRIC_MESSAGE = (
+    "baseline_mean and baseline_std_dev plan a revenue, count, duration or "
+    "custom primary metric, and this experiment's primary metric is not one. "
+    "To plan a conversion rate, send baseline_conversion_rate."
+)
+CONVERSION_BASELINE_ON_A_MEAN_MESSAGE = (
+    "baseline_conversion_rate plans a conversion primary metric, and this "
+    "experiment's primary metric is a revenue, count, duration or custom "
+    "metric. Send baseline_mean and baseline_std_dev instead."
+)
+MEAN_BASELINE_ZERO_MESSAGE = (
+    "baseline_mean cannot be 0: the minimum detectable effect is relative to it."
+)
+MEAN_SAMPLE_SIZE_NOT_FINITE_MESSAGE = (
+    "This baseline mean and standard deviation with this effect do not give a "
+    "finite sample size. Raise the effect, or check the baseline."
+)
 
 
 def _planned_effect(metric: Optional[Metric]) -> Optional[float]:
@@ -850,7 +1146,29 @@ def get_sample_size_status(
         allow_inf_nan=False,
         description=(
             "Baseline conversion rate to plan from. Omit it to use the rate "
-            "observed in the control variant on the primary metric so far."
+            "observed in the control variant on the primary metric so far. "
+            "On a revenue, count, duration or custom primary metric it answers "
+            "422."
+        ),
+    ),
+    baseline_mean: Optional[float] = Query(
+        default=None,
+        allow_inf_nan=False,
+        description=(
+            "For a revenue, count, duration or custom primary metric: the "
+            "mean per assigned user to plan from, in the metric's own units, "
+            "users with none counted as 0. Any finite number but 0. Send it "
+            "with baseline_std_dev, or neither to use the control's so far."
+        ),
+    ),
+    baseline_std_dev: Optional[float] = Query(
+        default=None,
+        gt=0.0,
+        allow_inf_nan=False,
+        description=(
+            "For a revenue, count, duration or custom primary metric: the "
+            "standard deviation of the value per assigned user to plan from, "
+            "in the metric's own units. Above 0. Send it with baseline_mean."
         ),
     ),
     mde: Optional[float] = Query(
@@ -898,22 +1216,40 @@ def get_sample_size_status(
     """
     The planned sample size for an experiment, and how far it has got.
 
-    Plans a two-sided two-proportion test on the primary metric: the users
-    each variant needs to detect a relative lift of ``mde`` over the baseline
-    at ``confidence_level`` with ``power_target`` power.  The MDE is ``mde``
+    Plans a two-sided test on the primary metric: the users each variant
+    needs to detect a relative lift of ``mde`` over the baseline at
+    ``confidence_level`` with ``power_target`` power.  The MDE is ``mde``
     when sent, otherwise the primary metric's saved ``expected_effect`` when
     it is above 0 and below 1, otherwise 0.05 (``mde_source`` says which).
-    The baseline is ``baseline_conversion_rate`` when sent, otherwise the
-    control variant's conversion rate so far -- counted the way the results
-    count it, but not read from the results cache, so for up to its five
-    minutes it can be newer than the rate the results show.
+
+    For a conversion metric (``analysed_as`` ``conversion``) the test is a
+    two-proportion test, and the baseline is ``baseline_conversion_rate``
+    when sent, otherwise the control variant's conversion rate so far --
+    counted the way the results count it, but not read from the results
+    cache, so for up to its five minutes it can be newer than the rate the
+    results show.  A sent baseline that the MDE raises to 100% or more
+    answers 422, and so does one too close to its treatment rate for the size
+    to be a finite number; an observed rate in that position gives
+    ``effect_too_small``.
+
+    For a revenue, count, duration or custom metric (``analysed_as``
+    ``mean``) the test is a two-sample z-test on the mean per assigned user,
+    for a difference of ``mde`` times the baseline mean's size.  The baseline
+    is ``baseline_mean`` and ``baseline_std_dev`` when sent, otherwise the
+    control's mean and standard deviation per assigned user so far, users
+    with no value counted as 0, read as ``/results`` reads them.  A control
+    mean of 0 gives ``control_mean_zero``, a control whose values do not vary,
+    or only one control user so far, ``control_std_dev_zero``.
+
+    Sending one of ``baseline_mean`` and ``baseline_std_dev`` without the
+    other, either of them for a metric that is not a mean,
+    ``baseline_conversion_rate`` for one that is, or a ``baseline_mean`` of
+    0, answers 422 with a fixed sentence; so does a value that is not a
+    finite number.
 
     Progress is the smallest variant's assignments.  Nothing is saved.
     With no data to plan from the answer is 200 with
     ``required_sample_size_per_variant: null`` and ``unavailable_reason``.
-    A sent baseline that the MDE raises to 100% or more answers 422, and so
-    does one too close to its treatment rate for the size to be a finite
-    number; an observed rate in that position gives ``effect_too_small``.
     """
     experiment = (
         db.query(Experiment)
@@ -930,6 +1266,22 @@ def get_sample_size_status(
     try:
         metrics = AnalysisService._ordered_metrics(experiment)
         metric = metrics[0] if metrics else None
+        # A revenue, count, duration or custom metric is planned as a mean, as
+        # the results analyse it.
+        is_mean = metric is not None and metric_type_name(metric) in MEAN_METRIC_TYPES
+
+        if (baseline_mean is None) != (baseline_std_dev is None):
+            raise HTTPException(status_code=422, detail=MEAN_BASELINE_PAIR_MESSAGE)
+        if baseline_mean is not None and not is_mean:
+            raise HTTPException(
+                status_code=422, detail=MEAN_BASELINE_NEEDS_MEAN_METRIC_MESSAGE
+            )
+        if baseline_conversion_rate is not None and is_mean:
+            raise HTTPException(
+                status_code=422, detail=CONVERSION_BASELINE_ON_A_MEAN_MESSAGE
+            )
+        if baseline_mean == 0:
+            raise HTTPException(status_code=422, detail=MEAN_BASELINE_ZERO_MESSAGE)
 
         # The MDE: the request's, else the one saved with the experiment on the
         # metric planned on, else the default.
@@ -981,8 +1333,51 @@ def get_sample_size_status(
         baseline_source: Optional[str] = None
         baseline_users: Optional[int] = None
         reason: Optional[str] = None
+        # A mean's baseline: its mean and standard deviation per user.
+        mean_baseline: Optional[Tuple[float, float]] = None
+        # What winsorization did to the values read (None for a sent baseline).
+        winsorization: Optional[Dict[str, Any]] = None
 
-        if baseline_conversion_rate is not None:
+        if is_mean:
+            if baseline_mean is not None:
+                mean_baseline = (baseline_mean, baseline_std_dev)
+                baseline_source = "request"
+            elif control is None or per_variant.get(str(control.id), 0) == 0:
+                reason = "no_control_data"
+                winsorization = winsorization_dict(
+                    winsorization_without_arms(experiment)
+                )
+            else:
+                # Every variant is read, as /results reads them, so that a
+                # stored winsorization caps at the cap /results uses; the
+                # plan reads the control's arm only.
+                rows = [
+                    {
+                        "variant_id": variant.id,
+                        "variant_name": variant.name,
+                        "is_control": bool(variant.is_control),
+                        "sample_size": per_variant[str(variant.id)],
+                        "conversions": count_converting_users(
+                            db, experiment.id, variant.id, metric_events(metric)
+                        ),
+                    }
+                    for variant in variants
+                ]
+                prepared = prepare_mean_arms(
+                    AnalysisService(db), experiment, metric, rows
+                )
+                winsorization = winsorization_dict(prepared.winsorization)
+                baseline_users, control_mean, control_std_dev = (
+                    control_mean_and_std_dev(prepared)
+                )
+                if control_mean == 0:
+                    reason = "control_mean_zero"
+                elif control_std_dev == 0:
+                    reason = "control_std_dev_zero"
+                else:
+                    mean_baseline = (control_mean, control_std_dev)
+                    baseline_source = "observed"
+        elif baseline_conversion_rate is not None:
             baseline = baseline_conversion_rate
             baseline_source = "request"
         elif metric is None:
@@ -1006,6 +1401,29 @@ def get_sample_size_status(
 
         required: Optional[int] = None
         achieved_power: Optional[float] = None
+        if mean_baseline is not None and reason is None:
+            planned_mean, planned_std_dev = mean_baseline
+            difference = mde * abs(planned_mean)
+            try:
+                # Only the difference of the two means is read, so 0 and
+                # ``difference`` plan exactly that difference.
+                required = PowerCalculatorService._sample_size_means(
+                    0.0, difference, planned_std_dev, alpha, power_target, True
+                )
+            except (ValueError, ArithmeticError):
+                # The difference, or its square, underflows to 0, or the size
+                # is not a finite number above 0. A sent baseline is the
+                # caller's input (422); an observed one is not, so it is a
+                # reason (200).
+                if baseline_source == "request":
+                    raise HTTPException(
+                        status_code=422, detail=MEAN_SAMPLE_SIZE_NOT_FINITE_MESSAGE
+                    )
+                reason = "effect_too_small"
+            else:
+                achieved_power = compute_power_means(
+                    current, difference, planned_std_dev, alpha, two_tailed=True
+                )
         if baseline is not None and reason is None:
             treatment = baseline * (1.0 + mde)
             try:
@@ -1046,11 +1464,20 @@ def get_sample_size_status(
             metric_id=metric.id if metric else None,
             metric_name=metric.name if metric else None,
             metric_type=str(metric_type).lower() if metric_type else None,
-            analysed_as="conversion",
+            analysed_as="mean" if is_mean else "conversion",
+            baseline_mean=mean_baseline[0] if mean_baseline else None,
+            baseline_std_dev=mean_baseline[1] if mean_baseline else None,
+            winsorization=winsorization,
             alpha=alpha,
             comparisons=comparisons,
             correction_method=correction_method,
-            mde_absolute=baseline * mde if baseline is not None else None,
+            mde_absolute=(
+                mde * abs(mean_baseline[0])
+                if mean_baseline
+                else baseline * mde
+                if baseline is not None
+                else None
+            ),
             unavailable_reason=reason,
             guide_only_reasons=_guide_only_reasons(experiment),
         )
@@ -1263,7 +1690,9 @@ def _compute_sequential_response(
     A conversion metric is compared as the share of users who converted
     (``analysis`` ``"proportion"``); a revenue, count, duration or custom
     metric as its mean per assigned user (``"mean"``), on the values
-    ``/results`` reads for it (``_sequential_mean_arms``).
+    ``/results`` reads for it (``_sequential_mean_arms``), capped at the cap
+    of the control's and the treatment's values when the experiment stores
+    winsorization (``winsorization``).
     """
     # Extract config
     config: Dict[str, Any] = dict(experiment.sequential_testing_config or {})
@@ -1312,16 +1741,20 @@ def _compute_sequential_response(
         "expected_days": config.get("expected_duration_days", 30),
         "required_sample_size": config.get("required_sample_size", 10000),
     }
+    winsorization: Optional[Dict[str, Any]] = None
     if as_mean:
-        analysis = service.run_mean_sequential_analysis(
-            _sequential_mean_arms(
-                experiment,
-                db,
-                metric,
-                (control_s, control_t, treatment_s, treatment_t),
-            ),
-            analysis_config,
+        prepared = _sequential_mean_arms(
+            experiment,
+            db,
+            metric,
+            (control_s, control_t, treatment_s, treatment_t),
         )
+        winsorization = winsorization_dict(
+            prepared.winsorization
+            if prepared is not None
+            else winsorization_without_arms(experiment)
+        )
+        analysis = service.run_mean_sequential_analysis(prepared, analysis_config)
     else:
         analysis = service.run_sequential_analysis(
             control_successes=control_s,
@@ -1382,6 +1815,7 @@ def _compute_sequential_response(
         method=analysis.method.value,
         metric_id=metric.id if metric is not None else None,
         analysis="mean" if as_mean else "proportion",
+        winsorization=winsorization,
         msprt_result=msprt_data,
         confidence_sequence=cs_data,
         evidence_trajectory=trajectory_data,
@@ -1506,7 +1940,6 @@ class ExperimentNotFound(Exception):
 
 
 #: Reasons a CUPED comparison is listed without numbers (``unavailable_reason``).
-NOT_A_PROPORTION_METRIC = "not_a_proportion_metric"
 WINSORIZATION_NEEDS_MEAN_METRIC = "winsorization_needs_mean_metric"
 NO_CONTROL_VARIANT = "no_control_variant"
 NO_TREATMENT_VARIANT = "no_treatment_variant"
@@ -1514,6 +1947,35 @@ COVARIATE_METRIC_NOT_FOUND = "covariate_metric_not_found"
 METRIC_HAS_NO_EVENT_NAME = "metric_has_no_event_name"
 
 _ADJUSTED_METHODS = (VarianceReductionMethod.CUPED, VarianceReductionMethod.CUPED_PLUS)
+
+#: One CUPED computation of a revenue, count, duration or custom metric per
+#: API process at a time, as for segment results
+#: (``segment_results.COMPUTE_SLOT``).  A request whose metrics are all
+#: conversion metrics never takes it.
+CUPED_MEAN_SLOT = threading.BoundedSemaphore(1)
+
+#: The 503 ``detail`` while ``CUPED_MEAN_SLOT`` is taken.
+CUPED_MEAN_BUSY = (
+    "Another CUPED computation of a revenue, count, duration or custom metric "
+    "is running. Try again shortly."
+)
+
+#: The ``Retry-After`` header of that 503, in seconds.  The contract is the
+#: 503 and the presence of the header; neither this value nor the detail's
+#: text is promised.
+CUPED_MEAN_RETRY_AFTER_SECONDS = 5
+
+#: The 503's description in the OpenAPI document: when it is answered, not
+#: its detail.
+CUPED_MEAN_BUSY_RESPONSE = (
+    "Another CUPED computation of a revenue, count, duration or custom metric "
+    "is running in the same API process. Retry after the Retry-After header."
+)
+
+
+class CupedMeanBusy(Exception):
+    """``get_cuped_results_data`` found ``CUPED_MEAN_SLOT`` taken: the route
+    answers 503 with ``Retry-After``, never 500, and records no snapshot."""
 
 
 def _metric_is_proportion(metric_def: Any) -> bool:
@@ -1528,6 +1990,9 @@ def _cuped_reason_rows(
     reason: str,
     method: VarianceReductionMethod,
     sizes: Optional[Dict[str, int]] = None,
+    *,
+    analysis: str = "proportion",
+    winsorization: Optional[Dict[str, Any]] = None,
 ) -> List[CupedMetricResult]:
     """One row per treatment (or one row, with no variant) carrying ``reason``."""
     base = {
@@ -1535,6 +2000,8 @@ def _cuped_reason_rows(
         "metric_name": metric_def.name,
         "unavailable_reason": reason,
         "method": method,
+        "analysis": analysis,
+        "winsorization": winsorization,
     }
     if control is None or not treatments:
         return [CupedMetricResult(**base)]
@@ -1559,20 +2026,29 @@ def get_cuped_results_data(
     """
     Compute CUPED variance-reduced results for an experiment (#217).
 
-    For each proportion metric and each treatment, the treatment's conversion
-    rate minus the control's, adjusted for a covariate ``X``: whether the user
-    sent the covariate event in their own window before assignment
-    (``event_matching.covariate_user_ids``).  The outcome ``Y`` is the
-    converters ``/results`` counts (``event_matching.converting_user_ids``).
-    The estimate itself is ``cuped_metric_result``, from per-arm sums.
+    For each metric and each treatment, the treatment's mean minus the
+    control's, adjusted for a covariate ``X`` read from each user's own
+    events in their window before assignment
+    (``event_matching.covariate_history``).  For a conversion metric the
+    outcome ``Y`` is 1 for the converters ``/results`` counts
+    (``event_matching.converting_user_ids``) and 0 for the others, and ``X``
+    is 1 for a user with history and 0 for one without.  For a revenue,
+    count, duration or custom metric ``Y`` is the user's value as ``/results``
+    reads it, capped when the experiment stores winsorization, and ``X`` is
+    read by the covariate metric's type (``mean_arms.prepare_cuped_mean_arms``).
+    The estimate is ``cuped_metric_result``, from per-arm sums.
 
     The method comes from the experiment's ``variance_reduction_config``, and
     the confidence level and correction from its stored settings
     (``resolve_analysis_settings``).  A metric that cannot be computed is
-    listed with ``unavailable_reason``; any other failure propagates.
+    listed with ``unavailable_reason``; any other failure propagates.  At most
+    one call that computes a revenue, count, duration or custom metric runs
+    per process at a time (``CUPED_MEAN_SLOT``).
 
     Raises:
         ExperimentNotFound: the experiment does not exist.
+        CupedMeanBusy: a mean metric is to be computed and another call holds
+            ``CUPED_MEAN_SLOT``.
         pydantic.ValidationError: the stored ``variance_reduction_config`` is
             one no request could have stored.
     """
@@ -1591,11 +2067,48 @@ def get_cuped_results_data(
     config = VarianceReductionConfig.model_validate(
         experiment.variance_reduction_config or {}
     )
-    method = config.method
     settings = resolve_analysis_settings(experiment)
     computed_at = datetime.now(timezone.utc).isoformat()
 
     control = next((v for v in experiment.variants if v.is_control), None)
+    treatments = [v for v in experiment.variants if not v.is_control]
+    computes_a_mean = (
+        control is not None
+        and bool(treatments)
+        and any(reads_values(m) for m in experiment.metric_definitions)
+    )
+    if not computes_a_mean:
+        metric_results = _cuped_rows(experiment, config, settings, control, db)
+    else:
+        # Taken before anything is read; the route raises the 503 outside any
+        # failure mapping.
+        if not CUPED_MEAN_SLOT.acquire(blocking=False):
+            raise CupedMeanBusy()
+        try:
+            metric_results = _cuped_rows(experiment, config, settings, control, db)
+        finally:
+            CUPED_MEAN_SLOT.release()
+
+    return CupedResultsResponse(
+        experiment_id=str(experiment_id),
+        method=config.method,
+        confidence_level=settings.confidence_level,
+        correction_method=settings.correction_method,
+        covariate_lookback_days=config.covariate_lookback_days,
+        metrics=metric_results,
+        computed_at=computed_at,
+    )
+
+
+def _cuped_rows(
+    experiment: Experiment,
+    config: VarianceReductionConfig,
+    settings: Any,
+    control: Any,
+    db: Session,
+) -> List[CupedMetricResult]:
+    """Every metric's CUPED rows (``get_cuped_results_data``)."""
+    method = config.method
     treatments = [v for v in experiment.variants if not v.is_control]
     users_by_variant = assignment_times(db, experiment.id)
     sizes = {
@@ -1609,34 +2122,46 @@ def get_cuped_results_data(
     # cuped_plus is computed as cuped; each row says what was computed.
     row_method = VarianceReductionMethod.CUPED if adjust else method
 
-    covariates: Dict[str, Set[str]] = {}
+    histories: Dict[str, Dict[str, CovariateHistory]] = {}
     skipped: Dict[str, int] = {}
     metric_results: List[CupedMetricResult] = []
+    reader = AnalysisService(db)
 
     for metric_def in experiment.metric_definitions:
+        mean = reads_values(metric_def)
+        # A mean metric's reason rows before any arm is read carry what
+        # winsorization says with no arm (None unless the method is stored).
+        no_arms = winsorization_dict(winsorization_without_arms(experiment))
 
-        def reason(code: str) -> List[CupedMetricResult]:
+        def reason(
+            code: str, winsorization: Optional[Dict[str, Any]] = None
+        ) -> List[CupedMetricResult]:
             return _cuped_reason_rows(
-                metric_def, control, treatments, code, row_method, sizes
+                metric_def,
+                control,
+                treatments,
+                code,
+                row_method,
+                sizes,
+                analysis="mean" if mean else "proportion",
+                winsorization=winsorization if mean else None,
             )
 
         if control is None:
-            metric_results.extend(reason(NO_CONTROL_VARIANT))
+            metric_results.extend(reason(NO_CONTROL_VARIANT, no_arms))
             continue
         if not treatments:
-            metric_results.extend(reason(NO_TREATMENT_VARIANT))
+            metric_results.extend(reason(NO_TREATMENT_VARIANT, no_arms))
             continue
-        if not _metric_is_proportion(metric_def):
-            metric_results.extend(reason(NOT_A_PROPORTION_METRIC))
-            continue
-        if method == VarianceReductionMethod.WINSORIZATION:
+        if not mean and method == VarianceReductionMethod.WINSORIZATION:
             # Clipping 0/1 outcomes at a percentile zeroes every conversion
             # when fewer than (100 - percentile)% convert; it is for means.
             metric_results.extend(reason(WINSORIZATION_NEEDS_MEAN_METRIC))
             continue
 
         covariate_event: Optional[str] = None
-        x_users: Set[str] = set()
+        covariate_metric: Any = None
+        history: Dict[str, CovariateHistory] = {}
         if adjust:
             covariate_metric = (
                 metrics_by_id.get(str(config.covariate_metric_id))
@@ -1644,21 +2169,42 @@ def get_cuped_results_data(
                 else metric_def
             )
             if covariate_metric is None:
-                metric_results.extend(reason(COVARIATE_METRIC_NOT_FOUND))
+                metric_results.extend(reason(COVARIATE_METRIC_NOT_FOUND, no_arms))
                 continue
             covariate_event = covariate_metric.event_name
             if not covariate_event:
-                metric_results.extend(reason(METRIC_HAS_NO_EVENT_NAME))
+                metric_results.extend(reason(METRIC_HAS_NO_EVENT_NAME, no_arms))
                 continue
-            if covariate_event not in covariates:
-                found, unreadable = covariate_user_ids(
+            if covariate_event not in histories:
+                found, unreadable = covariate_history(
                     db, assigned_at, covariate_event, config.covariate_lookback_days
                 )
-                covariates[covariate_event] = found
+                histories[covariate_event] = found
                 if unreadable:
                     skipped[str(metric_def.id)] = unreadable
-            x_users = covariates[covariate_event]
+            history = histories[covariate_event]
 
+        if mean:
+            metric_results.extend(
+                _cuped_mean_rows(
+                    reader,
+                    experiment,
+                    metric_def,
+                    users_by_variant,
+                    settings,
+                    adjust=adjust,
+                    history=history if adjust else None,
+                    covariate_metric=covariate_metric,
+                    covariate_event=covariate_event,
+                    reason=reason,
+                    row_method=row_method,
+                )
+            )
+            continue
+
+        # A conversion metric's covariate is 1 for a user with history and 0
+        # for one without, whatever the covariate metric's type.
+        x_users: Set[str] = set(history)
         arms = []
         x_counts: Dict[str, int] = {}
         for variant in experiment.variants:
@@ -1717,16 +2263,92 @@ def get_cuped_results_data(
             "CUPED skipped stored event timestamps it could not read, by metric: %s",
             ", ".join(f"{metric_id}={count}" for metric_id, count in skipped.items()),
         )
+    return metric_results
 
-    return CupedResultsResponse(
-        experiment_id=str(experiment_id),
-        method=method,
-        confidence_level=settings.confidence_level,
-        correction_method=settings.correction_method,
-        covariate_lookback_days=config.covariate_lookback_days,
-        metrics=metric_results,
-        computed_at=computed_at,
+
+def _cuped_mean_rows(
+    reader: AnalysisService,
+    experiment: Experiment,
+    metric_def: Any,
+    users_by_variant: Dict[str, Dict[str, datetime]],
+    settings: Any,
+    *,
+    adjust: bool,
+    history: Optional[Dict[str, CovariateHistory]],
+    covariate_metric: Any,
+    covariate_event: Optional[str],
+    reason: Any,
+    row_method: VarianceReductionMethod,
+) -> List[CupedMetricResult]:
+    """One revenue, count, duration or custom metric's CUPED rows.
+
+    ``Y`` and ``X`` are read and summed by ``prepare_cuped_mean_arms``, and
+    compared by ``cuped_mean_metric_result``; ``none`` and ``winsorization``
+    give the unadjusted numbers (theta 0), on capped values for the latter.
+    Each row carries ``analysis`` ``mean`` and the metric's ``winsorization``
+    object (null unless the experiment stores the method)."""
+    counts = [
+        {
+            "variant_id": variant.id,
+            "variant_name": variant.name,
+            "is_control": variant.is_control,
+            "conversions": len(
+                converting_user_ids(
+                    reader.db, experiment.id, variant.id, metric_events(metric_def)
+                )
+            ),
+        }
+        for variant in experiment.variants
+    ]
+    prepared = prepare_cuped_mean_arms(
+        reader,
+        experiment,
+        metric_def,
+        counts,
+        {variant_id: list(users) for variant_id, users in users_by_variant.items()},
+        history=history,
+        covariate_metric=covariate_metric,
     )
+    winsorization = winsorization_dict(prepared.winsorization)
+    try:
+        rows = cuped_mean_metric_result(
+            prepared,
+            settings.confidence_level,
+            settings.correction_method,
+            metric=metric_def,
+            adjust=adjust,
+        )
+    except (SufficientStatsNotComputed, SufficientStatsRefused) as exc:
+        return reason(exc.code, winsorization)
+
+    sums = prepared.cuped
+    with_history = {
+        str(variant.id): users
+        for (variant, *_), users in zip(sums.arms, sums.with_history)
+    }
+    sizes = {str(variant.id): n for variant, n, *_ in sums.arms}
+    control_id = next(
+        str(variant.id) for variant, *_ in sums.arms if variant.is_control
+    )
+    out: List[CupedMetricResult] = []
+    for row in rows:
+        coverage = None
+        if adjust:
+            n = sizes[control_id] + sizes[row["variant_id"]]
+            if n:
+                covered = with_history[control_id] + with_history[row["variant_id"]]
+                coverage = 100.0 * covered / n
+        out.append(
+            CupedMetricResult(
+                **row,
+                method=row_method,
+                covariate_event_name=covariate_event,
+                covariate_coverage_pct=coverage,
+                analysis="mean",
+                winsorization=winsorization,
+            )
+        )
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -1737,10 +2359,11 @@ def get_cuped_results_data(
 @router.get(
     "/{experiment_id}/cuped",
     response_model=CupedResultsResponse,
+    responses={503: {"description": CUPED_MEAN_BUSY_RESPONSE}},
     summary="Beta: CUPED variance-reduced results",
     # The numbers are GA (#217; analysis_status says so).  The route stays
-    # x-stability: beta while its response is still being shaped (mean
-    # metrics, #439).
+    # x-stability: beta while its response is still being shaped: CUPED and
+    # winsorization on one experiment cannot be set yet.
     openapi_extra={"x-stability": "beta"},
 )
 def get_cuped_results(
@@ -1751,28 +2374,45 @@ def get_cuped_results(
     """
     Get CUPED variance-reduced results for an experiment (#21, #217).
 
-    For each conversion metric and each treatment, the effect against the
-    control adjusted for each user's own events in the
-    ``covariate_lookback_days`` before their assignment.  History counts only
-    if the server received it before the user was assigned.  Intervals use
-    the experiment's stored ``confidence_level`` and ``corrected_p_value`` its
-    ``correction_method``.  A comparison that cannot be computed is listed
-    with ``unavailable_reason``.
+    For each metric and each treatment, the effect against the control
+    adjusted for each user's own events in the ``covariate_lookback_days``
+    before their assignment.  History counts only if the server received it
+    before the user was assigned.  A conversion metric compares the share of
+    users who converted, with history read as 1 or 0.  A revenue, count,
+    duration or custom metric (``analysis`` ``mean``) compares the mean per
+    assigned user, as ``/results`` reads it, with history read by the
+    covariate metric's type: its number of events for a count metric, their
+    value total for a revenue, duration or custom metric, 1 or 0 for a
+    conversion metric.  Intervals use the experiment's stored
+    ``confidence_level`` and ``corrected_p_value`` its ``correction_method``.
+    A comparison that cannot be computed is listed with
+    ``unavailable_reason``.
 
     The method is read from the experiment's ``variance_reduction_config``:
 
     - ``none``          — No adjustment: the unadjusted effect, θ exactly 0.
     - ``cuped``         — CUPED adjustment.
     - ``cuped_plus``    — Computed as ``cuped`` (each row's ``method`` says so).
-    - ``winsorization`` — Accepted and stored, applied by no results view (a
-      conversion metric is listed with ``unavailable_reason``).
+    - ``winsorization`` — No adjustment, on each user's total capped as the
+      other results views cap it (each mean row's ``winsorization`` says
+      how); a conversion metric is listed with ``unavailable_reason``.
 
-    Returns 404 if the experiment does not exist.
+    One CUPED computation of a revenue, count, duration or custom metric
+    runs at a time per API process, as for segment results; another answers
+    503 with ``Retry-After``.  Returns 404 if the experiment does not exist.
     """
     try:
         response = get_cuped_results_data(experiment_id, db)
     except ExperimentNotFound:
         raise HTTPException(status_code=404, detail="Experiment not found")
+    except CupedMeanBusy:
+        # Raised outside the failure mapping below: a busy slot is a 503 with
+        # Retry-After, never a 500, logs no traceback and records no snapshot.
+        raise HTTPException(
+            status_code=503,
+            detail=CUPED_MEAN_BUSY,
+            headers={"Retry-After": str(CUPED_MEAN_RETRY_AFTER_SECONDS)},
+        )
     except Exception as exc:
         raise unexpected_failure(
             exc,

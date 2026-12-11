@@ -34,7 +34,7 @@ pytestmark = pytest.mark.unit
 #: The number of matrix rows. A row removed, or added without this changing,
 #: fails here: the count cannot shrink silently. The number of cards is held
 #: to tests/personas/pinned.yaml instead (each card is one day, one test).
-MATRIX_ROWS = 10
+MATRIX_ROWS = 15
 
 
 def _card() -> dict[str, Any]:
@@ -561,7 +561,7 @@ MATRIX_PLANTS: list[tuple[str, Callable[[dict[str, Any]], None], str]] = [
     (
         "same_operation_twice",
         _the_same_operation_twice,
-        "role-matrix row 11: GET /api/v1/feature-flags/ listed twice",
+        "role-matrix row 16: GET /api/v1/feature-flags/ listed twice",
     ),
     ("url_on_a_row", _a_url_on_a_row, "rows.3.url"),
 ]
@@ -687,7 +687,7 @@ def _a_write_row_read_only(card: dict[str, Any], matrix: dict[str, Any]) -> None
 
 def _a_step_with_no_row(card: dict[str, Any], matrix: dict[str, Any]) -> None:
     extra = copy.deepcopy(_step(card, 11))
-    extra["n"] = 12
+    extra["n"] = 17
     card["day"].append(extra)
 
 
@@ -695,7 +695,7 @@ TESTER_PLANTS: list[tuple[str, Callable[..., None], str]] = [
     (
         "a_row_with_no_step",
         _a_row_with_no_step,
-        "role-matrix row flag-list-again: no step 12 on the tester's card",
+        "role-matrix row flag-list-again: no step 17 on the tester's card",
     ),
     ("a_step_dropped", _a_step_dropped, "role-matrix row users-list: no step 7"),
     (
@@ -713,7 +713,7 @@ TESTER_PLANTS: list[tuple[str, Callable[..., None], str]] = [
         _a_write_row_read_only,
         "role-matrix row experiment-create: step 2 writes is False",
     ),
-    ("a_step_with_no_row", _a_step_with_no_row, "tester's card step 12: no matrix row"),
+    ("a_step_with_no_row", _a_step_with_no_row, "tester's card step 17: no matrix row"),
 ]
 
 

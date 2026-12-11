@@ -37,15 +37,17 @@ of Johari et al. 2017 and Howard et al. 2021), on the difference in conversion r
 estimate ± sqrt( V (V + τ²) / τ² · (2 ln(1/α) + ln((V + τ²) / V)) )
 ```
 
-where the estimate is the observed difference in rates and V is the Agresti-Caffo
-variance of that difference: one conversion and one non-conversion are added to each
-arm, `p̃ = (conversions + 1) / (users + 2)`, and
-`V = p̃_c (1 − p̃_c) / (n_c + 2) + p̃_t (1 − p̃_t) / (n_t + 2)`. The mSPRT uses the
-same V. Because the interval and the stop decision share V, τ² and α, they cannot
+where the estimate is the observed difference in rates and V is the larger of two
+variances of that difference. One is the Agresti-Caffo variance: one conversion and one
+non-conversion are added to each arm, `p̃ = (conversions + 1) / (users + 2)`, and
+`V_AC = p̃_c (1 − p̃_c) / (n_c + 2) + p̃_t (1 − p̃_t) / (n_t + 2)`. The other is the
+pooled variance, `V_pool = (SS_c + SS_t) / (n_c + n_t − 2) · (1/n_c + 1/n_t)`, where an
+arm's `SS = conversions × (users − conversions) / users`; it is used only when the two
+arms have more than 2 users between them. The mSPRT uses the same V. Because the interval and the stop decision share V, τ² and α, they cannot
 disagree: 0 is outside the interval exactly when `can_stop` is `true`. At a 10%
 conversion rate, α = 0.05 and the default τ² = 0.001, the half-width is about 0.041
 at 1,000 users per arm, 0.0136 at 10,000 and 0.00055 at 10 million. A difference in rates cannot leave `[-1, 1]`, so the interval is clipped to
-that range: with 10 users per arm at a 50% rate the formula gives about ±3.27, and
+that range: with 10 users per arm at a 50% rate the formula gives about ±4.35, and
 the response reports `[-1, 1]`. Clipping changes neither the stop decision nor
 coverage, because 0 and the true difference always lie inside `[-1, 1]`. While an
 arm has no users, nothing bounds the effect: the interval is `[-1, 1]`, the whole
@@ -61,7 +63,10 @@ compares its mean per assigned user, on the values the results read for it. A us
 value is the total of their events' values, or for a count metric their number of
 events, counted within the metric's conversion window when it has one; a user with
 none is 0. The response says `"analysis": "mean"`, where a conversion metric's says
-`"proportion"`, and `metric_id` names the metric.
+`"proportion"`, and `metric_id` names the metric. When the experiment stores the method
+`winsorization`, each user's value is capped first, at the cap of the control's and the
+treatment's users together, and `winsorization` says how (see
+[Winsorization](cuped.md#winsorization)); it is `null` otherwise.
 
 The estimate is the treatment's mean minus the control's, and V is
 `s²p (1/n_c + 1/n_t)`, where `s²p` is the variance per user pooled over both arms. The
@@ -108,8 +113,22 @@ stored `confidence_level` or `correction_method`, which judge the fixed-horizon 
 
 In the dashboard, tick **Also test the primary metric sequentially (beta)** when you create
 the experiment: it is on guided setup's Estimate step and in the single-page form's
-**Analysis settings**. The dashboard then sends `sequential_testing_enabled: true` and no
-`sequential_testing_config`.
+**Analysis settings**. While it is ticked, **Advanced sequential settings** sets
+**Significance level (alpha)** (0.05 by default) and **Mixing parameter (tau²)** (0.001 by
+default). The dashboard sends `sequential_testing_enabled: true`, and
+`sequential_testing_config` only when alpha or tau² has left its default, as those two keys;
+the API stores the other three at their defaults.
+
+On a draft's page, **Sequential testing (beta)** turns sequential testing on or off and
+changes alpha and tau², for anyone who may change the experiment (see
+[Permissions](#permissions)). Turning it off sends `sequential_testing_enabled: false` alone,
+with no configuration. A change of alpha or tau² sends `sequential_testing_config` with all
+five fields: the two typed, and the stored `method`, `spending_function` and `planned_looks`.
+
+Of the five fields the API stores, only `alpha` and `tau_squared` change the analysis:
+`method` has one value (`always_valid` is an alias of `msprt`), and `spending_function` and
+`planned_looks` change nothing yet. So the dashboard offers those two, and keeps the other
+three as they are stored.
 
 Run the commands on this page in one terminal, in order, against the stack from the
 [Quick Start](../getting-started/quick-start.md). Each uses the shell variables set by the
@@ -333,6 +352,8 @@ active experiment the `PUT` answers `400` with
 `sequential_testing_config`) for a superuser and `"Cannot update experiments in active status"`
 for anyone else who may change experiments. To use other settings, clone the experiment
 (`POST /api/v1/experiments/{id}/clone`): the copy is a new experiment, a draft, and takes them.
+In the dashboard, a draft's page offers these settings only to people who may change the
+experiment; everyone else, and everyone once it has left draft, sees them read-only.
 
 ---
 

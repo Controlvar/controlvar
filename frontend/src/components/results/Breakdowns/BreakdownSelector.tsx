@@ -6,6 +6,7 @@
  */
 
 import React from 'react';
+import { WEB_ATTRIBUTES } from '@/types/targeting';
 
 export interface BreakdownOption {
   label: string;
@@ -17,6 +18,16 @@ export const BREAKDOWN_OPTIONS: BreakdownOption[] = [
   { label: 'Country', value: 'country' },
   { label: 'User Tier', value: 'user_tier' },
 ];
+
+/**
+ * A visual experiment's options (#1545): the website details Controlvar's
+ * page script records, by their names, and nothing else. A detail no visitor
+ * has is still offered; its breakdown then says none was recorded.
+ */
+export const WEBSITE_BREAKDOWN_OPTIONS: BreakdownOption[] = WEB_ATTRIBUTES.map((detail) => ({
+  label: detail.label,
+  value: detail.value,
+}));
 
 /**
  * The value of the balanced groups' option (#448). A breakdown key is made of
@@ -35,9 +46,16 @@ export interface BreakdownSelectorProps {
    * BALANCED_BREAKDOWN. Absent for any other experiment, whose list is as it was.
    */
   balancedLabel?: string;
+  /** The dimensions offered; BREAKDOWN_OPTIONS when absent. */
+  options?: BreakdownOption[];
 }
 
-export function BreakdownSelector({ value, onChange, balancedLabel }: BreakdownSelectorProps) {
+export function BreakdownSelector({
+  value,
+  onChange,
+  balancedLabel,
+  options = BREAKDOWN_OPTIONS,
+}: BreakdownSelectorProps) {
   function handleChange(event: React.ChangeEvent<HTMLSelectElement>) {
     const selected = event.target.value;
     onChange(selected === '' ? null : selected);
@@ -60,7 +78,7 @@ export function BreakdownSelector({ value, onChange, balancedLabel }: BreakdownS
       >
         {balancedLabel && <option value={BALANCED_BREAKDOWN}>{balancedLabel}</option>}
         <option value="">— None —</option>
-        {BREAKDOWN_OPTIONS.map((opt) => (
+        {options.map((opt) => (
           <option key={opt.value} value={opt.value}>
             {opt.label}
           </option>

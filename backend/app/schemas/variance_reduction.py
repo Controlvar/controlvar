@@ -6,7 +6,8 @@ Supports CUPED, CUPED+, and Winsorization methods.
 """
 
 from enum import Enum
-from typing import Any, List, Optional
+from typing import Any, List, Literal, Optional
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
@@ -41,9 +42,11 @@ class VarianceReductionMethod(str, Enum):
 class VarianceReductionConfig(BaseModel):
     """Configuration for variance reduction on an experiment.
 
-    This config is stored as JSONB in the experiments table. Only the CUPED
-    results view reads it; ``winsorization`` is accepted and stored but
-    applied by no results view.
+    This config is stored as JSONB in the experiments table. The CUPED
+    results view adjusts for each user's history with ``cuped`` and
+    ``cuped_plus``; with ``winsorization`` every results view, that one
+    included, caps each user's total of a revenue, count, duration or custom
+    metric (``mean_arms``).
 
     Attributes:
         method: Which variance-reduction method to use.
@@ -53,9 +56,9 @@ class VarianceReductionConfig(BaseModel):
             assignment is the history.
         covariate_lookback_days: Number of days of pre-experiment data to use
             when building the covariate (1–90, default 7).
-        winsorization_percentile: Upper percentile reserved for Winsorization
-            (50–100, default 99.0). Stored and validated; applied by no
-            results view.
+        winsorization_percentile: The percentile each user's total is capped
+            at when ``method`` is ``winsorization`` (50–100, default 99.0);
+            read only then.
     """
 
     model_config = ConfigDict(from_attributes=True)
@@ -68,10 +71,12 @@ class VarianceReductionConfig(BaseModel):
         default=None,
         description=(
             "ID of one of the experiment's metrics whose event is the history "
-            "read as the CUPED covariate: whether the user sent it in the "
-            "covariate_lookback_days before their assignment. Used by 'cuped' "
-            "and 'cuped_plus'. Not required: without it, each metric's own "
-            "event before the user's assignment is the history."
+            "read as the CUPED covariate: the user's events of it in the "
+            "covariate_lookback_days before their assignment, read as 1 or 0 "
+            "for a conversion metric and by this metric's type for a revenue, "
+            "count, duration or custom metric. Used by 'cuped' and "
+            "'cuped_plus'. Not required: without it, each metric's own event "
+            "before the user's assignment is the history."
         ),
     )
     covariate_lookback_days: int = Field(
@@ -88,9 +93,11 @@ class VarianceReductionConfig(BaseModel):
         ge=50.0,
         le=100.0,
         description=(
-            "Upper percentile reserved for Winsorization (50–100). Stored and "
-            "validated, but applied by no results view: a metric's numbers are "
-            "the same whatever this is."
+            "When method is 'winsorization': the percentile (50–100) of every "
+            "assigned user's total, users with none counted as 0, that each "
+            "user's total of a revenue, count, duration or custom metric is "
+            "capped at in the results views. Read only then: with any other "
+            "method a metric's numbers are the same whatever this is."
         ),
     )
 
@@ -105,6 +112,108 @@ class VarianceReductionConfig(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Winsorization in the results views
+# ---------------------------------------------------------------------------
+
+#: Why a stored winsorization was not applied (``WinsorizationResult.reason``).
+WinsorizationReason = Literal[
+    "cap_below_every_positive_value",
+    "fewer_than_2_users",
+    "config_invalid",
+]
+
+
+class WinsorizationVariantResult(BaseModel):
+    """One variant's users in a metric's winsorization."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    variant_id: UUID = Field(..., description="Unique identifier of the variant.")
+    users_with_value: int = Field(
+        ...,
+        ge=0,
+        description=(
+            "The variant's users with a total for the metric, whatever it is "
+            "(0 included); its other assigned users count as 0."
+        ),
+    )
+    clipped_users: int = Field(
+        ...,
+        ge=0,
+        description=(
+            "The variant's users whose total was above cap and was set to it. "
+            "0 when applied is false."
+        ),
+    )
+
+
+class WinsorizationResult(BaseModel):
+    """How a revenue, count, duration or custom metric's values were capped.
+
+    Present when the experiment's ``variance_reduction_config.method`` is
+    ``winsorization``: the cap is the ``percentile``-th percentile (linear
+    interpolation) of every assigned user's total in the variants the view
+    reads, users with none counted as 0, and each total above it is set to
+    it. A total equal to the cap, below it or negative is unchanged.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    applied: bool = Field(
+        ...,
+        description=(
+            "True when the cap was computed and used; clipped_users counts the "
+            "totals set to it (none at the 100th percentile, or when no total is "
+            "above it). False when no cap was used; reason says why."
+        ),
+    )
+    percentile: Optional[float] = Field(
+        ...,
+        description=(
+            "The stored winsorization_percentile. Null when reason is config_invalid."
+        ),
+    )
+    cap: Optional[float] = Field(
+        ...,
+        description=(
+            "The percentile of every assigned user's total, users with none "
+            "counted as 0, in the metric's own unit. Every role that reads "
+            "results sees it, as it sees the mean and std_dev. Null when none "
+            "was computed (fewer_than_2_users, config_invalid)."
+        ),
+    )
+    reason: Optional[WinsorizationReason] = Field(
+        ...,
+        description=(
+            "Why no cap was used; null when applied. "
+            "cap_below_every_positive_value: the cap is below every user's "
+            "positive total, or no user has one yet, so capping would set them "
+            "all to one value. fewer_than_2_users: fewer than 2 users in the "
+            "variants the view read, all of them together (none when it read "
+            "no variant, as with no control). config_invalid: the stored "
+            "variance_reduction_config does not validate."
+        ),
+    )
+    variants: List[WinsorizationVariantResult] = Field(
+        ...,
+        description=(
+            "Per variant read: its users with a total, and those capped. Empty "
+            "when the view read no variant."
+        ),
+    )
+
+
+#: The description of every results view's ``winsorization`` field.
+WINSORIZATION_FIELD_DESCRIPTION = (
+    "How each user's total was capped, when the experiment's "
+    "variance_reduction_config.method is 'winsorization' (see "
+    "WinsorizationResult); with too few users it says so "
+    "(fewer_than_2_users). Null for a conversion metric and when the "
+    "experiment stores another method."
+)
+
+
+# ---------------------------------------------------------------------------
 # Per-metric CUPED result
 # ---------------------------------------------------------------------------
 
@@ -114,13 +223,44 @@ class CupedMetricResult(BaseModel):
 
     The CUPED results endpoint returns one of these per (metric, treatment).
     A comparison that cannot be computed carries ``unavailable_reason`` and
-    null numbers; it is listed, never left out.
+    null numbers; it is listed, never left out.  A conversion metric's means
+    are shares of users (``analysis`` ``proportion``); a revenue, count,
+    duration or custom metric's are means per assigned user in the metric's
+    own unit (``analysis`` ``mean``).
     """
 
     model_config = ConfigDict(from_attributes=True)
 
     metric_id: str = Field(..., description="Unique identifier of the metric.")
     metric_name: str = Field(..., description="Human-readable name of the metric.")
+    analysis: Literal["proportion", "mean"] = Field(
+        "proportion",
+        description=(
+            "How the metric is compared, as in the results' metrics. "
+            "'proportion' for a conversion metric: each mean is the share of "
+            "users who converted, and the covariate is 1 for a user with "
+            "history and 0 for one without. 'mean' for a revenue, count, "
+            "duration or custom metric: each mean is the mean per assigned "
+            "user (0 for a user with no value) and the effect is in the "
+            "metric's unit per user; the covariate is the history's number of "
+            "events for a count covariate metric, their value total for a "
+            "revenue, duration or custom one, and 1 or 0 for a conversion one. "
+            "Older servers computed conversion metrics only and do not send "
+            "this field."
+        ),
+    )
+    winsorization: Optional[WinsorizationResult] = Field(
+        None,
+        description=(
+            "For a revenue, count, duration or custom metric when the "
+            "experiment's variance_reduction_config.method is 'winsorization': "
+            "how each user's total was capped before the unadjusted "
+            "comparison, the same object the results carry for the metric "
+            "(see WinsorizationResult); with no control or no treatment it "
+            "says fewer_than_2_users. Null for a conversion metric and under "
+            "any other method."
+        ),
+    )
     variant_id: Optional[str] = Field(
         None,
         description=(
@@ -139,11 +279,18 @@ class CupedMetricResult(BaseModel):
         None, description="Users assigned to this treatment."
     )
     adjusted_control_mean: Optional[float] = Field(
-        None, description="The control's conversion rate, adjusted for the covariate."
+        None,
+        description=(
+            "The control's mean (its conversion rate, or its mean per assigned "
+            "user; see analysis), adjusted for the covariate."
+        ),
     )
     adjusted_treatment_mean: Optional[float] = Field(
         None,
-        description="The treatment's conversion rate, adjusted for the covariate.",
+        description=(
+            "The treatment's mean (its conversion rate, or its mean per "
+            "assigned user; see analysis), adjusted for the covariate."
+        ),
     )
     adjusted_effect: Optional[float] = Field(
         None,
@@ -170,7 +317,10 @@ class CupedMetricResult(BaseModel):
     )
     unadjusted_effect: Optional[float] = Field(
         None,
-        description="The treatment's conversion rate minus the control's, unadjusted.",
+        description=(
+            "The treatment's mean minus the control's (conversion rates, or "
+            "means per assigned user; see analysis), unadjusted."
+        ),
     )
     unadjusted_se: Optional[float] = Field(
         None, description="Standard error of the unadjusted effect."
@@ -201,7 +351,9 @@ class CupedMetricResult(BaseModel):
         None,
         description=(
             "The slope of the outcome on the covariate, pooled within arms; 0 when "
-            "no user has covariate events (or every user has), and for 'none'."
+            "the covariate does not vary within any arm (no user has covariate "
+            "events, or every user has the same), and for 'none' and "
+            "'winsorization'."
         ),
     )
     covariate_event_name: Optional[str] = Field(
@@ -221,7 +373,7 @@ class CupedMetricResult(BaseModel):
     unavailable_reason: Optional[str] = Field(
         None,
         description=(
-            "Null, or why this comparison was not computed: not_a_proportion_metric, "
+            "Null, or why this comparison was not computed: "
             "winsorization_needs_mean_metric, fewer_than_2_units, no_variation, "
             "no_residual_variation, "
             "no_control_variant, no_treatment_variant, covariate_metric_not_found, "

@@ -92,6 +92,16 @@ AUDIT_VALUE_FIELDS: Dict[EntityType, Tuple[str, ...]] = {
     ),
     EntityType.MUTUAL_EXCLUSION_GROUP: ("name", "traffic_allocation", "status"),
     EntityType.SEGMENT: ("name", "status"),
+    # The token's digest is never one of them (#2217). The tags it covers
+    # flags by are recorded as values, as the flag ids are.
+    EntityType.ALERT_HOOK: (
+        "name",
+        "environment",
+        "flag_ids",
+        "tags",
+        "rollback_percentage",
+        "is_active",
+    ),
 }
 
 #: Fields an update records by name only, under ``changed_fields``: the entry
@@ -100,10 +110,12 @@ AUDIT_VALUE_FIELDS: Dict[EntityType, Tuple[str, ...]] = {
 #: value recorded beside them could push the whole entry over
 #: ``AUDIT_VALUE_MAX`` and lose the ``rollout_percentage`` change with it
 #: (Plan F ruling 3). A flag's ``split`` is such values, up to ten of them, and
-#: is named the same way (#2012). An experiment's
-#: three analysis configurations (CUPED, sequential testing, Bayesian) are JSON
-#: objects and are named the same way; the two switches that turn sequential and
-#: Bayesian analysis on are values (#848).
+#: is named the same way (#2012). A flag's ``tags`` decide which flags an
+#: alert hook covers, so a change to them is named the same way; they have no
+#: count or length limit, so their text is never stored (#2217). An
+#: experiment's three analysis configurations (CUPED, sequential testing,
+#: Bayesian) are JSON objects and are named the same way; the two switches
+#: that turn sequential and Bayesian analysis on are values (#848).
 AUDIT_NAME_ONLY_FIELDS: Dict[EntityType, Tuple[str, ...]] = {
     EntityType.FEATURE_FLAG: (
         "description",
@@ -112,6 +124,7 @@ AUDIT_NAME_ONLY_FIELDS: Dict[EntityType, Tuple[str, ...]] = {
         "on_value",
         "off_value",
         "split",
+        "tags",
     ),
     # visual_config (#1545): a visual experiment's pages and goals, named
     # only; its contents (URLs, selectors) are never stored in an entry.
@@ -129,6 +142,7 @@ AUDIT_NAME_ONLY_FIELDS: Dict[EntityType, Tuple[str, ...]] = {
     EntityType.HOLDOUT: ("description",),
     EntityType.MUTUAL_EXCLUSION_GROUP: ("description",),
     EntityType.SEGMENT: ("description", "rules"),
+    EntityType.ALERT_HOOK: (),
 }
 
 #: Child rows an update records by name only, like ``AUDIT_NAME_ONLY_FIELDS``:
@@ -201,6 +215,7 @@ WRITTEN_ACTION_TYPES: frozenset = frozenset(
         ActionType.APPROVAL_REQUEST_REJECT,
         ActionType.APPROVAL_REQUEST_CANCEL,
         ActionType.APPROVAL_REQUEST_FAIL,
+        ActionType.ENVIRONMENT_POLICY_UPDATE,
         ActionType.EXPERIMENT_CREATE,
         ActionType.EXPERIMENT_UPDATE,
         ActionType.EXPERIMENT_DELETE,
@@ -212,6 +227,8 @@ WRITTEN_ACTION_TYPES: frozenset = frozenset(
         ActionType.VISUAL_EDITOR_SESSION_OPENED,
         ActionType.VISUAL_EDITOR_SESSION_CLOSED,
         ActionType.VISUAL_EDITOR_TICKET_REUSED,
+        ActionType.GUARDRAIL_BREACHED,
+        ActionType.GUARDRAIL_NOT_MEASURED,
         ActionType.USER_CREATE,
         ActionType.USER_UPDATE,
         ActionType.USER_DELETE,
@@ -238,8 +255,13 @@ WRITTEN_ACTION_TYPES: frozenset = frozenset(
         ActionType.SEGMENT_ARCHIVE,
         ActionType.SAFETY_ROLLBACK,
         ActionType.SAFETY_CONFIG_UPDATE,
+        ActionType.ALERT_HOOK_CREATE,
+        ActionType.ALERT_HOOK_UPDATE,
+        ActionType.ALERT_HOOK_DELETE,
         ActionType.APP_USER_ERASE_STARTED,
         ActionType.APP_USER_ERASED,
+        ActionType.RETENTION_DELETE_STARTED,
+        ActionType.RETENTION_DELETED,
     }
 )
 
@@ -299,6 +321,12 @@ SYSTEM_OPERATOR_CLI = AuditActor(id=None, email="system:operator-cli")
 #: that link is presented again after it was used (#1545): nobody signed in
 #: sends that request.
 SYSTEM_VISUAL_EDITOR = AuditActor(id=None, email="system:visual-editor")
+#: Deleting ended experiments' assignments and events by age (#2042): a run
+#: the platform starts on its own.
+SYSTEM_DATA_RETENTION = AuditActor(id=None, email="system:data-retention")
+#: An alert hook acting on an outside monitor's alert (#2217): the alert's
+#: sender signs nothing in, so the entry names the hook in its reason.
+SYSTEM_ALERT_HOOK = AuditActor(id=None, email="system:alert-hook")
 
 #: The reserved ``user_email`` values of the system actors.
 SYSTEM_ACTOR_EMAILS: frozenset = frozenset(
@@ -311,6 +339,8 @@ SYSTEM_ACTOR_EMAILS: frozenset = frozenset(
         SYSTEM_SSO_SYNC,
         SYSTEM_OPERATOR_CLI,
         SYSTEM_VISUAL_EDITOR,
+        SYSTEM_DATA_RETENTION,
+        SYSTEM_ALERT_HOOK,
     )
 )
 
@@ -397,6 +427,30 @@ def audit_identity(snapshot: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any
     if snapshot is None:
         return None
     return {k: v for k, v in snapshot.items() if not k.startswith("#")}
+
+
+#: Name-only fields a create names under ``changed_fields`` when they hold
+#: something, per entity. A flag created with tags joins the cover of every
+#: alert hook with one of them at once, so its create entry says so, as an
+#: update's does; never their text (#2217).
+AUDIT_NAMED_ON_CREATE: Dict[EntityType, Tuple[str, ...]] = {
+    EntityType.FEATURE_FLAG: ("tags",),
+}
+
+
+def audit_created(entity_type: EntityType, source: Any) -> Dict[str, Any]:
+    """What a create records: the identity fields of ``source``, and under
+    ``changed_fields`` each field of ``AUDIT_NAMED_ON_CREATE`` that holds
+    something."""
+    created = audit_identity(audit_snapshot(entity_type, source)) or {}
+    named = [
+        field
+        for field in AUDIT_NAMED_ON_CREATE.get(entity_type, ())
+        if _read(source, field)
+    ]
+    if named:
+        created["changed_fields"] = named
+    return created
 
 
 def audit_changes(

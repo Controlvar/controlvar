@@ -30,10 +30,13 @@
 #
 # Stage 1 builds the Next.js static export (output: 'export' -> out/) and
 # generates the nginx location blocks for the dynamic routes from
-# .next/routes-manifest.json. Stage 2 serves it with nginx-unprivileged on
-# port 8080 and proxies /api/, /ws/ and /health* to API_UPSTREAM (default
-# http://api:8000), so the browser talks to a single origin and the API base
-# baked into the bundle can stay empty (NEXT_PUBLIC_API_URL="").
+# .next/routes-manifest.json. Stage 1b builds the visual editor's page script
+# and its picker from sdk/visual. Stage 2 serves the export and those two
+# files (at /controlvar-visual.js and /controlvar-visual-editor.js) with
+# nginx-unprivileged on port 8080 and proxies /api/, /ws/ and /health* to
+# API_UPSTREAM (default http://api:8000), so the browser talks to a single
+# origin and the API base baked into the bundle can stay empty
+# (NEXT_PUBLIC_API_URL="").
 # =========================================================================
 
 ARG NODE_VERSION=22
@@ -133,6 +136,26 @@ RUN npm run build \
        fi
 
 # -------------------------------------------------------------------------
+# Stage 1b: the visual editor's page script and its picker (#1545)
+#
+# A site's pages load dist/controlvar-visual.js (the classic script) from the
+# dashboard's address, and that script loads dist/controlvar-visual-editor.js
+# (the editor's picker) from beside itself. Both are built here from
+# sdk/visual's own source and lockfile (esbuild; the package has no runtime
+# dependencies), and the build stops unless both files exist. The runtime
+# stage copies those two files and nothing else from this stage.
+# -------------------------------------------------------------------------
+FROM node:${NODE_VERSION}-alpine AS visual-script
+
+WORKDIR /app/sdk/visual
+COPY sdk/visual/package.json sdk/visual/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY sdk/visual/ ./
+RUN npm run build \
+    && test -f dist/controlvar-visual.js \
+    && test -f dist/controlvar-visual-editor.js
+
+# -------------------------------------------------------------------------
 # Stage 2: serve
 # -------------------------------------------------------------------------
 FROM nginxinc/nginx-unprivileged:1.31-alpine AS runtime
@@ -178,6 +201,10 @@ COPY --from=builder --chown=nginx:nginx /app/nginx/default.conf.template /etc/ng
 COPY --chown=nginx:nginx frontend/docker-entrypoint.sh /usr/local/bin/controlvar-entrypoint.sh
 COPY --from=builder --chown=nginx:nginx /app/nginx/routes.conf /etc/nginx/controlvar-routes.conf
 COPY --from=builder --chown=nginx:nginx /app/frontend/out /usr/share/nginx/html
+# The visual editor's page script and its picker (stage 1b), at the root of
+# the dashboard's address; frontend/nginx.conf has a location for each.
+COPY --from=visual-script --chown=nginx:nginx /app/sdk/visual/dist/controlvar-visual.js /usr/share/nginx/html/controlvar-visual.js
+COPY --from=visual-script --chown=nginx:nginx /app/sdk/visual/dist/controlvar-visual-editor.js /usr/share/nginx/html/controlvar-visual-editor.js
 RUN chmod +x /usr/local/bin/controlvar-entrypoint.sh
 USER nginx
 

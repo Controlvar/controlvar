@@ -34,6 +34,8 @@ class RollbackTriggerType(str, Enum):
     AUTOMATIC = "automatic"
     SCHEDULED = "scheduled"
     CUSTOM_METRIC = "custom_metric"
+    # An outside monitor's alert, sent to an alert hook (#2217).
+    ALERT_HOOK = "alert_hook"
 
 
 class SafetySettings(Base, BaseModel):

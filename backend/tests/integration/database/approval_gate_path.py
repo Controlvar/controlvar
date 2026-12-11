@@ -105,7 +105,8 @@ REMOVED = (
     (
         re.compile(
             r"(?m)^from backend\.app\.models\.flag_approval import "
-            r"FlagApprovalRequest\n"
+            r"(?:\([^)]*\bFlagApprovalRequest\b[^)]*\)"
+            r"|[^\n(]*\bFlagApprovalRequest\b[^\n]*)\n"
         ),
         "",
     ),

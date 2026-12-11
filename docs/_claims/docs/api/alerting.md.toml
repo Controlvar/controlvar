@@ -78,6 +78,47 @@ by = [
 ]
 
 [[unit]]
+text = "Metric guardrail (beta) | ✅ | ❌ | A metric's guardrail was breached, or could not be measured; see below"
+by = [
+    "test:backend/tests/unit/services/test_experiment_guardrails.py::test_one_alert_is_one_webhook_event_and_one_slack_message",
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_conversion_harm_pauses_the_experiment_once_and_says_so",
+]
+
+[[unit]]
+text = "Metric guardrail alerts (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Each time the experiment scheduler finds a metric's guardrail breached, or not measured for a new reason, it sends one Slack message and, with NOTIFICATION_WEBHOOK_URL set, one webhook event: guardrail_breached or guardrail_not_measured."
+by = [
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_four_ticks_of_one_episode_alert_and_act_once",
+    "test:backend/tests/unit/services/test_experiment_guardrails.py::test_one_alert_is_one_webhook_event_and_one_slack_message",
+]
+
+[[unit]]
+text = "A guardrail that pauses its experiment says so in the same event, with action_result paused; there is no event of its own."
+by = ["test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_conversion_harm_pauses_the_experiment_once_and_says_so"]
+
+[[unit]]
+text = "The event's metadata is experiment_id, experiment_name, metric_name, guardrail_id, state, reason, action, action_result and reading, and its message is the Slack message."
+by = [
+    "test:backend/tests/unit/services/test_experiment_guardrails.py::test_one_alert_is_one_webhook_event_and_one_slack_message",
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_conversion_harm_pauses_the_experiment_once_and_says_so",
+]
+
+[[unit]]
+text = "A send that fails is not sent again."
+by = ["test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_four_ticks_of_one_episode_alert_and_act_once"]
+
+[[unit]]
+text = "These messages carry the metric's numbers, such as each group's users and mean, to the channel and the address you configured."
+by = ["test:backend/tests/unit/services/test_experiment_guardrails.py::test_each_alert_word_for_word"]
+
+[[unit]]
+text = "See Guardrails."
+by = ["exempt:navigation"]
+
+[[unit]]
 text = "Configuration"
 by = ["exempt:label"]
 

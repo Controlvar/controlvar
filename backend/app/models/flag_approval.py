@@ -17,8 +17,9 @@
 
 Every flag change route that a policy can refuse or hold reads the policy on
 each request (``backend/app/api/flag_approval_gate.py``); the environment PUT
-and a promotion file requests, and ``/approval-requests`` decides them. No
-route writes a policy row yet. Deleting a flag deletes its requests (``ON
+and a promotion file requests, and ``/approval-requests`` decides them. Only
+a superuser's ``PUT /environments/{environment}`` writes a policy row; it
+never removes one. Deleting a flag deletes its requests (``ON
 DELETE CASCADE``; no ORM relationship, so nothing loads them first); deleting
 a user keeps the rows and empties the reference (``ON DELETE SET NULL``), as
 ``audit_logs.user_id`` does.

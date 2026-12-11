@@ -33,6 +33,14 @@ name: API fuzzing
 # another; another seed changes the fuzzing phase's requests, so its list
 # differences are not, by themselves, API changes.
 #
+# PAST A FAILURE. Schemathesis runs with --continue-on-failure. Without the
+# flag it stops sending an operation's cases at the first failing check, and
+# since 4.34.0 the coverage phase sends the unmodified valid request first, so
+# an operation whose valid request answers 5xx got that one coverage request
+# and none of its other cases (#2419; tests/fuzz/unreached.toml says what that
+# cost). With it the rest are sent. The verdict counts which route answered
+# which 5xx and which operations were reached, never how many requests did.
+#
 # This repository is public, and so is this run's log. It carries the date,
 # the commit, the seed and counts; which operations failed stays on the
 # runner. To see them, run the pass locally, on a compose stack built from the
@@ -59,6 +67,16 @@ name: API fuzzing
 # the plan's starting value; at 4 requests a second the two bearer passes take
 # about 52 minutes of fuzzing each.
 # =============================================================================
+
+# The run's title carries its seed, because a run records nothing else of
+# what it was dispatched with: the Fuzz Gate check (fuzz-gate.yml,
+# scripts/fuzz_gate.py) counts only a run titled exactly
+# "API fuzzing, seed 20261006". The title is built from the same input the
+# seed job reads, with the same default. The seed job refuses a malformed
+# seed, not a seed other than 20261006: a run at another seed can be green,
+# and its title says which seed that was. A scheduled run has no inputs; by
+# GitHub's documentation the default then applies, as it does in the seed job.
+run-name: API fuzzing, seed ${{ inputs.fuzz_seed || '20261006' }}
 
 on:
   schedule:

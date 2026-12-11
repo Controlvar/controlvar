@@ -40,6 +40,13 @@ the flag's page shows no schedule and says
 targeting rules and split, and leaves its schedules as they are, so the next stage that starts sets the
 rollout percentage again. See [Flag environments](environments.md#what-runs-in-production-only).
 
+Where production [requires approval](environments.md#approvals-beta), a schedule cannot be
+activated or resumed, a stage cannot be advanced by hand, and an active schedule and its stages
+cannot be changed: each answers 403. An active schedule's time-based stages still advance on their
+own, and a schedule can still be created, paused, cancelled and deleted. To start
+one, follow
+[Starting a schedule in a protected Production](environments.md#starting-a-schedule-in-a-protected-production).
+
 ---
 
 ## In the Dashboard

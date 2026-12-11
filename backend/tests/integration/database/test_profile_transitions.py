@@ -58,7 +58,7 @@ BRANCH_POINT = "a7b8c9d0e1f2"
 #: `alembic revision` would move what "the heads" means mid-test.
 #: `backend/tests/unit/db/test_alembic_plan.py` is where these are pinned
 #: against the files, with the whole apply order.
-CORE_HEAD = "t1932_experiment_coverage"
+CORE_HEAD = "t2213_metric_library"
 #: The modules branch's HEAD.  Every use below means "the modules revision a
 #: full database at head records" -- none means the branch's first revision,
 #: ``modules_0001_rbac``, which stopped being the head in #312, nor its
@@ -68,8 +68,9 @@ CORE_HEAD = "t1932_experiment_coverage"
 #: added (#891), nor that fourth one, which stopped being the head when
 #: ``modules_0005_redshift`` was added (#826), nor that fifth one, which
 #: stopped being the head when ``modules_0006_saml_requests`` was added
-#: (#123).
-MODULES_HEAD = "modules_0006_saml_requests"
+#: (#123), nor that sixth one, which stopped being the head when
+#: ``modules_0007_sso_client_secret`` was added.
+MODULES_HEAD = "modules_0007_sso_client_secret"
 CORE_HEADS = {CORE_HEAD}
 FULL_HEADS = {CORE_HEAD, MODULES_HEAD}
 

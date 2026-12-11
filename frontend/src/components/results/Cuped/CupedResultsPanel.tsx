@@ -1,7 +1,13 @@
 /**
- * Results › CUPED (beta): `GET /results/{id}/cuped`, a conversion metric's
- * change with each user's pre-experiment history taken into account, next to
- * the same change without it.
+ * Results › CUPED (beta): `GET /results/{id}/cuped`, each metric's change
+ * with each user's pre-experiment history taken into account, next to the
+ * same change without it.
+ *
+ * - A conversion metric's rates and change are in percent and percentage
+ *   points. A row with `analysis` `mean` (a revenue, count, duration or custom
+ *   metric) shows its means, change and interval as amounts per user, never
+ *   in percent; a row without `analysis` comes from an older server, which
+ *   compared conversion metrics only, and reads as a conversion row.
  *
  * - Fixed copy for every state and every reason: the server's text is never
  *   shown. A comparison that could not be adjusted is listed with its reason
@@ -21,6 +27,7 @@ import {
   IntervalParts,
   NOT_ENOUGH_DATA,
   finitePair,
+  formatAmount,
   formatRate,
   formatSignedAmount,
   isFiniteNumber,
@@ -31,8 +38,7 @@ import { CupedState } from './useCupedResults';
 
 export const CUPED_LOADING = 'Loading the CUPED results…';
 export const CUPED_BETA_LINE =
-  'Beta: only conversion metrics are adjusted for now, so this tab may change when averages are added. ' +
-  'Its numbers are computed as the CUPED guide describes.';
+  'Beta: this tab may still change. Its numbers are computed as the CUPED guide describes.';
 export const CUPED_HISTORY_LINK = 'How to send pre-experiment history';
 export const CUPED_NOT_USED = 'This experiment does not use CUPED.';
 export const CUPED_NO_METRICS = 'This experiment has no metrics to adjust.';
@@ -44,8 +50,6 @@ export const CUPED_UNKNOWN_REASON = 'Not adjusted for this comparison.';
 
 /** Fixed copy per `unavailable_reason`; any code not listed reads CUPED_UNKNOWN_REASON. */
 export const CUPED_REASON_COPY: Record<string, string> = {
-  not_a_proportion_metric:
-    'Not adjusted: only conversion metrics are adjusted for now. Its numbers without CUPED are on the Overview tab.',
   winsorization_needs_mean_metric:
     "Not adjusted: the experiment's method is winsorization, which does not apply to a conversion metric.",
   fewer_than_2_units: 'Not adjusted yet: the control or this variant has fewer than 2 users.',
@@ -72,16 +76,27 @@ const HEAD = 'px-4 py-3 text-xs font-medium uppercase tracking-wide text-slate-6
 const CELL = 'px-4 py-3 text-sm text-slate-800 tabular-nums align-top';
 const CAPTION = 'px-4 py-2 text-left text-sm font-medium text-slate-800';
 
-const COLUMNS: { label: string; align: string }[] = [
-  { label: 'Variant', align: 'text-left' },
-  { label: 'Users (variant / control)', align: 'text-right' },
-  { label: 'Rate with CUPED (variant / control)', align: 'text-right' },
-  { label: 'Change with CUPED', align: 'text-left' },
-  { label: 'Change without CUPED', align: 'text-left' },
-  { label: 'Variance reduction', align: 'text-right' },
-  { label: 'Users with history', align: 'text-right' },
-  { label: 'Result', align: 'text-left' },
-];
+/** The table's columns; a mean metric's third holds its means per user, not rates. */
+function columns(mean: boolean): { label: string; align: string }[] {
+  return [
+    { label: 'Variant', align: 'text-left' },
+    { label: 'Users (variant / control)', align: 'text-right' },
+    {
+      label: mean ? 'Mean per user with CUPED (variant / control)' : 'Rate with CUPED (variant / control)',
+      align: 'text-right',
+    },
+    { label: 'Change with CUPED', align: 'text-left' },
+    { label: 'Change without CUPED', align: 'text-left' },
+    { label: 'Variance reduction', align: 'text-right' },
+    { label: 'Users with history', align: 'text-right' },
+    { label: 'Result', align: 'text-left' },
+  ];
+}
+
+/** A revenue, count, duration or custom metric's row: `analysis` says so. */
+function isMean(row: CupedMetricResult): boolean {
+  return row.analysis === 'mean';
+}
 
 function groupedCount(n: number | null): string {
   return isFiniteNumber(n) ? n.toLocaleString('en-US') : '0';
@@ -95,6 +110,28 @@ function formatPercent(v: number): string {
 
 function pointsText(effect: number): string {
   return `${formatSignedAmount(effect * 100)} percentage points`;
+}
+
+/** A change, in percentage points for a conversion row and per user for a mean row. */
+function changeText(row: CupedMetricResult, effect: number): string {
+  return isMean(row) ? `${formatSignedAmount(effect)} per user` : pointsText(effect);
+}
+
+/** A bound of the change's interval, on the change's own scale. */
+function boundText(row: CupedMetricResult, bound: number): string {
+  return formatSignedAmount(isMean(row) ? bound : bound * 100);
+}
+
+/** The treatment's and the control's adjusted means: rates, or amounts per user for a mean row. */
+function meansText(row: CupedMetricResult): string {
+  if (isMean(row)) {
+    const amount = (v: number | null) => (isFiniteNumber(v) ? formatAmount(v) : NOT_ENOUGH_DATA);
+    return `${amount(row.adjusted_treatment_mean)} / ${amount(row.adjusted_control_mean)}`;
+  }
+  return `${formatRate(row.adjusted_treatment_mean, row.treatment_sample_size ?? 0)} / ${formatRate(
+    row.adjusted_control_mean,
+    row.control_sample_size ?? 0,
+  )}`;
 }
 
 /** A row with numbers: no reason, and an effect to show. */
@@ -116,8 +153,8 @@ function intervalOf(
   return {
     level: formatConfidence(level),
     unadjusted,
-    lower: formatSignedAmount(pair[0] * 100),
-    upper: formatSignedAmount(pair[1] * 100),
+    lower: boundText(row, pair[0]),
+    upper: boundText(row, pair[1]),
   };
 }
 
@@ -136,6 +173,7 @@ function MetricTable({
   const level = data.confidence_level;
   const correction = correctionApplies(data.correction_method) ? data.correction_method : null;
   const computed = rows.filter(isAdjusted).length;
+  const cols = columns(rows.some(isMean));
 
   // A row with no variant (the experiment has no control or no treatment) is
   // the whole metric's reason, not a comparison.
@@ -167,7 +205,7 @@ function MetricTable({
           <caption className={CAPTION}>{caption}</caption>
           <thead className="bg-slate-50">
             <tr>
-              {COLUMNS.map((c) => (
+              {cols.map((c) => (
                 <th key={c.label} scope="col" className={`${HEAD} ${c.align}`}>
                   {c.label}
                 </th>
@@ -194,7 +232,7 @@ function MetricTable({
                     computed={computed}
                   />
                 ) : (
-                  <td colSpan={COLUMNS.length - 1} className={`${CELL} text-slate-700`}>
+                  <td colSpan={cols.length - 1} className={`${CELL} text-slate-700`}>
                     {reasonCopy(row.unavailable_reason)}
                   </td>
                 )}
@@ -236,20 +274,15 @@ function AdjustedCells({
       <td className={`${CELL} text-right`}>
         {`${groupedCount(row.treatment_sample_size)} / ${groupedCount(row.control_sample_size)}`}
       </td>
-      <td className={`${CELL} text-right`}>
-        {`${formatRate(row.adjusted_treatment_mean, row.treatment_sample_size ?? 0)} / ${formatRate(
-          row.adjusted_control_mean,
-          row.control_sample_size ?? 0,
-        )}`}
-      </td>
+      <td className={`${CELL} text-right`}>{meansText(row)}</td>
       <td className={CELL}>
         <LeadWithInterval
-          lead={pointsText(row.adjusted_effect as number)}
+          lead={changeText(row, row.adjusted_effect as number)}
           interval={intervalOf(row, level, intervalUnadjusted)}
         />
       </td>
       <td className={CELL}>
-        {isFiniteNumber(row.unadjusted_effect) ? pointsText(row.unadjusted_effect) : NOT_ENOUGH_DATA}
+        {isFiniteNumber(row.unadjusted_effect) ? changeText(row, row.unadjusted_effect) : NOT_ENOUGH_DATA}
       </td>
       <td className={`${CELL} text-right`}>
         {isFiniteNumber(reduction) ? formatPercent(reduction) : NOT_ENOUGH_DATA}

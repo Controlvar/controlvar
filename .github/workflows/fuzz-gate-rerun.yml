@@ -1,0 +1,59 @@
+name: Fuzz Gate re-run
+
+# When an API fuzzing run (fuzz.yml) finishes, re-run the Fuzz Gate check
+# (fuzz-gate.yml) on that run's commit, so the check reads the result without
+# anyone re-running it by hand. A red fuzz run after a green check turns the
+# check red the same way. scripts/fuzz_gate.py `rerun` decides, and its
+# docstring is the contract.
+#
+# `workflow_run` runs this file as it is on main, with this repository's
+# token, and it names the workflow it follows by NAME. Any branch can give a
+# workflow of its own the name "API fuzzing", so the script acts only on a
+# run whose file is .github/workflows/fuzz.yml, whose event is a dispatch or
+# the schedule, and whose repository and head repository are this one; and it
+# finds the run to re-run by workflow file and event, never by name.
+#
+# Nothing of a pull request is checked out or run here: the checkout has no
+# `ref:` (it is main) and is pinned to a commit, and the finished run's
+# values reach the script only through `env:`. The one write is the re-run
+# request, which `actions: write` allows.
+#
+# Its exact shape is pinned by backend/tests/unit/scripts/test_fuzz_gate.py
+# (RERUN_SHAPE): the one trigger and its one workflow name, the two
+# permissions, one job of these two steps and no other key, so no `if:`, no
+# `continue-on-error`, no `concurrency:` and nothing installed; and each
+# `env:` value from the field it names. test_privileged_triggers.py counts it
+# among the workflows with a privileged trigger and holds it to their rules:
+# an action pinned to a commit, no checkout of a ref, no expression and no
+# head name in a `run:` line, no git, no secret but the token.
+
+on:
+  workflow_run:
+    workflows: ["API fuzzing"]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  rerun:
+    name: Re-run the Fuzz Gate check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Re-run the latest Fuzz Gate run on the fuzz run's commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_PATH: ${{ github.event.workflow_run.path }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_REPOSITORY: ${{ github.event.workflow_run.repository.full_name }}
+          RUN_SOURCE_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: python3 scripts/fuzz_gate.py rerun

@@ -9,7 +9,7 @@ text = "Not yet available"
 by = ["mechanism:visual-not-yet-available"]
 
 [[unit]]
-text = "The visual editor is not yet available in Controlvar, and nothing in Controlvar offers this script yet."
+text = "The visual editor is not yet available in Controlvar, and only the page of a visual experiment (made through the API, or cloned from one) offers this script."
 by = ["mechanism:visual-not-yet-available"]
 
 [[unit]]
@@ -27,6 +27,18 @@ by = ["exempt:instruction"]
 [[unit]]
 text = "Placed anywhere else (in <body>, with defer or async, or added by a tag manager), the script may not hide the page, so visitors can see the original page before its changes."
 by = ["test:sdk/visual/__tests__/runtime.test.ts::a script that starts once the page has a <body> never hides it, and still applies the changes"]
+
+[[unit]]
+text = "Your Controlvar dashboard serves the script at /controlvar-visual.js on its own address, with the visual editor's picker beside it at /controlvar-visual-editor.js."
+by = [
+    "test:backend/tests/unit/security/test_dashboard_visual_script.py::test_the_runtime_stage_copies_exactly_the_two_files_and_is_last",
+    "test:backend/tests/unit/security/test_dashboard_visual_script.py::test_each_script_location_serves_its_own_file_and_nothing_else",
+    "test:backend/tests/unit/security/test_dashboard_visual_script.py::test_the_served_names_are_the_ones_the_build_writes_and_the_script_loads",
+]
+
+[[unit]]
+text = "Browsers check the dashboard for a new copy of each file each time a page loads it, so your pages run the new script after an upgrade."
+by = ["test:backend/tests/unit/security/test_dashboard_visual_script.py::test_each_script_location_sets_no_cache_and_the_server_level_nosniff"]
 
 [[unit]]
 text = "Attribute | What it does"
@@ -52,6 +64,13 @@ text = "data-require-consent | The script waits for controlvar.visual.consent() 
 by = [
     "test:frontend/tests/e2e/runtime/consent.runtime.spec.ts::before it, nothing is read, stored or sent; after it, the keys are exactly the ones the script writes",
     "test:sdk/visual/__tests__/consent.test.ts::before it, a tag that waits reads, stores and sends nothing; after it, the page is asked for",
+]
+
+[[unit]]
+text = "data-editor-origin | Your Controlvar dashboard's address. A visual editor link opens the editor on the page only when this is set."
+by = [
+    "test:sdk/visual/__tests__/editor-link.test.ts::opens the panel in a frame with no Referer and no ticket in its address",
+    "test:sdk/visual/__tests__/editor-link.test.ts::without data-editor-origin: removed and claimed, no frame, one console line",
 ]
 
 [[unit]]

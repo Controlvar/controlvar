@@ -409,6 +409,58 @@ def test_flag_update_records_only_what_changed(client, fresh, db_session, develo
     assert new == {"name": f"{P} renamed", "changed_fields": ["description"]}
 
 
+@pytest.mark.regression
+def test_a_change_of_a_flags_tags_alone_is_named(client, fresh, db_session, developer):
+    """A flag's tags decide which flags an alert hook covers (#2217): the
+    entry names them, and never holds their text."""
+    flag = _flag(db_session)
+    tag = f"ae221tag{uuid.uuid4().hex[:8]}"
+    w = Written(fresh)
+    response = client.put(
+        f"{V1}/feature-flags/{flag.id}", json={"tags": [tag]}, headers=_auth(developer)
+    )
+    assert response.status_code == 200, response.text
+    row = _one(w, "feature_flag_update", "feature_flag", flag.id, developer, v2_delta=1)
+    assert _values(row) == (None, {"changed_fields": ["tags"]})
+    for column in (row.entity_name, row.old_value, row.new_value, row.reason):
+        assert tag not in (column or "")
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("tagged", [True, False], ids=["with-tags", "without"])
+def test_a_flag_created_with_tags_names_them(client, fresh, developer, tagged):
+    """A flag created with tags is covered at once by every alert hook with
+    one of them (#2217): its create entry names them, never their text, as a
+    change of them does. A flag created without tags names nothing."""
+    tag = f"ae221tag{uuid.uuid4().hex[:8]}"
+    body = {"key": f"{P}-{uuid.uuid4().hex[:8]}", "name": f"{P} tagged"}
+    if tagged:
+        body["tags"] = [tag]
+    w = Written(fresh)
+    response = client.post(f"{V1}/feature-flags/", json=body, headers=_auth(developer))
+    assert response.status_code == 201, response.text
+    row = _one(
+        w,
+        "feature_flag_create",
+        "feature_flag",
+        response.json()["id"],
+        developer,
+        v2_delta=1,
+    )
+    old, new = _values(row)
+    assert old is None
+    assert new == {
+        "key": body["key"],
+        "name": body["name"],
+        "status": "INACTIVE",
+        "rollout_percentage": 0,
+        "value_type": "boolean",
+        **({"changed_fields": ["tags"]} if tagged else {}),
+    }
+    for column in (row.entity_name, row.old_value, row.new_value, row.reason):
+        assert tag not in (column or "")
+
+
 def test_flag_delete(client, fresh, db_session, developer):
     flag = _flag(db_session)
     w = Written(fresh)
@@ -2341,6 +2393,118 @@ def test_saving_the_global_safety_settings_writes_one_entry(
         if not had_row:
             db_session.execute(text(f"DELETE FROM {SCHEMA}.safety_settings"))
             db_session.commit()
+
+
+# --- #2217: alert hooks -----------------------------------------------------------
+
+
+def test_alert_hook_changes_and_alerts_write_their_entries(
+    client, fresh, db_session, superuser
+):
+    """Create, change and delete write one ``alert_hook_*`` entry each, by the
+    superuser, holding neither the token nor its digest; an alert writes the
+    rollback's entry by ``system:alert-hook``."""
+    from backend.app.models.alert_hook import AlertHook
+    from backend.app.models.safety import SafetyRollbackRecord, SafetySettings
+
+    flag = _flag(db_session, status=FeatureFlagStatus.ACTIVE)
+    flag.rollout_percentage = 50
+    db_session.commit()
+    settings_row = db_session.query(SafetySettings).first()
+    switch_before = (
+        None if settings_row is None else settings_row.enable_automatic_rollbacks
+    )
+    if settings_row is None:
+        db_session.add(SafetySettings(enable_automatic_rollbacks=True))
+    else:
+        settings_row.enable_automatic_rollbacks = True
+    db_session.commit()
+    h = _auth(superuser)
+    hooks = f"{V1}/safety/alert-hooks"
+    try:
+        w = Written(fresh)
+        response = client.post(
+            hooks,
+            json={
+                "name": f"{P} hook",
+                "flag_keys": [flag.key],
+                "rollback_percentage": 10,
+            },
+            headers=h,
+        )
+        assert response.status_code == 201, response.text
+        created = response.json()
+        hook_id = created["id"]
+        created_row = _one(w, "alert_hook_create", "alert_hook", hook_id, superuser)
+        assert created_row.entity_name == f"{P} hook"
+        assert _values(created_row) == (
+            None,
+            {
+                "name": f"{P} hook",
+                "environment": "production",
+                "flag_ids": [str(flag.id)],
+                "tags": [],
+                "rollback_percentage": 10,
+                "is_active": True,
+            },
+        )
+        session = fresh()
+        try:
+            digest = session.get(AlertHook, uuid.UUID(hook_id)).token_hash
+        finally:
+            session.close()
+
+        w = Written(fresh)
+        response = client.patch(
+            f"{hooks}/{hook_id}", json={"rollback_percentage": 20}, headers=h
+        )
+        assert response.status_code == 200, response.text
+        changed = _one(w, "alert_hook_update", "alert_hook", hook_id, superuser)
+        assert _values(changed) == (
+            {"rollback_percentage": 10},
+            {"rollback_percentage": 20},
+        )
+
+        w = Written(fresh)
+        response = client.post(
+            created["url_path"],
+            json={"alert_id": f"{P}-1", "status": "triggered", "title": f"{P} title"},
+            headers={"X-Controlvar-Alert-Token": created["token"]},
+        )
+        assert response.status_code == 200, response.text
+        rows = w.rows()
+        assert [(r.action_type, r.user_email, r.user_id) for r in rows] == [
+            ("safety_rollback", "system:alert-hook", None)
+        ]
+        assert rows[0].reason == f"Alert {P}-1 from alert hook '{P} hook'"
+        assert f"{P} title" not in json.dumps([r.to_dict() for r in rows])
+
+        w = Written(fresh)
+        response = client.delete(f"{hooks}/{hook_id}", headers=h)
+        assert response.status_code == 204, response.text
+        deleted = _one(w, "alert_hook_delete", "alert_hook", hook_id, superuser)
+
+        for entry in (created_row, changed, deleted):
+            for column in (entry.old_value, entry.new_value, entry.reason):
+                assert created["token"] not in (column or "")
+                assert digest not in (column or "")
+    finally:
+        db_session.rollback()
+        db_session.query(SafetyRollbackRecord).filter(
+            SafetyRollbackRecord.feature_flag_id == flag.id
+        ).delete(synchronize_session=False)
+        db_session.query(AuditLog).filter(
+            AuditLog.entity_name.like(f"{P}%") | AuditLog.entity_id.in_([flag.id])
+        ).delete(synchronize_session=False)
+        db_session.query(AlertHook).filter(AlertHook.name.like(f"{P}%")).delete(
+            synchronize_session=False
+        )
+        row = db_session.query(SafetySettings).first()
+        if switch_before is None:
+            db_session.query(SafetySettings).delete()
+        else:
+            row.enable_automatic_rollbacks = switch_before
+        db_session.commit()
 
 
 # --- G7: who reads the log (the role rules are in test_audit_log_reads.py) ----

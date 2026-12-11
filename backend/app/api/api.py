@@ -11,6 +11,7 @@ from backend.app.api.off_loop_route import OffLoopRoute
 from backend.app.api.v1.endpoints import (
     admin,
     ai_design,
+    alert_hooks,
     api_keys,
     assignments,
     audit_logs,
@@ -140,6 +141,8 @@ def register_core_routers(router: APIRouter) -> APIRouter:
     )
     router.include_router(metrics.router, prefix="/metrics", tags=["Metrics"])
     router.include_router(safety.router, prefix="/safety", tags=["Safety"])
+    # Alert hooks (#2217): the receiver and the routes that manage hooks.
+    router.include_router(alert_hooks.router, prefix="/safety", tags=["Safety"])
     router.include_router(audit_logs.router, prefix="/audit-logs", tags=["Audit Logs"])
     # Add new utility endpoints
     router.include_router(sample_size_router, prefix="/utils", tags=["Utilities"])

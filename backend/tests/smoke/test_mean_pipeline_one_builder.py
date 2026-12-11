@@ -146,6 +146,7 @@ HOMES: Dict[str, str] = {
     "value_totals": _AS + "AnalysisService.value_totals",
     "event_counts": _AS + "AnalysisService.event_counts",
     "_member_values": _S + "mean_arms.py::_member_values",
+    "_value_map": _S + "mean_arms.py::_value_map",
     "windowed_users": _EM + "windowed_users",
     "apply_winsorization": _S + "cuped_service.py::CupedService.apply_winsorization",
     "metric_rows": _RB + "metric_rows",
@@ -163,6 +164,8 @@ NAMES = frozenset(HOMES)
 NOT_WHOLE_FILE = frozenset(
     {"prepared_for_tests", "_mean_msprt", "_mean_posteriors", "_analyze_mean_sums"}
 )
+#: The statistics' own helpers: an entry admits one only in its home's file.
+OWN_MODULE_ONLY = frozenset({"_mean_msprt", "_mean_posteriors", "_analyze_mean_sums"})
 
 Pairs = FrozenSet[Tuple[str, str]]
 
@@ -175,13 +178,16 @@ def _a(*names: str) -> Pairs:
 ALLOWED: Dict[str, Pairs] = {
     # The one reader of per-user values.
     _S + "mean_arms.py::*": _a(
-        "event_counts", "value_totals", "windowed_users", "_member_values"
+        "event_counts", "value_totals", "windowed_users", "_member_values", "_value_map"
     )
     | {EVENT_VALUE},
     _AS + "AnalysisService._per_user_mean_result": _a("per_user_mean_metric_result"),
     _AS + "AnalysisService.event_counts": _a("windowed_users"),
     _AS + "AnalysisService.value_totals": _a("windowed_users") | {EVENT_VALUE},
     _EM + "windowed_users": frozenset({EVENT_VALUE}),
+    # Each user's history for CUPED, before assignment: not the metric's
+    # values, which mean_arms reads.
+    _EM + "covariate_history": frozenset({EVENT_VALUE}),
     _EM + "_windowed_converters": _a("windowed_users"),
     _EM + "converter_pairs_any": _a("windowed_users"),
     # The batched export reads the same rows for a group of experiments.
@@ -195,6 +201,8 @@ ALLOWED: Dict[str, Pairs] = {
     _RB + "_BatchedAnalysisService.value_totals": _a("value_totals"),
     _S + "segment_results.py::_metric_result": _a("per_user_mean_metric_result"),
     _SQ + "SequentialTestingService.run_mean_sequential_analysis": _a("_mean_msprt"),
+    _SQ + "SequentialTestingService.compare_mean_arms": _a("_mean_msprt"),
+    _SQ + "SequentialTestingService.compare_conversion_arms": _a("_mean_msprt"),
     _BS + "_analyze_mean_sums": _a("_mean_posteriors"),
     _BS + "BayesianService.analyze_means": _a("_analyze_mean_sums"),
     # The interval fixtures are computed from values in hand.
@@ -211,13 +219,21 @@ CHECKED: Dict[str, Tuple[str, bool]] = {
         False,
     ),
     _SQ + "SequentialTestingService.run_mean_sequential_analysis": ("prepared", True),
+    _SQ + "SequentialTestingService.compare_mean_arms": ("prepared", False),
     _BS + "BayesianService.analyze_means": ("prepared", False),
+    _S + "mean_arms.py::control_mean_and_std_dev": ("prepared", False),
+    _S + "guardrail_check.py::check_mean_arms": ("prepared", False),
+    _S + "mean_arms.py::welch_arms": ("prepared", False),
+    _S + "mean_arms.py::cuped_mean_metric_result": ("prepared", False),
 }
 
 #: What the scan sees at this base with no entry at all: sites per rule, and
 #: ``PreparedMeanArms`` named in an admitted form outside ``mean_arms.py``
-#: (``"forms"``: four imports, three annotations, three ``isinstance``).
-RAW_COUNTS = {A: 45, B: 7, C: 0, D: 0, "forms": 10}
+#: (``"forms"``: five imports, five annotations, five ``isinstance``).
+#: Rule (b)'s eighth site is the daily series' read in ``mean_arms.py``, its
+#: ninth CUPED's history (``event_matching.covariate_history``); rule (a)'s
+#: last four are ``_value_map``'s definition and its three callers.
+RAW_COUNTS = {A: 51, B: 9, C: 0, D: 0, "forms": 15}
 
 
 class Site(NamedTuple):
@@ -709,7 +725,8 @@ def stale_allowed(
 def table_shape(allowed: Mapping[str, Pairs], roots: Tuple[str, ...]) -> List[str]:
     """What an ``ALLOWED`` table may hold: listed names, Event.value or rule
     (c); no rule (d); ``*`` only for ``mean_arms.py``, and never for the test
-    constructor or the statistics' own helpers; keys under ``roots``."""
+    constructor or the statistics' own helpers; a statistic's own helper only
+    in its home's file; keys under ``roots``."""
     problems = []
     for key, pairs in sorted(allowed.items()):
         path, qualname = key.split("::", 1)
@@ -727,6 +744,10 @@ def table_shape(allowed: Mapping[str, Pairs], roots: Tuple[str, ...]) -> List[st
                 problems.append(f"{key}: ({rule}, {name}) is not an admissible pair")
             if qualname == "*" and name in NOT_WHOLE_FILE:
                 problems.append(f"{key}: {name} is never admitted by a whole file")
+            if name in OWN_MODULE_ONLY:
+                home = HOMES[name].split("::", 1)[0]
+                if path != home:
+                    problems.append(f"{key}: {name} is admitted only in {home}")
     return problems
 
 
@@ -904,6 +925,17 @@ def test_the_tables_keep_their_shape():
     for key in HOMES.values():
         assert key.split("::", 1)[0].startswith(tuple(f"{r}/" for r in ROOTS)), key
     assert table_shape(ALLOWED, ROOTS) == []
+
+
+def test_a_statistics_own_helper_is_admitted_only_in_its_module():
+    assert OWN_MODULE_ONLY <= NOT_WHOLE_FILE
+    for name in sorted(OWN_MODULE_ONLY):
+        home = HOMES[name].split("::", 1)[0]
+        assert table_shape({f"{home}::f": _a(name)}, ROOTS) == [], name
+        key = _S + "plant.py::f"
+        assert table_shape({key: _a(name)}, ROOTS) == [
+            f"{key}: {name} is admitted only in {home}"
+        ], name
 
 
 def test_each_statistic_on_the_arms_refuses_other_types():

@@ -406,7 +406,7 @@
 # from the following reasoning before the pull request's own fuzz run.
 # GET /api/v1/approval-requests answers 200 to every account, so it needs no
 # entry. The other four name a request by id, and no environment requires
-# approval in the stack (nothing can turn it on yet), so no request is ever
+# approval in the stack (no pass turns it on: see below), so no request is ever
 # filed: GET /api/v1/approval-requests/{request_id} and the approve, reject
 # and cancel POSTs answer 404 for every generated id, before any permission
 # check, and 422 for a body that fails validation. They are listed for the
@@ -424,6 +424,97 @@
 # SDK route, so the sdk pass selects neither. As #1607 found, new operations
 # change the ids reused by the operations after them, which only a run can
 # say. The lists are 138 for superuser, 212 for viewer and 9 for sdk.
+
+# Then #2392 added GET /api/v1/sdk/relay/keys, which takes an API key with the
+# sdk:ruleset scope, as GET /api/v1/sdk/ruleset does: the superuser and viewer
+# passes send a bearer token (401) and reach it in neither, and the sdk pass
+# reaches it. It was missed when #2392 merged, and the scheduled run reported
+# one operation unreached and not listed in each of the two passes (#2450). The
+# lists are 139 for superuser, 213 for viewer and 9 for sdk.
+
+# Then #2419 moved the fuzzer to schemathesis 4.34.4 and hypothesis 6.170.26.
+# Since 4.34.0 the coverage phase sends an operation's unmodified valid request
+# first, and Schemathesis stops sending an operation's cases at its first
+# failing check unless it runs with --continue-on-failure, a flag the run did
+# not carry yet. So at this seed the coverage phase of
+# POST /api/v1/warehouse/analysis/connections sent one request, a Snowflake
+# connection (503, known-5xx config), where 4.33.1 sent 380 with that one last
+# and saved five Redshift connections, and the superuser pass no longer
+# reached the GET, PUT and DELETE of one. The ids
+# Schemathesis reuses changed too: the superuser pass no longer sends a
+# DELETE /api/v1/rollout-schedules/{schedule_id} that names a paused schedule
+# (204), and neither bearer pass sends a GET /api/v1/results/{experiment_id}/sequential
+# that names an experiment with sequential testing on (200). Read from
+# fuzz_check's evaluation of local runs of both passes at this seed: on 95e64bc3
+# with the old and the new pins, and on e591ab51, whose counts equal fuzz.yml
+# run 47496834384's. The lists are 144 for superuser, 214 for viewer and 9 for sdk.
+
+# Then the run gained --continue-on-failure (the Schemathesis command of
+# _platform.yml's fuzz arm and scripts/fuzz_local.sh), so an operation's cases
+# go on being sent after a failing check. The coverage phase of
+# POST /api/v1/warehouse/analysis/connections sends its other cases after the
+# Snowflake connection's 503, and saves Redshift connections again, so the
+# superuser pass reaches the GET, PUT and DELETE of one and their three
+# entries are gone. The viewer may not create one (403), so the viewer list
+# does not change, and #2419's rollout schedule and sequential entries above
+# stay. Read from fuzz_check's evaluation of local runs of both bearer passes
+# at this seed on e591ab51, with the 4.34.4 pins and the flag. The sdk pass
+# was not run with the flag; it lists no known 5xx, and its list is unchanged.
+# The lists are 141 for superuser, 214 for viewer and 9 for sdk.
+
+# Then the visual editor's page-origins check (#1545) added
+# GET /api/v1/experiments/visual/page-origins, listed from the following
+# reasoning before the pull request's own fuzz run. Only a caller who may
+# change experiments may use it, and it reads no stored row: the superuser
+# pass gets 200 for every request that passes validation, so it reaches it
+# and it is not listed; the VIEWER role gets 403 before the request is
+# validated, so it is listed for the viewer pass. It is not an SDK route, so
+# the sdk pass does not select it. As #1607 found, a new operation can change
+# the ids reused by the operations after it, which only a run can say. The
+# lists are 141 for superuser, 215 for viewer and 9 for sdk.
+
+# Then #2497 gave each metric of the experiment create and update schemas a
+# guardrail (beta). As #1607 found, a change to the requests generated for one
+# operation changes the ids Schemathesis reuses from earlier answers in the
+# operations after it: the coverage phase sends POST /api/v1/experiments/ 33
+# more requests (1,005 against 972, counted from the report's cases), and the
+# superuser pass now sends a
+# POST /api/v1/experiments/{experiment_id}/complete that names an experiment
+# the coverage phase created and started (200), so it reaches it, and that
+# entry is gone. The viewer and sdk lists do not change. Read from
+# fuzz_check's evaluation of local runs of the superuser pass at this seed: on
+# 4fe1d1f6, before #2497, it was not reached; on b4568774, 73e31fbc and
+# 3119ee98 it was, with the counts of fuzz.yml run 48275924999 on b4568774
+# (one listed but reached, no other change). The runs on 4fe1d1f6 and
+# b4568774 sent the same requests (method, path, query and body, ids aside)
+# and got the same status codes, in the same order, up to that coverage
+# phase. The lists are 140 for superuser, 215 for viewer and 9 for sdk.
+
+# Then #2013 let a superuser require approval for flag changes in an
+# environment: PUT /api/v1/environments/{environment}. The superuser pass
+# leaves it out (exclusions.toml): one request that turns approval on would
+# hold or refuse every flag change sent after it, so what the pass reaches
+# would depend on the order of its requests. So no environment requires
+# approval in the stack, and the entries above that say so still hold. Only a
+# superuser may use it: the viewer pass gets 403 for every request, so it is
+# listed for that pass. It is not an SDK route. This is reasoning, before the
+# pull request's own fuzz run; as #1607 found, a new operation can change the
+# ids reused by the operations after it, which only a run can say. The lists
+# are 140 for superuser, 216 for viewer and 9 for sdk.
+
+# Then the alert-hook receiver change added alert hooks (beta), six operations
+# under /api/v1/safety. POST /api/v1/safety/alerts/{hook_id} receives an
+# outside monitor's alert and takes the hook's own token, which no pass sends:
+# it answers 401, and 400 for a body that is not UTF-8, so neither pass
+# reaches it. The other five list, create, read, change and delete a hook, and
+# only a superuser may use them: the superuser pass reaches all five (200, 201
+# and 204), and the VIEWER role gets 403, so they are listed for the viewer
+# pass. None is an SDK route, so the sdk pass selects none. Read from
+# fuzz_check's evaluation of local runs of the superuser and viewer passes at
+# this seed on the change merged with 3119ee98 and the fix for #2497 above,
+# before #2013's environment route: no other entry moved there. With that
+# route as well, this is reasoning until the pull request's own fuzz run. The
+# lists are 141 for superuser, 222 for viewer and 9 for sdk.
 
 # --- superuser: the seeded demo administrator's bearer token ----------------
 
@@ -496,11 +587,6 @@ reason = "The handler refuses the generated values (400); ids that name no store
 pass = "superuser"
 operation = "POST /api/v1/experiments/{experiment_id}/pause"
 reason = "No request names an active experiment: every id sent that passes validation names one the handler refuses to pause (400), and the other requests fail validation (422)."
-
-[[unreached]]
-pass = "superuser"
-operation = "POST /api/v1/experiments/{experiment_id}/complete"
-reason = "No request names an active or paused experiment: every stored id sent answers 400, an id that names no stored row 404, and the other requests fail validation (422)."
 
 [[unreached]]
 pass = "superuser"
@@ -744,6 +830,11 @@ reason = "The stored id this pass sends is its own account's, which the reset re
 
 [[unreached]]
 pass = "superuser"
+operation = "GET /api/v1/results/{experiment_id}/sequential"
+reason = "Only an experiment with sequential testing enabled answers 200, and no request names one: every stored id sent names an experiment without it (404), an id that names no stored row answers 404, and the other requests fail validation (422)."
+
+[[unreached]]
+pass = "superuser"
 operation = "GET /api/v1/results/{experiment_id}/segments/{segment_id}"
 reason = "No request names a stored ID-list segment: an id that names no stored row answers 404, and the other requests fail validation (422)."
 
@@ -751,6 +842,11 @@ reason = "No request names a stored ID-list segment: an id that names no stored 
 pass = "superuser"
 operation = "POST /api/v1/rollout-schedules/"
 reason = "The handler refuses the generated values (400); ids that name no stored row answer 404 and invalid requests answer 422."
+
+[[unreached]]
+pass = "superuser"
+operation = "DELETE /api/v1/rollout-schedules/{schedule_id}"
+reason = "No request names a schedule that can be deleted: the stored schedule's id is sent only while it is active (400), the other ids name no stored schedule (404; one is a user's id), and the other requests fail validation (422)."
 
 [[unreached]]
 pass = "superuser"
@@ -786,6 +882,11 @@ reason = "Generated ids never name a stored row (404); the other requests fail v
 pass = "superuser"
 operation = "POST /api/v1/rollout-schedules/stages/{stage_id}/advance"
 reason = "Generated ids never name a stored row (404); the other requests fail validation (422)."
+
+[[unreached]]
+pass = "superuser"
+operation = "POST /api/v1/safety/alerts/{hook_id}"
+reason = "Receiving an alert takes the hook's own token, which no pass sends: it answers 401, and 400 for a body that is not UTF-8."
 
 [[unreached]]
 pass = "superuser"
@@ -925,6 +1026,11 @@ reason = "The handler refuses the generated values (400); invalid requests answe
 [[unreached]]
 pass = "superuser"
 operation = "GET /api/v1/sdk/ruleset"
+reason = "An SDK route: it takes an API key, and this pass sends a bearer token (401). The sdk pass fuzzes it."
+
+[[unreached]]
+pass = "superuser"
+operation = "GET /api/v1/sdk/relay/keys"
 reason = "An SDK route: it takes an API key, and this pass sends a bearer token (401). The sdk pass fuzzes it."
 
 [[unreached]]
@@ -1266,6 +1372,11 @@ reason = "Opening a visual draft in the editor is the dashboard's: no request ca
 
 [[unreached]]
 pass = "viewer"
+operation = "GET /api/v1/experiments/visual/page-origins"
+reason = "The VIEWER role may not change experiments, so the role check answers 403 before the request is validated."
+
+[[unreached]]
+pass = "viewer"
 operation = "POST /api/v1/visual-editor/tickets/claim"
 reason = "Sent by the page an editor link opened: no generated request gets past validation (422), a body that is not JSON answers 400, and 429 once its 10 a minute are spent."
 
@@ -1476,6 +1587,11 @@ reason = "Generated ids never name a stored row (404); the other requests fail v
 
 [[unreached]]
 pass = "viewer"
+operation = "PUT /api/v1/environments/{environment}"
+reason = "Only a superuser may change an environment's approval setting, so the VIEWER gets 403 for every request."
+
+[[unreached]]
+pass = "viewer"
 operation = "GET /api/v1/approval-requests/{request_id}"
 reason = "No environment requires approval in the stack, so no request is filed: every generated id names no stored request (404), and the other requests fail validation (422)."
 
@@ -1538,6 +1654,11 @@ reason = "The VIEWER role may not use it, so the role check answers 403."
 pass = "viewer"
 operation = "POST /api/v1/results/{experiment_id}/invalidate-cache"
 reason = "The VIEWER role may not use it, so the role check answers 403."
+
+[[unreached]]
+pass = "viewer"
+operation = "GET /api/v1/results/{experiment_id}/sequential"
+reason = "Only an experiment with sequential testing enabled answers 200, and the seed's one is never sent: every stored id sent names an experiment without it (404), an id that names no stored row answers 404, and the other requests fail validation (422)."
 
 [[unreached]]
 pass = "viewer"
@@ -1613,6 +1734,36 @@ reason = "The VIEWER role may not use it, so the role check answers 403, and a f
 pass = "viewer"
 operation = "POST /api/v1/safety/feature-flags/{feature_flag_id}/rollback"
 reason = "The VIEWER role may not use it, so the role check answers 403."
+
+[[unreached]]
+pass = "viewer"
+operation = "POST /api/v1/safety/alerts/{hook_id}"
+reason = "Receiving an alert takes the hook's own token, which no pass sends: it answers 401, and 400 for a body that is not UTF-8."
+
+[[unreached]]
+pass = "viewer"
+operation = "GET /api/v1/safety/alert-hooks"
+reason = "Only a superuser may use it, so the VIEWER role gets 403."
+
+[[unreached]]
+pass = "viewer"
+operation = "POST /api/v1/safety/alert-hooks"
+reason = "Only a superuser may use it, so the VIEWER role gets 403."
+
+[[unreached]]
+pass = "viewer"
+operation = "GET /api/v1/safety/alert-hooks/{hook_id}"
+reason = "Only a superuser may use it, so the VIEWER role gets 403."
+
+[[unreached]]
+pass = "viewer"
+operation = "PATCH /api/v1/safety/alert-hooks/{hook_id}"
+reason = "Only a superuser may use it, so the VIEWER role gets 403."
+
+[[unreached]]
+pass = "viewer"
+operation = "DELETE /api/v1/safety/alert-hooks/{hook_id}"
+reason = "Only a superuser may use it, so the VIEWER role gets 403."
 
 [[unreached]]
 pass = "viewer"
@@ -1847,6 +1998,11 @@ reason = "The handler refuses the generated values (400); invalid requests answe
 [[unreached]]
 pass = "viewer"
 operation = "GET /api/v1/sdk/ruleset"
+reason = "An SDK route: it takes an API key, and this pass sends a bearer token (401). The sdk pass fuzzes it."
+
+[[unreached]]
+pass = "viewer"
+operation = "GET /api/v1/sdk/relay/keys"
 reason = "An SDK route: it takes an API key, and this pass sends a bearer token (401). The sdk pass fuzzes it."
 
 [[unreached]]

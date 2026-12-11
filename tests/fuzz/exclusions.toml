@@ -149,3 +149,12 @@ reason = "Changes an identity provider's stored endpoints, which the sign-in cal
 operation = "GET /api/v1/auth/sso/oidc/{provider}/callback"
 passes = ["superuser", "viewer", "sdk"]
 reason = "Exchanges the sign-in code at the identity provider's stored token endpoint: a connection to that host."
+
+# --- Settings that change what the rest of the pass may do -----------------
+# The viewer pass keeps it: a VIEWER gets 403 for every request
+# (unreached.toml).
+
+[[exclude]]
+operation = "PUT /api/v1/environments/{environment}"
+passes = ["superuser", "sdk"]
+reason = "Turns approval for flag changes on for the stack: every flag change sent after it in the pass would be held or refused."

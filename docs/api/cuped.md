@@ -6,7 +6,9 @@ narrows depends on how well that history predicts the outcome. The endpoint is
 `GET /api/v1/results/{experiment_id}/cuped`. CUPED is **beta**: the endpoint is marked
 `x-stability: beta`, so its request and response may still change. In the dashboard, the results page of an
 experiment whose method is `cuped` or `cuped_plus` has a **CUPED (beta)** tab with these
-numbers; its other tabs and `GET /results/{id}` show the unadjusted ones.
+numbers; its other tabs and `GET /results/{id}` show the unadjusted ones. The method is set
+in the dashboard when the experiment is created, or on its page while it is a draft: see
+[Choosing the method](#choosing-the-method).
 
 Reference: Deng, Xu, Kohavi & Walker — *Improving the sensitivity of online controlled experiments by utilizing pre-experiment data* (WSDM 2013).
 
@@ -21,7 +23,16 @@ covariate `X` is 1 if the same user sent the metric's event in the `covariate_lo
 before their assignment, and 0 if they did not. A user with no history stays in the
 analysis with `X = 0`.
 
-Each arm's adjusted conversion rate is:
+For a revenue, count, duration or custom metric, `Y` is the user's value as
+`GET /results/{id}` reads it: the total of their events' values, or for a count metric their
+number of events, within the conversion window when the metric has one, and 0 for a user
+with none. `X` is read by the type of the metric whose event is the history: for a count
+metric the number of the user's history events, for a revenue, duration or custom metric the
+total of their values, for a conversion metric 1 or 0. A conversion metric's `X` is always 1
+or 0, whatever the type of the metric whose event is the history. Each row's `analysis` says
+which: `proportion` or `mean`.
+
+Each arm's adjusted mean (for a conversion metric, its adjusted conversion rate) is:
 
 ```text
 Y_adjusted = mean(Y) - θ × (mean(X) - overall mean(X))
@@ -30,10 +41,10 @@ Y_adjusted = mean(Y) - θ × (mean(X) - overall mean(X))
 Where:
 - `θ` is the slope of `Y` on `X`, pooled within arms over every arm of the experiment: the
   `x` coefficient of the regression `Y ~ arm + X`
-- `overall mean(X)` is the share of all assigned users with history, so the adjusted rates
-  stay on the conversion-rate scale
+- `overall mean(X)` is the mean of `X` over all assigned users (for a conversion metric, the
+  share with history), so the adjusted means stay on the outcome's scale
 
-The adjusted effect is the treatment's adjusted rate minus the control's. Its variance is
+The adjusted effect is the treatment's adjusted mean minus the control's. Its variance is
 each arm's residual variance over its size, so the more of the outcome the history
 explains, the narrower the interval. Each residual variance is a sample variance, divided
 by the arm's users minus 1.
@@ -45,8 +56,10 @@ What counts as history, per user:
 - it happened in `[assigned_at − covariate_lookback_days, assigned_at)`: an event at the
   moment of assignment is not history, and the metric's conversion window does not apply to
   history;
-- it can carry any experiment key, any flag key, or none. One event is enough; a user with
-  three copies of the same purchase still has `X = 1`;
+- it can carry any experiment key, any flag key, or none. For a conversion metric's `X` one
+  event is enough; a user with three copies of the same purchase still has `X = 1`. A count
+  or value `X` counts each stored event: a purchase stored once per key it was sent with
+  counts that many times;
 - **History counts only if the server received it before the user was assigned. Send
   history before you start the experiment. History the server receives after a user was
   assigned is ignored for that user.**
@@ -132,16 +145,31 @@ create it (`POST /api/v1/experiments/`) or while it is a draft
 | `method` | string | `none` | `none`, `cuped`, `cuped_plus` or `winsorization` |
 | `covariate_metric_id` | string | `null` | The id of one of the experiment's metrics whose `event_name` is the history to read. By default each metric's own `event_name` |
 | `covariate_lookback_days` | int | `7` | Days of history before each user's assignment, 1–90 |
-| `winsorization_percentile` | float | `99.0` | Reserved: stored and validated (50–100), but no results view clips values with it. A mean metric's numbers are the unclipped ones |
+| `winsorization_percentile` | float | `99.0` | With `method` `winsorization`, the percentile (50–100) of every assigned user's total that each user's total of a revenue, count, duration or custom metric is capped at. Read only then |
 
 - `none` applies no adjustment: `theta` is `0` and the numbers are the unadjusted ones.
 - `cuped` adjusts as described above.
 - `cuped_plus` is currently computed as `cuped`: the response's top-level `method` says
   `cuped_plus`, and each row's `method` says `cuped`.
-- `winsorization` is accepted and stored, but nothing clips values: a revenue metric's
-  `/results` numbers are the same as with `none`, a whale included. A conversion metric is
-  listed with `unavailable_reason: "winsorization_needs_mean_metric"`. To limit a whale's
-  effect today, cap or filter the value before you send the event.
+- `winsorization` caps each user's total of a revenue, count, duration or custom metric in
+  every results view: see [Winsorization](#winsorization). This view compares such a metric
+  on the capped totals without adjusting (`theta` is `0`), and lists a conversion metric
+  with `unavailable_reason: "winsorization_needs_mean_metric"`.
+
+In the dashboard, the new-experiment form has **Variance reduction (beta)** after its analysis
+settings: **None**, **CUPED (beta)** with its **History before assignment (days)**, or
+**Winsorization** with its **Cap at percentile**. A draft's page has a **CUPED and
+winsorization** section that sets the same, and for CUPED its **History**: each metric's own
+events, or one of the experiment's metrics. The section's form is offered to whoever may
+change the experiment; everyone else reads the setting there. History is chosen on a draft's
+page only, because a new experiment's metrics have no ids yet. Neither place offers
+`cuped_plus`; one set through the API shows as **CUPED+ (computed as CUPED)** and is kept by
+a save that chooses no other method. A design save and a clone keep a stored
+`covariate_metric_id` on its metric: a design save moves it to the new metric with exactly the
+same name, and a clone to its copy of that metric. It still names none of the experiment's
+metrics when a design save leaves that metric out or renames it (even by case or spaces), or
+when it named none already (an id set through the API, say): the section then says so, and
+History has to be chosen again.
 
 The demo data creates `checkout_button_color` with the method `cuped` and a 7-day
 lookback. This reads the setting the experiment stores:
@@ -161,18 +189,78 @@ missing setting, or seed a fresh database.
 
 ---
 
+## Winsorization
+
+With `method` `winsorization`, every results view of a revenue, count, duration or custom
+metric caps each user's total before it compares the variants. The cap is the
+`winsorization_percentile`-th percentile of every assigned user's total in the variants the
+view reads, users with none counted as 0, interpolated linearly between the two nearest users
+(numpy's default method). A total above the cap is set to it; a total
+equal to it, below it or negative is unchanged, so at the 100th percentile nothing changes.
+A count metric's total, its number of events, is capped the same way. A conversion metric is
+not capped. Only `method` turns it on: every stored setting carries a
+`winsorization_percentile`, 99.0 by default, which nothing else reads.
+
+| View | Whose totals set the cap |
+|------|--------------------------|
+| `GET /api/v1/results/{experiment_id}`, the export, `/bayesian` | Every assigned user |
+| `/sequential` | The control's and the treatment's users |
+| `/sample-size` | Every assigned user, when the baseline is the control's so far; the plan reads the control's capped totals. A sent baseline reads none, and `winsorization` is `null` |
+| `/daily`, `/daily-results` | Every assigned user's total by the last day; each user's total by each day is capped at it, so the last cumulative point is the capped mean the results report |
+| `?breakdown=`, `/balanced-groups`, `/segmented-results/{segment_by}` | Every assigned user, so the rows add up to the capped results |
+| `/segments/{segment_id}` | The segment's members |
+| The live results stream | The snapshot's users |
+| `/cuped` | Every assigned user, as the results; its rows are not adjusted for history |
+
+Each of those answers carries `winsorization`, `null` for a conversion metric and under any
+other method. A view with too few users still carries it, with `fewer_than_2_users`: one
+with no control, or no treatment, a breakdown with no rows, or a daily series with no day
+(an experiment never started), reads no variant.
+
+| Field | Meaning |
+|-------|---------|
+| `applied` | `true` when the cap was computed and used; `clipped_users` counts the totals set to it (0 at the 100th percentile, or when no total is above it) |
+| `percentile` | The stored `winsorization_percentile`; `null` under `config_invalid` |
+| `cap` | The percentile, in the metric's unit; `null` when none was computed. Every role that reads results sees it, as it sees the mean and `std_dev` |
+| `reason` | Why no cap was used; `null` when `applied` |
+| `variants` | Per variant read: `variant_id`, `users_with_value` (its users with a total, whatever it is) and `clipped_users` (those set to `cap`; 0 when nothing was capped). Empty when the view read no variant |
+
+| `reason` | Meaning |
+|----------|---------|
+| `cap_below_every_positive_value` | The cap is below every user's positive total, or no user has one yet: capping would set them all to one value |
+| `fewer_than_2_users` | Fewer than 2 users in the variants the view read, all of them together, none when it read no variant (unlike this view's `fewer_than_2_units`, which counts each comparison's control and treatment) |
+| `config_invalid` | The stored `variance_reduction_config` does not validate; the server logs it |
+
+Whenever it is applied, the percentile caps its share of users, however few of them have a
+total. With 15 buyers, spending 1 to 15, among 1,000 users, the 99th percentile is 5.01 and
+10 of the 15 are capped. With 10 buyers it is 0.01, below every buyer, and nothing is: the
+results page then says "Not capped: the 99th percentile of each user's total, counting users
+with none as 0, is 0.01, below every user's positive total, so capping would set them all to
+one value. A higher percentile can be set on a clone of the experiment."
+
+An experiment that stored `winsorization` before engine 1.20.0 is capped from that version on,
+started and ended ones included: see [API Stability](stability.md). This lists the ones that
+have left draft, by key and status:
+`curl -s 'localhost:8000/api/v1/experiments/?limit=500' -H "Authorization: Bearer $TOKEN" | jq -r '.items[] | select(.variance_reduction_config.method == "winsorization" and .status != "draft") | "\(.key) \(.status)"'`
+(with more than 500 experiments, repeat with `skip=500`).
+
+---
+
 ## API Reference
 
 ### GET /api/v1/results/{experiment_id}/cuped
 
-Returns one comparison per conversion metric and treatment, each against the control. It
+Returns one comparison per metric and treatment, each against the control. It
 takes no query parameters: the method comes from the experiment, the interval uses the
 experiment's stored `confidence_level`, and `corrected_p_value` applies its stored
 `correction_method` across the metric's treatments
 ([How results are judged](endpoints.md#how-results-are-judged)). Like the main results, the
 view is fixed-horizon: do not stop an experiment the first time it looks significant. A
 user who may view the experiment can read it; without that permission it answers `403`, and
-an experiment that doesn't exist answers `404`.
+an experiment that doesn't exist answers `404`. One computation of a revenue, count,
+duration or custom metric runs at a time per API process, as for segment results; another
+answers `503` with a `Retry-After` header, and an experiment whose metrics are all conversion
+metrics is answered meanwhile.
 
 ```{.bash exec}
 curl -s localhost:8000/api/v1/results/$EXP_ID/cuped \
@@ -246,9 +334,11 @@ It prints `true`. The full response:
 | `method` (top level) | The method the experiment is configured with |
 | `confidence_level`, `correction_method` | The experiment's stored settings the numbers use |
 | `covariate_lookback_days` | Days of history before each assignment that were read |
+| `analysis` | `proportion` for a conversion metric, `mean` for a revenue, count, duration or custom metric, as in `GET /results/{id}` |
+| `winsorization` | For a revenue, count, duration or custom metric under `winsorization`, how each user's total was capped: the object `GET /results/{id}` carries for the metric ([Winsorization](#winsorization)); `null` otherwise |
 | `variant_id`, `variant_name`, `control_variant_id` | The treatment, and the control it is compared with |
 | `control_sample_size`, `treatment_sample_size` | Users assigned to each, the same as `GET /results/{id}` |
-| `adjusted_control_mean`, `adjusted_treatment_mean` | The two conversion rates, adjusted for history |
+| `adjusted_control_mean`, `adjusted_treatment_mean` | The two means, adjusted for history: conversion rates, or means per assigned user in the metric's unit |
 | `adjusted_effect`, `adjusted_se` | Treatment minus control, adjusted, and its standard error |
 | `adjusted_ci_lower`, `adjusted_ci_upper` | The adjusted effect's interval at `confidence_level` |
 | `adjusted_p_value` | Two-sided p-value of the adjusted effect, before any correction |
@@ -256,7 +346,7 @@ It prints `true`. The full response:
 | `is_significant` | `corrected_p_value` (or `adjusted_p_value` when there is none) is below `1 − confidence_level` |
 | `unadjusted_effect`, `unadjusted_se` | The same comparison without CUPED |
 | `variance_reduction_pct` | `100 × (1 − adjusted variance / unadjusted variance)` of the effect. At *r* % the interval is √(1 − *r*/100) as wide: 36% means 80% as wide, worth about 1.56 times the users |
-| `theta` | The slope of the outcome on history, pooled within arms. `0` when no user (or every user) has history, and for `none` |
+| `theta` | The slope of the outcome on history, pooled within arms. `0` when history does not vary within any arm (no user has it, or every user has the same), and for `none` and `winsorization` |
 | `covariate_event_name` | The event read as history; `null` when none is read |
 | `covariate_coverage_pct` | Share of this comparison's users (control and treatment), 0–100, with history |
 | `unavailable_reason` | `null`, or why the comparison has no numbers (below) |
@@ -284,10 +374,9 @@ Three things can surprise:
 
 | Value | Meaning |
 |-------|---------|
-| `not_a_proportion_metric` | The metric is not a conversion metric; this view computes conversion metrics only |
 | `winsorization_needs_mean_metric` | The method is `winsorization`, which this view does not apply to a conversion metric |
 | `fewer_than_2_units` | The control or this treatment has fewer than 2 assigned users |
-| `no_variation` | Neither arm's outcome varies (in each arm nobody, or everybody, converted): there is no standard error to compute |
+| `no_variation` | Neither arm's outcome varies (in each arm nobody, or everybody, converted, or every user's value is the same): there is no standard error to compute |
 | `no_residual_variation` | History predicts every user's outcome exactly in both arms, so the adjusted standard error would be 0 and no p-value can be given |
 | `no_control_variant` / `no_treatment_variant` | The experiment has no control, or no treatment; the row has no variant |
 | `covariate_metric_not_found` | `covariate_metric_id` is not one of the experiment's metrics (after a `PUT` replaced them, say) |

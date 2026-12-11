@@ -23,12 +23,21 @@ event before (untagged, stored before the assignment).
   ``SufficientStatsNotComputed`` nor an unreadable stored timestamp does.
 * EM 6: ``cuped_plus`` is computed as ``cuped`` and each row says so.
 * Volume: the number of SQL statements does not grow with the users.
+* A conversion metric's rows are the numbers they were before CUPED compared
+  a mean metric, whatever the covariate metric's type: history read as 1 or
+  0, even when it is a revenue metric's and its events carry values.
+* A revenue metric beside it is compared on its values (``analysis``
+  ``mean``), and under ``winsorization`` on its capped values, unadjusted.
+* The slot: one computation of a mean metric per process; another answers
+  503 with ``Retry-After`` and records no snapshot, a conversion metric is
+  still answered, and the slot is free again after a failure.
 
 Rows created here are deleted in teardown: the shared test database is not
 truncated between tests.
 """
 
 import logging
+import math
 import os
 import time
 import uuid
@@ -90,11 +99,17 @@ def built(db_session, make_experiment):
         metrics=None,
         covariate_metric_id=None,
         history_days_before=1,
+        outcome_value=None,
+        history_value=None,
+        history_events=None,
+        winsorization_percentile=None,
     ):
         suffix = uuid.uuid4().hex[:8]
         config = {"method": method, "covariate_lookback_days": lookback}
         if covariate_metric_id is not None:
             config["covariate_metric_id"] = covariate_metric_id
+        if winsorization_percentile is not None:
+            config["winsorization_percentile"] = winsorization_percentile
         exp = make_experiment(
             name=f"CUPED {suffix}",
             key=f"cuped-{suffix}",
@@ -156,21 +171,28 @@ def built(db_session, make_experiment):
                             user_id=user,
                             experiment_id=exp.id,
                             variant_id=variant.id,
+                            value=None if outcome_value is None else outcome_value(i),
                             created_at=(assigned + timedelta(hours=1)).isoformat(),
                             updated_at=assigned + timedelta(hours=1),
                         )
                     )
                 if has_history:
-                    happened = assigned - timedelta(days=history_days_before)
-                    rows.append(
-                        Event(
-                            event_type="purchase",
-                            event_name="purchase",
-                            user_id=user,
-                            created_at=happened.isoformat(),
-                            updated_at=happened,
+                    for k in range(1 if history_events is None else history_events(i)):
+                        happened = assigned - timedelta(
+                            days=history_days_before, minutes=k
                         )
-                    )
+                        rows.append(
+                            Event(
+                                event_type="purchase",
+                                event_name="purchase",
+                                user_id=user,
+                                value=(
+                                    None if history_value is None else history_value(i)
+                                ),
+                                created_at=happened.isoformat(),
+                                updated_at=happened,
+                            )
+                        )
         db_session.add_all(rows)
         db_session.commit()
         db_session.refresh(exp)
@@ -542,29 +564,155 @@ def test_x2_no_control_and_no_treatment_are_reasons(admin_client, built):
     assert row["unavailable_reason"] == "no_treatment_variant"
 
 
-def test_x2_a_mean_metric_is_listed_with_a_reason(admin_client, built):
+#: The fields of a row that are numbers or flags (not ids or names).
+NUMBERS = (
+    "control_sample_size",
+    "treatment_sample_size",
+    "adjusted_control_mean",
+    "adjusted_treatment_mean",
+    "adjusted_effect",
+    "adjusted_se",
+    "adjusted_p_value",
+    "adjusted_ci_lower",
+    "adjusted_ci_upper",
+    "unadjusted_effect",
+    "unadjusted_se",
+    "corrected_p_value",
+    "is_significant",
+    "variance_reduction_pct",
+    "theta",
+    "unavailable_reason",
+)
+
+#: A revenue metric on the conversion metric's event, beside it.
+WITH_REVENUE = [
+    ("Purchase", "purchase", MetricType.CONVERSION),
+    ("Revenue", "purchase", MetricType.REVENUE),
+]
+
+
+def _spend(i):
+    """The value of the purchase of a user's index ``i``."""
+    return 10.0 + i % 7
+
+
+@pytest.mark.regression
+def test_x2_a_mean_metric_is_compared_beside_a_conversion_metric(admin_client, built):
+    """The revenue metric on the same event is compared on each assigned
+    user's total (0 for a user with none); the conversion metric's row is
+    the numbers of the conversions alone, as before."""
     exp = built(
         TWO,
-        metrics=[
-            ("Purchase", "purchase", MetricType.CONVERSION),
-            ("Revenue", "purchase", MetricType.REVENUE),
-        ],
+        metrics=WITH_REVENUE,
+        outcome_value=_spend,
+        history_value=lambda i: 5.0 + i % 3,
     )
 
     rows = {r["metric_name"]: r for r in _get(admin_client, exp)["metrics"]}
 
-    assert rows["Revenue"]["unavailable_reason"] == "not_a_proportion_metric"
-    assert rows["Revenue"]["adjusted_effect"] is None
-    assert rows["Purchase"]["unavailable_reason"] is None
+    revenue = rows["Revenue"]
+    assert revenue["unavailable_reason"] is None
+    assert (revenue["analysis"], revenue["winsorization"]) == ("mean", None)
+    means = {
+        name: math.fsum(_spend(i) for i in range(arm.converted)) / arm.n
+        for name, arm in TWO.items()
+    }
+    assert revenue["unadjusted_effect"] == pytest.approx(
+        means["treatment"] - means["control"], rel=1e-12
+    )
+    assert revenue["theta"] != 0.0
+    assert revenue["covariate_coverage_pct"] == 30.0
+    purchase = rows["Purchase"]
+    [want] = _expected(TWO)
+    assert {k: purchase[k] for k in NUMBERS} == {k: want[k] for k in NUMBERS}
+    assert (purchase["analysis"], purchase["winsorization"]) == ("proportion", None)
 
 
-def test_x3_a_covariate_metric_that_is_not_the_experiments(admin_client, built):
-    exp = built(TWO, covariate_metric_id=str(uuid.uuid4()))
+@pytest.mark.regression
+def test_history_with_no_value_or_beyond_the_bound_is_x_zero_and_still_covered(
+    admin_client, built
+):
+    """The revenue metric is its own covariate: half its users with history
+    sent it with no value, half with a value above 10^12 (as rows stored
+    before the bound hold), which adds nothing.  Each is X = 0 and still has
+    history: coverage 30%, theta 0."""
+    exp = built(
+        TWO,
+        metrics=WITH_REVENUE,
+        outcome_value=_spend,
+        history_value=lambda i: None if i % 2 else 2e12,
+    )
 
-    [row] = _get(admin_client, exp)["metrics"]
+    rows = {r["metric_name"]: r for r in _get(admin_client, exp)["metrics"]}
 
-    assert row["unavailable_reason"] == "covariate_metric_not_found"
-    assert row["adjusted_effect"] is None
+    revenue = rows["Revenue"]
+    assert revenue["unavailable_reason"] is None
+    assert revenue["covariate_coverage_pct"] == 30.0
+    assert (revenue["theta"], revenue["variance_reduction_pct"]) == (0.0, 0.0)
+    assert revenue["adjusted_effect"] == revenue["unadjusted_effect"]
+
+
+@pytest.mark.regression
+def test_a_conversion_metric_reads_history_as_1_or_0_whatever_the_covariate(
+    admin_client, built, db_session
+):
+    """The covariate metric is a revenue metric on the same event, whose
+    history events are worth 5, 6 or 7 (never 1) and come twice for every
+    third user: the conversion metric's rows are the sums of 0/1 history,
+    exactly as before CUPED compared a mean metric."""
+    exp = built(
+        TWO,
+        metrics=WITH_REVENUE,
+        history_value=lambda i: 5.0 + i % 3,
+        history_events=lambda i: 2 if i % 3 == 0 else 1,
+    )
+    revenue = next(m for m in exp.metric_definitions if m.name == "Revenue")
+    exp.variance_reduction_config = {
+        "method": "cuped",
+        "covariate_metric_id": str(revenue.id),
+    }
+    db_session.commit()
+
+    rows = {r["metric_name"]: r for r in _get(admin_client, exp)["metrics"]}
+
+    purchase = rows["Purchase"]
+    [want] = _expected(TWO)
+    assert {k: purchase[k] for k in NUMBERS} == {k: want[k] for k in NUMBERS}
+    assert purchase["covariate_coverage_pct"] == 30.0
+    assert purchase["covariate_event_name"] == "purchase"
+    assert purchase["analysis"] == "proportion"
+
+
+#: test_x3's experiments: a conversion metric alone, and a revenue metric beside
+#: it, with spend and history that would give the revenue row numbers.
+X3_CASES = {
+    "conversion": ({}, {"Purchase": "proportion"}),
+    "revenue": (
+        {
+            "metrics": WITH_REVENUE,
+            "outcome_value": _spend,
+            "history_value": lambda i: 5.0 + i % 3,
+        },
+        {"Purchase": "proportion", "Revenue": "mean"},
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(X3_CASES))
+def test_x3_a_covariate_metric_that_is_not_the_experiments(admin_client, built, case):
+    """A covariate that names none of the experiment's metrics lists every
+    row with covariate_metric_not_found and no numbers, a revenue metric's
+    as much as a conversion metric's."""
+    kwargs, analyses = X3_CASES[case]
+    exp = built(TWO, covariate_metric_id=str(uuid.uuid4()), **kwargs)
+
+    rows = _get(admin_client, exp)["metrics"]
+
+    assert {row["metric_name"]: row["analysis"] for row in rows} == analyses
+    assert len(rows) == len(analyses)
+    for row in rows:
+        assert row["unavailable_reason"] == "covariate_metric_not_found", row
+        assert row["adjusted_effect"] is None
 
 
 def test_x3_a_covariate_metric_of_the_experiment_is_read(
@@ -811,25 +959,102 @@ def test_winsorization_on_a_conversion_metric_is_a_reason_not_zeroed(
 
 
 @pytest.mark.regression
-def test_winsorization_on_a_revenue_metric_is_listed_as_not_a_proportion_metric(
+def test_winsorization_on_a_revenue_metric_compares_the_capped_values(
     admin_client, built
 ):
-    """Under ``winsorization`` this view still computes conversion metrics only:
-    a revenue metric is listed with the reason every mean metric gets, not
-    with numbers cut at a percentile (#1735)."""
+    """Under ``winsorization`` a revenue metric is compared unadjusted on each
+    user's total capped as ``/results`` caps it: the same object, the same
+    means; the conversion metric beside it is listed with its reason."""
     exp = built(
         TWO,
         method="winsorization",
-        metrics=[
-            ("Purchase", "purchase", MetricType.CONVERSION),
-            ("Revenue", "purchase", MetricType.REVENUE),
-        ],
+        winsorization_percentile=95.0,
+        metrics=WITH_REVENUE,
+        outcome_value=lambda i: 10.0 + i,
     )
 
     body = _get(admin_client, exp)
+    results = admin_client.get(f"/api/v1/results/{exp.id}", params={"use_cache": False})
+    assert results.status_code == 200, results.text
 
     rows = {r["metric_name"]: r for r in body["metrics"]}
+    revenue = rows["Revenue"]
+    headline = next(
+        m for m in results.json()["metrics"] if m["metric_name"] == "Revenue"
+    )
+    means = {v["variant_name"]: v["mean"] for v in headline["variants"]}
     assert body["method"] == "winsorization"
-    assert rows["Revenue"]["unavailable_reason"] == "not_a_proportion_metric"
-    assert rows["Revenue"]["adjusted_effect"] is None
-    assert rows["Revenue"]["adjusted_control_mean"] is None
+    assert revenue["winsorization"] == headline["winsorization"]
+    assert revenue["winsorization"]["applied"] is True
+    assert sum(v["clipped_users"] for v in revenue["winsorization"]["variants"]) > 0
+    assert revenue["adjusted_control_mean"] == pytest.approx(
+        means["control"], rel=1e-12
+    )
+    assert revenue["adjusted_treatment_mean"] == pytest.approx(
+        means["treatment"], rel=1e-12
+    )
+    assert revenue["adjusted_effect"] == revenue["unadjusted_effect"]
+    assert (revenue["theta"], revenue["method"]) == (0.0, "winsorization")
+    assert revenue["covariate_coverage_pct"] is None
+    purchase = rows["Purchase"]
+    assert purchase["unavailable_reason"] == "winsorization_needs_mean_metric"
+    assert purchase["winsorization"] is None
+
+
+# ---------------------------------------------------------------------------
+# One computation of a mean metric at a time
+# ---------------------------------------------------------------------------
+
+
+def _snapshots(db_session, exp):
+    db_session.expire_all()
+    return (
+        db_session.query(AnalysisSnapshot)
+        .filter(AnalysisSnapshot.experiment_id == exp.id)
+        .count()
+    )
+
+
+@pytest.mark.regression
+def test_a_busy_slot_answers_503_for_a_mean_metric_only(
+    admin_client, built, db_session
+):
+    """While another computation of a mean metric holds the slot, a revenue
+    metric's request answers 503 with Retry-After and records no snapshot;
+    a request whose metrics are all conversion metrics is answered."""
+    mean = built(TWO, metrics=WITH_REVENUE, outcome_value=_spend)
+    conversion = built(TWO)
+    before = _snapshots(db_session, mean)
+
+    assert results_module.CUPED_MEAN_SLOT.acquire(blocking=False)
+    try:
+        busy = admin_client.get(URL.format(mean.id))
+        other = admin_client.get(URL.format(conversion.id))
+    finally:
+        results_module.CUPED_MEAN_SLOT.release()
+
+    assert busy.status_code == 503, busy.text
+    assert "Retry-After" in busy.headers
+    assert busy.json()["detail"] == results_module.CUPED_MEAN_BUSY
+    assert _snapshots(db_session, mean) == before
+    assert other.status_code == 200, other.text
+    again = admin_client.get(URL.format(mean.id))
+    assert again.status_code == 200, again.text
+    assert _snapshots(db_session, mean) == before + 1
+
+
+@pytest.mark.regression
+def test_the_slot_is_free_again_after_a_failure(admin_client, built, monkeypatch):
+    exp = built(TWO, metrics=WITH_REVENUE, outcome_value=_spend)
+
+    def explode(*args, **kwargs):
+        raise RuntimeError("explode")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(results_module, "cuped_mean_metric_result", explode)
+        failed = admin_client.get(URL.format(exp.id))
+    assert failed.status_code == 500
+
+    assert admin_client.get(URL.format(exp.id)).status_code == 200
+    assert results_module.CUPED_MEAN_SLOT.acquire(blocking=False)
+    results_module.CUPED_MEAN_SLOT.release()

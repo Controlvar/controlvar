@@ -177,8 +177,9 @@ def always_valid_interval(
 
     Centred on the observed difference, with the normal-mixture half-width of
     ``SequentialTestingService`` at ``TAU_SQUARED`` and ``ALPHA`` on the
-    Agresti-Caffo variance.  The plug-in variance ``/sequential`` uses is not:
-    with a small, low-rate arm it is too small and the sequence undercovers.
+    Agresti-Caffo variance alone.  ``/sequential`` no longer uses that
+    variance alone: since #2513 it takes the larger of it and the pooled
+    variance (``SequentialTestingService.difference_variance``).
     """
     _, variance = agresti_caffo(n_h, x_h, n_r, x_r)
     d = x_r / n_r - x_h / n_h

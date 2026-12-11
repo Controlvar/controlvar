@@ -8,13 +8,15 @@ segments, creating and deleting users, changes to a user's name, email address, 
 password, role, superuser flag or active status, signing in with a password or through
 Cognito (`POST /auth/token`; a sign-in through the Cognito Hosted UI does not pass through
 the API and is not recorded),
-safety rollbacks and saves of the global safety settings, and erasing one app user's data. In the full profile it also records custom roles defined, changed,
+safety rollbacks, saves of the global safety settings, alert hooks created, changed and
+deleted, and erasing one app user's data. In the full profile it also records custom roles defined, changed,
 deleted, assigned and revoked, direct permissions granted and revoked, a workspace
 member's role changes, and single sign-on (SSO) sign-ins.
 [Action Types](#action-types) lists every action and when it is written.
 
 It also records the changes the platform makes on its own: scheduled experiment starts and
-ends, rollout stages the rollout scheduler starts, rollbacks the safety monitor makes, a
+ends, rollout stages the rollout scheduler starts, rollbacks the safety monitor makes, the
+rollbacks and rollout schedule pauses an alert hook makes on an outside monitor's alert, a
 user's first Cognito or SSO sign-in, and role changes Cognito group sync and SSO sign-in
 make. Those role changes are written by a
 [system actor](#changes-the-platform-makes-on-its-own). The Quick Start's demo data
@@ -124,7 +126,7 @@ Query the audit log with filters. The URL ends with a slash; without it the API 
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `entity_type` | string | `feature_flag`, `experiment`, `user`, `role`, `permission`, `safety_config`, `rollout_schedule`, `api_key`, `holdout`, `mutual_exclusion_group`, `segment`, `app_user` |
+| `entity_type` | string | `feature_flag`, `experiment`, `user`, `role`, `permission`, `safety_config`, `rollout_schedule`, `api_key`, `holdout`, `mutual_exclusion_group`, `segment`, `app_user`, `environment` |
 | `entity_id` | UUID | Filter by specific entity ID |
 | `action_type` | string | Filter by action (see Action Types below) |
 | `user_id` | UUID | Filter by the user who performed the action |
@@ -295,8 +297,8 @@ writes it in the same transaction as the change; the
 written. An update records only the fields that changed, as
 `old_value` and `new_value` JSON; a create records the new entity's identifying fields in
 `new_value`, and a delete the old ones in `old_value`. Descriptions, hypotheses, targeting
-rules, segment rules, variants, a flag's values and split, the value a flag is required to
-serve, metrics, an experiment's analysis
+rules, segment rules, variants, a flag's values, split and tags, the value a flag is
+required to serve, metrics, an experiment's analysis
 configurations
 (`variance_reduction_config` for CUPED, `sequential_testing_config`, `bayesian_config`)
 and a visual experiment's pages, goals and page changes (`visual_config`,
@@ -308,13 +310,17 @@ No entry holds a password, a token, any part of an API key, or a request body.
 
 | Action Type | Entity | Written when |
 |-------------|--------|--------------|
-| `feature_flag_create` | `feature_flag` | `POST /feature-flags/` |
+| `feature_flag_create` | `feature_flag` | `POST /feature-flags/`. A flag created with tags names them in `new_value.changed_fields`, never their text |
 | `feature_flag_update` | `feature_flag` | `PUT /feature-flags/{id}`; `/unarchive`; bulk `archive`; every change to one of the flag's rollout schedules or stages (`reason` is `rollout schedule <change>`, such as `rollout schedule activated`) |
 | `feature_flag_update` | `feature_flag` | `PUT /feature-flags/{id}/environments/production` and a promotion into production (beta), with what `PUT /feature-flags/{id}` records |
 | `feature_flag_update` | `feature_flag` | `PUT /feature-flags/{id}/prerequisites` (beta) changes the flags a flag requires; the same list again writes none. `old_value` and `new_value` hold `prerequisites`, the keys of the flags required, only when those keys changed; `new_value.changed_fields` names `prerequisites` for every change, including one to the value a flag is required to serve |
 | `feature_flag_update` | `feature_flag` | Bulk `archive` of a flag that was on in staging or development, which turns it off there: `old_value` and `new_value` are then `{"status", "environments"}`, with the `is_active` of each of those environments |
 | `feature_flag_environment_update` | `feature_flag` | `PUT /feature-flags/{id}/environments/{environment}` (beta) changes a flag's settings in staging or development. `old_value` and `new_value` name the `environment` and what changed of `is_active`, `rollout_percentage` and `configured` (whether the flag had settings there); a change of rules is named in `changed_fields` |
 | `feature_flag_promote` | `feature_flag` | `POST /feature-flags/{id}/environments/{target}/promote` (beta) copies a flag's settings from one environment into another. `old_value` and `new_value` are as for `feature_flag_environment_update`, with `from` and `to` |
+| `approval_request_create` | `feature_flag` | `PUT /feature-flags/{id}/environments/{environment}` or a promotion (beta) files a change in an environment that requires approval. `new_value` is `{"approval_request", "environment", "changes"}`, with `from` for a promotion; rules and a split are named in `changed_fields`, never stored |
+| `approval_request_approve`, `approval_request_reject`, `approval_request_cancel` | `feature_flag` | `POST /approval-requests/{id}/approve`, `/reject`, `/cancel` (beta). `old_value` names the request and its status `pending`, and `new_value` the request, its new status and what it changes. Approving also writes the applied change's own entries, with the approver as the actor and a `reason` that names the request |
+| `approval_request_fail` | `feature_flag` | Approving a request that cannot be applied as it was reviewed: the environment's settings changed since, or the change is refused now. Nothing is applied, and the request's status becomes `failed` |
+| `environment_policy_update` | `environment` | `PUT /environments/{environment}` (beta) turns approval on or off there, or changes who approves. `old_value` and `new_value` are `{"requires_approval", "approver_role"}`. A call that changes nothing writes no entry |
 | `feature_flag_delete` | `feature_flag` | `DELETE /feature-flags/{id}`. When the flag had staging or development settings, `old_value` carries `environments`, each one's `is_active` and `rollout_percentage` |
 | `feature_flag_activate`, `feature_flag_deactivate` | `feature_flag` | `/activate`, `/deactivate`, when the status changes |
 | `toggle_enable`, `toggle_disable` | `feature_flag` | A flag is turned on or off (`/toggle`, `/enable`, `/disable`, or bulk `enable`/`disable`); `old_value` and `new_value` are the status |
@@ -342,9 +348,13 @@ No entry holds a password, a token, any part of an API key, or a request body.
 | `user_login` | `user` | Signing in with a password (`POST /auth/login`, or `POST /auth/token` with `AUTH_PROVIDER=local`); `new_value` is `{"provider": "local"}`. For an account with two-step sign-in on, the entry is written by the code step, `POST /auth/mfa/verify`, and `new_value` is `{"provider": "local", "second_step"}`, `totp` or `recovery`. A password change through `POST /users/me/password` that answers a new access token writes one too, with `new_value` `{"provider": "local", "via": "password_change"}`; a change that answers `204` writes none |
 | `user_login` | `user` | Signing in through Cognito (`POST /auth/token` with the Cognito provider) as a user who already has an account; `new_value` is `{"provider": "cognito"}`. A user's first Cognito sign-in writes no `user_login`: their account is created by the first request they make with the token, which writes `user_create`. A sign-in through the Cognito Hosted UI does not pass through this API and writes nothing |
 | `safety_rollback` | `feature_flag` | A safety rollback, manual (`POST /safety/feature-flags/{id}/rollback`, by the calling user) or by the safety monitor. `new_value` is `{"trigger_type", "previous_percentage", "new_percentage", "deactivated", "paused_schedules"}`; `reason` is the rollback's reason. It appears in the flag's history |
+| `safety_rollback` | `feature_flag` | An alert hook's rollback (`POST /safety/alerts/{hook_id}`), by `system:alert-hook`, with `trigger_type` `alert_hook` and the `reason` `Alert <alert_id> from alert hook '<name>'`. A schedule the alert pauses on a flag with nothing to lower is a `feature_flag_update` by `system:alert-hook`, `reason` `rollout schedule paused:` and the same words. The alert's `title` is in neither |
+| `alert_hook_create`, `alert_hook_update`, `alert_hook_delete` | `alert_hook` | `POST /safety/alert-hooks`, `PATCH /safety/alert-hooks/{id}` and `DELETE /safety/alert-hooks/{id}` (beta), by the calling superuser. `old_value` and `new_value` are `{"name", "environment", "flag_ids", "tags", "rollback_percentage", "is_active"}`, an update's only what changed; never the hook's token or its digest |
 | `safety_config_update` | `safety_config` | `POST /safety/settings` saves the global safety settings; one entry per save, by the calling superuser, whether or not a value changed. `old_value` and `new_value` are `{"enable_automatic_rollbacks", "default_metrics"}`; `old_value` is empty when the save creates the settings. A refused or invalid save writes none. A flag's own safety config (`POST /safety/feature-flags/{id}/config`) writes none |
 | `app_user_erase_started`, `app_user_erased` | `app_user` | `POST /admin/app-users/erase` (beta), by the calling superuser: one entry when the call starts, before anything is deleted, and one when it finishes, both with the response's `receipt_id` as `entity_id` and `app user` as `entity_name`. `app_user_erased`'s `new_value` is `{"deleted", "ids_erased", "complete"}`: counts only, never the id. A start entry with no finish entry: the call did not finish; some rows may be gone, or none. See [Erase one app user's data](erase-user-data.md#the-record) |
 | `experiment_start`, `experiment_complete` | `experiment` | The experiment scheduler starts an experiment at its start date or scheduled resume, or completes it at its end date (also when `POST /experiments/schedules/process` runs it). `reason` is `scheduled start`, `scheduled resume` or `scheduled end` |
+| `guardrail_breached`, `guardrail_not_measured` | `experiment` | The experiment scheduler's check of a metric's guardrail (beta) changes its state and reason to `breached`, or to `not_measured` with a reason other than `not_checked_yet`: one entry each time. `new_value` is `{"guardrail_id", "state", "reason"}`; `reason` names the guardrail's id and its metric |
+| `experiment_pause` | `experiment` | A guardrail whose `action` is `pause` is breached and pauses the experiment, once. `reason` names the guardrail's id and its metric |
 | `feature_flag_update` | `feature_flag` | The rollout scheduler starts a rollout stage and sets the flag's rollout percentage. `reason` is `rollout schedule stage started` |
 | `user_create` | `user` | A user's first Cognito sign-in creates their account. The actor is the new user; `reason` is `first sign-in` |
 | `role_assign` | `user` | Cognito group sync (`SYNC_ROLES_ON_LOGIN`) changes a user's role or superuser flag when they sign in; `old_value` and `new_value` are `{"role", "is_superuser"}` |
@@ -388,13 +398,14 @@ these reserved values:
 
 | `user_email` | Written by |
 |--------------|------------|
-| `system:experiment-scheduler` | The experiment scheduler: scheduled starts, resumes and ends, and each visual editor session a scheduled start closes |
+| `system:experiment-scheduler` | The experiment scheduler: scheduled starts, resumes and ends, each visual editor session a scheduled start closes, and each guardrail alert and guardrail pause |
 | `system:rollout-scheduler` | The rollout scheduler: each rollout stage it starts |
 | `system:safety-monitor` | The safety monitor: each automatic rollback |
 | `system:cognito-sync` | Cognito group sync: each role or superuser flag change |
 | `system:sso-sync` | SSO sign-in (full profile): each role change from a mapped group |
 | `system:operator-cli` | An operator's command, `python -m backend.app.db.two_factor_reset`: each account whose two-step sign-in it resets |
 | `system:visual-editor` | The visual editor's sign-in: each editor link that came back after it was used, and each editor session that closes because of it |
+| `system:alert-hook` | An alert hook: each flag it rolls back and each rollout schedule it pauses on an outside monitor's alert; `reason` names the alert and the hook |
 
 An entry is automatic only when `user_id` is empty **and** `user_email` is one of these
 values. Deleting a user also empties `user_id` on their entries, but keeps their own
@@ -414,7 +425,7 @@ entry. No entry ever holds:
   reason, never the code);
 - request bodies, IP addresses or user agents;
 - the contents of descriptions, hypotheses, targeting rules, segment rules, variants, a
-  flag's values and split, the value a flag is required to serve, metrics, an experiment's CUPED, sequential testing and Bayesian configurations, and a
+  flag's values, split and tags, the value a flag is required to serve, metrics, an experiment's CUPED, sequential testing and Bayesian configurations, and a
   visual experiment's pages, goals and page changes (a change to one is named under
   `changed_fields`);
 - error text;
@@ -428,6 +439,7 @@ Whether a change is kept when its entry cannot be written depends on where it is
 |-------|--------------------------------|
 | A feature flag created, changed (in any environment), promoted, deleted, activated, deactivated, unarchived, toggled, enabled or disabled, or a bulk toggle | Nothing is saved and the response is `500` with a request ID; a bulk toggle saves none of its flags. Resend it once the problem is fixed |
 | Rollout schedule and stage changes (recorded on the flag) | Nothing is saved and the response is `500`; resend it once the problem is fixed |
+| An approval request filed, approved, rejected or cancelled, or the approval setting of an environment changed | Nothing is saved and the response is `500`: a request is not filed, or stays pending (an approved one with its change not applied), and the setting is as it was. Resend it once the problem is fixed |
 | Any other route (the other route actions above) | The change is kept and the response is `2xx`; there is no entry |
 | A change to a user's name, email address, username, password, role, superuser flag or active status | Nothing is saved and the response is `500`; resend it once the problem is fixed |
 | Two-step sign-in turned on or off, a recovery code used or renewed, or a reset by `python -m backend.app.db.two_factor_reset` | Nothing is saved: the change and its entry are kept or lost together. The reset command says `Nothing was changed.` and exits with status 2 |

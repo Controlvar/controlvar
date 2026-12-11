@@ -806,3 +806,204 @@ by = [
     "test:backend/tests/unit/infrastructure/test_proxy_headers_trust.py::test_the_dashboard_access_log_ends_with_the_x_forwarded_for_it_received",
     "test:backend/tests/unit/infrastructure/test_proxy_trust.py::test_the_start_up_line_says_what_is_believed",
 ]
+
+[[unit]]
+text = "The flag relay, once you turn it on, publishes a second."
+by = [
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestService::test_the_port_defaults_to_loopback",
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestProfile::test_the_relay_is_in_the_relay_profile_only",
+]
+
+[[unit]]
+text = "COMPOSE_PROFILES, CONTROLVAR_SERVER_KEY, RELAY_SERVER_HOST, RELAY_MAX_STALE_SECONDS, RELAY_BIND, RELAY_PORT | the flag relay, off by default: see Flag relay (beta)"
+by = [
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestService::test_every_setting_is_in_the_example",
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestService::test_the_environment",
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestService::test_the_port_defaults_to_loopback",
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestProfile::test_the_default_profile_is_the_four_services",
+]
+
+[[unit]]
+text = "Flag relay (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The flag relay answers your applications' feature flag checks from a copy of the server's ruleset, also while the API is down, and passes their other requests on to the API."
+by = [
+    "test:relay/tests/test_store.py::test_a_relay_restarted_while_the_server_is_down_answers_from_its_files",
+    "test:relay/tests/test_forwarding.py::test_each_forwarded_row_reaches_the_server_unchanged_and_once",
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestJob::test_the_answers_with_the_api_up_stopped_and_after_a_restart",
+    "workflow:compose-production.yml",
+]
+
+[[unit]]
+text = "Flag relay (beta) says what it answers and what it forwards."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "compose.yml runs it as the relay service, from ghcr.io/controlvar/controlvar-relay, under the Compose profile relay: without that profile, up and pull leave it alone."
+by = [
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestName::test_the_relays_repository_is_the_apis_plus_relay",
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestProfile::test_the_relay_is_in_the_relay_profile_only",
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestProfile::test_the_default_profile_is_the_four_services",
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestConfigCheck::test_the_default_profile_passes_with_four_images",
+    "workflow:compose-production.yml",
+]
+
+[[unit]]
+text = "That image is published from the release that turns its publishing on; until then the profile needs it built locally from a clone (relay/Dockerfile, from the repository root) under the name compose.yml gives it."
+by = [
+    "test:backend/tests/unit/infrastructure/test_relay_image.py::test_relay_publish_runs_only_when_published_and_the_tree_has_the_relay",
+    "test:backend/tests/unit/infrastructure/test_relay_image.py::test_relay_publish_is_one_literal_set_only_in_the_workflow_env",
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestJob::test_the_build_is_retagged_to_the_name_compose_resolves",
+    "workflow:compose-production.yml",
+]
+
+[[unit]]
+text = "rm keeps the volume, which still holds every flag's rules: docker volume ls lists it, with a name that ends in _relay_data, and docker volume rm with that name deletes it."
+by = ["exempt:third-party"]
+
+[[unit]]
+text = "Turn it on after the first start, because its key comes from the running server."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Sign in and create an API key in the environment the relay serves, with the sdk:ruleset scope; its owner must be able to change feature flags."
+by = [
+    "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_without_the_scope_the_relays_key_is_refused_403",
+    "test:relay/tests/test_polls.py::test_each_poll_sends_the_relays_key_its_host_and_the_ruleset_asks_for_schema_2",
+]
+
+[[unit]]
+text = "Then add these lines to .env, with that key in the second:"
+by = ["test:backend/tests/unit/infrastructure/test_relay_compose.py::TestJob::test_the_readme_lines_are_the_ones_the_job_appends"]
+
+[[unit]]
+text = "and run docker compose up -d --wait again."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "RELAY_SERVER_HOST is the host name of your PUBLIC_BASE_URL, localhost for http://localhost:8080."
+by = [
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestJob::test_the_readme_lines_are_the_ones_the_job_appends",
+    "workflow:compose-production.yml",
+]
+
+[[unit]]
+text = "The relay reaches the API at http://api:8000 and sends that host name, because the API answers for no other."
+by = [
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestService::test_the_environment",
+    "test:relay/tests/test_settings.py::test_the_host_setting_replaces_the_host",
+    "test:backend/tests/unit/middleware/test_trusted_host.py::test_host_is_checked",
+    "workflow:compose-production.yml",
+]
+
+[[unit]]
+text = "Without it the relay is not ready, and curl -s http://127.0.0.1:8081/health names the setting."
+by = [
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestJob::test_the_host_is_refused_first_naming_the_setting",
+    "test:relay/tests/test_polls.py::test_a_transient_failure_keeps_what_is_held",
+    "workflow:compose-production.yml",
+]
+
+[[unit]]
+text = "The relay listens on 127.0.0.1:8081 by default (RELAY_BIND, RELAY_PORT)."
+by = [
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestService::test_the_port_defaults_to_loopback",
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestConfigCheck::test_the_relay_off_loopback_or_its_port_fails",
+    "workflow:compose-production.yml",
+]
+
+[[unit]]
+text = "Point an SDK's base URL at it through your TLS reverse proxy, with the application's own key: the relay has no rate limit of its own."
+by = ["exempt:advice"]
+
+[[unit]]
+text = "This file passes it no CORS_ORIGINS, so it sends browsers no CORS headers, and no refresh interval, so it asks the API for changes every 30 seconds, give or take 10%."
+by = [
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestService::test_the_environment",
+    "test:relay/tests/test_cors.py::test_an_unlisted_sites_answer_has_no_cors_header",
+    "test:relay/tests/test_settings.py::test_the_defaults",
+    "test:relay/tests/test_polls.py::test_the_delays_are_the_interval_with_jitter_and_an_exact_capped_backoff",
+]
+
+[[unit]]
+text = "RELAY_MAX_STALE_SECONDS limits the age of the ruleset it answers from; empty, the default, sets no limit."
+by = [
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestService::test_the_environment",
+    "test:relay/tests/test_settings.py::test_an_empty_optional_setting_is_its_default",
+    "test:relay/tests/test_polls.py::test_past_the_stale_limit_nothing_is_answered_and_within_it_everything_is",
+    "test:relay/tests/test_polls.py::test_with_no_stale_limit_the_relay_answers_however_old",
+]
+
+[[unit]]
+text = "The relay keeps its ruleset and key list in the relay_data volume, so it also answers after a restart while the API is down."
+by = [
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestService::test_the_volume_is_named_and_at_the_images_data_directory",
+    "test:relay/tests/test_store.py::test_a_relay_restarted_while_the_server_is_down_answers_from_its_files",
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestJob::test_the_answers_with_the_api_up_stopped_and_after_a_restart",
+    "workflow:compose-production.yml",
+]
+
+[[unit]]
+text = "Keep that volume and .env as you keep the key: they hold every flag's rules."
+by = ["exempt:advice"]
+
+[[unit]]
+text = "docker compose down -v deletes the volume."
+by = [
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestJob::test_the_stop_checks_each_print_a_line",
+    "workflow:compose-production.yml",
+]
+
+[[unit]]
+text = "The relay runs as user and group 10001, which own the volume; a directory mounted in its place must be owned by 10001:10001 with mode 0700."
+by = [
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestService::test_the_image_user_owns_the_data_directory",
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestService::test_no_user_and_nothing_it_waits_for",
+    "test:relay/tests/test_settings.py::test_the_data_directory_must_be_the_relays_own_and_not_a_link",
+    "test:relay/tests/test_settings.py::test_the_data_directory_must_be_a_directory_only_the_relay_can_write",
+    "workflow:compose-production.yml",
+]
+
+[[unit]]
+text = "With the profile on, each docker compose up -d --wait on this page also waits for the relay to be ready."
+by = [
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestHealthcheck::test_it_is_the_images_command_reading_ready",
+    "test:relay/tests/test_health.py::test_nothing_held_is_not_ready",
+    "workflow:compose-production.yml",
+]
+
+[[unit]]
+text = "If the API refuses the relay's key, the relay tries it again only after 10 minutes: fix the key in .env and run docker compose up -d --wait again."
+by = [
+    "test:relay/tests/test_polls.py::test_the_relays_key_refused_drops_both_documents_for_ten_minutes",
+    "test:relay/tests/test_health.py::test_the_relays_key_refused_is_not_ready",
+]
+
+[[unit]]
+text = "To turn the relay off, run docker compose rm -sf relay before you delete the lines: without COMPOSE_PROFILES=relay, down, down -v and --remove-orphans leave its container and its volume in place."
+by = ["exempt:third-party"]
+
+[[unit]]
+text = "With the flag relay on, relay is a fifth, also healthy."
+by = [
+    "test:backend/tests/unit/infrastructure/test_production_compose.py::TestUpgrade::test_the_verify_step_counts_every_service",
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestHealthcheck::test_it_is_the_images_command_reading_ready",
+]
+
+[[unit]]
+text = "Then it turns on the flag relay with the lines of Flag relay (beta) and that change's relay image."
+by = [
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestJob::test_the_readme_lines_are_the_ones_the_job_appends",
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestJob::test_the_build_is_retagged_to_the_name_compose_resolves",
+    "workflow:compose-production.yml",
+]
+
+[[unit]]
+text = "Without RELAY_SERVER_HOST the relay must not turn ready; with it, a flag through the relay must equal the API's answer, also with the API stopped, and after the relay restarts with the API still stopped."
+by = [
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestJob::test_the_host_is_refused_first_naming_the_setting",
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestJob::test_the_answers_with_the_api_up_stopped_and_after_a_restart",
+    "workflow:compose-production.yml",
+]

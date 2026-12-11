@@ -34,6 +34,13 @@ from backend.app.schemas.experiment import (
 from backend.app.schemas.split_url_config import split_url_config_problem
 from backend.app.schemas.variance_reduction import VarianceReductionConfig
 from backend.app.services.audit_service import AuditService
+from backend.app.services.experiment_guardrails import (
+    DEFINITION_FIELDS,
+    add_guardrails,
+    guardrail_response,
+    guardrails_of,
+    stored_guardrails,
+)
 from backend.app.services.visual import (
     STARTED,
     design_etag,
@@ -689,7 +696,7 @@ class ExperimentService:
                 query = query.order_by(sort_field.desc())
 
         experiments = query.offset(skip).limit(limit).all()
-        return [self._experiment_to_dict(exp) for exp in experiments]
+        return self._experiments_to_dicts(experiments)
 
     def get_experiments_by_owner(
         self,
@@ -754,7 +761,7 @@ class ExperimentService:
                 query = query.order_by(sort_field.desc())
 
         experiments = query.offset(skip).limit(limit).all()
-        return [self._experiment_to_dict(exp) for exp in experiments]
+        return self._experiments_to_dicts(experiments)
 
     def count_experiments_by_owner(
         self,
@@ -911,10 +918,14 @@ class ExperimentService:
             variant = Variant(**variant_data, experiment_id=experiment.id)
             self.db.add(variant)
 
-        # Create metrics
+        # Create metrics, then each one's guardrail (#2218), by its id
+        added = []
         for metric_data in metrics_data:
+            guardrail = metric_data.pop("guardrail", None)
             metric = Metric(**metric_data, experiment_id=experiment.id)
             self.db.add(metric)
+            added.append((metric, guardrail))
+        add_guardrails(self.db, added)
 
         self.db.commit()
         self.db.refresh(experiment)
@@ -1021,12 +1032,17 @@ class ExperimentService:
             # The unit of work inserts before it deletes, so without this a
             # new metric keeping an old one's name meets the unique index on
             # (experiment, name) while the old row is still there (#557).
+            # The database deletes the old metrics' guardrails with them.
             self.db.flush()
 
-            # Create new metrics
+            # Create new metrics, then the guardrail each was sent with
+            added = []
             for metric_data in metrics_data:
+                guardrail = metric_data.pop("guardrail", None)
                 metric = Metric(**metric_data, experiment_id=experiment.id)
                 self.db.add(metric)
+                added.append((metric, guardrail))
+            add_guardrails(self.db, added)
 
         # Update timestamp
         experiment.updated_at = datetime.now(timezone.utc)
@@ -1462,7 +1478,12 @@ class ExperimentService:
             )
             self.db.add(new_variant)
 
-        # Clone metrics (copy every definition column; Metric has no event_type)
+        # Clone metrics (copy every definition column; Metric has no event_type),
+        # and each one's guardrail: its definition, with a fresh state (#2218)
+        stored = guardrails_of(
+            self.db, [metric.id for metric in experiment.metric_definitions]
+        )
+        added = []
         for metric in experiment.metric_definitions:
             new_metric = Metric(
                 name=metric.name,
@@ -1480,6 +1501,16 @@ class ExperimentService:
                 experiment_id=new_experiment.id,
             )
             self.db.add(new_metric)
+            source = stored.get(metric.id)
+            added.append(
+                (
+                    new_metric,
+                    None
+                    if source is None
+                    else {name: getattr(source, name) for name in DEFINITION_FIELDS},
+                )
+            )
+        add_guardrails(self.db, added)
 
         self.db.commit()
         self.db.refresh(new_experiment)
@@ -1541,7 +1572,7 @@ class ExperimentService:
 
         # Execute query with pagination
         experiments = query.offset(skip).limit(limit).all()
-        return [self._experiment_to_dict(exp) for exp in experiments]
+        return self._experiments_to_dicts(experiments)
 
     def count_search_results(
         self,
@@ -1694,16 +1725,35 @@ class ExperimentService:
         the metric_definitions relationship, not the JSONB `metrics` column)."""
         return self._experiment_to_dict(experiment)
 
-    def _experiment_to_dict(self, experiment: Experiment) -> Dict[str, Any]:
+    @staticmethod
+    def _guardrails_of(experiments: List[Experiment]) -> Dict[Any, Any]:
+        """The guardrails of every metric of *experiments*, by metric id, in
+        the session that holds them: one query for a whole page (#2218)."""
+        return stored_guardrails(experiments)
+
+    def _experiments_to_dicts(
+        self, experiments: List[Experiment]
+    ) -> List[Dict[str, Any]]:
+        """``_experiment_to_dict`` for a page, with one guardrail query."""
+        guardrails = self._guardrails_of(experiments)
+        return [self._experiment_to_dict(exp, guardrails) for exp in experiments]
+
+    def _experiment_to_dict(
+        self, experiment: Experiment, guardrails: Optional[Dict[Any, Any]] = None
+    ) -> Dict[str, Any]:
         """
         Convert an experiment model to a dictionary for API responses.
 
         Args:
             experiment: Experiment model object
+            guardrails: its metrics' guardrails by metric id, when the caller
+                has read them for a page; read here otherwise
 
         Returns:
             Dictionary representation of the experiment
         """
+        if guardrails is None:
+            guardrails = self._guardrails_of([experiment])
         # Convert the experiment to a dictionary
         result = {
             "id": str(experiment.id),
@@ -1740,7 +1790,7 @@ class ExperimentService:
             # #1545: the visual settings, and the etag of the design read here,
             # from the row (never from a cache).
             "visual_config": visual_config_of(experiment),
-            "design_etag": design_etag(experiment),
+            "design_etag": design_etag(experiment, guardrails),
             # Issue #197: every column ExperimentResponse declares with a
             # default must be copied here, or the response reports the
             # default instead of the stored value (a bandit read as "fixed").
@@ -1812,6 +1862,7 @@ class ExperimentService:
                     "event_value_path": m.event_value_path,
                     "lower_is_better": m.lower_is_better,
                     "conversion_window_hours": m.conversion_window_hours,
+                    "guardrail": guardrail_response(guardrails.get(m.id)),
                     "experiment_id": str(m.experiment_id),
                     "created_at": (
                         m.created_at.isoformat()

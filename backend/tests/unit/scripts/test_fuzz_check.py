@@ -921,6 +921,8 @@ EXCLUDED = {
     "POST /api/v1/auth/sso/configs": ALL_PASSES,
     "PUT /api/v1/auth/sso/configs/{config_id}": ALL_PASSES,
     "GET /api/v1/auth/sso/oidc/{provider}/callback": ALL_PASSES,
+    # settings that change what the rest of the pass may do
+    "PUT /api/v1/environments/{environment}": ("superuser", "sdk"),
 }
 
 
@@ -1290,10 +1292,13 @@ def test_a_red_summary_without_a_run_link_is_refused(tmp_path):
 # The workflow, the arm and `make fuzz` run the same command
 # ---------------------------------------------------------------------------
 
-#: The Schemathesis flags of a fuzz run (plan v1.2 section F [4]).
+#: The Schemathesis flags of a fuzz run (plan v1.2 section F [4]). Each is
+#: matched anywhere in the file, comments included, so a flag is pinned beside
+#: its neighbour on the command line: the comments that name
+#: --continue-on-failure cannot stand in for it.
 FLAGS = (
     "--checks not_a_server_error --phases examples,coverage,fuzzing",
-    "--max-examples 5 --workers 1 --rate-limit 4/s",
+    "--max-examples 5 --workers 1 --rate-limit 4/s --continue-on-failure",
     '--seed "$FUZZ_SEED" --generation-deterministic',
     "--report ndjson --report-dir",
 )

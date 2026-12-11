@@ -21,14 +21,18 @@ A conversion metric is compared as a difference in proportions
 compared as a difference in means per assigned user
 (``run_mean_sequential_analysis``), on the values ``mean_arms.prepare_mean_arms``
 read: see ``_mean_msprt`` for the variance and the mixing variance.
+``compare_mean_arms`` and ``compare_conversion_arms`` compare every treatment
+arm with the control by the same statistic, a conversion's users read as 0 or
+1 (``guardrail_check`` reads them).
 """
 
 import logging
 import math
+import numbers
 import sys
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 from backend.app.services.mean_arms import (
     MeanArmSums,
@@ -36,6 +40,7 @@ from backend.app.services.mean_arms import (
     mean_arm_sums,
     squared_deviations,
 )
+from backend.app.services.sufficient_stats_analysis import BinomialVariant
 
 logger = logging.getLogger(__name__)
 
@@ -151,6 +156,25 @@ class SequentialAnalysis:
         return self.long_running_risk.is_at_risk
 
 
+class ArmComparison(NamedTuple):
+    """One treatment arm compared with the control, as
+    ``SequentialTestingService.compare_mean_arms`` and
+    ``compare_conversion_arms`` give it.
+
+    ``variant`` is the treatment's variant; ``control`` and ``treatment`` are
+    each arm's ``(n, sum of values, sum of squared values)``; ``interval`` is
+    the confidence sequence of the difference in means, treatment minus
+    control, that ``_mean_msprt`` gives for the two arms, or None when it
+    gives none (an arm with fewer than 2 users, or every user's value equal
+    to their arm's mean in both arms).
+    """
+
+    variant: Any
+    control: MeanArmSums
+    treatment: MeanArmSums
+    interval: Optional[ConfidenceSequence]
+
+
 # ---------------------------------------------------------------------------
 # Service
 # ---------------------------------------------------------------------------
@@ -207,8 +231,9 @@ class SequentialTestingService:
         p_t = treatment_successes / treatment_total
         delta = p_t - p_c
 
-        # Agresti-Caffo variance of the difference (#854): positive for any
-        # counts with n > 0, and the same V the confidence sequence uses.
+        # The larger of the Agresti-Caffo and the pooled variance of the
+        # difference (#854, #2513): positive for any counts with n > 0, and
+        # the same V the confidence sequence uses.
         V_n = self.difference_variance(
             control_successes, control_total, treatment_successes, treatment_total
         )
@@ -257,9 +282,10 @@ class SequentialTestingService:
         The interval is the inversion of the same normal-mixture mSPRT that
         ``compute_msprt`` runs (Johari et al. 2017; Howard et al. 2021): it is
         every effect delta for which the mixture likelihood ratio of the data
-        against delta stays below 1/alpha.  With the Agresti-Caffo variance V
-        of the difference in proportions (``difference_variance``) and the
-        mixing variance tau^2 that gives
+        against delta stays below 1/alpha.  With the variance V of the
+        difference in proportions (``difference_variance``: the larger of the
+        Agresti-Caffo and the pooled variance) and the mixing variance tau^2
+        that gives
 
             delta_hat +/- sqrt( V (V + tau^2) / tau^2
                                 * (2 ln(1/alpha) + ln((V + tau^2) / V)) )
@@ -270,13 +296,16 @@ class SequentialTestingService:
         the interval keeps narrowing as data arrives.  The result is
         intersected with [-1, 1], the range of a difference in proportions.
 
-        The centre is the observed difference delta_hat; only the variance is
-        Agresti-Caffo.  The plug-in variance p(1-p)/n used before #854 is too
-        small when one arm is small and its rate low (it is 0 for an arm with
-        no conversions), so the interval was too narrow and A/A experiments
-        were stopped far more often than alpha at unequal splits.  The
-        Agresti-Caffo variance is positive for any counts, so an arm with all
-        0s or all 1s still gets a finite interval.
+        The centre is the observed difference delta_hat; only the variance
+        differs from the plain one.  The plug-in variance p(1-p)/n used before
+        #854 is too small when one arm is small and its rate low (it is 0 for
+        an arm with no conversions), so the interval was too narrow and A/A
+        experiments read 20 times were stopped far more often than alpha at
+        unequal splits.  Agresti-Caffo alone (#854 to #2513) fixed that at 20
+        looks but not at an uneven split read 1,344 times, where it is too
+        small when the small arm runs low; ``difference_variance`` takes the
+        larger of it and the pooled variance.  V is positive for any counts,
+        so an arm with all 0s or all 1s still gets a finite interval.
 
         When there is no data in an arm (n = 0), nothing bounds the effect: the
         interval is the whole range a difference in proportions can take,
@@ -338,20 +367,51 @@ class SequentialTestingService:
         treatment_successes: int,
         treatment_total: int,
     ) -> float:
-        """Agresti-Caffo variance of ``p_t - p_c``, for n > 0 in both arms.
+        """The variance V of ``p_t - p_c`` for n > 0 in both arms: the larger
+        of the Agresti-Caffo variance and the pooled variance (#2513).
 
-        One success and one failure are added to each arm,
-        ``p~ = (x + 1) / (n + 2)``, and the variance is
-        ``p~_c (1 - p~_c) / (n_c + 2) + p~_t (1 - p~_t) / (n_t + 2)``,
-        which is positive for any counts.  ``compute_msprt`` and
-        ``compute_always_valid_ci`` both use it, so 0 lies outside the
-        interval exactly when ``can_stop`` is true.
+        * Agresti-Caffo (#854): one success and one failure are added to each
+          arm, ``p~ = (x + 1) / (n + 2)``, and
+          ``V_AC = p~_c (1 - p~_c) / (n_c + 2) + p~_t (1 - p~_t) / (n_t + 2)``,
+          which is positive for any counts.
+        * Pooled: ``V_pool = (SS_c + SS_t) / (n_c + n_t - 2) * (1 / n_c + 1 /
+          n_t)``, with each arm's ``SS = x (n - x) / n`` (``x - x**2 / n``: the
+          squared deviations of its users' 0s and 1s from its rate).  It is
+          used only when ``n_c + n_t > 2``; with fewer users V is ``V_AC``.
+
+        Read often at an uneven split, each alone is too small on some paths.
+        Agresti-Caffo falls with the small arm's rate, so an A/A experiment
+        whose small arm ran low was told it could stop far more often than
+        alpha allows, almost always for that lower arm (#2513: a 9:1 split
+        read 1,344 times).  The pooled variance is too small when a small arm
+        at a low base rate runs high.  With the larger of the two, the A/A
+        cells of ``test_sequential_many_looks.py`` (``tau_squared`` 0.001)
+        stay within alpha in each direction, as every cell measured for
+        #2513 did up to ``tau_squared`` 0.03; above that, see #2514.
+
+        V is never below ``V_AC`` and the half-width rises with V, so the
+        interval is never narrower than ``V_AC`` alone gives, and every stop
+        is one ``V_AC`` alone would also have made.  ``tau_squared`` is not
+        scaled: the mixing variance stays the stored absolute value.
+        ``compute_msprt`` and ``compute_always_valid_ci`` both use this V,
+        so 0 lies outside the interval exactly when ``can_stop`` is true.
         """
         p_c = (control_successes + 1) / (control_total + 2)
         p_t = (treatment_successes + 1) / (treatment_total + 2)
-        return p_c * (1 - p_c) / (control_total + 2) + p_t * (1 - p_t) / (
+        agresti_caffo = p_c * (1 - p_c) / (control_total + 2) + p_t * (1 - p_t) / (
             treatment_total + 2
         )
+        users = control_total + treatment_total
+        if control_total < 1 or treatment_total < 1 or users <= 2:
+            return agresti_caffo
+        within = (
+            control_successes * (control_total - control_successes) / control_total
+            + treatment_successes
+            * (treatment_total - treatment_successes)
+            / treatment_total
+        )
+        pooled = within / (users - 2) * (1 / control_total + 1 / treatment_total)
+        return max(agresti_caffo, pooled)
 
     @staticmethod
     def confidence_sequence_half_width(
@@ -604,6 +664,107 @@ class SequentialTestingService:
             expected_days=config.get("expected_days", 14),
             required_sample_size=config.get("required_sample_size", 10000),
         )
+
+    def compare_mean_arms(
+        self,
+        prepared: PreparedMeanArms,
+        *,
+        tau_squared: float,
+        alpha: float,
+    ) -> Tuple[ArmComparison, ...]:
+        """Compare each treatment arm of a mean metric with the control.
+
+        ``prepared`` is the ``PreparedMeanArms`` that
+        ``mean_arms.prepare_mean_arms`` read.  The control is its arm whose
+        variant ``is_control``; every other arm is compared with it, in the
+        order of ``prepared.arms``.  Each arm is read as ``mean_arm_sums(n,
+        values)``, and each comparison's interval is the one ``_mean_msprt``
+        gives for the two arms (``tau_squared`` is a multiple of the pooled
+        per-user variance, as there).
+
+        Raises:
+            TypeError: ``prepared`` is not a ``PreparedMeanArms``: per-user
+                values are read by ``prepare_mean_arms`` and nowhere else.
+            ValueError: no arm, or more than one, is the control.
+        """
+        if not isinstance(prepared, PreparedMeanArms):
+            raise TypeError(
+                "compare_mean_arms takes the PreparedMeanArms that "
+                "mean_arms.prepare_mean_arms returns, not "
+                f"{type(prepared).__name__}"
+            )
+        controls = [arm for arm in prepared.arms if arm[0].is_control]
+        if len(controls) != 1:
+            raise ValueError(
+                f"exactly one variant must be the control, not {len(controls)}"
+            )
+        control_sums = mean_arm_sums(controls[0][1], controls[0][3])
+        comparisons = []
+        for arm in prepared.arms:
+            if arm[0].is_control:
+                continue
+            treatment_sums = mean_arm_sums(arm[1], arm[3])
+            _, interval = _mean_msprt(
+                control_sums, treatment_sums, tau_squared=tau_squared, alpha=alpha
+            )
+            comparisons.append(
+                ArmComparison(arm[0], control_sums, treatment_sums, interval)
+            )
+        return tuple(comparisons)
+
+    def compare_conversion_arms(
+        self,
+        arms: Sequence[Tuple[BinomialVariant, int, int]],
+        *,
+        tau_squared: float,
+        alpha: float,
+    ) -> Tuple[ArmComparison, ...]:
+        """Compare each treatment arm of a conversion metric with the control,
+        as a difference in means of per-user values that are each 0 or 1.
+
+        Each arm is ``(variant, users, converted)``: its assigned users and how
+        many of them converted.  A user's value is 1 if they converted and 0
+        if not, so an arm's sums are ``(users, converted, converted)``.  The
+        control is the arm whose variant ``is_control``; every other arm is
+        compared with it, in the order given, with the interval
+        ``_mean_msprt`` gives for the two arms, as ``compare_mean_arms`` does.
+
+        Raises:
+            ValueError: a count is a bool, is not an integer, or is negative;
+                ``converted`` is above ``users``; or not exactly one arm is the
+                control.
+        """
+        summed = []
+        for variant, users, converted in arms:
+            for name, count in (("users", users), ("converted", converted)):
+                if isinstance(count, bool) or not isinstance(count, numbers.Integral):
+                    raise ValueError(
+                        f"{name} must be an integer, not {type(count).__name__}"
+                    )
+                if count < 0:
+                    raise ValueError(f"{name} must not be negative, not {count}")
+            if converted > users:
+                raise ValueError(
+                    f"converted ({converted}) must not be above users ({users})"
+                )
+            summed.append((variant, (int(users), float(converted), float(converted))))
+        controls = [sums for variant, sums in summed if variant.is_control]
+        if len(controls) != 1:
+            raise ValueError(
+                f"exactly one variant must be the control, not {len(controls)}"
+            )
+        control_sums = controls[0]
+        comparisons = []
+        for variant, treatment_sums in summed:
+            if variant.is_control:
+                continue
+            _, interval = _mean_msprt(
+                control_sums, treatment_sums, tau_squared=tau_squared, alpha=alpha
+            )
+            comparisons.append(
+                ArmComparison(variant, control_sums, treatment_sums, interval)
+            )
+        return tuple(comparisons)
 
     def _analysis(
         self,

@@ -4,9 +4,14 @@ Pydantic v2 schemas for dimensional analysis / segment breakdown — Issue #28.
 Used by GET /api/v1/results/{experiment_id}?breakdown=<dimension>.
 """
 
-from typing import List, Optional, Tuple
+from typing import List, Literal, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from backend.app.schemas.variance_reduction import (
+    WINSORIZATION_FIELD_DESCRIPTION,
+    WinsorizationResult,
+)
 
 
 class SegmentVariantResult(BaseModel):
@@ -32,20 +37,31 @@ class SegmentVariantResult(BaseModel):
     mean: float = Field(
         ...,
         description=(
-            "Observed conversion rate in [0, 1] for conversion metrics, "
-            "or arithmetic mean for continuous metrics."
+            "When the breakdown's analysis is 'proportion', the share of this "
+            "variant's users in the segment who converted, in [0, 1]. When it "
+            "is 'mean', the mean per assigned user of the metric's values over "
+            "this variant's users in the segment, a user with no value "
+            "counting 0: per variant, the rows' sample_size times mean add up "
+            "to the results' total."
         ),
     )
     confidence_interval: Optional[Tuple[float, float]] = Field(
         None,
-        description="Two-sided confidence interval as (lower, upper).",
+        description=(
+            "Two-sided confidence interval of mean as (lower, upper), at the "
+            "breakdown's adjusted_alpha: Wilson's for a proportion, the t "
+            "interval for a mean (null with fewer than 2 users or when no "
+            "value differs)."
+        ),
     )
     p_value: Optional[float] = Field(
         None,
         description=(
-            "Two-sided p-value of Fisher's exact test against the control, the "
-            "test the headline uses for a conversion rate. None for the control "
-            "variant itself."
+            "Two-sided p-value against the control, unadjusted: Fisher's exact "
+            "test when the analysis is 'proportion', the test the headline "
+            "uses for a conversion rate; Welch's t-test when it is 'mean' "
+            "(null with fewer than 2 users in either variant or when no value "
+            "differs). None for the control variant itself."
         ),
     )
     is_significant: bool = Field(
@@ -94,6 +110,33 @@ class DimensionalBreakdownResponse(BaseModel):
             "'user_tier')."
         ),
     )
+    metric_id: Optional[str] = Field(
+        None,
+        description=(
+            "The metric the rows read: the experiment's primary metric, else "
+            "the first the results list. Null when the experiment has no "
+            "metric."
+        ),
+    )
+    analysis: Literal["proportion", "mean"] = Field(
+        "proportion",
+        description=(
+            "How each segment's variants are compared, as in the results' "
+            "metrics. 'proportion' for a conversion metric: each mean is the "
+            "share of users who converted. 'mean' for a revenue, count, "
+            "duration or custom metric: each mean is the mean per assigned "
+            "user, compared by Welch's t-test. Older servers compared every "
+            "metric as a proportion and do not send this field."
+        ),
+    )
+    winsorization: Optional[WinsorizationResult] = Field(
+        None,
+        description=(
+            WINSORIZATION_FIELD_DESCRIPTION + " Every segment is capped at the "
+            "experiment's cap, so per variant the rows add up to the capped "
+            "headline; the counts are the experiment's."
+        ),
+    )
     is_exploratory: bool = Field(
         default=True,
         description=(
@@ -114,14 +157,18 @@ class DimensionalBreakdownResponse(BaseModel):
         ...,
         description=(
             "True when a test that the first treatment's difference from the "
-            "control, in percentage points, is the same in every tested segment "
-            "rejects at 1 minus the confidence level the results were computed "
-            "at. The first treatment is the non-control variant whose name "
-            "sorts first. A segment is tested only when, in both the control "
-            "and that treatment, its users times the pooled conversion rate, "
-            "and times one minus that rate, are each at least 10; with fewer "
-            "than two tested segments it is false. An exploratory signal, not "
-            "a confirmed finding."
+            "control is the same in every tested segment rejects at 1 minus "
+            "the confidence level the results were computed at. The first "
+            "treatment is the non-control variant whose name sorts first. For "
+            "a proportion the difference is in percentage points, and a "
+            "segment is tested only when, in both the control and that "
+            "treatment, its users times the pooled conversion rate, and times "
+            "one minus that rate, are each at least 10. For a mean the test is "
+            "Cochran's Q over the differences of the means per user, each "
+            "weighted by one over Welch's variance, and a segment is tested "
+            "only when at least 20 of its users in each of the two variants "
+            "have a value. With fewer than two tested segments it is false. "
+            "An exploratory signal, not a confirmed finding."
         ),
     )
     hte_warning: Optional[str] = Field(

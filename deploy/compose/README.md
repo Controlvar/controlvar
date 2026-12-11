@@ -52,7 +52,8 @@ only, and PostgreSQL and Redis run natively (measured on an Apple M4 with the
 v0.34.3 images).
 
 Only the dashboard publishes a port, on `127.0.0.1:8080` by default, and it
-passes `/api` to the API. Open it at your `PUBLIC_BASE_URL`,
+passes `/api` to the API. The [flag relay](#flag-relay-beta), once you turn it
+on, publishes a second. Open it at your `PUBLIC_BASE_URL`,
 `http://localhost:8080` by default (with your `HTTP_PORT`, if you changed it),
 not at `http://127.0.0.1:8080`: the API refuses the sign-in there with `400`.
 Put your TLS reverse proxy in front of it and pass the Host header unchanged:
@@ -85,6 +86,7 @@ Compose refuses to start while a required one is unset or empty, and names it.
 | `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`, `COGNITO_DOMAIN` | with `AUTH_PROVIDER=cognito`: the user pool, its app client, and its Hosted UI's domain name, `<prefix>.auth.<region>.amazoncognito.com`; empty by default |
 | `AWS_REGION` | the user pool's region: `us-east-1` by default |
 | `LOCAL_AUTH_2FA_REQUIRED_ROLES` | with local sign-in, the roles whose accounts must use two-step sign-in: `ADMIN`, `DEVELOPER`, `ANALYST` or `VIEWER`, comma-separated; empty by default, which requires it for no role. Any other entry stops the API starting and names it |
+| `COMPOSE_PROFILES`, `CONTROLVAR_SERVER_KEY`, `RELAY_SERVER_HOST`, `RELAY_MAX_STALE_SECONDS`, `RELAY_BIND`, `RELAY_PORT` | the flag relay, off by default: see [Flag relay (beta)](#flag-relay-beta) |
 | `WAREHOUSE_CREDENTIALS_KEYS` | turns on warehouse analysis in the `full` profile: Fernet keys, comma-separated, newest first, that encrypt the warehouse credentials the API stores; while it is empty, storing or using a credential answers `503 credentials_unavailable` |
 | `ANTHROPIC_API_KEY` | turns on Anthropic variants in LLM experiments and also Claude calls in `POST /api/v1/ai/design` and `POST /api/v1/ai/interpret/{experiment_id}` (limited to 10 requests a minute); without it those two routes answer from built-in templates |
 | `OPENAI_API_KEY` | turns on OpenAI variants in LLM experiments |
@@ -139,6 +141,63 @@ to this host's network address rather than `127.0.0.1`) and
 line with the `X-Forwarded-For` the dashboard received, `"-"` when there was
 none, and `docker compose logs api 2>&1 | grep 'trusted proxies'` shows what
 the API believes.
+
+## Flag relay (beta)
+
+The flag relay answers your applications' feature flag checks from a copy of
+the server's ruleset, also while the API is down, and passes their other
+requests on to the API.
+[Flag relay (beta)](https://docs.controlvar.com/self-hosting/flag-relay/)
+says what it answers and what it forwards. `compose.yml` runs it as the
+`relay` service, from `ghcr.io/controlvar/controlvar-relay`, under the
+Compose profile `relay`: without that profile, `up` and `pull` leave it
+alone. That image is published from the release that turns its publishing
+on; until then the profile needs it built locally from a clone
+(`relay/Dockerfile`, from the repository root) under the name `compose.yml`
+gives it.
+
+Turn it on after the first start, because its key comes from the running
+server. Sign in and create an API key in the environment the relay serves,
+with the `sdk:ruleset` scope; its owner must be able to change feature flags.
+Then add these lines to `.env`, with that key in the second:
+
+```text
+COMPOSE_PROFILES=relay
+CONTROLVAR_SERVER_KEY=<the key>
+RELAY_SERVER_HOST=localhost
+```
+
+and run `docker compose up -d --wait` again. `RELAY_SERVER_HOST` is the host
+name of your `PUBLIC_BASE_URL`, `localhost` for `http://localhost:8080`. The
+relay reaches the API at `http://api:8000` and sends that host name, because
+the API answers for no other. Without it the relay is not ready, and
+`curl -s http://127.0.0.1:8081/health` names the setting.
+
+The relay listens on `127.0.0.1:8081` by default (`RELAY_BIND`,
+`RELAY_PORT`). Point an SDK's base URL at it through your TLS reverse proxy,
+with the application's own key: the relay has no rate limit of its own. This
+file passes it no `CORS_ORIGINS`, so it sends browsers no CORS headers, and
+no refresh interval, so it asks the API for changes every 30 seconds, give
+or take 10%.
+`RELAY_MAX_STALE_SECONDS` limits the age of the ruleset it answers from;
+empty, the default, sets no limit.
+
+The relay keeps its ruleset and key list in the `relay_data` volume, so it
+also answers after a restart while the API is down. Keep that volume and
+`.env` as you keep the key: they hold every flag's rules. `docker compose
+down -v` deletes the volume. The relay runs as user and group 10001, which
+own the volume; a directory mounted in its place must be owned by
+10001:10001 with mode 0700.
+
+With the profile on, each `docker compose up -d --wait` on this page also
+waits for the relay to be ready. If the API refuses the relay's key, the
+relay tries it again only after 10 minutes: fix the key in `.env` and run
+`docker compose up -d --wait` again. To turn the relay off, run
+`docker compose rm -sf relay` before you delete the lines: without
+`COMPOSE_PROFILES=relay`, `down`, `down -v` and `--remove-orphans` leave its
+container and its volume in place. `rm` keeps the volume, which still holds
+every flag's rules: `docker volume ls` lists it, with a name that ends in
+`_relay_data`, and `docker volume rm` with that name deletes it.
 
 ## Back up and restore
 
@@ -314,7 +373,8 @@ curl -fsS "$PUBLIC_BASE_URL/api/v1/modules"
 ```
 
 Check that each of the four services is listed and `healthy`, and that the
-API's `version` is `RELEASE` without its `v`. Then sign in at
+API's `version` is `RELEASE` without its `v`. With the flag relay on, `relay`
+is a fifth, also `healthy`. Then sign in at
 `PUBLIC_BASE_URL` and open an experiment you made before the upgrade. The
 upgrade is done when all three hold.
 
@@ -360,7 +420,11 @@ changes it, with that change's images under the published names. It runs
 was. It starts the stack with `docker compose up -d --wait` and signs in as
 the first administrator through the dashboard's port. It checks that a request
 for another host name answers `400`, that the demo login answers `401`, and
-that PostgreSQL, Redis and the API publish no port.
+that PostgreSQL, Redis and the API publish no port. Then it turns on the flag
+relay with the lines of [Flag relay (beta)](#flag-relay-beta) and that
+change's relay image. Without `RELAY_SERVER_HOST` the relay must not turn
+ready; with it, a flag through the relay must equal the API's answer, also
+with the API stopped, and after the relay restarts with the API still stopped.
 
 The same workflow's `compose-upgrade` job runs every command block of this
 page, taken from the page as it is written, on those pull requests, every

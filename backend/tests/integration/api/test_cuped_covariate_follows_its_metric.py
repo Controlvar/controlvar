@@ -16,6 +16,8 @@ metric, and the CUPED results listed every metric as
   read in name order or in the order they were created.
 * Names match exactly: a save that sends "alpha" or " Alpha " in place of
   "Alpha" keeps the stored id as it is.
+* A save that leaves the covariate's metric out keeps the stored id as it is,
+  so it names none of the experiment's metrics.
 * A covariate that names none of the experiment's metrics is kept as it is,
   and the save answers 200. Ids match as the CUPED results read them,
   ``str(metric.id)``, so the upper-case form of a metric's id names no metric.
@@ -251,6 +253,24 @@ def test_a_metric_renamed_by_case_or_spaces_is_another_metric(client, headers, r
     after = _get(client, headers, experiment_id)
     assert renamed in _ids(after)
     assert _covariate(after) == alpha
+
+
+@pytest.mark.regression
+def test_a_design_save_that_leaves_the_covariate_metric_out_keeps_an_id_naming_none(
+    client, headers
+):
+    experiment_id, _ = _create(client, headers, uuid.uuid4().hex[:8])
+    mid = _ids(_get(client, headers, experiment_id))["Mid"]
+    _set_config(client, headers, experiment_id, mid)
+    before = _get(client, headers, experiment_id)
+
+    _save(client, headers, experiment_id, _design_body(before, order=("Zeta", "Alpha")))
+
+    after = _get(client, headers, experiment_id)
+    ids = _ids(after)
+    assert set(ids) == {"Zeta", "Alpha"}
+    assert _covariate(after) == mid
+    assert _covariate(after) not in ids.values()
 
 
 @pytest.mark.regression

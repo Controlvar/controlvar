@@ -29,6 +29,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   { label: 'Audit Log', href: '/admin/audit', testId: 'nav-item-audit', icon: '📋' },
   { label: 'Safety', href: '/admin/safety', testId: 'nav-item-safety', icon: '🛡️' },
+  { label: 'Environments', href: '/admin/environments', testId: 'nav-item-environments', icon: '🌐' },
   { label: 'Scheduler', href: '/admin/scheduler', testId: 'nav-item-scheduler', icon: '⏰' },
   { label: 'API Keys', href: '/admin/api-keys', testId: 'nav-item-api-keys', icon: '🗝️' },
   { label: 'Notifications', href: '/admin/notifications', testId: 'nav-item-notifications', icon: '🔔' },

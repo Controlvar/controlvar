@@ -49,7 +49,6 @@ of them, and each remains under its own licence:
 
   psycopg2-binary                      LGPL-3.0-or-later (with OpenSSL exception)
   certifi, pathspec, bidict            MPL-2.0
-  orjson                               MPL-2.0 AND (Apache-2.0 OR MIT)
 
   If you modify any of these libraries, the obligation to publish those
   modifications is yours under their licences; nothing in the Apache-2.0

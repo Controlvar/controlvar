@@ -73,6 +73,17 @@ and deactivate a user, and the dashboard's Users page -- depend on
 without `is_superuser` gets a 403 from every one of them, the same as every
 other role.
 
+## Approvals for Flag Changes (beta)
+
+Where an environment requires approval, a change to what it serves waits for an approver. See
+[Approvals](../feature-flags/environments.md#approvals-beta).
+
+- **Listing and reading requests.** Every signed-in user may list and read approval requests, whatever their role.
+- **Approving and rejecting.** A superuser or an ADMIN may, and under a `DEVELOPER` policy so may a DEVELOPER, if they may also change the flag; nobody may on their own request, and no custom role or direct grant gives it.
+- **Cancelling.** Only the requester or a superuser may cancel a request.
+- **Changing the setting.** Only a superuser may turn approval on or off for an environment, or change who approves there.
+- **Names.** Who asked and who decided are shown to anyone who may read the whole audit log. Who asked is also shown to the requester and to that environment's approvers. Anyone else sees "Another user".
+
 ## Ownership-Based Access
 
 A user who creates a resource is recorded as its owner. What that record decides

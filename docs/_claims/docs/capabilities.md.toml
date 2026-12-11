@@ -490,14 +490,6 @@ by = [
 ]
 
 [[unit]]
-text = "Single sign-on (full profile): OIDC providers, with an account created at a user's first sign-in and roles mapped from the provider's groups."
-by = [
-    "journey:sso-sign-in#account-created",
-    "journey:sso-sign-in#role-from-groups",
-    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_role_mapping_keys_match_exactly_and_default_to_empty",
-]
-
-[[unit]]
 text = "HIPAA module (full profile): PHI encryption, a PHI access log and BAA records."
 by = [
     "test:modules/backend/tests/integration/api/test_hipaa_api.py::TestEncryptDecrypt::test_encrypt_decrypt_round_trip",
@@ -510,4 +502,13 @@ text = "Workspaces (full profile): users grouped into teams; a workspace role do
 by = [
     "test:modules/backend/tests/unit/services/test_workspace_service.py::TestCreateWorkspace::test_create_workspace_owner_added_as_member",
     "test:backend/tests/unit/api/test_documented_limits.py::test_the_permission_check_reads_grants_only_through_the_capability",
+]
+
+[[unit]]
+text = "Single sign-on (full profile): SAML 2.0 and OIDC providers, with an account created at a user's first sign-in and roles mapped from the provider's groups."
+by = [
+    "journey:sso-sign-in#account-created",
+    "journey:sso-sign-in#role-from-groups",
+    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_role_mapping_keys_match_exactly_and_default_to_empty",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_mapped_group_sets_a_new_accounts_role",
 ]

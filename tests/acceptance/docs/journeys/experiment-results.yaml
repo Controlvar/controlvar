@@ -55,15 +55,17 @@
 # * Sequential (mSPRT), on the A/B experiment at the documented defaults
 #   (tau_squared 0.001, alpha 0.05): lambda 4.6007 under the boundary of 20, so
 #   it continues. On the minimum-sample experiment with tau_squared 0.01:
-#   lambda 117.30, so it stops for the effect, with the confidence sequence
-#   0.0553 to 0.5447; and the same read with ?alpha=0.001: the boundary 1000,
-#   so it continues, the interval widened to -0.0557 to 0.6557. lambda, the
-#   always-valid p-value and both bounds are held to 1e-9 relative. The API
-#   and the oracle compute the same closed forms in doubles (they agreed to
-#   2e-15 on a local run), and the defects nearest the right answers are
-#   0.4% away or more: the plain variance in place of Agresti-Caffo's, a sign
-#   flip, the default tau_squared in place of the experiment's, the stored
-#   alpha in place of the request's, and the half-width without its
+#   lambda 104.27 (the pooled variance is the larger here, #2513), so it
+#   stops for the effect, with the confidence sequence 0.0526 to 0.5474; and
+#   the same read with ?alpha=0.001: the boundary 1000, so it continues, the
+#   interval widened to -0.0598 to 0.6598. lambda, the always-valid p-value
+#   and both bounds are held to 1e-9 relative. The API and the oracle compute
+#   the same closed forms in doubles (they agreed to 2e-15 on a local run),
+#   and the defects nearest the right answers are 0.4% away or more: the
+#   plain variance in place of V, Agresti-Caffo's variance alone in place of
+#   the larger of it and the pooled one (lambda 117.30), a sign flip, the
+#   default tau_squared in place of the experiment's, the stored alpha in
+#   place of the request's, and the half-width without its
 #   ln((V + tau^2) / V) term.
 # * Bayesian, on the minimum-sample experiment with the prior Beta(20, 180):
 #   the posteriors are exactly the prior plus each variant's converting and

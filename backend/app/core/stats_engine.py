@@ -118,6 +118,53 @@ import numpy as np
 #: database returned.  The minimum sample size behind the recommendation is
 #: that metric's too: with no primary its own ``minimum_sample_size``, where
 #: it was 100.  An experiment with exactly one primary gives 1.16.0's numbers.
+#: 1.18.0 (#2214): the sample-size plan (``/sample-size``) of a revenue,
+#: count, duration or custom metric is a two-sample z-test on the mean per
+#: assigned user, from the control's mean and standard deviation over the
+#: values ``/results`` reads (or ``baseline_mean`` and ``baseline_std_dev``),
+#: with ``analysed_as`` ``mean``; its daily series (``/daily`` and
+#: ``/daily-results``) gives the mean per assigned user by day from those
+#: values, instead of the share of users who sent the event, and carries
+#: ``analysis``.  A conversion metric gives 1.17.0's numbers.
+#: 1.19.0 (#2214): the live results stream of a revenue, count, duration or
+#: custom metric gives each variant's ``mean`` per assigned user, on the
+#: values ``/results`` reads, and its ``relative_lift`` and ``p_value`` on the
+#: means by Welch's t-test, instead of on the share of users who sent the
+#: event; the snapshot carries ``metric_name`` and ``analysis``.  Its
+#: breakdowns (``/results?breakdown=`` and ``/balanced-groups``' groups) give
+#: each segment's mean per assigned user with a t interval, each treatment
+#: against the control by Welch's t-test, and the heterogeneity flag by
+#: Cochran's Q; the breakdown carries ``metric_id`` and ``analysis``, and
+#: ``/segmented-results`` a ``mean`` per variant.  A conversion metric gives
+#: 1.18.0's numbers.
+#: 1.20.0 (#2214): for an experiment whose ``variance_reduction_config.method``
+#: is ``winsorization``, every view of a revenue, count, duration or custom
+#: metric caps each user's total at the stored ``winsorization_percentile`` of
+#: every assigned user's total (users with none counted as 0), unless that cap
+#: is below every positive total; each such view carries ``winsorization``.
+#: Before, the method was stored and capped nothing.  Under any other method,
+#: and for a conversion metric, the numbers are 1.19.0's.
+#: 1.21.0 (#2214): CUPED (``/cuped``) compares a revenue, count, duration or
+#: custom metric's mean per assigned user, on the values ``/results`` reads,
+#: with each user's history read by the covariate metric's type (its number
+#: of events for a count metric, their value total for a revenue, duration
+#: or custom metric, 1 or 0 for a conversion metric), where it listed such a
+#: metric without numbers; under ``winsorization`` its rows are unadjusted, on
+#: the values the other views cap.  Each row carries ``analysis`` and
+#: ``winsorization``.  A conversion metric gives 1.20.0's numbers.
+#: 1.22.0: a completed or archived experiment has the recommendation
+#: ``INCONCLUSIVE`` where it had ``CONTINUE_TESTING``: with no assignments
+#: stored (none were made, or they have been deleted), with no significant
+#: difference, or with a significantly better variant before every variant
+#: reached the minimum sample size, each with a reason that says so.  Every
+#: other answer is 1.21.0's.
+#: 1.23.0: a conversion metric's sequential analysis (``/sequential`` and the
+#: results' ``sequential_testing``) takes the larger of the Agresti-Caffo and
+#: the pooled variance of the difference, where it took Agresti-Caffo's alone
+#: (#2513): ``lambda_ratio``, ``always_valid_p_value``, ``evidence_strength``
+#: and the confidence sequence move where the pooled one is the larger, and
+#: some ``can_stop: true`` answers become ``false``, never the reverse.  A mean
+#: metric's numbers, and every other answer, are 1.22.0's.
 #:
 #: The rule: an engine-changing PR bumps ``ENGINE_VERSION`` to the next minor
 #: and appends it to ``RELEASED_ENGINE_VERSIONS`` ("frozen on main", in
@@ -129,7 +176,7 @@ import numpy as np
 #: path stamping ``engine_version`` returns, caches or persists: results and
 #: its snapshots, Bayesian, CUPED, sequential, and the bandit's state, history
 #: and status.  A revert of an engine-changing PR bumps again.
-ENGINE_VERSION: str = "1.17.0"
+ENGINE_VERSION: str = "1.23.0"
 
 #: Mask that keeps the derived seed inside the signed 64-bit range.
 _SEED_MASK = (1 << 63) - 1

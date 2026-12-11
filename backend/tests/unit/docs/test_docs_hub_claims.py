@@ -455,10 +455,13 @@ CLAIMS: Dict[str, Tuple[Said, ...]] = {
         lede("an API key lasts until you delete it or it reaches its own expires_at"),
         says("sdk:ruleset is for a server: one that evaluates flags locally"),
     ),
-    "Full profile: sign in through Okta, Google or GitHub (OIDC). SAML 2.0 sign-in is not available yet; use OIDC.": (
+    "Full profile: sign in through a SAML 2.0 identity provider, or through Okta, Google or GitHub (OIDC).": (
         lede("present in the full profile"),
-        lede("Use an OIDC configuration (okta, google or github) for sign-in"),
-        lede("SAML 2.0 sign-in is not available yet; use OIDC"),
+        lede("through SAML 2.0, OpenID Connect (OIDC) and OAuth 2 providers"),
+        lede("A SAML sign-in starts at the dashboard's Sign in with SSO"),
+        says("Okta (OIDC)"),
+        says("Google Workspace (OIDC)"),
+        says("GitHub (OIDC)"),
     ),
     "Full profile: PHI encryption (Fernet), a 6-year retention marker on PHI audit records, BAA records and the data-residency configuration.": (
         lede("present in the full profile"),

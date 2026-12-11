@@ -116,3 +116,44 @@ helm upgrade experimently "$CHART" --namespace experimently \
   --reset-then-reuse-values \
   --wait --timeout 10m
 ```
+
+## Flag relay (beta)
+
+The flag relay answers your applications' flag checks from the server's ruleset, also while
+the API is down. The chart runs it with `relay.enabled=true`. It is off by default: an install
+renders nothing of it and pulls no image of it.
+
+It needs an API key of its own, made after the install: in the dashboard's API keys, in the
+environment the relay serves, with the `sdk:ruleset` scope. Put the key in a file, then in a
+Secret, so that it is on no command line and in no Helm value, and turn the relay on with the
+values given at install kept. With the release and namespace of your install:
+
+```text
+kubectl create secret generic relay-key --namespace <namespace> \
+  --from-file=CONTROLVAR_SERVER_KEY=relay.key
+helm upgrade <release> "$CHART" --namespace <namespace> \
+  --reset-then-reuse-values \
+  --set relay.enabled=true \
+  --set relay.existingSecret=relay-key \
+  --wait --timeout 10m
+```
+
+The relay is a Deployment and a ClusterIP Service on port 8081, named as the API's with
+`-relay` in place of `-api`. The chart's Ingress does not route to it. Point your applications'
+SDKs at that Service, or put it behind your own proxy: it has no rate limit of its own.
+
+It connects to the API's Service and sends `publicBaseUrl`'s host, the one the API answers on,
+so `allowedHosts` needs no entry for it. The chart sets no `CORS_ORIGINS` and no refresh
+interval for it: it is for applications in the cluster, not browsers, and refreshes on its
+default interval. `relay.maxStaleSeconds` sets its `RELAY_MAX_STALE_SECONDS`.
+
+It is ready once it holds a ruleset, and stays ready while the API is down, answering from that
+ruleset. With `relay.maxStaleSeconds` set, a ruleset older than that is not used: the pod is then
+not ready, and its Service sends it nothing until it reaches the API again. It keeps the ruleset
+in an `emptyDir`: a restart of its container keeps it, while a new pod starts without one and is
+not ready until it reaches the API.
+
+To turn it off, upgrade with `--set relay.enabled=false`, then delete the Secret.
+
+Until the release that publishes the relay's image, `relay.enabled=true` needs an image you
+built from `relay/Dockerfile`, tagged as `image.relay.repository` at the chart's `appVersion`.

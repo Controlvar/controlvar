@@ -74,7 +74,7 @@ if not wg.WORKFLOWS.is_dir():
 NOT_WORKFLOWS = frozenset({"issue-triage.yml.example"})
 
 #: Every workflow, counted. Adding or removing one changes this, on purpose.
-WORKFLOW_COUNT = 43
+WORKFLOW_COUNT = 45
 
 #: Triggers that run a workflow for the repository's own pushes, schedules,
 #: dispatches and calls, or for a pull request with the token GitHub gives
@@ -87,8 +87,11 @@ ORDINARY = frozenset(
 #: repository's token, for an event a fork's pull request can start.
 PRIVILEGED = frozenset({"pull_request_target", "workflow_run"})
 
-#: The workflows that use a PRIVILEGED trigger, exactly.
-PRIVILEGED_WORKFLOWS = frozenset({"contributor-guard.yml", "dependabot-automerge.yml"})
+#: The workflows that use a PRIVILEGED trigger, exactly. fuzz-gate-rerun.yml
+#: is `workflow_run`; its own shape is pinned in test_fuzz_gate.py.
+PRIVILEGED_WORKFLOWS = frozenset(
+    {"contributor-guard.yml", "dependabot-automerge.yml", "fuzz-gate-rerun.yml"}
+)
 
 #: The contributor guard. A job or step that is skipped reports success to
 #: branch protection, so every key is pinned, not only the ones that run code.
