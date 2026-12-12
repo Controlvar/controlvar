@@ -3002,11 +3002,12 @@ def test_a_run_steps_log_line_and_reports_hold_no_kept_value(
                 }
             },
             "expect": {"exit": 0, "output": ["done"]},
-            "fail": "the check does not end well",
+            "fail": f"the check does not end well: {KEPT_IN_BLOCK}",
         }
     )
     runner = _runner(execute_module, run_dir)
     runner.redactor.add(KEPT_IN_BLOCK)
+    anchors = {"the-check": f"Check {KEPT_IN_BLOCK}"}
     running = Running(
         name="demo-local",
         base_url="http://dash/",
@@ -3014,10 +3015,14 @@ def test_a_run_steps_log_line_and_reports_hold_no_kept_value(
         checkout=checkout,
     )
     journey = types.SimpleNamespace(stack="demo-local", guide="demo/GUIDE.md")
-    record = runner._step(journey, "j", 1, step, running, None, None, None, {}, failed)
+    record = runner._step(
+        journey, "j", 1, step, running, None, None, None, anchors, failed
+    )
     assert record.result == (log.NOT_RUN if failed else log.PASS), record
     assert KEPT_IN_BLOCK not in record.line()
     assert redaction.REDACTED in record.action
+    assert redaction.REDACTED in record.heading
+    assert redaction.REDACTED in record.failure_signature
     runner.log.write(record)
     outcome = report.GuideRun(
         journey="j",
