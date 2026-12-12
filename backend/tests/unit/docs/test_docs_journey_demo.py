@@ -59,6 +59,8 @@ if str(RUNNER_ROOT) not in sys.path:
 from docs_runner import loader, stacks
 from docs_runner.stacks import DemoLocal, StackError
 
+from backend.tests.unit.scripts.test_docs_journeys_workflow import quiet_stems
+
 ON_CI = {"GITHUB_ACTIONS": "true", "DOCS_JOURNEY_DEMO_LOCAL": "1"}
 PASSWORD = "Demo1234!"
 KEYS = {
@@ -854,17 +856,26 @@ def test_the_demo_job_runs_demo_local_alone(runner_conftest):
             path, ("demo-local",), {"DOCS_JOURNEY_STACKS": "demo-local"}
         )
     ]
+    # The quiet job walks the journeys quiet-demo.txt lists, each of them a
+    # demo-local journey; the demo job walks the rest.
+    quiet = quiet_stems()
+    assert set(quiet) <= set(selected) and len(set(quiet)) == len(quiet)
+    demo_job = [stem for stem in selected if stem not in quiet]
     # guided-examples runs after demo-shoplab has stopped the ShopLab simulator
     # and completed the checkout flow, on the counts it leaves;
     # version-gated-rollout runs last, after demo-streampulse-simulator, and
     # resets StreamPulse before its own walk of the rollout story.
-    assert selected == [
-        "demo-guide",
-        "demo-shoplab",
-        "demo-streampulse-simulator",
-        "demo-streampulse",
-        "guided-examples",
-        "version-gated-rollout",
+    assert demo_job == [
+        stem
+        for stem in [
+            "demo-guide",
+            "demo-shoplab",
+            "demo-streampulse-simulator",
+            "demo-streampulse",
+            "guided-examples",
+            "version-gated-rollout",
+        ]
+        if stem not in quiet
     ]
     default = [
         path.stem
@@ -873,6 +884,77 @@ def test_the_demo_job_runs_demo_local_alone(runner_conftest):
     ]
     assert not [stem for stem in default if stem.startswith("demo-")]
     assert not set(default) & set(selected)
+
+
+#: What a journey quiet-demo.txt lists runs first, and the script's last line,
+#: which that step expects.
+QUIET_COMMAND = "./demo/quiet-local.sh"
+QUIET_LAST_LINE = re.findall(
+    r"^printf '%s\\n' \"([^\"]+)\"$",
+    (REPO_ROOT / "demo" / "quiet-local.sh").read_text(encoding="utf-8"),
+    re.M,
+)[-1]
+
+
+def quiet_journey_problems(stems: List[str], journeys: Path) -> List[str]:
+    """Each listed journey is a demo-local journey whose first step runs
+    quiet-local.sh and expects it to end with its last line."""
+    found = []
+    for stem in stems:
+        path = journeys / f"{stem}.yaml"
+        if not path.is_file():
+            found.append(f"{stem}: no journey file")
+            continue
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if data.get("stack") != "demo-local":
+            found.append(f"{stem}: not a demo-local journey")
+        first = (data.get("steps") or [{}])[0]
+        run = (first.get("do") or {}).get("run") or {}
+        expect = first.get("expect") or {}
+        if str(run.get("command", "")).strip() != QUIET_COMMAND:
+            found.append(f"{stem}: its first step does not run {QUIET_COMMAND}")
+        elif expect.get("exit") != 0 or QUIET_LAST_LINE not in (
+            expect.get("output") or []
+        ):
+            found.append(
+                f"{stem}: its first step does not expect the script's last line"
+            )
+    return found
+
+
+def test_each_quiet_journey_starts_by_stopping_the_traffic():
+    """Vacuous while quiet-demo.txt lists nothing; the plants below hold it."""
+    assert quiet_journey_problems(quiet_stems(), RUNNER_ROOT / "journeys") == []
+
+
+def test_the_quiet_journey_rules_fire_on_planted_journeys(tmp_path):
+    good = {
+        "stack": "demo-local",
+        "steps": [
+            {
+                "do": {"run": {"command": QUIET_COMMAND + "\n"}},
+                "expect": {"exit": 0, "output": [QUIET_LAST_LINE]},
+            },
+            {"do": {"open": "http://localhost:3100"}},
+        ],
+    }
+    plants = {
+        "good": good,
+        "elsewhere": {**good, "stack": "compose-dev"},
+        "later": {**good, "steps": good["steps"][::-1]},
+        "unchecked": {
+            **good,
+            "steps": [{"do": good["steps"][0]["do"], "expect": {"exit": 0}}],
+        },
+    }
+    for name, data in plants.items():
+        (tmp_path / f"{name}.yaml").write_text(yaml.safe_dump(data))
+    assert quiet_journey_problems([*plants, "missing"], tmp_path) == [
+        "elsewhere: not a demo-local journey",
+        f"later: its first step does not run {QUIET_COMMAND}",
+        "unchecked: its first step does not expect the script's last line",
+        "missing: no journey file",
+    ]
 
 
 def test_an_unknown_stack_stops_the_session(runner_conftest):

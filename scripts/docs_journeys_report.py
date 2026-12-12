@@ -22,9 +22,10 @@ Three commands read with ``gh`` only, and one reads the run directory:
 ``report``
     Run after the journeys. It reads this run's
 ``verdicts.json`` files (written by the runner, ``tests/acceptance/docs``: one
-from the ``journeys`` job and one from the ``demo`` job, each a ``--verdicts``
-file or a ``<dir>/*/verdicts.json`` under ``--verdicts-dir``; a journey in two
-of them is refused), the verdicts of the scheduled runs before it on ``main``
+from each of the ``journeys``, ``demo`` and ``quiet`` jobs that walked a
+journey, each a ``--verdicts`` file or a ``<dir>/*/verdicts.json`` under
+``--verdicts-dir``; a journey in two of them is refused), the verdicts of the
+scheduled runs before it on ``main``
 (each run uploads its own as the artifacts ``ARTIFACTS`` name, read together the
 same way) and the open ``docs-journey-failure``
 issues, decides what to post for each guide, renders the text with
@@ -68,11 +69,12 @@ prints what it would post: a dry run.
     Run by ``docs-journeys.yml``'s ``report-alarm`` job after the ``report``
     job, in every run not cancelled as a whole, with the report job's result
     and each journeys job's ``verdicts`` output as GitHub gives them. The run
-    is healthy only when they are exactly ``success``, ``true`` and ``true``;
-    any other value, an empty one included, means the report did not decide
-    for every guide (it failed, was cancelled, did not run, or a job wrote no
-    verdicts). It keeps one rolling alarm issue (``ALARM``), labelled like the
-    per-guide issues and found by its exact title and a bot author, never by
+    is healthy only when they are exactly ``success``, ``true`` and ``true``,
+    and the quiet job's is ``true`` or ``none`` (it walked no journey and its
+    checks passed); any other value, an empty one included, means the report
+    did not decide for every guide (it failed, was cancelled, did not run, or
+    a job wrote no verdicts). It keeps one rolling alarm issue (``ALARM``),
+    labelled like the per-guide issues and found by its exact title and a bot author, never by
     the label alone: a run that is not healthy opens it, or comments its body
     on it while it is open; a healthy run closes it, without a comment. It
     writes its post under ``--out`` as ``report`` does, and only a scheduled
@@ -146,8 +148,9 @@ WORKFLOW = "docs-journeys.yml"
 BRANCH = "main"
 LABEL = "docs-journey-failure"
 ARTIFACT = "docs-journeys-verdicts"
-#: Each job's verdicts artifact: the journeys job's, then the demo job's.
-ARTIFACTS = (ARTIFACT, "docs-journeys-demo-verdicts")
+#: Each job's verdicts artifact: the journeys job's, the demo job's, then the
+#: quiet job's.
+ARTIFACTS = (ARTIFACT, "docs-journeys-demo-verdicts", "docs-journeys-quiet-verdicts")
 ISSUE = "docs-journey-issue.tmpl"
 #: Scheduled runs in a row in which a guide failed that open its issue.
 OPEN_AFTER = 2
@@ -161,8 +164,11 @@ RECOVERED = {PASS: "docs-guide-pass.tmpl", PARTIAL: "docs-guide-partial.tmpl"}
 #: The alarm: one issue when the report did not decide for every guide.
 ALARM = "docs-journeys-alarm-issue.tmpl"
 #: A healthy run, as the alarm job is given it: the report job's result, then
-#: the journeys job's and the demo job's ``verdicts`` outputs. Nothing else is.
+#: the journeys job's and the demo job's ``verdicts`` outputs; and the quiet
+#: job's output, one of ``QUIET_HEALTHY`` (``none``: it walked no journey and
+#: its checks passed). Nothing else is.
 HEALTHY = ("success", "true", "true")
+QUIET_HEALTHY = ("true", "none")
 #: The results GitHub gives a job in ``needs``; any other value prints as "other".
 RESULTS = ("success", "failure", "cancelled", "skipped")
 #: Each ``gh`` read is tried this many times, the pauses between tries this
@@ -780,11 +786,19 @@ def report(args: argparse.Namespace, env: Mapping[str, str], gh: Gh = run_gh) ->
 # ---------------------------------------------------------------------------
 # alarm: the report did not decide for every guide
 # ---------------------------------------------------------------------------
-def healthy(report_result: str, journeys_verdicts: str, demo_verdicts: str) -> bool:
-    """True only for exactly ``HEALTHY``: the report job succeeded and both
-    jobs wrote verdicts. Any other value, an empty one included (a misspelt
-    ``needs`` reference gives one), is not healthy."""
-    return (report_result, journeys_verdicts, demo_verdicts) == HEALTHY
+def healthy(
+    report_result: str, journeys_verdicts: str, demo_verdicts: str, quiet_verdicts: str
+) -> bool:
+    """True only for exactly ``HEALTHY`` and a quiet output in
+    ``QUIET_HEALTHY``: the report job succeeded, the journeys and demo jobs
+    wrote verdicts, and the quiet job wrote them or passed its checks. Any
+    other value, an empty one included (a misspelt ``needs`` reference gives
+    one), is not healthy."""
+    return (
+        report_result,
+        journeys_verdicts,
+        demo_verdicts,
+    ) == HEALTHY and quiet_verdicts in QUIET_HEALTHY
 
 
 def alarm_issue(reads: Reads, repo: str, title: str) -> Optional[int]:
@@ -870,13 +884,21 @@ def alarm_command(
     out: Path = args.out
     out.mkdir(parents=True, exist_ok=True)
     (out / "posts").mkdir(exist_ok=True)
-    is_healthy = healthy(args.report_result, args.journeys_verdicts, args.demo_verdicts)
+    is_healthy = healthy(
+        args.report_result,
+        args.journeys_verdicts,
+        args.demo_verdicts,
+        args.quiet_verdicts,
+    )
+    quiet = {"true": "written", "none": "none, its checks passed"}
     print(
         f"the report job: {_shown(args.report_result)};"
         " the journeys job's verdicts:"
         f" {'written' if args.journeys_verdicts == 'true' else 'not written'};"
         " the demo job's verdicts:"
-        f" {'written' if args.demo_verdicts == 'true' else 'not written'}"
+        f" {'written' if args.demo_verdicts == 'true' else 'not written'};"
+        " the quiet job's verdicts:"
+        f" {quiet.get(args.quiet_verdicts, 'not written')}"
     )
     print(
         "healthy: the report decided for every guide"
@@ -1120,6 +1142,7 @@ def main(
     ala.add_argument("--report-result", required=True)
     ala.add_argument("--journeys-verdicts", required=True)
     ala.add_argument("--demo-verdicts", required=True)
+    ala.add_argument("--quiet-verdicts", required=True)
     ala.add_argument("--event", required=True)
     ala.add_argument("--ref", required=True)
     ala.add_argument("--out", required=True, type=Path)

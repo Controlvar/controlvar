@@ -1,0 +1,6 @@
+# The demo journeys walked with no live traffic: one journey name (its file
+# under tests/acceptance/docs/journeys, without .yaml) per line; a # starts a
+# comment. docs-journeys.yml's Quiet demo journeys job walks these, and its
+# Demo journeys job walks every other demo-local journey. Each one's first
+# step runs ./demo/quiet-local.sh. With none listed, the quiet job starts the
+# demo, stops its traffic and checks that nothing is moving, and walks nothing.

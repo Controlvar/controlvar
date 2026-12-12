@@ -77,12 +77,31 @@ name: Docs journeys
 # .nvmrc as the guide's prerequisites say, and the stack refuses to start
 # anywhere but here (DOCS_JOURNEY_DEMO_LOCAL with GITHUB_ACTIONS). The
 # journeys job never runs a demo-local journey; this job runs nothing else
-# (DOCS_JOURNEY_STACKS). Its run directory is scanned like the journeys
+# (DOCS_JOURNEY_STACKS), and none of those tests/ground_truth/journeys/
+# quiet-demo.txt lists. Its run directory is scanned like the journeys
 # job's, for the administrator's password the script sets and the API keys
 # the seeds write too, and its verdicts are uploaded as
 # docs-journeys-demo-verdicts.
 #
-# The `report` job reads both jobs' verdicts, and keeps one rolling
+# The `quiet` job (Quiet demo journeys) walks, on a demo-local stack of its
+# own, the demo journeys that need no live traffic: those quiet-demo.txt
+# lists, each of which starts with ./demo/quiet-local.sh. That script stops
+# the three traffic sources setup-local.sh starts (the ShopLab and StreamPulse
+# generators and the live event simulator), checks that none is running, and
+# seeds ShopLab again without its history and with the same app key. The
+# experiment scheduler runs every minute here
+# (EXPERIMENT_SCHEDULER_INTERVAL_MINUTES), as setup-local.sh runs the other
+# three. Its run directory is scanned like the demo job's, and its verdicts
+# are uploaded as docs-journeys-quiet-verdicts. With none listed it walks no
+# journey: it runs setup-local.sh, quiet-local.sh, a check of its own (no
+# traffic source is running, the app key files did not change, ShopLab's four
+# experiments have no users, the experiment scheduler's interval is one
+# minute) and teardown-local.sh, uploads nothing, and its `verdicts` output is
+# `none` once all of them passed. A release's evidence counts this job like
+# the other two
+# (scripts/rc_evidence.py).
+#
+# The `report` job reads the three jobs' verdicts, and keeps one rolling
 # `docs-journey-failure` issue per failing guide: opened when the guide has failed in 2 scheduled runs in a row,
 # commented when its failing step changes, closed by the first run in which it
 # passes. Only a scheduled run on main posts; any other run prints what it
@@ -93,10 +112,11 @@ name: Docs journeys
 # The `report-alarm` job runs after the report in every run not cancelled as a
 # whole, and keeps one rolling alarm issue, docs-journeys-alarm-issue.tmpl,
 # for a run whose report did not decide for every guide: the report job
-# failed, was cancelled (its timeout) or did not run, or the journeys or demo
-# job wrote no verdicts. It is healthy only when the report job's result is
-# `success` and both jobs' `verdicts` outputs are `true`; any other value,
-# empty included, opens the alarm or comments on it. A healthy scheduled run on
+# failed, was cancelled (its timeout) or did not run, or the journeys, demo or
+# quiet job wrote no verdicts. It is healthy only when the report job's result
+# is `success`, the journeys and demo jobs' `verdicts` outputs are `true` and
+# the quiet job's is `true` or `none`; any other value, empty included, opens
+# the alarm or comments on it. A healthy scheduled run on
 # main closes it. The same posting rule holds: only a scheduled run on main
 # posts (scripts/docs_journeys_report.py alarm decides).
 
@@ -252,11 +272,16 @@ jobs:
     # The bounds inside the job, so each stops first and says why: the
     # script's DOCS_JOURNEY_DEMO_TIMEOUT (900 s), the stack's wait for its
     # addresses (600 s), the rollout story's own bound in the
-    # demo-streampulse-simulator journey (2,400 s), and the other demo
-    # journeys (about 2 minutes). Measured: 4 min 56 s before the story
-    # (run 38211112995), 10 min 16 s with it, the story taking 332 s
+    # demo-streampulse-simulator journey (2,400 s), the version-gated-rollout
+    # journey's step bounds, and the other demo journeys (about 2 minutes).
+    # A failed step ends its journey, so version-gated-rollout's worst case is
+    # its passing steps plus the one bound that ran out: about 47 minutes,
+    # worked out from those bounds, not measured. Measured: 4 min 56 s before
+    # the story (run 38211112995), 10 min 16 s with it, the story taking 332 s
     # (run 38449944644); setup-local.sh itself took 196 s, 228 s and 238 s
     # in three runs (the stack writes the time to stacks/demo-local.log).
+    # Together about 57 minutes. If the story also ran to its own bound, the
+    # job would be cancelled before a step said why.
     timeout-minutes: 75
     permissions:
       contents: read
@@ -288,6 +313,10 @@ jobs:
             sleep 10
           done
 
+      # Every demo-local journey but those quiet-demo.txt lists, which the
+      # quiet job walks. Under -c a node id is relative to the ini file's
+      # directory: --deselect test_journeys.py::..., since the path from the
+      # repository root deselects nothing.
       - name: Walk the demo journeys
         env:
           DOCS_JOURNEY_RUN_DIR: ${{ runner.temp }}/docs-journeys-run
@@ -296,7 +325,21 @@ jobs:
           DOCS_JOURNEY_RECORD_VIDEO: '0'
           DOCS_JOURNEY_TIMEOUT_MS: '30000'
           PYTHONDONTWRITEBYTECODE: '1'
-        run: python -m pytest -c tests/acceptance/docs/pytest.ini tests/acceptance/docs
+        run: |
+          set -euo pipefail
+          set -f
+          set --
+          STEMS="$(sed -e 's/#.*//' tests/ground_truth/journeys/quiet-demo.txt)"
+          for STEM in $STEMS; do
+            case "$STEM" in
+              *[!a-z0-9-]*)
+                printf '%s\n' '::error title=Demo journeys::quiet-demo.txt holds a line that is not a journey name'
+                exit 1
+                ;;
+            esac
+            set -- "$@" --deselect "test_journeys.py::test_journey[$STEM]"
+          done
+          python -m pytest -c tests/acceptance/docs/pytest.ini tests/acceptance/docs "$@"
 
       - name: Run directory scanned
         id: scanned
@@ -350,10 +393,259 @@ jobs:
           retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 90 || 14 }}
           if-no-files-found: warn
 
+  quiet:
+    name: Quiet demo journeys
+    runs-on: ubuntu-latest
+    # The bounds inside the job, so each stops first and says why. With
+    # journeys listed: the script's DOCS_JOURNEY_DEMO_TIMEOUT (900 s), the
+    # stack's wait for its addresses (600 s), then each listed journey, whose
+    # first step, quiet-local.sh, waits at most 30 s for the traffic sources
+    # to stop before it seeds ShopLab again. With none listed: the steps' own
+    # timeouts, 15 minutes for setup-local.sh and 5 for each step after it.
+    # Not measured yet: setup-local.sh took 196 s to 238 s in the demo job.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      verdicts: ${{ steps.smoke.outputs.verdicts || steps.verdicts.outputs.written }}
+    env:
+      EXPERIMENT_SCHEDULER_INTERVAL_MINUTES: '1'
+      DOCS_JOURNEY_STACKS: demo-local
+      DOCS_JOURNEY_DEMO_LOCAL: '1'
+      DOCS_JOURNEY_RECORD_VIDEO: '0'
+      DOCS_JOURNEY_TIMEOUT_MS: '30000'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The demo guide's prerequisites, as in the demo job.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Read the quiet list
+        id: list
+        run: |
+          set -euo pipefail
+          set -f
+          set --
+          STEMS="$(sed -e 's/#.*//' tests/ground_truth/journeys/quiet-demo.txt)"
+          for STEM in $STEMS; do
+            case "$STEM" in
+              *[!a-z0-9-]*)
+                printf '%s\n' '::error title=Quiet demo journeys::quiet-demo.txt holds a line that is not a journey name'
+                exit 1
+                ;;
+            esac
+            set -- "$@" "$STEM"
+          done
+          printf 'quiet demo journeys listed: %s\n' "$#"
+          if [ "$#" -eq 0 ]; then
+            printf 'path=smoke\n' >> "$GITHUB_OUTPUT"
+          else
+            printf 'path=walk\n' >> "$GITHUB_OUTPUT"
+          fi
+
+      # --- None listed: start the demo, stop its traffic, check, stop ------
+      - name: Start the demo
+        if: steps.list.outputs.path == 'smoke'
+        timeout-minutes: 15
+        run: ./demo/setup-local.sh
+
+      - name: Stop the live traffic
+        if: steps.list.outputs.path == 'smoke'
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          sha256sum demo/shoplab/.api_key demo/streampulse/.api_key > "$RUNNER_TEMP/quiet-keys.sha256"
+          ./demo/quiet-local.sh
+
+      # Its own literals, not quiet-local.sh's: a source the script misses is
+      # found here. pgrep -f finds any process whose command line holds the
+      # pattern, so these lines must never be on one: a run step runs from a
+      # script file, never `bash -c`. The process checks come first, and every
+      # check that fails is printed before the step fails.
+      - name: No live traffic
+        id: check
+        if: steps.list.outputs.path == 'smoke'
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          FAILED=0
+          if pgrep -f 'demo/shoplab/simulator/traffic.py' > /dev/null; then
+            printf '%s\n' '::error title=Quiet demo journeys::still running: demo/shoplab/simulator/traffic.py'
+            FAILED=1
+          else
+            printf '%s\n' 'not running: demo/shoplab/simulator/traffic.py'
+          fi
+          if pgrep -f 'demo/streampulse/simulator/traffic.py' > /dev/null; then
+            printf '%s\n' '::error title=Quiet demo journeys::still running: demo/streampulse/simulator/traffic.py'
+            FAILED=1
+          else
+            printf '%s\n' 'not running: demo/streampulse/simulator/traffic.py'
+          fi
+          if pgrep -f 'backend/scripts/simulate_live_events.py' > /dev/null; then
+            printf '%s\n' '::error title=Quiet demo journeys::still running: backend/scripts/simulate_live_events.py'
+            FAILED=1
+          else
+            printf '%s\n' 'not running: backend/scripts/simulate_live_events.py'
+          fi
+          if sha256sum --check --status "$RUNNER_TEMP/quiet-keys.sha256"; then
+            printf '%s\n' 'unchanged: demo/shoplab/.api_key and demo/streampulse/.api_key'
+          else
+            printf '%s\n' '::error title=Quiet demo journeys::an app key file changed: demo/shoplab/.api_key or demo/streampulse/.api_key'
+            FAILED=1
+          fi
+          if ! python3 -c '
+          import json
+          import urllib.request
+          API = "http://localhost:8000/api/v1"
+          KEYS = ("shoplab_hero_banner", "shoplab_plp_sort", "shoplab_pdp_buy_button", "shoplab_checkout_flow")
+          def call(path, token="", body=None):
+              headers = {"content-type": "application/json"}
+              if token:
+                  headers["authorization"] = "Bearer " + token
+              data = None if body is None else json.dumps(body).encode()
+              request = urllib.request.Request(API + path, data=data, headers=headers)
+              with urllib.request.urlopen(request, timeout=60) as answer:
+                  return json.load(answer)
+          token = call("/auth/login", body={"email": "admin@demo.com", "password": "Demo1234!"})["access_token"]
+          items = call("/experiments/?search=ShopLab&limit=100&skip_cache=true", token)["items"]
+          wrong = 0
+          for key in KEYS:
+              found = [item for item in items if item.get("key") == key]
+              if len(found) != 1:
+                  print(key + ": " + str(len(found)) + " experiments with this key, not 1")
+                  wrong = 1
+                  continue
+              users = call("/results/" + found[0]["id"] + "?use_cache=false", token)["summary"]["total_users"]
+              print(key + ": " + str(users) + " users")
+              if users != 0:
+                  wrong = 1
+          raise SystemExit(wrong)
+          '; then
+            printf '%s\n' '::error title=Quiet demo journeys::ShopLab experiments are not four with no users each'
+            FAILED=1
+          fi
+          if grep -qF 'Experiment scheduler started with 1 minute interval' demo/.logs/backend.log; then
+            printf '%s\n' 'the experiment scheduler runs every minute'
+          else
+            printf '%s\n' '::error title=Quiet demo journeys::the experiment scheduler did not start with a 1 minute interval'
+            FAILED=1
+          fi
+          if [ "$FAILED" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Stop the demo
+        if: always() && steps.list.outputs.path == 'smoke'
+        timeout-minutes: 5
+        run: ./demo/teardown-local.sh
+
+      # The job's output is `none` only when every step before this passed,
+      # the stop included: with no status function in its condition, the step
+      # is skipped after any failure, and the output is then empty.
+      - name: Smoke path passed
+        id: smoke
+        if: steps.list.outputs.path == 'smoke'
+        run: printf 'verdicts=none\n' >> "$GITHUB_OUTPUT"
+
+      # --- Journeys listed: walk them, as the demo job walks its own --------
+      - name: Install the runner and Chromium
+        if: steps.list.outputs.path == 'walk'
+        run: |
+          set -euo pipefail
+          python -m pip install -r tests/acceptance/requirements.txt
+          for attempt in 1 2 3; do
+            python -m playwright install --with-deps chromium && break
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep 10
+          done
+
+      # Positional node ids are relative to the directory the run starts in,
+      # the repository root.
+      - name: Walk the quiet demo journeys
+        if: steps.list.outputs.path == 'walk'
+        env:
+          DOCS_JOURNEY_RUN_DIR: ${{ runner.temp }}/docs-journeys-run
+        run: |
+          set -euo pipefail
+          set -f
+          set --
+          STEMS="$(sed -e 's/#.*//' tests/ground_truth/journeys/quiet-demo.txt)"
+          for STEM in $STEMS; do
+            case "$STEM" in
+              *[!a-z0-9-]*)
+                printf '%s\n' '::error title=Quiet demo journeys::quiet-demo.txt holds a line that is not a journey name'
+                exit 1
+                ;;
+            esac
+            set -- "$@" "tests/acceptance/docs/test_journeys.py::test_journey[$STEM]"
+          done
+          python -m pytest -c tests/acceptance/docs/pytest.ini "$@"
+
+      - name: Run directory scanned
+        id: scanned
+        if: always() && steps.list.outputs.path == 'walk'
+        run: |
+          set -euo pipefail
+          RECORD="$RUNNER_TEMP/docs-journeys-run/secret-scan.json"
+          if [ ! -f "$RECORD" ]; then
+            printf '%s\n' '::warning title=Docs journeys::the run directory was not scanned, so it is not uploaded'
+            exit 0
+          fi
+          printf 'recorded=true\n' >> "$GITHUB_OUTPUT"
+          if python3 -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1]))["removed"] == [] else 1)' "$RECORD"; then
+            printf 'clean=true\n' >> "$GITHUB_OUTPUT"
+          else
+            printf '%s\n' '::warning title=Docs journeys::a file of the run held a value the run kept, so the run directory is not uploaded'
+          fi
+
+      - name: Step summary
+        if: always() && steps.scanned.outputs.clean == 'true'
+        run: |
+          set -euo pipefail
+          if [ -f "$RUNNER_TEMP/docs-journeys-run/summary.md" ]; then
+            cat "$RUNNER_TEMP/docs-journeys-run/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Verdicts written
+        id: verdicts
+        if: always() && steps.scanned.outputs.recorded == 'true'
+        run: |
+          set -euo pipefail
+          if [ -f "$RUNNER_TEMP/docs-journeys-run/verdicts.json" ]; then
+            printf 'written=true\n' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload the verdicts
+        if: always() && steps.verdicts.outputs.written == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: docs-journeys-quiet-verdicts
+          path: ${{ runner.temp }}/docs-journeys-run/verdicts.json
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload the run directory
+        if: always() && steps.scanned.outputs.clean == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: docs-journeys-quiet-${{ github.run_id }}
+          path: ${{ runner.temp }}/docs-journeys-run
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 90 || 14 }}
+          if-no-files-found: warn
+
   report:
     name: Docs journeys issues
-    needs: [journeys, demo]
-    if: always() && (needs.journeys.outputs.verdicts == 'true' || needs.demo.outputs.verdicts == 'true')
+    needs: [journeys, demo, quiet]
+    if: always() && (needs.journeys.outputs.verdicts == 'true' || needs.demo.outputs.verdicts == 'true' || needs.quiet.outputs.verdicts == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -379,6 +671,12 @@ jobs:
         with:
           name: docs-journeys-demo-verdicts
           path: ${{ runner.temp }}/verdicts/demo
+
+      - uses: actions/download-artifact@v8
+        if: needs.quiet.outputs.verdicts == 'true'
+        with:
+          name: docs-journeys-quiet-verdicts
+          path: ${{ runner.temp }}/verdicts/quiet
 
       - name: Decide and render
         env:
@@ -421,7 +719,7 @@ jobs:
 
   report-alarm:
     name: Docs journeys alarm
-    needs: [journeys, demo, report]
+    needs: [journeys, demo, quiet, report]
     # Not `success()`: a report that failed, was cancelled or was skipped is
     # what this job is for. `!cancelled()` leaves out only a run cancelled as a
     # whole. Measured: with both journeys jobs skipped, the report was skipped
@@ -448,11 +746,13 @@ jobs:
           REPORT_RESULT: ${{ needs.report.result }}
           JOURNEYS_VERDICTS: ${{ needs.journeys.outputs.verdicts }}
           DEMO_VERDICTS: ${{ needs.demo.outputs.verdicts }}
+          QUIET_VERDICTS: ${{ needs.quiet.outputs.verdicts }}
         run: >-
           python3 scripts/docs_journeys_report.py alarm
           --report-result "$REPORT_RESULT"
           --journeys-verdicts "$JOURNEYS_VERDICTS"
           --demo-verdicts "$DEMO_VERDICTS"
+          --quiet-verdicts "$QUIET_VERDICTS"
           --event "$EVENT" --ref "$REF" --out "$RUNNER_TEMP/docs-alarm"
 
       - name: Post to the docs-journey-failure issues

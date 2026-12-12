@@ -49,6 +49,7 @@ SIGN_IN = re.compile(("auth/" + "(?:login|token)").encode())
 CONSUMERS = {
     ".github/workflows/_platform.yml",
     ".github/workflows/compose-production.yml",
+    ".github/workflows/docs-journeys.yml",
     ".github/workflows/pr-qa-gate.yml",
     "backend/tests/performance/locustfiles/common.py",
     "demo/streampulse/simulator/rollout_story.py",

@@ -495,6 +495,7 @@ sign-in on:
 | `deploy/demo/probe.py` | The demo viewer; demo mode refuses turning two-step sign-in on |
 | `.github/workflows/_platform.yml` | Seeded accounts that never turn it on |
 | `.github/workflows/compose-production.yml` | Seeded accounts that never turn it on |
+| `.github/workflows/docs-journeys.yml` | Seeded accounts that never turn it on |
 | `.github/workflows/pr-qa-gate.yml` | Seeded accounts that never turn it on |
 | `scripts/compose_upgrade.sh` | Seeded accounts that never turn it on |
 | `scripts/chart_kind.sh` | Seeded accounts that never turn it on |
