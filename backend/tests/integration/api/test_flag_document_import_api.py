@@ -4,8 +4,9 @@ Every request is a real one: real ``User`` rows, a real local JWT, and no
 dependency override but ``deps.get_db``, which gives each request its own
 session, as production does (never the test's own session: the import rolls
 its transaction back on a dry run). Each test starts with no flag and no
-segment (``no_flags_or_segments``, from the export's tests), and reads what
-was written back in a session of its own.
+segment (``no_flags_or_segments``, from the export's tests), reads what was
+written back in a session of its own, and leaves nothing it committed
+(``nothing_left_behind``).
 """
 
 from __future__ import annotations
@@ -173,6 +174,61 @@ def _empty(engine):
             "DELETE FROM segments",
         ):
             session.execute(text(statement))
+        session.commit()
+    finally:
+        session.close()
+
+
+#: ``TABLES`` in the order a test's rows are deleted, each with its key: a
+#: flag's prerequisites before the flag (the database refuses to delete a flag
+#: another requires), a segment's members before the segment. Rows in other
+#: tables that hang off a flag (rollout schedules, safety rows) go with it, ON
+#: DELETE CASCADE.
+DELETE_ORDER = (
+    ("flag_prerequisites", "id::text"),
+    ("flag_environment_settings", "id::text"),
+    ("feature_flags", "id::text"),
+    ("segment_members", "segment_id::text || ' ' || member_id"),
+    ("segments", "id::text"),
+    ("audit_logs", "id::text"),
+    ("audit_events_v2", "id::text"),
+)
+assert sorted(table for table, _ in DELETE_ORDER) == sorted(TABLES)
+
+
+def _keys(engine):
+    session = _session(engine)
+    try:
+        return {
+            table: {
+                row[0] for row in session.execute(text(f"SELECT {key} FROM {table}"))
+            }
+            for table, key in DELETE_ORDER
+        }
+    finally:
+        session.close()
+
+
+@pytest.fixture(autouse=True)
+def nothing_left_behind(test_db, no_flags_or_segments):
+    """After each test, pass or fail, the rows of ``TABLES`` that were not
+    there when it began are deleted: exactly those, never a TRUNCATE (the
+    conftest's ``db_session`` says why). The database outlives the test, and
+    a flag left on in staging whose rule names a segment makes a later test's
+    ``GET /feature-flags/user`` read ``segments`` and ``segment_members``
+    too."""
+    before = _keys(test_db)
+    yield
+    after = _keys(test_db)
+    session = _session(test_db)
+    try:
+        for table, key in DELETE_ORDER:
+            rows = sorted(after[table] - before[table])
+            if rows:
+                session.execute(
+                    text(f"DELETE FROM {table} WHERE {key} = ANY(:rows)"),
+                    {"rows": rows},
+                )
         session.commit()
     finally:
         session.close()

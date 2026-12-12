@@ -11,7 +11,8 @@ The document is format 1 (``backend.app.schemas.flag_document``), the file
    :data:`MAX_LISTED_PROBLEMS` places and counting the rest.
 2. **Each item**, in one transaction, in this order:
 
-   * ``SET LOCAL lock_timeout`` (:data:`LOCK_TIMEOUT`);
+   * ``lock_timeout`` to :data:`LOCK_TIMEOUT`, by ``set_config(..., true)``
+     (the value bound; it ends with the transaction, as ``SET LOCAL``);
    * the advisory lock every prerequisite write takes
      (``flag_prerequisite_writes.WRITE_LOCK``), before any row lock;
    * the flags the document names, by key (``BY_KEY``), ``FOR NO KEY
@@ -63,7 +64,7 @@ from typing import (
     Tuple,
 )
 
-from sqlalchemy import delete, event, func, select, text
+from sqlalchemy import delete, event, func, select
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
@@ -1562,7 +1563,7 @@ def _in_one_transaction(
     owner_id: Any,
     import_id: str,
 ) -> Outcome:
-    db.execute(text(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'"))
+    db.execute(select(func.set_config("lock_timeout", LOCK_TIMEOUT, True)))
     db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(WRITE_LOCK, 0))))
     installed = _lock_and_read(db, check)
     # Read once, never cached; a policy that cannot be read raises (a 500).
