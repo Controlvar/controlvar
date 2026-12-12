@@ -347,7 +347,9 @@ def test_the_journey_loads_runs_every_step_and_is_last_in_the_demo_job():
         for path in (RUNNER_ROOT / "journeys").glob("*.yaml")
         if yaml.safe_load(path.read_text(encoding="utf-8")).get("stack") == "demo-local"
     )
-    assert demo[-1] == "guided-examples"
+    # After demo-shoplab, on the counts it leaves; only version-gated-rollout,
+    # which counts nothing on ShopLab, runs after it.
+    assert demo[-2:] == ["guided-examples", "version-gated-rollout"]
 
 
 def _allocations(key: str) -> List[Tuple[str, int]]:

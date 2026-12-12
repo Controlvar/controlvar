@@ -854,14 +854,17 @@ def test_the_demo_job_runs_demo_local_alone(runner_conftest):
             path, ("demo-local",), {"DOCS_JOURNEY_STACKS": "demo-local"}
         )
     ]
-    # guided-examples runs last: after demo-shoplab has stopped the ShopLab
-    # simulator and completed the checkout flow, on the counts it leaves.
+    # guided-examples runs after demo-shoplab has stopped the ShopLab simulator
+    # and completed the checkout flow, on the counts it leaves;
+    # version-gated-rollout runs last, after demo-streampulse-simulator, and
+    # resets StreamPulse before its own walk of the rollout story.
     assert selected == [
         "demo-guide",
         "demo-shoplab",
         "demo-streampulse-simulator",
         "demo-streampulse",
         "guided-examples",
+        "version-gated-rollout",
     ]
     default = [
         path.stem

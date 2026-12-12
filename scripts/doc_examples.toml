@@ -12,7 +12,7 @@
 # scripts/doc_examples.py), and each page's residual counts can only fall.
 
 [meta]
-documents = 63
+documents = 64
 exec = 362
 universe = [
     ".github/pull_request_template.md",
@@ -160,6 +160,7 @@ universe = [
     "docs/statistics/fdr-correction.md",
     "docs/statistics/post-stratification.md",
     "docs/statistics/power-analysis.md",
+    "docs/use-cases/version-gated-rollout.md",
     "docs/websocket-streaming.md",
     "docs/workspaces/overview.md",
     "docs/workspaces/quickstart.md",
@@ -483,6 +484,13 @@ path = "docs/guides/guided-examples.md"
 environment = "bare"
 exec = 0
 skip = 1
+expects = 0
+
+[[document]]
+path = "docs/use-cases/version-gated-rollout.md"
+environment = "bare"
+exec = 0
+skip = 14
 expects = 0
 
 [[document]]

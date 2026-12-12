@@ -1,0 +1,807 @@
+# What verifies each unit of docs/use-cases/version-gated-rollout.md (#2381).
+# The contract is scripts/doc_claims.py's docstring; check with
+# `python scripts/doc_claims.py check`.
+document = "docs/use-cases/version-gated-rollout.md"
+
+[[unit]]
+text = "A version-gated rollout rolls itself back"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A redesigned player crashes on Android 12 during a staged rollout: the safety monitor rolls the flag back on its own, and the team serves the fixed build by its app version before it resumes the rollout to everyone."
+by = [
+    "journey:version-gated-rollout#story-step-3",
+    "journey:version-gated-rollout#check-rolled-back",
+    "journey:version-gated-rollout#check-fixed-build",
+    "journey:version-gated-rollout#check-complete",
+    "journey:demo-streampulse-simulator#by-the-monitor",
+]
+
+[[unit]]
+text = "App: StreamPulse, a demo streaming app that ships with Controlvar (a phone drawn in a web page, on the React SDK)."
+by = [
+    "test:backend/tests/unit/scripts/test_demo_apps_catalogues.py::test_each_app_builds_against_the_react_sdk_source_with_its_own_react",
+    "test:backend/tests/unit/scripts/test_demo_apps_catalogues.py::test_streampulse_offers_the_five_device_presets",
+    "journey:version-gated-rollout#app",
+]
+
+[[unit]]
+text = "The steps below are the version-gated-rollout journey, run nightly by CI on the stack ./demo/setup-local.sh starts, after the other demo journeys (the workflow)."
+by = [
+    "journey:version-gated-rollout#reset",
+    "journey:version-gated-rollout#check-complete",
+]
+
+[[unit]]
+text = "Each step says what to do and what you will see."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "The problem"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The app team has rebuilt the player."
+by = ["exempt:example"]
+
+[[unit]]
+text = "They want employees to use it first, then a growing share of devices, and they want it pulled back without waiting for a person if it starts to crash."
+by = ["exempt:example"]
+
+[[unit]]
+text = "When the crash is fixed in a new app version, they want that version to get the new player in full while the rest of the rollout waits."
+by = ["exempt:example"]
+
+[[unit]]
+text = "Who runs it"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The release owner designs the rollout: the employee rule, the schedule and the safety limits."
+by = ["exempt:example"]
+
+[[unit]]
+text = "The app team builds the new player behind the flag streampulse_player_v2, and the app's server forwards its devices' crash reports."
+by = ["exempt:example"]
+
+[[unit]]
+text = "The safety monitor decides the rollback; the release owner decides to serve the fixed build and to resume."
+by = ["exempt:example"]
+
+[[unit]]
+text = "The design, and why"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Setting | Value | Why"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Who gets it first | employee equals true → on | employees find the obvious problems before customers do"
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_key_starts_where_the_seed_starts",
+    "test:backend/tests/integration/services/test_seed_streampulse_reset.py::test_reset_and_a_reseed_start_the_rollout_story_again",
+    "journey:version-gated-rollout#check-internal-5",
+]
+
+[[unit]]
+text = "Rollout schedule | 5% → 25% → 50% → 100% | each stage widens the rollout only after the last one held"
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_key_starts_where_the_seed_starts",
+    "test:backend/tests/integration/services/test_seed_streampulse_reset.py::test_reset_and_a_reseed_start_the_rollout_story_again",
+    "journey:version-gated-rollout#check-internal-5",
+]
+
+[[unit]]
+text = "Safety limits | error rate warns above 2%, critical above 5% | crash reports ÷ flag evaluations, over the last 15 minutes"
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_key_starts_where_the_seed_starts",
+    "test:backend/tests/integration/api/test_safety_defaults_and_manual_rollback.py::test_the_check_reads_the_last_15_minutes_of_errors_and_latency",
+    "journey:version-gated-rollout#check-internal-5",
+    "journey:demo-streampulse-simulator#rolls-back-to-5",
+]
+
+[[unit]]
+text = "Rollback | to 5%, pausing the schedule | employees keep it by their rule, and no stage raises it again until someone resumes"
+by = [
+    "journey:version-gated-rollout#check-rolled-back",
+    "journey:demo-streampulse-simulator#by-the-monitor",
+    "journey:demo-streampulse-simulator#employee-keeps-it",
+    "test:backend/tests/integration/api/test_rollback_to_zero_off.py::test_p12_an_automatic_partial_rollback_keeps_rule_users_and_pauses_only_the_active_schedule",
+]
+
+[[unit]]
+text = "The fixed build | app_version semver_gte 3.2.1 → on | devices on the fixed build get it in full while the others wait"
+by = [
+    "test:demo/streampulse/simulator/test_story.py::test_step_5_adds_the_fixed_build_rule_next_to_the_employee_group",
+    "journey:version-gated-rollout#check-fixed-build",
+    "journey:version-gated-rollout#apply-device",
+]
+
+[[unit]]
+text = "Before you start"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Run ./demo/setup-local.sh from the repository root, as the demo guide on GitHub describes."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "It starts the API on http://localhost:8000 and StreamPulse on http://localhost:3300, seeds StreamPulse's flags, starts its traffic generator, and runs the safety monitor and the rollout scheduler every minute (SAFETY_CHECK_INTERVAL_MINUTES and ROLLOUT_CHECK_INTERVAL_MINUTES; the backend's defaults are 5 and 15)."
+by = [
+    "test:backend/tests/unit/infrastructure/test_setup_local_runs_the_demo.py::test_the_ready_box_gives_the_addresses_and_the_admin_account",
+    "test:backend/tests/unit/infrastructure/test_setup_local_runs_the_demo.py::test_the_first_run_installs_the_python_and_node_dependencies_and_seeds_the_data",
+    "test:backend/tests/unit/infrastructure/test_setup_local_runs_the_demo.py::test_shoplab_and_streampulse_each_get_a_traffic_simulator_at_3_a_second",
+    "test:backend/tests/unit/infrastructure/test_setup_local_runs_the_demo.py::test_the_safety_and_rollout_schedulers_run_every_minute_unless_already_set",
+    "journey:version-gated-rollout#app",
+]
+
+[[unit]]
+text = "The story and the checks below sign in as the demo administrator, admin@demo.com, with the password Demo1234!."
+by = [
+    "test:demo/streampulse/simulator/test_story.py::test_without_token_the_story_signs_in_as_the_seeded_demo_admin",
+    "test:backend/tests/unit/infrastructure/test_setup_local_runs_the_demo.py::test_the_ready_box_gives_the_addresses_and_the_admin_account",
+    "journey:version-gated-rollout#check-internal-5",
+]
+
+[[unit]]
+text = "If the rollout story has already run on the stack, as it has in CI, start StreamPulse again from its seed."
+by = [
+    "journey:demo-streampulse-simulator#story-ended",
+    "journey:version-gated-rollout#reset",
+]
+
+[[unit]]
+text = "From the repository root, with the venv active:"
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "The reset deletes StreamPulse's flags, experiments and API keys, and the traffic generator stops at the first request the API refuses, so the block stops the generator first."
+by = [
+    "test:backend/tests/integration/services/test_seed_streampulse_reset.py::test_reset_and_a_reseed_start_the_rollout_story_again",
+    "test:backend/tests/integration/services/test_seed_streampulse_keys.py::test_a_second_run_keeps_both_keys_and_reset_removes_both",
+    "test:demo/streampulse/simulator/test_traffic.py::test_fatal_api_errors_exit_non_zero_with_message",
+    "journey:version-gated-rollout#reset",
+]
+
+[[unit]]
+text = "It seeds StreamPulse again without history and with the same app key, which the open app and the generator read, checks that the key is the same, and starts the generator again."
+by = [
+    "test:backend/tests/unit/scripts/test_demo_apps_catalogues.py::test_the_seed_replaces_the_key_line_an_older_env_local_holds",
+    "journey:version-gated-rollout#reset",
+]
+
+[[unit]]
+text = "If the key is empty before the reset or different after it, the block stops there (exit 1, which, pasted into a terminal, also closes that terminal's shell), so nothing after the check runs."
+by = ["journey:version-gated-rollout#reset"]
+
+[[unit]]
+text = "You will see StreamPulse Seeding Complete!, and the block exits 0."
+by = ["journey:version-gated-rollout#reset"]
+
+[[unit]]
+text = "Steps"
+by = ["exempt:label"]
+
+[[unit]]
+text = "1. Wait for the first stage to complete"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Your backend"
+by = ["exempt:label"]
+count = 8
+
+[[unit]]
+text = "Find the flag with GET /api/v1/feature-flags/?search=streampulse_player_v2, then read its schedule with GET /api/v1/rollout-schedules/?feature_flag_id={id}, with the flag's id, each with the demo administrator's token: Quick Start step 2 shows how to get one."
+by = [
+    "journey:version-gated-rollout#flag",
+    "journey:version-gated-rollout#stage-1-completed",
+]
+
+[[unit]]
+text = "The seed started stage 1, employees and 5%, two days ago, and stage 2 starts tomorrow."
+by = [
+    "test:backend/tests/unit/scripts/test_demo_seed_stage_starts.py::test_streampulse_s_stage_started_two_days_ago_and_the_first_tick_completes_it",
+    "test:backend/tests/integration/services/test_seed_streampulse_reset.py::test_the_seeded_stage_started_two_days_ago_and_the_first_tick_completes_it",
+]
+
+[[unit]]
+text = "The rollout scheduler completes a time-based stage 24 hours after it starts, so its first pass after the seed completes stage 1 and leaves stage 2 pending."
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_first_moment_is_the_seeded_schedule_after_one_scheduler_tick",
+    "test:backend/tests/unit/scripts/test_demo_seed_stage_starts.py::test_streampulse_s_stage_started_two_days_ago_and_the_first_tick_completes_it",
+    "journey:version-gated-rollout#stage-1-completed",
+]
+
+[[unit]]
+text = "You will see stage 1 completed and stage 2 pending, with the flag at 5%."
+by = [
+    "journey:version-gated-rollout#flag",
+    "journey:version-gated-rollout#stage-1-completed",
+]
+
+[[unit]]
+text = "2. Open StreamPulse"
+by = ["exempt:label"]
+
+[[unit]]
+text = "App (StreamPulse)"
+by = ["exempt:label"]
+count = 5
+
+[[unit]]
+text = "Open http://localhost:3300."
+by = ["journey:version-gated-rollout#app"]
+
+[[unit]]
+text = "You will see the phone, the Device panel with its presets, and the Powered by Controlvar panel with each flag's answer."
+by = ["journey:version-gated-rollout#app"]
+
+[[unit]]
+text = "3. Check the starting point"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Check the stack against the answer key's first moment, internal-5:"
+by = ["journey:version-gated-rollout#check-internal-5"]
+
+[[unit]]
+text = "You will see one line per row of the key and 9 of 9 assertions passed."
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_keys.py::test_every_row_passing_is_n_of_n",
+    "journey:version-gated-rollout#check-internal-5",
+]
+
+[[unit]]
+text = "Then run the story's step 1, which only reads:"
+by = [
+    "test:demo/streampulse/simulator/test_story.py::test_step_1_is_read_only_and_describes_the_starting_state",
+    "journey:version-gated-rollout#story-step-1",
+]
+
+[[unit]]
+text = "You will see the flag, its schedule, its safety configuration with rollback to 5%; automatic rollbacks globally ON, its safety check, and where to look in the dashboard and the app."
+by = [
+    "test:demo/streampulse/simulator/test_story.py::test_step_1_is_read_only_and_describes_the_starting_state",
+    "journey:version-gated-rollout#story-step-1",
+]
+
+[[unit]]
+text = "4. Look at an Android 12 phone"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Pick the preset Galaxy S10 · Android 12 · US · premium · app 3.1.0."
+by = ["journey:version-gated-rollout#android-12-off"]
+
+[[unit]]
+text = "You will see off: outside the rollout % beside Player v2: this device's bucket is 5, and at 5% only buckets 0 to 4 get the flag."
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_every_flag_evaluation_is_the_flag_hash_s_answer",
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_server_s_evaluator_gives_every_flag_evaluation",
+    "test:backend/tests/unit/ground_truth/test_journey_keys.py::test_the_global_percentage_serves_buckets_below_it",
+    "journey:version-gated-rollout#android-12-off",
+]
+
+[[unit]]
+text = "5. Widen the rollout to 25%"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Run the story's step 2, which advances the schedule to its second stage:"
+by = [
+    "test:demo/streampulse/simulator/test_story.py::test_step_2_advances_the_schedule_to_25_and_is_idempotent",
+    "journey:version-gated-rollout#story-step-2",
+]
+
+[[unit]]
+text = "You will see Rollout 5% → 25%."
+by = ["journey:version-gated-rollout#story-step-2"]
+
+[[unit]]
+text = "Then check the quarter moment:"
+by = ["journey:version-gated-rollout#check-quarter"]
+
+[[unit]]
+text = "You will see 8 of 8 assertions passed."
+by = ["journey:version-gated-rollout#check-quarter"]
+
+[[unit]]
+text = "6. The phone gets the new player"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Press Refresh now."
+by = ["journey:version-gated-rollout#android-12-on"]
+
+[[unit]]
+text = "You will see on: inside the rollout % beside Player v2: bucket 5 is under 25."
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_every_flag_evaluation_is_the_flag_hash_s_answer",
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_server_s_evaluator_gives_every_flag_evaluation",
+    "journey:version-gated-rollout#android-12-on",
+]
+
+[[unit]]
+text = "7. Crash on Android 12"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Run the story's step 3."
+by = ["journey:version-gated-rollout#story-step-3"]
+
+[[unit]]
+text = "It runs the traffic generator's crash incident 90 seconds at a time: Android 12 devices only, where 40% of those with Player v2 on crash when the player opens and relaunch, each crash reported the way StreamPulse's server forwards it."
+by = [
+    "test:demo/streampulse/simulator/test_story.py::test_step_3_runs_the_incident_traffic_subprocess_and_checks_safety",
+    "test:demo/streampulse/simulator/test_traffic.py::test_incident_android12_crashes_only_affected_devices_with_the_flag_on",
+    "test:demo/streampulse/simulator/test_traffic.py::test_the_incident_trips_5_percent_beside_as_much_steady_traffic",
+    "test:demo/streampulse/simulator/test_traffic.py::test_the_server_key_is_read_from_its_file_and_passed_to_the_client",
+    "journey:demo-streampulse-simulator#critical",
+]
+
+[[unit]]
+text = "With automatic rollbacks on, it goes on until the flag is rolled back, at most 5 rounds:"
+by = [
+    "test:demo/streampulse/simulator/test_story.py::test_step_3_goes_on_until_the_monitor_rolls_back_when_automatic_rollbacks_are_on",
+    "test:demo/streampulse/simulator/test_story.py::test_step_3_runs_at_most_five_rounds_when_the_flag_is_never_rolled_back",
+]
+
+[[unit]]
+text = "You will see error_rate is above the 5% critical threshold — the flag is now CRITICAL."
+by = [
+    "journey:version-gated-rollout#story-step-3",
+    "journey:demo-streampulse-simulator#critical",
+]
+
+[[unit]]
+text = "8. The safety monitor rolls it back"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Run the story's step 4, which waits for the safety monitor to roll the flag back to 5%, its configuration's rollback percentage:"
+by = [
+    "test:demo/streampulse/simulator/test_story.py::test_step_4_waits_for_the_safety_scheduler_when_automatic_rollbacks_are_on",
+    "test:backend/tests/unit/schedulers/test_safety_scheduler_rollback.py::test_rollback_uses_config_rollback_percentage",
+    "journey:demo-streampulse-simulator#by-the-monitor",
+    "journey:version-gated-rollout#story-step-4",
+]
+
+[[unit]]
+text = "The story rolls back by hand, as the demo administrator, only after two of the monitor's passes have run without a rollback, or when no pass runs for 6 minutes."
+by = [
+    "test:demo/streampulse/simulator/test_story.py::test_the_fallback_waits_for_two_passes_however_slow_the_monitor",
+    "test:demo/streampulse/simulator/test_story.py::test_no_monitor_at_all_is_told_apart_from_a_monitor_that_did_not_act",
+    "test:demo/streampulse/simulator/test_story.py::test_a_rollback_by_hand_names_the_user_the_story_signed_in_as",
+]
+
+[[unit]]
+text = "Then check the rolled-back moment:"
+by = ["journey:version-gated-rollout#check-rolled-back"]
+
+[[unit]]
+text = "You will see 9 of 9 assertions passed: Player v2 at 5% with the employee rule kept, the schedule paused with stage 2 in progress, and the flag's latest rollback in its audit history, from 25% to 5%, pausing the schedule."
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_rows_agree_with_each_other",
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_rollback_the_key_expects_is_one_the_server_makes",
+    "journey:version-gated-rollout#check-rolled-back",
+]
+
+[[unit]]
+text = "9. The phone is back on the classic player"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Press Refresh now again."
+by = ["journey:version-gated-rollout#android-12-off-again"]
+
+[[unit]]
+text = "You will see off: outside the rollout % beside Player v2."
+by = ["journey:version-gated-rollout#android-12-off-again"]
+
+[[unit]]
+text = "10. Serve the fixed build"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The crash is fixed in app version 3.2.1."
+by = ["exempt:example"]
+
+[[unit]]
+text = "Run the story's step 5, which adds the rule app_version semver_gte 3.2.1 beside the employee rule:"
+by = [
+    "test:demo/streampulse/simulator/test_story.py::test_step_5_adds_the_fixed_build_rule_next_to_the_employee_group",
+    "journey:version-gated-rollout#story-step-5",
+]
+
+[[unit]]
+text = "You will see Added rule: app_version semver_gte 3.2.1 → 100% (kept: employee equals true)."
+by = ["journey:version-gated-rollout#story-step-5"]
+
+[[unit]]
+text = "Then check the fixed-build moment:"
+by = ["journey:version-gated-rollout#check-fixed-build"]
+
+[[unit]]
+text = "You will see 9 of 9 assertions passed."
+by = [
+    "journey:version-gated-rollout#check-fixed-build",
+    "journey:version-gated-rollout#check-half",
+    "journey:version-gated-rollout#check-complete",
+]
+count = 3
+
+[[unit]]
+text = "11. Update the phone to 3.2.1"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Change App version to 3.2.1 and press Apply device."
+by = [
+    "journey:version-gated-rollout#app-version",
+    "journey:version-gated-rollout#apply-device",
+]
+
+[[unit]]
+text = "You will see on: matched a targeting rule beside Player v2."
+by = ["journey:version-gated-rollout#apply-device"]
+
+[[unit]]
+text = "12. Resume the rollout at 50%"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Run the story's step 6."
+by = ["journey:version-gated-rollout#story-step-6"]
+
+[[unit]]
+text = "It waits until the flag is healthy again, its error rate over the last 15 minutes back at 5% or below, then resumes the schedule the rollback paused and advances it to its third stage:"
+by = [
+    "test:demo/streampulse/simulator/test_story.py::test_step_6_waits_until_healthy_resumes_the_paused_schedule_then_advances_to_50",
+    "journey:version-gated-rollout#story-step-6",
+]
+
+[[unit]]
+text = "You will see the rollout at 50% and Resumed the rollout schedule (the rollback in step 4 paused it)."
+by = ["journey:version-gated-rollout#story-step-6"]
+
+[[unit]]
+text = "Then check the half moment:"
+by = ["journey:version-gated-rollout#check-half"]
+
+[[unit]]
+text = "13. Roll out to everyone"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Run the story's step 7, which advances the schedule to its last stage, completes it and removes the rules, which no device needs at 100%:"
+by = [
+    "test:demo/streampulse/simulator/test_story.py::test_step_7_reaches_100_completes_the_schedule_and_removes_the_rules",
+    "journey:version-gated-rollout#story-step-7",
+]
+
+[[unit]]
+text = "You will see Rollout is now 100% and Removed the targeting rules."
+by = ["journey:version-gated-rollout#story-step-7"]
+
+[[unit]]
+text = "Then check the complete moment:"
+by = ["journey:version-gated-rollout#check-complete"]
+
+[[unit]]
+text = "How the demo's traffic was generated"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The traffic generator ./demo/setup-local.sh starts, demo/streampulse/simulator/traffic.py with --rate 3, calls the public API with the app's key: 3 sessions a second, each from one of its devices, evaluating StreamPulse's flags with the device's attributes as context."
+by = [
+    "test:backend/tests/unit/infrastructure/test_setup_local_runs_the_demo.py::test_shoplab_and_streampulse_each_get_a_traffic_simulator_at_3_a_second",
+    "test:demo/streampulse/simulator/test_traffic.py::test_rate_and_duration_send_that_many_sessions_a_second_for_that_long",
+    "test:demo/streampulse/simulator/test_traffic.py::test_evaluate_and_assign_calls_carry_the_device_context",
+]
+
+[[unit]]
+text = "Its devices keep the app version each drew: 3.1.0, 3.2.0 and 3.2.1 for 30%, 50% and 20% of them."
+by = [
+    "test:demo/streampulse/simulator/test_traffic.py::test_population_is_deterministic_and_matches_the_spec_mix",
+    "test:backend/tests/unit/scripts/test_streampulse_journey_plan.py::test_the_adoption_curve_moves_devices_to_3_2_1_day_by_day_and_changes_nothing_else",
+]
+
+[[unit]]
+text = "Its evaluations of Player v2 count toward that flag's error rate's denominator, so the incident's crashes are measured against this traffic."
+by = [
+    "test:demo/streampulse/simulator/test_traffic.py::test_the_incident_trips_5_percent_beside_as_much_steady_traffic",
+    "test:backend/tests/integration/api/test_safety_defaults_and_manual_rollback.py::test_the_check_reads_the_last_15_minutes_of_errors_and_latency",
+]
+
+[[unit]]
+text = "The curve below, version 3.2.1's adoption, is the generator's adoption scenario (--scenario adoption), which its history plans use; the stack runs without it, so its devices keep their 30/50/20 mix."
+by = [
+    "test:backend/tests/unit/scripts/test_streampulse_journey_plan.py::test_the_scenarios_are_baseline_and_adoption_and_the_constants_are_baselines",
+    "test:backend/tests/unit/infrastructure/test_setup_local_runs_the_demo.py::test_shoplab_and_streampulse_each_get_a_traffic_simulator_at_3_a_second",
+    "test:backend/tests/unit/scripts/test_streampulse_journey_plan.py::test_the_adoption_curve_moves_devices_to_3_2_1_day_by_day_and_changes_nothing_else",
+    "test:demo/streampulse/simulator/test_traffic.py::test_population_is_deterministic_and_matches_the_spec_mix",
+]
+
+[[unit]]
+text = "In such a plan each device moves to 3.2.1 on the day its own draw meets the curve, read straight between rows:"
+by = [
+    "test:backend/tests/unit/scripts/test_streampulse_journey_plan.py::test_the_adoption_curve_reads_its_knots_both_ways",
+    "test:backend/tests/unit/scripts/test_streampulse_journey_plan.py::test_the_adoption_curve_moves_devices_to_3_2_1_day_by_day_and_changes_nothing_else",
+]
+
+[[unit]]
+text = "Days after the release | Devices on 3.2.1"
+by = ["exempt:label"]
+
+[[unit]]
+text = "0 | 0%"
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_planted_block_is_the_adoption_scenario_s",
+    "test:backend/tests/unit/scripts/test_streampulse_journey_plan.py::test_the_adoption_curve_reads_its_knots_both_ways",
+]
+
+[[unit]]
+text = "1 | 1%"
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_planted_block_is_the_adoption_scenario_s",
+    "test:backend/tests/unit/scripts/test_streampulse_journey_plan.py::test_the_adoption_curve_reads_its_knots_both_ways",
+]
+
+[[unit]]
+text = "2 | 2%"
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_planted_block_is_the_adoption_scenario_s",
+    "test:backend/tests/unit/scripts/test_streampulse_journey_plan.py::test_the_adoption_curve_reads_its_knots_both_ways",
+]
+
+[[unit]]
+text = "3 | 5%"
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_planted_block_is_the_adoption_scenario_s",
+    "test:backend/tests/unit/scripts/test_streampulse_journey_plan.py::test_the_adoption_curve_reads_its_knots_both_ways",
+]
+
+[[unit]]
+text = "4 | 10%"
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_planted_block_is_the_adoption_scenario_s",
+    "test:backend/tests/unit/scripts/test_streampulse_journey_plan.py::test_the_adoption_curve_reads_its_knots_both_ways",
+]
+
+[[unit]]
+text = "5 | 20%"
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_planted_block_is_the_adoption_scenario_s",
+    "test:backend/tests/unit/scripts/test_streampulse_journey_plan.py::test_the_adoption_curve_reads_its_knots_both_ways",
+]
+
+[[unit]]
+text = "6 | 50%"
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_planted_block_is_the_adoption_scenario_s",
+    "test:backend/tests/unit/scripts/test_streampulse_journey_plan.py::test_the_adoption_curve_reads_its_knots_both_ways",
+]
+
+[[unit]]
+text = "7 | 70%"
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_planted_block_is_the_adoption_scenario_s",
+    "test:backend/tests/unit/scripts/test_streampulse_journey_plan.py::test_the_adoption_curve_reads_its_knots_both_ways",
+]
+
+[[unit]]
+text = "14 | 85%"
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_planted_block_is_the_adoption_scenario_s",
+    "test:backend/tests/unit/scripts/test_streampulse_journey_plan.py::test_the_adoption_curve_reads_its_knots_both_ways",
+]
+
+[[unit]]
+text = "28 | 95%"
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_planted_block_is_the_adoption_scenario_s",
+    "test:backend/tests/unit/scripts/test_streampulse_journey_plan.py::test_the_adoption_curve_reads_its_knots_both_ways",
+]
+
+[[unit]]
+text = "90 | 99%"
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_planted_block_is_the_adoption_scenario_s",
+    "test:backend/tests/unit/scripts/test_streampulse_journey_plan.py::test_the_adoption_curve_reads_its_knots_both_ways",
+]
+
+[[unit]]
+text = "The answer key's adoption rows are that plan's day by day, held by unit tests rather than walked here."
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_plan_rows_are_the_adoption_plan_s_and_its_pin",
+    "test:backend/tests/unit/ground_truth/test_journey_check.py::test_the_plan_moment_reads_the_plan_and_no_server",
+]
+
+[[unit]]
+text = "In your app, real traffic replaces all of this."
+by = ["exempt:advice"]
+
+[[unit]]
+text = "Read the result and decide"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Each check prints one line per row of the answer key, then N of N assertions passed, and exits 1 if any row fails."
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_keys.py::test_every_row_passing_is_n_of_n",
+    "test:backend/tests/unit/ground_truth/test_journey_keys.py::test_a_row_that_differs_fails_naming_its_field",
+    "test:backend/tests/unit/ground_truth/test_journey_check.py::test_every_row_fails_under_at_least_one_defect",
+]
+
+[[unit]]
+text = "The key's moments, in order:"
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "Moment | After | Player v2 | Rules | Schedule | Rows"
+by = ["exempt:label"]
+
+[[unit]]
+text = "internal-5 | the scheduler's first pass | 5% | employee | active, none in progress | 9"
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_first_moment_is_the_seeded_schedule_after_one_scheduler_tick",
+    "journey:version-gated-rollout#check-internal-5",
+]
+
+[[unit]]
+text = "quarter | story step 2 | 25% | employee | active, stage 2 in progress | 8"
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_rows_agree_with_each_other",
+    "journey:version-gated-rollout#check-quarter",
+]
+
+[[unit]]
+text = "rolled-back | story step 4 | 5% | employee | paused, stage 2 in progress | 9"
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_rows_agree_with_each_other",
+    "journey:version-gated-rollout#check-rolled-back",
+]
+
+[[unit]]
+text = "fixed-build | story step 5 | 5% | employee, app 3.2.1 or later | paused, stage 2 in progress | 9"
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_rows_agree_with_each_other",
+    "journey:version-gated-rollout#check-fixed-build",
+]
+
+[[unit]]
+text = "half | story step 6 | 50% | employee, app 3.2.1 or later | active, stage 3 in progress | 9"
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_rows_agree_with_each_other",
+    "journey:version-gated-rollout#check-half",
+]
+
+[[unit]]
+text = "complete | story step 7 | 100% | none | completed, none in progress | 9"
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_rows_agree_with_each_other",
+    "journey:version-gated-rollout#check-complete",
+]
+
+[[unit]]
+text = "The rollout failed at 25% and recovered."
+by = [
+    "journey:version-gated-rollout#check-rolled-back",
+    "journey:version-gated-rollout#check-complete",
+]
+
+[[unit]]
+text = "The rollback took the new player away from the devices that crashed without a person acting, and employees kept it."
+by = [
+    "journey:demo-streampulse-simulator#by-the-monitor",
+    "journey:demo-streampulse-simulator#employee-keeps-it",
+    "journey:version-gated-rollout#check-rolled-back",
+]
+
+[[unit]]
+text = "Serving 3.2.1 by its version before resuming gave the fixed build the new player at once while the older builds waited."
+by = [
+    "journey:version-gated-rollout#check-fixed-build",
+    "journey:version-gated-rollout#apply-device",
+]
+
+[[unit]]
+text = "Resume only once the flag is healthy: the safety monitor would roll a critical flag straight back."
+by = [
+    "test:demo/streampulse/simulator/test_story.py::test_step_6_waits_until_healthy_resumes_the_paused_schedule_then_advances_to_50",
+    "test:backend/tests/unit/schedulers/test_safety_scheduler_rollback.py::test_rollback_uses_config_rollback_percentage",
+]
+
+[[unit]]
+text = "Pitfalls"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A rollback to 0% turns the flag off for everyone, employees included; a rollback to 5% lowers only the global percentage, so devices a rule matches keep their rule's answer."
+by = [
+    "test:backend/tests/integration/api/test_rollback_to_zero_off.py::test_p1_a_rule_matched_user_is_off_after_a_rollback_to_0",
+    "test:backend/tests/integration/api/test_rollback_to_zero_off.py::test_p4_a_partial_rollback_lowers_only_the_global_rollout",
+    "journey:demo-streampulse-simulator#employee-keeps-it",
+]
+
+[[unit]]
+text = "See What a rollback changes."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "A rollback pauses the flag's active schedules, and no stage raises the flag again until you resume it, as the story's step 6 does."
+by = [
+    "test:backend/tests/integration/api/test_rollback_to_zero_off.py::test_p10_a_tick_and_a_stage_advance_after_a_rollback_leave_users_off",
+    "test:backend/tests/integration/api/test_rollback_to_zero_off.py::test_p12_an_automatic_partial_rollback_keeps_rule_users_and_pauses_only_the_active_schedule",
+    "test:demo/streampulse/simulator/test_story.py::test_step_6_waits_until_healthy_resumes_the_paused_schedule_then_advances_to_50",
+]
+
+[[unit]]
+text = "A crash report counts toward the error rate and a rollback only when your server forwards it with a server-side key, not when the app sends it itself; see Which errors count."
+by = [
+    "test:backend/tests/integration/api/test_error_report_source.py::test_a_report_sent_with_a_server_side_key_rolls_back",
+    "test:backend/tests/integration/api/test_error_report_source.py::test_a_report_sent_with_a_key_without_the_scope_does_not_roll_back",
+    "journey:demo-streampulse-simulator#not-counted",
+]
+
+[[unit]]
+text = "A rate just over the limit can fall back under it between two of the monitor's passes, once the crashes stop and the steady traffic dilutes them, so the story keeps the incident going until the flag is rolled back."
+by = [
+    "test:demo/streampulse/simulator/test_story.py::test_the_clocked_platform_reproduces_the_2026_10_20_timing",
+    "test:demo/streampulse/simulator/test_story.py::test_step_3_goes_on_until_the_monitor_rolls_back_when_automatic_rollbacks_are_on",
+]
+
+[[unit]]
+text = "Only a manual stage can be advanced, so the story switches each time-based stage to manual before it advances it; see Manual Advancement."
+by = [
+    "test:backend/tests/integration/api/test_rollout_schedules_api.py::TestRolloutStages::test_advance_time_based_stage_returns_400",
+    "test:demo/streampulse/simulator/test_story.py::test_step_2_advances_the_schedule_to_25_and_is_idempotent",
+]
+
+[[unit]]
+text = "What this use case covers"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Targeting rules on a device attribute and on the app version (Targeting & Rules)."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "A rollout schedule of four stages, paused and resumed (Gradual Rollouts)."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "A flag's safety configuration and its automatic rollback (Safety Monitoring)."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "Not covered:"
+by = ["exempt:label"]
+
+[[unit]]
+text = "When the check turns unhealthy, and who rolled back: the key asserts neither the error rate nor the moment it crosses 5%, and the rolled-back moment holds whether the monitor or the story rolled back."
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_rollback_the_key_expects_is_one_the_server_makes",
+    "test:backend/tests/unit/ground_truth/test_journey_rollout_key.py::test_the_rows_agree_with_each_other",
+]
+
+[[unit]]
+text = "The rollback's Slack alert and webhook event, sent only where they are configured; see Slack & Email."
+by = ["test:backend/tests/unit/services/test_safety_rollback_alert_channels.py::test_an_automatic_rollback_alert_goes_to_the_webhook_and_slack_and_sends_no_email"]
+
+[[unit]]
+text = "Changing the rules in the dashboard: the story changes them through the API."
+by = ["test:demo/streampulse/simulator/test_story.py::test_story_client_uses_bearer_auth_and_the_documented_endpoints"]
+
+[[unit]]
+text = "Approvals: the story advances each stage as soon as it runs; a manual last stage is the approval gate Gradual Rollouts recommends."
+by = [
+    "test:demo/streampulse/simulator/test_story.py::test_step_2_advances_the_schedule_to_25_and_is_idempotent",
+    "test:demo/streampulse/simulator/test_story.py::test_step_7_reaches_100_completes_the_schedule_and_removes_the_rules",
+]
+
+[[unit]]
+text = "A recording of these steps."
+by = ["exempt:label"]
