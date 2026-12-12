@@ -128,6 +128,7 @@ nav:
   - Live Results Streaming: websocket-streaming.md
 - Use cases:
   - A Version-Gated Rollout Rolls Itself Back: use-cases/version-gated-rollout.md
+  - "One-Page Checkout: CUPED Narrows the Interval on a Small Sample": use-cases/one-page-checkout.md
 - LLM / AI Model Evaluation:
   - Overview: llm-evaluation/overview.md
   - Quick Start: llm-evaluation/quickstart.md

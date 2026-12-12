@@ -51,6 +51,7 @@ EXPECTED = {
     "test_holdout_exclusion_copies.py": 54,
     "test_independence.py": 5,
     "test_journey_check.py": 53,
+    "test_journey_checkout_key.py": 12,
     "test_journey_cuped.py": 185,
     "test_journey_keys.py": 121,
     "test_journey_rollout_key.py": 10,

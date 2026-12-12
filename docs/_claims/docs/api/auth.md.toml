@@ -1265,6 +1265,10 @@ text = "tests/acceptance/docs/journeys/version-gated-rollout.yaml | Seeded accou
 by = ["mechanism:password-sign-ins"]
 
 [[unit]]
+text = "tests/acceptance/docs/journeys/one-page-checkout.yaml | Seeded accounts that never turn it on"
+by = ["mechanism:password-sign-ins"]
+
+[[unit]]
 text = "backend/tests/performance/locustfiles/common.py | Seeded accounts that never turn it on"
 by = ["mechanism:password-sign-ins"]
 
