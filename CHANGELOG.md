@@ -10,6 +10,81 @@ longer applies and release-please can generate this file directly. Until it
 does, entries below 0.2.2 are hand-written and the links in them are the
 reason why.
 
+## [0.51.0](https://github.com/Controlvar/controlvar/compare/v0.50.0...v0.51.0) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* **api:** GET /api/v1/feature-flags/evaluate/{flag_key} answers 422 for an empty user_id, as POST does; it answered 200 and, with a production key, recorded the evaluation under the empty id. SDKs that send an empty id (Python, React, React Native, .NET EvaluateFlagAsync, Edge, Elixir, Flutter, iOS, PHP, Ruby) now get an error, the flag off or your default. JavaScript, Go, Java, Android and OpenFeature refuse an empty id before sending, as before. With their offline fallback on, the default, the iOS, React Native and Flutter SDKs instead keep serving an answer they stored for the empty id before the upgrade. iOS and React Native keep it until the stored answers are cleared, Flutter for the life of the process with its default in-memory store, or indefinitely with SharedPreferencesOfflineStore. Deleting the flag no longer removes that answer, because the 422 comes before the 404. iOS and Flutter give no error. React Native gives none until the stored answer is older than its cacheTtlMs (5 minutes by default), then reports one to onError on every call. A later change to the flag, a kill switch or a safety rollback included, does not reach those users. To fix it, send a non-empty id (one per install, for example) and clear the stored answers with clearOfflineCache on iOS and Flutter or clearStorage on React Native.
+* **sso:** The SAML ACS, `POST /api/v1/auth/sso/saml/{config_id}/acs`, answers 303 to the dashboard instead of 200 with a JSON token, and `SAMLLoginResponse` is removed from the API document. A SAML sign-in started from the identity provider's portal is refused. Without python3-saml the ACS answers 501 and the dashboard does not start a SAML sign-in, in development and test too.
+
+### Features
+
+* **api:** check which page origins the visual editor accepts (not offered yet) ([#2473](https://github.com/Controlvar/controlvar/issues/2473)) ([957f1ce](https://github.com/Controlvar/controlvar/commit/957f1cec5b71e0cc559cc50ebf6d265e35f1a24e))
+* **api:** export every flag and segment as one versioned document (beta) ([#2548](https://github.com/Controlvar/controlvar/issues/2548)) ([11ab4c4](https://github.com/Controlvar/controlvar/commit/11ab4c45f424dde3d7513f96b9dc651fc428497a))
+* **api:** the flag ruleset in schema 2 (beta) on request, with split flags, rule values and prerequisites as local entries ([#2465](https://github.com/Controlvar/controlvar/issues/2465)) ([4c1a45d](https://github.com/Controlvar/controlvar/commit/4c1a45df22fec06e463644baf043dde9bbf0b6a7))
+* **dashboard:** a visual experiment's results by website details, and the tag for its site (not offered yet) ([#2519](https://github.com/Controlvar/controlvar/issues/2519)) ([479fec8](https://github.com/Controlvar/controlvar/commit/479fec82d2a9b9a81a3ee0fca78e5c456de4c089))
+* **dashboard:** manage the metric library, and add a metric from it (beta) ([d1b8a9e](https://github.com/Controlvar/controlvar/commit/d1b8a9e8055373cf8f36e507535cbf5ed0ac9c0f))
+* **dashboard:** refresh the results page on demand ([#2472](https://github.com/Controlvar/controlvar/issues/2472)) ([fdecd21](https://github.com/Controlvar/controlvar/commit/fdecd21a78b878cdc3eb006f3b44a86b663e0ffa))
+* **dashboard:** sequential testing settings at create, and on or off with its alpha on a draft ([#2518](https://github.com/Controlvar/controlvar/issues/2518)) ([6ae8c72](https://github.com/Controlvar/controlvar/commit/6ae8c72097fff69fc35146624212230460645d06))
+* **dashboard:** the dashboard image serves the visual editor's page script and its picker (not offered yet) ([#2463](https://github.com/Controlvar/controlvar/issues/2463)) ([bd29667](https://github.com/Controlvar/controlvar/commit/bd29667c71b6bf43534a88b5cbc93944c3f07063))
+* **dashboard:** the power calculator plans a mean metric's sample size ([#2503](https://github.com/Controlvar/controlvar/issues/2503)) ([73e31fb](https://github.com/Controlvar/controlvar/commit/73e31fbc33d41f25c57d7dfe82bbecda4267aaf4))
+* **dashboard:** the results summary says how a mean's totals were capped, and the wizard how a mean is planned ([#2507](https://github.com/Controlvar/controlvar/issues/2507)) ([274dd42](https://github.com/Controlvar/controlvar/commit/274dd42bd15e4ff965acbae9dd5505c2b513b46a))
+* **dashboard:** turn CUPED or winsorization on when creating an experiment or on a draft ([#2517](https://github.com/Controlvar/controlvar/issues/2517)) ([c0f1aca](https://github.com/Controlvar/controlvar/commit/c0f1aca7e9e9724a7484eb313284fe05617d1410))
+* **db:** add the alert_hooks table (schema only) ([195f102](https://github.com/Controlvar/controlvar/commit/195f1024fd059da4d6af513c4469f34a237b2abb))
+* **db:** add the guardrails table (schema only) ([c632f2d](https://github.com/Controlvar/controlvar/commit/c632f2d5ce561140c4fcec3694334c95e5923c67))
+* **demo:** ShopLab history plans with returning shoppers and whale orders ([#2537](https://github.com/Controlvar/controlvar/issues/2537)) ([10b33c3](https://github.com/Controlvar/controlvar/commit/10b33c384fd846b63274434677f3bc85f405ba1f))
+* **demo:** ShopLab traffic generator rhythm, named scenarios and history plans ([#2474](https://github.com/Controlvar/controlvar/issues/2474)) ([cf7e6a3](https://github.com/Controlvar/controlvar/commit/cf7e6a30bbe5c2f3cd311a2186f0d595253474ad))
+* **demo:** StreamPulse traffic generator rhythm, named scenarios and history plans ([#2535](https://github.com/Controlvar/controlvar/issues/2535)) ([62fb756](https://github.com/Controlvar/controlvar/commit/62fb756fa51c946a400e3f12419b21151861a510))
+* **experiments:** a guardrail on an experiment metric alerts or pauses it (beta) ([#2497](https://github.com/Controlvar/controlvar/issues/2497)) ([bb3c75d](https://github.com/Controlvar/controlvar/commit/bb3c75d81ffca8da7cf0b74748470228387ae411))
+* **flags:** approval request list items carry a change summary (beta) ([#2466](https://github.com/Controlvar/controlvar/issues/2466)) ([27d31b6](https://github.com/Controlvar/controlvar/commit/27d31b69fcc6be38c3c334b9a176b5232e7ba32b))
+* **flags:** let a superuser require approval for flag changes in an environment (beta) ([#2501](https://github.com/Controlvar/controlvar/issues/2501)) ([23d80b1](https://github.com/Controlvar/controlvar/commit/23d80b1cf075f3a881ec165d5acde3217f6970a0))
+* **metrics:** add the metric library API and each metric's library link (beta) ([47c7856](https://github.com/Controlvar/controlvar/commit/47c78563cc03285585e0afea210264b18d809412))
+* **metrics:** add the metric library table and each metric's library link (schema only) ([24540b5](https://github.com/Controlvar/controlvar/commit/24540b52f78b01de88e4886eaa428ab089ccf964))
+* **relay:** run the flag relay beside the server in Docker Compose, under a relay profile ([#2488](https://github.com/Controlvar/controlvar/issues/2488)) ([5e7e6c5](https://github.com/Controlvar/controlvar/commit/5e7e6c507646ccd7f6367e14477cb049fbbaa163))
+* **relay:** run the flag relay in the Helm chart, off by default ([#2523](https://github.com/Controlvar/controlvar/issues/2523)) ([9ccfce7](https://github.com/Controlvar/controlvar/commit/9ccfce74983d3168393b9ddcb036785a56942941))
+* **relay:** the flag relay answers split flags, rules' own values and prerequisites itself, from ruleset schema 2 ([#2524](https://github.com/Controlvar/controlvar/issues/2524)) ([cef5380](https://github.com/Controlvar/controlvar/commit/cef5380868f48b6b92b9ccec545ed9c2be79d9dd))
+* **results:** add the guardrail check and its A/A battery (no caller yet) ([#2471](https://github.com/Controlvar/controlvar/issues/2471)) ([0e2c0ad](https://github.com/Controlvar/controlvar/commit/0e2c0adfc2993c80497c1ef50a6905b6bda39011))
+* **results:** CUPED adjusts a revenue, count, duration or custom metric for each user's history ([#2509](https://github.com/Controlvar/controlvar/issues/2509)) ([3c4c9b8](https://github.com/Controlvar/controlvar/commit/3c4c9b8bd0fa90fe7bfd3e575046303f6caa1247))
+* **results:** the Live tab and the breakdowns of a revenue, count, duration or custom metric read its values ([#2495](https://github.com/Controlvar/controlvar/issues/2495)) ([4d9eb91](https://github.com/Controlvar/controlvar/commit/4d9eb91f799dc937cd1e422490bfe03ad5c94012))
+* **results:** the sample size and the daily series of a revenue, count, duration or custom metric read its values ([#2470](https://github.com/Controlvar/controlvar/issues/2470)) ([cc8c7dd](https://github.com/Controlvar/controlvar/commit/cc8c7dd374491b3c36d407fb3d000e469d5275dc))
+* **results:** winsorization caps each user's total of a revenue, count, duration or custom metric ([#2506](https://github.com/Controlvar/controlvar/issues/2506)) ([3119ee9](https://github.com/Controlvar/controlvar/commit/3119ee981e51ac95711248c8b9cc44d196cf5b76))
+* **retention:** delete an ended experiment's assignments and events, with holds and an audit record (not called yet) ([#2502](https://github.com/Controlvar/controlvar/issues/2502)) ([f113c63](https://github.com/Controlvar/controlvar/commit/f113c635506d0278fcf58944da84fd78bf110101))
+* **rollouts:** a rollout schedule's guardrails roll a flag back or hold a metric-based stage (beta) ([#2534](https://github.com/Controlvar/controlvar/issues/2534)) ([0e9fb44](https://github.com/Controlvar/controlvar/commit/0e9fb44fe7eb0ee72cb28e482da967f4f9492806))
+* **safety:** an alert hook can cover flags by tag (beta) ([#2528](https://github.com/Controlvar/controlvar/issues/2528)) ([523dc5c](https://github.com/Controlvar/controlvar/commit/523dc5c60c44f116ba5cef97bbcc40c8166149fa))
+* **safety:** roll covered flags back when an outside alert arrives (beta) ([#2516](https://github.com/Controlvar/controlvar/issues/2516)) ([14b84d8](https://github.com/Controlvar/controlvar/commit/14b84d80061d359fcde4b5e52084e3117c0d4b7f))
+* **sso:** sign in with SAML from the dashboard ([#2464](https://github.com/Controlvar/controlvar/issues/2464)) ([0588e77](https://github.com/Controlvar/controlvar/commit/0588e7780abb6cd08aa199820eb898658f460849))
+* **sso:** store the OIDC client secret encrypted ([#2491](https://github.com/Controlvar/controlvar/issues/2491)) ([fee9653](https://github.com/Controlvar/controlvar/commit/fee9653985abb3c9c7fbe2b3f7bba2fc20f3c28d))
+* **warehouse:** Databricks client, sign-in and egress (not available yet) ([#2498](https://github.com/Controlvar/controlvar/issues/2498)) ([b456877](https://github.com/Controlvar/controlvar/commit/b45687747ad8b77e42d5116ccda5b9277992710f))
+* **warehouse:** Databricks SQL dialect and identifier rules (not available yet) ([#2494](https://github.com/Controlvar/controlvar/issues/2494)) ([bc1c1dc](https://github.com/Controlvar/controlvar/commit/bc1c1dcd1ff1ee5892f0fcebbea8cf986dff6d26))
+
+
+### Bug Fixes
+
+* **api:** GET evaluate refuses an empty user_id with 422, as POST does ([#2522](https://github.com/Controlvar/controlvar/issues/2522)) ([7e45343](https://github.com/Controlvar/controlvar/commit/7e453431b52ee2a665612b628f369d8d52a8b2d4))
+* **logging:** keep alert hook tokens out of logged query strings under any name ([#2526](https://github.com/Controlvar/controlvar/issues/2526)) ([370959b](https://github.com/Controlvar/controlvar/commit/370959bea8da58375d048f84bef3311c937ca169))
+* **results:** an ended experiment with no assignments, no difference or a winner below the minimum is inconclusive ([#2397](https://github.com/Controlvar/controlvar/issues/2397)) ([5b5a587](https://github.com/Controlvar/controlvar/commit/5b5a587bfe9e635f25eaedc0af205fee12ca14bc))
+* **results:** the sequential early-stop advice keeps its error rate at uneven splits ([#2521](https://github.com/Controlvar/controlvar/issues/2521)) ([6298304](https://github.com/Controlvar/controlvar/commit/6298304abfe0432c01e34b77e8ce8dd02d246a55))
+* **safety:** a rollback with nothing to lower still pauses the flag's rollout schedules ([#2545](https://github.com/Controlvar/controlvar/issues/2545)) ([375d8ee](https://github.com/Controlvar/controlvar/commit/375d8ee316510bb30abd563bc033fec12d995357))
+* **safety:** alerts carrying their hook's token keep their own rate-limit counter ([#2525](https://github.com/Controlvar/controlvar/issues/2525)) ([2118d1d](https://github.com/Controlvar/controlvar/commit/2118d1d8f3ecf67b040ece263eb180fe36637a33))
+
+
+### Dependencies
+
+* **backend:** drop the unused orjson pin ([#2527](https://github.com/Controlvar/controlvar/issues/2527)) ([4077a40](https://github.com/Controlvar/controlvar/commit/4077a409a21951d29ee18872e49ecf49f8aae458))
+
+
+### Documentation
+
+* **flags:** approvals for flag changes in protected environments (beta) ([#2531](https://github.com/Controlvar/controlvar/issues/2531)) ([c960886](https://github.com/Controlvar/controlvar/commit/c960886b43e1a63df2835195ac0edcdce2394624))
+* **use-cases:** a one-page purchase flow guide with CUPED, walked with its answer key ([#2544](https://github.com/Controlvar/controlvar/issues/2544)) ([7042d41](https://github.com/Controlvar/controlvar/commit/7042d41ba3297fc5f7e90abc6d42c92e1bc27365))
+* **use-cases:** a version-gated rollout guide, walked with its answer key ([#2540](https://github.com/Controlvar/controlvar/issues/2540)) ([9cdd308](https://github.com/Controlvar/controlvar/commit/9cdd308145fd3756e8845430dd03d5e2995c01d0))
+
+
+### Build System
+
+* **relay:** an image for the flag relay, built and checked on every pull request and in release rehearsals, not published yet ([#2462](https://github.com/Controlvar/controlvar/issues/2462)) ([fd2e9ca](https://github.com/Controlvar/controlvar/commit/fd2e9ca82a4554d17b50832f6473cc31ccec6600))
+
 ## [0.50.0](https://github.com/Controlvar/controlvar/compare/v0.49.0...v0.50.0) (2026-12-05)
 
 
