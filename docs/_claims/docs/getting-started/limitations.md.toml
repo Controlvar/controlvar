@@ -818,9 +818,26 @@ by = [
 ]
 
 [[unit]]
-text = "Every flag and segment exported as one document, however many | The flag document export (GET /api/v1/export/flags, beta) holds at most 1,000 flags, 200 segments and 100,000 members of ID-list segments, in at most 5 MiB. Above any of these it answers 409 and sends no file; above the members or the size, the answer lists each ID-list segment's id and member count."
+text = "Every flag and segment exported as one document, however many | The flag document export (GET /api/v1/export/flags, beta) holds at most 1,000 flags, 200 segments, 100,000 members of ID-list segments and 500 regex conditions in all its rules, in at most 5 MiB. Above any of these it answers 409 and sends no file; above the members or the size, the answer lists each ID-list segment's id and member count, unless there are more than 200 segments."
 by = [
     "test:backend/tests/unit/services/test_flag_document.py::test_the_bounds",
+    "test:backend/tests/unit/services/test_flag_document_import.py::test_past_500_regex_conditions_no_entry_is_read_and_no_pattern_compiled",
     "test:backend/tests/integration/api/test_flag_document_export_api.py::test_too_many_members_names_each_list_and_its_count",
     "test:backend/tests/integration/api/test_flag_document_export_api.py::test_the_size_bound_is_on_the_bytes_served",
+    "test:backend/tests/unit/services/test_flag_document_import.py::test_bounds_first_past_one_no_entry_is_read",
+]
+
+[[unit]]
+text = "Importing a flag over its active rollout schedule | The flag document import (POST /api/v1/feature-flags/import, beta) refuses to replace a flag whose rollout schedule is active (schedule_active): pause or cancel the schedule first."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_an_active_schedule_refuses_a_replace_and_a_safety_rollback_is_named"]
+
+[[unit]]
+text = "Exporting and importing flags in the dashboard | API only: GET /api/v1/export/flags and POST /api/v1/feature-flags/import."
+by = ["test:backend/tests/unit/services/test_flag_document_import.py::test_the_dashboard_neither_exports_nor_imports_a_flag_document"]
+
+[[unit]]
+text = "The same users in a percentage after moving flags | Between Controlvar installations, yes: the key and the hash are kept. A document whose bucketing names other functions places users differently, and the import warns (rebucketing)."
+by = [
+    "test:backend/tests/unit/services/test_flag_document_import.py::test_every_vector_case_survives_the_round_trip_or_its_flag_is_refused",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_rebucketing_is_warned_on_exactly_the_flags_that_place_users",
 ]

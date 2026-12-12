@@ -78,6 +78,13 @@ operation = "GET /api/v1/export/variants"
 passes = ["superuser", "viewer", "sdk"]
 reason = "Every /api/v1/export/ route shares one counter of 10 requests a minute per address; at the fuzzing rate nearly every request would answer 429."
 
+# --- Flag document import: its own counter of 10 requests a minute ---------
+
+[[exclude]]
+operation = "POST /api/v1/feature-flags/import"
+passes = ["superuser", "viewer", "sdk"]
+reason = "The import has its own counter of 10 requests a minute per address, and a generated document that dry-runs or applies holds the prerequisite write lock while it runs; at the fuzzing rate nearly every request would answer 429."
+
 # --- Outbound connections ---------------------------------------------------
 # Operations that open a connection to another host, or would with the
 # deployment's credentials set: the warehouse connection and query routes, the

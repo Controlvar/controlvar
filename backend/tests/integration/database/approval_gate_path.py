@@ -36,6 +36,9 @@ NOTHING_REQUIRED = textwrap.dedent(
     IF_ACTIVE = "active"
     ALWAYS = "always"
     SERVING_ENV_FIELDS = ()
+    # The flag document import (#2216) reads these two as well; with no
+    # environment protected it refuses nothing, as the routes.
+    FLAG_LEVEL_FIELDS = ()
 
 
     def policies(db):
@@ -79,6 +82,7 @@ NOTHING_REQUIRED = textwrap.dedent(
 
 
     changed_fields = _not_in_this_copy
+    flag_level_refusal_text = _not_in_this_copy
     pending_refusal_text = _not_in_this_copy
     read_requests = _not_in_this_copy
     request_audit = _not_in_this_copy

@@ -110,6 +110,7 @@ routes = [
   "/api/v1/feature-flags/",
   "/api/v1/feature-flags/bulk-toggle",
   "/api/v1/feature-flags/evaluate/{flag_key}",
+  "/api/v1/feature-flags/import",
   "/api/v1/feature-flags/user/{user_id}",
   "/api/v1/feature-flags/{flag_id}",
   "/api/v1/feature-flags/{flag_id}/activate",

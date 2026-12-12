@@ -106,6 +106,22 @@ DOCUMENT_BLOCKS = (
     ),
 )
 
+#: The flag document import (#2216) reads the document with the export's
+#: checks and writes prerequisites with the write module; the release before
+#: prerequisites has no such import either, so the copy loses its two modules
+#: and their mount in ``api.py``.
+DOCUMENT_IMPORT = (
+    ("services", "flag_document_import.py"),
+    ("api", "v1", "endpoints", "flag_import.py"),
+)
+DOCUMENT_IMPORT_BLOCKS = (
+    re.compile(r"(?m)^    flag_import,\n"),
+    re.compile(
+        r"(?ms)^    # #2216: importing a flag document.*?"
+        r"^        flag_import\.router,[^\n]*\n    \)\n"
+    ),
+)
+
 #: What no module of the copy may still name.
 SETTING_NAMES = ("flag_prerequisite_writes", "flag_prerequisites.router")
 
@@ -128,6 +144,14 @@ def without_the_routes(tree: Path) -> None:
     module = app.joinpath("api", "v1", "endpoints", "export.py")
     source = module.read_text(encoding="utf-8")
     for block in DOCUMENT_BLOCKS:
+        source, found = block.subn("", source)
+        assert found == 1, f"{found} matches of {block.pattern}: update it"
+    module.write_text(source, encoding="utf-8")
+    for parts in DOCUMENT_IMPORT:
+        app.joinpath(*parts).unlink()
+    module = app.joinpath("api", "api.py")
+    source = module.read_text(encoding="utf-8")
+    for block in DOCUMENT_IMPORT_BLOCKS:
         source, found = block.subn("", source)
         assert found == 1, f"{found} matches of {block.pattern}: update it"
     module.write_text(source, encoding="utf-8")

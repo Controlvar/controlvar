@@ -92,6 +92,10 @@ INVENTORY = {
     ("PUT", "/api/v1/feature-flags/{flag_id}/prerequisites"): UPDATE_GATE,
     # Whether an environment requires approval (#2013): a superuser's alone.
     ("PUT", "/api/v1/environments/{environment}"): SUPERUSER,
+    # Importing a flag document (#2216): the caller must be able to create or
+    # change flags, and each created or replaced flag is checked on its own
+    # (test_flag_document_import_api.py proves the per-flag check).
+    ("POST", "/api/v1/feature-flags/import"): FLAG_RULE,
     ("POST", "/api/v1/rollout-schedules/"): ROLLOUT_RULE,
     ("PUT", "/api/v1/rollout-schedules/{schedule_id}"): ROLLOUT_RULE,
     ("DELETE", "/api/v1/rollout-schedules/{schedule_id}"): ROLLOUT_RULE,
@@ -158,7 +162,7 @@ def test_the_inventory_is_exact():
         f"unclassified: {sorted(found - set(INVENTORY))}; "
         f"gone: {sorted(set(INVENTORY) - found)}"
     )
-    assert len(INVENTORY) == 36
+    assert len(INVENTORY) == 37
 
 
 def test_the_alert_receiver_is_under_safety():

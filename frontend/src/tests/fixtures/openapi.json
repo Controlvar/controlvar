@@ -627,6 +627,12 @@
         "summary": "Evaluate feature flag for a user (with context body)"
       }
     },
+    "/api/v1/feature-flags/import": {
+      "post": {
+        "operationId": "import_flag_document_api_v1_feature_flags_import_post",
+        "summary": "Import a flag document, with a dry run first (beta)"
+      }
+    },
     "/api/v1/feature-flags/user/{user_id}": {
       "get": {
         "operationId": "get_user_flags_api_v1_feature_flags_user__user_id__get",

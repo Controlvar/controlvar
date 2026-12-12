@@ -748,6 +748,25 @@ text = "With only Staging requiring approval, Production's changes apply as befo
 by = ["test:backend/tests/integration/api/test_flag_approval_refusals.py::test_with_only_staging_protected_production_changes_apply"]
 
 [[unit]]
+text = "The flag document import (POST /api/v1/feature-flags/import, beta) cannot send a change for approval, so it refuses the rows an environment would hold, with the reason approval_required: a flag it would create on in an environment that requires approval, and a replace that changes what such an environment serves."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_change_a_protected_environment_holds_is_refused_not_held",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_only_what_a_protected_environment_holds_is_refused",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_each_route_behaves_as_classified_in_a_protected_production",
+]
+
+[[unit]]
+text = "While any environment requires approval, it also refuses a replace of a flag's values, archiving or prerequisites, a created flag with prerequisites, and a replace of a segment."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_change_a_protected_environment_holds_is_refused_not_held"]
+
+[[unit]]
+text = "An apply with such a row answers 409 and imports nothing, for superusers too (Data export)."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_change_a_protected_environment_holds_is_refused_not_held",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_each_route_behaves_as_classified_in_a_protected_production",
+]
+
+[[unit]]
 text = "Who approves"
 by = ["exempt:label"]
 

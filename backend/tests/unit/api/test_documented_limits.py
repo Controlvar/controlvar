@@ -644,6 +644,10 @@ DELETE_SITES = {
         "backend/app/services/alert_hook_service.py::delete_hook": 1,
         "backend/app/services/audience_service.py::AudienceService.remove_members": 1,
         "backend/app/services/feature_flag_service.py::FeatureFlagService.delete_feature_flag": 2,
+        # A flag document import's replace of a flag's prerequisites and of an
+        # ID-list segment's members (#2216).
+        "backend/app/services/flag_document_import.py::_write_prerequisites": 1,
+        "backend/app/services/flag_document_import.py::_write_segment": 1,
         "backend/app/services/flag_prerequisite_writes.py::replace_prerequisites": 1,
         "backend/app/services/rollout_service.py::RolloutService.delete_rollout_schedule": 1,
         "backend/app/services/rollout_service.py::RolloutService.delete_rollout_stage": 1,

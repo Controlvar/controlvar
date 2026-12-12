@@ -163,11 +163,12 @@ text = "Permission | What a custom role or direct grant of it allows"
 by = ["exempt:label"]
 
 [[unit]]
-text = "experiment (create) | Create and clone experiments, including through LLM experiments. Also: read the global holdout, and manage exclusion groups (list, create, view, change other than their status, add and remove experiments). Create segments and library metrics (beta)."
+text = "experiment (create) | Create and clone experiments, including through LLM experiments. Also: read the global holdout, and manage exclusion groups (list, create, view, change other than their status, add and remove experiments). Create segments and library metrics (beta), including the segments a flag document import creates (beta)."
 by = [
     "test:modules/backend/tests/integration/rbac/test_rbac_enforcement_routes.py::test_a_grant_admits_its_pair_and_only_its_pair",
     "test:backend/tests/integration/api/test_eligibility_read_roles.py",
     "test:backend/tests/integration/api/test_metric_library_access.py::test_status_by_route_and_caller",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_an_export_imports_unchanged_then_into_an_empty_install_byte_for_byte",
 ]
 
 [[unit]]
@@ -178,11 +179,12 @@ by = [
 ]
 
 [[unit]]
-text = "experiment (update) | Change, schedule, start, pause, complete, archive and annotate any experiment; trigger a bandit update; change LLM experiments; change segments and their members; change, archive and restore library metrics (beta); with feature_flag (update), export every flag and segment as one document (beta); in the full profile, write the real-time counters."
+text = "experiment (update) | Change, schedule, start, pause, complete, archive and annotate any experiment; trigger a bandit update; change LLM experiments; change segments and their members, including the segments a flag document import replaces (beta); change, archive and restore library metrics (beta); with feature_flag (update), export every flag and segment as one document (beta); in the full profile, write the real-time counters."
 by = [
     "test:modules/backend/tests/integration/rbac/test_rbac_enforcement_routes.py::test_a_grant_admits_its_pair_and_only_its_pair",
     "test:backend/tests/integration/api/test_metric_library_access.py::test_status_by_route_and_caller",
     "test:backend/tests/integration/api/test_flag_document_export_api.py::test_the_export_needs_update_on_flags_and_on_experiments",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_segment_warnings",
 ]
 
 [[unit]]
@@ -197,15 +199,18 @@ by = [
 ]
 
 [[unit]]
-text = "feature_flag (create) | Create flags."
-by = ["test:modules/backend/tests/integration/rbac/test_rbac_enforcement_routes.py::test_a_grant_admits_its_pair_and_only_its_pair"]
+text = "feature_flag (create) | Create flags, including the flags a flag document import creates; it is enough to import a flag document (beta)."
+by = [
+    "test:modules/backend/tests/integration/rbac/test_rbac_enforcement_routes.py::test_a_grant_admits_its_pair_and_only_its_pair",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_who_may_import",
+]
 
 [[unit]]
 text = "feature_flag (read) | Every built-in role already has it."
 by = ["test:modules/backend/tests/integration/rbac/test_rbac_enforcement_routes.py::test_a_grant_admits_its_pair_and_only_its_pair"]
 
 [[unit]]
-text = "feature_flag (update) | Change any flag: on and off, targeting, values, rollout and rollout schedules, including bulk toggle, and its settings in each environment and promoting them (beta). It does not let anyone approve a change that an environment holds for approval. Also: create and use server-side SDK keys (API keys with the sdk:ruleset scope); assigning users in a batch with such a key also needs experiment (update). With experiment (update), export every flag and segment as one document (beta)."
+text = "feature_flag (update) | Change any flag: on and off, targeting, values, rollout and rollout schedules, including bulk toggle, and its settings in each environment and promoting them (beta). It does not let anyone approve a change that an environment holds for approval. Also: create and use server-side SDK keys (API keys with the sdk:ruleset scope); assigning users in a batch with such a key also needs experiment (update). With experiment (update), export every flag and segment as one document (beta). Import a flag document and replace the flags it names (beta)."
 by = [
     "test:backend/tests/integration/api/test_flag_document_export_api.py::test_the_export_needs_update_on_flags_and_on_experiments",
     "test:modules/backend/tests/integration/rbac/test_rbac_enforcement_routes.py::test_a_grant_admits_its_pair_and_only_its_pair",
@@ -214,6 +219,7 @@ by = [
     "test:backend/tests/integration/api/test_flag_change_routes_access.py::test_environment_changes_follow_a_flag_update_grant",
     "test:modules/backend/tests/integration/rbac/test_rbac_server_keys.py::test_option_b_flag_update_gives_a_server_key_and_batch_needs_experiment_update",
     "test:modules/backend/tests/integration/rbac/test_flag_approval_grants.py::test_a_grant_holder_never_approves",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_each_replaced_flag_is_checked_on_its_own",
 ]
 [[unit]]
 text = "feature_flag (delete) | Delete any flag."

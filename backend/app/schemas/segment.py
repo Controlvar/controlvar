@@ -156,7 +156,9 @@ class SegmentUpdate(BaseModel):
     """Schema for updating an existing audience segment.  All fields are optional."""
 
     name: Optional[str] = Field(None, min_length=2, max_length=128)
-    description: Optional[str] = None
+    # The same cap as a create's: a longer one was stored, and every flag
+    # document export then answered 409 for it.
+    description: Optional[str] = Field(None, max_length=512)
     rules: Optional[dict] = Field(
         None,
         description=SEGMENT_RULES_DESCRIPTION

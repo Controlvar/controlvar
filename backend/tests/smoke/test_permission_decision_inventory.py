@@ -221,6 +221,45 @@ DECIDER_CALLS = {
         "check_permission",
         "ResourceType.EXPERIMENT, Action.UPDATE",
     ),
+    # Importing a flag document (#2216): the route's gate (create or change
+    # flags), then each item's own permission, decided per item: a created
+    # flag, a replaced flag (its owner), a created or replaced segment.
+    (
+        E + "flag_import.py",
+        "may_import",
+        "check_permission",
+        "ResourceType.FEATURE_FLAG, Action.CREATE",
+    ),
+    (
+        E + "flag_import.py",
+        "may_import",
+        "check_permission",
+        "ResourceType.FEATURE_FLAG, Action.UPDATE",
+    ),
+    (
+        E + "flag_import.py",
+        "import_flag_document",
+        "check_permission",
+        "ResourceType.FEATURE_FLAG, Action.CREATE",
+    ),
+    (
+        E + "flag_import.py",
+        "import_flag_document",
+        "can_act_on_feature_flag",
+        "owner, Action.UPDATE",
+    ),
+    (
+        E + "flag_import.py",
+        "import_flag_document",
+        "check_permission",
+        "ResourceType.EXPERIMENT, Action.CREATE",
+    ),
+    (
+        E + "flag_import.py",
+        "import_flag_document",
+        "check_permission",
+        "ResourceType.EXPERIMENT, Action.UPDATE",
+    ),
     (
         E + "feature_flags.py",
         "activate_feature_flag",

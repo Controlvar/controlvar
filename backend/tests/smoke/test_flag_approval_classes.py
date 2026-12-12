@@ -65,6 +65,10 @@ API_KEY = "API_KEY"
 APPROVE = "APPROVE"
 #: A superuser's approval setting: changes who must approve; changes no flag.
 POLICY = "POLICY"
+#: The flag document import (#2216): it cannot be sent for approval, so each
+#: row a protected environment would hold is refused (``approval_required``)
+#: and an apply with one answers 409, whoever asks.
+IMPORT_409 = "IMPORT_409"
 
 F = "/api/v1/feature-flags"
 R = "/api/v1/rollout-schedules"
@@ -88,6 +92,7 @@ APPROVAL_CLASS = {
     # The flags a flag requires (#2014) apply in every environment.
     ("PUT", f"{F}/{{flag_id}}/prerequisites"): FLAG_LEVEL_403,
     ("PUT", "/api/v1/environments/{environment}"): POLICY,
+    ("POST", f"{F}/import"): IMPORT_409,
     ("POST", f"{R}/"): ROLLOUT_ALLOWED,
     ("PUT", f"{R}/{{schedule_id}}"): ROLLOUT_403_IF_ACTIVE,
     ("DELETE", f"{R}/{{schedule_id}}"): ROLLOUT_ALLOWED,
@@ -126,6 +131,7 @@ CLASS_COUNTS = {
     API_KEY: 1,
     APPROVE: 1,
     POLICY: 1,
+    IMPORT_409: 1,
 }
 
 #: The rollout classes, as the value each route passes to
@@ -277,6 +283,44 @@ def test_the_flag_level_refusal_is_verbatim():
     )
     assert "(production, staging)" in gate.flag_level_refusal_text(
         ("production", "staging")
+    )
+
+
+def test_the_import_refusal_is_verbatim():
+    """A flag document import's row refused because an environment requires
+    approval (#2216): a created flag, a replace of a flag stored on there, and
+    a replace of a flag stored off there; a field that applies in every
+    environment gets the flag-level sentence above, and a change to an
+    existing segment its own."""
+    from backend.app.services.flag_document_import import (
+        import_refusal_text,
+        segment_refusal_text,
+    )
+
+    assert import_refusal_text("staging", stored_on=None) == (
+        "Staging requires approval for flag changes, and an import cannot be sent "
+        "for approval. Import the flag off in Staging and request turning it on "
+        "there, or ask a superuser to turn approval off for the import."
+    )
+    assert import_refusal_text("staging", stored_on=True) == (
+        "Staging requires approval for flag changes, and an import cannot be sent "
+        "for approval. The flag is on in Staging: request this change with PUT "
+        "/api/v1/feature-flags/{flag_id}/environments/staging, which applies it "
+        "when an approver approves it, or ask a superuser to turn approval off "
+        "for the import."
+    )
+    assert import_refusal_text("staging", stored_on=False) == (
+        "Staging requires approval for flag changes, and an import cannot be sent "
+        "for approval. Request this change with PUT "
+        "/api/v1/feature-flags/{flag_id}/environments/staging, which applies it "
+        "when an approver approves it, or ask a superuser to turn approval off "
+        "for the import."
+    )
+    assert segment_refusal_text(["<environments>"]) == (
+        "An import does not change an existing segment while an environment "
+        "requires approval (<environments>): a segment applies in every "
+        "environment, and an import cannot send a change for approval. A "
+        "superuser can turn approval off. Nothing was changed."
     )
 
 

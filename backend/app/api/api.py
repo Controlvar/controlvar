@@ -27,6 +27,7 @@ from backend.app.api.v1.endpoints import (
     flag_approvals,
     flag_environments,
     flag_evaluations,
+    flag_import,
     flag_prerequisites,
     global_holdout,
     interactions,
@@ -119,6 +120,10 @@ def register_core_routers(router: APIRouter) -> APIRouter:
     # #2014: the flags a flag requires (beta), after the flag routes too.
     router.include_router(
         flag_prerequisites.router, prefix="/feature-flags", tags=["Feature Flags"]
+    )
+    # #2216: importing a flag document (beta), after the flag routes too.
+    router.include_router(
+        flag_import.router, prefix="/feature-flags", tags=["Feature Flags"]
     )
     router.include_router(
         flag_environments.environments_router,

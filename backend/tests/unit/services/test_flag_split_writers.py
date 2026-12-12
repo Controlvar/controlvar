@@ -208,6 +208,7 @@ APPROVALS = "backend/app/api/v1/endpoints/flag_approvals.py"
 ENVIRONMENT_SCHEMAS = "backend/app/schemas/flag_environment.py"
 PREREQUISITE_WRITES = "backend/app/services/flag_prerequisite_writes.py"
 DOCUMENT = "backend/app/services/flag_document.py"
+IMPORT = "backend/app/services/flag_document_import.py"
 
 #: Every use there is. ``models/feature_flag.py`` declares the two columns;
 #: ``core/flag_environments.py`` names the field in the two lists and the
@@ -289,8 +290,19 @@ EXPECTED: Dict[str, Dict[str, List[str]]] = {
         "_environment": ["string"],
         "read_flag_document": ["string"],
         "_environment_reasons": ["string", "string"],
-        "_stand_in": ["keyword argument", "string"],
+        "stand_in": ["keyword argument", "string"],
         MODULE: ["string"],
+    },
+    # Importing a flag document (#2216) stores a flag's split as the document
+    # has it, after the checks a create and the environment route run
+    # (flag_document.check_flag): flag_columns names production's, and the
+    # side rows take SETTING_FIELDS'; it reads the split to warn of
+    # re-bucketing, and the document's bucketing names its split function.
+    IMPORT: {
+        "_is_rebucketed": ["string"],
+        "flag_columns": ["string", "string"],
+        "_in_one_transaction": ["string"],
+        MODULE: ["name assigned"],
     },
     "backend/app/services/audit_service.py": {MODULE: ["string"]},
     SERVICE: {

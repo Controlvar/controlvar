@@ -356,6 +356,10 @@ RATE_LIMIT_CONFIG: Dict[str, Tuple[int, int]] = {
     # The path is exact; a trailing slash is answered by FastAPI's 307
     # redirect to it.
     "/api/v1/ai/design": (10, 60),
+    # Flag document import (#2216): one request reads and checks a body of up
+    # to 5 MiB, and a dry run or an apply holds the prerequisite write lock
+    # while it runs. Its own counter, apart from the flag routes' default.
+    "/api/v1/feature-flags/import": (10, 60),
 }
 
 # Default rate limit for all other endpoints

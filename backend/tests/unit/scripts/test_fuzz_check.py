@@ -907,6 +907,8 @@ EXCLUDED = {
     "GET /api/v1/export/reports/experiments/{experiment_id}": ALL_PASSES,
     "GET /api/v1/export/reports/overview": ALL_PASSES,
     "GET /api/v1/export/variants": ALL_PASSES,
+    # the flag document import: its own counter of 10 a minute
+    "POST /api/v1/feature-flags/import": ALL_PASSES,
     # outbound connections
     "POST /api/v1/warehouse/analysis/connections/test": ALL_PASSES,
     "POST /api/v1/warehouse/analysis/connections/{connection_id}/test": ALL_PASSES,
