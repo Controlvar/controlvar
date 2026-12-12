@@ -431,6 +431,20 @@ class JourneyRunner:
         path.write_text(self.redactor.redact(text), encoding="utf-8")
         return name
 
+    def _record(self, **fields: Any) -> Record:
+        """A results-log line, every text of it through the run's redactor.
+
+        Its texts are the journey file's and the guide's (a ``run`` step's
+        action quotes its block's first line) as well as what was seen, and the
+        guide's reports are built from the same line.
+        """
+        return Record(
+            **{
+                key: self.redactor.redact(value) if isinstance(value, str) else value
+                for key, value in fields.items()
+            }
+        )
+
     def _screen(self, page: Page, journey_id: str, number: int, step: Step) -> str:
         name = self._name(journey_id, number, step, ".png")
         path = self.settings.run_dir / name
@@ -1961,7 +1975,7 @@ class JourneyRunner:
         elif step.do.kind == "ref":
             reason = registry.DOC_EXAMPLES
         if reason:
-            return Record(
+            return self._record(
                 **base, result=NOT_RUN, reason=reason, observed="", snapshot="", ms=0
             )
         started = time.monotonic()
@@ -2042,11 +2056,11 @@ class JourneyRunner:
         ms = int((time.monotonic() - started) * 1000)
         if self.waited:
             observed = f"{observed}; waited {self.waited:.0f} s for the sign-in limit"
-        return Record(
+        return self._record(
             **base,
             result=result,
             reason="",
-            observed=self.redactor.redact(observed),
+            observed=observed,
             snapshot=snapshot,
             ms=ms,
         )
