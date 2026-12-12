@@ -94,6 +94,18 @@ ROUTE_BLOCKS = {
     ),
 }
 
+#: The flag document export (#2216) checks prerequisites with the write
+#: module's own checks; the release before prerequisites has no such export,
+#: so the copy loses its two modules and its section of the export routes.
+DOCUMENT = (("services", "flag_document.py"), ("schemas", "flag_document.py"))
+DOCUMENT_BLOCKS = (
+    re.compile(r"(?m)^from backend\.app\.schemas\.flag_document import [^\n]*\n"),
+    re.compile(r"(?ms)^from backend\.app\.services\.flag_document import \(\n.*?^\)\n"),
+    re.compile(
+        r"(?ms)^\n\n# -+\n# Export: the flag document \(#2216, beta\)\n# -+\n.*\Z"
+    ),
+)
+
 #: What no module of the copy may still name.
 SETTING_NAMES = ("flag_prerequisite_writes", "flag_prerequisites.router")
 
@@ -111,6 +123,14 @@ def without_the_routes(tree: Path) -> None:
             source, found = block.subn("", source)
             assert found == 1, f"{found} matches of {block.pattern}: update it"
         module.write_text(source, encoding="utf-8")
+    for parts in DOCUMENT:
+        app.joinpath(*parts).unlink()
+    module = app.joinpath("api", "v1", "endpoints", "export.py")
+    source = module.read_text(encoding="utf-8")
+    for block in DOCUMENT_BLOCKS:
+        source, found = block.subn("", source)
+        assert found == 1, f"{found} matches of {block.pattern}: update it"
+    module.write_text(source, encoding="utf-8")
     roots = [app, tree / "modules" / "backend" / "app"]
     still = sorted(
         str(path.relative_to(tree))

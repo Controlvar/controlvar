@@ -577,6 +577,12 @@
         "summary": "Export feature flag data to CSV or JSON"
       }
     },
+    "/api/v1/export/flags": {
+      "get": {
+        "operationId": "export_flag_document_api_v1_export_flags_get",
+        "summary": "Export every flag and segment as one document (beta)"
+      }
+    },
     "/api/v1/export/reports/experiments/{experiment_id}": {
       "get": {
         "operationId": "get_experiment_report_api_v1_export_reports_experiments__experiment_id__get",

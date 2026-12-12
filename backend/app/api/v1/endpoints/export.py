@@ -6,6 +6,7 @@ GET  /api/v1/export/variants              — Download variant results as CSV/JS
 GET  /api/v1/export/feature-flags         — Download feature flag data as CSV/JSON
 GET  /api/v1/export/reports/overview      — Platform overview report (JSON)
 GET  /api/v1/export/reports/experiments/{id} — Single-experiment report (JSON or CSV)
+GET  /api/v1/export/flags                 — Every flag and segment as one document (beta)
 """
 
 from datetime import datetime
@@ -15,15 +16,30 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.responses import JSONResponse
 from pydantic import AfterValidator
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from backend.app.api import deps
 from backend.app.api.datetime_bounds import storable_offset
 from backend.app.api.deps import get_db
 from backend.app.api.off_loop_route import OffLoopRoute
+from backend.app.core.permissions import (
+    Action,
+    ResourceType,
+    can_act_on_feature_flag,
+    check_permission,
+)
 from backend.app.models.user import User
 from backend.app.schemas.export import ExportFormat, ExportRequest, ExportScope
+from backend.app.schemas.flag_document import FILENAME, FlagDocument
 from backend.app.services.export_service import ExportService
+from backend.app.services.flag_document import (
+    read_flag_document,
+    serialise_document,
+    too_large_reason,
+    validate_document,
+    with_document_reason,
+)
 
 router = APIRouter(route_class=OffLoopRoute)
 
@@ -330,4 +346,113 @@ def get_experiment_report(
             "experiments": [row.model_dump() for row in experiment_rows],
             "variants": [row.model_dump() for row in variant_rows],
         }
+    )
+
+
+# ---------------------------------------------------------------------------
+# Export: the flag document (#2216, beta)
+# ---------------------------------------------------------------------------
+
+#: The 403 of a caller who may not export the flag document.
+FLAG_DOCUMENT_FORBIDDEN = (
+    "Exporting the flag document needs the permission to change feature flags "
+    "and experiments: the ADMIN and DEVELOPER roles, or a custom role or direct "
+    "grant of both feature_flag (update) and experiment (update)."
+)
+#: The 409's ``code`` and ``message``.
+NOT_IMPORTABLE = "not_importable"
+NOT_IMPORTABLE_MESSAGE = (
+    "Another installation could not import these flags and segments, so "
+    "nothing was exported. Each problem names a flag or a segment and why."
+)
+
+
+def _may_export_flag_document(user: Any) -> bool:
+    """A superuser, or a caller who may change any flag and may change
+    experiments, which is the permission that changes segments."""
+    if getattr(user, "is_superuser", False):
+        return True
+    return can_act_on_feature_flag(user, None, Action.UPDATE) and check_permission(
+        user, ResourceType.EXPERIMENT, Action.UPDATE
+    )
+
+
+@router.get(
+    "/flags",
+    summary="Export every flag and segment as one document (beta)",
+    description=(
+        "Download every flag, archived ones included, and every segment that is "
+        "not archived, ID-list members included, as one JSON document (format 1). "
+        "Two exports of the same flags and segments are byte-equal. Needs the "
+        "permission to change feature flags and experiments. Answers 409, and "
+        "sends nothing, when another installation could not import the document."
+    ),
+    tags=["Export"],
+    response_model=FlagDocument,
+    response_description=f"The document, sent as the file {FILENAME}",
+    responses={
+        403: {"description": FLAG_DOCUMENT_FORBIDDEN},
+        409: {
+            "description": (
+                "Another installation could not import the document: `code` "
+                "`not_importable`, a `message`, and `problems`, each naming a flag "
+                "by its key, a segment by its id, or the document, with its "
+                "reasons. Nothing is sent."
+            )
+        },
+    },
+    openapi_extra={"x-stability": "beta"},
+)
+def export_flag_document(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(deps.get_current_active_user),
+) -> Response:
+    """
+    Export every flag and segment as one document (beta).
+
+    The caller is checked first: nothing about a flag or a segment is read for
+    a caller who is refused. Then one REPEATABLE READ, READ ONLY snapshot is
+    read, so a change made meanwhile is either wholly in the document or not
+    at all. The document is checked as an import would check it
+    (``validate_document``) and served only when it would import and its
+    bytes fit the API's request body limit.
+    """
+    # The limit the API reads a request body under: imported, never retyped,
+    # so a file this sends is a body the API reads.
+    from backend.app.main import MAX_REQUEST_BODY_SIZE
+
+    if not _may_export_flag_document(current_user):
+        raise HTTPException(status_code=403, detail=FLAG_DOCUMENT_FORBIDDEN)
+    # End what the dependencies began, then make the snapshot the very next
+    # statement: PostgreSQL refuses SET TRANSACTION after a query. Nothing in
+    # between may load an attribute (the rollback expired them all).
+    db.rollback()
+    # Every read sees one snapshot, and none can write.
+    db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
+    try:
+        document = read_flag_document(db)
+    finally:
+        db.rollback()
+    problems = validate_document(document)
+    body = serialise_document(document)
+    if len(body) > MAX_REQUEST_BODY_SIZE:
+        problems = with_document_reason(
+            problems, too_large_reason(len(body), MAX_REQUEST_BODY_SIZE, document)
+        )
+    if problems:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": NOT_IMPORTABLE,
+                "message": NOT_IMPORTABLE_MESSAGE,
+                "problems": problems,
+            },
+        )
+    return Response(
+        content=body,
+        media_type="application/json",
+        headers={
+            "Content-Disposition": f"attachment; filename={FILENAME}",
+            "Cache-Control": "no-store",
+        },
     )

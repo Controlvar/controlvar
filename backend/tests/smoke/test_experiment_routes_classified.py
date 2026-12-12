@@ -158,12 +158,14 @@ EXPLICIT = {("GET", "/api/v1/ws/active-experiments")}
 
 #: Every route under ``/api/v1/export/`` and ``/api/v1/interactions/``, most of
 #: which the selection rule above does not see: the list exports ask the LIST
-#: permission of their list pages, the report the experiment's READ, and the
-#: interaction routes name the roles they admit.
+#: permission of their list pages, the report the experiment's READ, the flag
+#: document UPDATE on feature flags and on experiments, and the interaction
+#: routes name the roles they admit.
 EXPORT_AND_INTERACTION_ROUTES = {
     ("GET", "/api/v1/export/experiments"): ROLE_ONLY,
     ("GET", "/api/v1/export/variants"): ROLE_ONLY,
     ("GET", "/api/v1/export/feature-flags"): ROLE_ONLY,
+    ("GET", "/api/v1/export/flags"): ROLE_ONLY,
     ("GET", "/api/v1/export/reports/overview"): ROLE_ONLY,
     ("GET", "/api/v1/export/reports/experiments/{experiment_id}"): READ,
     ("GET", "/api/v1/interactions/scan"): ROLE_ONLY,

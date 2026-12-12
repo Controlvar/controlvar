@@ -77,6 +77,11 @@ WORDS = {
     ],
     (E + "experiments.py", "clone_experiment"): [(("experiment", "create"), "clone")],
     (E + "experiments.py", "create_experiment"): [(("experiment", "create"), "Create")],
+    # The flag document export (#2216) needs both pairs.
+    (E + "export.py", "_may_export_flag_document"): [
+        (("feature_flag", "update"), "export every flag and segment"),
+        (("experiment", "update"), "export every flag and segment"),
+    ],
     (E + "feature_flags.py", "activate_feature_flag"): [
         (("feature_flag", "update"), "on and off")
     ],

@@ -207,6 +207,7 @@ GATE = "backend/app/api/flag_approval_gate.py"
 APPROVALS = "backend/app/api/v1/endpoints/flag_approvals.py"
 ENVIRONMENT_SCHEMAS = "backend/app/schemas/flag_environment.py"
 PREREQUISITE_WRITES = "backend/app/services/flag_prerequisite_writes.py"
+DOCUMENT = "backend/app/services/flag_document.py"
 
 #: Every use there is. ``models/feature_flag.py`` declares the two columns;
 #: ``core/flag_environments.py`` names the field in the two lists and the
@@ -279,6 +280,18 @@ EXPECTED: Dict[str, Dict[str, List[str]]] = {
         MODULE: ["string", "string"],
     },
     "backend/app/models/feature_flag.py": {MODULE: ["name assigned"] * 2},
+    # The flag document (#2216) declares the field and names the split's
+    # bucketing, reads an environment's split as its response does, checks a
+    # document's with ``serving_errors``, and builds a transient stand-in of
+    # each flag for the prerequisite check, never saved.
+    "backend/app/schemas/flag_document.py": {MODULE: ["name assigned"] * 2},
+    DOCUMENT: {
+        "_environment": ["string"],
+        "read_flag_document": ["string"],
+        "_environment_reasons": ["string", "string"],
+        "_stand_in": ["keyword argument", "string"],
+        MODULE: ["string"],
+    },
     "backend/app/services/audit_service.py": {MODULE: ["string"]},
     SERVICE: {
         "_check_sent_values": ["parameter", "string"],
@@ -467,6 +480,8 @@ def test_a_split_reaches_a_writer_from_a_request_or_a_promotion_checked_first():
         (SCHEMAS, "FeatureFlagCreate.values_fit_the_type"),
         (SERVICE, "_check_sent_values"),
         (ROUTES, "_refuse_what_cannot_be_served"),
+        # A flag document's split, checked as an environment change's is.
+        (DOCUMENT, "_environment_reasons"),
     }
     assert callers("_save") == {
         (ROUTES, "promote_flag_environment"),
@@ -613,7 +628,9 @@ def test_the_readers_are_the_environment_view_a_promotion_a_response_and_serving
     read by name) is the rest. An environment's response reads the view's; a
     flag response and an update's check read it by name. A prerequisite's
     required value is checked against the values the flag can serve, its
-    split's included, in each environment (#2014): a read, nothing written."""
+    split's included, in each environment (#2014): a read, nothing written.
+    The flag document (#2216) reads each environment's split as an
+    environment's response does."""
     found = {name: by_function(tree, reads) for name, tree in _sources().items()}
     assert {name: places for name, places in found.items() if places} == {
         ENVIRONMENTS: {"FlagInEnvironment.__init__": ["read"]},
@@ -622,6 +639,7 @@ def test_the_readers_are_the_environment_view_a_promotion_a_response_and_serving
         STALE: {"_one_answer": ["read"]},
         ENVIRONMENT_SCHEMAS: {"FlagEnvironmentSettings.of": ["read"]},
         PREREQUISITE_WRITES: {"_servable_while_on": ["read"]},
+        DOCUMENT: {"_environment": ["read"]},
     }
     assert reads(ast.parse("value = flag.split\nwords = 'a b'.split(' ')\n")) == [
         "read"
