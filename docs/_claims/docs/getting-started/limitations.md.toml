@@ -571,6 +571,29 @@ by = [
 ]
 
 [[unit]]
+text = "A change to a library metric (beta) reaching the experiments that use it | Picking a library metric copies it: changing or archiving it later changes no experiment that already uses it. A draft removes the metric and picks it again; a started experiment keeps its metrics as they are. The experiment's page and the library metric's page say which of the event name, type, direction and window differ."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_copies.py::test_changing_and_archiving_a_library_metric_moves_no_byte_of_an_experiment",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_a_started_experiment_s_link_cannot_be_changed",
+    "test:frontend/src/tests/pages/experiment-detail-library.test.tsx::names each measuring field with both values, and what a draft does about it",
+    "test:frontend/src/tests/pages/metric-library-detail.test.tsx::lists each experiment with its status, and marks only a measuring field that differs",
+]
+
+[[unit]]
+text = "Picking a library metric through the API in one request | The API stores the fields it is sent, so send the library metric's fields together with its library_metric_id; an id sent alone does not fill them in."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_copies.py::test_a_picked_metric_answers_as_the_same_metric_typed",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_create_takes_a_link_archived_ones_included_and_the_same_one_twice",
+]
+
+[[unit]]
+text = "A guardrail threshold, a planned effect or a minimum sample size on a library metric | A library metric has a name, description, event name, type, direction and window, and nothing else: none of those three is copied from it, and a field it does not have, such as is_primary, is refused with 422."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_a_field_a_library_metric_does_not_have_answers_422",
+    "test:frontend/src/tests/components/experiment-design-payload.test.ts::copies the fields into a new, non-primary row and carries only the description and the link",
+]
+
+[[unit]]
 text = "A metric with a conversion window reads each converting user's assignment time as well as their events, so its results take longer to compute."
 by = [
     "test:backend/tests/integration/api/test_metric_window_results.py::test_the_window_counts_exactly_these_users",

@@ -208,6 +208,8 @@ export interface MetricInput {
   lower_is_better?: boolean;
   /** Sent only when the form has a window; without it the metric has none. */
   conversion_window_hours?: number;
+  /** Beta (#2213): sent only for a metric picked from the metric library. */
+  library_metric_id?: string;
 }
 
 /**

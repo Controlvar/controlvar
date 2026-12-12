@@ -140,6 +140,13 @@ WITNESSES: Dict[str, str] = {
     ),
     # #440's Segments page (#881).
     "Segments: list, create, and upload a list of user ids": "new-segment-btn",
+    # #2213: the metric library's pages, and the picker in the metrics editor.
+    "Metric library (beta): list, create, change, archive and restore library metrics": (
+        "metric-library-page"
+    ),
+    "Add a metric from the metric library when creating an experiment or editing a draft": (
+        "metric-library-picker"
+    ),
     # The rest of the #442 slice: A (#887), D (#885), and C, still to come
     # (A and D merged; C flips its three rows).
     "The sample-ratio check on the results page": "srm-notice",  # A

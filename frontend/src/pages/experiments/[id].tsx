@@ -10,6 +10,7 @@ import { ExperimentManageSection } from '@/components/experiments/ExperimentMana
 import { ExperimentNotesSection } from '@/components/experiments/ExperimentNotesSection';
 import { ExperimentVarianceReductionSection } from '@/components/experiments/ExperimentVarianceReductionSection';
 import { ExperimentSequentialSection } from '@/components/experiments/ExperimentSequentialSection';
+import { LibraryMetricLines, useLibraryLinks } from '@/components/experiments/LibraryMetricLines';
 import { TargetingSection } from '@/components/experiments/TargetingSection';
 import { VisualPagesSection, type VisualSectionStatus } from '@/components/experiments/VisualPagesSection';
 import { START_CONFIRM_COPY, VisualStartConfirm } from '@/components/experiments/VisualStartConfirm';
@@ -344,6 +345,8 @@ export default function ExperimentDetailPage() {
   // While "Edit variants and metrics" is open its form stands in for the
   // read-only Variants and Metrics cards. The form exists on a draft only.
   const [designOpen, setDesignOpen] = useState(false);
+  // The library metrics the experiment's metrics were copied from (#2213): no request without a link.
+  const libraryLinks = useLibraryLinks(experiment);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -968,6 +971,7 @@ export default function ExperimentDetailPage() {
                           </span>
                         )}
                       </div>
+                      <LibraryMetricLines metric={metric} experiment={experiment} links={libraryLinks} />
                     </li>
                   ))}
                 </ul>

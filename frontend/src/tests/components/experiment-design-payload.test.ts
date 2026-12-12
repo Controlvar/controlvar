@@ -9,6 +9,7 @@
  * tests/pages/experiment-detail-design.test.tsx.
  */
 import {
+  buildCreatePayload,
   buildDesignPayload,
   checkDesign,
   checkMetrics,
@@ -18,9 +19,11 @@ import {
   ExperimentFormAction,
   ExperimentFormState,
   formStateFromExperiment,
+  LibraryPick,
   ONE_CONTROL,
   ONE_PRIMARY,
   TWO_VARIANTS,
+  createInitialFormState,
 } from '@/components/experiments/new/formState';
 import { Experiment, ExperimentMetric, ExperimentVariant } from '@/types/experiments';
 
@@ -430,5 +433,93 @@ describe('checkDesign', () => {
       { type: 'changeMetric', index: 1, field: 'name', value: '' },
     ]);
     expect(problem?.field.list).toBe('variants');
+  });
+});
+
+describe('a row picked from the metric library (#2213)', () => {
+  const PICK: LibraryPick = {
+    library_metric_id: 'lib-refunds',
+    name: 'Refunds',
+    description: 'Money given back',
+    event_name: 'refund',
+    metric_type: 'count',
+    lower_is_better: true,
+    conversion_window_hours: 48,
+  };
+
+  it('copies the fields into a new, non-primary row and carries only the description and the link', () => {
+    const state = apply(formStateFromExperiment(FULL), [{ type: 'pickLibraryMetric', pick: PICK }]);
+    expect(state.metrics).toHaveLength(3);
+    expect(state.metrics[2]).toEqual({
+      name: 'Refunds',
+      event_name: 'refund',
+      metric_type: 'count',
+      is_primary: false,
+      lower_is_better: true,
+      conversion_window_text: '48',
+      carried: {
+        description: 'Money given back',
+        aggregation_method: null,
+        minimum_sample_size: null,
+        expected_effect: null,
+        event_value_path: null,
+        guardrail: null,
+        library_metric_id: 'lib-refunds',
+      },
+      fromLibrary: PICK,
+    });
+  });
+
+  it('a pick into an empty list is the primary, and a library metric with no window leaves the box blank', () => {
+    const empty = { ...createInitialFormState(), metrics: [] };
+    const state = apply(empty, [{ type: 'pickLibraryMetric', pick: { ...PICK, conversion_window_hours: null } }]);
+    expect(state.metrics[0].is_primary).toBe(true);
+    expect(state.metrics[0].conversion_window_text).toBeUndefined();
+  });
+
+  it('the design body carries the pick\'s description and link; the stored metrics are unchanged', () => {
+    const state = apply(formStateFromExperiment(FULL), [{ type: 'pickLibraryMetric', pick: PICK }]);
+    const body = buildDesignPayload(state);
+    expect(body.metrics.slice(0, 2)).toEqual(FULL.metrics.map(asSent));
+    expect(body.metrics[2]).toEqual({
+      name: 'Refunds',
+      description: 'Money given back',
+      event_name: 'refund',
+      metric_type: 'count',
+      is_primary: false,
+      expected_effect: null,
+      event_value_path: null,
+      lower_is_better: true,
+      conversion_window_hours: 48,
+      guardrail: null,
+      library_metric_id: 'lib-refunds',
+    });
+  });
+
+  it('the create body carries the link only for the picked row, and none of the other carried fields', () => {
+    const state = apply({ ...createInitialFormState(), name: 'Checkout' }, [
+      { type: 'pickLibraryMetric', pick: PICK },
+      { type: 'addMetric' },
+      { type: 'changeMetric', index: 2, field: 'name', value: 'Plain' },
+      { type: 'changeMetric', index: 2, field: 'event_name', value: 'plain' },
+    ]);
+    const { metrics } = buildCreatePayload(state);
+    expect(metrics[0]).toStrictEqual({ name: 'Conversion', event_name: 'conversion', metric_type: 'conversion', is_primary: true });
+    expect(metrics[1]).toStrictEqual({
+      name: 'Refunds',
+      event_name: 'refund',
+      metric_type: 'count',
+      is_primary: false,
+      lower_is_better: true,
+      conversion_window_hours: 48,
+      description: 'Money given back',
+      library_metric_id: 'lib-refunds',
+    });
+    expect(metrics[2]).toStrictEqual({ name: 'Plain', event_name: 'plain', metric_type: 'conversion', is_primary: false });
+  });
+
+  it('a stored linked metric is not a pick: a create made from it sends no link', () => {
+    const state = formStateFromExperiment(FULL);
+    expect(buildCreatePayload(state).metrics.every((m) => !('library_metric_id' in m))).toBe(true);
   });
 });

@@ -93,6 +93,14 @@ const FILES = [
   'components/admin/safety/FlagSafetyConfig.tsx',
   'components/admin/audit/AuditLogDetailPanel.tsx',
   'components/admin/users/InviteUserModal.tsx',
+  // #2213: the metric library's pages and form, the picker in the metrics
+  // editor and the experiment page's library lines. The nightly audit does
+  // not visit them, so this is their only pin.
+  'pages/experiments/metric-library/index.tsx',
+  'pages/experiments/metric-library/[id].tsx',
+  'components/experiments/LibraryMetricForm.tsx',
+  'components/experiments/LibraryMetricLines.tsx',
+  'components/experiments/new/LibraryMetricPicker.tsx',
 ];
 
 /**
@@ -110,6 +118,10 @@ const SLATE_50_FILES = [
   // #1960: the interactions page sits on slate-50 too.
   'pages/experiments/interactions.tsx',
   'components/experiments/InteractionPairResult.tsx',
+  // #2213: the metric library's pages and form sit on slate-50 too.
+  'pages/experiments/metric-library/index.tsx',
+  'pages/experiments/metric-library/[id].tsx',
+  'components/experiments/LibraryMetricForm.tsx',
 ];
 
 describe('slate-50 pages use slate-600 or darker text', () => {

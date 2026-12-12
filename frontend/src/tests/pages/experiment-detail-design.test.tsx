@@ -168,6 +168,22 @@ const FULL: Experiment = {
 
 const experiment = (overrides: Partial<Experiment> = {}): Experiment => ({ ...FULL, ...overrides });
 
+/** The library metric FULL's first metric links to. */
+const LIBRARY_REVENUE = {
+  id: 'lib-revenue',
+  name: 'Revenue per user',
+  description: 'Order value',
+  event_name: 'purchase',
+  metric_type: 'revenue',
+  lower_is_better: true,
+  conversion_window_hours: 168,
+  archived: false,
+  archived_at: null,
+  experiment_count: 1,
+  created_at: '2026-09-01T10:00:00Z',
+  updated_at: '2026-09-01T10:00:00Z',
+};
+
 /**
  * A stored item as the body sends it back: the server's own fields gone, and
  * a metric's guardrail as its three settings (its last check is the server's).
@@ -225,6 +241,25 @@ function install(current: Experiment, put?: Put, get?: () => unknown) {
       },
       // #1452's rows on the same page: the eligibility reads, for a user who may create experiments.
       { path: '/api/v1/holdout', handler: () => null },
+      // #2213's lines on the same page: FULL links one metric, so the page reads the library once for it.
+      {
+        path: '/api/v1/metric-library/uses',
+        handler: () => ({
+          items: [
+            {
+              experiment_id: 'exp-1',
+              experiment_name: current.name,
+              experiment_status: current.status,
+              metric_id: 'm-1',
+              metric_name: 'Revenue',
+              library_metric_id: 'lib-revenue',
+              differing_fields: [],
+            },
+          ],
+          total: 1,
+        }),
+      },
+      { path: '/api/v1/metric-library/lib-revenue', handler: () => LIBRARY_REVENUE },
     ]) as unknown as typeof apiFetch,
   );
 }
@@ -299,7 +334,12 @@ describe('who is offered Edit variants and metrics', () => {
     // The read-only cards are what they read.
     expect(screen.getByTestId('variants-table')).toBeInTheDocument();
     expect(mockedApiFetch.mock.calls.filter(([, o]) => (o?.method ?? 'GET') !== 'GET')).toEqual([]);
-    expect(callsTo('GET').map(([p]) => p)).toEqual(['/api/v1/experiments/exp-1']);
+    // The experiment, and the library once for FULL's one linked metric (#2213): a read, never a change.
+    expect(callsTo('GET').map(([p]) => p)).toEqual([
+      '/api/v1/experiments/exp-1',
+      '/api/v1/metric-library/uses',
+      '/api/v1/metric-library/lib-revenue',
+    ]);
   });
 
   const LATER: ExperimentStatus[] = ['active', 'paused', 'completed', 'archived'];

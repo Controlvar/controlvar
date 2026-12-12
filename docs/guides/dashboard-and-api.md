@@ -30,6 +30,8 @@ The list under the table says why some of these stay API only.
 | See on the experiment page its exclusion group | Dashboard | [Mutual exclusion groups and global holdout](../api/mutual-exclusion-groups.md) |
 | See on the experiment page whether a global holdout is active | Dashboard | [Mutual exclusion groups and global holdout](../api/mutual-exclusion-groups.md#global-holdout) |
 | Segments: list, create, and upload a list of user ids | Dashboard | [Segments](segments.md) |
+| Metric library (beta): list, create, change, archive and restore library metrics | Dashboard | [Metric library](user-guide.md#metric-library-beta) |
+| Add a metric from the metric library when creating an experiment or editing a draft | Dashboard | [Metric library](user-guide.md#metric-library-beta) |
 | The sample-ratio check on the results page | Dashboard | [Running experiments](user-guide.md) |
 | Bayesian results: chance to be best, expected loss and credible intervals | Dashboard | [Bayesian analysis](../api/bayesian.md) |
 | Sequential results (beta): whether to stop, and the confidence sequence | Dashboard | [Sequential testing](../api/sequential-testing.md) |

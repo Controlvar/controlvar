@@ -53,9 +53,12 @@
  *     `GET /api/v1/environments/{environment}/feature-flag-settings` (both
  *     profiles; `services/featureFlags.test.ts` pins its repeated `flag_id`)
  *     and `GET /api/v1/auth/sso/login` (full profile); the beta target list
- *     is asserted exactly so a new one is noticed.
+ *     is asserted exactly so a new one is noticed. The metric library's two
+ *     calls (`GET /api/v1/metric-library` and `.../uses`, #2213) are beta
+ *     too, so an unread key there is only a warning: `utils/metricLibrary.test.ts`
+ *     pins their exact `query` objects.
  *   - One call's path matches two operations and is resolved by the exact,
- *     one-entry `DISAMBIGUATE` table below; nothing else is.
+ *     two-entry `DISAMBIGUATE` table below; nothing else is.
  *   - An options object passed as a variable is refused, but an options-level
  *     spread (`{ method: 'POST', ...options }`) is not read. The one today,
  *     `ExperimentsService.create`, spreads a `CreateOptions`, whose type has
@@ -113,6 +116,8 @@ const CORE_CALLS = [
   'services/featureFlags.ts GET /api/v1/feature-flags/',
   'services/featureFlags.ts GET /api/v1/rollout-schedules/',
   'services/holdouts.ts GET /api/v1/holdout/{holdout_id}/results',
+  'services/metricLibrary.ts GET /api/v1/metric-library',
+  'services/metricLibrary.ts GET /api/v1/metric-library/uses',
   'services/results.ts GET /api/v1/results/{experiment_id}',
   'services/results.ts GET /api/v1/results/{experiment_id}/daily',
   'services/results.ts GET /api/v1/results/{experiment_id}/sample-size',
@@ -122,25 +127,28 @@ const CORE_CALLS = [
 ];
 const FULL_CALLS = [...CORE_CALLS, 'modules/frontend/src/services/sso.ts GET /api/v1/auth/sso/login'].sort();
 const EXPECTED_CALLS = PROFILE === 'core' ? [...CORE_CALLS].sort() : FULL_CALLS;
-const EXPECTED_COUNT = PROFILE === 'core' ? 20 : 21;
+const EXPECTED_COUNT = PROFILE === 'core' ? 22 : 23;
 
 /**
  * Calls the matcher reads as more than one operation, and the one each means
  * (#1455, PLAN C11, PE 8). Keyed `METHOD normalised-path`, exactly as
- * `resolveCalls` builds it. ONE entry, written out, and nothing general: a
+ * `resolveCalls` builds it. TWO entries, written out, and nothing general: a
  * rule that ranked candidates (literal segments over parameters, say) would
  * also resolve the planted `/api/v1/a/${id}` self-test below and make the
  * "operations match" check vacuous.
  *
  * `GET /api/v1/holdout/${id}/results` matches both `/holdout/check/{user_id}`
  * (`check` read as the id) and `/holdout/{holdout_id}/results`; the call
- * means the second. `resolveCalls` refuses an entry whose target is not
+ * means the second. `GET /api/v1/metric-library/uses` matches both
+ * `/metric-library/uses` and `/metric-library/{id}` (`uses` read as the id);
+ * the call means the first. `resolveCalls` refuses an entry whose target is not
  * among the operations that match, and returns how often each entry was used
  * in THAT run, so the "used exactly once" test cannot be met by a self-test
  * after the real call is gone.
  */
 const DISAMBIGUATE: Record<string, string> = {
   'GET /api/v1/holdout/{param}/results': '/api/v1/holdout/{holdout_id}/results',
+  'GET /api/v1/metric-library/uses': '/api/v1/metric-library/uses',
 };
 
 /** Beta operations a call targets; unread keys there are warnings. */
@@ -151,6 +159,8 @@ const EXPECTED_BETA_TARGETS =
         'GET /api/v1/environments/{environment}/feature-flag-settings',
         'GET /api/v1/experiments/visual/page-origins',
         'GET /api/v1/holdout/{holdout_id}/results',
+        'GET /api/v1/metric-library',
+        'GET /api/v1/metric-library/uses',
         'GET /api/v1/results/{experiment_id}/segments/{segment_id}',
       ]
     : [
@@ -159,6 +169,8 @@ const EXPECTED_BETA_TARGETS =
         'GET /api/v1/environments/{environment}/feature-flag-settings',
         'GET /api/v1/experiments/visual/page-origins',
         'GET /api/v1/holdout/{holdout_id}/results',
+        'GET /api/v1/metric-library',
+        'GET /api/v1/metric-library/uses',
         'GET /api/v1/results/{experiment_id}/segments/{segment_id}',
       ];
 
@@ -614,9 +626,13 @@ describe(`every query parameter the dashboard sends is one its API reads (${PROF
 
   // PE 8 (c): the table's keys, written out, so an entry added for a call
   // that does not exist, or one quietly removed, fails here by name.
-  it('the DISAMBIGUATE table holds exactly one entry, for the holdout results call', () => {
-    expect(Object.keys(DISAMBIGUATE)).toEqual(['GET /api/v1/holdout/{param}/results']);
+  it('the DISAMBIGUATE table holds exactly two entries: the holdout results call and the library uses call', () => {
+    expect(Object.keys(DISAMBIGUATE)).toEqual([
+      'GET /api/v1/holdout/{param}/results',
+      'GET /api/v1/metric-library/uses',
+    ]);
     expect(DISAMBIGUATE['GET /api/v1/holdout/{param}/results']).toBe('/api/v1/holdout/{holdout_id}/results');
+    expect(DISAMBIGUATE['GET /api/v1/metric-library/uses']).toBe('/api/v1/metric-library/uses');
   });
 
   // PE 8 (b): counted in THIS run of resolveCalls over the dashboard's calls.

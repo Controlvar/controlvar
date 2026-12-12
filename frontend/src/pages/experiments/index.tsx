@@ -85,6 +85,13 @@ export default function ExperimentsPage() {
                 Interactions
               </Link>
             )}
+            <Link
+              href="/experiments/metric-library"
+              className="text-sm font-medium text-blue-700 underline"
+              data-testid="metric-library-link"
+            >
+              Metric library
+            </Link>
             {demo ? (
               <DemoNote action={DEMO_EXPERIMENTS_ACTION} className="text-sm text-slate-600 max-w-md" />
             ) : canCreate && (

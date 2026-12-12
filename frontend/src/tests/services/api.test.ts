@@ -51,6 +51,7 @@ import { classifyTwoFactorError, twoFactorFailureSentence } from '@/services/two
 import { groupErrorCopy } from '@/utils/exclusionGroups';
 import { checkErrorCopy, holdoutErrorCopy, loadErrorCopy, resultsErrorCopy } from '@/utils/holdouts';
 import { pairErrorCopy, scanErrorCopy } from '@/utils/interactions';
+import { libraryErrorCopy } from '@/utils/metricLibrary';
 import { segmentErrorCopy } from '@/utils/segmentErrors';
 import { MODULES_SRC_ROOT, allMatches, listSourceFiles, SRC_ROOT, sourceLabel } from '../helpers/api-literals';
 
@@ -957,6 +958,8 @@ const STATUS_ZERO_SITES: Record<string, { count: number; kind: string }> = {
   // classifyTwoFactorError's `case 0:` (the two-step sign-in account page, #1812).
   'services/twoFactor.ts': { count: 1, kind: 'write' },
   'utils/exclusionGroups.ts': { count: 1, kind: 'write' },
+  // libraryErrorCopy's `err.status === 0` (the metric library pages, #2213).
+  'utils/metricLibrary.ts': { count: 1, kind: 'write' },
   // holdoutErrorCopy's `case 0:`, loadErrorCopy, resultsErrorCopy, checkErrorCopy (#2276).
   'utils/holdouts.ts': { count: 4, kind: 'write' },
   // scanErrorCopy and pairErrorCopy (#1960): two reads that return `err.message`
@@ -1218,6 +1221,14 @@ describe('each status-0 place says what a time-out means (#1040 D7)', () => {
       expect(resultsErrorCopy(unreachable())).toBe(UNREACHABLE);
       expect(checkErrorCopy(read)).toBe(READ_TEXT);
       expect(checkErrorCopy(unreachable())).toBe(UNREACHABLE);
+    },
+    'utils/metricLibrary.ts': (write, read) => {
+      for (const action of ['save', 'archive', 'restore'] as const) {
+        expect(libraryErrorCopy(action, write)).toBe(WRITE_TEXT);
+        expect(libraryErrorCopy(action, unreachable())).toBe(UNREACHABLE);
+      }
+      expect(libraryErrorCopy('load', read)).toBe(READ_TEXT);
+      expect(libraryErrorCopy('load', unreachable())).toBe(UNREACHABLE);
     },
     'utils/interactions.ts': (_write, read) => {
       expect(scanErrorCopy(read)).toBe(READ_TEXT);
