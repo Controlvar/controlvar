@@ -30,6 +30,7 @@ for _root in (LIBRARY_ROOT, DOCS_RUNNER_ROOT):
 from docs_runner import oracles, traffic, values
 from ground_truth import (
     contract,
+    cuped,
     exclusion,
     faults,
     generator,
@@ -47,6 +48,7 @@ __all__ = [
     "LIBRARY_ROOT",
     "REPO_ROOT",
     "contract",
+    "cuped",
     "exclusion",
     "faults",
     "generator",

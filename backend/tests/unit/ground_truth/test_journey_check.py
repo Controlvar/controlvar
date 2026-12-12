@@ -10,6 +10,14 @@ and every row of the key fails under at least one of them, so no row passes
 for any answer. The checker sends GET only, paced under 200 a minute, each
 credential only in its own header; it exits 0, 1, 2 or 4 as documented, and
 refuses before connecting when a credential is missing. Time is a fake clock.
+
+A second fake server answers the experiments list, ``/results`` and the
+CUPED route for ShopLab's checkout at seed 1, computing its answers from the
+plan with its own reading of it, scipy and statsmodels (not the library).
+The checker finds the experiment by its name and then its key, reads the
+results uncached, and passes; each product defect (conversions matched by
+``event_type == "conversion"``, history ignored, a cached answer, a held-out
+user counted) fails a row, and every computed row fails under one.
 """
 
 from __future__ import annotations
@@ -17,15 +25,22 @@ from __future__ import annotations
 import importlib
 import io
 import json
+import math
 import os
 import subprocess
 import sys
 import uuid
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
+import numpy as np
 import pytest
+import statsmodels.api as sm
+from scipy import stats
+from statsmodels.stats.proportion import confint_proportions_2indep
+from statsmodels.stats.weightstats import CompareMeans, DescrStatsW
 
 from backend.tests.unit.ground_truth.library import (
     LIBRARY_ROOT,
@@ -34,6 +49,7 @@ from backend.tests.unit.ground_truth.library import (
     journey,
     replay,
 )
+from backend.tests.unit.scripts import shoplab_journey as shop
 from backend.tests.unit.scripts import streampulse_journey as sj
 
 # tests/ground_truth is on sys.path once library is imported.
@@ -839,3 +855,532 @@ def test_as_a_program_with_no_credentials_it_exits_2_and_connects_nowhere():
     assert result.returncode == 2, result.stdout + result.stderr
     assert journey_check.TOKEN_VARIABLE in result.stderr
     assert "unreachable" not in result.stdout + result.stderr
+
+
+# ---------------------------------------------------------------------------
+# An experiment's key: the lookup, /results and the CUPED route
+# ---------------------------------------------------------------------------
+
+CHECKOUT = shop.traffic.CHECKOUT_KEY
+RETURNING = shop.traffic._scenarios.SCENARIOS["checkout-returning"]
+EXPERIMENT_ID = str(uuid.uuid5(uuid.NAMESPACE_URL, "journey-check:experiment"))
+DECOY_ID = str(uuid.uuid5(uuid.NAMESPACE_URL, "journey-check:decoy"))
+SEARCH = "Checkout flow"
+EXPERIMENT_KEY_TEXT = f"""
+journey = "checkout-cuped"
+app = "shoplab"
+title = "One-page checkout, as the checker reads it"
+applies_to = ["core", "full"]
+features = ["results", "variance reduction"]
+
+[experiment]
+key = "{CHECKOUT}"
+search = "{SEARCH}"
+confidence_level = 0.95
+correction_method = "benjamini_hochberg"
+
+[planted]
+scenario = "checkout-returning"
+seed = 1
+days = 14
+
+[[moment]]
+name = "frozen"
+source = "api"
+
+[[moment.row]]
+id = "frozen.purchase"
+kind = "results"
+feature = "results"
+tolerance = 1e-9
+metric = "Purchase"
+event = "purchase"
+metric_type = "conversion"
+control = "standard"
+treatment = "one_page"
+
+[[moment.row]]
+id = "frozen.order-value"
+kind = "results"
+feature = "results"
+tolerance = 1e-9
+metric = "Order value"
+event = "purchase"
+metric_type = "revenue"
+control = "standard"
+treatment = "one_page"
+
+[[moment.row]]
+id = "frozen.cuped"
+kind = "cuped"
+feature = "variance reduction"
+tolerance = 1e-9
+metric = "Purchase"
+event = "purchase"
+covariate_event = "purchase"
+lookback_days = 7
+control = "standard"
+treatment = "one_page"
+"""
+COMPUTED_ROWS = {"frozen.purchase", "frozen.order-value", "frozen.cuped"}
+#: Defects in what the server computes, each fails a computed row.
+PRODUCT_DEFECTS = (
+    "conversions matched by event_type",
+    "history ignored",
+    "cached answer",
+    "held-out user counted",
+)
+
+
+@dataclass(frozen=True)
+class Shopper:
+    variant: str
+    x: int
+    y: int
+    revenue: float
+
+
+def _shoppers(text: str) -> dict[str, Shopper]:
+    """The checkout's users from the plan, read here on their own: the
+    variant of each ``assign`` line, a purchase tagged with the checkout after
+    it (and the total of its values), and any purchase in the 7 days before
+    it."""
+    records = [json.loads(line) for line in text.splitlines() if line.strip()]
+    assigned = {
+        r["user"]: (r["variant"], datetime.fromisoformat(r["at"]))
+        for r in records
+        if r["kind"] == "assign" and r["exp"] == CHECKOUT
+    }
+    revenue: dict[str, float] = {}
+    history: set[str] = set()
+    for r in records:
+        if r["kind"] != "event" or r["name"] != "purchase" or r["user"] not in assigned:
+            continue
+        at = datetime.fromisoformat(r["at"])
+        variant_at = assigned[r["user"]][1]
+        if r["exp"] == CHECKOUT:
+            revenue[r["user"]] = revenue.get(r["user"], 0.0) + (r["value"] or 0.0)
+        if variant_at - timedelta(days=7) <= at < variant_at:
+            history.add(r["user"])
+    return {
+        user: Shopper(
+            variant,
+            int(user in history),
+            int(user in revenue),
+            revenue.get(user, 0.0),
+        )
+        for user, (variant, _) in assigned.items()
+    }
+
+
+def _arms(shoppers: dict[str, Shopper]) -> tuple[list[Shopper], list[Shopper]]:
+    ordered = [shoppers[u] for u in sorted(shoppers)]
+    return (
+        [s for s in ordered if s.variant == "standard"],
+        [s for s in ordered if s.variant == "one_page"],
+    )
+
+
+def _results_body(shoppers: dict[str, Shopper]) -> dict[str, Any]:
+    control, treatment = _arms(shoppers)
+    n_c, n_t = len(control), len(treatment)
+    k_c, k_t = sum(s.y for s in control), sum(s.y for s in treatment)
+    low, high = confint_proportions_2indep(
+        k_t, n_t, k_c, n_c, method="newcomb", compare="diff", alpha=0.05
+    )
+    p = float(stats.fisher_exact([[k_t, n_t - k_t], [k_c, n_c - k_c]])[1])
+    purchase = [
+        {"variant_name": "standard", "sample_size": n_c, "conversions": k_c},
+        {
+            "variant_name": "one_page",
+            "sample_size": n_t,
+            "conversions": k_t,
+            "absolute_difference": k_t / n_t - k_c / n_c,
+            "absolute_difference_ci": [float(low), float(high)],
+            "p_value": p,
+            # One treatment: Benjamini-Hochberg leaves its p-value as it is.
+            "adjusted_p_value": p,
+            "is_significant": p < 0.05,
+        },
+    ]
+    r_c = np.array([s.revenue for s in control])
+    r_t = np.array([s.revenue for s in treatment])
+    if r_c.std() == 0 and r_t.std() == 0:
+        interval = None
+    else:
+        compared = CompareMeans(DescrStatsW(r_t), DescrStatsW(r_c))
+        interval = [float(v) for v in compared.tconfint_diff(0.05, usevar="unequal")]
+    order_value = [
+        {"variant_name": "standard", "sample_size": n_c, "conversions": k_c},
+        {
+            "variant_name": "one_page",
+            "sample_size": n_t,
+            "conversions": k_t,
+            "absolute_difference": float(r_t.mean() - r_c.mean()),
+            "absolute_difference_ci": interval,
+            "p_value": 0.026,
+            "adjusted_p_value": 0.026,
+            "is_significant": True,
+        },
+    ]
+    return {
+        "experiment_id": EXPERIMENT_ID,
+        "confidence_level": 0.95,
+        "correction_method": "benjamini_hochberg",
+        "metrics": [
+            {"metric_name": "Purchase", "variants": purchase},
+            {"metric_name": "Order value", "variants": order_value},
+        ],
+    }
+
+
+def _cuped_body(shoppers: dict[str, Shopper]) -> dict[str, Any]:
+    control, treatment = _arms(shoppers)
+    everyone = control + treatment
+    row: dict[str, Any] = {
+        "metric_name": "Purchase",
+        "variant_name": "one_page",
+        "control_sample_size": len(control),
+        "treatment_sample_size": len(treatment),
+        "covariate_event_name": "purchase",
+        "is_significant": False,
+        "unavailable_reason": None,
+    }
+    y = np.array([float(s.y) for s in everyone])
+    if y.std() == 0:
+        row["unavailable_reason"] = "no_variation"
+    else:
+        arm = np.array([float(s.variant == "one_page") for s in everyone])
+        x = np.array([float(s.x) for s in everyone])
+        with_x = sm.OLS(y, np.column_stack([np.ones(len(y)), arm, x])).fit()
+        alone = sm.OLS(y, np.column_stack([np.ones(len(y)), arm])).fit()
+        n_c = len(control)
+
+        def variance(fit) -> float:
+            parts = (fit.resid[:n_c], fit.resid[n_c:])
+            return sum(float(np.var(p, ddof=1)) / len(p) for p in parts)
+
+        theta, effect = float(with_x.params[2]), float(with_x.params[1])
+        se = math.sqrt(variance(with_x))
+        z = float(stats.norm.ppf(0.975))
+        p = float(2 * stats.norm.sf(abs(effect) / se))
+        overall = x.mean()
+        row.update(
+            theta=theta,
+            adjusted_control_mean=float(
+                y[:n_c].mean() - theta * (x[:n_c].mean() - overall)
+            ),
+            adjusted_treatment_mean=float(
+                y[n_c:].mean() - theta * (x[n_c:].mean() - overall)
+            ),
+            adjusted_effect=effect,
+            adjusted_se=se,
+            adjusted_p_value=p,
+            corrected_p_value=p,
+            adjusted_ci_lower=effect - z * se,
+            adjusted_ci_upper=effect + z * se,
+            unadjusted_effect=float(y[n_c:].mean() - y[:n_c].mean()),
+            unadjusted_se=math.sqrt(variance(alone)),
+            variance_reduction_pct=100 * (1 - variance(with_x) / variance(alone)),
+            covariate_coverage_pct=100 * float(x.mean()),
+            is_significant=p < 0.05,
+        )
+    return {
+        "experiment_id": EXPERIMENT_ID,
+        "method": "cuped",
+        "confidence_level": 0.95,
+        "correction_method": "benjamini_hochberg",
+        "covariate_lookback_days": 7,
+        "metrics": [
+            row,
+            {
+                "metric_name": "Order value",
+                "variant_name": "one_page",
+                "unavailable_reason": "not_a_proportion_metric",
+            },
+        ],
+    }
+
+
+def _with_defect(shoppers: dict[str, Shopper], defect: str | None, *, cached: bool):
+    if cached or defect == "cached answer":
+        # Computed before the last users' rows were in.
+        keep = sorted(shoppers)[: len(shoppers) - 25]
+        shoppers = {u: shoppers[u] for u in keep}
+    if defect == "conversions matched by event_type":
+        # The loader stores the event's own name ("purchase"): none match.
+        shoppers = {u: replace(s, y=0, revenue=0.0) for u, s in shoppers.items()}
+    if defect == "history ignored":
+        shoppers = {u: replace(s, x=0) for u, s in shoppers.items()}
+    if defect == "held-out user counted":
+        shoppers = {**shoppers, "held-out-1": Shopper("standard", 0, 1, 40.0)}
+    return shoppers
+
+
+@dataclass
+class ExperimentServer:
+    """The experiments list, ``/results`` and the CUPED route for the
+    checkout at seed 1. ``listed`` is what the search lists; a ``/results``
+    read without ``use_cache=false`` gets the cached answer."""
+
+    clock: Clock
+    shoppers: dict[str, Shopper]
+    defect: str | None = None
+    listed: list[dict[str, Any]] = field(
+        default_factory=lambda: [
+            {"id": DECOY_ID, "key": f"{CHECKOUT}_holiday", "name": "Checkout flow v2"},
+            {"id": EXPERIMENT_ID, "key": CHECKOUT, "name": "Checkout flow"},
+        ]
+    )
+    total: int | None = None
+    sent: list[tuple[float, httpx.Request]] = field(default_factory=list)
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.sent.append((self.clock.now, request))
+        if request.headers.get("Authorization") != f"Bearer {TOKEN}":
+            return httpx.Response(401, json={"detail": "Not authenticated"})
+        path, params = request.url.path, request.url.params
+        if path == journey_check.EXPERIMENTS:
+            total = len(self.listed) if self.total is None else self.total
+            return httpx.Response(200, json={"items": self.listed, "total": total})
+        if path == journey_check.RESULTS.format(id=EXPERIMENT_ID):
+            cached = params.get("use_cache") != "false"
+            shoppers = _with_defect(self.shoppers, self.defect, cached=cached)
+            return httpx.Response(200, json=_results_body(shoppers))
+        if path == journey_check.CUPED.format(id=EXPERIMENT_ID):
+            shoppers = _with_defect(self.shoppers, self.defect, cached=False)
+            return httpx.Response(200, json=_cuped_body(shoppers))
+        return httpx.Response(404, json={"detail": "Experiment not found"})
+
+    def paths(self) -> list[str]:
+        return [request.url.path for _, request in self.sent]
+
+
+@pytest.fixture(scope="module")
+def checkout_plan() -> str:
+    return shop.plan_text(RETURNING)
+
+
+@pytest.fixture(scope="module")
+def checkout_shoppers(checkout_plan) -> dict[str, Shopper]:
+    return _shoppers(checkout_plan)
+
+
+@pytest.fixture
+def experiment_files(tmp_path, checkout_plan) -> tuple[str, str]:
+    key = tmp_path / "checkout.toml"
+    key.write_text(EXPERIMENT_KEY_TEXT, encoding="utf-8")
+    plan = tmp_path / "plan.jsonl"
+    plan.write_text(checkout_plan, encoding="utf-8")
+    return str(key), str(plan)
+
+
+def run_experiment(
+    server: ExperimentServer,
+    files: tuple[str, str],
+    *args: str,
+    environ: dict[str, str] | None = None,
+    key: str | None = None,
+) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    key_path, plan = files
+    argv = [
+        key or key_path,
+        "--moment",
+        "frozen",
+        "--api-url",
+        DEAD_URL,
+        "--profile",
+        "core",
+        *(args or ("--plan", plan)),
+    ]
+    code = journey_check.main(
+        argv,
+        environ={journey_check.TOKEN_VARIABLE: TOKEN} if environ is None else environ,
+        transport=httpx.MockTransport(server),
+        clock=server.clock.time,
+        sleep=server.clock.sleep,
+        out=out,
+        err=err,
+    )
+    return code, out.getvalue(), err.getvalue()
+
+
+def test_the_checkout_key_passes_an_honest_server_with_the_token_alone(
+    clock, checkout_shoppers, experiment_files
+):
+    server = ExperimentServer(clock, checkout_shoppers)
+    code, out, err = run_experiment(server, experiment_files)
+    assert (code, err) == (0, ""), out + err
+    assert out.splitlines()[-2:] == ["3 of 3 assertions passed", "PASS"]
+    # No evaluate row, so no app key was asked for or sent.
+    assert all("X-API-Key" not in request.headers for _, request in server.sent)
+    assert {request.method for _, request in server.sent} == {"GET"}
+
+
+def test_the_experiment_is_searched_by_name_and_results_read_uncached(
+    clock, checkout_shoppers, experiment_files
+):
+    server = ExperimentServer(clock, checkout_shoppers)
+    run_experiment(server, experiment_files)
+    (lookup,) = [r for _, r in server.sent if r.url.path == journey_check.EXPERIMENTS]
+    assert dict(lookup.url.params) == {"search": SEARCH}
+    (results,) = [
+        r
+        for _, r in server.sent
+        if r.url.path == journey_check.RESULTS.format(id=EXPERIMENT_ID)
+    ]
+    assert dict(results.url.params) == {"use_cache": "false"}
+    assert server.paths() == [
+        journey_check.EXPERIMENTS,
+        journey_check.RESULTS.format(id=EXPERIMENT_ID),
+        journey_check.CUPED.format(id=EXPERIMENT_ID),
+    ]
+    times = [at for at, _ in server.sent]
+    gaps = [later - earlier for earlier, later in zip(times, times[1:])]
+    assert min(gaps) >= journey_check.MIN_INTERVAL - 1e-9
+
+
+def _computed_failures(
+    plan: str, shoppers: dict[str, Shopper], defect: str | None, clock: Clock
+) -> set[str]:
+    key = journey.loads(EXPERIMENT_KEY_TEXT)
+    moment = key.moment("frozen")
+    want = journey.expected(key, moment, plan.splitlines())
+    server = ExperimentServer(clock, shoppers, defect=defect)
+    with httpx.Client(base_url=DEAD_URL, transport=httpx.MockTransport(server)) as c:
+        reader = journey_check.Reader(
+            c,
+            None,
+            token=TOKEN,
+            api_key="",
+            experiment=key.experiment,
+            clock=clock.time,
+            sleep=clock.sleep,
+        )
+        observations = reader.observe(moment)
+    report = journey.judge(
+        key, moment, observations, profile="core", expected_values=want
+    )
+    return {v.row_id for v in report.verdicts if not v.passed}
+
+
+def test_each_product_defect_fails_a_row_and_every_computed_row_fails_once(
+    clock, checkout_plan, checkout_shoppers
+):
+    assert _computed_failures(checkout_plan, checkout_shoppers, None, clock) == set()
+    moved = {
+        defect: _computed_failures(checkout_plan, checkout_shoppers, defect, clock)
+        for defect in PRODUCT_DEFECTS
+    }
+    assert all(moved.values()), moved
+    assert set().union(*moved.values()) == COMPUTED_ROWS, moved
+    assert moved["history ignored"] == {"frozen.cuped"}
+    assert moved["held-out user counted"] == COMPUTED_ROWS
+
+
+@pytest.mark.parametrize("defect", PRODUCT_DEFECTS)
+def test_the_checker_fails_on_each_product_defect(
+    clock, checkout_shoppers, experiment_files, defect
+):
+    server = ExperimentServer(clock, checkout_shoppers, defect=defect)
+    code, out, _ = run_experiment(server, experiment_files)
+    assert code == 1, out
+    assert out.splitlines()[-1] == "FAIL"
+
+
+def test_a_cached_answer_names_the_counts_that_moved(
+    clock, checkout_shoppers, experiment_files
+):
+    server = ExperimentServer(clock, checkout_shoppers, defect="cached answer")
+    code, out, _ = run_experiment(server, experiment_files)
+    assert code == 1
+    assert "FAIL frozen.purchase: control_users expected" in out
+    assert "(within 1e-09)" in out
+
+
+@pytest.mark.parametrize(
+    "listed,total,count",
+    [
+        ([{"id": DECOY_ID, "key": f"{CHECKOUT}_holiday"}], None, 0),
+        ([], None, 0),
+        (
+            [
+                {"id": DECOY_ID, "key": CHECKOUT},
+                {"id": EXPERIMENT_ID, "key": CHECKOUT},
+            ],
+            None,
+            2,
+        ),
+    ],
+    ids=["only another key", "nothing", "the key twice"],
+)
+def test_no_single_experiment_with_the_key_exits_2_naming_the_count(
+    clock, checkout_shoppers, experiment_files, listed, total, count
+):
+    server = ExperimentServer(clock, checkout_shoppers, listed=listed, total=total)
+    code, out, err = run_experiment(server, experiment_files)
+    assert (code, out) == (2, "")
+    assert f"lists {count} experiments with key {CHECKOUT}" in err
+    assert server.paths() == [journey_check.EXPERIMENTS]
+
+
+def test_a_search_matching_more_than_its_page_exits_2(
+    clock, checkout_shoppers, experiment_files
+):
+    server = ExperimentServer(clock, checkout_shoppers, total=101)
+    code, out, err = run_experiment(server, experiment_files)
+    assert (code, out) == (2, "")
+    assert "matched 101 experiments" in err
+    assert server.paths() == [journey_check.EXPERIMENTS]
+
+
+def test_a_computed_moment_needs_the_plan_of_the_planted_run(
+    clock, checkout_shoppers, experiment_files, tmp_path
+):
+    server = ExperimentServer(clock, checkout_shoppers)
+    key, _ = experiment_files
+    # Any argument list replaces run_experiment's --plan.
+    code, _, err = run_experiment(server, experiment_files, "--profile", "core")
+    assert code == 2 and "give --plan" in err
+    other = tmp_path / "seed-2.jsonl"
+    other.write_text(shop.plan_text(RETURNING, seed=2), encoding="utf-8")
+    code, _, err = run_experiment(server, experiment_files, "--plan", str(other))
+    assert code == 2
+    assert "the plan is refused: the plan's start line says seed 2" in err
+    assert server.sent == []
+
+
+@pytest.mark.regression
+def test_a_cuped_row_s_control_no_plan_line_names_exits_2(
+    clock, checkout_shoppers, experiment_files, tmp_path
+):
+    """A typo in a cuped row's control ("Standard") refuses the plan, exit 2
+    before any connection, as the same typo in a results row does."""
+    marker = 'lookback_days = 7\ncontrol = "standard"\n'
+    assert EXPERIMENT_KEY_TEXT.count(marker) == 1
+    typo = tmp_path / "typo.toml"
+    typo.write_text(
+        EXPERIMENT_KEY_TEXT.replace(marker, marker.replace("standard", "Standard")),
+        encoding="utf-8",
+    )
+    server = ExperimentServer(clock, checkout_shoppers)
+    code, out, err = run_experiment(server, experiment_files, key=str(typo))
+    assert (code, out) == (2, "")
+    assert "the plan is refused: the plan assigns nobody to variant 'Standard'" in err
+    assert server.sent == []
+
+
+def test_the_token_is_still_required_and_goes_only_in_its_header(
+    clock, checkout_shoppers, experiment_files
+):
+    server = ExperimentServer(clock, checkout_shoppers)
+    code, out, err = run_experiment(server, experiment_files, environ={})
+    assert code == 2 and journey_check.TOKEN_VARIABLE in err
+    assert journey_check.API_KEY_VARIABLE not in err
+    assert server.sent == []
+    code, out, err = run_experiment(server, experiment_files)
+    assert code == 0
+    for _, request in server.sent:
+        assert TOKEN not in str(request.url)
+    assert TOKEN not in out + err

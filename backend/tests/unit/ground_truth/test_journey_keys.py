@@ -683,3 +683,373 @@ def test_the_start_line_a_plan_must_have_is_always_named():
     with pytest.raises(TypeError):
         journey.plan_adoption(lines, "3.2.1")
     assert journey.plan_adoption(lines, "3.2.1", expect={}) == [(0, 0, 0), (1, 0, 0)]
+
+
+# ---------------------------------------------------------------------------
+# A key that reads an experiment: results and cuped rows
+# ---------------------------------------------------------------------------
+
+
+def experiment_key() -> dict[str, Any]:
+    """A key with one moment holding a results row and a cuped row."""
+    return {
+        "journey": "a-checkout",
+        "app": "shoplab",
+        "title": "A checkout",
+        "experiment": {
+            "key": "checkout",
+            "search": "Checkout",
+            "confidence_level": 0.95,
+            "correction_method": "benjamini_hochberg",
+        },
+        "applies_to": ["core", "full"],
+        "features": ["results", "variance reduction"],
+        "planted": {"scenario": "checkout-returning", "seed": 1, "days": 2},
+        "moment": [
+            {
+                "name": "frozen",
+                "source": "api",
+                "row": [
+                    {
+                        "id": "frozen.purchase",
+                        "kind": "results",
+                        "feature": "results",
+                        "tolerance": 1e-9,
+                        "metric": "Purchase",
+                        "event": "purchase",
+                        "metric_type": "conversion",
+                        "control": "a",
+                        "treatment": "b",
+                    },
+                    {
+                        "id": "frozen.cuped",
+                        "kind": "cuped",
+                        "feature": "variance reduction",
+                        "tolerance": "exact",
+                        "metric": "Purchase",
+                        "event": "purchase",
+                        "covariate_event": "purchase",
+                        "lookback_days": 7,
+                        "control": "a",
+                        "treatment": "b",
+                    },
+                ],
+            }
+        ],
+    }
+
+
+def _results_row(key: dict) -> dict:
+    return key["moment"][0]["row"][0]
+
+
+def _cuped_row(key: dict) -> dict:
+    return key["moment"][0]["row"][1]
+
+
+def _experiment(key: dict) -> dict:
+    return key["experiment"]
+
+
+def _with_flag(key: dict) -> None:
+    key["flag"] = "a-flag"
+
+
+def _a_flag_row(key: dict) -> None:
+    key["moment"][0]["row"].append(copy.deepcopy(_flag_row(small_key())))
+
+
+def _duplicate_experiment_id(key: dict) -> None:
+    _cuped_row(key)["id"] = "frozen.purchase"
+
+
+EXPERIMENT_REFUSALS = [
+    ("experiment and flag", _with_flag, "exactly one of 'flag' and 'experiment'"),
+    (
+        "neither experiment nor flag",
+        _drop(_top, "experiment"),
+        "it names neither",
+    ),
+    (
+        "a 1e-3 tolerance",
+        _set(_results_row, "tolerance", 1e-3),
+        "tolerance 0.001 is 'exact' or a number above 0 and at most 1e-06",
+    ),
+    (
+        "a zero tolerance",
+        _set(_cuped_row, "tolerance", 0.0),
+        "is 'exact' or a number above 0",
+    ),
+    (
+        "a tolerance that is true",
+        _set(_cuped_row, "tolerance", True),
+        "is 'exact' or a number above 0",
+    ),
+    (
+        "a computed row with no tolerance",
+        _drop(_results_row, "tolerance"),
+        "no tolerance",
+    ),
+    (
+        "an unknown field in a results row",
+        _set(_results_row, "expected", 0.08),
+        "row 'frozen.purchase' has unknown field 'expected'",
+    ),
+    (
+        "an unknown field in [experiment]",
+        _set(_experiment, "id", "e1"),
+        "[experiment] has unknown field 'id'",
+    ),
+    ("no rows", _set(_first_moment, "row", []), "moment 'frozen' has no rows"),
+    (
+        "a declared feature no row asserts",
+        _set(_top, "features", ["results", "variance reduction", "srm"]),
+        "feature 'srm' is declared but no row asserts it",
+    ),
+    (
+        "duplicate row ids",
+        _duplicate_experiment_id,
+        "row id 'frozen.purchase' appears twice",
+    ),
+    ("a flag row in an experiment's key", _a_flag_row, "a 'flag' row needs a 'flag'"),
+    (
+        "an unknown metric type",
+        _set(_results_row, "metric_type", "duration"),
+        "metric_type 'duration' is not one of conversion, revenue, count",
+    ),
+    (
+        "a lookback of no days",
+        _set(_cuped_row, "lookback_days", 0),
+        "'lookback_days' is from 1 to 90",
+    ),
+    (
+        "the treatment is the control",
+        _set(_cuped_row, "treatment", "a"),
+        "the treatment is the control",
+    ),
+    (
+        "an unknown correction",
+        _set(_experiment, "correction_method", "holm"),
+        "'correction_method' is one of none, bonferroni, benjamini_hochberg",
+    ),
+    (
+        "a confidence level of 1",
+        _set(_experiment, "confidence_level", 1.0),
+        "'confidence_level' is strictly between 0 and 1",
+    ),
+    (
+        "a computed row and nothing planted",
+        _drop(_top, "planted"),
+        "computed from the history plan, but the key plants nothing",
+    ),
+    (
+        "half an adoption curve",
+        _set(_planted, "version", "3.2.1"),
+        "[planted] lacks 'previous': an adoption curve gives",
+    ),
+]
+
+
+def test_the_experiment_key_loads():
+    key = journey.parse(experiment_key())
+    assert key.flag is None
+    assert key.experiment == journey.Experiment(
+        "checkout", "Checkout", 0.95, "benjamini_hochberg"
+    )
+    assert [r.tolerance for r in key.moment("frozen").rows] == [1e-9, "exact"]
+    assert key.moment("frozen").computed
+    assert key.planted.version is None
+
+
+@pytest.mark.parametrize(
+    "change,message",
+    [r[1:] for r in EXPERIMENT_REFUSALS],
+    ids=[r[0] for r in EXPERIMENT_REFUSALS],
+)
+def test_an_experiment_key_that_could_assert_nothing_is_refused(change, message):
+    key = experiment_key()
+    change(key)
+    with pytest.raises(journey.JourneyRefused) as refused:
+        journey.parse(key)
+    assert message in str(refused.value)
+
+
+@pytest.mark.parametrize("tolerance", [1e-9, 1e-6])
+def test_a_flag_row_keeps_exact_its_only_tolerance(tolerance):
+    key = small_key()
+    _flag_row(key)["tolerance"] = tolerance
+    with pytest.raises(journey.JourneyRefused, match="is not one of exact"):
+        journey.parse(key)
+
+
+def test_a_results_row_in_a_flag_s_key_is_refused():
+    key = small_key()
+    key["moment"][0]["row"].append(
+        copy.deepcopy(_results_row(experiment_key())) | {"feature": "rules"}
+    )
+    with pytest.raises(journey.JourneyRefused, match=r"needs the key's \[experiment\]"):
+        journey.parse(key)
+
+
+@pytest.mark.parametrize(
+    "expected,observed,tolerance,passes",
+    [
+        (0.5, 0.5 + 9e-10, 1e-9, True),
+        (0.5, 0.5 + 2e-9, 1e-9, False),
+        (33.1395, 33.1395 * (1 + 9e-10), 1e-9, True),
+        (33.1395, 33.1395 + 1e-6, 1e-9, False),
+        ([0.1, 0.2], [0.1, 0.2 + 1e-12], 1e-9, True),
+        ([0.1, 0.2], [0.1], 1e-9, False),
+        # One end out is enough to fail, whichever end it is.
+        ([0.1, 0.2], [0.1, 0.2 + 2e-9], 1e-9, False),
+        ([0.1, 0.2], [0.1 - 2e-9, 0.2], 1e-9, False),
+        (251, 251, 1e-9, True),
+        (251, 252, 1e-6, False),
+        (True, 1, 1e-6, False),
+        (None, 0.0, 1e-6, False),
+        ("benjamini_hochberg", "benjamini_hochberg", 1e-9, True),
+        (0.5, 0.5 + 1e-15, "exact", False),
+    ],
+)
+def test_a_numeric_tolerance_holds_floats_only(expected, observed, tolerance, passes):
+    assert journey.near(expected, observed, tolerance) is passes
+
+
+def test_a_computed_row_with_nothing_expected_fails():
+    key = journey.parse(experiment_key())
+    moment = key.moment("frozen")
+    observed = {row.id: {} for row in moment.rows}
+    report = journey.judge(key, moment, observed, profile="core")
+    assert report.exit_code == 1
+    assert report.lines[-2:] == ["0 of 2 assertions passed", "FAIL"]
+    assert any("the history plan was not read" in line for line in report.lines)
+
+
+def _shop_plan(*records: dict[str, Any], counts: dict[str, int] | None = None):
+    head = {
+        "v": 1,
+        "kind": "start",
+        "app": "shoplab",
+        "scenario": "checkout-returning",
+        "seed": 1,
+        "generated_at": "2026-11-29T16:00:00+00:00",
+        "day0": "2026-01-05",
+        "days": 2,
+    }
+    found = {k: sum(r["kind"] == k for r in records) for k in ("assign", "event")}
+    end = {"v": 1, "kind": "end", "counts": counts or {**found, "history_only": 0}}
+    return [json.dumps(r) for r in (head, *records, end)]
+
+
+def _shop_assign(user: str, variant: str, at: str, exp: str = "checkout"):
+    return {
+        "v": 1,
+        "kind": "assign",
+        "user": user,
+        "exp": exp,
+        "variant": variant,
+        "at": at,
+        "context": {},
+    }
+
+
+def _shop_event(user: str, at: str, exp: str | None = "checkout", value=10.0):
+    return {
+        "v": 1,
+        "kind": "event",
+        "user": user,
+        "exp": exp,
+        "name": "purchase",
+        "value": value,
+        "at": at,
+    }
+
+
+SHOP_EXPECT = {"app": "shoplab", "scenario": "checkout-returning", "seed": 1, "days": 2}
+T0 = "2026-01-05T10:00:00+00:00"
+
+
+def test_the_plan_is_read_as_the_loader_writes_it():
+    lines = _shop_plan(
+        _shop_assign("u1", "a", T0),
+        _shop_assign("u2", "b", T0),
+        _shop_assign("u3", "b", T0),
+        _shop_assign("u1", "a", T0, exp="other"),
+        # Untagged history six days before u1's assignment counts; eight days
+        # before u2's does not; a purchase at the moment of assignment does
+        # not either; another experiment's purchase before it does.
+        _shop_event("u1", "2025-12-30T10:00:00+00:00", exp=None),
+        _shop_event("u2", "2025-12-28T10:00:00+00:00", exp=None),
+        _shop_event("u3", T0, exp="other"),
+        _shop_event("u2", "2026-01-04T10:00:00+00:00", exp="other"),
+        _shop_event("u1", "2026-01-05T11:00:00+00:00", value=12.5),
+        _shop_event("u1", "2026-01-06T11:00:00+00:00", value=7.5),
+        _shop_event("u3", "2026-01-05T11:00:00+00:00"),
+    )
+    plan = journey.plan_experiment(lines, "checkout", expect=SHOP_EXPECT)
+    assert plan.variants("a") == ["a", "b"]
+    assert plan.per_user("a", "purchase", "conversion") == [1.0]
+    assert plan.per_user("b", "purchase", "conversion") == [0.0, 1.0]
+    assert plan.per_user("a", "purchase", "count") == [2.0]
+    assert plan.per_user("a", "purchase", "revenue") == [20.0]
+    assert plan.cuped_rows("purchase", "purchase", 7) == [
+        ("a", 1, 1),
+        ("b", 1, 0),
+        ("b", 0, 1),
+    ]
+
+
+@pytest.mark.parametrize(
+    "lines,message",
+    [
+        (
+            _shop_plan(_shop_assign("u1", "a", T0), _shop_assign("u1", "b", T0)),
+            "assigns u1 to checkout twice",
+        ),
+        (
+            _shop_plan(_shop_assign("u1", "a", T0), _shop_event("u2", T0)),
+            "tags an event with checkout before u2 is assigned to it",
+        ),
+        (
+            _shop_plan(
+                _shop_assign("u1", "a", T0),
+                _shop_event("u1", "2026-01-05T09:59:59+00:00"),
+            ),
+            "tags an event with checkout before u1 is assigned to it",
+        ),
+        (_shop_plan(_shop_assign("u1", "a", T0, exp="other")), "assigns nobody"),
+        (
+            _shop_plan(_shop_assign("u1", "a", T0), counts={"assign": 1, "event": 3}),
+            "does not count its event lines",
+        ),
+        (_shop_plan()[:-1], "the plan has no end line"),
+    ],
+)
+def test_a_plan_the_loader_would_refuse_is_refused(lines, message):
+    with pytest.raises(journey.JourneyRefused) as refused:
+        journey.plan_experiment(lines, "checkout", expect=SHOP_EXPECT)
+    assert message in str(refused.value)
+
+
+def test_a_variant_the_plan_assigns_nobody_to_is_refused():
+    key = journey.parse(experiment_key())
+    lines = _shop_plan(_shop_assign("u1", "a", T0), _shop_assign("u2", "a", T0))
+    with pytest.raises(journey.JourneyRefused, match="assigns nobody to variant 'b'"):
+        journey.expected(key, key.moment("frozen"), lines)
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("kind", ["results", "cuped"])
+def test_a_control_the_plan_assigns_nobody_to_is_refused(kind):
+    """A control named as no plan line names it ("A" for "a") is refused like
+    a missing treatment, for a cuped row as for a results row, never a
+    KeyError."""
+    data = experiment_key()
+    rows = data["moment"][0]["row"]
+    data["moment"][0]["row"] = [r for r in rows if r["kind"] == kind]
+    data["moment"][0]["row"][0]["control"] = "A"
+    data["features"] = [data["moment"][0]["row"][0]["feature"]]
+    key = journey.parse(data)
+    lines = _shop_plan(_shop_assign("u1", "a", T0), _shop_assign("u2", "b", T0))
+    with pytest.raises(journey.JourneyRefused, match="assigns nobody to variant 'A'"):
+        journey.expected(key, key.moment("frozen"), lines)
