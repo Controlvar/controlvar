@@ -197,7 +197,7 @@ steps:
       status: 200
       aria: |
         - main:
-          - heading "ShopLab: Checkout flow — 3 steps vs one page" [level=2]
+          - 'heading "ShopLab: Checkout flow — 3 steps vs one page" [level=2]'
           - text: /Continue Testing/
           - paragraph: Total Users
           - paragraph: "516"
