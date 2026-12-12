@@ -2968,6 +2968,76 @@ def test_an_error_line_is_redacted_before_it_is_cut(tmp_path, execute_module):
     assert runner._line("refused: two\nwords   kept\there!") == "refused: (redacted)!"
 
 
+# -- every text of a results-log line goes through the redactor ---------------
+KEPT_IN_BLOCK = "Kept0InBlock9abcdef"
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("failed", [False, True], ids=["run", "not-run"])
+def test_a_run_steps_log_line_and_reports_hold_no_kept_value(
+    tmp_path, execute_module, failed
+):
+    """A run step's action quotes its block's first line. A value the run
+    keeps out of its files, written in that line, is redacted in the results
+    log and in the guide's reports built from it, whether the step ran or was
+    not run; the end-of-run scan then finds no file holding it."""
+    import types
+
+    from docs_runner import redaction
+    from docs_runner.model import Step
+    from docs_runner.stacks import Running
+
+    checkout = tmp_path / "checkout"
+    (checkout / "venv" / "bin").mkdir(parents=True)
+    (checkout / "venv" / "bin" / "python").symlink_to(sys.executable)
+    run_dir = tmp_path / "run"
+    step = Step.model_validate(
+        {
+            "id": "check",
+            "doc": "the-check",
+            "do": {
+                "run": {
+                    "command": f'export PLANTED="{KEPT_IN_BLOCK}"\nprintf "done\\n"\n',
+                    "up_to_seconds": 30,
+                }
+            },
+            "expect": {"exit": 0, "output": ["done"]},
+            "fail": "the check does not end well",
+        }
+    )
+    runner = _runner(execute_module, run_dir)
+    runner.redactor.add(KEPT_IN_BLOCK)
+    running = Running(
+        name="demo-local",
+        base_url="http://dash/",
+        api_url="http://api",
+        checkout=checkout,
+    )
+    journey = types.SimpleNamespace(stack="demo-local", guide="demo/GUIDE.md")
+    record = runner._step(journey, "j", 1, step, running, None, None, None, {}, failed)
+    assert record.result == (log.NOT_RUN if failed else log.PASS), record
+    assert KEPT_IN_BLOCK not in record.line()
+    assert redaction.REDACTED in record.action
+    runner.log.write(record)
+    outcome = report.GuideRun(
+        journey="j",
+        guide="demo/GUIDE.md",
+        title="Guide",
+        stack="demo-local",
+        records=(record,),
+    )
+    (run_dir / "j.md").write_text(
+        report.guide_markdown(outcome, run_dir, date="2026-12-11", sha="s"),
+        encoding="utf-8",
+    )
+    (run_dir / "j.html").write_text(
+        report.guide_html(outcome, run_dir, date="2026-12-11", sha="s"),
+        encoding="utf-8",
+    )
+    read, holding = redaction.scan(run_dir, runner.redactor.values)
+    assert read >= 3 and holding == []
+
+
 # -- the sign-in limit --------------------------------------------------------
 def _compose_journeys() -> List[Journey]:
     context = loader.context_for(REPO_ROOT)
