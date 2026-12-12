@@ -28,8 +28,9 @@ those checks can fail is pure, and is tested here, in the unit job:
   10^12, a variant of one user, no variation);
 * each read's oracle is given its traffic's counts and ramp; the
   lower-is-better metric is a listing whose rise leaves the recommendation;
-  the planned sample is the formula's for the share of buyers, and the results
-  pages' "of 57,763" is the formula's too;
+  the planned sample is the z-test's on the control's mean and standard
+  deviation per assigned user (#2470), and the results pages' "of 57,763" is
+  the conversion formula's;
 * the runner fails each step on the answer each defect would give.
 
 No network, no browser, and no product code but the twin's.
@@ -787,33 +788,73 @@ def test_the_lower_is_better_metric_is_listed_and_decides_nothing(steps):
     }
 
 
-def test_the_planned_sample_is_the_formulas_for_the_share_of_buyers(steps):
-    """ "a revenue metric's plan is for the share of users who buy": the
-    control's 64 buyers of 256, at the 5% default effect, the experiment's 95%
-    (alpha 0.05) and 80% power: 19,147 per variant."""
+def _arm_plan(users: int, converted: int, base: int, step: int, modulo: int):
+    """One arm's mean per assigned user and its variances (n - 1 and n), exact,
+    from every user's value written out (0 for a user who bought nothing)."""
+    values = _values(users, converted, base, step, modulo)
+    total = sum(values)
+    deviations = Fraction(sum(v * v for v in values)) - Fraction(total * total, users)
+    return Fraction(total, users), deviations / (users - 1), deviations / users
+
+
+#: The plan the Sample Size tab gives the revenue experiment: 53,946 per variant.
+PLANNED = 53946
+
+
+def test_the_planned_sample_is_the_z_test_on_the_mean_per_user(steps):
+    """ "a revenue, count, duration or custom metric's plan is for its mean per
+    user, as its results are" (#2470): the control's mean, 1840 / 256 = 7.1875,
+    and its standard deviation per user, users with none counted as 0 (n - 1),
+    the square root of 7545 / 17; at the 5% default effect (a difference of
+    0.359375), 95% (alpha 0.05) and 80% power, 2 * (7545 / 17) * (z_0.975 +
+    z_0.8)^2 / 0.359375^2 = 53,945.13: 53,946 per variant."""
     step = _step(steps, "revenue-sample-size")
     sent = _sent(_step(steps, "revenue-traffic"))
+    ramp = _ramp(_step(steps, "revenue-traffic"))
     expected = step["expect"]["json"]
-    share = sent["control_converted"] / sent["control_users"]
-    assert expected["baseline_rate"] == share == 0.25
+    assert expected["analysed_as"] == "mean"
+    assert expected["baseline_rate"] is None
+    assert expected["baseline_source"] == "observed"
     assert expected["mde"] == DEFAULT_MDE and expected["mde_source"] == "default"
     assert expected["power_target"] == DEFAULT_POWER
-    assert expected["analysed_as"] == "conversion"
     assert expected["metric_type"] == "revenue"
     assert expected["current_sample_size_per_variant"] == min(
         sent["control_users"], sent["treatment_users"]
     )
-    (call,) = _oracle_calls(step)
-    assert call["name"] == "sample_size_proportions"
-    assert call["args"] == {
-        "baseline_rate": share,
+    computed = step["expect"]["computed"]
+    assert set(computed) == {"baseline_mean", "required_sample_size_per_variant"}
+    assert all(check["rel"] == 0 for check in computed.values())
+    # The baseline is the control's mean, as the revenue read holds it.
+    mean_call = computed["baseline_mean"]["oracle"]
+    assert mean_call["name"] == "revenue_mean"
+    assert mean_call["args"] == {**sent, **ramp, "variant": "control"}
+    mean, variance, _ = _arm_plan(
+        sent["control_users"], sent["control_converted"], *ramp.values()
+    )
+    assert (mean, variance) == (Fraction(1840, 256), Fraction(7545, 17))
+    assert oracles.revenue_mean(**mean_call["args"]) == float(mean) == 7.1875
+    # The plan's oracle gets that mean and the standard deviation of the
+    # values written out, n - 1, as the journey's literal.
+    plan_call = computed["required_sample_size_per_variant"]["oracle"]
+    assert plan_call["name"] == "sample_size_means"
+    std = math.sqrt(float(variance))
+    assert plan_call["args"] == {
+        "baseline_rate": float(mean),
         "minimum_detectable_effect": DEFAULT_MDE,
+        "baseline_std": std,
         "alpha": round(1 - DEFAULT_CONFIDENCE, 12),
         "power": DEFAULT_POWER,
     }
-    assert step["expect"]["computed"]["required_sample_size_per_variant"]["rel"] == 0
-    required = oracles.sample_size_proportions(**call["args"])
-    assert required == 19147
+    written = _values(sent["control_users"], sent["control_converted"], *ramp.values())
+    assert std == pytest.approx(statistics.stdev(written), rel=1e-15)
+    required = oracles.sample_size_means(**plan_call["args"])
+    assert required == PLANNED
+    # The closed form of "Planning a mean" rounds the same way, and is nowhere
+    # near an integer, so the solver's tolerance cannot move it.
+    z = stats.norm.ppf(1 - (1 - DEFAULT_CONFIDENCE) / 2) + stats.norm.ppf(DEFAULT_POWER)
+    closed = 2 * float(variance) * z**2 / (DEFAULT_MDE * float(mean)) ** 2
+    assert math.ceil(closed) == required
+    assert 0.1 < closed - math.floor(closed) < 0.9, closed
     assert expected["is_adequate"] is (
         expected["current_sample_size_per_variant"] >= required
     )
@@ -1073,12 +1114,15 @@ def test_the_guardrail_listing_fails_a_defects_answer(
         _run(execute_module, tmp_path, steps, "guardrail-listing", wrong)
 
 
-def _plan_body(required: int, baseline: float = 0.25) -> Dict[str, Any]:
+def _plan_body(required: int, mean: float = 7.1875) -> Dict[str, Any]:
+    """A sample-size answer for the revenue experiment, planned as a mean."""
     return {
         "metric_name": "Order value",
         "metric_type": "revenue",
-        "analysed_as": "conversion",
-        "baseline_rate": baseline,
+        "analysed_as": "mean",
+        "baseline_rate": None,
+        "baseline_mean": mean,
+        "baseline_std_dev": math.sqrt(7545 / 17),
         "baseline_source": "observed",
         "mde": DEFAULT_MDE,
         "mde_source": "default",
@@ -1089,40 +1133,69 @@ def _plan_body(required: int, baseline: float = 0.25) -> Dict[str, Any]:
     }
 
 
+def _mean_plan(mean: Fraction, variance: Fraction, alpha=0.05, power=0.8) -> int:
+    return int(
+        oracles.sample_size_means(
+            float(mean), DEFAULT_MDE, math.sqrt(float(variance)), alpha, power
+        )
+    )
+
+
 def test_the_planned_sample_step_fails_a_defects_answer(
     execute_module, tmp_path, steps
 ):
     observed, paths = _run(
-        execute_module, tmp_path, steps, "revenue-sample-size", _plan_body(19147)
+        execute_module, tmp_path, steps, "revenue-sample-size", _plan_body(PLANNED)
     )
     assert observed == "status 200"
     assert paths == ["/api/v1/results/e4/sample-size"]
+    mean, variance, over_n = _arm_plan(256, 64, -20, 20, 6)
+    buyers = _arm_plan(64, 64, -20, 20, 6)
+    treatment = _arm_plan(256, 112, -20, 20, 6)
+    # Each defect's answer: its mean and its plan.
     wrong_plans = {
-        "one more user": 19148,
-        "one fewer user": 19146,
-        "rounded down": int(oracles.sample_size_proportions(0.25, 0.05, 0.05, 0.8)) - 1,
-        "planned at the treatment's share": oracles.sample_size_proportions(
-            112 / 256, 0.05, 0.05, 0.8
-        ),
-        "planned at 90% power": oracles.sample_size_proportions(0.25, 0.05, 0.05, 0.9),
-        "planned one-sided": oracles.sample_size_proportions(0.25, 0.05, 0.1, 0.8),
+        "one more user": (mean, PLANNED + 1),
+        "one fewer user": (mean, PLANNED - 1),
+        "the standard deviation over n": (mean, _mean_plan(mean, over_n)),
+        "the buyers alone": (buyers[0], _mean_plan(buyers[0], buyers[1])),
+        "the treatment's arm": (treatment[0], _mean_plan(treatment[0], treatment[1])),
+        "planned at 90% power": (mean, _mean_plan(mean, variance, power=0.9)),
+        "planned one-sided": (mean, _mean_plan(mean, variance, alpha=0.1)),
+        "the right plan beside the buyers' mean": (buyers[0], PLANNED),
     }
-    for defect, required in wrong_plans.items():
-        assert required != 19147, defect
+    assert {defect: plan for defect, (_, plan) in wrong_plans.items()} == {
+        "one more user": 53947,
+        "one fewer user": 53945,
+        "the standard deviation over n": 53735,
+        "the buyers alone": 8863,
+        "the treatment's arm": 27537,
+        "planned at 90% power": 72218,
+        "planned one-sided": 42493,
+        "the right plan beside the buyers' mean": PLANNED,
+    }
+    for defect, (wrong_mean, required) in wrong_plans.items():
         with pytest.raises(execute_module._Failed):
             _run(
                 execute_module,
                 tmp_path,
                 steps,
                 "revenue-sample-size",
-                _plan_body(int(required)),
+                _plan_body(required, mean=float(wrong_mean)),
             )
-    # A plan from the mean value per user is no share of users at all.
-    with pytest.raises(execute_module._Failed):
-        _run(
-            execute_module,
-            tmp_path,
-            steps,
-            "revenue-sample-size",
-            _plan_body(19147, baseline=7.1875),
-        )
+    # The plan before #2470, for the share of buyers (64 / 256 at the 5%
+    # default: 19,147), fails, and so does each of its marks on its own.
+    old = {
+        **_plan_body(19147),
+        "analysed_as": "conversion",
+        "baseline_rate": 0.25,
+        "baseline_mean": None,
+        "baseline_std_dev": None,
+    }
+    assert oracles.sample_size_proportions(0.25, 0.05, 0.05, 0.8) == 19147
+    for wrong in (
+        old,
+        {**_plan_body(PLANNED), "analysed_as": "conversion"},
+        {**_plan_body(PLANNED), "baseline_rate": 0.25},
+    ):
+        with pytest.raises(execute_module._Failed):
+            _run(execute_module, tmp_path, steps, "revenue-sample-size", wrong)
