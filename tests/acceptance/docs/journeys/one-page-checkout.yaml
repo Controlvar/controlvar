@@ -209,10 +209,10 @@ steps:
                 - rowgroup:
                   - row /Metric Variant Sample Size/
                 - rowgroup:
-                  - row /standard\(control\) 251 56\.97%/
-                  - row /one_page 265 64\.53%/
                   - row /standard\(control\) 251 .*51\.92/
                   - row /one_page 265 .*77\.88/
+                  - row /standard\(control\) 251 56\.97%/
+                  - row /one_page 265 64\.53%/
     fail: the results page does not show the paused checkout's recommendation, its reason, the sample ratio check or the two metrics' rates and averages the page gives
   - id: cuped-tab
     doc: cuped
