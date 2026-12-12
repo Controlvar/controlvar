@@ -20,9 +20,11 @@ parent), in each profile, and run the documented commands. Then:
    (autogenerate does not compare an index's predicate); and the same
    ``metrics``;
 3. the checks and the name index hold on both;
-4. the previous release's code (this tree without the revision, the model and
-   the column) creates, reads, changes and starts experiments and reads their
-   results on this schema, stores no link, and a stored link stays where it is;
+4. the previous release's code (this tree without the revision and the
+   library's code, ``library_metric_tree.py``) creates, reads, changes and
+   starts experiments and reads their results on this schema, stores no link,
+   and a stored link stays where it is; a draft whose metrics it saves loses
+   their links, every other field as sent;
 5. the statements each direction runs, captured online: the table block
    between its bound and the reset, then the ``ALTER`` on ``metrics`` between
    its own, last in the run; the downgrade's two blocks;
@@ -42,7 +44,8 @@ parent), in each profile, and run the documented commands. Then:
    there and keeps the library and the links;
 10. offline (``--sql``), both directions refuse and emit no DDL;
 11. this release, still running against the downgraded schema, answers 500 to
-    what reads a metric, and SDK requests are still answered;
+    what reads a metric and to the metric library's routes, and SDK requests
+    are still answered;
 12. ``alembic heads`` names exactly this revision and the modules head.
 """
 
@@ -615,8 +618,8 @@ def test_the_checks_and_the_name_index_hold(
 # 4. The previous release on this schema
 # ---------------------------------------------------------------------------
 def _previous_release(profile: str, tmp_path) -> Path:
-    """Release N-1: a copy of this tree without the revision, the model and
-    the column."""
+    """Release N-1: a copy of this tree without the revision and the
+    library's code."""
     destination = tmp_path / "release-n-minus-1"
     if profile == FULL:
         tree = tree_profiles.full_tree(destination)
@@ -661,7 +664,8 @@ def test_the_previous_release_writes_and_reads_metrics_on_this_schema(
     """It names neither the table nor the column: an experiment it creates has
     no link on either metric, it reads, changes and starts experiments and
     reads their results, and a link stored on another experiment's metric
-    stays through its reads and a change to that experiment."""
+    stays through its reads and a change to that experiment. A linked draft
+    whose metrics it saves loses their links (``_resave_a_linked_draft``)."""
     _at_head(test_db, profile, built_by, scratch_schema, tmp_path)
     release_n_minus_1 = _previous_release(profile, tmp_path)
     user = _user(test_db, scratch_schema)
@@ -717,6 +721,108 @@ def test_the_previous_release_writes_and_reads_metrics_on_this_schema(
         assert not re.search(r"library_?metric", json.dumps(answer[1]), re.I), answer
     assert _links(test_db, scratch_schema, created) == expected
     assert _library_rows(test_db, scratch_schema) == library
+    _resave_a_linked_draft(
+        release_n_minus_1,
+        test_db,
+        scratch_schema,
+        tmp_path,
+        headers,
+        library_metric,
+        f"{profile}/{built_by}",
+    )
+
+
+#: Every field of a metric a client of this release sends, and its link,
+#: which the previous release does not read.
+RESENT = [
+    {
+        "name": "Purchase",
+        "description": "resent by a client of this release",
+        "event_name": "purchase_resent",
+        "metric_type": "revenue",
+        "is_primary": True,
+        "aggregation_method": "sum",
+        "minimum_sample_size": 250,
+        "expected_effect": 0.07,
+        "event_value_path": "value",
+        "lower_is_better": True,
+        "conversion_window_hours": 168,
+    },
+    {
+        "name": "Signup",
+        "description": None,
+        "event_name": "signup_resent",
+        "metric_type": "conversion",
+        "is_primary": False,
+        "aggregation_method": "average",
+        "minimum_sample_size": 100,
+        "expected_effect": None,
+        "event_value_path": None,
+        "lower_is_better": False,
+        "conversion_window_hours": None,
+    },
+]
+
+
+def _metric_rows(engine, schema: str, experiment_id: str) -> dict:
+    """name -> every definition column of the experiment's metrics, and the link."""
+    columns = [*RESENT[0], COLUMN]
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                f'SELECT {", ".join(columns)} FROM "{schema}".{METRICS} '
+                "WHERE experiment_id = :e"
+            ),
+            {"e": experiment_id},
+        ).mappings()
+        found = {}
+        for row in rows:
+            row = dict(row)
+            row["metric_type"] = row["metric_type"].lower()
+            row[COLUMN] = None if row[COLUMN] is None else str(row[COLUMN])
+            found[row["name"]] = row
+    return found
+
+
+def _resave_a_linked_draft(
+    release_n_minus_1, test_db, scratch_schema, tmp_path, headers, library_metric, label
+) -> None:
+    """A draft whose metrics name *library_metric*, saved by the previous
+    release with every metric field and the link (as a client of this release
+    sends them): the metrics are re-created with every field as sent and no
+    link. Drafts only: the metrics of a started experiment cannot be saved."""
+    ((status, made, _),) = _answers(
+        release_n_minus_1,
+        scratch_schema,
+        tmp_path,
+        [["POST", "/api/v1/experiments/", headers, _experiment_body("resaved")]],
+    )
+    assert status in (200, 201), made
+    with test_db.begin() as conn:
+        conn.execute(
+            text(
+                f'UPDATE "{scratch_schema}".{METRICS} SET {COLUMN} = :link '
+                "WHERE experiment_id = :id"
+            ),
+            {"id": made["id"], "link": library_metric},
+        )
+    assert {
+        name: row[COLUMN]
+        for name, row in _metric_rows(test_db, scratch_schema, made["id"]).items()
+    } == {"Purchase": library_metric, "Signup": library_metric}
+    sent = [{**metric, COLUMN: library_metric} for metric in RESENT]
+    ((status, saved, _),) = _answers(
+        release_n_minus_1,
+        scratch_schema,
+        tmp_path,
+        [["PUT", f"/api/v1/experiments/{made['id']}", headers, {"metrics": sent}]],
+    )
+    print(f"[{label}] the previous release's metrics PUT: {status}")
+    assert status == 200, saved
+    assert _metric_rows(test_db, scratch_schema, made["id"]) == {
+        metric["name"]: {**metric, COLUMN: None} for metric in RESENT
+    }
+    assert not re.search(r"library_?metric", json.dumps(saved), re.I)
 
 
 # ---------------------------------------------------------------------------
@@ -1165,8 +1271,9 @@ def test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_sche
 ):
     """Why the database-first rollback's paragraph names what fails: until
     every task of this release is replaced, every statement that loads a
-    metric selects the column the downgrade dropped. The SDK routes read no
-    metric, and are answered.
+    metric selects the column the downgrade dropped, and the metric library's
+    routes read the table it dropped. The SDK routes read no metric, and are
+    answered.
 
     Computing the results is what fails (``use_cache=false``). An answer the
     results cache took before the downgrade is served from it until it
@@ -1194,7 +1301,24 @@ def test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_sche
         "user_id": "u1",
         "event_type": running["event"],
     }
+    library = (
+        f"/api/v1/metric-library/{_insert_library_metric(test_db, scratch_schema)}"
+    )
     requests = {
+        "the metric library": ["GET", "/api/v1/metric-library", signed_in, None],
+        "a library metric": ["GET", library, signed_in, None],
+        "its uses": [
+            "GET",
+            f"/api/v1/metric-library/uses?library_metric_id={library.rsplit('/', 1)[1]}",
+            signed_in,
+            None,
+        ],
+        "an experiment's uses": [
+            "GET",
+            f"/api/v1/metric-library/uses?experiment_id={running['id']}",
+            signed_in,
+            None,
+        ],
         "the experiments": ["GET", "/api/v1/experiments/", signed_in, None],
         "one experiment": ["GET", experiment, signed_in, None],
         "its results": ["GET", f"{results}?use_cache=false", signed_in, None],
@@ -1228,6 +1352,18 @@ def test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_sche
         "change it": ["PUT", experiment, signed_in, {"description": "changed"}],
         "pause it": ["POST", f"{experiment}/pause", signed_in, None],
         "clone it": ["POST", f"{experiment}/clone", signed_in, None],
+        "create a library metric": [
+            "POST",
+            "/api/v1/metric-library",
+            signed_in,
+            {"name": f"Created {uuid.uuid4().hex[:8]}", "event_name": "purchase"},
+        ],
+        "change a library metric": [
+            "PATCH",
+            library,
+            signed_in,
+            {"event_name": "order_completed"},
+        ],
     }
 
     def answers(asked) -> dict[str, tuple]:

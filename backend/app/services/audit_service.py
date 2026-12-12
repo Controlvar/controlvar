@@ -102,6 +102,16 @@ AUDIT_VALUE_FIELDS: Dict[EntityType, Tuple[str, ...]] = {
         "rollback_percentage",
         "is_active",
     ),
+    # A library metric (#2213): every copied field but the description, and
+    # when it was archived.
+    EntityType.LIBRARY_METRIC: (
+        "name",
+        "event_name",
+        "metric_type",
+        "lower_is_better",
+        "conversion_window_hours",
+        "archived_at",
+    ),
 }
 
 #: Fields an update records by name only, under ``changed_fields``: the entry
@@ -143,6 +153,7 @@ AUDIT_NAME_ONLY_FIELDS: Dict[EntityType, Tuple[str, ...]] = {
     EntityType.MUTUAL_EXCLUSION_GROUP: ("description",),
     EntityType.SEGMENT: ("description", "rules"),
     EntityType.ALERT_HOOK: (),
+    EntityType.LIBRARY_METRIC: ("description",),
 }
 
 #: Child rows an update records by name only, like ``AUDIT_NAME_ONLY_FIELDS``:
@@ -184,6 +195,7 @@ AUDIT_NAME_ONLY_ROWS: Dict[EntityType, Dict[str, Tuple[str, Tuple[str, ...]]]] =
                 "event_value_path",
                 "lower_is_better",
                 "conversion_window_hours",
+                "library_metric_id",
             ),
         ),
     },
@@ -253,6 +265,10 @@ WRITTEN_ACTION_TYPES: frozenset = frozenset(
         ActionType.SEGMENT_CREATE,
         ActionType.SEGMENT_UPDATE,
         ActionType.SEGMENT_ARCHIVE,
+        ActionType.LIBRARY_METRIC_CREATE,
+        ActionType.LIBRARY_METRIC_UPDATE,
+        ActionType.LIBRARY_METRIC_ARCHIVE,
+        ActionType.LIBRARY_METRIC_RESTORE,
         ActionType.SAFETY_ROLLBACK,
         ActionType.SAFETY_CONFIG_UPDATE,
         ActionType.ALERT_HOOK_CREATE,

@@ -163,27 +163,37 @@ text = "Permission | What a custom role or direct grant of it allows"
 by = ["exempt:label"]
 
 [[unit]]
-text = "experiment (create) | Create and clone experiments, including through LLM experiments. Also: read the global holdout, and manage exclusion groups (list, create, view, change other than their status, add and remove experiments). Create segments."
+text = "experiment (create) | Create and clone experiments, including through LLM experiments. Also: read the global holdout, and manage exclusion groups (list, create, view, change other than their status, add and remove experiments). Create segments and library metrics (beta)."
 by = [
     "test:modules/backend/tests/integration/rbac/test_rbac_enforcement_routes.py::test_a_grant_admits_its_pair_and_only_its_pair",
     "test:backend/tests/integration/api/test_eligibility_read_roles.py",
+    "test:backend/tests/integration/api/test_metric_library_access.py::test_status_by_route_and_caller",
 ]
 
 [[unit]]
-text = "experiment (read) | Every built-in role already has it."
-by = ["test:modules/backend/tests/integration/rbac/test_rbac_enforcement_routes.py::test_a_grant_admits_its_pair_and_only_its_pair"]
+text = "experiment (read) | Every built-in role already has it. It reads a library metric and which experiments' metrics were copied from it (beta) too."
+by = [
+    "test:modules/backend/tests/integration/rbac/test_rbac_enforcement_routes.py::test_a_grant_admits_its_pair_and_only_its_pair",
+    "test:backend/tests/integration/api/test_metric_library_access.py::test_status_by_route_and_caller",
+]
 
 [[unit]]
-text = "experiment (update) | Change, schedule, start, pause, complete, archive and annotate any experiment; trigger a bandit update; change LLM experiments; change segments and their members; in the full profile, write the real-time counters."
-by = ["test:modules/backend/tests/integration/rbac/test_rbac_enforcement_routes.py::test_a_grant_admits_its_pair_and_only_its_pair"]
+text = "experiment (update) | Change, schedule, start, pause, complete, archive and annotate any experiment; trigger a bandit update; change LLM experiments; change segments and their members; change, archive and restore library metrics (beta); in the full profile, write the real-time counters."
+by = [
+    "test:modules/backend/tests/integration/rbac/test_rbac_enforcement_routes.py::test_a_grant_admits_its_pair_and_only_its_pair",
+    "test:backend/tests/integration/api/test_metric_library_access.py::test_status_by_route_and_caller",
+]
 
 [[unit]]
 text = "experiment (delete) | Delete draft experiments, and archive segments."
 by = ["test:modules/backend/tests/integration/rbac/test_rbac_enforcement_routes.py::test_a_grant_admits_its_pair_and_only_its_pair"]
 
 [[unit]]
-text = "experiment (list) | Every built-in role already has it."
-by = ["test:modules/backend/tests/integration/rbac/test_rbac_enforcement_routes.py::test_a_grant_admits_its_pair_and_only_its_pair"]
+text = "experiment (list) | Every built-in role already has it. It lists the metric library (beta) too."
+by = [
+    "test:modules/backend/tests/integration/rbac/test_rbac_enforcement_routes.py::test_a_grant_admits_its_pair_and_only_its_pair",
+    "test:backend/tests/integration/api/test_metric_library_access.py::test_status_by_route_and_caller",
+]
 
 [[unit]]
 text = "feature_flag (create) | Create flags."

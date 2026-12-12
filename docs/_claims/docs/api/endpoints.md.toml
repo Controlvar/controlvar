@@ -807,7 +807,7 @@ by = ["exempt:label"]
 
 [[unit]]
 text = "Headers: Authorization: Bearer {token}"
-count = 21
+count = 22
 by = [
     "test:backend/tests/unit/api/test_api_key_is_not_a_sign_in.py::test_a_route_outside_the_sdk_and_mcp_read_sets_refuses_a_request_that_carries_only_an_api_key",
     "test:backend/tests/integration/api/test_mcp_read_scope_api.py::test_a_valid_bearer_does_not_read_the_key",
@@ -1591,6 +1591,229 @@ by = [
 ]
 
 [[unit]]
+text = "A metric's library link (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A metric's library_metric_id, sent on create or on a draft's PUT, records the library metric it was copied from (Metric library)."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_create_takes_a_link_archived_ones_included_and_the_same_one_twice",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_put_refuses_a_link_to_no_library_metric_and_keeps_the_draft",
+]
+
+[[unit]]
+text = "It is a record only: the experiment keeps the fields it is sent, and changing or archiving the library metric never changes this metric."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_copies.py::test_changing_and_archiving_a_library_metric_moves_no_byte_of_an_experiment",
+]
+
+[[unit]]
+text = "It must name a library metric, archived ones included; any other id answers 422 at [\"body\", \"metrics\", i, \"library_metric_id\"] with no library metric has this id, and nothing is saved."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_create_refuses_a_link_to_no_library_metric_and_writes_nothing",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_put_refuses_a_link_to_no_library_metric_and_keeps_the_draft",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_the_visual_editor_save_refuses_a_link_to_no_library_metric",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_create_takes_a_link_archived_ones_included_and_the_same_one_twice",
+]
+
+[[unit]]
+text = "Two metrics may name the same one."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_create_takes_a_link_archived_ones_included_and_the_same_one_twice",
+]
+
+[[unit]]
+text = "Every experiment response carries it, null for a metric with none, a clone keeps it, and it cannot be changed once the experiment leaves draft (400)."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_create_takes_a_link_archived_ones_included_and_the_same_one_twice",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_a_put_that_leaves_the_link_out_clears_it_and_a_clone_keeps_it",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_a_started_experiment_s_link_cannot_be_changed",
+    "test:backend/tests/unit/services/test_metric_window_writes.py::test_the_response_and_the_service_dict_carry_every_column",
+]
+
+[[unit]]
+text = "A PUT that sends metrics replaces them, so a metric resent without library_metric_id no longer has one."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_a_put_that_leaves_the_link_out_clears_it_and_a_clone_keeps_it",
+    "test:backend/tests/unit/services/test_metric_window_writes.py::test_a_put_that_leaves_the_library_link_out_writes_none",
+]
+
+[[unit]]
+text = "No result reads it."
+by = [
+    "test:backend/tests/unit/services/test_metric_library_has_no_reader.py::test_only_the_library_and_the_metric_writers_name_the_library",
+    "test:backend/tests/integration/api/test_metric_library_copies.py::test_a_picked_metric_answers_as_the_same_metric_typed",
+]
+
+[[unit]]
+text = "Metric library (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A library metric is a metric defined once, to be copied into experiments: its name, description, event_name, metric_type, lower_is_better and conversion_window_hours."
+by = [
+    "test:backend/tests/unit/schemas/test_library_metric_schemas.py::test_the_copied_fields_are_the_library_s_definition_and_a_metric_s_columns",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_create_read_list_change_archive_and_restore",
+]
+
+[[unit]]
+text = "Picking one copies it: send the experiment's metric with those fields and the library metric's id (A metric's library link)."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_copies.py::test_a_picked_metric_answers_as_the_same_metric_typed",
+]
+
+[[unit]]
+text = "Changing or archiving a library metric changes no experiment: each keeps its copy."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_copies.py::test_changing_and_archiving_a_library_metric_moves_no_byte_of_an_experiment",
+]
+
+[[unit]]
+text = "GET /api/v1/metric-library | Library metrics by name, case ignored, and total, how many match: include_archived (default false), search (part of the name, case ignored, matched literally) and limit (1 to 500, default 100). Each carries experiment_count"
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_the_list_is_by_name_case_ignored_and_limited",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_search_is_matched_literally_and_refuses_a_control_character",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_create_read_list_change_archive_and_restore",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_the_uses_are_at_most_uses_max_with_the_total",
+]
+
+[[unit]]
+text = "POST /api/v1/metric-library | Create one (201)"
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_create_read_list_change_archive_and_restore",
+]
+
+[[unit]]
+text = "GET /api/v1/metric-library/uses | With library_metric_id, the metrics copied from it; with experiment_id, that experiment's metrics copied from any"
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_the_uses_name_each_copy_and_what_differs",
+]
+
+[[unit]]
+text = "GET /api/v1/metric-library/{id} | One library metric, archived or not"
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_create_read_list_change_archive_and_restore",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_get_and_patch_answer_404_for_an_unknown_id",
+]
+
+[[unit]]
+text = "PATCH /api/v1/metric-library/{id} | Change it; archived: true archives it and archived: false restores it"
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_create_read_list_change_archive_and_restore",
+]
+
+[[unit]]
+text = "Permissions: the experiments': every role lists and reads the library and its uses."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_access.py::test_status_by_route_and_caller",
+    "test:backend/tests/smoke/test_metric_library_change_routes_guarded.py::test_each_route_checks_its_action",
+]
+
+[[unit]]
+text = "Creating needs experiment (create), and changing, archiving and restoring experiment (update): ADMIN and DEVELOPER, and in the full profile anyone whose custom role or direct grant gives them; anyone else gets 403"
+by = [
+    "test:backend/tests/integration/api/test_metric_library_access.py::test_status_by_route_and_caller",
+    "test:backend/tests/smoke/test_metric_library_change_routes_guarded.py::test_each_route_checks_its_action",
+    "test:backend/tests/smoke/test_permission_decision_inventory.py::test_every_decider_call_is_known",
+]
+
+[[unit]]
+text = "Body: name (1 to 100 characters, with no control character and none of <, > and &, and not only spaces), event_name (1 to 100 characters), description, metric_type (default conversion), lower_is_better (default false) and conversion_window_hours (as a metric's)."
+by = [
+    "test:backend/tests/unit/schemas/test_library_metric_schemas.py::test_the_name_rule",
+    "test:backend/tests/unit/schemas/test_library_metric_schemas.py::test_create_takes_the_defaults_a_metric_has",
+    "test:backend/tests/unit/schemas/test_library_metric_schemas.py::test_the_window_is_answered_as_a_metric_s",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_the_name_rule_on_create_and_change",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_the_window_is_answered_as_on_a_metric",
+]
+
+[[unit]]
+text = "A field a library metric does not have, such as is_primary or event_value_path, answers 422."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_a_field_a_library_metric_does_not_have_answers_422",
+    "test:backend/tests/unit/schemas/test_library_metric_schemas.py::test_a_field_the_library_does_not_have_answers_422_on_create",
+]
+
+[[unit]]
+text = "A PATCH changes only the fields it sends: null clears description and conversion_window_hours and answers 422 for the others, and an empty body changes nothing"
+by = [
+    "test:backend/tests/unit/schemas/test_library_metric_schemas.py::test_null_is_refused_where_a_field_has_no_empty_value",
+    "test:backend/tests/unit/schemas/test_library_metric_schemas.py::test_null_clears_the_description_and_the_window",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_create_read_list_change_archive_and_restore",
+]
+
+[[unit]]
+text = "Names: no two library metrics that are not archived have the same name, ignoring case and the spaces around it, so Revenue and revenue are one name."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_a_taken_name_answers_409_on_create_rename_and_restore_with_no_name",
+]
+
+[[unit]]
+text = "An archived library metric's name is free."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_an_archived_name_is_free",
+]
+
+[[unit]]
+text = "A create, a rename or a restore onto a name that is taken answers 409 with {\"detail\": {\"code\": \"library_metric_name_taken\", \"message\": \"A library metric that is not archived already has this name.\"}}, and nothing changes"
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_a_taken_name_answers_409_on_create_rename_and_restore_with_no_name",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_two_creates_of_one_name_at_once_give_one_201_and_one_409",
+]
+
+[[unit]]
+text = "Archive, not delete: there is no DELETE (405)."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_there_is_no_delete_and_the_row_stays",
+    "test:backend/tests/smoke/test_metric_library_change_routes_guarded.py::test_the_inventory_is_exact",
+]
+
+[[unit]]
+text = "An archived library metric keeps its uses and can be restored"
+by = [
+    "test:backend/tests/integration/api/test_metric_library_copies.py::test_changing_and_archiving_a_library_metric_moves_no_byte_of_an_experiment",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_create_read_list_change_archive_and_restore",
+]
+
+[[unit]]
+text = "Uses: exactly one of library_metric_id and experiment_id (422 otherwise; 404 when it names nothing)."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_the_uses_take_exactly_one_of_the_two",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_the_uses_answer_404_for_an_id_that_names_nothing",
+]
+
+[[unit]]
+text = "Each use gives the experiment's id, name and status, the metric's id and name, its library_metric_id, and differing_fields: the copied fields whose value the metric no longer shares with the library metric, in the order above, empty when the copy matches."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_the_uses_name_each_copy_and_what_differs",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_a_started_experiment_s_use_says_its_status",
+]
+
+[[unit]]
+text = "At most 1000, by experiment name, with total"
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_the_uses_are_at_most_uses_max_with_the_total",
+]
+
+[[unit]]
+text = "Errors: 403 without permission, 404 for an unknown library metric, 405 for DELETE, 409 for a name that is taken, and 422 as above or for a search with a control character"
+by = [
+    "test:backend/tests/integration/api/test_metric_library_access.py::test_status_by_route_and_caller",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_get_and_patch_answer_404_for_an_unknown_id",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_there_is_no_delete_and_the_row_stays",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_a_taken_name_answers_409_on_create_rename_and_restore_with_no_name",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_search_is_matched_literally_and_refuses_a_control_character",
+]
+
+[[unit]]
+text = "Audit: library_metric_create, library_metric_update, library_metric_archive and library_metric_restore, one entry per change (Audit logging)"
+by = [
+    "test:backend/tests/integration/api/test_audit_route_events.py::test_library_metric_create_update_archive_restore",
+    "test:backend/tests/integration/api/test_audit_route_events.py::test_a_library_change_that_archives_too_writes_one_entry_with_every_field",
+    "test:backend/tests/smoke/test_audit_inventory.py::test_the_inventory_is_exact",
+]
+
+[[unit]]
 text = "Feature Flag Endpoints"
 by = ["exempt:label"]
 
@@ -1795,7 +2018,7 @@ by = ["test:backend/tests/integration/api/test_flag_environments_api.py::test_a_
 
 [[unit]]
 text = "Endpoint | What it does"
-count = 2
+count = 3
 by = ["exempt:label"]
 
 [[unit]]

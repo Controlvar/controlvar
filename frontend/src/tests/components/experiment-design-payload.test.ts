@@ -113,6 +113,7 @@ const FULL = experiment(
         acted_at: null,
         action_result: null,
       },
+      library_metric_id: 'lib-revenue',
     }),
     metric({
       id: 'm-2',
@@ -127,6 +128,7 @@ const FULL = experiment(
       lower_is_better: true,
       conversion_window_hours: 36,
       guardrail: null,
+      library_metric_id: null,
     }),
   ],
 );
@@ -185,6 +187,7 @@ describe('formStateFromExperiment', () => {
           expected_effect: null,
           event_value_path: 'amount',
           guardrail: GUARDRAIL,
+          library_metric_id: 'lib-revenue',
         },
       },
       {
@@ -201,6 +204,7 @@ describe('formStateFromExperiment', () => {
           expected_effect: 0.03,
           event_value_path: 'count',
           guardrail: null,
+          library_metric_id: null,
         },
       },
     ]);
@@ -251,6 +255,7 @@ describe('buildDesignPayload', () => {
         lower_is_better: false,
         conversion_window_hours: null,
         guardrail: null,
+        library_metric_id: null,
       },
     ]);
     expect(body.metrics[0]).not.toHaveProperty('aggregation_method');
@@ -290,6 +295,7 @@ describe('buildDesignPayload', () => {
       lower_is_better: false,
       conversion_window_hours: null,
       guardrail: null,
+      library_metric_id: null,
     });
   });
 

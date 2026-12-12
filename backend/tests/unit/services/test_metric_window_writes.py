@@ -52,24 +52,29 @@ from backend.app.services.audit_service import (
     audit_changes,
     audit_snapshot,
 )
-from backend.app.services.experiment_service import ExperimentService
+from backend.app.services.experiment_service import (
+    ExperimentService,
+    RequestFieldError,
+)
 
 pytestmark = pytest.mark.unit
 
 FIELD = "conversion_window_hours"
 #: Columns of a metric row that no writer carries yet, so no list below is held
-#: to them: not written yet. The library metric a metric was copied from
-#: (#2213) has its column, and no request can set it.
+#: to them: not written yet. None today: the library metric a metric was copied
+#: from (#2213) left it once ``MetricBase`` took ``library_metric_id``.
 #: ``test_a_column_not_written_yet_is_no_field_a_request_sends`` fails the day
 #: ``MetricBase`` takes one; it then leaves this set and every list below must
 #: carry it.
-NOT_WRITTEN_YET = {"library_metric_id"}
+NOT_WRITTEN_YET: set = set()
 #: A metric row's columns that are not part of its definition: a save re-creates
 #: them, or they are the experiment's; and the ones not written yet.
 NOT_A_DEFINITION = {"id", "experiment_id", "created_at", "updated_at", *NOT_WRITTEN_YET}
 COLUMNS = sorted(
     c.name for c in Metric.__table__.columns if c.name not in NOT_A_DEFINITION
 )
+#: The library metric ``_definition``'s metric was copied from (#2213).
+LINK = uuid.UUID("5a1e0b3c-7d2f-4e6a-9b8c-1d2e3f4a5b6c")
 
 
 def _definition() -> Dict[str, Any]:
@@ -86,11 +91,22 @@ def _definition() -> Dict[str, Any]:
         "event_value_path": "value",
         "lower_is_better": True,
         FIELD: 168,
+        "library_metric_id": str(LINK),
     }
 
 
 def _plain(value: Any) -> Any:
+    if isinstance(value, uuid.UUID):
+        return str(value)
     return value.value if isinstance(value, Enum) else value
+
+
+def _db() -> MagicMock:
+    """A session whose one read, of the library metrics a request names,
+    finds ``LINK``."""
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = [(LINK,)]
+    return db
 
 
 def _missing(found: Dict[str, Any]) -> List[str]:
@@ -256,7 +272,7 @@ def test_a_column_not_written_yet_is_no_field_a_request_sends():
 
 
 def test_create_writes_every_column():
-    db = MagicMock()
+    db = _db()
     service = ExperimentService(db)
     body = ExperimentCreate.model_validate(_create_body(_definition()))
     with patch.object(service, "_experiment_to_dict", return_value={}):
@@ -267,7 +283,7 @@ def test_create_writes_every_column():
 
 
 def test_put_writes_every_column():
-    db = MagicMock()
+    db = _db()
     service = ExperimentService(db)
     experiment = _source()
     experiment.status = ExperimentStatus.DRAFT
@@ -283,7 +299,7 @@ def test_put_writes_every_column():
 def test_a_put_that_leaves_the_window_out_writes_none():
     """A PUT replaces the metrics: one sent without a window has none, as one
     sent without ``lower_is_better`` is not lower-is-better."""
-    db = MagicMock()
+    db = _db()
     service = ExperimentService(db)
     experiment = _source()
     experiment.status = ExperimentStatus.DRAFT
@@ -294,6 +310,55 @@ def test_a_put_that_leaves_the_window_out_writes_none():
     (row,) = _added_metrics(db)
     assert row.conversion_window_hours is None
     db.delete.assert_called_once_with(experiment.metric_definitions[0])
+
+
+def test_a_put_that_leaves_the_library_link_out_writes_none():
+    """The same for the library link (#2213): a metric sent without it has
+    none, and nothing reads the library."""
+    db = MagicMock()
+    service = ExperimentService(db)
+    experiment = _source()
+    experiment.status = ExperimentStatus.DRAFT
+    without = {k: v for k, v in _definition().items() if k != "library_metric_id"}
+    body = ExperimentUpdate.model_validate({"metrics": [without]})
+    with patch.object(service, "_experiment_to_dict", return_value={}):
+        service.update_experiment(experiment, body)
+    (row,) = _added_metrics(db)
+    assert row.library_metric_id is None
+    assert row.conversion_window_hours == 168
+    db.query.assert_not_called()
+
+
+@pytest.mark.parametrize("write", ["create", "put"])
+def test_a_link_to_no_library_metric_is_refused_before_anything_is_written(write):
+    """The lookup finds nothing: 422 at the metric's field, and no row is
+    added or deleted (#2213)."""
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.return_value = []
+    service = ExperimentService(db)
+    plain = _plain_metric(is_primary=True)
+    linked = {**_definition(), "is_primary": False}
+    with pytest.raises(RequestFieldError) as raised:
+        if write == "create":
+            service.create_experiment(
+                ExperimentCreate.model_validate(_create_body(plain, linked)),
+                uuid.uuid4(),
+            )
+        else:
+            experiment = _source()
+            experiment.status = ExperimentStatus.DRAFT
+            service.update_experiment(
+                experiment,
+                ExperimentUpdate.model_validate({"metrics": [plain, linked]}),
+            )
+    assert (raised.value.loc, raised.value.msg, raised.value.type) == (
+        ("body", "metrics", 1, "library_metric_id"),
+        "no library metric has this id",
+        "value_error",
+    )
+    db.add.assert_not_called()
+    db.delete.assert_not_called()
+    db.commit.assert_not_called()
 
 
 def test_the_response_and_the_service_dict_carry_every_column():

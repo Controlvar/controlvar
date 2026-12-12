@@ -29,6 +29,7 @@ from backend.app.models.experiment import (
 )
 from backend.app.models.feature_flag import FeatureFlag
 from backend.app.models.global_holdout import GlobalHoldout
+from backend.app.models.library_metric import LibraryMetric
 from backend.app.models.mutual_exclusion_group import MutualExclusionGroup
 from backend.app.models.segment import Segment
 from backend.app.models.user import User, UserRole
@@ -58,6 +59,7 @@ MODELS = {
     EntityType.MUTUAL_EXCLUSION_GROUP: MutualExclusionGroup,
     EntityType.SEGMENT: Segment,
     EntityType.ALERT_HOOK: AlertHook,
+    EntityType.LIBRARY_METRIC: LibraryMetric,
 }
 
 #: Columns no audit entry may hold. ``key`` is a public slug on flags and
@@ -86,6 +88,37 @@ def test_every_allow_listed_field_is_a_column(entity):
 def test_no_allow_list_names_a_secret(entity):
     listed = set(AUDIT_VALUE_FIELDS[entity]) | set(AUDIT_NAME_ONLY_FIELDS[entity])
     assert not (listed & (NEVER_RECORDED | NEVER_RECORDED_FOR.get(entity, set())))
+
+
+def test_a_library_metric_change_records_each_value_before_and_after():
+    """#2213: what repoints every later copy (the event and the type) is
+    recorded as values; the description by name only."""
+    row = SimpleNamespace(
+        name="Revenue",
+        description="what each user spends",
+        event_name="purchase",
+        metric_type="revenue",
+        lower_is_better=False,
+        conversion_window_hours=None,
+        archived_at=None,
+    )
+    before = audit_snapshot(EntityType.LIBRARY_METRIC, row)
+    row.event_name = "order_completed"
+    row.metric_type = "count"
+    row.conversion_window_hours = 24
+    row.description = "orders"
+    old, new = audit_changes(before, audit_snapshot(EntityType.LIBRARY_METRIC, row))
+    assert old == {
+        "event_name": "purchase",
+        "metric_type": "revenue",
+        "conversion_window_hours": None,
+    }
+    assert new == {
+        "event_name": "order_completed",
+        "metric_type": "count",
+        "conversion_window_hours": 24,
+        "changed_fields": ["description"],
+    }
 
 
 def test_an_update_records_changed_values_and_names_only_fields():
@@ -185,13 +218,10 @@ ROW_COLUMNS_NOT_COMPARED = {
 }
 #: Columns of one of the two tables that no request can set yet, each with its
 #: reason: the change that lets a save set one compares it in
-#: ``AUDIT_NAME_ONLY_ROWS``, and the test then refuses it here.
-NOT_COMPARED_YET = {
-    Metric: {
-        "library_metric_id": "nothing sets the library metric a metric was "
-        "copied from yet (#2213)"
-    },
-}
+#: ``AUDIT_NAME_ONLY_ROWS``, and the test then refuses it here. None today:
+#: the library metric a metric was copied from (#2213) is compared since a
+#: save sets it.
+NOT_COMPARED_YET: dict = {}
 
 
 def test_name_only_rows_read_relationships_of_the_entity():

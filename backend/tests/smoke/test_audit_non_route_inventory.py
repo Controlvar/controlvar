@@ -416,6 +416,11 @@ DYNAMIC_SETATTR: Dict[Tuple[str, str, str], Tuple[int, str]] = {
         "experiment",
     ): (1, "an experiment"),
     (
+        "backend/app/services/library_metric_service.py",
+        "update_library_metric",
+        "row",
+    ): (1, "a library metric; its PATCH route writes the entry"),
+    (
         "backend/app/services/llm_experiment_service.py",
         "LLMExperimentService.update_experiment",
         "experiment",

@@ -2,7 +2,7 @@
 import copy
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Set, Union
+from typing import Any, Dict, List, Optional, Set, Tuple, Union
 from uuid import UUID
 
 from fastapi.encoders import jsonable_encoder
@@ -33,6 +33,7 @@ from backend.app.schemas.experiment import (
 )
 from backend.app.schemas.split_url_config import split_url_config_problem
 from backend.app.schemas.variance_reduction import VarianceReductionConfig
+from backend.app.services import library_metric_service
 from backend.app.services.audit_service import AuditService
 from backend.app.services.experiment_guardrails import (
     DEFINITION_FIELDS,
@@ -298,6 +299,22 @@ class AnalysisConfigError(ValueError):
         self.message = message
 
 
+class RequestFieldError(ValueError):
+    """A request field refused for what only the stored data can tell.
+
+    The API answers 422 at ``loc`` with ``msg`` and ``type``, in the shape of
+    a request-validation error. Raised before anything is written.
+    """
+
+    def __init__(
+        self, loc: Tuple[Any, ...], msg: str, error_type: str = "value_error"
+    ) -> None:
+        super().__init__(msg)
+        self.loc = tuple(loc)
+        self.msg = msg
+        self.type = error_type
+
+
 #: How each ``metric_type`` a request may send is stored. This is the one
 #: place the request schema's ``MetricType`` meets the model's; a value with
 #: no entry is refused, never stored as something else (#558).
@@ -349,6 +366,25 @@ def _with_stored_metric_types(
         {**metric, "metric_type": stored_metric_type(metric.get("metric_type"))}
         for metric in metrics_data
     ]
+
+
+def _with_known_library_metrics(
+    db: Session, metrics_data: Optional[List[Dict[str, Any]]]
+) -> Optional[List[Dict[str, Any]]]:
+    """*metrics_data* with each ``library_metric_id`` as a UUID (#2213).
+
+    Raises:
+        RequestFieldError: a metric's ``library_metric_id`` names no library
+            metric (an archived one names one): 422 at that field, raised
+            before anything is written.
+    """
+    checked, position = library_metric_service.checked_links(db, metrics_data)
+    if position is not None:
+        raise RequestFieldError(
+            ("body", "metrics", position, "library_metric_id"),
+            library_metric_service.UNKNOWN_LINK,
+        )
+    return checked
 
 
 BAYESIAN_CONFIG_CLEAR_MESSAGE = (
@@ -869,6 +905,8 @@ class ExperimentService:
         # Extract nested objects
         variants_data = obj_data.pop("variants", [])
         metrics_data = _with_stored_metric_types(obj_data.pop("metrics", None) or [])
+        # Each library metric a metric names exists, before anything is written.
+        metrics_data = _with_known_library_metrics(self.db, metrics_data)
 
         # Set default values and owner
         # Handle string status values by converting to enum ("draft" or "DRAFT")
@@ -1005,6 +1043,8 @@ class ExperimentService:
         if metrics_data is not None:
             # Resolved before any attribute or row below is changed.
             metrics_data = _with_stored_metric_types(metrics_data)
+            # Each library metric a metric names exists, before anything is written.
+            metrics_data = _with_known_library_metrics(self.db, metrics_data)
 
         # Update experiment attributes
         for field in update_data:
@@ -1498,6 +1538,7 @@ class ExperimentService:
                 event_value_path=metric.event_value_path,
                 lower_is_better=metric.lower_is_better,
                 conversion_window_hours=metric.conversion_window_hours,
+                library_metric_id=metric.library_metric_id,
                 experiment_id=new_experiment.id,
             )
             self.db.add(new_metric)
@@ -1863,6 +1904,9 @@ class ExperimentService:
                     "lower_is_better": m.lower_is_better,
                     "conversion_window_hours": m.conversion_window_hours,
                     "guardrail": guardrail_response(guardrails.get(m.id)),
+                    "library_metric_id": (
+                        str(m.library_metric_id) if m.library_metric_id else None
+                    ),
                     "experiment_id": str(m.experiment_id),
                     "created_at": (
                         m.created_at.isoformat()

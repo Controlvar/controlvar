@@ -1062,8 +1062,16 @@ def test_a_save_keeps_every_metric_field_it_did_not_send(client, developer, expe
     token = _token(client, developer, experiment)
     shown = _shown(client, token)
     # A metric's guardrail is answered with its last check; the editor's own
-    # guardrail save is test_guardrail_writes.py's.
-    strip = ("id", "experiment_id", "created_at", "updated_at", "guardrail")
+    # guardrail save is test_guardrail_writes.py's. Its library link (null
+    # here) is test_metric_library_api.py's.
+    strip = (
+        "id",
+        "experiment_id",
+        "created_at",
+        "updated_at",
+        "guardrail",
+        "library_metric_id",
+    )
 
     def metrics() -> List[Dict[str, Any]]:
         detail = _detail(client, developer, experiment)

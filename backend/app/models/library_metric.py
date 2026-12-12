@@ -24,7 +24,10 @@ archived have the same name, ignoring case and the spaces around it.
 library metric an experiment's metric was copied from. It has no foreign key,
 so nothing done to this table reaches a metric. The table references nothing.
 
-Nothing reads or writes this table, or that column, yet.
+The metric library's routes (``/api/v1/metric-library``, beta) write the
+table; an experiment's create, its draft's PUT and its clone write the column,
+as sent. No result or analysis reads either: the routes read the column only
+to say which metrics name a library metric.
 
 Revision ``t2213_metric_library`` creates the table and adds the column with
 these names; the revision spells the same names and conditions as its own

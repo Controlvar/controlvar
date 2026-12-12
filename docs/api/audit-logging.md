@@ -126,7 +126,7 @@ Query the audit log with filters. The URL ends with a slash; without it the API 
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `entity_type` | string | `feature_flag`, `experiment`, `user`, `role`, `permission`, `safety_config`, `rollout_schedule`, `api_key`, `holdout`, `mutual_exclusion_group`, `segment`, `app_user`, `environment` |
+| `entity_type` | string | `feature_flag`, `experiment`, `user`, `role`, `permission`, `safety_config`, `rollout_schedule`, `api_key`, `holdout`, `mutual_exclusion_group`, `segment`, `library_metric`, `app_user`, `environment` |
 | `entity_id` | UUID | Filter by specific entity ID |
 | `action_type` | string | Filter by action (see Action Types below) |
 | `user_id` | UUID | Filter by the user who performed the action |
@@ -339,6 +339,7 @@ No entry holds a password, a token, any part of an API key, or a request body.
 | `holdout_update`, `holdout_activate`, `holdout_deactivate` | `holdout` | `PUT /holdout/{id}`, one entry per kind of change. Activating a holdout turns any other active one off, and that holdout gets its own `holdout_deactivate`. An activate or deactivate entry also carries the `activated_at` or `deactivated_at` it set |
 | `mutual_exclusion_group_create`, `mutual_exclusion_group_update`, `mutual_exclusion_group_archive` | `mutual_exclusion_group` | Create, `PUT`, and `DELETE` (which archives). Adding or removing an experiment is an update with `{"experiment_id": ...}` and the `reason` `experiment added` or `experiment removed`; from the visual editor (`PATCH /visual-editor/sessions/current/experiment`) the actor is the session's user and the `reason` is `visual editor session` and the first 8 characters of the session's id |
 | `segment_create`, `segment_update`, `segment_archive` | `segment` | `POST /segments`, `PUT /segments/{id}`, `DELETE /segments/{id}` (which archives). Adding or removing members of an id list (`POST /segments/{id}/members`, `/members/remove`) is an update with the `reason` `members added` or `members removed` and `new_value` `{"added", "already_members", "member_count"}` or `{"removed", "not_members", "member_count"}`: the counts, never the user IDs |
+| `library_metric_create`, `library_metric_update`, `library_metric_archive`, `library_metric_restore` | `library_metric` | `POST /metric-library` and `PATCH /metric-library/{id}` (beta), one entry per change: `library_metric_archive` or `library_metric_restore` when `archived` changes, carrying every other field that changed too, and otherwise `library_metric_update`. `old_value` and `new_value` hold each changed `name`, `event_name`, `metric_type`, `lower_is_better`, `conversion_window_hours` and `archived_at`; a changed description is named in `changed_fields`. A change that changes nothing writes none, and no experiment entry is written: a library metric's change reaches no experiment |
 | `user_create`, `user_delete` | `user` | `POST /users/`; `DELETE /users/{id}` and `DELETE /admin/users/{id}`. Deleting your own account is recorded with no `user_id` |
 | `role_assign` | `user` | A superuser changes a user's role or superuser flag (`PATCH /admin/users/{id}`, `PUT /admin/users/{id}`, `PUT /users/{id}`); `old_value` and `new_value` are `{"role", "is_superuser"}` |
 | `user_activate`, `user_deactivate` | `user` | The same routes change a user's active status |

@@ -286,9 +286,9 @@ DESIGN_METRIC_COLUMNS = (
     "lower_is_better",
 )
 #: Metric columns hashed only when set: the conversion window (#1934) and the
-#: library metric a metric was copied from (#2213), which nothing writes yet.
-#: Left out when null, so a design whose metrics have neither has the etag it
-#: had before they were hashed.
+#: library metric a metric was copied from (#2213). Left out when null, so a
+#: design whose metrics have neither has the etag it had before they were
+#: hashed.
 DESIGN_METRIC_COLUMNS_WHEN_SET = ("conversion_window_hours", "library_metric_id")
 #: A metric's guardrail (#2218): not a column of the metric's row but a row of
 #: ``guardrails`` keyed by it. Its definition (``DESIGN_GUARDRAIL_FIELDS``) is

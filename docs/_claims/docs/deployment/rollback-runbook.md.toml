@@ -2713,6 +2713,21 @@ text = "An API rolled back with the database left as it is keeps the library and
 by = ["test:backend/tests/integration/database/test_metric_library_migration.py::test_the_previous_release_writes_and_reads_metrics_on_this_schema"]
 
 [[unit]]
+text = "A draft whose metrics that release saves loses their links: it writes each metric with every field it is sent and no link."
+by = ["test:backend/tests/integration/database/test_metric_library_migration.py::test_the_previous_release_writes_and_reads_metrics_on_this_schema"]
+
+[[unit]]
+text = "Only a draft's metrics can be saved, and nothing stops it."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_a_started_experiment_s_link_cannot_be_changed",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_the_previous_release_writes_and_reads_metrics_on_this_schema",
+]
+
+[[unit]]
+text = "The metric library's routes answer 500 too."
+by = ["test:backend/tests/integration/database/test_metric_library_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema"]
+
+[[unit]]
 text = "Downgrading below t2213_metric_library drops metrics.library_metric_id, every metric's link to a library metric, and the table library_metrics, every library metric."
 by = ["test:backend/tests/integration/database/test_metric_library_migration.py::test_the_downgrade_drops_the_column_and_the_table_and_nothing_else"]
 

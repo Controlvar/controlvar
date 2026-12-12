@@ -85,6 +85,11 @@ export interface ExperimentMetric {
    * edit sends the three settings back unchanged.
    */
   guardrail?: MetricGuardrail | null;
+  /**
+   * Beta (#2213): the library metric this metric was copied from, or null. A
+   * record only: changing the library metric never changes this metric.
+   */
+  library_metric_id?: string | null;
   experiment_id?: string;
   created_at?: string;
   updated_at?: string;
@@ -227,7 +232,8 @@ export interface DesignVariant {
 /**
  * `MetricBase` as the dashboard's design edit sends it. The Optional fields
  * (`description`, `expected_effect`, `event_value_path`,
- * `conversion_window_hours`, `guardrail`) are sent as null when they have no value;
+ * `conversion_window_hours`, `guardrail`, `library_metric_id`) are sent as null
+ * when they have no value;
  * `aggregation_method` and `minimum_sample_size` have non-null defaults and
  * are left out instead, because null is refused there.
  */
@@ -244,6 +250,7 @@ export interface DesignMetric {
   lower_is_better: boolean;
   conversion_window_hours: number | null;
   guardrail: GuardrailSettings | null;
+  library_metric_id: string | null;
 }
 
 /**

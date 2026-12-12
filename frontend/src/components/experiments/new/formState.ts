@@ -145,6 +145,11 @@ export interface MetricCarried {
    * it on the server.
    */
   guardrail: GuardrailSettings | null;
+  /**
+   * The library metric the stored metric was copied from (#2213, beta), or
+   * null. Sent back as read, so a save keeps the record.
+   */
+  library_metric_id: string | null;
 }
 
 export interface ExperimentFormState {
@@ -888,6 +893,7 @@ function metricFromStored(metric: ExperimentMetric, holdsPlannedEffect: boolean)
             min_users: metric.guardrail.min_users,
           }
         : null,
+      library_metric_id: metric.library_metric_id ?? null,
     },
   };
 }
@@ -925,8 +931,8 @@ export function formStateFromExperiment(experiment: Experiment): ExperimentFormS
  *   `aggregation_method` and `minimum_sample_size` are left out when they
  *   have no value (the API refuses null there and stores its default); the
  *   Optional fields are sent as null, `conversion_window_hours` (#1934)
- *   among them when its box is blank, and `guardrail` (#2218) when the
- *   metric has none.
+ *   among them when its box is blank, `guardrail` (#2218) when the metric
+ *   has none, and `library_metric_id` (#2213) when the metric has none.
  * - The primary metric's `expected_effect` is `designPlannedEffect`, so it
  *   moves to a new primary, as `buildCreatePayload` puts the planned effect on
  *   the primary only. With no stored primary, each metric keeps its own.
@@ -966,6 +972,8 @@ export function buildDesignPayload(state: ExperimentFormState): ExperimentDesign
       conversion_window_hours: typed.ok ? typed.hours : null,
       // Likewise the guardrail (#2218): sent back as read, or null.
       guardrail: carried?.guardrail ?? null,
+      // The same for the library link (#2213): a metric added here has none.
+      library_metric_id: carried?.library_metric_id ?? null,
     };
     if (carried?.aggregation_method != null) metric.aggregation_method = carried.aggregation_method;
     if (carried?.minimum_sample_size != null) metric.minimum_sample_size = carried.minimum_sample_size;

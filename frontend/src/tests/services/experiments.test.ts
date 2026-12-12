@@ -159,6 +159,7 @@ describe('ExperimentsService.updateDesign', () => {
           lower_is_better: false,
           conversion_window_hours: 168,
           guardrail: { max_harm_percent: 2, action: 'pause' as const, min_users: 500 },
+          library_metric_id: null,
         },
       ],
     };

@@ -143,6 +143,7 @@ const FULL: Experiment = {
         acted_at: null,
         action_result: null,
       },
+      library_metric_id: 'lib-revenue',
       ...STAMPS,
     },
     {
@@ -159,6 +160,7 @@ const FULL: Experiment = {
       lower_is_better: true,
       conversion_window_hours: 36,
       guardrail: null,
+      library_metric_id: null,
       ...STAMPS,
     },
   ],
@@ -483,6 +485,18 @@ describe('the body', () => {
     expect(putBody().metrics.map((m) => [m.name, m.conversion_window_hours])).toEqual([
       ['Revenue', 168],
       ['Errors', 36],
+    ]);
+  });
+
+  it('a save that only renames a variant keeps each metric’s library link', async () => {
+    // The same for library_metric_id (#2213): left out, the PUT clears it.
+    await openDesign();
+    type('variant-name-1', 'Blue button');
+    save();
+    await screen.findByTestId('design-saved');
+    expect(putBody().metrics.map((m) => [m.name, m.library_metric_id])).toEqual([
+      ['Revenue', 'lib-revenue'],
+      ['Errors', null],
     ]);
   });
 

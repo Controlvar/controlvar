@@ -937,6 +937,32 @@
         "summary": "MCP Server Manifest"
       }
     },
+    "/api/v1/metric-library": {
+      "get": {
+        "operationId": "list_library_metrics_api_v1_metric_library_get",
+        "summary": "List library metrics"
+      },
+      "post": {
+        "operationId": "create_library_metric_api_v1_metric_library_post",
+        "summary": "Create a library metric"
+      }
+    },
+    "/api/v1/metric-library/uses": {
+      "get": {
+        "operationId": "list_library_metric_uses_api_v1_metric_library_uses_get",
+        "summary": "List the metrics copied from the library"
+      }
+    },
+    "/api/v1/metric-library/{id}": {
+      "get": {
+        "operationId": "get_library_metric_api_v1_metric_library__id__get",
+        "summary": "Get a library metric"
+      },
+      "patch": {
+        "operationId": "update_library_metric_api_v1_metric_library__id__patch",
+        "summary": "Change, archive or restore a library metric"
+      }
+    },
     "/api/v1/metrics/aggregate": {
       "post": {
         "operationId": "trigger_aggregation_api_v1_metrics_aggregate_post",
