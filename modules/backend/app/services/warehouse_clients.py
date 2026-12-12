@@ -60,6 +60,7 @@ PARAMETER_FIELDS: Mapping[str, tuple[str, ...]] = {
         "db_user",
         "database",
     ),
+    "databricks": ("workspace_host", "warehouse_id", "client_id"),
 }
 
 #: Snowflake roles a connection may not use, compared without regard to case.
@@ -305,11 +306,9 @@ def _databricks_client(spec: ConnectionSpec) -> WarehouseClient:
     )
 
 
-#: The connectors this code can build.  Athena's adapter is not built yet; a
-#: type with no builder answers ``connector_disabled`` before it gets here.
-#: Redshift's and Databricks' are built.  Redshift's ships disabled
-#: (:mod:`modules.backend.app.warehouse.connectors`); Databricks is not a
-#: known connector yet, and no stored connection can have its type.
+#: The builder :func:`build_client` uses for each type: BigQuery, Snowflake,
+#: Amazon Redshift and Databricks.  Athena's adapter is not built, so Athena
+#: has none, and a type with no builder answers ``internal``.
 _BUILDERS: Mapping[str, ClientFactory] = {
     "bigquery": _bigquery_client,
     "snowflake": _snowflake_client,

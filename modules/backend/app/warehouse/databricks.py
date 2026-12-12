@@ -1,11 +1,9 @@
 """The Databricks connector: a service principal, the Statement Execution API, and limits.
 
-Not available yet: no connector entry names it (:mod:`.connectors`), a stored
-connection cannot have its type, and no route builds it.  It is made
-available by its own change, once the check against a real Databricks SQL
-warehouse has passed.  Until then, what this module expects of Databricks --
-paths, fields, states, the shape of an answer -- is written from the vendor's
-documentation and has not been seen on a real workspace.
+:class:`DatabricksAdapter` signs in, submits each statement, polls it, cancels
+it when its limit passes, and reads its answer.  It is built from a
+connection's spec by
+:func:`~modules.backend.app.services.warehouse_clients.build_client`.
 
 The connection
 --------------

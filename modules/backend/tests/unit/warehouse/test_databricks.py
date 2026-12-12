@@ -534,7 +534,16 @@ def test_databricks_is_not_available_anywhere_yet():
     assert "databricks" not in connectors.ENABLED_CONNECTORS
     assert "databricks" not in connectors._NAMES
     assert "databricks" not in WAREHOUSE_TYPES
-    assert "databricks" not in clients.PARAMETER_FIELDS
+
+
+def test_the_databricks_parameter_fields():
+    """The three parameters the client is built from, in the order responses
+    show them."""
+    assert clients.PARAMETER_FIELDS["databricks"] == (
+        "workspace_host",
+        "warehouse_id",
+        "client_id",
+    )
 
 
 # -- sign-in ----------------------------------------------------------------

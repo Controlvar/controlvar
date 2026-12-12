@@ -251,3 +251,44 @@ def test_the_databricks_recording_rule_reads_every_file_and_refuses_each_plant(
     linked = case / "databricks" / "001_x.json"
     linked.symlink_to(root / f"databricks/{fake_name}.json")
     assert _databricks_problems(case) == ["databricks/001_x.json: is a symbolic link"]
+
+
+def test_a_recordings_root_given_as_a_symbolic_link_is_refused(tmp_path):
+    """A root that is a symbolic link is refused, whether it points at a clean
+    directory or at nothing."""
+    real = tmp_path / "real"
+    _write(
+        real, "databricks/001_post_sql_statements.json", json.dumps(_docs_recording())
+    )
+    assert _databricks_problems(real) == []
+    linked = tmp_path / "linked"
+    linked.symlink_to(real, target_is_directory=True)
+    assert _databricks_problems(linked) == [".: is a symbolic link"]
+    broken = tmp_path / "broken"
+    broken.symlink_to(tmp_path / "nothing_here", target_is_directory=True)
+    assert _databricks_problems(broken) == [".: is a symbolic link"]
+
+
+def test_every_uuid_in_a_databricks_recording_is_read():
+    """A UUID other than the fake's ids is named when one of the fake's ids
+    comes before it."""
+    found = "a UUID other than an allowed id"
+    other = str(uuid.uuid4())
+    alone = json.dumps({"client_id": databricks_fake.CLIENT_ID})
+    assert harness.recording_problems(alone, DATABRICKS_FAKE_IDS) == []
+    body = json.dumps({"client_id": databricks_fake.CLIENT_ID, "statement_id": other})
+    assert found in harness.recording_problems(body, DATABRICKS_FAKE_IDS)
+
+
+def test_every_uuid_in_a_recorded_databricks_file_is_read(tmp_path):
+    """The same through a file under a root.  A file is searched with its keys
+    sorted, so the fake's id is keyed to come first there too."""
+    other = str(uuid.uuid4())
+    recording = _docs_recording(client_id=databricks_fake.CLIENT_ID, statement_id=other)
+    searched = json.dumps(recording, sort_keys=True)
+    assert searched.index(databricks_fake.CLIENT_ID) < searched.index(other)
+    _write(tmp_path, "databricks/001_post_sql_statements.json", json.dumps(recording))
+    assert (
+        "databricks/001_post_sql_statements.json: a UUID other than an allowed id"
+        in _databricks_problems(tmp_path)
+    )
