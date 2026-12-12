@@ -403,8 +403,9 @@ A rollback, automatic or manual, does one of two things, depending on its target
   whether that user gets the flag. Every user the flag stays on for keeps the value they had,
   from a [split](multi-way.md) or from a rule's own value.
 
-Either way, the flag's active rollout schedules are paused, so a later stage cannot raise the
-percentage again; they stay paused until you resume them.
+Either way, and also when a manual rollback finds nothing to change, the flag's active rollout
+schedules are paused, so a later stage cannot raise the percentage again; they stay paused until
+you resume them.
 
 So the flag's off value is served to every user after a rollback to `0%`, and after a partial
 rollback to the users it removes, while users matched by a targeting rule keep their rule's
@@ -473,8 +474,12 @@ curl -s -X POST "localhost:8000/api/v1/safety/feature-flags/$FLAG_ID/rollback?pe
 The response also carries `feature_flag_id`, `trigger_type` (`manual`), `rollback_record_id`,
 `timestamp` and `details`: the reason, `deactivated`, and `paused_schedules` (the ids of the
 rollout schedules the rollback paused). A rollback that would change nothing returns
-`success: false`, writes nothing, and says why: the flag is archived, the flag is already off,
-or, for a target above 0, its global percentage is already at or below the target.
+`success: false` and says why: the flag is archived, the flag is already off, or, for a target
+above 0, its global percentage is already at or below the target. It keeps no rollback record and
+leaves the flag as it is, but it still pauses the flag's active rollout schedules: the message
+says so, `details` holds `reason` and `paused_schedules`, and the flag's audit history gets one
+`feature_flag_update` entry. With no active schedule, nothing is written and the response has no
+`details`.
 
 A manual rollback changes the same thing as an automatic one (see
 [What a rollback changes](#what-a-rollback-changes)). This one was to `0%`, so the flag is now off:

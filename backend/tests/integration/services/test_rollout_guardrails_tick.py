@@ -15,9 +15,11 @@ What is held, each with the defect that fails it:
   and its entry name the guardrail and the rollout scheduler; one Slack
   message, a ``guardrail_breached`` and a ``safety_rollback`` event with
   ``source`` (the percentage set directly: ``ACTIVE != PAUSED``);
-* with nothing to lower the schedule is still paused, and with automatic
-  rollbacks off it is paused and the flag kept (relying on the rollback's
-  own pause: ``ACTIVE``; the rollback called anyway: the flag lowered);
+* with nothing to lower the schedule is still paused, with the guardrail's
+  own entry, and with automatic rollbacks off it is paused and the flag
+  kept (relying on the rollback's own pause: the guardrail ``failed`` and
+  the rollback's entry ``rollout schedule paused:`` in place of its own;
+  the rollback called anyway: the flag lowered);
 * while Production requires approval the rollback and the pause still go
   ahead at once, and no approval request is filed (the act refused while
   approval is required: the flag kept at 20%, the schedule active);
@@ -735,9 +737,8 @@ def test_a_rollback_to_0_turns_the_flag_off(sessions, recording, automatic_rollb
 def test_nothing_to_roll_back_still_pauses_the_schedule(
     sessions, recording, automatic_rollbacks
 ):
-    """The flag is already at its rollback percentage: the rollback changes
-    nothing and pauses nothing, so the guardrail pauses the schedule itself,
-    and the stage due next does not start."""
+    """The flag is already at its rollback percentage: the guardrail pauses
+    the schedule itself, and the stage due next does not start."""
     automatic_rollbacks(True)
     world = _world(
         sessions,
@@ -775,6 +776,34 @@ def test_nothing_to_roll_back_still_pauses_the_schedule(
         "The flag was already at or below its rollback percentage; schedule "
         f"“{world['schedule_name']}” paused."
     )
+
+
+@pytest.mark.regression
+def test_nothing_to_roll_back_writes_the_guardrail_s_entry_not_the_rollback_s(
+    sessions, recording, automatic_rollbacks
+):
+    """With nothing to lower the guardrail pauses its schedule itself and
+    never calls the safety rollback, whose own pause would write ``rollout
+    schedule paused:``: the flag's one ``feature_flag_update`` is the
+    guardrail's, by the rollout scheduler."""
+    automatic_rollbacks(True)
+    world = _world(sessions, percentage=10, rollback_percentage=10)
+    _harm(sessions, world)
+    _tick(sessions, world)
+
+    row = _guardrail(sessions, world)
+    (entry,) = _entries(sessions, world, "feature_flag_update")
+    assert entry.reason == (
+        f"rollout schedule paused by guardrail {row.id} “Checkout”: "
+        "nothing_to_roll_back"
+    )
+    assert entry.user_email == SCHEDULER
+    assert _schedule_status(sessions, world) == RolloutScheduleStatus.PAUSED
+    assert (row.action_result, row.acted_at is not None) == (
+        "nothing_to_roll_back",
+        True,
+    )
+    assert _records(sessions, world) == []
 
 
 def test_with_automatic_rollbacks_off_the_schedule_is_paused_and_the_flag_kept(
