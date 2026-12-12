@@ -276,6 +276,14 @@ A stable `PUT` that sends a changed serving setting is refused whole, even with 
 description or tags alone apply. Bulk toggle reports the same refusals as each flag's `error`.
 With only Staging requiring approval, Production's changes apply as before.
 
+The flag document import (`POST /api/v1/feature-flags/import`, beta) cannot send a change for
+approval, so it refuses the rows an environment would hold, with the reason `approval_required`:
+a flag it would create on in an environment that requires approval, and a replace that changes what
+such an environment serves. While any environment requires approval, it also refuses a replace of a
+flag's values, archiving or prerequisites, a created flag with prerequisites, and a replace of a
+segment. An apply with such a row answers `409` and imports nothing, for superusers too
+([Data export](../api/data-export.md#post-apiv1feature-flagsimport-beta)).
+
 ### Who approves
 
 A superuser approves, and so does a user with the environment's approver role: **Admins and

@@ -108,4 +108,5 @@ def test_these_are_all_the_routes_with_a_limit_of_their_own():
         "/api/v1/tracking/assign/batch",
         "/api/v1/audit-logs/export",
         "/api/v1/ai/design",
+        "/api/v1/feature-flags/import",
     }

@@ -340,8 +340,109 @@ segment whose own key or id would be refused is named by its place instead, such
 | `listed_twice`, `prerequisite_itself`, `boolean_prerequisite`, `off_value`, `value_not_served` | A prerequisite that `PUT /api/v1/feature-flags/{flag_id}/prerequisites` would refuse, checked against the flags of the document. |
 | `prerequisite_cycle`, `prerequisite_too_deep`, `prerequisite_reach` | The prerequisites make a cycle, a chain of more than 3 links, or let a flag reach more than 20 flags. |
 | `duplicate_key`, `duplicate_id` | Two flags with one key, or two segments with one id. |
-| `too_many_flags`, `too_many_segments`, `too_many_members` | More than 1,000 flags, 200 segments, or 100,000 members of ID-list segments in all. `too_many_members` lists each ID-list segment's `id` and `members` count. |
+| `too_many_flags`, `too_many_segments`, `too_many_members`, `too_many_patterns` | More than 1,000 flags, 200 segments, 100,000 members of ID-list segments in all, or 500 `regex` conditions in the rules of all flags and segments together. These are read first: past one, no other problem is listed. `too_many_members` lists each ID-list segment's `id` and `members` count, unless there are more than 200 segments. |
 | `too_large` | The file would be larger than the request body the API reads, 5 MiB (5,242,880 bytes). It lists each ID-list segment's `id` and `members` count too. |
+
+A problem lists at most 20 reasons, and the whole answer at most 1,000; a problem with
+more has `more_reasons`, the count of the rest.
+
+### POST /api/v1/feature-flags/import (beta)
+
+Import a flag document: the file `GET /api/v1/export/flags` writes, from this installation
+or another. Send the file as it is, as `application/json`, for example with
+`--data-binary @controlvar-flags.json`. The route is beta.
+
+It needs the permission to create or change feature flags, which superusers and the ADMIN
+and DEVELOPER roles have; ANALYST and VIEWER users get `403`, for a dry run too. Each flag
+or segment the document holds that is not here, or is here and differs, also needs the
+caller's own permission for it: to create flags, to change that flag, or to create or
+change experiments for a segment. Without it, its row is `refuse` with the one reason
+`not_permitted`, and no changes or warnings, whether or not `replace_existing` is sent.
+What it creates is owned by the user who imports.
+
+Run a dry run first, then apply:
+
+- `mode=dry_run` lists what the import would do, and writes nothing.
+- `mode=apply` imports it all in one transaction, or nothing.
+- `replace_existing=true` replaces a flag or segment that is here and differs; without it,
+  such an item is left as it is, when the caller may change it.
+
+`mode` is required. Any other query parameter, or either one sent twice, answers `422`.
+
+The answer has `mode`, `applied`, `import_id` (named in the reason of its audit entries;
+`null` for a dry run), `summary` (how many rows have each action, and `rebucketed`), the document's
+own `warnings`, and `items`: a row per segment, then per flag, in the document's order. A
+row names a segment by its `id` and a flag by its `key`, or by its place, such as
+`flags[3]`, when that is not valid. It has an `action`, the fields it `changes`, and its
+`reasons` and `warnings`, each a `code` and a `message`.
+
+| `action` | What the import does |
+|---|---|
+| `create` | Creates it. A segment keeps its id. |
+| `replace` | Sets every field as the document has it, staging, development and the prerequisites included. |
+| `unchanged` | Nothing: it is here as the document has it. |
+| `skip` | Nothing: it is here and differs, `replace_existing` is not `true`, and the caller may change it. `changes` names what a replace would set. |
+| `refuse` | Nothing. An apply with a refused row imports nothing. |
+
+The import never deletes or renames a flag or a segment. A replace of an ID-list segment
+sets its members as the file lists them: importing a file written before an app user's
+data was erased adds that user's ID back (see
+[Erase an app user's data](erase-user-data.md)).
+
+#### When it answers 409 or 422
+
+An apply with a refused row answers `409` and writes nothing. `detail` has `code`
+`import_refused`, `applied: false`, a `message`, and the `summary`, `warnings` and `items`
+a dry run lists. A row is refused for the export's codes above, a prerequisite or rule
+checked against this installation too, and for these:
+
+| `code` | Why |
+|---|---|
+| `unknown_flag` | A prerequisite names a flag that is neither in the document nor here. |
+| `cannot_change` | A replace would change a flag's value type or whether it is archived, or a segment's kind or status. |
+| `segment_archived` | A segment's id is an archived segment's here. |
+| `schedule_active` | A replace of a flag with an active rollout schedule: pause or cancel the schedule first. |
+| `not_permitted` | The caller may not create or change this flag or segment, whether or not `replace_existing` is sent. The row then lists no changes, no warnings and no other reason. |
+| `approval_required` | An environment requires approval for flag changes, and an import cannot be sent for approval: a flag created on there, or a replace that changes what it serves; while any environment requires approval, a replace of a flag's values, archiving or prerequisites, a created flag with prerequisites, or a replace of a segment. Superusers included. See [Approvals](../feature-flags/environments.md#approvals-beta). |
+| `invalid` | Also: another request stored a flag or segment with this key or id while the import ran. |
+
+A body that is not a format 1 document answers `422`, in the shape of every 422, and
+nothing is written: a field a level does not have, a missing field, an ID-list segment
+without `members`, a `value_type` other than `boolean`, `string`, `number` or `json`, a
+key or id twice (`duplicate_key`, `duplicate_id`, naming both places), a bound passed
+(`too_many_flags`, `too_many_segments`, `too_many_members`, or `too_many_patterns` past
+500 `regex` conditions in all the rules together), or a `format_version` this release
+does not read (`format_version_unknown`, naming both versions). The bounds are read
+first. At most 100 places are listed; a last entry of type `more_problems` counts
+the rest. A row lists at most 20 reasons and 20 warnings; `more_reasons` and
+`more_warnings` count the rest.
+
+A body over 5 MiB answers `413`, and more than 10 imports a minute answer `429`. If an
+audit entry cannot be written, or the database ends the transaction, it answers `500`
+and nothing was changed.
+
+#### Warnings
+
+| `code` | When |
+|---|---|
+| `rebucketing` | The document places users with other functions than this installation (`bucketing`): a flag with a percentage from 1 to 99, or a split, reaches other users. `summary.rebucketed` counts them. |
+| `turns_on` | A replace turns a flag on in an environment where it is off. |
+| `raises_rollout` | A replace raises a flag's or a rule's percentage in an environment where it is on. |
+| `pattern` | A rule uses a pattern, in a document another tool wrote. |
+| `converted` | The document's `conversion` lists what was not converted, or converted with a difference: their counts. |
+| `name_exists` | A created segment has another segment's name here. |
+| `used_by_other_flags` | A replaced segment is used by flags that are not in the document: their keys. |
+| `members_added` | A replace adds user IDs to an ID-list segment: their count. |
+
+`turns_on` and `raises_rollout` name the flag's last safety rollback, if it had one: a
+file written before the rollback turns the flag back on, or raises it again.
+
+#### What it records
+
+Each flag and segment it creates or replaces writes the audit entries its own route
+writes, with the reason `Imported (<import_id>)`: a flag's create or update, each changed
+environment, and its prerequisites; a segment's create or update, with its members
+counted, never listed. A dry run, and a refused apply, keep none.
 
 ---
 

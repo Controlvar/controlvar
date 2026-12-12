@@ -177,6 +177,16 @@ INVENTORY = {
     ("PUT", f"{V1}/feature-flags/{{flag_id}}/prerequisites"): Audited(
         A.FEATURE_FLAG_UPDATE
     ),
+    # Importing a flag document (#2216): what the flag, environment,
+    # prerequisite and segment routes write, one entry per item it creates or
+    # replaces; a dry run keeps none.
+    ("POST", f"{V1}/feature-flags/import"): Audited(
+        A.FEATURE_FLAG_CREATE,
+        A.FEATURE_FLAG_UPDATE,
+        A.FEATURE_FLAG_ENVIRONMENT_UPDATE,
+        A.SEGMENT_CREATE,
+        A.SEGMENT_UPDATE,
+    ),
     # --- rollout schedules: an entry on the schedule's flag ------------------
     ("POST", f"{V1}/rollout-schedules/"): ROLLOUT,
     ("PUT", f"{V1}/rollout-schedules/{{schedule_id}}"): ROLLOUT,
@@ -416,7 +426,7 @@ def test_the_inventory_is_exact():
         f"unclassified: {sorted(found - set(INVENTORY))}; "
         f"gone: {sorted(set(INVENTORY) - found)}"
     )
-    assert len(INVENTORY) == 137
+    assert len(INVENTORY) == 138
 
 
 #: Where a flag's settings per environment are changed (#2011).

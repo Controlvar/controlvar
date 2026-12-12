@@ -39,14 +39,14 @@ Superusers (`is_superuser=True`) pass every permission check.
 
 | Permission | What a custom role or direct grant of it allows |
 |---|---|
-| `experiment (create)` | Create and clone experiments, including through LLM experiments. Also: read the global holdout, and manage exclusion groups (list, create, view, change other than their status, add and remove experiments). Create segments and library metrics (beta). |
+| `experiment (create)` | Create and clone experiments, including through LLM experiments. Also: read the global holdout, and manage exclusion groups (list, create, view, change other than their status, add and remove experiments). Create segments and library metrics (beta), including the segments a flag document import creates (beta). |
 | `experiment (read)` | Every built-in role already has it. It reads a library metric and which experiments' metrics were copied from it (beta) too. |
-| `experiment (update)` | Change, schedule, start, pause, complete, archive and annotate any experiment; trigger a bandit update; change LLM experiments; change segments and their members; change, archive and restore library metrics (beta); with `feature_flag (update)`, export every flag and segment as one document (beta); in the full profile, write the real-time counters. |
+| `experiment (update)` | Change, schedule, start, pause, complete, archive and annotate any experiment; trigger a bandit update; change LLM experiments; change segments and their members, including the segments a flag document import replaces (beta); change, archive and restore library metrics (beta); with `feature_flag (update)`, export every flag and segment as one document (beta); in the full profile, write the real-time counters. |
 | `experiment (delete)` | Delete draft experiments, and archive segments. |
 | `experiment (list)` | Every built-in role already has it. It lists the metric library (beta) too. |
-| `feature_flag (create)` | Create flags. |
+| `feature_flag (create)` | Create flags, including the flags a flag document import creates; it is enough to import a flag document (beta). |
 | `feature_flag (read)` | Every built-in role already has it. |
-| `feature_flag (update)` | Change any flag: on and off, targeting, values, rollout and rollout schedules, including bulk toggle, and its settings in each environment and promoting them (beta). It does not let anyone approve a change that an environment holds for approval. Also: create and use server-side SDK keys (API keys with the `sdk:ruleset` scope); assigning users in a batch with such a key also needs `experiment (update)`. With `experiment (update)`, export every flag and segment as one document (beta). |
+| `feature_flag (update)` | Change any flag: on and off, targeting, values, rollout and rollout schedules, including bulk toggle, and its settings in each environment and promoting them (beta). It does not let anyone approve a change that an environment holds for approval. Also: create and use server-side SDK keys (API keys with the `sdk:ruleset` scope); assigning users in a batch with such a key also needs `experiment (update)`. With `experiment (update)`, export every flag and segment as one document (beta). Import a flag document and replace the flags it names (beta). |
 | `feature_flag (delete)` | Delete any flag. |
 | `feature_flag (list)` | Every built-in role already has it. |
 | `audit_log (read)` | Read the audit log, including other users' entries, its statistics and each item's history. Without it, Developer and Viewer users read only their own entries. It does not give the compliance audit events, reports or exports. |

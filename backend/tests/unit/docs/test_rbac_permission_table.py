@@ -82,6 +82,18 @@ WORDS = {
         (("feature_flag", "update"), "export every flag and segment"),
         (("experiment", "update"), "export every flag and segment"),
     ],
+    # Importing a flag document (#2216): either flag pair admits the caller;
+    # each created or replaced flag or segment needs its own pair.
+    (E + "flag_import.py", "may_import"): [
+        (("feature_flag", "create"), "import a flag document"),
+        (("feature_flag", "update"), "Import a flag document"),
+    ],
+    (E + "flag_import.py", "import_flag_document"): [
+        (("feature_flag", "create"), "flags a flag document import creates"),
+        (("feature_flag", "update"), "replace the flags it names"),
+        (("experiment", "create"), "segments a flag document import creates"),
+        (("experiment", "update"), "segments a flag document import replaces"),
+    ],
     (E + "feature_flags.py", "activate_feature_flag"): [
         (("feature_flag", "update"), "on and off")
     ],

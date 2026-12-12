@@ -16,7 +16,7 @@ it is present), the migrations apart, and refuses these:
   ``import ... as``, or the model itself, alone or in a literal or a
   conditional, assigned, looped over or made a parameter's default;
 * these changes of a stored row, but for the one statement in each of the
-  service's two writers:
+  service's two writers and the flag document import's (``IMPORT_WRITERS``):
   - a statement that writes the model (``insert``, ``pg_insert``, ``update``
     or ``delete`` with it first), or a row constructed;
   - a query's ``update()`` or ``delete()``, on the model or on a name bound
@@ -77,6 +77,14 @@ WRITERS = {
     ("save_environment_setting", f"{TABLE} insert"),
     ("turn_off_environment_settings", f"{TABLE} update"),
 }
+
+#: The one other writer: importing a flag document (#2216) writes a created
+#: or replaced flag's staging and development rows in the import's own
+#: transaction, one upsert each, after the environment route's checks
+#: (``FlagEnvironmentUpdate`` and ``serving_errors``, through
+#: ``flag_document.check_flag``), with the route's entry.
+IMPORT = "backend/app/services/flag_document_import.py"
+IMPORT_WRITERS = {("_write_side_rows", f"{TABLE} insert")}
 
 #: The service's functions that answer stored rows.
 HAND_OUT = {"setting_of", "settings_of", "save_environment_setting"}
@@ -355,6 +363,7 @@ def test_the_settings_are_written_only_by_the_services_two_writers():
         for function, what in writes(tree)
     }
     expected = {(SERVICE, function, what) for function, what in WRITERS}
+    expected |= {(IMPORT, function, what) for function, what in IMPORT_WRITERS}
     assert found == expected, (
         f"another writer: {sorted(found - expected)}; gone: {sorted(expected - found)}"
     )

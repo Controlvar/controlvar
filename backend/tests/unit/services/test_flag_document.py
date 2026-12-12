@@ -830,15 +830,22 @@ def test_the_bounds():
         f"m{i:06d}" for i in range(MAX_MEMBERS + 1)
     )
     problems = validate_document(document)
-    (own,) = [p for p in problems if p["kind"] == "document"]
+    # The bounds are read first: past one, the document's problem is the
+    # only one.
+    (own,) = problems
+    assert own["kind"] == "document"
     assert [r["code"] for r in own["reasons"]] == [
         "too_many_flags",
         "too_many_segments",
         "too_many_members",
     ]
-    counts = own["reasons"][2]["segments"]
+    # Past the segments' own bound, the members' total alone.
+    assert "segments" not in own["reasons"][2]
+    del document["segments"][2:]
+    (own,) = validate_document(document)
+    counts = own["reasons"][-1]["segments"]
     assert counts[0] == {"id": LIST, "members": MAX_MEMBERS + 1}
-    assert len(counts) == MAX_SEGMENTS + 1
+    assert len(counts) == 1
 
 
 def test_every_code_is_in_the_one_constant():
