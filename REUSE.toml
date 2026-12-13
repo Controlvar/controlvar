@@ -6,11 +6,14 @@
 #   sdk/**  MIT          (sdk/LICENSE — the client SDKs and OpenFeature providers)
 #   **      Apache-2.0   (everything else: backend/, modules/, frontend/, docs/, ...)
 #
-# and two third-party files: GitHub's mark, MIT, by GitHub Inc.
-# (frontend/src/components/GitHubMark.tsx), and LaunchDarkly's SDK test
+# and three third-party files: GitHub's mark, MIT, by GitHub Inc.
+# (frontend/src/components/GitHubMark.tsx); LaunchDarkly's SDK test
 # harness evaluation cases, Apache-2.0, by Catamorphic, Co.
-# (backend/tests/unit/scripts/fixtures/launchdarkly/sdk-test-harness-server-side-eval.yml).
-# NOTICE lists both.
+# (backend/tests/unit/scripts/fixtures/launchdarkly/sdk-test-harness-server-side-eval.yml);
+# and Unleash's client specification test cases, Apache-2.0, by the authors
+# of Unleash/client-specification
+# (backend/tests/unit/scripts/fixtures/unleash/client-specification.txt).
+# NOTICE lists all three.
 #
 # `reuse lint` (in `make lint` and the `lint` CI job) checks that every file is
 # covered and that the licence texts in LICENSES/ match the identifiers used.
@@ -57,4 +60,17 @@ SPDX-License-Identifier = "MIT"
 path = ["backend/tests/unit/scripts/fixtures/launchdarkly/sdk-test-harness-server-side-eval.yml"]
 precedence = "closest"
 SPDX-FileCopyrightText = "2021 Catamorphic, Co."
+SPDX-License-Identifier = "Apache-2.0"
+
+# Unleash's client specification test cases: the files of specifications/ in
+# Unleash/client-specification at commit
+# c826473b5bce556ed7e2f2486536d3be225d9204 that its index lists, but for the
+# two delta API files, joined into one file, comment lines added, otherwise
+# unchanged (Apache-2.0; the repository's licence names no holder, so the
+# authors of the repository are credited). After the tables above, so that it
+# is the last matching table and wins for this one file.
+[[annotations]]
+path = ["backend/tests/unit/scripts/fixtures/unleash/client-specification.txt"]
+precedence = "closest"
+SPDX-FileCopyrightText = "The authors of Unleash/client-specification"
 SPDX-License-Identifier = "Apache-2.0"

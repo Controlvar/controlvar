@@ -1,7 +1,7 @@
-"""A converted LaunchDarkly file, imported (#2216, beta).
+"""Converted LaunchDarkly and Unleash files, imported (#2216, beta).
 
-``python -m backend.scripts.convert_flags launchdarkly`` converts the unit
-tests' LaunchDarkly fixtures; the document is then sent to
+``python -m backend.scripts.convert_flags launchdarkly`` and ``... unleash``
+convert the unit tests' fixtures; each document is then sent to
 ``POST /api/v1/feature-flags/import`` as a user sends it: a dry run, an
 apply, and a dry run again. Each request is a real one, with its own session
 (the import's own tests' client), on an installation with no flag and no
@@ -39,26 +39,44 @@ FIXTURES = (
 PLACED = {"bucket-flag", "button-color", "new-search"}
 #: The flag with a regular expression.
 PATTERNED = {"search-ranking"}
+#: The same for the Unleash fixtures.
+UNLEASH_FIXTURES = FIXTURES.parent / "unleash"
+UNLEASH_PLACED = {
+    "half-rollout",
+    "random-rollout",
+    "targeted-rollout",
+    "tenant-rollout",
+}
+UNLEASH_PATTERNED = {"pattern-gate"}
 
 
-@pytest.fixture(scope="module")
-def document():
+def _converted(tool: str, source: str, folder: Path):
     stdout, stderr = io.BytesIO(), io.StringIO()
     code = convert_flags.main(
         [
-            "launchdarkly",
+            tool,
             "--source",
-            "demo-project",
+            source,
             "--production",
-            str(FIXTURES / "production.json"),
+            str(folder / "production.json"),
             "--staging",
-            str(FIXTURES / "staging.json"),
+            str(folder / "staging.json"),
         ],
         stdout,
         stderr,
     )
     assert code == 0, stderr.getvalue()
     return json.loads(stdout.getvalue())
+
+
+@pytest.fixture(scope="module")
+def document():
+    return _converted("launchdarkly", "demo-project", FIXTURES)
+
+
+@pytest.fixture(scope="module")
+def unleash_document():
+    return _converted("unleash", "demo-unleash", UNLEASH_FIXTURES)
 
 
 @pytest.fixture
@@ -95,6 +113,34 @@ def test_a_converted_document_dry_runs_applies_and_is_then_unchanged(
     assert _flags_warned(answer, "rebucketing") == PLACED
     assert answer["summary"]["rebucketed"] == len(PLACED)
     assert _flags_warned(answer, "pattern") == PATTERNED
+    assert "converted" in {w["code"] for w in answer["warnings"]}
+
+    applied = _import(client, people["admin"], document, query="mode=apply")
+    assert applied.status_code == 200, applied.text
+    assert applied.json()["applied"] is True
+
+    again = _import(client, people["admin"], document).json()
+    assert {item["action"] for item in again["items"]} == {"unchanged"}
+    assert len(again["items"]) == count
+
+
+def test_a_converted_unleash_document_dry_runs_applies_and_is_then_unchanged(
+    people, client, unleash_document
+):
+    document = unleash_document
+    count = len(document["segments"]) + len(document["flags"])
+    assert count > 0
+
+    dry = _import(client, people["admin"], document)
+    assert dry.status_code == 200, dry.text
+    answer = dry.json()
+    assert answer["applied"] is False
+    assert len(answer["items"]) == count
+    assert {item["action"] for item in answer["items"]} == {"create"}
+    assert [item["reasons"] for item in answer["items"]] == [[]] * count
+    assert _flags_warned(answer, "rebucketing") == UNLEASH_PLACED
+    assert answer["summary"]["rebucketed"] == len(UNLEASH_PLACED)
+    assert _flags_warned(answer, "pattern") == UNLEASH_PATTERNED
     assert "converted" in {w["code"] for w in answer["warnings"]}
 
     applied = _import(client, people["admin"], document, query="mode=apply")

@@ -60,3 +60,4 @@ dependency only and its data is not redistributed by Controlvar.
 
   frontend/src/components/GitHubMark.tsx   GitHub's mark, Primer Octicons mark-github-16, MIT, Copyright (c) GitHub Inc. (LICENSES/MIT.txt)
   backend/tests/unit/scripts/fixtures/launchdarkly/sdk-test-harness-server-side-eval.yml   LaunchDarkly SDK test harness evaluation cases (launchdarkly/sdk-test-harness at 5d9bd5a8), joined into one file, comment lines added, otherwise unchanged, Apache-2.0, Copyright 2021 Catamorphic, Co. (LICENSES/Apache-2.0.txt)
+  backend/tests/unit/scripts/fixtures/unleash/client-specification.txt   Unleash client specification test cases (Unleash/client-specification at c826473b), joined into one file, comment lines added, otherwise unchanged, Apache-2.0, The authors of Unleash/client-specification (LICENSES/Apache-2.0.txt)

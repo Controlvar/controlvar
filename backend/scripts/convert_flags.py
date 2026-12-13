@@ -1,15 +1,23 @@
 """
 Convert another tool's flags into a Controlvar flag document (beta, #2216)::
 
-    python -m backend.scripts.convert_flags launchdarkly --source <project> \\
-        --production <file> [--staging <file>] [--development <file>] \\
-        > controlvar-flags.json
+    python -m backend.scripts.convert_flags <launchdarkly|unleash> \\
+        --source <name> --production <file> [--staging <file>] \\
+        [--development <file>] > controlvar-flags.json
 
-Each file is one environment's SDK data from LaunchDarkly (its ``latest-all``
-answer, fetched with that environment's SDK key), named by the option of the
-Controlvar environment it becomes; a file's name is never read for it.
-``--source`` is the LaunchDarkly project's key: converted segment ids are made
-from it, so two projects never share one. An environment with no file is off
+Each file is one environment's data, named by the option of the Controlvar
+environment it becomes; a file's name is never read for it:
+
+* ``launchdarkly``: LaunchDarkly's SDK data (its ``latest-all`` answer,
+  fetched with that environment's SDK key), converted by
+  :mod:`backend.scripts.convert_launchdarkly`;
+* ``unleash``: Unleash's client API answer (``/api/client/features``,
+  fetched with that environment's backend token), converted by
+  :mod:`backend.scripts.convert_unleash`.
+
+``--source`` names where the files come from (the LaunchDarkly project's
+key, or a name for the Unleash instance): converted segment ids are made
+from it, so two sources never share one. An environment with no file is off
 for every flag.
 
 The document goes to stdout and the notes to stderr: the fixed warning first,
@@ -22,8 +30,10 @@ Exit codes:
 * 0 -- the document was written.
 * 2 -- a file or an option cannot be read: missing, more than
   :data:`MAX_INPUT_BYTES` together, not JSON, a number that is not finite, a
-  key twice in one object, nested deeper than :data:`MAX_DEPTH`, no
-  ``flags`` or no ``segments`` object; or Controlvar's settings cannot be
+  key twice in one object, nested deeper than :data:`MAX_DEPTH`, not the
+  tool's shape (LaunchDarkly: no ``flags`` or no ``segments`` object;
+  Unleash: no ``features`` list, a ``version`` other than 1 or 2, or
+  ``segments`` that is not a list); or Controlvar's settings cannot be
   loaded.
 * 3 -- the document would pass a bound of a flag document (1,000 flags, 200
   segments, 100,000 user ids, or :data:`MAX_REQUEST_BODY_SIZE` bytes, the
@@ -61,7 +71,7 @@ MAX_REQUEST_BODY_SIZE = 5 * 1024 * 1024
 MAX_NOTE_LINES = 100
 
 #: The tools this command converts from.
-TOOLS = ("launchdarkly",)
+TOOLS = ("launchdarkly", "unleash")
 #: The options, and the environment each file becomes.
 ENVIRONMENT_OPTIONS = {
     "--production": "production",
@@ -71,8 +81,12 @@ ENVIRONMENT_OPTIONS = {
 OPTIONS = ("--source", *ENVIRONMENT_OPTIONS)
 
 USAGE = (
-    "usage: python -m backend.scripts.convert_flags launchdarkly --source "
-    "<project> --production <file> [--staging <file>] [--development <file>]"
+    "usage: python -m backend.scripts.convert_flags <launchdarkly|unleash> "
+    "--source <name> --production <file> [--staging <file>] [--development <file>]"
+)
+SOURCE_RULE = (
+    "--source names where the files come from: 1 to 100 letters, digits, dots, "
+    "hyphens and underscores."
 )
 # The sentences of exit 2 and 1. They repeat no input.
 NOT_READABLE = "The {option} file cannot be read."
@@ -87,6 +101,11 @@ TOO_DEEP = "The {option} file nests deeper than {limit} levels."
 NOT_SDK_DATA = (
     "The {option} file is not LaunchDarkly's SDK data: it has no flags object or "
     "no segments object."
+)
+NOT_CLIENT_API = (
+    "The {option} file is not an answer of Unleash's client API "
+    "(/api/client/features): it has no features list, a version other than 1 or "
+    "2, or segments that are not a list."
 )
 NO_SETTINGS = (
     "Controlvar's settings could not be loaded. Run the converter with "
@@ -196,17 +215,13 @@ def parse_arguments(argv: Sequence[str]) -> Tuple[str, str, Dict[str, str]]:
     source = given.pop("--source", None)
     if source is None or "--production" not in given:
         raise Stop(2, USAGE)
-    # A LaunchDarkly project key.
+    # A LaunchDarkly project key, or a name for an Unleash instance.
     if not (
         0 < len(source) <= 100
         and source.isascii()
         and all(c.isalnum() or c in "._-" for c in source)
     ):
-        raise Stop(
-            2,
-            "--source is the LaunchDarkly project's key: 1 to 100 letters, digits, "
-            "dots, hyphens and underscores.",
-        )
+        raise Stop(2, SOURCE_RULE)
     files = {ENVIRONMENT_OPTIONS[option]: path for option, path in given.items()}
     return tool, source, files
 
@@ -244,6 +259,7 @@ def read_files(files: Mapping[str, str]) -> Dict[str, bytes]:
 
 
 def sdk_data(value: Any, option: str) -> Dict[str, Any]:
+    """LaunchDarkly's SDK data: a ``flags`` and a ``segments`` object."""
     if not (
         isinstance(value, dict)
         and isinstance(value.get("flags"), dict)
@@ -251,6 +267,25 @@ def sdk_data(value: Any, option: str) -> Dict[str, Any]:
     ):
         raise Stop(2, NOT_SDK_DATA.format(option=option))
     return value
+
+
+def client_api(value: Any, option: str) -> Dict[str, Any]:
+    """Unleash's client API answer: a ``features`` list, ``version`` 1 or 2,
+    and ``segments``, when given, a list."""
+    version = value.get("version") if isinstance(value, dict) else None
+    if not (
+        isinstance(value, dict)
+        and isinstance(value.get("features"), list)
+        and type(version) is int
+        and version in (1, 2)
+        and isinstance(value.get("segments", []), (list, type(None)))
+    ):
+        raise Stop(2, NOT_CLIENT_API.format(option=option))
+    return value
+
+
+#: Each tool's check of a parsed file.
+SHAPES = {"launchdarkly": sdk_data, "unleash": client_api}
 
 
 def _line(text: str) -> str:
@@ -261,29 +296,34 @@ def _line(text: str) -> str:
     )
 
 
-def _load():
-    """The converter and the release, imported only now: they load
+def _load(tool: str):
+    """The tool's converter and the release, imported only now: they load
     Controlvar's settings. Their log lines are not this command's output."""
     logging.getLogger().addHandler(logging.NullHandler())
     try:
         from backend.app.core.config import settings
         from backend.app.services.flag_document import serialise_document
-        from backend.scripts import convert_launchdarkly
+
+        if tool == "unleash":
+            from backend.scripts import convert_unleash as converter
+        else:
+            from backend.scripts import convert_launchdarkly as converter
     except Exception:
         raise Stop(2, NO_SETTINGS) from None
-    return convert_launchdarkly, serialise_document, settings.VERSION
+    return converter, serialise_document, settings.VERSION
 
 
 def run(argv: Sequence[str], stdout: BinaryIO, stderr: TextIO) -> int:
     """The command: the document on *stdout*, the notes on *stderr*."""
-    _, source, paths = parse_arguments(argv)
+    tool, source, paths = parse_arguments(argv)
     raw = read_files(paths)
+    shape = SHAPES[tool]
     files = {
-        environment: sdk_data(parse(data, _option(environment)), _option(environment))
+        environment: shape(parse(data, _option(environment)), _option(environment))
         for environment, data in raw.items()
     }
     del raw
-    converter, serialise_document, version = _load()
+    converter, serialise_document, version = _load(tool)
     over = converter.check_bounds(files)
     if over is not None:
         raise Stop(3, over)
@@ -328,15 +368,20 @@ def _note_line(note: Any) -> str:
 
 
 def _summary(conversion: Any) -> str:
+    """The last line. A tool whose data has no deleted items (Unleash)
+    gives ``deleted`` as ``None``, and the line does not mention them."""
     document = conversion.document
     not_converted = len(document["conversion"]["not_converted"])
     warned = len(document["conversion"]["warnings"]) - 1
-    deleted = sum(conversion.deleted.values())
-    return (
+    line = (
         f"Converted {len(document['flags']):,} flags and "
         f"{len(document['segments']):,} segments; {not_converted:,} items not "
-        f"converted, {warned:,} warnings; {deleted:,} deleted items skipped."
+        f"converted, {warned:,} warnings"
     )
+    if conversion.deleted is None:
+        return line + "."
+    deleted = sum(conversion.deleted.values())
+    return f"{line}; {deleted:,} deleted items skipped."
 
 
 def main(

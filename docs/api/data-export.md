@@ -542,6 +542,117 @@ either.
 
 On `1`, `2` and `3` nothing is written to standard output.
 
+### Converting from Unleash (beta)
+
+`python -m backend.scripts.convert_flags unleash` converts the answer of Unleash's client
+API into a flag document, which the import then reads. It reads the answer Unleash's
+server-side SDKs read, not a file from Unleash's export. Unleash's API calls its export
+deprecated. It runs on your machine and reads
+only the files you name; it sends nothing anywhere. Controlvar does not need your Unleash
+backend token: do not send it to Controlvar.
+
+Fetch each environment's answer with a backend token of that environment:
+
+```text
+curl -H "Authorization: <your backend token>" <your Unleash URL>/api/client/features > production.json
+```
+
+Then convert, naming your Unleash instance and the Controlvar environment of each file:
+
+```text
+python -m backend.scripts.convert_flags unleash --source <a name for your Unleash> \
+    --production production.json --staging staging.json > controlvar-flags.json
+```
+
+The options are LaunchDarkly's: `--production` is required, and an environment with no
+file is off for every flag. `--source` names the Unleash instance: each converted ID
+list's id is made from it, so converting again gives the same ids, and two instances
+never share one. A list's id also comes from its strategy's place in the list, so
+reordering a flag's strategies gives their lists new ids. Then run the import's dry run
+with `controlvar-flags.json`, and apply it. An environment that requires approval can
+make the import refuse a converted flag or segment with `approval_required`: see
+[When it answers 409 or 422](#when-it-answers-409-or-422).
+
+Every flag is a boolean flag, and keeps its Unleash name as its key. Keys are never
+renamed: your code calls a flag by its key. A name with a dot or a capital letter, such
+as `new.payment.flow` or `MyFeature`, is not a Controlvar key, and such a flag is not
+converted: rename it in Unleash and in your code, then convert again.
+
+Send Controlvar, as attributes, what your code sent in the `properties` of Unleash's
+context; Unleash's `userId` is the user's ID.
+
+What converts:
+
+- `enabled` is whether the flag is on in that environment.
+- Each strategy becomes a rule, in order, serving the flag to all the users it matches,
+  or to its `rollout` percentage of them: `default`, `userWithId` and `flexibleRollout`.
+  An empty list of strategies serves the flag to every user, as in Unleash.
+- A strategy serving no one (a rollout of 0) is dropped. One serving every user makes
+  the flag on for every user. A last strategy with no constraint and a rollout under 100
+  becomes the environment's percentage.
+- A `flexibleRollout` by another field serves only the users who send that field.
+- Constraints: `IN`, `NOT_IN`, `STR_CONTAINS`, `STR_STARTS_WITH`, `STR_ENDS_WITH`,
+  `NUM_EQ`, `NUM_GT`, `NUM_GTE`, `NUM_LT`, `NUM_LTE`, the five `SEMVER_` operators and
+  `REGEX`. The values of `IN`, `NOT_IN` and the `STR_` operators are trimmed and empty
+  ones dropped, as Unleash reads them. An inverted `IN` or `STR_CONTAINS`, and a
+  `NOT_IN`, also match a user who does not send the field, as in Unleash.
+- `userWithId`'s user IDs, and a constraint on `userId` with `IN` or `NOT_IN`, become
+  ID-list segments; Controlvar's rules match a user's ID only through a segment.
+- A segment's constraints are copied into each strategy that names it. Unleash sends
+  segments in either of two forms, and both give the same document.
+- A dependency on another flag being on becomes a prerequisite.
+
+Every document carries this warning, first in `conversion.warnings` and on standard error:
+
+> Unleash's client API sends no descriptions or tags: each flag's name is its key, and
+> neither is converted. Percentages place users differently than Unleash did. Four kinds
+> of condition can answer differently than in Unleash, which compares text: an attribute
+> sent as a list, a number, or true or false; a version with a v before it (v1.2.3),
+> which Controlvar reads and Unleash does not (a version with fewer than three parts,
+> such as 2.1, is read by neither); a number written in another way (0x10, 1_000 or inf)
+> or left empty, which the two read differently; and an attribute inside a nested object
+> or with a user, device or app prefix, which Controlvar also finds (a rule on country
+> matches {"user": {"country": "us"}} and user.country), while Unleash reads only the
+> field named, or the same name in properties.
+
+Converted with a warning: a percentage rollout at random or by another field
+(`stickiness`); a constraint matching a regular expression (Controlvar reads RE2);
+impression data; and a disabled strategy, which is not converted. Controlvar does not
+evaluate a regular expression against a value longer than 256 characters; such a
+request gets the flag disabled, with reason error, unless a strategy before it matches.
+
+Not converted, each with a sentence in `conversion.not_converted`:
+
+| In Unleash | Why |
+|---|---|
+| A name that is not a Controlvar key, such as `Checkout.V2` | Keys are never renamed. |
+| A flag missing from one of the files, or in one of them twice | Fetch every environment's file at the same time, then convert again. |
+| Dependencies that differ between the files | A flag's prerequisites are the same in every Controlvar environment. |
+| Variants, of a flag or of a strategy | A converted flag is a boolean flag. |
+| A strategy of another kind (`remoteAddress`, `applicationHostname`, a custom one), or an older gradual rollout above 0% | No equivalent with the same meaning. |
+| A strategy serving a percentage of its users before another strategy | Unleash tries the next strategy for the others; Controlvar's first matching rule decides. |
+| A rollout by session (`stickiness` `sessionId`) | A Controlvar request carries no session. |
+| A constraint that ignores case, compares dates (`DATE_AFTER`, `DATE_BEFORE`) or addresses (`IN_CIDR`), or inverts `STR_STARTS_WITH`, `STR_ENDS_WITH`, a number, a version or `REGEX` | No equivalent with the same meaning. |
+| A constraint on `environment`, `appName`, `sessionId`, `remoteAddress` or `currentTime` | An Unleash SDK fills these in itself; a Controlvar request carries only what your code sends. |
+| A constraint on `userId` other than `IN` or `NOT_IN`, a value of spaces only, a number that is not a plain decimal, or a version that is not a full version | No rule with the same meaning. |
+| A strategy naming a segment that is not in the file | Unleash serves such a strategy to no one. |
+| A dependency on another flag being off, or on its variants | A Controlvar prerequisite requires a flag to be on. |
+| A dependency on a flag that has dependencies of its own | Unleash serves such a flag to no one. |
+| No list of strategies, or every strategy disabled | Unleash serves a flag with no list of strategies to no one, and does not send a disabled strategy. |
+| A field the converter does not read | Check for a newer Controlvar release. |
+| Anything else the import would refuse | The sentence names the import's codes. |
+
+A flag that depends on a flag that is not converted is not converted either.
+
+| Exit code | When |
+|---|---|
+| `0` | The document was written. |
+| `2` | A file or an option cannot be read, as for LaunchDarkly, or a file has no `features` list, a `version` other than 1 or 2, or `segments` that is not a list. |
+| `3` | The document would pass a bound of a flag document: 1,000 flags, 200 segments, 100,000 user IDs, or 5 MiB. A segment's constraints count once in each strategy that names it, and the files' constraints hold at most 100,000 constraints, 250,000 values, 5 MiB of values and 500 regular expressions. |
+| `1` | The converter failed. |
+
+On `1`, `2` and `3` nothing is written to standard output.
+
 ---
 
 ## Report Endpoints
