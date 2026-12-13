@@ -204,7 +204,7 @@ text = "A visitor in the control gets \"action\": \"serve\": serve the page they
 by = ["test:modules/backend/tests/integration/split_url/test_split_url_assign_e2e.py::test_a_split_url_experiment_splits_its_visitors"]
 
 [[unit]]
-text = "The assign route gives each visitor the variant POST /api/v1/tracking/assign gives them, through that route's own code: one assignment row, one exposure on each visit, and the global holdout, mutual exclusion groups, targeting rules and bandit weights, as for any experiment."
+text = "The assign route gives each visitor the variant POST /api/v1/tracking/assign gives them, through that route's own code: one assignment row, one exposure on each visit, and the global holdout, mutual exclusion groups, targeting rules, traffic coverage and bandit weights, as for any experiment."
 by = [
     "test:modules/backend/tests/integration/split_url/test_split_url_assign_e2e.py::test_the_variant_seen_is_the_variant_counted",
     "test:modules/backend/tests/integration/split_url/test_split_url_assign_e2e.py::test_exposures_are_exact",
@@ -212,13 +212,15 @@ by = [
     "test:modules/backend/tests/integration/split_url/test_split_url_assign_e2e.py::test_a_visitor_targeting_excludes_is_served_and_not_recorded",
     "test:modules/backend/tests/integration/split_url/test_split_url_assign_e2e.py::test_a_bandit_sends_new_visitors_by_its_weights",
     "test:modules/backend/tests/integration/split_url/test_split_url_assign_contract.py::test_the_route_resolves_every_dependency_tracking_assign_declares",
+    "test:modules/backend/tests/integration/split_url/test_split_url_coverage.py::test_a_person_and_a_crawler_outside_coverage_both_get_the_control",
 ]
 
 [[unit]]
-text = "A visitor the global holdout, a mutual exclusion group or the targeting rules keep out is served the page they asked for, and nothing is recorded for them."
+text = "A visitor the global holdout, a mutual exclusion group, the targeting rules or the experiment's traffic coverage keep out is served the page they asked for, and nothing is recorded for them."
 by = [
     "test:modules/backend/tests/integration/split_url/test_split_url_assign_e2e.py::test_split_url_experiments_honour_the_global_holdout",
     "test:modules/backend/tests/integration/split_url/test_split_url_assign_e2e.py::test_a_visitor_targeting_excludes_is_served_and_not_recorded",
+    "test:modules/backend/tests/integration/split_url/test_split_url_coverage.py::test_a_person_and_a_crawler_outside_coverage_both_get_the_control",
 ]
 
 [[unit]]
@@ -368,6 +370,14 @@ text = "targeting | A new visitor the experiment's targeting rules exclude; serv
 by = ["test:modules/backend/tests/integration/split_url/test_split_url_assign_e2e.py::test_a_visitor_targeting_excludes_is_served_and_not_recorded"]
 
 [[unit]]
+text = "coverage | A new visitor outside the experiment's traffic coverage; served, nothing recorded"
+by = [
+    "test:modules/backend/tests/integration/split_url/test_split_url_coverage.py::test_a_person_and_a_crawler_outside_coverage_both_get_the_control",
+    "test:modules/backend/tests/integration/split_url/test_split_url_coverage.py::test_a_person_outside_coverage_is_reported_as_not_enrolled_by_the_integration",
+    "test:modules/backend/tests/integration/split_url/test_split_url_assign_contract.py::test_coverage_follows_targeting_in_the_reasons_and_the_description",
+]
+
+[[unit]]
 text = "draft | The experiment is a draft; everyone is served, nothing recorded"
 by = ["test:modules/backend/tests/integration/split_url/test_split_url_assign_e2e.py::test_an_experiment_that_is_not_running_serves_everyone"]
 
@@ -391,8 +401,11 @@ by = [
 ]
 
 [[unit]]
-text = "bot | A crawler; answered as a new visitor with that id would be, and nothing recorded"
-by = ["test:modules/backend/tests/integration/split_url/test_split_url_assign_e2e.py::test_a_crawler_is_answered_as_a_new_visitor_and_recorded_nowhere"]
+text = "bot | A crawler; answered as a new visitor with that id would be (the control when the id is outside the traffic coverage), and nothing recorded"
+by = [
+    "test:modules/backend/tests/integration/split_url/test_split_url_assign_e2e.py::test_a_crawler_is_answered_as_a_new_visitor_and_recorded_nowhere",
+    "test:modules/backend/tests/integration/split_url/test_split_url_coverage.py::test_a_crawler_outside_coverage_is_served_the_control_and_recorded_nowhere",
+]
 
 [[unit]]
 text = "The route answers in this order: 404 for a key no experiment has; 400 for an experiment that is not a split URL experiment, or has no split_url_config; 409 for a stored split_url_config that breaks the rules; then not_entry; then, for an active experiment, bot; then the assignment."
@@ -687,15 +700,19 @@ by = [
 ]
 
 [[unit]]
-text = "Kept out by the global holdout, a mutual exclusion group or targeting rules | The page they asked for; nothing recorded"
+text = "Kept out by the global holdout, a mutual exclusion group, targeting rules or traffic coverage | The page they asked for; nothing recorded"
 by = [
     "test:modules/backend/tests/integration/split_url/test_split_url_assign_e2e.py::test_split_url_experiments_honour_the_global_holdout",
     "test:modules/backend/tests/integration/split_url/test_split_url_assign_e2e.py::test_a_visitor_targeting_excludes_is_served_and_not_recorded",
+    "test:modules/backend/tests/integration/split_url/test_split_url_coverage.py::test_a_person_outside_coverage_is_reported_as_not_enrolled_by_the_integration",
 ]
 
 [[unit]]
-text = "A crawler | What a new visitor with its id would see; nothing recorded"
-by = ["test:modules/backend/tests/integration/split_url/test_split_url_assign_e2e.py::test_a_crawler_is_answered_as_a_new_visitor_and_recorded_nowhere"]
+text = "A crawler | What a new visitor with its id would see, the control outside the traffic coverage; nothing recorded"
+by = [
+    "test:modules/backend/tests/integration/split_url/test_split_url_assign_e2e.py::test_a_crawler_is_answered_as_a_new_visitor_and_recorded_nowhere",
+    "test:modules/backend/tests/integration/split_url/test_split_url_coverage.py::test_a_crawler_outside_coverage_is_served_the_control_and_recorded_nowhere",
+]
 
 [[unit]]
 text = "Cookies blocked | Each visit is a new visitor, with a new assignment"
@@ -885,10 +902,11 @@ by = [
 ]
 
 [[unit]]
-text = "It checks no eligibility rule: a visitor the global holdout, a mutual exclusion group or the targeting rules keep out is served the control page by the assign route instead."
+text = "It checks no eligibility rule: a visitor the global holdout, a mutual exclusion group, the targeting rules or the traffic coverage keep out is served the control page by the assign route instead."
 by = [
     "test:modules/backend/tests/integration/split_url/test_split_url_assign_e2e.py::test_split_url_experiments_honour_the_global_holdout",
     "test:modules/backend/tests/integration/split_url/test_split_url_assign_e2e.py::test_a_visitor_targeting_excludes_is_served_and_not_recorded",
+    "test:modules/backend/tests/integration/split_url/test_split_url_coverage.py::test_the_preview_ignores_coverage",
 ]
 
 [[unit]]

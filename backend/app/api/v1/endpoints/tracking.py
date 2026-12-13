@@ -404,11 +404,13 @@ async def assign_user_to_experiment(
     paused or resumed.
 
     New users are first checked for eligibility: the global holdout, the
-    experiment's mutual exclusion group and its targeting rules (evaluated
+    experiment's mutual exclusion group, its targeting rules (evaluated
     against ``context``; top-level keys also answer ``user.<key>`` /
-    ``device.<key>`` / ``app.<key>``).  Ineligible users receive HTTP 200 with
-    the control variant, ``assigned: false`` and ``reason`` set to
-    ``holdout`` | ``mutual_exclusion`` | ``targeting``; nothing is recorded
+    ``device.<key>`` / ``app.<key>``) and, last, its traffic coverage (beta;
+    ``coverage_percentage``, a hash of the user id and the experiment's key).
+    Ineligible users receive HTTP 200 with the control variant,
+    ``assigned: false`` and ``reason`` set to ``holdout`` |
+    ``mutual_exclusion`` | ``targeting`` | ``coverage``; nothing is recorded
     for them.  Existing assignments are always returned as-is.
 
     An experiment that is not ACTIVE (a draft, or paused, completed or
@@ -534,7 +536,7 @@ def assign_one(request: AssignmentRequest, db: Session) -> VariantAssignmentResp
         )
 
         # Create response.  Ineligible users (holdout / mutual exclusion /
-        # targeting) get the control variant with assigned=False.
+        # targeting / coverage) get the control variant with assigned=False.
         return VariantAssignmentResponse(
             experiment_key=request.experiment_key,
             user_id=request.user_id,
@@ -624,8 +626,9 @@ async def assign_users_to_experiment_batch(
     Each user gets what ``POST /api/v1/tracking/assign`` would give them, with
     the bandit weights read at the start of the request: the same eligibility
     checks for a new user (global holdout, mutual exclusion group, targeting
-    rules against that user's ``context``) and the same sticky answer for a
-    user already assigned. Users are processed in request order and each new
+    rules against that user's ``context``, traffic coverage) and the same
+    sticky answer for a user already assigned. ``counts`` has a key for each
+    of the five ``reason`` values a user of an ACTIVE experiment can get. Users are processed in request order and each new
     assignment is committed on its own, as N single calls would be. For an
     experiment that balances within groups, the same list sent in another
     order can split differently; each user keeps the variant they got.

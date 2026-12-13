@@ -80,6 +80,7 @@ AUDIT_VALUE_FIELDS: Dict[EntityType, Tuple[str, ...]] = {
         "confidence_level",
         "sequential_testing_enabled",
         "bayesian_enabled",
+        "coverage_percentage",
     ),
     EntityType.USER: ("username", "role", "is_active", "is_superuser"),
     EntityType.API_KEY: ("name", "scopes", "expires_at", "user_id", "environment"),

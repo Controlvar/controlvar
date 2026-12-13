@@ -63,6 +63,7 @@ REASONS = (
     "holdout",
     "mutual_exclusion",
     "targeting",
+    "coverage",
     "draft",
     "paused",
     "completed",
@@ -196,8 +197,8 @@ class SplitUrlAssignResponse(BaseModel):
     reason: str = Field(
         ...,
         description=(
-            "assigned | holdout | mutual_exclusion | targeting, the status of an "
-            "experiment that is not ACTIVE (draft | paused | completed | "
+            "assigned | holdout | mutual_exclusion | targeting | coverage, the "
+            "status of an experiment that is not ACTIVE (draft | paused | completed | "
             "archived), not_entry (the host and path are not the experiment's "
             "control URL's; nothing recorded) or bot (a crawler; nothing recorded)"
         ),
@@ -322,12 +323,13 @@ async def assign_split_url_visitor(
        (without case or port) and the path (without one trailing ``/``) are
        not the control URL's.
     3. For an ACTIVE experiment and a crawler's User-Agent: the variant a new
-       visitor with that id would get, reason ``bot``, nothing recorded.
+       visitor with that id would get, or the control when the id is outside
+       the experiment's traffic coverage, reason ``bot``, nothing recorded.
     4. Otherwise ``POST /api/v1/tracking/assign``'s answer: ``redirect`` to the
        variant's URL for a visitor assigned to a variant that is not the
        control, else ``serve`` with that route's reason (``assigned``,
-       ``holdout``, ``mutual_exclusion``, ``targeting``, or the status of an
-       experiment that is not ACTIVE).
+       ``holdout``, ``mutual_exclusion``, ``targeting``, ``coverage``, or the
+       status of an experiment that is not ACTIVE).
 
     ``location`` is the variant's stored URL, with ``query`` added when the
     variant is on the control URL's host.

@@ -43,6 +43,7 @@ from typing import List, Optional
 import pytest
 
 from backend.app.schemas.split_url_config import normalize_host, normalize_path
+from modules.backend.app.api.v1.endpoints.split_url_routing import REASONS
 from modules.backend.tests.integration.split_url import controlvar_split_url as ref
 from modules.backend.tests.unit.split_url_router.harness import (
     REDIRECT,
@@ -178,14 +179,37 @@ def test_the_cookie_does_not_rest_on_the_internal_header():
         ({**SERVE, "reason": "holdout"}, "not-enrolled"),
         ({**SERVE, "reason": "targeting"}, "not-enrolled"),
         ({**SERVE, "reason": "mutual_exclusion"}, "not-enrolled"),
+        ({**SERVE, "reason": "coverage"}, "not-enrolled"),
         ({**SERVE, "reason": "paused"}, "served"),
         ({**SERVE, "reason": "bot"}, "served"),
     ],
-    ids=["assigned", "holdout", "targeting", "mutual-exclusion", "paused", "bot"],
+    ids=[
+        "assigned",
+        "holdout",
+        "targeting",
+        "mutual-exclusion",
+        "coverage",
+        "paused",
+        "bot",
+    ],
 )
 def test_a_served_entry_page_names_its_outcome(assign, outcome):
     delivery = deliver(make_router(FakeApi(assign=assign)), viewer_request())
     assert delivery.header("X-Split-URL") == outcome
+
+
+#: The route's reasons that mean the visitor was kept out: the four
+#: eligibility checks' and not_entry (#1932 added coverage).
+KEPT_OUT = {"holdout", "mutual_exclusion", "targeting", "coverage", "not_entry"}
+
+
+def test_both_copies_report_every_reason_that_keeps_a_visitor_out():
+    """The router and the reference integration each list the reasons that
+    mean "not enrolled". A reason left out of one of them reports a visitor
+    kept out by it as served, in that copy only."""
+    assert KEPT_OUT <= set(REASONS)
+    assert router_module.NOT_ENROLLED == KEPT_OUT
+    assert ref.NOT_ENROLLED == KEPT_OUT
 
 
 def test_x_split_url_takes_exactly_five_values():

@@ -107,8 +107,10 @@ FULL_MODEL_COUNT = 160
 #: tags, rollback_percentage, is_active and environment (6).
 #: #2213 added 6 to both: name, description and event_name on
 #: LibraryMetricCreate and LibraryMetricUpdate.
-CORE_BEFORE_COUNT = 131
-FULL_BEFORE_COUNT = 138
+#: #1932 added 2 to both: coverage_percentage on ExperimentCreate and
+#: ExperimentUpdate (the update's also refuses null).
+CORE_BEFORE_COUNT = 133
+FULL_BEFORE_COUNT = 140
 
 PROBES = ({}, [], False, None)
 

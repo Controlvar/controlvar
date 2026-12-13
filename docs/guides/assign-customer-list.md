@@ -97,7 +97,7 @@ jq -c .counts <<<"$RESULT"
 <!-- expect: "assigned":2 -->
 <!-- expect: "targeting":1 -->
 
-It prints `{"assigned":2,"holdout":0,"mutual_exclusion":0,"targeting":1}`. The response also
+It prints `{"assigned":2,"holdout":0,"mutual_exclusion":0,"targeting":1,"coverage":0}`. The response also
 has `assignments`, one entry per user in the order sent, and `variants`, each variant's name
 and configuration by id.
 
@@ -117,6 +117,7 @@ experience to show them, and nothing is recorded for them:
 | `holdout` | The user is in the global holdout, which sees no experiment | Nothing: show the control |
 | `mutual_exclusion` | The user is enrolled in, or hashed to, another experiment of the same mutual exclusion group | Nothing: show the control |
 | `targeting` | The user's `context` does not match the experiment's targeting rules | Send the attributes your rules use in each user's `context` |
+| `coverage` | The user is outside the experiment's [traffic coverage](../api/endpoints.md#traffic-coverage-beta), the share of eligible users it enrols | Nothing: show the control |
 
 ## Join variants to your list
 

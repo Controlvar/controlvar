@@ -24,9 +24,11 @@ def _experiment(**overrides) -> Experiment:
         "updated_at": now,
         "optimization_type": "fixed",
         "sequential_testing_enabled": False,
-        # NOT NULL with a server default: every stored row has both (#580).
+        # NOT NULL with a server default: every stored row has both (#580),
+        # and its traffic coverage (#1932).
         "correction_method": "benjamini_hochberg",
         "confidence_level": 0.95,
+        "coverage_percentage": 100,
     }
     fields.update(overrides)
     return Experiment(**fields)
@@ -85,3 +87,27 @@ def test_the_stored_correction_settings_reach_the_response():
     response = ExperimentResponse(**data)
     assert response.correction_method.value == "none"
     assert response.confidence_level == 0.90
+
+
+@pytest.mark.unit
+@pytest.mark.regression
+def test_the_stored_coverage_reaches_the_response():
+    """#1932: 37 is not the response default, so a dict that left it out
+    would report 100 over a stored coverage."""
+    data = ExperimentService(MagicMock())._experiment_to_dict(
+        _experiment(coverage_percentage=37)
+    )
+    assert data["coverage_percentage"] == 37
+    assert ExperimentResponse(**data).coverage_percentage == 37
+
+
+@pytest.mark.unit
+def test_a_row_without_a_coverage_is_refused_not_read_as_100():
+    """The dict reads the column, with no default of its own: a row object
+    that holds no value fails the response's check instead of reporting
+    100."""
+    data = ExperimentService(MagicMock())._experiment_to_dict(
+        _experiment(coverage_percentage=None)
+    )
+    with pytest.raises(ValueError):
+        ExperimentResponse(**data)
