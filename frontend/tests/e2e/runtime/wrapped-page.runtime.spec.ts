@@ -271,6 +271,10 @@ test("an editor frame that never leaves the site's origin gets no claim", async 
   dispatchEvent(new MessageEvent("message", { data: { cv: 1, type: "hello" }, origin: "${EDITOR}", source: win }));
 })();`;
   const site = await routeSite(page, visualPackage, { pages: { "/a/b": html(`${snippet()}<script>${stay}</script>`, "<p>page</p>") } });
+  // The panel's address never answers here (#2529). Routes run newest first, so this one wins over
+  // routeSite's, and the frame's navigation to the editor's origin cannot commit before the page's
+  // stop() cancels it. Answered, it sometimes committed first and the frame's address could not be read.
+  await page.route(`${EDITOR}/**`, () => undefined);
   await page.goto(`${SITE}/a/b#controlvar-editor=${newTicket()}`, { waitUntil: "load" });
   const state = await afterClaim(page);
   expect(site.api.map((call) => call.path), "requests").toEqual([CLAIM_PATH]);
