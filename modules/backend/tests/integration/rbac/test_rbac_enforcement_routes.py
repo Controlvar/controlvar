@@ -24,8 +24,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from backend.app.core.permissions import ROLE_PERMISSIONS, Action, ResourceType
+from backend.app.models.audit_log import AuditLog
 from backend.app.models.experiment import Experiment, ExperimentStatus
 from backend.app.models.feature_flag import FeatureFlag, FeatureFlagStatus
+from backend.app.models.segment import Segment, SegmentStatus
 from backend.app.models.user import User, UserRole
 from backend.tests.integration.api.route_helpers import (
     api_client,
@@ -259,6 +261,117 @@ def test_a_grant_of_flag_update_admits_the_environment_update(
         assert response.status_code == 403, (
             f"{label}: expected 403, got {response.status_code}: {response.text[:300]}"
         )
+
+
+SEGMENTS = f"{V1}/segments"
+SEGMENT_RULES = {
+    "logical_operator": "AND",
+    "groups": [
+        {
+            "logical_operator": "AND",
+            "conditions": [
+                {"attribute": "country", "operator": "equals", "value": "US"}
+            ],
+        }
+    ],
+}
+#: The pair each segment save checks.
+SEGMENT_SAVES = {"create": ("experiment", "create"), "update": ("experiment", "update")}
+
+
+def _segment_name() -> str:
+    return f"{TAG} segment {uuid.uuid4().hex[:8]}"
+
+
+@pytest.fixture
+def segment(db_session, owner):
+    """A segment *owner* holds; every segment the test saved is removed after."""
+    row = Segment(
+        name=_segment_name(),
+        kind="rules",
+        rules=SEGMENT_RULES,
+        status=SegmentStatus.ACTIVE,
+        owner_id=owner.id,
+    )
+    db_session.add(row)
+    db_session.commit()
+    yield row
+    db_session.rollback()
+    ids = [
+        r.id
+        for r in db_session.query(Segment.id).filter(
+            Segment.name.like(f"{TAG} segment %")
+        )
+    ]
+    db_session.query(AuditLog).filter(AuditLog.entity_id.in_(ids)).delete(
+        synchronize_session=False
+    )
+    db_session.query(Segment).filter(Segment.id.in_(ids)).delete(
+        synchronize_session=False
+    )
+    db_session.commit()
+
+
+def _holds(role: UserRole, pair: Tuple[str, str], state: str, wanted) -> bool:
+    """Whether *role*, with *state* planted for *pair*, holds *wanted*."""
+    if _base_holds(role, wanted):
+        return True
+    if state in ACTIVE_STATES:
+        return wanted == pair
+    # A custom role holding every pair but the planted one.
+    return state == "every-other-pair" and wanted != pair
+
+
+@pytest.mark.parametrize(
+    "role, save, state",
+    [
+        pytest.param(role, save, state, id=f"{role.value}-{save}-{state}")
+        for role in ACTORS
+        for save in SEGMENT_SAVES
+        for state in STATES
+    ],
+)
+def test_a_grant_of_experiment_create_or_update_admits_the_segment_save(
+    client, db_session, segment, role, save, state
+):
+    """``POST /segments`` checks experiment (create) and
+    ``PUT /segments/{segment_id}`` experiment (update), before the body: a
+    grant of the one admits its save and not the other, and a caller a save
+    admits gets the 422 for a name too short where a refused one gets 403."""
+    pair = SEGMENT_SAVES[save]
+    actor = make_user(db_session, role, tag=TAG)
+    plant(db_session, actor.id, pair, state, TAG)
+    headers = auth(actor)
+    one = f"{SEGMENTS}/{segment.id}"
+    answers = {
+        ("create", "valid body"): client.post(
+            SEGMENTS,
+            headers=headers,
+            json={"name": _segment_name(), "rules": SEGMENT_RULES},
+        ),
+        ("create", "name too short"): client.post(
+            SEGMENTS, headers=headers, json={"name": "x", "rules": SEGMENT_RULES}
+        ),
+        ("update", "valid body"): client.put(
+            one, headers=headers, json={"description": "changed through a grant"}
+        ),
+        ("update", "name too short"): client.put(
+            one, headers=headers, json={"name": "x"}
+        ),
+    }
+    saved = {"create": 201, "update": 200}
+    expected = {
+        (route, case): (
+            (saved[route] if case == "valid body" else 422)
+            if _holds(role, pair, state, SEGMENT_SAVES[route])
+            else 403
+        )
+        for route, case in answers
+    }
+    got = {key: response.status_code for key, response in answers.items()}
+    assert got == expected, f"{role.value}, {save} {state}: " + "; ".join(
+        f"{k}: {r.text[:200]}" for k, r in answers.items()
+    )
 
 
 def test_the_positive_control_admin_is_admitted_everywhere(client, db_session, owner):
