@@ -90,6 +90,12 @@ changes nothing.
   has a name, an event, a threshold, an action (**Alert only**, the default, or **Alert and roll
   back**) and the users each group needs (1000 by default), with **+ Add guardrail** up to 10.
   On create they are sent with the stages.
+- **Fill a guardrail from the library** lists the
+  [metric library](../guides/user-guide.md#metric-library-beta)'s conversion metrics that have
+  no conversion window, and adds a guardrail with the library metric's name, event and whether
+  lower is better; you set its threshold, action (**Alert only** first) and users. The
+  guardrail is a copy: it keeps no link to the library metric, so a later change to that metric
+  does not change it.
 - On a draft or paused schedule, **Edit stages** shows them with **Save guardrails**, which
   sends every guardrail in the form and replaces all the stored ones: each starts again, not
   checked yet, and one that has acted can act again. **Edit stages** offers the metric-based

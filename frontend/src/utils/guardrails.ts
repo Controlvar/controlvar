@@ -8,6 +8,7 @@
  */
 import type { GuardrailSettings, MetricGuardrail } from '@/types/experiments';
 import type { RolloutGuardrail } from '@/services/featureFlags';
+import type { LibraryMetric } from '@/services/metricLibrary';
 import type { RolloutGuardrailSettings } from '@/services/rolloutSchedules';
 import { parseApiTimestamp } from '@/utils/apiTimestamp';
 
@@ -17,6 +18,13 @@ import { parseApiTimestamp } from '@/utils/apiTimestamp';
 export const METRIC_GUARDRAIL_ACTIONS = ['alert', 'pause'] as const;
 /** A rollout guardrail's actions, in the order offered; `RolloutGuardrailSettings.action` in the API. */
 export const ROLLOUT_GUARDRAIL_ACTIONS = ['alert', 'roll_back'] as const;
+/**
+ * The metric types a rollout guardrail takes: equal to the API's
+ * `RolloutGuardrailSettings.metric_type` enum, which the server builds from
+ * the tuple it refuses every other type with (a test holds the two equal).
+ * A request sends its one member; a second would need the form to hold a type.
+ */
+export const ROLLOUT_GUARDRAIL_METRIC_TYPES = ['conversion'] as const;
 /** The action every new guardrail starts with, in both forms. */
 export const DEFAULT_GUARDRAIL_ACTION = 'alert';
 
@@ -254,6 +262,12 @@ export interface RolloutGuardrailDraft {
   min_users: string;
   /** The stored guardrail it was read from: an untouched box sends its number back. */
   stored?: Pick<RolloutGuardrailSettings, 'max_harm_percent' | 'min_users'>;
+  /**
+   * The library metric's name, when a pick from the metric library filled it:
+   * shown under it while the form is open. It travels with the guardrail, so
+   * a removal above it cannot move the line to another one; it is never sent.
+   */
+  fromLibrary?: string;
 }
 
 export const EMPTY_ROLLOUT_GUARDRAIL: RolloutGuardrailDraft = {
@@ -327,11 +341,54 @@ export function rolloutGuardrailRequest(d: RolloutGuardrailDraft): RolloutGuardr
   return {
     name: d.name.trim(),
     event_name: d.event_name.trim(),
-    metric_type: 'conversion',
+    metric_type: ROLLOUT_GUARDRAIL_METRIC_TYPES[0],
     lower_is_better: d.lower_is_better,
     max_harm_percent: settingFrom(d.threshold, d.stored?.max_harm_percent, parseThreshold) as number,
     action: d.action as RolloutGuardrailSettings['action'],
     min_users: settingFrom(d.min_users, d.stored?.min_users, parseMinUsers) as number,
+  };
+}
+
+// --- a rollout guardrail filled from the metric library (beta) --------------------
+
+/**
+ * How a rollout guardrail takes each field of a library metric
+ * (`LibraryMetricResponse`): copied into the new guardrail; offered only when
+ * null; not copied; or the library's own record. A test holds every field of
+ * the API's schema in exactly one of these.
+ */
+export const ROLLOUT_LIBRARY_FIELDS = {
+  carried: ['name', 'event_name', 'metric_type', 'lower_is_better'],
+  offeredOnlyWhenNull: ['conversion_window_hours'],
+  notCarried: ['description'],
+  record: ['id', 'archived', 'archived_at', 'experiment_count', 'created_at', 'updated_at'],
+} as const;
+
+/**
+ * Whether the schedule form offers a library metric: not archived, no
+ * conversion window, and a type a rollout guardrail takes.
+ */
+export function offeredForRollout(metric: LibraryMetric): boolean {
+  return (
+    !metric.archived &&
+    metric.conversion_window_hours === null &&
+    (ROLLOUT_GUARDRAIL_METRIC_TYPES as readonly string[]).includes(metric.metric_type)
+  );
+}
+
+/**
+ * A new guardrail filled from a library metric: its name, event and whether
+ * lower is better; the threshold blank, Alert only and 1000 users, as any new
+ * guardrail. The description is not copied, and no link to the library
+ * metric is kept or sent: the guardrail is a copy.
+ */
+export function rolloutGuardrailFromLibrary(metric: LibraryMetric): RolloutGuardrailDraft {
+  return {
+    ...EMPTY_ROLLOUT_GUARDRAIL,
+    name: metric.name,
+    event_name: metric.event_name,
+    lower_is_better: metric.lower_is_better,
+    fromLibrary: metric.name,
   };
 }
 

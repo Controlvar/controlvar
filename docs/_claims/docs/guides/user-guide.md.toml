@@ -702,6 +702,13 @@ by = [
 ]
 
 [[unit]]
+text = "A rollout schedule's guardrail can be filled from the library too: see Gradual rollouts."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-rollout-library.test.tsx::adds a guardrail with the name, event and direction; the threshold blank, Alert only and 1000 users",
+    "test:frontend/src/tests/pages/feature-flag-rollout-library.test.tsx::%s gets it in the create form, beside + Add guardrail",
+]
+
+[[unit]]
 text = "Changing or archiving a library metric changes no experiment that uses it."
 by = ["test:backend/tests/integration/api/test_metric_library_copies.py::test_changing_and_archiving_a_library_metric_moves_no_byte_of_an_experiment"]
 

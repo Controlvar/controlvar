@@ -289,6 +289,21 @@ text = "On create they are sent with the stages."
 by = ["test:frontend/src/tests/pages/feature-flag-rollout-guardrails.test.tsx::sends the guardrails with the stages in one POST: all seven settings, a RolloutScheduleCreate"]
 
 [[unit]]
+text = "Fill a guardrail from the library lists the metric library's conversion metrics that have no conversion window, and adds a guardrail with the library metric's name, event and whether lower is better; you set its threshold, action (Alert only first) and users."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-rollout-library.test.tsx::only a conversion metric with no conversion window: not one with a window, another type or an archived one",
+    "test:frontend/src/tests/pages/feature-flag-rollout-library.test.tsx::adds a guardrail with the name, event and direction; the threshold blank, Alert only and 1000 users",
+    "test:frontend/src/tests/pages/feature-flag-rollout-library.test.tsx::Create refuses it while its threshold is blank; with one, a single POST sends it with the stages, the seven settings and nothing of the library",
+]
+
+[[unit]]
+text = "The guardrail is a copy: it keeps no link to the library metric, so a later change to that metric does not change it."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-rollout-library.test.tsx::Create refuses it while its threshold is blank; with one, a single POST sends it with the stages, the seven settings and nothing of the library",
+    "test:frontend/src/tests/pages/feature-flag-rollout-library.test.tsx::on a %s schedule, a fill then Save guardrails sends every guardrail, the filled one too: exactly {guardrails}",
+]
+
+[[unit]]
 text = "On a draft or paused schedule, Edit stages shows them with Save guardrails, which sends every guardrail in the form and replaces all the stored ones: each starts again, not checked yet, and one that has acted can act again."
 by = [
     "test:frontend/src/tests/pages/feature-flag-rollout-guardrails.test.tsx::an unchanged save sends every guardrail, the stored numbers as stored: exactly {guardrails}",

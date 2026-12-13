@@ -602,6 +602,14 @@ by = [
 ]
 
 [[unit]]
+text = "A rollout schedule's guardrail from a library metric of another type, or with a conversion window | Not offered: a schedule's guardrail takes a conversion metric and has no window, so the schedule form lists only those library metrics. A guardrail filled from the library keeps no link to it: the library metric's page does not list the schedule."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-rollout-library.test.tsx::only a conversion metric with no conversion window: not one with a window, another type or an archived one",
+    "test:frontend/src/tests/pages/feature-flag-rollout-library.test.tsx::a library with none of them says which ones fill a guardrail, and links the library",
+    "test:frontend/src/tests/pages/feature-flag-rollout-library.test.tsx::Create refuses it while its threshold is blank; with one, a single POST sends it with the stages, the seven settings and nothing of the library",
+]
+
+[[unit]]
 text = "A metric with a conversion window reads each converting user's assignment time as well as their events, so its results take longer to compute."
 by = [
     "test:backend/tests/integration/api/test_metric_window_results.py::test_the_window_counts_exactly_these_users",

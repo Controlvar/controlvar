@@ -53,6 +53,46 @@ export const LIBRARY_COPY = {
   draftRepick: 'To use the new version, remove this metric and pick it again.',
 } as const;
 
+/** The words of a picker of library metrics: the experiment editor's, or the rollout schedule form's. */
+export interface LibraryPickerWords {
+  /** The button that opens it. */
+  open: string;
+  /** Its Add button. */
+  add: string;
+  /** Beside Add; it describes the select. */
+  note: string;
+  loadFailed: string;
+  empty: string;
+  /** The library has metrics, and the picker offers none of them. */
+  noneOffered: string;
+}
+
+/** The experiment editor's picker, which offers every library metric that is not archived. */
+export const EXPERIMENT_PICKER_WORDS: LibraryPickerWords = {
+  open: 'Add a metric from the library',
+  add: 'Add',
+  note: 'Adding copies it into this experiment.',
+  loadFailed: LIBRARY_COPY.pickerLoadFailed,
+  empty: LIBRARY_COPY.pickerEmpty,
+  noneOffered: LIBRARY_COPY.pickerEmpty,
+};
+
+/** The rollout schedule form's picker, beside "+ Add guardrail". */
+export const ROLLOUT_PICKER_WORDS: LibraryPickerWords = {
+  open: 'Fill a guardrail from the library',
+  add: 'Add from library',
+  note: 'Lists conversion metrics with no conversion window. Adding fills a new guardrail: set its threshold.',
+  loadFailed: "The metric library could not be loaded. You can still type a guardrail's name and event.",
+  empty: LIBRARY_COPY.pickerEmpty,
+  noneOffered:
+    'No library metric can fill a guardrail: a guardrail takes a conversion metric with no conversion window.',
+};
+
+/** The line under a guardrail a pick from the library filled. */
+export function fromLibraryLine(name: string): string {
+  return `From the library: ${name}.`;
+}
+
 /** The `detail.code` of the 409 for a name another library metric has. */
 export const NAME_TAKEN_CODE = 'library_metric_name_taken';
 
