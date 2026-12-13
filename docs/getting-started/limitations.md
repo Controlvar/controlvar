@@ -139,6 +139,18 @@ views a second is in that range.
 | An `event_id` sent by the SDK, so that an event sent again is stored once | The Java SDK sends one with every event ([Event ids](../sdk/java.md#event-ids)). The JavaScript SDK sends the `eventId` you give it and the Python SDK the `event_id` you give it ([JavaScript](../sdk/javascript.md#event-ids), [Python](../sdk/python.md#event-ids)). The React and React Native SDKs send an `event_id` with every event, from version 0.2.0 ([React](../sdk/react.md#event-ids), [React Native](../sdk/react-native.md#event-ids)). The .NET SDK sends an `event_id` with every event, from version 0.2.0 ([.NET](../sdk/dotnet.md#event-ids)). The Android SDK, which you build from a clone of this repository, sends an `event_id` with every event ([Android](../sdk/android.md#event-ids)). The Elixir SDK, which you build from this repository, sends an `event_id` with every event ([Elixir](../sdk/elixir.md#event-ids)). No other SDK has an `event_id` option: not the edge, Go, iOS, Flutter, PHP or Ruby SDK, nor the OpenFeature providers. Send an event that may be sent again to `POST /api/v1/tracking/track` or `POST /api/v1/tracking/batch` with its `event_id` ([#1543](https://github.com/Controlvar/controlvar/issues/1543)). |
 | An event tracked without an experiment key counted, however late it comes | In the Go, Java, .NET, Ruby, PHP, Elixir, iOS, Android, Flutter, React Native and edge SDKs, an event tracked without a key reaches only the experiments and flags still in that client's cache (5 minutes by default, 60 seconds in the edge SDK), and is not sent at all once they have expired. Pass the experiment key on a conversion that can come later. |
 
+## Flag relay (beta)
+
+| What you might expect | What happens instead |
+|---|---|
+| Every flag check answered by the flag relay while the server is down | The [flag relay](../self-hosting/flag-relay.md) answers only the flags its ruleset lets it answer. A flag with an operator only the server evaluates is forwarded, and so, with a server older than 0.51.0, is a flag with a split, a rule with its own value or a prerequisite; while the relay cannot reach the server those are answered `502` or `504`, as is every other request it forwards. A local-evaluation SDK that already holds the ruleset keeps answering from it. |
+| A key removed while the flag relay cannot reach the server stops working there at once | It keeps getting the relay's answers until the relay reaches the server again, unless `RELAY_MAX_STALE_SECONDS` is set. While the relay can reach the server, a removed key keeps them until the relay's next poll, about 30 seconds. |
+| A key created while the flag relay cannot reach the server answered by it | The relay forwards a key its list does not hold, so that key gets `502` or `504` until the relay reaches the server again. |
+| An API key's last use updated by every flag check | A check the flag relay answers itself never reaches the server, so it leaves the key's `last_used_at` as it was. |
+| Flag changes pushed to the flag relay | The relay polls the server, every 30 seconds by default; nothing is pushed to it. |
+| One flag relay for several environments | A relay answers only for the keys of its own key's environment, and forwards the others. Run one relay per environment. |
+| The visual editor opened on a page whose script points at the flag relay | The relay answers the editor's sign-in `404`. Set the script's `data-api-url` to the server, not the relay. |
+
 ## Visual experiments (not yet available)
 
 The visual editor is not yet available. These lines are about the browser script and the sign-in it will use.

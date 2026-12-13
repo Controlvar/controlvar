@@ -22,7 +22,7 @@ by = ["exempt:label"]
 [[unit]]
 text = "What you might expect | What happens instead"
 by = ["exempt:label"]
-count = 8
+count = 9
 
 [[unit]]
 text = "A flag that reports which of its values does better | A flag's split (3 to 10 values by weight, on a string, number or json flag) and a targeting rule's own value change only what the users the flag is on for are served: no exposure, assignment or result is recorded, and GET /api/v1/feature-flags/user/{user_id} answers every flag as on or off. To compare values, run a multivariate experiment: each variant carries a configuration, which POST /api/v1/tracking/assign returns."
@@ -500,6 +500,61 @@ by = [
     "test:sdk/react-native/__tests__/client.test.ts::sends nothing when the user has no cached assignments or flags",
     "test:sdk/edge/__tests__/client.test.ts::sends nothing when nothing is cached for the user",
 ]
+
+[[unit]]
+text = "Flag relay (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Every flag check answered by the flag relay while the server is down | The flag relay answers only the flags its ruleset lets it answer. A flag with an operator only the server evaluates is forwarded, and so, with a server older than 0.51.0, is a flag with a split, a rule with its own value or a prerequisite; while the relay cannot reach the server those are answered 502 or 504, as is every other request it forwards. A local-evaluation SDK that already holds the ruleset keeps answering from it."
+by = [
+    "test:relay/tests/test_answers.py::test_every_vector_case_is_answered_locally_or_forwarded_once",
+    "test:relay/tests/test_schema_2.py::test_every_vectors_2_case_is_answered_locally_or_forwarded_once",
+    "test:relay/tests/test_schema_2.py::test_a_server_answering_schema_1_is_read_as_schema_1_and_each_switch_follows_the_body",
+    "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_each_flag_through_the_relay_is_the_servers_answer",
+    "test:relay/tests/test_forwarding.py::test_nothing_sent_is_502_and_anything_else_is_504",
+    "test:relay/tests/test_local_sdk_through_the_relay.py::test_while_the_server_cannot_be_reached_a_local_sdk_keeps_its_ruleset",
+]
+
+[[unit]]
+text = "A key removed while the flag relay cannot reach the server stops working there at once | It keeps getting the relay's answers until the relay reaches the server again, unless RELAY_MAX_STALE_SECONDS is set. While the relay can reach the server, a removed key keeps them until the relay's next poll, about 30 seconds."
+by = [
+    "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_a_key_the_server_stops_accepting_is_forwarded_after_the_next_poll",
+    "test:relay/tests/test_polls.py::test_with_no_stale_limit_the_relay_answers_however_old",
+    "test:relay/tests/test_polls.py::test_past_the_stale_limit_nothing_is_answered_and_within_it_everything_is",
+]
+
+[[unit]]
+text = "A key created while the flag relay cannot reach the server answered by it | The relay forwards a key its list does not hold, so that key gets 502 or 504 until the relay reaches the server again."
+by = [
+    "test:relay/tests/test_local_sdk_through_the_relay.py::test_a_key_created_after_the_relays_last_poll_is_forwarded_then_answered_locally",
+    "test:relay/tests/test_answers.py::test_any_other_key_is_forwarded_and_the_server_answers",
+]
+
+[[unit]]
+text = "An API key's last use updated by every flag check | A check the flag relay answers itself never reaches the server, so it leaves the key's last_used_at as it was."
+by = [
+    "test:relay/tests/test_answers.py::test_a_listed_key_is_answered_locally",
+    "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_each_flag_through_the_relay_is_the_servers_answer",
+]
+
+[[unit]]
+text = "Flag changes pushed to the flag relay | The relay polls the server, every 30 seconds by default; nothing is pushed to it."
+by = [
+    "test:relay/tests/test_polls.py::test_the_delays_are_the_interval_with_jitter_and_an_exact_capped_backoff",
+    "test:backend/tests/unit/sdk/test_kill_switch_numbers.py::test_the_flag_relays_timings_are_the_numbers_the_page_states",
+]
+
+[[unit]]
+text = "One flag relay for several environments | A relay answers only for the keys of its own key's environment, and forwards the others. Run one relay per environment."
+by = [
+    "test:relay/tests/test_health.py::test_the_environment_is_the_key_lists",
+    "test:backend/tests/integration/relay/test_relay_answers_from_the_ruleset.py::test_each_flag_through_the_relay_is_the_servers_answer",
+]
+
+[[unit]]
+text = "The visual editor opened on a page whose script points at the flag relay | The relay answers the editor's sign-in 404. Set the script's data-api-url to the server, not the relay."
+by = ["test:relay/tests/test_paths.py::test_the_visual_editor_sign_in_is_answered_404_and_never_sent"]
 
 [[unit]]
 text = "An experiment balanced within a nested or dotted attribute (user.tier) | A balanced experiment reads its attribute from the top level of the assign context only: a user sent {\"user\": {\"tier\": \"gold\"}} or {\"user.tier\": \"gold\"} is balanced in unknown, and the setting refuses a key with a dot. See Balance the split within groups."

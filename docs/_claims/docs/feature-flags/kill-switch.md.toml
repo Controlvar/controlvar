@@ -303,6 +303,30 @@ by = [
 ]
 
 [[unit]]
+text = "Through a flag relay (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A flag relay asks the server for the ruleset every 30 seconds, give or take 10% (RELAY_REFRESH_INTERVAL_SECONDS, at least 5 seconds), so a flag it answers itself serves the change within 33 seconds."
+by = [
+    "test:backend/tests/unit/sdk/test_kill_switch_numbers.py::test_the_flag_relays_timings_are_the_numbers_the_page_states",
+    "test:relay/tests/test_polls.py::test_the_delays_are_the_interval_with_jitter_and_an_exact_capped_backoff",
+    "test:relay/tests/test_polls.py::test_a_flag_turned_off_is_answered_off_after_the_next_poll",
+    "test:relay/tests/test_settings.py::test_a_value_the_relay_cannot_use_is_refused_with_its_sentence",
+]
+
+[[unit]]
+text = "An SDK in server mode behind it keeps that answer for its cache lifetime: within 5 minutes 33 seconds with the defaults."
+by = ["test:backend/tests/unit/sdk/test_kill_switch_numbers.py::test_the_flag_relays_timings_are_the_numbers_the_page_states"]
+
+[[unit]]
+text = "A local-evaluation SDK pointed at a relay fetches the server's ruleset through it, so its own 33 seconds hold."
+by = [
+    "test:relay/tests/test_local_sdk_through_the_relay.py::test_the_sdks_conditional_refresh_gets_the_servers_304_and_keeps_its_ruleset",
+    "test:backend/tests/unit/sdk/test_kill_switch_numbers.py::test_the_flag_relays_timings_are_the_numbers_the_page_states",
+]
+
+[[unit]]
 text = "While a client cannot reach the API"
 by = ["exempt:label"]
 
@@ -360,6 +384,18 @@ by = [
     "test:sdk/python/tests/test_local.py::test_a_refusal_that_discards_the_ruleset_sends_a_pair_answered_locally_to_the_server",
     "test:sdk/js/__tests__/local.test.ts::%s discards the ruleset: a pair answered locally goes to the server",
     "test:sdk/python/tests/test_local.py::test_a_404_or_an_unknown_format_that_discards_the_ruleset_sends_a_pair_answered_locally_to_the_server",
+]
+
+[[unit]]
+text = "A flag relay | Its answers from the last ruleset it got, with no time limit unless you set RELAY_MAX_STALE_SECONDS, also after a restart when it keeps RELAY_DATA_DIR. A failed poll is tried again later each time, up to 5 minutes apart, so once the API answers again a change can take up to 5 minutes more. A 401, 403 or 404 drops the ruleset at once: every flag check then goes to the server, and the relay asks again every 10 minutes."
+by = [
+    "test:relay/tests/test_polls.py::test_with_no_stale_limit_the_relay_answers_however_old",
+    "test:relay/tests/test_polls.py::test_past_the_stale_limit_nothing_is_answered_and_within_it_everything_is",
+    "test:relay/tests/test_store.py::test_a_relay_restarted_while_the_server_is_down_answers_from_its_files",
+    "test:relay/tests/test_polls.py::test_the_delays_are_the_interval_with_jitter_and_an_exact_capped_backoff",
+    "test:relay/tests/test_polls.py::test_the_relays_key_refused_drops_both_documents_for_ten_minutes",
+    "test:relay/tests/test_polls.py::test_a_404_means_a_server_too_old_and_drops_both",
+    "test:backend/tests/unit/sdk/test_kill_switch_numbers.py::test_the_flag_relays_timings_are_the_numbers_the_page_states",
 ]
 
 [[unit]]

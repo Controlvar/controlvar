@@ -178,6 +178,7 @@ nav:
   - Docker Compose (self-hosting stack): https://github.com/Controlvar/controlvar/blob/main/deploy/compose/README.md
   - Environment Variables: getting-started/environment-setup.md
   - Users' Addresses Behind a Proxy: self-hosting/proxies.md
+  - Flag Relay (beta): self-hosting/flag-relay.md
   - Database Migrations: self-hosting/migrations.md
   - Data Retention (beta): self-hosting/data-retention.md
   - Releases & Image Verification: self-hosting/releases.md
