@@ -304,6 +304,14 @@ EXPECTED: Dict[str, Dict[str, List[str]]] = {
         "_in_one_transaction": ["string"],
         MODULE: ["name assigned"],
     },
+    # The LaunchDarkly converter (#2216) writes a flag document, never a row:
+    # each environment's split in the document's entry, and the document's
+    # bucketing names LaunchDarkly's split function.
+    "backend/scripts/convert_launchdarkly.py": {
+        "_environment": ["name assigned", "string"],
+        "_flag": ["string"],
+        MODULE: ["string"],
+    },
     "backend/app/services/audit_service.py": {MODULE: ["string"]},
     SERVICE: {
         "_check_sent_values": ["parameter", "string"],

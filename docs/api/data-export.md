@@ -444,6 +444,104 @@ writes, with the reason `Imported (<import_id>)`: a flag's create or update, eac
 environment, and its prerequisites; a segment's create or update, with its members
 counted, never listed. A dry run, and a refused apply, keep none.
 
+### Converting from LaunchDarkly (beta)
+
+`python -m backend.scripts.convert_flags launchdarkly` converts LaunchDarkly's SDK data
+into a flag document, which the import then reads. It runs on your machine and reads only
+the files you name; it sends nothing anywhere. Controlvar does not need your LaunchDarkly
+SDK key: do not send it to Controlvar.
+
+Fetch each environment's SDK data with that environment's SDK key, as LaunchDarkly's own
+SDK documentation does:
+
+```text
+curl -H "Authorization: <your SDK key>" https://app.launchdarkly.com/sdk/latest-all > production.json
+```
+
+Then convert, naming the LaunchDarkly project and the Controlvar environment of each file:
+
+```text
+python -m backend.scripts.convert_flags launchdarkly --source <project key> \
+    --production production.json --staging staging.json > controlvar-flags.json
+```
+
+`--production` is required; `--staging` and `--development` are not, and an environment
+with no file is off for every flag. A file is the environment its option names, whatever
+the file is called. `--source` is the project's key: each converted segment's id is made
+from it, so converting again gives the same ids, and two projects never share one. Then
+run the import's dry run with `controlvar-flags.json`, and apply it. An environment that
+requires approval can make the import refuse a converted flag or segment with
+`approval_required`: see [When it answers 409 or 422](#when-it-answers-409-or-422).
+
+The document goes to standard output. Standard error has the notes: what was not
+converted, and what was converted with a difference, at most 100 lines; the document's
+`conversion` lists every one.
+
+What converts:
+
+- A flag keeps its key, and its name is its key. Its variations become its values (true
+  and false, text, numbers, or JSON objects and arrays) and its off variation its off
+  value.
+- Its targets, and a rule's `key` `in [...]` clause, become ID-list segments; Controlvar's
+  rules match a user's ID only through a segment. Targets come first.
+- Each rule becomes a rule, in order: its clauses must all match, a clause's values any
+  one. It serves its own value, or the off value, to a percentage of the users it
+  matches.
+- The fallthrough becomes the environment's percentage, or a split of 3 to 10 values.
+- Prerequisites, and segments of included users or of rules.
+- A deleted flag or segment is skipped and counted.
+
+Every document carries this warning, first in `conversion.warnings` and on standard error:
+
+> LaunchDarkly's SDK data holds no names, descriptions, tags or scheduled changes: each
+> flag's name is its key, and nothing else of those is converted. Percentages and splits
+> place users differently than LaunchDarkly did. Three kinds of condition can answer
+> differently than in LaunchDarkly: an attribute whose value is a list (a condition
+> matches one of its items there, not here); a value of another type than the rule's
+> (text against a number, a number against text, or true against 1); and a version
+> written with fewer than three parts or with a v before it (2, 2.1 or v2.0.0).
+> Controlvar also finds an attribute inside a nested object or under a `user.`,
+> `device.` or `app.` prefix, so a rule on `country` matches
+> `{"user": {"country": "us"}}`; LaunchDarkly reads only the attribute named.
+
+Converted with a warning: a rollout by another attribute (`bucketBy`), with a `seed`, or
+of kind `experiment`; a rule matching a regular expression (Controlvar reads RE2); and
+settings Controlvar has none of: event tracking, client-side availability, event
+sampling, migration settings, summary exclusion and debug events. Controlvar does not
+evaluate a regular expression against a value longer than 256 characters. In a flag's
+rule, such a request gets the flag disabled, with reason error, unless a rule before it
+matches. In a segment's rule, it gets every flag that uses the segment disabled, with
+reason error, whatever the order of the rules.
+
+Not converted, each with a sentence in `conversion.not_converted`:
+
+| In LaunchDarkly | Why |
+|---|---|
+| A key that is not a Controlvar key, such as `Checkout.V2` | Keys are never renamed: your code calls a flag by its key. Rename it in LaunchDarkly and in your code, then convert again. |
+| A flag missing from one of the files, or whose variations, off variation or prerequisites differ between them | A flag's values and prerequisites are the same in every Controlvar environment. |
+| Variations of more than one type, no off variation, or a boolean flag whose off value is not false | Controlvar's values have one type, an off value is required, and a boolean flag's off value is false. |
+| A context kind other than user, a clause on the context kind or on `anonymous`, or an attribute reference such as `/address/city` | Controlvar evaluates one user, by the attributes the request sends. |
+| `before` and `after` | No equivalent with the same meaning. |
+| A negated `startsWith`, `endsWith`, `matches`, number or version clause | No negated form with the same meaning. A negated `in`, `contains` or `segmentMatch` converts. |
+| Weights that are not whole percentages, or a rule rolling out several values | A Controlvar rule serves one value to a whole percentage of the users it matches. |
+| A prerequisite on another flag's off variation | A Controlvar prerequisite requires a flag to be on. |
+| More than 10 segments in one environment's rules | A Controlvar flag uses at most 10 in each environment. |
+| A segment with excluded users, with both included users and rules, with a rule weight, or a big segment | A Controlvar segment holds a list of user IDs or rules, all of the users they match. |
+| A field the converter does not read | LaunchDarkly calls this format subject to change; check for a newer Controlvar release. |
+| Anything else the import would refuse | The sentence names the import's codes. |
+
+A flag that requires, or uses, a flag or segment that is not converted is not converted
+either.
+
+| Exit code | When |
+|---|---|
+| `0` | The document was written. |
+| `2` | A file or an option cannot be read: a file is missing, the files are more than 16 MiB together, a file is not JSON, holds a number that is not finite or the same key twice in one object, nests more than 64 levels, or has no `flags` or no `segments` object; or Controlvar's settings cannot be loaded. |
+| `3` | The document would pass a bound of a flag document: 1,000 flags, 200 segments, 100,000 user IDs, 500 regular expressions (the values of `matches` clauses, flags' and segments' together; a segment's rule repeats each for every combination of its other clauses' values), or 5 MiB. |
+| `1` | The converter failed. |
+
+On `1`, `2` and `3` nothing is written to standard output.
+
 ---
 
 ## Report Endpoints
