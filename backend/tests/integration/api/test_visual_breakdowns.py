@@ -72,6 +72,8 @@ PREFIX = "visual1545bk-"
 VISITOR = "v1545bk-"
 SCHEMA = "test_experimentation"
 METRIC_EVENT = "click_buy"
+#: Bound on the visitors the device-breakdown test draws (see its docstring).
+MAX_VISITORS = 256
 #: Naive UTC, as ``events.updated_at`` stores it.
 BASE = datetime(2026, 11, 1, 12, 0, 0)
 
@@ -530,19 +532,33 @@ def test_a_device_breakdown_counts_each_visitor_once_with_their_conversions(
     and a goal event for some, one of them twice. Every visitor is in exactly
     one row, the rows add up to the headline, and each row's conversions are
     exactly its visitors' own. A row whose control has no visitor has no
-    p-value; one visitor in each arm has one."""
+    p-value; one visitor in each arm has one.
+
+    The server's hash picks each visitor's arm, so a fixed 32 visitors would
+    leave the desktop row without a visitor in one arm, or the tablet row
+    without one in B, on about one run in 85. The loop therefore draws at
+    least 32 visitors and goes on until each arm has its desktop visitor and B
+    has a tablet one, bounded at ``MAX_VISITORS`` (a run reaching it has a
+    broken hash, not bad luck: odds about 2^-62)."""
     host = _host()
     experiment = _running(client, developer, host)
     expected: Dict[str, Dict[str, List[int]]] = {}
     desktop_arms: set = set()
+    tablet_in_b = False
     goals: List[Dict[str, Any]] = []
-    for index in range(32):
+    index = 0
+    while index < 32 or not (desktop_arms == {"Control", "B"} and tablet_in_b):
+        assert index < MAX_VISITORS, (
+            f"{MAX_VISITORS} visitors drawn and still no desktop visitor in "
+            f"each arm and tablet visitor in B: {desktop_arms}, {tablet_in_b}"
+        )
         visitor = f"{VISITOR}{uuid.uuid4().hex[:12]}"
         arm = _page_view(client, key, host, visitor, {})
         if index % 4 in (0, 1):
             device = "phone"
         elif index % 4 == 2:
             device = "tablet" if arm == "B" else None
+            tablet_in_b = tablet_in_b or device == "tablet"
         else:
             device = "desktop" if arm not in desktop_arms else None
             desktop_arms.add(arm)
@@ -566,7 +582,8 @@ def test_a_device_breakdown_counts_each_visitor_once_with_their_conversions(
                     "metadata": dict(context),
                 }
             )
-    assert desktop_arms == {"Control", "B"}, desktop_arms
+        index += 1
+    visitors = index
     sent = client.post(BATCH, json={"events": goals}, headers=key)
     assert sent.status_code == 200, sent.text
     assert sent.json()["success_count"] == len(goals), sent.text
@@ -588,7 +605,7 @@ def test_a_device_breakdown_counts_each_visitor_once_with_their_conversions(
     ):
         total = sum(n for arms in got.values() for n, _ in arms.values())
         overall = sum(n for n, _ in headline.values())
-        assert total == overall == 32, f"{route}: Σ {total:,} != {overall:,}"
+        assert total == overall == visitors, f"{route}: Σ {total:,} != {overall:,}"
         for arm in ("Control", "B"):
             assert sum(arms[arm][1] for arms in got.values()) == headline[arm][1], (
                 f"{route}: {arm} conversions"
