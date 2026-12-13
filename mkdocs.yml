@@ -112,6 +112,7 @@ nav:
   - Safety Monitoring: feature-flags/safety.md
   - Turning a Flag Off: feature-flags/kill-switch.md
   - Stale Flags: feature-flags/stale-flags.md
+  - Moving Flags In and Out (beta): feature-flags/moving-flags.md
 - A/B Testing & Experiments:
   - Running Experiments: guides/user-guide.md
   - How Events Count: guides/how-events-count.md
