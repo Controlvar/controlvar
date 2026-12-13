@@ -2,7 +2,7 @@ import React, { useEffect, useReducer, useRef, useState } from 'react';
 import { ApiError } from '@/services/api';
 import { ExperimentsService } from '@/services/experiments';
 import { Experiment } from '@/types/experiments';
-import { MetricsEditor } from './new/MetricsEditor';
+import { MetricsEditor, metricFieldTestId } from './new/MetricsEditor';
 import { VariantsEditor } from './new/VariantsEditor';
 import { BalanceUnavailable, BalanceWithinFields, splitProblemShown } from './new/BalanceWithinFields';
 import { BalanceIssue, balanceUnavailableLine, takeBalanceIssue } from './new/balanceWithin';
@@ -30,15 +30,18 @@ const ERROR_ID = 'design-error';
 function fieldSelector(field: DesignField): string | null {
   if (field.field === 'configuration') return null; // VariantsEditor opens and focuses it
   if (field.field === 'add') return field.list === 'variants' ? 'add-variant' : 'add-metric';
+  if (field.list === 'metrics') return metricFieldTestId(field.field, field.index);
   const ids: Record<string, string> = {
-    name: field.list === 'variants' ? 'variant-name' : 'metric-name',
+    name: 'variant-name',
     traffic_allocation: 'variant-allocation',
     is_control: 'variant-control',
-    event_name: 'metric-event',
-    is_primary: 'metric-primary',
-    conversion_window_hours: 'metric-window',
   };
   return `${ids[field.field]}-${field.index}`;
+}
+
+/** A bandit experiment, which cannot have a guardrail (#2218): `optimization_type` other than fixed. */
+function isBandit(experiment: Experiment): boolean {
+  return (experiment.optimization_type ?? 'fixed') !== 'fixed';
 }
 
 interface ExperimentDesignFormProps {
@@ -108,7 +111,7 @@ export function ExperimentDesignForm({ experiment, onSaved, onCancel, describeEr
     if (saving) return;
     setServerError(null);
     setBalanceIssue(null);
-    const found = checkDesign(state);
+    const found = checkDesign(state, isBandit(experiment));
     if (found) {
       setProblem(found);
       if (found.field.field === 'configuration') setRevealProblems((n) => n + 1);
@@ -209,6 +212,7 @@ export function ExperimentDesignForm({ experiment, onSaved, onCancel, describeEr
           dispatch={change}
           invalid={metricInvalid}
           invalidDescribedBy={ERROR_ID}
+          bandit={isBandit(experiment)}
         />
       </fieldset>
 

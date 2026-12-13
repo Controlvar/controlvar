@@ -147,7 +147,14 @@ by = ["test:frontend/src/tests/pages/feature-flag-rollout-schedule.test.tsx::%s 
 text = "It takes a name and the stages, in order: each has a name, a target percentage and how it starts, when you advance it (manual) or at a set time (time-based)."
 by = [
     "test:frontend/src/tests/pages/feature-flag-rollout-schedule.test.tsx::sends one POST with the stages numbered from 1 in list order, and shows the draft",
-    "test:frontend/src/tests/pages/feature-flag-rollout-schedule.test.tsx::never offers metric_based: the trigger select has exactly two options",
+    "test:frontend/src/tests/pages/feature-flag-rollout-schedule.test.tsx::a new schedule’s first stage offers two triggers: manual and time-based",
+]
+
+[[unit]]
+text = "From the second stage on, once the form has a guardrail, a stage can also start when its guardrails show no breach (metric-based)."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-rollout-guardrails.test.tsx::is absent with no guardrail, and at stage 1 whatever the guardrails",
+    "test:frontend/src/tests/pages/feature-flag-rollout-guardrails.test.tsx::sends the guardrails with the stages in one POST: all seven settings, a RolloutScheduleCreate",
 ]
 
 [[unit]]
@@ -268,6 +275,57 @@ by = [
     "test:frontend/src/tests/pages/feature-flag-rollout-schedule.test.tsx::editing: a 409 shows the fixed copy, never the server’s detail",
     "test:backend/tests/integration/api/test_rollout_stage_targets_api.py::test_lowering_max_percentage_below_a_target_answers_409",
 ]
+
+[[unit]]
+text = "The form's Guardrails (beta) group sets the schedule's guardrails: each has a name, an event, a threshold, an action (Alert only, the default, or Alert and roll back) and the users each group needs (1000 by default), with + Add guardrail up to 10."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-rollout-guardrails.test.tsx::a new guardrail starts with Alert only, 1000 users and a blank threshold",
+    "test:frontend/src/tests/pages/feature-flag-rollout-guardrails.test.tsx::at 10 guardrails, + Add guardrail is disabled and says why",
+    "test:frontend/src/tests/components/guardrails.test.ts::a schedule’s actions equal RolloutGuardrailSettings.action",
+]
+
+[[unit]]
+text = "On create they are sent with the stages."
+by = ["test:frontend/src/tests/pages/feature-flag-rollout-guardrails.test.tsx::sends the guardrails with the stages in one POST: all seven settings, a RolloutScheduleCreate"]
+
+[[unit]]
+text = "On a draft or paused schedule, Edit stages shows them with Save guardrails, which sends every guardrail in the form and replaces all the stored ones: each starts again, not checked yet, and one that has acted can act again."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-rollout-guardrails.test.tsx::an unchanged save sends every guardrail, the stored numbers as stored: exactly {guardrails}",
+    "test:frontend/src/tests/pages/feature-flag-rollout-guardrails.test.tsx::one changed guardrail still sends them all",
+    "test:frontend/src/tests/pages/feature-flag-rollout-guardrails.test.tsx::asks first when a stored guardrail has acted, and sends only on Save guardrails there",
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_a_put_replaces_them_and_one_without_them_keeps_them",
+]
+
+[[unit]]
+text = "Edit stages offers the metric-based trigger once the guardrails are saved."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-rollout-guardrails.test.tsx::in Edit stages, is offered only with a saved guardrail, never on stage 1",
+    "test:frontend/src/tests/pages/feature-flag-rollout-guardrails.test.tsx::in Edit stages, a guardrail typed but not saved does not offer it",
+]
+
+[[unit]]
+text = "The form also refuses a metric-based first stage, a metric-based stage on a schedule with no guardrail, and removing the stage before a metric-based one when that would leave it first."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-rollout-guardrails.test.tsx::the create refuses a metric-based first stage (after stage 1 is removed), nothing sent",
+    "test:frontend/src/tests/pages/feature-flag-rollout-guardrails.test.tsx::the create refuses a metric-based stage once its guardrail is removed, nothing sent",
+    "test:frontend/src/tests/pages/feature-flag-rollout-guardrails.test.tsx::removing stage 1 when stage 2 is metric-based is refused, and no DELETE is sent",
+]
+
+[[unit]]
+text = "The schedule lists each guardrail with its state in words and when it was last checked, and each metric-based stage says what it waits for."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-rollout-guardrails.test.tsx::lists each guardrail with its settings and its state in words",
+    "test:frontend/src/tests/pages/feature-flag-rollout-guardrails.test.tsx::a metric-based stage says what it waits for",
+]
+
+[[unit]]
+text = "To move past a pending metric-based stage that stays not measured: Pause, Edit stages, change its trigger to manual and save the stage, Resume, then Start stage."
+by = ["test:frontend/src/tests/pages/feature-flag-rollout-guardrails.test.tsx::the way past a held metric-based stage: paused, it is changed to manual; active again, Start stage is offered"]
+
+[[unit]]
+text = "A stage in progress changes its trigger through the API."
+by = ["test:backend/tests/integration/api/test_rollout_stage_targets_api.py::test_a_stage_in_progress_or_pending_still_takes_its_trigger_start_date_name_and_description"]
 
 [[unit]]
 text = "Creating a Rollout Schedule via API"
@@ -773,11 +831,12 @@ text = "Guardrails (beta)"
 by = ["exempt:label"]
 
 [[unit]]
-text = "A schedule's guardrails are harm thresholds on conversion metrics, set through the API on create or on a PUT; the dashboard does not show them yet."
+text = "A schedule's guardrails are harm thresholds on conversion metrics, set on create or on a PUT, through the API or the flag page's schedule form (In the Dashboard)."
 by = [
     "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_create_stores_the_guardrails_and_every_answer_carries_them",
     "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_a_put_replaces_them_and_one_without_them_keeps_them",
-    "test:frontend/src/tests/pages/feature-flag-rollout-schedule.test.tsx::never offers metric_based: the trigger select has exactly two options",
+    "test:frontend/src/tests/pages/feature-flag-rollout-guardrails.test.tsx::sends the guardrails with the stages in one POST: all seven settings, a RolloutScheduleCreate",
+    "test:frontend/src/tests/pages/feature-flag-rollout-guardrails.test.tsx::an unchanged save sends every guardrail, the stored numbers as stored: exactly {guardrails}",
 ]
 
 [[unit]]

@@ -14,11 +14,25 @@ import type { RolloutSchedule, RolloutStage } from '@/services/featureFlags';
  */
 
 /**
- * The two triggers the dashboard offers. `metric_based` is set through the
- * API: such a stage starts or completes when its schedule's guardrails show
- * no breach at a check.
+ * The triggers the dashboard offers. `metric_based` (a stage that starts or
+ * completes when its schedule's guardrails show no breach at a check) is
+ * offered from the second stage on, once the schedule has a guardrail.
  */
-export type DashboardTrigger = 'manual' | 'time_based';
+export type DashboardTrigger = 'manual' | 'time_based' | 'metric_based';
+
+/**
+ * `RolloutGuardrailSettings` (#2218, beta): one guardrail of a create or of a
+ * `PUT`, every key sent. `metric_type` is `conversion`, the one type taken.
+ */
+export interface RolloutGuardrailSettings {
+  name: string;
+  event_name: string;
+  metric_type: 'conversion';
+  lower_is_better: boolean;
+  max_harm_percent: number;
+  action: 'alert' | 'roll_back';
+  min_users: number;
+}
 
 /** A stage of `POST /rollout-schedules/` and `POST /{schedule_id}/stages`. */
 export interface RolloutStageCreateRequest {
@@ -44,18 +58,22 @@ export interface RolloutScheduleCreateRequest {
   max_percentage: number;
   min_stage_duration?: number;
   stages: RolloutStageCreateRequest[];
+  /** Sent only when the form has one; with none the schedule has none. */
+  guardrails?: RolloutGuardrailSettings[];
 }
 
 /**
  * `PUT /api/v1/rollout-schedules/{schedule_id}`: only the changed settings. A
  * date or the minimum is null to clear it. Never `stages` (the API refuses it)
- * and never `status`.
+ * and never `status`. `guardrails` is sent alone, all of them: it replaces
+ * every stored guardrail with new ones, not checked yet.
  */
 export interface RolloutScheduleUpdateRequest {
   start_date?: string | null;
   end_date?: string | null;
   max_percentage?: number;
   min_stage_duration?: number | null;
+  guardrails?: RolloutGuardrailSettings[];
 }
 
 /** `PUT /api/v1/rollout-schedules/stages/{stage_id}`: only the changed fields. */

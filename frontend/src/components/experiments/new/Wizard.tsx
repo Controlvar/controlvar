@@ -20,7 +20,7 @@ import {
   FORM_STEPS,
   FormStep,
   maxReachableStep,
-  metricWindowProblem,
+  metricFieldProblem,
   sequentialConfigOf,
   sequentialConfigProblem,
   validateStep,
@@ -29,6 +29,7 @@ import {
 } from './formState';
 import { createVarianceReductionProblem, CUPED_ON, winsorizationClause } from '@/components/experiments/varianceReduction';
 import { parseWindowHours, windowEstimateLine, windowReviewText } from '@/utils/conversionWindow';
+import { metricGuardrailLine } from '@/utils/guardrails';
 import { BalanceUnavailable, BalanceWithinFields, focusBalanceField, splitProblemShown } from './BalanceWithinFields';
 import { BALANCE_BANDIT_LINE, BALANCE_SPLIT_URL_LINE, balanceSummary } from './balanceWithin';
 import { SPLIT_URL_DESCRIPTION, SplitUrlFields } from './SplitUrlFields';
@@ -41,7 +42,7 @@ import {
 import { useSegmentList } from '@/hooks/useSegmentList';
 import { BasicInfoFields } from './BasicInfoFields';
 import { VariantsEditor } from './VariantsEditor';
-import { MetricsEditor } from './MetricsEditor';
+import { MetricsEditor, metricFieldTestId } from './MetricsEditor';
 import {
   currentEstimate,
   EstimatePanelState,
@@ -255,10 +256,12 @@ export function Wizard({
       // A variance reduction value the API would refuse (#2281): its field takes focus.
       const varianceProblem = step === 'estimate' ? createVarianceReductionProblem(varianceReductionOf(state)) : null;
       if (varianceProblem && varianceReductionProblem(state) === problem) focusVarianceReductionField(varianceProblem.field);
-      // A conversion window that cannot be saved: its box takes focus.
-      const windowProblem = step === 'details' ? metricWindowProblem(state.metrics) : null;
-      if (windowProblem && windowProblem.message === problem) {
-        document.querySelector<HTMLElement>(`[data-testid="metric-window-${windowProblem.index}"]`)?.focus();
+      // A conversion window or a guardrail field that cannot be saved: it takes focus.
+      const fieldProblem = step === 'details' ? metricFieldProblem(state) : null;
+      if (fieldProblem && fieldProblem.message === problem) {
+        document
+          .querySelector<HTMLElement>(`[data-testid="${metricFieldTestId(fieldProblem.field, fieldProblem.index)}"]`)
+          ?.focus();
       }
       return;
     }
@@ -305,12 +308,10 @@ export function Wizard({
 
   const payload = step === 'review' ? buildCreatePayload(state) : null;
   const plannedEffect = plannedEffectFraction(state.plannedEffectPct);
-  // The window box the step's refusal is about, while that refusal is shown.
-  const windowProblem = step === 'details' ? metricWindowProblem(state.metrics) : null;
+  // The metric field (a window box, a guardrail's) the step's refusal is about, while that refusal is shown.
+  const fieldProblem = step === 'details' ? metricFieldProblem(state) : null;
   const windowInvalid =
-    windowProblem && stepError === windowProblem.message
-      ? { index: windowProblem.index, field: 'conversion_window_hours' as const }
-      : null;
+    fieldProblem && stepError === fieldProblem.message ? { index: fieldProblem.index, field: fieldProblem.field } : null;
   // The estimate counts users, not their windows: said when the primary metric has one.
   const primaryWindow = parseWindowHours(state.metrics.find((m) => m.is_primary)?.conversion_window_text);
   const primaryWindowHours = primaryWindow.ok ? primaryWindow.hours : null;
@@ -454,6 +455,7 @@ export function Wizard({
                   dispatch={dispatch}
                   invalid={windowInvalid}
                   invalidDescribedBy="wizard-step-error"
+                  bandit={bandit}
                 />
               </div>
             </>
@@ -577,6 +579,11 @@ export function Wizard({
                       {m.name} (<code className="font-mono">{m.event_name}</code>,{' '}
                       {METRIC_TYPE_LABELS[m.metric_type]}){m.is_primary ? ' — primary metric' : ''}
                       {m.conversion_window_hours !== undefined ? windowReviewText(m.conversion_window_hours) : ''}
+                      {m.guardrail && (
+                        <span className="block" data-testid={`review-metric-guardrail-${i}`}>
+                          {metricGuardrailLine(m.guardrail)}
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ul>

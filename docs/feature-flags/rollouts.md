@@ -59,6 +59,8 @@ changes nothing.
 - **Create a rollout schedule** is offered when the flag has no schedule that is a draft,
   active or paused. It takes a name and the stages, in order: each has a name, a target
   percentage and how it starts, when you advance it (manual) or at a set time (time-based).
+  From the second stage on, once the form has a guardrail, a stage can also start when its
+  guardrails show no breach (metric-based).
 - A time-based stage's start time is optional. You pick it in your browser's time zone, the
   form shows it back in UTC, and it is sent in UTC.
 - Before it sends anything, the form checks the whole list of stages: each has a name, each
@@ -84,6 +86,21 @@ changes nothing.
   maximum, and a maximum or a minimum outside its range, before it sends anything. A maximum
   below a stage's target is refused by the API too, and the page then says to lower that
   stage's target first.
+- The form's **Guardrails (beta)** group sets the schedule's [guardrails](#guardrails-beta): each
+  has a name, an event, a threshold, an action (**Alert only**, the default, or **Alert and roll
+  back**) and the users each group needs (1000 by default), with **+ Add guardrail** up to 10.
+  On create they are sent with the stages.
+- On a draft or paused schedule, **Edit stages** shows them with **Save guardrails**, which
+  sends every guardrail in the form and replaces all the stored ones: each starts again, not
+  checked yet, and one that has acted can act again. **Edit stages** offers the metric-based
+  trigger once the guardrails are saved.
+- The form also refuses a metric-based first stage, a metric-based stage on a schedule with no
+  guardrail, and removing the stage before a metric-based one when that would leave it first.
+- The schedule lists each guardrail with its state in words and when it was last checked, and
+  each metric-based stage says what it waits for.
+- To move past a pending metric-based stage that stays not measured: **Pause**, **Edit
+  stages**, change its trigger to manual and save the stage, **Resume**, then **Start stage**.
+  A stage in progress changes its trigger through the API.
 
 ---
 
@@ -329,8 +346,9 @@ while the schedule was paused completes on the scheduler's first pass after you 
 
 ## Guardrails (beta)
 
-A schedule's `guardrails` are harm thresholds on conversion metrics, set through the API on
-create or on a `PUT`; the dashboard does not show them yet. While the schedule is active, the
+A schedule's `guardrails` are harm thresholds on conversion metrics, set on create or on a
+`PUT`, through the API or the flag page's schedule form ([In the Dashboard](#in-the-dashboard)).
+While the schedule is active, the
 rollout scheduler checks them on each run, every 15 minutes by default. Each check compares the
 users the percentage rollout served the flag to with the users it did not serve it to, from the
 start of the stage in progress, or of the last completed stage when none is in progress.

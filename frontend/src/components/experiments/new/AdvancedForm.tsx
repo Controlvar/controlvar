@@ -4,7 +4,7 @@ import { TargetingRuleBuilder } from '@/components/targeting';
 import {
   ExperimentFormAction,
   ExperimentFormState,
-  metricWindowProblem,
+  metricFieldProblem,
   sequentialConfigOf,
   varianceReductionOf,
 } from './formState';
@@ -71,11 +71,11 @@ export function AdvancedForm({
   // The key field is on this page: take the user straight to it.
   // A targeting problem is shown at the rules; anything else the error says goes here.
   const foot = footMessage(error);
-  // The window box the refusal below is about, while it is shown.
-  const windowProblem = metricWindowProblem(state.metrics);
+  // The metric field (a window box, a guardrail's) the refusal below is about, while it is shown.
+  const fieldProblem = metricFieldProblem(state);
   const windowInvalid =
-    windowProblem && foot && error?.message === windowProblem.message
-      ? { index: windowProblem.index, field: 'conversion_window_hours' as const }
+    fieldProblem && foot && error?.message === fieldProblem.message
+      ? { index: fieldProblem.index, field: fieldProblem.field }
       : null;
   // CUPED or winsorization in the summary (#2281); nothing under None.
   const varianceClause = createVarianceReductionClause(varianceReductionOf(state));
@@ -132,6 +132,7 @@ export function AdvancedForm({
           dispatch={dispatch}
           invalid={windowInvalid}
           invalidDescribedBy={FORM_ERROR_ID}
+          bandit={state.type === 'bandit'}
         />
         <PlannedEffectLine plannedEffectPct={state.plannedEffectPct} />
       </section>

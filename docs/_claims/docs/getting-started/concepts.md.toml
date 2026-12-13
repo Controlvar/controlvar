@@ -383,9 +383,10 @@ text = "A guardrail metric is a secondary metric that must not get worse by more
 by = ["exempt:theory"]
 
 [[unit]]
-text = "A metric's guardrail (beta), set through the API, is that threshold: max_harm_percent, a percentage of the control's value per user."
+text = "A metric's guardrail (beta), set on the metric's row in the dashboard or through the API, is that threshold: max_harm_percent, a percentage of the control's value per user."
 by = [
     "test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail",
+    "test:frontend/src/tests/pages/experiment-new-guardrail.test.tsx::ticked: the metric carries the three settings as numbers, and the body is an ExperimentCreate",
     "test:backend/tests/unit/services/test_guardrail_check.py::test_the_margin_is_a_share_of_the_controls_absolute_mean",
 ]
 

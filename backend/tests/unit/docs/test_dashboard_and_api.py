@@ -165,6 +165,10 @@ WITNESSES: Dict[str, str] = {
     ),
     # After launch (#442's checklist).
     "Change a draft experiment's variants or metrics": "experiment-edit-variants",
+    # #2218: a metric's guardrail box on each metric row (guided setup, the
+    # single-page form, a draft's design edit) and its line on the Metrics card.
+    "Set a metric's guardrail on a draft experiment": "metric-guardrail-*",
+    "See a metric's guardrail and its last check": "metric-guardrail-line",
     # #1454: a draft's schedule on the experiment page; #2283: a paused
     # experiment's resume goes through the same route, with its own form.
     "Schedule a draft experiment's start and end dates": "experiment-schedule-form",
@@ -177,6 +181,12 @@ WITNESSES: Dict[str, str] = {
     # maximum, minimum stage duration), in the create form and the edit form.
     "Set a rollout schedule's own start and end dates, maximum percentage and "
     "minimum stage duration": "rollout-schedule-settings",
+    # #2218: the schedule form's Guardrails (beta) group, and the guardrails
+    # under the stages with their last check.
+    "Set a rollout schedule's guardrails and a metric-based stage": (
+        "rollout-guardrails-fieldset"
+    ),
+    "See a rollout schedule's guardrails and their last check": "rollout-guardrails-view",
     "Delete a feature flag": "flag-delete",
     "Archive and unarchive a feature flag": "flag-archive",
     # #2278: the archived experiment's page, offered when it can come back.
@@ -1354,6 +1364,22 @@ STALE: Tuple[Tuple[str, str], ...] = (
         r"sends sequential_testing_enabled: true and no sequential_testing_config",
         "#2282: the new-experiment form sends alpha and tau² once one leaves its default",
     ),
+    # #2218: the experiment forms and page, and the flag page's schedule form
+    # and view, set and show guardrails and offer a metric-based stage.
+    (
+        r"dashboard does not show (guardrails|them) yet",
+        "#2218: the dashboard sets and shows a metric's and a rollout schedule's guardrails",
+    ),
+    (
+        r"offers no metric-based stage",
+        "#2218: the schedule form offers a metric-based stage from the second stage on, "
+        "once the schedule has a guardrail",
+    ),
+    (
+        r"never offers metric_based",
+        "#2218: the schedule form offers a metric-based stage from the second stage on, "
+        "once the schedule has a guardrail",
+    ),
 )
 
 _DROP = frozenset("*`")
@@ -1494,6 +1520,15 @@ def test_no_page_repeats_a_removed_dashboard_claim():
         # #2282: sequential-testing.md's dashboard paragraph.
         "**Analysis settings**. The dashboard then sends `sequential_testing_enabled: true` and no\n"
         "`sequential_testing_config`.",
+        # #2218: user-guide.md, rollouts.md and limitations.md.
+        "the experiment is active, every 15 minutes by default. It is set through the API only, on create\n"
+        "or on a draft's `PUT` ([A metric's guardrail](../api/endpoints.md#a-metrics-guardrail-beta)); the\n"
+        "dashboard does not show guardrails yet.",
+        "A schedule's `guardrails` are harm thresholds on conversion metrics, set through the API on\n"
+        "create or on a `PUT`; the dashboard does not show them yet.",
+        "| A guardrail (beta) on the dashboard, a metric's or a rollout schedule's, or a metric-based "
+        "stage | The dashboard does not show guardrails yet, and offers no metric-based stage; use the API.",
+        "never offers metric_based: the trigger select has exactly two options",
     ],
 )
 def test_the_sweep_catches_the_removed_wording(removed):

@@ -3,7 +3,7 @@ import { UNREACHABLE } from '@/components/experiments/ExperimentManageSection';
 import { InlineConfirm } from '@/components/ui/InlineConfirm';
 import { isApiError } from '@/services/api';
 import { demoRefusalMessage } from '@/utils/demoMode';
-import type { RolloutSchedule, RolloutStage } from '@/services/featureFlags';
+import type { RolloutGuardrail, RolloutSchedule, RolloutStage } from '@/services/featureFlags';
 import {
   DashboardTrigger,
   RolloutScheduleUpdateRequest,
@@ -13,6 +13,26 @@ import {
 } from '@/services/rolloutSchedules';
 import { parseApiTimestamp } from '@/utils/apiTimestamp';
 import { PAUSE_APPROVAL_NOTE } from '@/utils/flagApprovals';
+import {
+  checkRolloutGuardrails,
+  GUARDRAILS_NEED_PAUSE,
+  GUARDRAILS_NOT_ACCEPTED,
+  METRIC_STAGE_FIRST,
+  METRIC_STAGE_NEEDS_GUARDRAIL,
+  REARM_CONFIRM,
+  ROLLOUT_ACTED_LINES,
+  ROLLOUT_GUARDRAILS_LEGEND,
+  RolloutGuardrailDraft,
+  rolloutGuardrailDraft,
+  rolloutGuardrailLine,
+  rolloutGuardrailRequest,
+  SAVE_GUARDRAILS_NOTE,
+  SCHEDULE_NOT_ACCEPTED,
+  SCHEDULE_NOT_STARTED,
+  waitsForLine,
+} from '@/utils/guardrails';
+import { GuardrailState } from '@/components/guardrails/GuardrailState';
+import { addGuardrailId, guardrailInputId, RolloutGuardrailFields } from './RolloutGuardrailFields';
 
 // ---------------------------------------------------------------------------
 // Copy. Fixed sentences only: nothing the server sends in an error is shown.
@@ -67,6 +87,42 @@ export const TRIGGER_OPTIONS: Array<{ value: DashboardTrigger; label: string }> 
   { value: 'manual', label: 'When you advance it (manual)' },
   { value: 'time_based', label: 'At a set time (time-based)' },
 ];
+
+/**
+ * The third option (#2218), offered from the second stage on and only once
+ * the schedule has a guardrail: in the create form, one in the form; in Edit
+ * stages, one saved (the API counts the stored ones).
+ */
+export const METRIC_TRIGGER_OPTION: { value: DashboardTrigger; label: string } = {
+  value: 'metric_based',
+  label: 'When its guardrails show no breach (metric-based)',
+};
+
+/** Under the stages: when the metric-based option is offered. */
+export const METRIC_OPTION_HELP =
+  'From the second stage on, a stage can also start when its guardrails show no breach (metric-based), ' +
+  'once the schedule has a guardrail; in Edit stages, once its guardrails are saved.';
+
+/** A refused create: the 422 names the guardrails too. */
+export function createErrorCopy(err: unknown): string {
+  if (isApiError(err) && !err.timedOut && err.status === 422) return SCHEDULE_NOT_ACCEPTED;
+  return rolloutErrorCopy(err);
+}
+
+/** A refused Activate or Resume: the 422 is a metric-based stage's. */
+export function activateErrorCopy(err: unknown): string {
+  if (isApiError(err) && !err.timedOut && err.status === 422) return SCHEDULE_NOT_STARTED;
+  return rolloutErrorCopy(err);
+}
+
+/** A refused Save guardrails, by status. */
+export function guardrailsErrorCopy(err: unknown): string {
+  if (isApiError(err) && !err.timedOut) {
+    if (err.status === 400) return GUARDRAILS_NEED_PAUSE;
+    if (err.status === 422) return GUARDRAILS_NOT_ACCEPTED;
+  }
+  return rolloutErrorCopy(err);
+}
 
 const TRIGGER_LABELS: Record<string, string> = {
   time_based: 'Time-based',
@@ -445,7 +501,8 @@ function draftFromStage(stage: RolloutStage): StageDraft {
   return {
     name: stage.name,
     target: String(stage.target_percentage),
-    trigger: stage.trigger_type === 'time_based' ? 'time_based' : 'manual',
+    // Each trigger as stored: a metric-based stage edited by name keeps its trigger.
+    trigger: stage.trigger_type,
     start: apiTimeToLocalInput(stage.start_date),
   };
 }
@@ -473,7 +530,8 @@ export function stageChanges(stored: RolloutStage, draft: StageDraft): RolloutSt
   const storedInput = apiTimeToLocalInput(stored.start_date);
   if (draft.trigger !== stored.trigger_type) {
     body.trigger_type = draft.trigger;
-    if (draft.trigger === 'manual') {
+    // Only a time-based stage keeps a start time: manual and metric-based clear a stored one.
+    if (draft.trigger !== 'time_based') {
       if (stored.start_date) body.start_date = null;
     } else if (draft.start !== storedInput) {
       body.start_date = draft.start ? localInputToNaiveUtc(draft.start) : null;
@@ -484,9 +542,23 @@ export function stageChanges(stored: RolloutStage, draft: StageDraft): RolloutSt
   return body;
 }
 
-/** A pending stage the dashboard can edit: manual or time-based (never metric-based). */
+/** A pending stage the dashboard can edit: manual, time-based or metric-based. */
 function isEditable(stage: RolloutStage): boolean {
-  return stage.status === 'pending' && (stage.trigger_type === 'manual' || stage.trigger_type === 'time_based');
+  return (
+    stage.status === 'pending' &&
+    (stage.trigger_type === 'manual' || stage.trigger_type === 'time_based' || stage.trigger_type === 'metric_based')
+  );
+}
+
+/**
+ * The refusal of a metric-based stage at `position` (1-based) before it is
+ * sent, or null: the first stage cannot be one, and the schedule needs a
+ * guardrail (`hasGuardrail`: in the form on create, saved on an edit).
+ */
+export function metricStageProblem(trigger: string, position: number, hasGuardrail: boolean): string | null {
+  if (trigger !== 'metric_based') return null;
+  if (position === 1) return METRIC_STAGE_FIRST;
+  return hasGuardrail ? null : METRIC_STAGE_NEEDS_GUARDRAIL;
 }
 
 // ---------------------------------------------------------------------------
@@ -497,13 +569,19 @@ interface StageFieldsProps {
   idPrefix: string;
   position: number;
   draft: StageDraft;
-  invalid: { name?: string; target?: string };
+  invalid: { name?: string; target?: string; trigger?: string };
   disabled: boolean;
   onChange: (draft: StageDraft) => void;
   zone: string;
+  /**
+   * Offer the metric-based option (`METRIC_TRIGGER_OPTION`). A stage that
+   * already is metric-based shows it whatever this says, so the select shows
+   * what the stage holds, and the form refuses it before sending.
+   */
+  offerMetric?: boolean;
 }
 
-function StageFields({ idPrefix, position, draft, invalid, disabled, onChange, zone }: StageFieldsProps) {
+function StageFields({ idPrefix, position, draft, invalid, disabled, onChange, zone, offerMetric = false }: StageFieldsProps) {
   const nameId = `${idPrefix}-name`;
   const targetId = `${idPrefix}-target`;
   const triggerId = `${idPrefix}-trigger`;
@@ -569,16 +647,25 @@ function StageFields({ idPrefix, position, draft, invalid, disabled, onChange, z
           id={triggerId}
           value={draft.trigger}
           disabled={disabled}
+          aria-invalid={invalid.trigger ? true : undefined}
+          aria-describedby={invalid.trigger ? `${triggerId}-error` : undefined}
           onChange={(e) => onChange({ ...draft, trigger: e.target.value as DashboardTrigger })}
           className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
           data-testid="rollout-stage-trigger-input"
         >
-          {TRIGGER_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
+          {[...TRIGGER_OPTIONS, ...(offerMetric || draft.trigger === 'metric_based' ? [METRIC_TRIGGER_OPTION] : [])].map(
+            (option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ),
+          )}
         </select>
+        {invalid.trigger && (
+          <p id={`${triggerId}-error`} className="mt-1 text-xs text-red-700">
+            {invalid.trigger}
+          </p>
+        )}
       </div>
       {draft.trigger === 'time_based' && (
         <div>
@@ -626,6 +713,40 @@ function OrderNotes({ triggers }: { triggers: string[] }) {
         </p>
       ))}
     </div>
+  );
+}
+
+/**
+ * The schedule's guardrails (beta, #2218), under its stages, for everyone
+ * who can read the flag: each one's settings, its last check in words, and
+ * what it did once it acted.
+ */
+function GuardrailsView({ guardrails, active }: { guardrails: RolloutGuardrail[]; active: boolean }) {
+  return (
+    <section aria-label={ROLLOUT_GUARDRAILS_LEGEND} className="mt-3" data-testid="rollout-guardrails-view">
+      <h3 className="text-sm font-medium text-slate-800">{ROLLOUT_GUARDRAILS_LEGEND}</h3>
+      <ul className="mt-1 space-y-2">
+        {guardrails.map((g) => (
+          <li key={g.id} className="text-sm" data-testid="rollout-guardrail">
+            <span className="text-slate-800">{g.name}</span>
+            <p className="text-xs text-slate-700" data-testid="rollout-guardrail-line">
+              {rolloutGuardrailLine(g)}
+            </p>
+            <GuardrailState
+              guardrail={g}
+              name={g.name ?? ''}
+              eventName={g.event_name ?? ''}
+              subject="schedule"
+              active={active}
+            >
+              {g.action_result && ROLLOUT_ACTED_LINES[g.action_result] && (
+                <p data-testid="guardrail-acted">{ROLLOUT_ACTED_LINES[g.action_result]}</p>
+              )}
+            </GuardrailState>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -692,8 +813,12 @@ const DANGER = `${BUTTON} bg-white text-red-700 border-red-300 hover:bg-red-50`;
  *   schedule is draft or paused (an edit restarts a running stage's clock);
  * - no delete: Cancel covers a draft;
  * - advance only on the stage the schedule is at (`advanceTarget`);
- * - manual and time-based triggers only.
- * Anyone else gets the schedule and its stages and nothing else.
+ * - a metric-based trigger only from the second stage on, and only once the
+ *   schedule has a guardrail (in the create form, or saved on an edit);
+ * - guardrails (beta) set with the stages on create, and replaced all at once
+ *   by Save guardrails while the schedule is draft or paused.
+ * Anyone else gets the schedule, its stages and its guardrails, and nothing
+ * else.
  */
 export function RolloutScheduleManager({
   flagId,
@@ -717,6 +842,12 @@ export function RolloutScheduleManager({
   const [settings, setSettings] = useState<SettingsDraft>(DEFAULT_SETTINGS);
   const [editDrafts, setEditDrafts] = useState<Record<string, StageDraft>>({});
   const [newStage, setNewStage] = useState<StageDraft | null>(null);
+  const [createGuardrails, setCreateGuardrails] = useState<RolloutGuardrailDraft[]>([]);
+  /** The edit form's guardrails as changed; null while they are the stored ones. */
+  const [editGuardrails, setEditGuardrails] = useState<RolloutGuardrailDraft[] | null>(null);
+  /** Save guardrails is asking first: a stored guardrail has acted. */
+  const [rearmConfirm, setRearmConfirm] = useState(false);
+  const saveGuardrailsButton = useRef<HTMLButtonElement>(null);
   const [problems, setProblems] = useState<FormProblem[]>([]);
   const [confirm, setConfirm] = useState<ConfirmKind | null>(null);
   const [pending, setPending] = useState<string | null>(null);
@@ -814,6 +945,7 @@ export function RolloutScheduleManager({
     setCreateName('');
     setCreateDescription('');
     setCreateStages([{ ...EMPTY_STAGE }]);
+    setCreateGuardrails([]);
     setSettings(DEFAULT_SETTINGS);
     setMode('create');
   };
@@ -823,8 +955,20 @@ export function RolloutScheduleManager({
     setProblems([]);
     setNewStage(null);
     setEditDrafts({});
+    setEditGuardrails(null);
+    setRearmConfirm(false);
     setReturnFocus(which);
   };
+
+  /** The schedule's guardrails as stored, and as the edit form holds them. */
+  const storedGuardrails: RolloutGuardrail[] = schedule?.guardrails ?? [];
+  const guardrailDrafts = editGuardrails ?? storedGuardrails.map(rolloutGuardrailDraft);
+  const guardrailPrefix = `${uid}-guardrail`;
+  const guardrailProblems = (drafts: RolloutGuardrailDraft[]): FormProblem[] =>
+    checkRolloutGuardrails(drafts).map((p) => ({
+      inputId: guardrailInputId(guardrailPrefix, Math.min(p.index, drafts.length - 1), p.field),
+      message: p.message,
+    }));
 
   const submitCreate = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -836,25 +980,36 @@ export function RolloutScheduleManager({
     // Stages are checked against the maximum the field holds; an unreadable
     // maximum is already a problem above, so the default stands in for it.
     const max = wholePercent(settings.max) ?? 100;
+    found.push(...guardrailProblems(createGuardrails));
     for (const p of checkStages(createStages, max)) {
       found.push({ inputId: `${uid}-create-${p.index}-${p.field}`, message: p.message });
     }
+    createStages.forEach((draft, i) => {
+      const problem = metricStageProblem(draft.trigger, i + 1, createGuardrails.length > 0);
+      if (problem) found.push({ inputId: `${uid}-create-${i}-trigger`, message: problem });
+    });
     setProblems(found);
     if (found.length > 0) return;
     const description = createDescription.trim();
     const start = settings.start ? utcInputToZ(settings.start) : null;
     const end = settings.end ? utcInputToZ(settings.end) : null;
-    const ok = await run('create', () =>
-      RolloutSchedulesService.create({
-        name: createName.trim(),
-        ...(description ? { description } : {}),
-        feature_flag_id: flagId,
-        ...(start ? { start_date: start } : {}),
-        ...(end ? { end_date: end } : {}),
-        max_percentage: max,
-        ...(settings.min.trim() !== '' ? { min_stage_duration: Number(settings.min.trim()) } : {}),
-        stages: createStages.map((draft, i) => stageToCreate(draft, i + 1)),
-      }),
+    const ok = await run(
+      'create',
+      () =>
+        RolloutSchedulesService.create({
+          name: createName.trim(),
+          ...(description ? { description } : {}),
+          feature_flag_id: flagId,
+          ...(start ? { start_date: start } : {}),
+          ...(end ? { end_date: end } : {}),
+          max_percentage: max,
+          ...(settings.min.trim() !== '' ? { min_stage_duration: Number(settings.min.trim()) } : {}),
+          stages: createStages.map((draft, i) => stageToCreate(draft, i + 1)),
+          // Sent with the stages in the one request; with none, no key.
+          ...(createGuardrails.length > 0 ? { guardrails: createGuardrails.map(rolloutGuardrailRequest) } : {}),
+        }),
+      false,
+      createErrorCopy,
     );
     if (ok) {
       setMode(null);
@@ -870,6 +1025,8 @@ export function RolloutScheduleManager({
     setConfirm(null);
     setEditDrafts({});
     setNewStage(null);
+    setEditGuardrails(null);
+    setRearmConfirm(false);
     setSettings(schedule ? settingsFromSchedule(schedule) : DEFAULT_SETTINGS);
     setMode('edit');
   };
@@ -883,9 +1040,13 @@ export function RolloutScheduleManager({
   const settingsChanged = (Object.keys(storedSettings) as Array<keyof SettingsDraft>).some(
     (key) => settings[key].trim() !== storedSettings[key],
   );
+  const guardrailsChanged =
+    editGuardrails !== null &&
+    JSON.stringify(editGuardrails) !== JSON.stringify(storedGuardrails.map(rolloutGuardrailDraft));
   const unsaved =
     newStage !== null ||
     settingsChanged ||
+    guardrailsChanged ||
     stored.some((s) => isEditable(s) && s.id in editDrafts && Object.keys(stageChanges(s, editDrafts[s.id])).length > 0);
 
   /** Problems of the whole list with one change applied; stored stages map to their inputs. */
@@ -909,9 +1070,13 @@ export function RolloutScheduleManager({
     const draft = draftOf(stage);
     const list = storedAsChecked.map((s, i) => (i === index ? { name: draft.name, target: draft.target } : s));
     const found = editProblems(list, null);
+    const body = stageChanges(stage, draft);
+    // A change to metric-based is checked as the API checks it: against the saved guardrails.
+    const metricProblem =
+      body.trigger_type !== undefined ? metricStageProblem(draft.trigger, index + 1, storedGuardrails.length > 0) : null;
+    if (metricProblem) found.push({ inputId: `${uid}-edit-${stage.id}-trigger`, message: metricProblem });
     setProblems(found);
     if (found.length > 0) return;
-    const body = stageChanges(stage, draft);
     if (Object.keys(body).length === 0) return;
     const ok = await run(`save-${stage.id}`, () => RolloutSchedulesService.updateStage(stage.id, body));
     // Refused: nothing changed, so focus goes back to the button that asked, beside the error.
@@ -951,7 +1116,42 @@ export function RolloutScheduleManager({
     if (!ok) setReturnFocus('save-settings');
   };
 
+  /**
+   * Save guardrails: `PUT /{id}` with exactly `{guardrails: [...]}`, every
+   * guardrail in the form, always (an unchanged list is sent too: sending is
+   * what makes a guardrail that acted measure again). It asks first when a
+   * stored guardrail has acted.
+   */
+  const saveGuardrails = async (confirmedRearm = false) => {
+    if (!schedule) return;
+    const drafts = guardrailDrafts;
+    const found = guardrailProblems(drafts);
+    if (drafts.length === 0 && stored.some((s) => s.trigger_type === 'metric_based')) {
+      found.push({ inputId: addGuardrailId(guardrailPrefix), message: METRIC_STAGE_NEEDS_GUARDRAIL });
+    }
+    setProblems(found);
+    if (found.length > 0) return;
+    if (!confirmedRearm && storedGuardrails.some((g) => g.acted_at)) {
+      setError(null);
+      setNotice(null);
+      setRearmConfirm(true);
+      return;
+    }
+    setRearmConfirm(false);
+    const body: RolloutScheduleUpdateRequest = { guardrails: drafts.map(rolloutGuardrailRequest) };
+    const ok = await run('guardrails', () => RolloutSchedulesService.update(schedule.id, body), false, guardrailsErrorCopy);
+    // Saved: the form shows the stored guardrails again. Refused: nothing changed; focus goes back to the button.
+    if (ok) setEditGuardrails(null);
+    else setReturnFocus('save-guardrails');
+  };
+
   const removeStage = async (stage: RolloutStage) => {
+    // The API's delete does not check what is left: a metric-based stage left first is refused here.
+    const left = stored.filter((s) => s.id !== stage.id);
+    if (left.length > 0 && left[0].trigger_type === 'metric_based') {
+      setProblems([{ inputId: null, message: METRIC_STAGE_FIRST }]);
+      return;
+    }
     setProblems([]);
     const ok = await run(`remove-${stage.id}`, () => RolloutSchedulesService.deleteStage(stage.id));
     if (ok) {
@@ -967,6 +1167,8 @@ export function RolloutScheduleManager({
     if (!schedule || !newStage) return;
     const list = [...storedAsChecked, { name: newStage.name, target: newStage.target }];
     const found = editProblems(list, list.length - 1);
+    const metricProblem = metricStageProblem(newStage.trigger, stored.length + 1, storedGuardrails.length > 0);
+    if (metricProblem) found.push({ inputId: `${uid}-new-trigger`, message: metricProblem });
     setProblems(found);
     if (found.length > 0) return;
     const order = stored.length > 0 ? Math.max(...stored.map((s) => s.stage_order)) + 1 : 1;
@@ -993,7 +1195,7 @@ export function RolloutScheduleManager({
     setConfirm(null);
     let ok = false;
     if (kind === 'activate' || kind === 'resume') {
-      ok = await run(kind, () => RolloutSchedulesService.activate(schedule.id));
+      ok = await run(kind, () => RolloutSchedulesService.activate(schedule.id), false, activateErrorCopy);
     } else if (kind === 'pause') {
       ok = await run(kind, () => RolloutSchedulesService.pause(schedule.id));
     } else if (kind === 'cancel') {
@@ -1048,7 +1250,9 @@ export function RolloutScheduleManager({
   const invalidFor = (prefix: string) => ({
     name: problems.find((p) => p.inputId === `${prefix}-name`)?.message,
     target: problems.find((p) => p.inputId === `${prefix}-target`)?.message,
+    trigger: problems.find((p) => p.inputId === `${prefix}-trigger`)?.message,
   });
+  const problemFor = (inputId: string) => problems.find((p) => p.inputId === inputId)?.message;
 
   const summary = schedule ? stageSummary(schedule) : { current: null, next: null };
 
@@ -1084,6 +1288,12 @@ export function RolloutScheduleManager({
                       {TRIGGER_LABELS[stage.trigger_type] ?? stage.trigger_type}
                       {stage.start_date ? ` · ${formatDateTime(stage.start_date)}` : ''}
                     </span>
+                    {stage.trigger_type === 'metric_based' &&
+                      (stage.status === 'pending' || stage.status === 'in_progress') && (
+                        <p className="text-xs text-slate-700" data-testid="rollout-stage-waits">
+                          {waitsForLine(storedGuardrails, status === 'active')}
+                        </p>
+                      )}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <span className="tabular-nums text-slate-700">{stage.target_percentage}%</span>
@@ -1116,6 +1326,9 @@ export function RolloutScheduleManager({
               );
             })}
           </ol>
+          {storedGuardrails.length > 0 && (
+            <GuardrailsView guardrails={storedGuardrails} active={status === 'active'} />
+          )}
         </div>
       )}
 
@@ -1409,10 +1622,79 @@ export function RolloutScheduleManager({
             )}
           </fieldset>
 
-          <fieldset className="space-y-4" aria-describedby={`${uid}-help`}>
+          <RolloutGuardrailFields
+            idPrefix={guardrailPrefix}
+            drafts={creating ? createGuardrails : guardrailDrafts}
+            onChange={(drafts) => {
+              if (creating) setCreateGuardrails(drafts);
+              else setEditGuardrails(drafts);
+              setRearmConfirm(false);
+            }}
+            problemFor={problemFor}
+            disabled={busy}
+          >
+            {editing && (
+              <div className="space-y-2">
+                <p id={`${uid}-guardrails-note`} className="text-xs text-slate-600" data-testid="rollout-guardrails-note">
+                  {SAVE_GUARDRAILS_NOTE}
+                </p>
+                <button
+                  ref={saveGuardrailsButton}
+                  type="button"
+                  id={`${uid}-save-guardrails`}
+                  onClick={() => void saveGuardrails()}
+                  disabled={busy || rearmConfirm}
+                  aria-describedby={`${uid}-guardrails-note`}
+                  className={PRIMARY}
+                  data-testid="rollout-guardrails-save"
+                >
+                  {pending === 'guardrails' ? 'Saving…' : 'Save guardrails'}
+                </button>
+                {rearmConfirm && (
+                  <InlineConfirm
+                    label="Confirm Save guardrails"
+                    describedBy={`${uid}-rearm-text`}
+                    onCancel={() => setRearmConfirm(false)}
+                    returnFocus={saveGuardrailsButton}
+                    tone="warning"
+                    className="rounded-lg border p-3"
+                    testId="rollout-guardrails-confirm"
+                  >
+                    <p id={`${uid}-rearm-text`} className="text-sm text-amber-900">
+                      {REARM_CONFIRM}
+                    </p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        data-autofocus
+                        onClick={() => setRearmConfirm(false)}
+                        className={SECONDARY}
+                        data-testid="rollout-guardrails-confirm-no"
+                      >
+                        Go back
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void saveGuardrails(true)}
+                        className={PRIMARY}
+                        data-testid="rollout-guardrails-confirm-yes"
+                      >
+                        Save guardrails
+                      </button>
+                    </div>
+                  </InlineConfirm>
+                )}
+              </div>
+            )}
+          </RolloutGuardrailFields>
+
+          <fieldset className="space-y-4" aria-describedby={`${uid}-help ${uid}-metric-help`}>
             <legend className="text-sm font-medium text-slate-800">Stages, in order</legend>
             <p id={`${uid}-help`} className="text-xs text-slate-600">
               {FORM_HELP}
+            </p>
+            <p id={`${uid}-metric-help`} className="text-xs text-slate-600" data-testid="rollout-metric-option-help">
+              {METRIC_OPTION_HELP}
             </p>
 
             {creating &&
@@ -1430,6 +1712,7 @@ export function RolloutScheduleManager({
                     disabled={busy}
                     zone={zone}
                     onChange={(next) => setCreateStages((list) => list.map((d, j) => (j === i ? next : d)))}
+                    offerMetric={i > 0 && createGuardrails.length > 0}
                   />
                   {createStages.length > 1 && (
                     <button
@@ -1462,6 +1745,7 @@ export function RolloutScheduleManager({
                       disabled={busy}
                       zone={zone}
                       onChange={(next) => setEditDrafts((drafts) => ({ ...drafts, [stage.id]: next }))}
+                      offerMetric={i > 0 && storedGuardrails.length > 0}
                     />
                     <div className="flex flex-wrap gap-2">
                       <button
@@ -1504,6 +1788,7 @@ export function RolloutScheduleManager({
                   disabled={busy}
                   zone={zone}
                   onChange={setNewStage}
+                  offerMetric={stored.length > 0 && storedGuardrails.length > 0}
                 />
                 <div className="flex flex-wrap gap-2">
                   <button

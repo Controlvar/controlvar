@@ -45,6 +45,8 @@ import { DEMO_EXPERIMENTS_ACTION } from '@/utils/demoMode';
 import { correctionName, formatConfidence } from '@/components/results/shared/analysisSettings';
 import { parseApiTimestamp } from '@/utils/apiTimestamp';
 import { windowPageLine } from '@/utils/conversionWindow';
+import { GuardrailState, shownTime } from '@/components/guardrails/GuardrailState';
+import { experimentActedLine, isMeanMetricType, meanReadingLine, metricGuardrailLine } from '@/utils/guardrails';
 
 /** Lifecycle transitions exposed per status (mirrors the backend guards). */
 export type LifecycleAction = 'start' | 'pause' | 'complete' | 'archive' | 'unarchive';
@@ -971,6 +973,30 @@ export default function ExperimentDetailPage() {
                           </span>
                         )}
                       </div>
+                      {metric.guardrail && (
+                        <div className="mt-1">
+                          <p className="text-xs text-slate-700" data-testid="metric-guardrail-line">
+                            {metricGuardrailLine(metric.guardrail)}
+                          </p>
+                          <GuardrailState
+                            guardrail={metric.guardrail}
+                            name={metric.name}
+                            eventName={metric.event_name}
+                            subject="experiment"
+                            active={status === 'active'}
+                          >
+                            {isMeanMetricType(String(metric.metric_type)) && metric.guardrail.reading && (
+                              <p data-testid="guardrail-mean-reading">{meanReadingLine(metric.guardrail.reading)}</p>
+                            )}
+                            {metric.guardrail.acted_at &&
+                              experimentActedLine(metric.guardrail.action_result, shownTime(metric.guardrail.acted_at)) && (
+                                <p data-testid="guardrail-acted">
+                                  {experimentActedLine(metric.guardrail.action_result, shownTime(metric.guardrail.acted_at))}
+                                </p>
+                              )}
+                          </GuardrailState>
+                        </div>
+                      )}
                       <LibraryMetricLines metric={metric} experiment={experiment} links={libraryLinks} />
                     </li>
                   ))}

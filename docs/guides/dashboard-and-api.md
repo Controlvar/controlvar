@@ -40,11 +40,15 @@ The list under the table says why some of these stay API only.
 | Delete a draft experiment | Dashboard | [API endpoints](../api/endpoints.md) |
 | Edit a draft experiment's name, description and hypothesis | Dashboard | [API endpoints](../api/endpoints.md) |
 | Change a draft experiment's variants or metrics | Dashboard | [API endpoints](../api/endpoints.md) |
+| Set a metric's guardrail on a draft experiment | Dashboard | [Running experiments](user-guide.md#guardrails-beta) |
+| See a metric's guardrail and its last check | Dashboard | [Running experiments](user-guide.md#guardrails-beta) |
 | Schedule a draft experiment's start and end dates | Dashboard | [Running experiments](user-guide.md) |
 | Schedule a paused experiment's resume | Dashboard | [Running experiments](user-guide.md#pausing-and-stopping) |
 | Create or edit a rollout schedule and its stages | Dashboard | [Gradual rollouts](../feature-flags/rollouts.md#in-the-dashboard) |
 | Activate, pause, resume or cancel a rollout schedule, and advance a manual stage | Dashboard | [Gradual rollouts](../feature-flags/rollouts.md#in-the-dashboard) |
 | Set a rollout schedule's own start and end dates, maximum percentage and minimum stage duration | Dashboard | [Gradual rollouts](../feature-flags/rollouts.md#in-the-dashboard) |
+| Set a rollout schedule's guardrails and a metric-based stage | Dashboard | [Gradual rollouts](../feature-flags/rollouts.md#in-the-dashboard) |
+| See a rollout schedule's guardrails and their last check | Dashboard | [Gradual rollouts](../feature-flags/rollouts.md#in-the-dashboard) |
 | Delete a feature flag | Dashboard | [Deleting a flag](../feature-flags/create.md#deleting-a-flag) |
 | Archive and unarchive a feature flag | Dashboard | [Archived flags](user-guide.md#archived-flags) |
 | Unarchive an experiment | Dashboard | [Running experiments](user-guide.md#pausing-and-stopping) |

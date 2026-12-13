@@ -3,6 +3,23 @@ import { LibraryMetric } from '@/services/metricLibrary';
 import { MetricType, METRIC_TYPE_LABELS } from '@/types/experiments';
 import { changedHere } from '@/utils/metricLibrary';
 import { parseWindowHours, WINDOW_HELP_BLANK, WINDOW_LABEL, windowHelp } from '@/utils/conversionWindow';
+import {
+  ACTION_LEGEND,
+  BANDIT_NO_GUARDRAIL,
+  GUARDRAIL_BOX_LABEL,
+  isMeanMetricType,
+  MEAN_METRIC_ALERT_ONLY,
+  METRIC_ACTION_LABELS,
+  METRIC_GUARDRAIL_ACTIONS,
+  METRIC_MIN_USERS_LABEL,
+  METRIC_THRESHOLD_LABEL,
+  METRIC_WHAT_COUNTS,
+  metricGuardrailForm,
+  metricReadBack,
+  parseMinUsers,
+  parseThreshold,
+  settingFrom,
+} from '@/utils/guardrails';
 import { ExperimentFormAction, MetricField, MetricFormData } from './formState';
 import { smallInputClass, wizardInputClass } from './fieldStyles';
 import { LibraryMetricPicker } from './LibraryMetricPicker';
@@ -29,6 +46,22 @@ export const METRIC_TYPE_HINTS: Record<MetricType, string> = {
   custom: "Value per user: each user's event values added up, 0 for a user with none.",
 };
 
+/** The test id (and so the element) of a metric row's field a refusal is about, to focus it. */
+export function metricFieldTestId(field: MetricField, index: number): string {
+  const ids: Record<MetricField, string> = {
+    name: 'metric-name',
+    event_name: 'metric-event',
+    is_primary: 'metric-primary',
+    conversion_window_hours: 'metric-window',
+    guardrail_on: 'metric-guardrail',
+    guardrail_max_harm_percent: 'metric-guardrail-threshold',
+    // The pause radio may be disabled; Alert only is what answers the refusal.
+    guardrail_action: 'metric-guardrail-alert',
+    guardrail_min_users: 'metric-guardrail-min-users',
+  };
+  return `${ids[field]}-${index}`;
+}
+
 interface MetricsEditorProps {
   metrics: MetricFormData[];
   dispatch: React.Dispatch<ExperimentFormAction>;
@@ -40,15 +73,22 @@ interface MetricsEditorProps {
    */
   invalid?: { index: number; field: MetricField } | null;
   invalidDescribedBy?: string;
+  /**
+   * A bandit experiment (#2218: the API refuses a guardrail on one): a row
+   * offers no guardrail, only the line saying so; a row whose guardrail is
+   * ticked keeps its box, so it can be unticked.
+   */
+  bandit?: boolean;
 }
 
 /** The metrics heading and one row per metric. The caller supplies the section. */
-export function MetricsEditor({ metrics, dispatch, invalid = null, invalidDescribedBy }: MetricsEditorProps) {
+export function MetricsEditor({ metrics, dispatch, invalid = null, invalidDescribedBy, bandit = false }: MetricsEditorProps) {
   // One id per editor; each row's type hint suffixes its index.
   const hintBase = useId();
   const hintId = (index: number) => `${hintBase}-metric-type-hint-${index}`;
   const windowId = (index: number) => `${hintBase}-metric-window-${index}`;
   const windowHelpId = (index: number) => `${hintBase}-metric-window-help-${index}`;
+  const guardrailBase = (index: number) => `${hintBase}-metric-guardrail-${index}`;
   const nameInputs = useRef<Record<number, HTMLInputElement | null>>({});
   // The row a pick just added: focus goes to its name once it is rendered.
   const [focusRow, setFocusRow] = useState<number | null>(null);
@@ -223,7 +263,45 @@ export function MetricsEditor({ metrics, dispatch, invalid = null, invalidDescri
                   />
                   Lower is better (for example errors or uninstalls)
                 </label>
+                {(!bandit || metricGuardrailForm(metric).on) && (
+                  <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+                    <input
+                      type="checkbox"
+                      name={`metric_guardrail_${index}`}
+                      checked={metricGuardrailForm(metric).on}
+                      onChange={(e) =>
+                        dispatch({ type: 'changeMetric', index, field: 'guardrail_on', value: e.target.checked })
+                      }
+                      aria-describedby={
+                        [refused(index, 'guardrail_on') ? invalidDescribedBy : '', bandit ? `${guardrailBase(index)}-bandit` : '']
+                          .filter(Boolean)
+                          .join(' ') || undefined
+                      }
+                      data-testid={`metric-guardrail-${index}`}
+                    />
+                    {GUARDRAIL_BOX_LABEL}
+                  </label>
+                )}
               </div>
+              {bandit && (
+                <p
+                  id={`${guardrailBase(index)}-bandit`}
+                  className="text-xs text-slate-600"
+                  data-testid={`metric-guardrail-bandit-${index}`}
+                >
+                  {BANDIT_NO_GUARDRAIL}
+                </p>
+              )}
+              {/* Revealed by the box, straight after it in the tab order. */}
+              {!bandit && metricGuardrailForm(metric).on && (
+                <GuardrailFields
+                  index={index}
+                  metric={metric}
+                  dispatch={dispatch}
+                  idBase={guardrailBase(index)}
+                  refusalFor={(field) => (refused(index, field) ? invalidDescribedBy : undefined)}
+                />
+              )}
               <WindowField
                 index={index}
                 metric={metric}
@@ -248,6 +326,123 @@ export function MetricsEditor({ metrics, dispatch, invalid = null, invalidDescri
         ))}
       </div>
     </>
+  );
+}
+
+/**
+ * A metric's guardrail (beta, #2218), shown while its box is ticked: the
+ * threshold (blank until typed: required), the action (Alert only first and
+ * preselected; Alert and pause disabled on a revenue, count, duration or
+ * custom metric, and a stored pause there shown as stored and refused at
+ * Save), the users each variant needs (1000), and a read-back of the rule
+ * once the threshold reads. What counts is under the action choice. A refusal
+ * marks its field as the window's does; a radio takes no aria-invalid.
+ */
+function GuardrailFields({
+  index,
+  metric,
+  dispatch,
+  idBase,
+  refusalFor,
+}: {
+  index: number;
+  metric: MetricFormData;
+  dispatch: React.Dispatch<ExperimentFormAction>;
+  idBase: string;
+  /** The refusal's element id, when the refusal is about that field. */
+  refusalFor: (field: MetricField) => string | undefined;
+}) {
+  const form = metricGuardrailForm(metric);
+  const stored = metric.carried?.guardrail ?? undefined;
+  const threshold = settingFrom(form.thresholdText, stored?.max_harm_percent, parseThreshold);
+  const minUsers = settingFrom(form.minUsersText, stored?.min_users, parseMinUsers);
+  const mean = isMeanMetricType(metric.metric_type);
+  const thresholdId = `${idBase}-threshold`;
+  const readBackId = `${idBase}-readback`;
+  const countsId = `${idBase}-counts`;
+  const meanId = `${idBase}-mean`;
+  const usersId = `${idBase}-users`;
+  const thresholdRefusal = refusalFor('guardrail_max_harm_percent');
+  const actionRefusal = refusalFor('guardrail_action');
+  const usersRefusal = refusalFor('guardrail_min_users');
+  const readBack = threshold === null ? null : metricReadBack(metric.name, metric.lower_is_better === true, threshold, minUsers);
+  return (
+    <div className="space-y-2 rounded-md border border-slate-300 bg-white p-2" data-testid={`metric-guardrail-fields-${index}`}>
+      <div className="space-y-1">
+        <label htmlFor={thresholdId} className="block text-xs font-medium text-slate-700">
+          {METRIC_THRESHOLD_LABEL}
+        </label>
+        <input
+          id={thresholdId}
+          type="text"
+          inputMode="decimal"
+          name={`metric_guardrail_threshold_${index}`}
+          value={form.thresholdText}
+          onChange={(e) =>
+            dispatch({ type: 'changeMetric', index, field: 'guardrail_threshold_text', value: e.target.value })
+          }
+          className={`sm:max-w-[12rem] bg-white ${wizardInputClass}`}
+          aria-describedby={[thresholdRefusal, readBack ? readBackId : ''].filter(Boolean).join(' ') || undefined}
+          aria-invalid={thresholdRefusal ? true : undefined}
+          data-testid={`metric-guardrail-threshold-${index}`}
+        />
+        {readBack && (
+          <p id={readBackId} className="text-xs text-slate-600" data-testid={`metric-guardrail-readback-${index}`}>
+            {readBack}
+          </p>
+        )}
+      </div>
+      <fieldset
+        className="min-w-0 space-y-1"
+        aria-describedby={[actionRefusal, mean ? meanId : '', countsId].filter(Boolean).join(' ')}
+        data-testid={`metric-guardrail-actions-${index}`}
+      >
+        <legend className="text-xs font-medium text-slate-700">{ACTION_LEGEND}</legend>
+        <div className="flex flex-wrap gap-x-4 gap-y-1">
+          {METRIC_GUARDRAIL_ACTIONS.map((action) => (
+            <label key={action} className="inline-flex items-center gap-1.5 text-xs text-slate-700">
+              <input
+                type="radio"
+                name={`metric_guardrail_action_${index}`}
+                value={action}
+                checked={form.action === action}
+                disabled={action !== 'alert' && mean}
+                onChange={() => dispatch({ type: 'changeMetric', index, field: 'guardrail_action', value: action })}
+                data-testid={`metric-guardrail-${action}-${index}`}
+              />
+              {METRIC_ACTION_LABELS[action]}
+            </label>
+          ))}
+        </div>
+        {mean && (
+          <p id={meanId} className="text-xs text-slate-600" data-testid={`metric-guardrail-mean-${index}`}>
+            {MEAN_METRIC_ALERT_ONLY}
+          </p>
+        )}
+        <p id={countsId} className="text-xs text-slate-600" data-testid={`metric-guardrail-counts-${index}`}>
+          {METRIC_WHAT_COUNTS}
+        </p>
+      </fieldset>
+      <div className="space-y-1">
+        <label htmlFor={usersId} className="block text-xs font-medium text-slate-700">
+          {METRIC_MIN_USERS_LABEL}
+        </label>
+        <input
+          id={usersId}
+          type="text"
+          inputMode="numeric"
+          name={`metric_guardrail_min_users_${index}`}
+          value={form.minUsersText}
+          onChange={(e) =>
+            dispatch({ type: 'changeMetric', index, field: 'guardrail_min_users_text', value: e.target.value })
+          }
+          className={`sm:max-w-[12rem] bg-white ${wizardInputClass}`}
+          aria-describedby={usersRefusal}
+          aria-invalid={usersRefusal ? true : undefined}
+          data-testid={`metric-guardrail-min-users-${index}`}
+        />
+      </div>
+    </div>
   );
 }
 

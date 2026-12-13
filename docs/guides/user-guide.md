@@ -426,9 +426,13 @@ instead, as the next section says.
 #### Guardrails (beta)
 
 A metric's guardrail is a harm threshold that the experiment scheduler checks on each run while
-the experiment is active, every 15 minutes by default. It is set through the API only, on create
-or on a draft's `PUT` ([A metric's guardrail](../api/endpoints.md#a-metrics-guardrail-beta)); the
-dashboard does not show guardrails yet.
+the experiment is active, every 15 minutes by default. In the dashboard, tick **Guardrail (beta)**
+on the metric's row when you create the experiment, in either view, or in a draft's **Edit
+variants and metrics**, then give the threshold, the action and the users each variant needs; a
+draft's save sends each guardrail back unchanged unless you change it there. Through the API it is
+set on create or on a draft's `PUT` ([A metric's guardrail](../api/endpoints.md#a-metrics-guardrail-beta)).
+The experiment page's Metrics card shows each metric's guardrail, its state in words and when it
+was last checked.
 
 - `max_harm_percent`, from 0 to 100: how much worse than the control a treatment may be, as a
   percentage of the control's value per user. Worse is higher for a lower-is-better metric, and

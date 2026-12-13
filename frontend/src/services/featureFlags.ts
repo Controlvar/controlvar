@@ -173,6 +173,30 @@ export interface RolloutStage {
   updated_at: string;
 }
 
+/**
+ * `RolloutGuardrailResponse` (#2218, beta): a schedule's guardrail as set, and
+ * its last check. `reading`'s control is the users the flag was off for, its
+ * one treatment `on`.
+ */
+export interface RolloutGuardrail {
+  id: string;
+  name: string | null;
+  event_name: string | null;
+  metric_type: string | null;
+  lower_is_better: boolean | null;
+  max_harm_percent: number;
+  action: string;
+  min_users: number;
+  state: string;
+  reason: string | null;
+  checked_at: string | null;
+  measured_stage_id: string | null;
+  reading: Record<string, unknown> | null;
+  acted_at: string | null;
+  /** `rolled_back`, `nothing_to_roll_back`, `automatic_rollbacks_off`, `failed`, or null. */
+  action_result: string | null;
+}
+
 export interface RolloutSchedule {
   id: string;
   name: string;
@@ -186,6 +210,8 @@ export interface RolloutSchedule {
   min_stage_duration?: number | null;
   config_data?: Record<string, unknown> | null;
   stages: RolloutStage[];
+  /** Every answer carries them, `[]` for none; absent from a server older than the feature. */
+  guardrails?: RolloutGuardrail[];
   created_at: string;
   updated_at: string;
 }
