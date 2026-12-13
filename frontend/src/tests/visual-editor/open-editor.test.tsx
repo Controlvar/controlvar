@@ -166,6 +166,37 @@ describe('opening the editor', () => {
     expect(screen.queryByTestId('visual-editor-status')).toBeNull();
   });
 
+  it('focuses the refusal again on the next task when the first focus does not take (Firefox)', async () => {
+    jest.useFakeTimers();
+    try {
+      answer = async () => {
+        throw new ApiError({ status: 422, detail: 'Refused.' });
+      };
+      opening(recordingWindow().win);
+      const realFocus = HTMLElement.prototype.focus;
+      let ignored = 0;
+      jest.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options) {
+        if (this.dataset.testid === 'visual-editor-error' && ignored === 0) {
+          ignored += 1;
+          return;
+        }
+        realFocus.call(this, options);
+      });
+      render(<VisualPagesSection experiment={visualDraft()} mayChange />);
+      fireEvent.click(button());
+      await settle();
+      const alert = screen.getByTestId('visual-editor-error');
+      count('focus calls not taken', ignored, 1);
+      expect(document.activeElement).toBe(document.body);
+      act(() => {
+        jest.advanceTimersByTime(0);
+      });
+      expect(alert).toHaveFocus();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it.each(['data:text/html,hello', 'ftp://shop.example.com/', 'not an address'])(
     'a link that is not an http or https address (%s) closes the window, sends it nowhere, and shows the refusal',
     async (openUrl) => {

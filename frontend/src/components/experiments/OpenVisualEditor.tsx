@@ -94,7 +94,15 @@ export function OpenVisualEditor({ experiment }: OpenVisualEditorProps) {
   }, [experiment.id]);
 
   useEffect(() => {
-    if (notice?.kind === 'refused') alertRef.current?.focus();
+    if (notice?.kind !== 'refused') return undefined;
+    const alert = alertRef.current;
+    alert?.focus();
+    // In Firefox the window closed a moment ago can still hold the focus, so the call above may not take:
+    // try once more on the next task.
+    const again = setTimeout(() => {
+      if (alert !== null && document.activeElement !== alert) alert.focus();
+    }, 0);
+    return () => clearTimeout(again);
   }, [notice]);
 
   if (experiment.start_date) {
