@@ -212,7 +212,7 @@ text = "Parameter | Type | Description"
 by = ["exempt:label"]
 
 [[unit]]
-text = "entity_type | string | feature_flag, experiment, user, role, permission, safety_config, rollout_schedule, api_key, holdout, mutual_exclusion_group, segment, library_metric, app_user, environment"
+text = "entity_type | string | feature_flag, experiment, user, role, permission, safety_config, rollout_schedule, api_key, holdout, mutual_exclusion_group, segment, library_metric, app_user, environment, data_retention"
 by = ["test:backend/tests/unit/services/test_audit_log_rules.py::test_the_entity_types"]
 
 [[unit]]
@@ -1065,6 +1065,18 @@ by = [
 ]
 
 [[unit]]
+text = "retention_delete_started, retention_deleted | data_retention | A run of the deletion by age (EVENT_AND_ASSIGNMENT_RETENTION_DAYS, beta), by system:data-retention: one entry before it deletes anything, new_value {\"days\", \"cutoff\", \"experiments\"}, and one when it ends, new_value {\"deleted\", \"experiments\", \"complete\"}, both with the run's id as entity_id and events and assignments as entity_name: counts only. A run that finds nothing to delete writes neither. A start entry with no finish entry: the run did not finish; some rows may be gone, or none. A global holdout's results read the start entries (see Keeping entries). See Data Retention"
+by = [
+    "test:backend/tests/smoke/test_audit_non_route_inventory.py",
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_a_run_that_deletes_writes_one_pair_with_its_counts",
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_nothing_due_writes_no_entry",
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_a_start_entry_that_cannot_be_written_deletes_nothing",
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_a_finish_entry_that_cannot_be_written_is_one_error_and_one_count",
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_no_user_id_or_due_experiments_key_is_in_a_log_line_or_an_entry",
+    "test:backend/tests/integration/api/test_holdout_results.py::TestDeletedByAge::test_an_ended_holdout_activated_before_the_cutoff_is_refused",
+]
+
+[[unit]]
 text = "You can filter on it, but nothing in this release writes it."
 by = [
     "test:backend/tests/smoke/test_audit_inventory.py::test_written_action_types_are_what_the_inventory_writes",
@@ -1163,6 +1175,13 @@ text = "system:alert-hook | An alert hook: each flag it rolls back and each roll
 by = [
     "test:backend/tests/integration/services/test_audit_service_sites.py::test_the_reserved_actors_are_exactly_these",
     "test:backend/tests/integration/api/test_alert_hook_receiver.py::test_an_alert_rolls_back_and_pauses_each_covered_flag",
+]
+
+[[unit]]
+text = "system:data-retention | The deletion by age (beta): the two entries of each run that deletes"
+by = [
+    "test:backend/tests/integration/services/test_audit_service_sites.py::test_the_reserved_actors_are_exactly_these",
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_a_run_that_deletes_writes_one_pair_with_its_counts",
 ]
 
 [[unit]]
@@ -1431,6 +1450,18 @@ by = ["test:backend/tests/unit/services/test_audit_log_rules.py::test_nothing_de
 [[unit]]
 text = "Deleting a user empties user_id on their entries and keeps user_email, so a deleted user's email address stays in the log, readable by everyone who reads every entry (see Permissions)."
 by = ["test:backend/tests/integration/services/test_audit_service_sites.py::test_a_deleted_users_entries_are_never_automatic"]
+
+[[unit]]
+text = "An ended measurable global holdout's results read the newest retention_delete_started entry: a holdout activated before its cutoff answers deleted_by_age."
+by = [
+    "test:backend/tests/integration/api/test_holdout_results.py::TestDeletedByAge::test_an_ended_holdout_activated_before_the_cutoff_is_refused",
+    "test:backend/tests/integration/api/test_holdout_results.py::TestDeletedByAge::test_a_holdout_activated_after_the_cutoff_is_measured",
+    "test:backend/tests/integration/api/test_holdout_results.py::TestReasons::test_a_legacy_holdout_is_never_computed",
+]
+
+[[unit]]
+text = "Removing those entries lifts that refusal."
+by = ["test:backend/tests/integration/api/test_holdout_results.py::TestDeletedByAge::test_with_no_entry_the_ended_holdout_is_measured"]
 
 [[unit]]
 text = "Recent Entries as a Stream (SSE)"

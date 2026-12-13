@@ -27,7 +27,10 @@ from backend.app.core.finite_json import refuse_non_finite_json
 from backend.app.core.health import is_development_or_test
 from backend.app.core.health import router as health_router
 from backend.app.core.logger import configure_logging, log_format_from_env
-from backend.app.core.metrics_scheduler import metrics_scheduler
+from backend.app.core.metrics_scheduler import (
+    metrics_scheduler,
+    retention_start_line,
+)
 from backend.app.core.rollout_scheduler import rollout_scheduler
 from backend.app.core.safety_scheduler import safety_scheduler
 from backend.app.core.scheduler import experiment_scheduler
@@ -131,6 +134,10 @@ async def lifespan(app: FastAPI):
     if not settings.environment_explicit:
         logger.error(ENVIRONMENT_NOT_SET_MESSAGE)
         raise EnvironmentNotSet(ENVIRONMENT_NOT_SET_MESSAGE)
+
+    # One line in every process, on or off: a misspelt setting name reads as
+    # off here, and nowhere else (#2042).
+    logger.info(retention_start_line(settings.EVENT_AND_ASSIGNMENT_RETENTION_DAYS))
 
     if settings.is_test:
         logger.info("Test environment: background schedulers are not started")

@@ -151,6 +151,7 @@ universe = [
     "docs/security/model.md",
     "docs/self-hosting/aws-install.md",
     "docs/self-hosting/cdk.md",
+    "docs/self-hosting/data-retention.md",
     "docs/self-hosting/kubernetes.md",
     "docs/self-hosting/migrations.md",
     "docs/self-hosting/monitoring.md",

@@ -2,7 +2,7 @@
 and each chunk costs the same however far into an experiment it starts.
 
 They are the statements of ``backend/app/services/experiment_retention.py``,
-which nothing in the application calls yet. Each chunk deletes at most 1,000
+which only the metrics tick calls. Each chunk deletes at most 1,000
 rows of one ended experiment, in order, from a cursor (the largest
 ``created_at`` or ``user_id`` the previous chunk deleted, from ``''``), and
 skips rows another transaction holds. Inside every chunk it checks again

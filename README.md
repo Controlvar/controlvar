@@ -143,9 +143,11 @@ step: [Guided examples](https://docs.controlvar.com/guides/guided-examples/).
 - Two-step sign-in can be required for chosen roles on Docker Compose, Helm and AWS CDK
   installs. SAML sign-in starts from the dashboard only; one started from the identity
   provider's portal is refused.
-- Nothing deletes events, assignments or audit records by age. A superuser can erase one app
-  user's data through the API (beta); there is no dashboard control. The platform's own
-  analysis history is purged after `ANALYSIS_HISTORY_RETENTION_DAYS` (90 days by default).
+- Nothing deletes events, assignments or audit records by age unless you set
+  `EVENT_AND_ASSIGNMENT_RETENTION_DAYS` (beta), which deletes only ended experiments'
+  assignments and events. A superuser can erase one app user's data through the API (beta);
+  there is no dashboard control. The platform's own analysis history is purged after
+  `ANALYSIS_HISTORY_RETENTION_DAYS` (90 days by default).
 
 [Limitations](https://docs.controlvar.com/getting-started/limitations/) lists these and the rest, with what happens
 instead.

@@ -1,8 +1,8 @@
 """Deleting ended experiments' assignments and events by age, on a database.
 
 Every test builds a database of its own, points the application's
-``SessionLocal`` at it, and calls the run directly: nothing in the
-application calls it yet. Counts are exact. What each test pins:
+``SessionLocal`` at it, and calls the run directly, not through the metrics
+tick. Counts are exact. What each test pins:
 
 * which experiments are due, to the microsecond and whatever the session's
   time zone, and that a due experiment keeps nothing whatever its rows'

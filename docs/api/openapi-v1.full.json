@@ -12581,7 +12581,8 @@
                   "activated_before_measurement",
                   "not_activated",
                   "too_few_users",
-                  "no_events"
+                  "no_events",
+                  "deleted_by_age"
                 ],
                 "type": "string"
               },
@@ -12589,7 +12590,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why difference is null; null exactly when difference is set. activated_before_measurement: the holdout was active before its users were recorded. not_activated: it has not been activated since. too_few_users: a group has fewer than 100 users. no_events: neither group sent a matching event.",
+            "description": "Why difference is null; null exactly when difference is set. activated_before_measurement: the holdout was active before its users were recorded. not_activated: it has not been activated since. too_few_users: a group has fewer than 100 users. no_events: neither group sent a matching event. deleted_by_age: assignments or events it compares may have been deleted by age after it ended.",
             "title": "Unavailable Reason"
           },
           "window_end": {

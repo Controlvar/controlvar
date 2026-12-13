@@ -225,6 +225,16 @@ by = [
 ]
 
 [[unit]]
+text = "EVENT_AND_ASSIGNMENT_RETENTION_DAYS | the days after which an experiment completed or archived, with no change since, loses its assignments and events (beta): from 90 to 3650; empty by default, which deletes nothing by age. Any other value stops the API starting. Read Data Retention first"
+by = [
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::TestCompose",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::TestValues",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_set_the_tick_deletes_the_due_rows_and_records_the_counts",
+    "test:backend/tests/unit/infrastructure/test_production_compose.py::TestForwardedAllowIps::test_the_config_check_follows_it_through_compose",
+    "workflow:compose-production.yml",
+]
+
+[[unit]]
 text = "WAREHOUSE_CREDENTIALS_KEYS | turns on warehouse analysis in the full profile: Fernet keys, comma-separated, newest first, that encrypt the warehouse credentials the API stores; while it is empty, storing or using a credential answers 503 credentials_unavailable"
 by = [
     "test:backend/tests/unit/infrastructure/test_production_compose.py::TestFeatureKeys::test_the_api_is_passed_the_key_empty_by_default",

@@ -286,7 +286,9 @@ class TestForwardedAllowIps:
         check = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(check)
         assert check.PASSED_SETTINGS == (
-            ("FORWARDED_ALLOW_IPS",) + COGNITO_SETTINGS + (TWO_STEP_ROLES,)
+            ("FORWARDED_ALLOW_IPS",)
+            + COGNITO_SETTINGS
+            + (TWO_STEP_ROLES, "EVENT_AND_ASSIGNMENT_RETENTION_DAYS")
         )
         names = ("FORWARDED_ALLOW_IPS",)
         assert check.feature_key_failures({"FORWARDED_ALLOW_IPS": ""}, {}, names) == []

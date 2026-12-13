@@ -1,8 +1,8 @@
 """Deleting ended experiments' rows by age: the rules that need no database.
 
 The run itself is pinned on a database by
-``backend/tests/integration/database/test_experiment_retention.py``; nothing
-in the application calls it yet (``test_documented_limits.py`` pins that).
+``backend/tests/integration/database/test_experiment_retention.py``; only the
+metrics tick calls it (``test_documented_limits.py`` pins that).
 """
 
 from __future__ import annotations

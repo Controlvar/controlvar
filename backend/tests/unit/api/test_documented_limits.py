@@ -470,29 +470,34 @@ def test_nothing_calls_the_event_and_assignment_delete_helpers():
 
 
 #: The run that deletes ended experiments' assignments and events by age
-#: (#2042). Nothing calls or imports it yet: its name is in the application
-#: once, at its own ``def``, and its module's name in no other file. While
-#: that holds, its two delete statements are classified with what each
-#: deletes (``BY_EXPERIMENT``); whatever calls it moves them to ``BY_AGE``.
+#: (#2042), and the one module that calls it: the metrics tick, only while
+#: EVENT_AND_ASSIGNMENT_RETENTION_DAYS is set. Its two delete statements are
+#: in ``BY_AGE``.
 RETENTION_MODULE = "backend/app/services/experiment_retention.py"
 RETENTION_ENTRY = "purge_ended_experiments"
+RETENTION_CALLER = "backend/app/core/metrics_scheduler.py"
 
 
-def test_nothing_calls_or_imports_the_purge_of_ended_experiments():
+def test_only_the_metrics_tick_calls_the_purge_of_ended_experiments():
+    """The run's name is in the application twice, at its own ``def`` and at
+    the metrics tick's call, and its module is imported by that file alone:
+    a second caller (a route, another scheduler) fails here."""
     sources = list(_app_sources())
-    named = [
+    named = sorted(
         rel
         for rel, text in sources
         for _ in re.finditer(rf"\b{RETENTION_ENTRY}\b", text)
-    ]
-    assert named == [RETENTION_MODULE]
+    )
+    assert named == sorted([RETENTION_MODULE, RETENTION_CALLER])
     module = Path(RETENTION_MODULE).stem
     importing = sorted(
         rel
         for rel, text in sources
         if rel != RETENTION_MODULE and re.search(rf"\b{module}\b", text)
     )
-    assert importing == []
+    assert importing == [RETENTION_CALLER]
+    # Called, so its statements delete by age.
+    assert DELETE_SITES[BY_AGE].get(f"{RETENTION_MODULE}::<module>") == 2
 
 
 # ---------------------------------------------------------------------------
@@ -618,13 +623,14 @@ DELETE_SITES = {
     BY_AGE: {
         "backend/app/services/analysis_snapshot_service.py::purge_expired_history": 2,
         "backend/app/services/sdk_evaluation_service.py::_prune": 1,
+        # Ended experiments' assignments and events (#2042), from the metrics
+        # tick while EVENT_AND_ASSIGNMENT_RETENTION_DAYS is set:
+        # test_only_the_metrics_tick_calls_the_purge_of_ended_experiments.
+        "backend/app/services/experiment_retention.py::<module>": 2,
     },
     BY_EXPERIMENT: {
         "backend/app/services/assignment_service.py::AssignmentService.delete_assignments_by_experiment": 1,
         "backend/app/services/event_service.py::EventService.delete_events_by_experiment": 1,
-        # Nothing calls or imports it yet (#2042):
-        # test_nothing_calls_or_imports_the_purge_of_ended_experiments.
-        "backend/app/services/experiment_retention.py::<module>": 2,
     },
     EXPERIMENT_ROWS: {
         "backend/app/api/v1/endpoints/experiments.py::delete_experiment": 1,
@@ -693,11 +699,13 @@ DELETE_SITES = {
 # here because a core file may not name a module's file
 # (backend/tests/smoke/test_core_boundary.py).
 
-#: Every function that deletes rows older than a cut-off. Events, assignments
-#: and audit records are not among them.
+#: Every function that deletes rows older than a cut-off. Audit records are
+#: not among them; events and assignments only through the run that deletes
+#: ended experiments' rows, which EVENT_AND_ASSIGNMENT_RETENTION_DAYS turns on.
 AGE_DELETIONS = {
     "backend/app/services/analysis_snapshot_service.py::purge_expired_history",
     "backend/app/services/sdk_evaluation_service.py::_prune",
+    "backend/app/services/experiment_retention.py::<module>",
 }
 
 _DELETING_SQL = re.compile(r"\b(?:delete\s+from|truncate)\b", re.I)
@@ -929,14 +937,14 @@ def test_every_delete_statement_and_call_is_in_the_inventory():
     assert not problems, "\n".join(problems)
 
 
-def test_only_analysis_history_and_evaluation_counters_are_deleted_by_age():
+def test_only_analysis_history_evaluation_counters_and_ended_experiments_rows_are_deleted_by_age():
     """The inventory's rows older than a cut-off, checked against the scan
-    first so that a stale inventory cannot pass. The run that deletes ended
-    experiments' rows (experiment_retention.py) is not among them while
-    nothing calls or imports it
-    (test_nothing_calls_or_imports_the_purge_of_ended_experiments): its two
-    statements are classified with what each deletes, every event or every
-    assignment of one experiment."""
+    first so that a stale inventory cannot pass: the analysis history, the
+    SDK evaluation counters, and the two statements of the run that deletes
+    ended experiments' assignments and events (experiment_retention.py),
+    which the metrics tick calls only while EVENT_AND_ASSIGNMENT_RETENTION_DAYS
+    is set (test_only_the_metrics_tick_calls_the_purge_of_ended_experiments).
+    No audit record is deleted by age."""
     problems = _delete_site_problems()
     assert not problems, "\n".join(problems)
     assert set(DELETE_SITES[BY_AGE]) == AGE_DELETIONS

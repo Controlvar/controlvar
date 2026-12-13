@@ -86,6 +86,10 @@ services:
       # container and the gateway of this project's network, which it always
       # believes: a TLS proxy on another machine. Empty by default.
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-}
+      # Days after which an ended experiment's assignments and events are
+      # deleted (beta): 90 to 3650. Empty, the default, or 0 deletes nothing
+      # by age; any other value stops the API starting.
+      EVENT_AND_ASSIGNMENT_RETENTION_DAYS: ${EVENT_AND_ASSIGNMENT_RETENTION_DAYS:-}
       POSTGRES_SERVER: ${POSTGRES_SERVER:-postgres}
       POSTGRES_PORT: ${POSTGRES_PORT:-5432}
       POSTGRES_USER: ${POSTGRES_USER:-experimently}

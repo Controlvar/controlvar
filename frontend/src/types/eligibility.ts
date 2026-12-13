@@ -104,7 +104,12 @@ export interface HoldoutChanges {
   is_active?: boolean;
 }
 
-export type HoldoutUnavailableReason = 'activated_before_measurement' | 'not_activated' | 'too_few_users' | 'no_events';
+export type HoldoutUnavailableReason =
+  | 'activated_before_measurement'
+  | 'not_activated'
+  | 'too_few_users'
+  | 'no_events'
+  | 'deleted_by_age';
 
 /** One arm of `HoldoutResultsResponse`. */
 export interface HoldoutResultsGroup {

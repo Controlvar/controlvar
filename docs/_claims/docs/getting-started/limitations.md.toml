@@ -356,16 +356,33 @@ text = "Data"
 by = ["exempt:label"]
 
 [[unit]]
-text = "A retention policy | None exists. Nothing deletes events, assignments or audit records by age. One setting purges the platform's own analysis history: ANALYSIS_HISTORY_RETENTION_DAYS (default 90) deletes analysis snapshots and bandit-state history older than that, each time the metrics scheduler runs."
+text = "Deleting old data by age unless you turn it on | Off by default. EVENT_AND_ASSIGNMENT_RETENTION_DAYS (beta) deletes an experiment's assignments and events once it has been completed or archived for that many days: Data Retention. Events that name no experiment are never deleted by age, and nothing is deleted while a measurable global holdout is active. An experiment whose rows were all deleted is INCONCLUSIVE, because no assignments are stored for it. The AWS CDK app and installer cannot set it. One more setting purges the platform's own analysis history: ANALYSIS_HISTORY_RETENTION_DAYS (default 90) deletes analysis snapshots and bandit-state history older than that, each time the metrics scheduler runs."
 by = [
+    "test:backend/tests/unit/core/test_documented_defaults.py::test_events_and_assignments_are_deleted_by_age_only_when_set",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_unset_three_ticks_change_no_row_and_no_answer",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_set_the_tick_deletes_the_due_rows_and_records_the_counts",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_events_that_name_no_experiment_are_kept",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_once_its_rows_are_gone_the_results_show_no_users",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_the_aws_cdk_app_and_installer_do_not_pass_it",
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_the_cutoff_is_midnight_utc_days_plus_one_before_today",
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_a_measurable_holdout_holds_the_run",
     "test:backend/tests/unit/api/test_documented_limits.py::test_one_route_erases_an_app_users_data_and_none_sets_retention",
-    "test:backend/tests/unit/api/test_documented_limits.py::test_only_analysis_history_and_evaluation_counters_are_deleted_by_age",
+    "test:backend/tests/unit/api/test_documented_limits.py::test_only_analysis_history_evaluation_counters_and_ended_experiments_rows_are_deleted_by_age",
+    "test:backend/tests/unit/api/test_documented_limits.py::test_only_the_metrics_tick_calls_the_purge_of_ended_experiments",
     "test:backend/tests/unit/api/test_documented_limits.py::test_every_delete_statement_and_call_is_in_the_inventory",
     "test:backend/tests/unit/api/test_documented_limits.py::test_nothing_calls_the_event_and_assignment_delete_helpers",
     "test:backend/tests/integration/database/test_nothing_deletes_by_age.py::test_only_analysis_history_and_evaluation_counters_go_when_every_tick_runs",
     "test:backend/tests/unit/core/test_documented_defaults.py::test_analysis_history_is_kept_90_days",
     "test:backend/tests/unit/core/test_documented_defaults.py::test_the_metrics_tick_purges_the_analysis_history",
     "test:backend/tests/integration/services/test_analysis_history_retention.py::TestPurgeExpiredHistory::test_deletes_rows_older_than_the_window_and_keeps_newer",
+]
+
+[[unit]]
+text = "Every record of a user deleted by age | Only an ended experiment's assignments and events. Events that name no experiment, flag evaluations, error reports, LLM evaluations, event ids, id links, holdout membership, segment members, flag overrides and audit records are kept."
+by = [
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_only_the_due_experiments_events_and_assignments_go",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_events_that_name_no_experiment_are_kept",
+    "test:backend/tests/unit/api/test_documented_limits.py::test_only_analysis_history_evaluation_counters_and_ended_experiments_rows_are_deleted_by_age",
 ]
 
 [[unit]]

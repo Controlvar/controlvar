@@ -178,6 +178,7 @@ nav:
   - Environment Variables: getting-started/environment-setup.md
   - Users' Addresses Behind a Proxy: self-hosting/proxies.md
   - Database Migrations: self-hosting/migrations.md
+  - Data Retention (beta): self-hosting/data-retention.md
   - Releases & Image Verification: self-hosting/releases.md
   - Upgrading to Controlvar: self-hosting/upgrading-to-controlvar.md
   - Monitoring: self-hosting/monitoring.md

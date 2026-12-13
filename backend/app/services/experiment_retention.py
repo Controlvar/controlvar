@@ -1,7 +1,8 @@
 """Delete ended experiments' assignments and events by age (#2042, beta).
 
-Nothing in the application calls this yet, and no setting turns it on: tests
-call it. One run takes a number of days, N, from 90 to 3650.
+The metrics scheduler's tick (``backend/app/core/metrics_scheduler.py``) calls
+this only while the event-and-assignment retention setting is on; it is off by
+default. One run takes a number of days, N, from 90 to 3650.
 
 * **Due.** An experiment is due when it is COMPLETED or ARCHIVED and its
   ``updated_at`` is before ``c``, 00:00 UTC today minus N + 1 days
