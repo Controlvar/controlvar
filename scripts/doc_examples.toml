@@ -12,7 +12,7 @@
 # scripts/doc_examples.py), and each page's residual counts can only fall.
 
 [meta]
-documents = 65
+documents = 66
 exec = 362
 universe = [
     ".github/pull_request_template.md",
@@ -153,6 +153,7 @@ universe = [
     "docs/self-hosting/aws-install.md",
     "docs/self-hosting/cdk.md",
     "docs/self-hosting/data-retention.md",
+    "docs/self-hosting/flag-relay.md",
     "docs/self-hosting/kubernetes.md",
     "docs/self-hosting/migrations.md",
     "docs/self-hosting/monitoring.md",
@@ -695,6 +696,15 @@ expects = 8
 # their pipelines on access lines rendered by the API's own log configuration.
 [[document]]
 path = "docs/self-hosting/proxies.md"
+environment = "bare"
+exec = 0
+skip = 2
+expects = 0
+
+# The flag relay (beta): its two blocks install it in a clone and start it
+# against a running server, so both are skips.
+[[document]]
+path = "docs/self-hosting/flag-relay.md"
 environment = "bare"
 exec = 0
 skip = 2
