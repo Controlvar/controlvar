@@ -518,6 +518,34 @@ def test_the_published_endpoints_are_exactly_these():
         assert not is_published_endpoint(host)
 
 
+def test_a_databricks_error_names_databricks():
+    error = WarehouseError(WarehouseErrorCode.AUTH_FAILED, warehouse="databricks")
+    assert error.warehouse == "databricks"
+    assert error.message == "Databricks did not accept the connection's credentials."
+    assert error.log_fields()["warehouse"] == "databricks"
+
+
+def test_a_refused_databricks_destination_is_reported_as_databricks():
+    """The client's failure carries its warehouse, and the error keeps it."""
+    deadline = Deadline(30)
+    inner = FakeBackend([http_answer(200)])
+    with OutboundClient(
+        deadline,
+        warehouse="databricks",
+        transport=GuardedTransport(
+            deadline,
+            resolver=public_resolver(),
+            network_backend=inner,
+            destination_check=exact_host_destination(WORKSPACE_HOST),
+        ),
+    ) as client:
+        with pytest.raises(WarehouseError) as err:
+            client.request("GET", "https://dbc-99887766-5544.cloud.databricks.com/")
+    assert err.value.code is REFUSED
+    assert err.value.warehouse == "databricks"
+    assert inner.connects == []
+
+
 def test_the_default_destination_check_refuses_a_workspace_host():
     inner = FakeBackend([http_answer(200)])
     with OutboundClient(

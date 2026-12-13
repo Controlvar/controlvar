@@ -1,10 +1,11 @@
 """The founder-run real-account check: configuration, spend caps, evidence.
 
 The tests beside this module (``test_bigquery_live.py``,
-``test_redshift_live.py``, ``test_snowflake_live.py``) call the real connector
-adapters and the run executor against a real BigQuery project, Amazon
-Redshift (a Serverless workgroup and a provisioned cluster) or Snowflake
-account.  They are run by hand, never by CI::
+``test_databricks_live.py``, ``test_redshift_live.py``,
+``test_snowflake_live.py``) call the real connector adapters and the runner
+against a real BigQuery project, Databricks SQL warehouse (a workspace
+hosted on AWS), Amazon Redshift (a Serverless workgroup and a provisioned
+cluster) or Snowflake account.  They are run by hand, never by CI::
 
     pytest -m warehouse_live modules/backend/tests/live_warehouse/
 
@@ -19,7 +20,9 @@ Credentials
 Read only from environment variables and from a key file whose path an
 environment variable names (:func:`load_config`).  Nothing is read from the
 repository and nothing is written back to it.  A missing variable stops the
-session before any test runs, naming every variable that is missing.
+session before any test runs, naming every variable that is missing.  The
+Databricks check also does not start while any ``DATABRICKS_*`` variable is
+set, or while its client secret file can be read by anyone but its owner.
 
 Spend caps
 ----------
@@ -37,6 +40,15 @@ Spend caps
   workgroup and the cluster; the check reads them back from AWS before
   anything runs, and every statement is stopped at
   :data:`RS_DEFAULT_TIMEOUT_SECONDS` (at most :data:`RS_HARD_MAX_TIMEOUT_SECONDS`).
+* **Databricks**: the check's scope cannot read a SQL warehouse's settings, so
+  its size, auto-stop and ``STATEMENT_TIMEOUT`` are read by hand before the
+  first statement, and the session does not start unless
+  ``WAREHOUSE_LIVE_DBX_WAREHOUSE_TIMEOUT_SECONDS`` declares that timeout
+  (:data:`DBX_MIN_WAREHOUSE_TIMEOUT_SECONDS` to
+  :data:`DBX_MAX_WAREHOUSE_TIMEOUT_SECONDS` seconds).  The connector stops
+  every statement at :data:`DBX_DEFAULT_TIMEOUT_SECONDS` (at most
+  :data:`DBX_HARD_MAX_TIMEOUT_SECONDS`); the warehouse's own timeout stops one
+  whose cancel did not arrive.
 
 Evidence
 --------
@@ -45,7 +57,9 @@ file (and the raw responses, as fixtures in the recorded-fixture format) to a
 directory outside the repository.  Before anything is written, the whole
 document is searched for every credential the session loaded and for the
 shapes of a private key, a signed token and an access token; if any is found
-nothing is written (:class:`EvidenceRefused`).
+nothing is written (:class:`EvidenceRefused`).  A Databricks recording names
+no workspace host, and one committed to the repository must pass
+:func:`recorded_databricks_problems`.
 """
 
 from __future__ import annotations
@@ -57,6 +71,7 @@ import os
 import platform
 import re
 import secrets
+import stat
 import sys
 import uuid
 from dataclasses import dataclass, field
@@ -125,13 +140,28 @@ ENV_RS_ACCESS_KEY_ID = "WAREHOUSE_LIVE_RS_AWS_ACCESS_KEY_ID"
 ENV_RS_SECRET_ACCESS_KEY = "WAREHOUSE_LIVE_RS_AWS_SECRET_ACCESS_KEY"
 ENV_RS_SESSION_TOKEN = "WAREHOUSE_LIVE_RS_AWS_SESSION_TOKEN"
 
-TARGETS = ("bigquery", "snowflake", "redshift")
+ENV_DBX_HOST = "WAREHOUSE_LIVE_DBX_HOST"
+ENV_DBX_WAREHOUSE_ID = "WAREHOUSE_LIVE_DBX_WAREHOUSE_ID"
+ENV_DBX_CLIENT_ID = "WAREHOUSE_LIVE_DBX_CLIENT_ID"
+#: A file holding the service principal's OAuth secret, readable by its owner only.
+ENV_DBX_SECRET_FILE = "WAREHOUSE_LIVE_DBX_SECRET_FILE"
+ENV_DBX_CATALOG = "WAREHOUSE_LIVE_DBX_CATALOG"
+ENV_DBX_SCHEMA = "WAREHOUSE_LIVE_DBX_SCHEMA"
+#: The SQL warehouse's own STATEMENT_TIMEOUT, in seconds, as read by hand.
+ENV_DBX_WAREHOUSE_TIMEOUT = "WAREHOUSE_LIVE_DBX_WAREHOUSE_TIMEOUT_SECONDS"
+ENV_DBX_TIMEOUT = "WAREHOUSE_LIVE_DBX_TIMEOUT_SECONDS"
+#: No variable whose name starts with this may be set when the Databricks
+#: check starts; its value is never read.
+DBX_REFUSED_VARIABLE_PREFIX = "DATABRICKS_"
+
+TARGETS = ("bigquery", "snowflake", "redshift", "databricks")
 #: Each target's check names start with its prefix; a live test is
 #: ``test_<prefix><check>``.
 CHECK_PREFIXES: Dict[str, str] = {
     "bigquery": "bq_",
     "snowflake": "sf_",
     "redshift": "rs_",
+    "databricks": "dbx_",
 }
 
 BQ_REQUIRED = (ENV_BQ_KEY_FILE, ENV_BQ_PROJECT, ENV_BQ_DATASET)
@@ -158,7 +188,21 @@ RS_REQUIRED = (
     ENV_RS_ACCESS_KEY_ID,
     ENV_RS_SECRET_ACCESS_KEY,
 )
-_REQUIRED = {"bigquery": BQ_REQUIRED, "snowflake": SF_REQUIRED, "redshift": RS_REQUIRED}
+DBX_REQUIRED = (
+    ENV_DBX_HOST,
+    ENV_DBX_WAREHOUSE_ID,
+    ENV_DBX_CLIENT_ID,
+    ENV_DBX_SECRET_FILE,
+    ENV_DBX_CATALOG,
+    ENV_DBX_SCHEMA,
+    ENV_DBX_WAREHOUSE_TIMEOUT,
+)
+_REQUIRED = {
+    "bigquery": BQ_REQUIRED,
+    "snowflake": SF_REQUIRED,
+    "redshift": RS_REQUIRED,
+    "databricks": DBX_REQUIRED,
+}
 
 # -- spend caps -------------------------------------------------------------------
 
@@ -191,6 +235,21 @@ RS_HARD_MAX_TIMEOUT_SECONDS = 120
 #: The statement limit the time-limit check runs under.
 RS_TAMPER_TIMEOUT_SECONDS = 10
 
+DBX_DEFAULT_TIMEOUT_SECONDS = 60
+DBX_HARD_MAX_TIMEOUT_SECONDS = 120
+#: The statement limit the time-limit check runs under.
+DBX_TAMPER_TIMEOUT_SECONDS = 10
+#: The warehouse's own STATEMENT_TIMEOUT must be declared within these: it is
+#: what stops a statement whose cancel did not arrive.
+DBX_MIN_WAREHOUSE_TIMEOUT_SECONDS = 120
+DBX_MAX_WAREHOUSE_TIMEOUT_SECONDS = 600
+#: What a SQL warehouse's settings are read by hand for, before the first
+#: statement: the check's scope cannot read them.
+DBX_READ_BY_HAND = ("size", "auto_stop", "statement_timeout")
+#: The most the cold-start check waits for its one statement when the
+#: warehouse test did not finish within its own wait.
+DBX_COLD_START_FALLBACK_SECONDS = 120
+
 #: Fixed names of the fixture tables the founder loads (Snowflake folds them to
 #: upper case; the check resolves case through the table's own metadata).
 EXPOSURES_TABLE = "exposures"
@@ -198,6 +257,9 @@ EVENTS_TABLE = "events"
 EXPERIMENT_KEY = "live-check"
 #: A table name no role in the check should be able to create.
 PROBE_TABLE = "experimently_live_check_probe"
+#: A Databricks table made beside the fixture tables with no grant to the
+#: service principal: reading it must be refused.
+DBX_UNGRANTED_TABLE = "live_check_ungranted"
 
 #: The wire probe: 0.1 + 0.2 in binary64 must come back as exactly this.
 WIRE_PROBE_TEXT = "0.30000000000000004"
@@ -313,7 +375,36 @@ class RedshiftLiveConfig:
         )
 
 
-LiveConfig = Any  # BigQueryLiveConfig | SnowflakeLiveConfig | RedshiftLiveConfig
+@dataclass(frozen=True, repr=False)
+class DatabricksLiveConfig:
+    host: str
+    warehouse_id: str
+    client_id: str
+    client_secret: str
+    catalog: str
+    schema: str
+    query_timeout_seconds: int
+    warehouse_timeout_seconds: int
+
+    target = "databricks"
+
+    def __repr__(self) -> str:  # never the secret
+        return f"DatabricksLiveConfig(catalog={self.catalog!r}, schema={self.schema!r})"
+
+    def public(self) -> Dict[str, Any]:
+        """What the evidence records about the warehouse: nothing secret."""
+        return {
+            "workspace_host": self.host,
+            "warehouse_id": self.warehouse_id,
+            "client_id": self.client_id,
+            "catalog": self.catalog,
+            "schema": self.schema,
+            "query_timeout_seconds": self.query_timeout_seconds,
+            "warehouse_timeout_seconds": self.warehouse_timeout_seconds,
+        }
+
+
+LiveConfig = Any  # BigQuery-, Snowflake-, Redshift- or DatabricksLiveConfig
 
 
 def _missing(environ: Mapping[str, str], names: Iterable[str]) -> List[str]:
@@ -362,6 +453,8 @@ def load_config(environ: Optional[Mapping[str, str]] = None) -> LiveConfig:
             f"{target or 'nothing'}). The live check runs against one real "
             "warehouse at a time; see the runbook for the other variables."
         )
+    if target == "databricks":
+        _refuse_databricks_variables(env)
     required = _REQUIRED[target]
     missing = _missing(env, required)
     if missing:
@@ -389,6 +482,8 @@ def load_config(environ: Optional[Mapping[str, str]] = None) -> LiveConfig:
         )
     if target == "redshift":
         return _redshift_config(env)
+    if target == "databricks":
+        return _databricks_config(env)
     key_pem = _read_key_file(ENV_SF_KEY_FILE, env[ENV_SF_KEY_FILE])
     passphrase = env.get(ENV_SF_KEY_PASSPHRASE) or None
     return SnowflakeLiveConfig(
@@ -440,6 +535,124 @@ def _redshift_config(env: Mapping[str, str]) -> RedshiftLiveConfig:
     )
 
 
+_SECONDS_TEXT = re.compile(r"[0-9]{1,6}")
+
+
+def _refuse_databricks_variables(env: Mapping[str, str]) -> None:
+    """Refuse while any ``DATABRICKS_*`` variable is set: names only, never values."""
+    names = sorted(
+        str(name)
+        for name in env
+        if str(name).upper().startswith(DBX_REFUSED_VARIABLE_PREFIX)
+    )
+    if names:
+        raise LiveConfigError(
+            f"Unset {', '.join(names)} first: the Databricks check does not start "
+            f"while any {DBX_REFUSED_VARIABLE_PREFIX}* variable is set. No test has run."
+        )
+
+
+def _databricks_config(env: Mapping[str, str]) -> DatabricksLiveConfig:
+    """Each value checked with the connector's own rules; no message holds a value."""
+    from modules.backend.app.core.warehouse_identifiers import (
+        DATABRICKS,
+        WarehouseQueryRefused,
+        render_table,
+    )
+    from modules.backend.app.warehouse import databricks
+    from modules.backend.app.warehouse.errors import WarehouseError
+
+    host = env[ENV_DBX_HOST].strip()
+    refused_host = False
+    try:
+        databricks.workspace_host(host)
+    except WarehouseError:
+        refused_host = True
+    if refused_host:
+        raise LiveConfigError(
+            f"{ENV_DBX_HOST} is not a Databricks workspace host on AWS (one label, "
+            "then .cloud.databricks.com, in lower case). No test has run."
+        )
+    warehouse_id = env[ENV_DBX_WAREHOUSE_ID].strip()
+    if databricks.WAREHOUSE_ID.fullmatch(warehouse_id) is None:
+        raise LiveConfigError(
+            f"{ENV_DBX_WAREHOUSE_ID} is not a SQL warehouse id (16 lower-case hex "
+            "digits). No test has run."
+        )
+    client_id = env[ENV_DBX_CLIENT_ID].strip()
+    if databricks.CLIENT_ID.fullmatch(client_id) is None:
+        raise LiveConfigError(
+            f"{ENV_DBX_CLIENT_ID} is not a service principal's client id (a "
+            "lower-case UUID). No test has run."
+        )
+    secret_bytes = _read_key_file(ENV_DBX_SECRET_FILE, env[ENV_DBX_SECRET_FILE])
+    secret_path = Path(env[ENV_DBX_SECRET_FILE]).expanduser()
+    if stat.S_IMODE(secret_path.stat().st_mode) & 0o077:
+        raise LiveConfigError(
+            f"{ENV_DBX_SECRET_FILE} names a file others can read: run chmod 600 on "
+            "it. No test has run."
+        )
+    try:
+        client_secret = secret_bytes.decode("utf-8").strip()
+    except UnicodeDecodeError:
+        client_secret = ""
+    if databricks.CLIENT_SECRET.fullmatch(client_secret) is None:
+        raise LiveConfigError(
+            f"{ENV_DBX_SECRET_FILE} does not hold an OAuth secret (16 to 512 "
+            "printable characters, no space). No test has run."
+        )
+    catalog = env[ENV_DBX_CATALOG].strip()
+    schema = env[ENV_DBX_SCHEMA].strip()
+    for name, parts, refusal in (
+        (
+            ENV_DBX_CATALOG,
+            (catalog, "live_check", EXPOSURES_TABLE),
+            "names a catalog the check may not read",
+        ),
+        (
+            ENV_DBX_SCHEMA,
+            (catalog, schema, EXPOSURES_TABLE),
+            "is not a schema name the check can use",
+        ),
+    ):
+        refused_name = False
+        try:
+            render_table(DATABRICKS, parts)
+        except WarehouseQueryRefused:
+            refused_name = True
+        if refused_name:
+            raise LiveConfigError(f"{name} {refusal}. No test has run.")
+    declared = env[ENV_DBX_WAREHOUSE_TIMEOUT].strip()
+    if not (
+        _SECONDS_TEXT.fullmatch(declared)
+        and DBX_MIN_WAREHOUSE_TIMEOUT_SECONDS
+        <= int(declared)
+        <= DBX_MAX_WAREHOUSE_TIMEOUT_SECONDS
+    ):
+        raise LiveConfigError(
+            f"{ENV_DBX_WAREHOUSE_TIMEOUT} must be the SQL warehouse's own "
+            "STATEMENT_TIMEOUT in seconds, read by hand: an integer from "
+            f"{DBX_MIN_WAREHOUSE_TIMEOUT_SECONDS} to "
+            f"{DBX_MAX_WAREHOUSE_TIMEOUT_SECONDS}. Set the warehouse's timeout "
+            "within those first. No test has run."
+        )
+    return DatabricksLiveConfig(
+        host=host,
+        warehouse_id=warehouse_id,
+        client_id=client_id,
+        client_secret=client_secret,
+        catalog=catalog,
+        schema=schema,
+        query_timeout_seconds=_int_setting(
+            env,
+            ENV_DBX_TIMEOUT,
+            DBX_DEFAULT_TIMEOUT_SECONDS,
+            DBX_HARD_MAX_TIMEOUT_SECONDS,
+        ),
+        warehouse_timeout_seconds=int(declared),
+    )
+
+
 def config_secrets(config: LiveConfig) -> List[str]:
     """Every secret string the session holds, for the evidence search."""
     found: List[str] = []
@@ -462,6 +675,8 @@ def config_secrets(config: LiveConfig) -> List[str]:
         found.extend([config.access_key_id, config.secret_access_key])
         if config.session_token:
             found.append(config.session_token)
+    elif isinstance(config, DatabricksLiveConfig):
+        found.append(config.client_secret)
     return found
 
 
@@ -659,6 +874,55 @@ NOT_VERIFIED_ROWS: Dict[str, Dict[str, Any]] = {
         "warehouse": "redshift",
         "checks": ["rs_preview"],
     },
+    "databricks_scope": {
+        "item": "A token for a secret scoped to sql:read:restricted-query can read "
+        "a statement's status and cancel it",
+        "warehouse": "databricks",
+        "checks": ["dbx_scope_status_and_cancel"],
+    },
+    "databricks_wire_format": {
+        "item": "DOUBLE digits over the Statement Execution API: a table read "
+        "round-trips exactly",
+        "warehouse": "databricks",
+        "checks": ["dbx_wire_probe", "dbx_load_fidelity", "dbx_mean_parity"],
+    },
+    "databricks_time_zone": {
+        "item": "The session time zone's name, and a TIMESTAMP_NTZ value read as UTC",
+        "warehouse": "databricks",
+        "checks": ["dbx_timezone", "dbx_ntz_column"],
+    },
+    "databricks_metadata": {
+        "item": "DESCRIBE TABLE ... AS JSON's type names are ones the product accepts",
+        "warehouse": "databricks",
+        "checks": ["dbx_table_columns"],
+    },
+    "databricks_codes": {
+        "item": "What the API answers for a table without a grant, a missing "
+        "table, a wrong warehouse id and a wrong secret (codes recorded)",
+        "warehouse": "databricks",
+        "checks": [
+            "dbx_missing_grant",
+            "dbx_missing_table",
+            "dbx_wrong_warehouse_id",
+            "dbx_bad_secret",
+        ],
+    },
+    "databricks_empty_window": {
+        "item": "Both source previews over a window with no rows report 0 rows",
+        "warehouse": "databricks",
+        "checks": ["dbx_preview"],
+    },
+    "databricks_time_limit": {
+        "item": "At the statement limit the connector's one cancel ends the "
+        "statement as CANCELED",
+        "warehouse": "databricks",
+        "checks": ["dbx_time_limit_and_cancel"],
+    },
+    "databricks_engine": {
+        "item": "Engine facts and start-up time (recorded, never asserted)",
+        "warehouse": "databricks",
+        "checks": ["dbx_cold_start", "dbx_engine_facts"],
+    },
 }
 
 
@@ -791,12 +1055,16 @@ class EvidenceRecorder:
         for index, exchange in enumerate(self.exchanges, start=1):
             if "body" not in exchange:
                 continue
+            request = exchange.get("request")
+            if self.target == "databricks" and isinstance(request, Mapping):
+                # A recording names no workspace: the host is the customer's own.
+                request = {k: v for k, v in request.items() if k != "host"}
             fixture = {
                 "_provenance": {
                     "source": "real account",
                     "real_run_id": self.run_id,
                     "check": exchange.get("check"),
-                    "request": exchange.get("request"),
+                    "request": request,
                     "note": "Recorded by the warehouse_live check; see evidence.json.",
                 },
                 "status": exchange["status"],
@@ -823,12 +1091,23 @@ def spend_caps(target: str) -> Dict[str, Any]:
             "refusal_check_timeout_seconds": RS_TAMPER_TIMEOUT_SECONDS,
             "usage_limits_required": True,
         }
-    return {
-        "default_query_timeout_seconds": SF_DEFAULT_TIMEOUT_SECONDS,
-        "hard_max_query_timeout_seconds": SF_HARD_MAX_TIMEOUT_SECONDS,
-        "refusal_check_timeout_seconds": SF_TAMPER_TIMEOUT_SECONDS,
-        "resource_monitor_required": True,
-    }
+    if target == "snowflake":
+        return {
+            "default_query_timeout_seconds": SF_DEFAULT_TIMEOUT_SECONDS,
+            "hard_max_query_timeout_seconds": SF_HARD_MAX_TIMEOUT_SECONDS,
+            "refusal_check_timeout_seconds": SF_TAMPER_TIMEOUT_SECONDS,
+            "resource_monitor_required": True,
+        }
+    if target == "databricks":
+        return {
+            "default_query_timeout_seconds": DBX_DEFAULT_TIMEOUT_SECONDS,
+            "hard_max_query_timeout_seconds": DBX_HARD_MAX_TIMEOUT_SECONDS,
+            "refusal_check_timeout_seconds": DBX_TAMPER_TIMEOUT_SECONDS,
+            "warehouse_timeout_declared": True,
+            "read_by_hand_before_first_statement": list(DBX_READ_BY_HAND),
+        }
+    # A target with no caps of its own gets none: never another target's.
+    raise ValueError(f"no spend caps are defined for {target!r}")
 
 
 # -- the session byte budget (BigQuery) -------------------------------------------
@@ -944,6 +1223,53 @@ EXPECTED_CHECKS: Dict[str, Tuple[str, ...]] = {
         "rs_create_refused",
         "rs_time_limit",
     ),
+    "databricks": (
+        "dbx_sign_in_oauth",
+        "dbx_cold_start",
+        "dbx_scope_status_and_cancel",
+        "dbx_timezone",
+        "dbx_wire_probe",
+        "dbx_table_columns",
+        "dbx_ntz_column",
+        "dbx_ansi_cast",
+        "dbx_load_fidelity",
+        "dbx_preview",
+        "dbx_mean_parity",
+        "dbx_runner_parity",
+        "dbx_missing_grant",
+        "dbx_missing_table",
+        "dbx_wrong_warehouse_id",
+        "dbx_bad_secret",
+        "dbx_create_refused",
+        "dbx_time_limit_and_cancel",
+        "dbx_engine_facts",
+    ),
+}
+
+#: What each Databricks check holds the warehouse to.  "asserted": a product
+#: property, which fails the check; "asserted in part": the product property
+#: is asserted and the engine's answer beside it is recorded; "recorded": an
+#: engine fact, which never fails the check (its test has no assert).
+DBX_CHECK_CLASSES: Dict[str, str] = {
+    "dbx_sign_in_oauth": "asserted",
+    "dbx_cold_start": "recorded",
+    "dbx_scope_status_and_cancel": "asserted",
+    "dbx_timezone": "asserted",
+    "dbx_wire_probe": "asserted in part",
+    "dbx_table_columns": "asserted",
+    "dbx_ntz_column": "asserted",
+    "dbx_ansi_cast": "asserted in part",
+    "dbx_load_fidelity": "asserted",
+    "dbx_preview": "asserted",
+    "dbx_mean_parity": "asserted",
+    "dbx_runner_parity": "asserted",
+    "dbx_missing_grant": "asserted",
+    "dbx_missing_table": "asserted",
+    "dbx_wrong_warehouse_id": "asserted",
+    "dbx_bad_secret": "asserted",
+    "dbx_create_refused": "asserted",
+    "dbx_time_limit_and_cancel": "asserted",
+    "dbx_engine_facts": "recorded",
 }
 
 
@@ -951,6 +1277,9 @@ EXPECTED_CHECKS: Dict[str, Tuple[str, ...]] = {
 
 #: Response bodies from these hosts are never kept: they carry access tokens.
 UNRECORDED_HOSTS = frozenset({"oauth2.googleapis.com"})
+#: Nor from these paths, on any host: Databricks' token endpoint is on the
+#: workspace host, whose statement answers are kept.
+UNRECORDED_PATHS = frozenset({"/oidc/v1/token"})
 
 
 def _describe_request(method: str, url: str, json_body: Any) -> Dict[str, Any]:
@@ -970,6 +1299,10 @@ def _describe_request(method: str, url: str, json_body: Any) -> Dict[str, Any]:
                 described["maximum_bytes_billed"] = query["maximumBytesBilled"]
         if "timeout" in json_body:
             described["timeout"] = json_body["timeout"]
+        # A Databricks submit's wait; never its statement or warehouse id.
+        for name in ("wait_timeout", "on_wait_timeout"):
+            if isinstance(json_body.get(name), str):
+                described[name] = json_body[name]
     return described
 
 
@@ -978,8 +1311,9 @@ class RecordingClient:
 
     It records each exchange -- the request's method, host and path (never its
     headers or body), and the answer's status and JSON body -- into the
-    evidence.  Token-endpoint answers are recorded without their body, and the
-    token in them is registered as a secret so the evidence search looks for it.
+    evidence.  Token-endpoint answers (:data:`UNRECORDED_HOSTS`,
+    :data:`UNRECORDED_PATHS`) are recorded without their body, and the token
+    in them is registered as a secret so the evidence search looks for it.
     """
 
     def __init__(
@@ -1031,7 +1365,10 @@ class RecordingClient:
             body = json.loads(response.content)
         except (ValueError, UnicodeDecodeError):
             body = None
-        if request.get("host") in UNRECORDED_HOSTS:
+        if (
+            request.get("host") in UNRECORDED_HOSTS
+            or request.get("path") in UNRECORDED_PATHS
+        ):
             if isinstance(body, dict):
                 self._recorder.register_secret(
                     body.get("access_token")
@@ -1074,6 +1411,271 @@ def recording_factory(
         return RecordingClient(inner_factory(deadline), recorder, check)
 
     return factory
+
+
+# -- Databricks: the client, what it records, and what counts as a refusal ---------
+
+
+def databricks_client(
+    config: DatabricksLiveConfig,
+    *,
+    warehouse_id: Optional[str] = None,
+    client_secret: Optional[str] = None,
+    query_timeout_seconds: Optional[int] = None,
+) -> Any:
+    """The live client, built as a saved warehouse is: from its credential blob.
+
+    ``warehouse_clients.build_client`` is looked up when this is called, so a
+    test can watch it; nothing here builds an adapter itself.  The keywords
+    replace one value each, for the checks that must be refused.
+    """
+    from modules.backend.app.services import warehouse_clients
+    from modules.backend.app.warehouse.databricks import DatabricksSecret
+
+    if warehouse_id is None:
+        warehouse_id = config.warehouse_id
+    if client_secret is None:
+        client_secret = config.client_secret
+    if query_timeout_seconds is None:
+        query_timeout_seconds = config.query_timeout_seconds
+    secret = DatabricksSecret(
+        host=config.host, client_id=config.client_id, client_secret=client_secret
+    )
+    spec = warehouse_clients.ConnectionSpec(
+        warehouse_type="databricks",
+        parameters={
+            "workspace_host": config.host,
+            "warehouse_id": warehouse_id,
+            "client_id": config.client_id,
+        },
+        query_timeout_seconds=query_timeout_seconds,
+        max_bytes_per_query=None,
+        credential=secret.to_blob(),
+    )
+    return warehouse_clients.build_client(spec)
+
+
+def record_databricks(
+    adapter: Any, recorder: EvidenceRecorder, check: Callable[[], Optional[str]]
+) -> Any:
+    """Record every request ``adapter`` sends, on that one instance.
+
+    The adapter builds a new guarded HTTP client for each call (``_client``,
+    which admits exactly its workspace host).  This replaces ``_client`` on
+    this instance only, so each client it builds is the same guarded one,
+    wrapped in a :class:`RecordingClient`.  No product code changes, and no
+    other instance records.
+    """
+    from modules.backend.app.warehouse.databricks import DatabricksAdapter
+
+    if not isinstance(adapter, DatabricksAdapter):
+        raise TypeError("record_databricks records a DatabricksAdapter only")
+    if "_client" in vars(adapter):
+        raise ValueError("this adapter is recorded already")
+    guarded = adapter._client
+
+    def recorded(deadline: Any) -> RecordingClient:
+        return RecordingClient(guarded(deadline), recorder, check)
+
+    adapter._client = recorded
+    return adapter
+
+
+def is_refusal_status(status: Any) -> bool:
+    """A 4xx answer other than 429: the warehouse said no, not "busy" or "failed"."""
+    return type(status) is int and 400 <= status < 500 and status != 429
+
+
+def refusal_problems(
+    error: Any, codes: Iterable[Any], *, statement_only: bool = False
+) -> List[str]:
+    """What keeps ``error`` from being the warehouse's refusal, or nothing.
+
+    A refusal is a :class:`~modules.backend.app.warehouse.errors.WarehouseError`
+    whose code is one of ``codes`` and whose HTTP status is none (a statement
+    that ran and failed) or a 4xx other than 429.  A submit answered 429, 500
+    or 503 is mapped to a code in the usual set too, so the status is what
+    tells them apart.  With ``statement_only`` no HTTP status is accepted.
+    """
+    from modules.backend.app.warehouse.errors import WarehouseError
+
+    if error is None:
+        return ["nothing was refused"]
+    if not isinstance(error, WarehouseError):
+        return [f"{type(error).__name__} is not a warehouse refusal"]
+    problems: List[str] = []
+    allowed = sorted({str(getattr(code, "value", code)) for code in codes})
+    if error.code.value not in allowed:
+        problems.append(f"refused as {error.code.value}, not one of {allowed}")
+    status = error.http_status
+    if status is not None and (statement_only or not is_refusal_status(status)):
+        problems.append(f"answered HTTP {status}, not refused by the warehouse")
+    return problems
+
+
+# -- what a committed Databricks recording may hold ----------------------------------
+
+#: A UUID, its groups joined by ``-`` or ``_`` (a recording's file name writes
+#: one with ``_``), found at every position.
+_UUID = re.compile(
+    r"(?=([0-9A-Fa-f]{8}[-_][0-9A-Fa-f]{4}[-_][0-9A-Fa-f]{4}[-_][0-9A-Fa-f]{4}"
+    r"[-_][0-9A-Fa-f]{12}))"
+)
+_HEX_RUN = re.compile(r"[0-9A-Fa-f]{16,}")
+#: A decimal number as a float is printed (a fraction, or an exponent with its
+#: sign), removed before the hex rule: a float's digits are not an id.  An
+#: integer is not removed.
+_DECIMAL = re.compile(
+    r"(?<![0-9A-Za-z_.])-?[0-9]+"
+    r"(?:\.[0-9]+(?:[eE][-+]?[0-9]{1,3})?|[eE][-+][0-9]{1,3})"
+    r"(?![0-9A-Za-z_.])"
+)
+#: Every real run id of the Databricks check starts with this.
+DBX_RUN_ID_PREFIX = "wl-databricks-"
+
+
+def _other_uuid(text: str, allowed: set[str]) -> bool:
+    """Whether a UUID in ``text`` is not an allowed id.  One with a letter, a
+    digit or a dash beside it is part of a longer run, and not that id."""
+    for match in _UUID.finditer(text):
+        start, end = match.span(1)
+        beside = text[start - 1 : start] + text[end : end + 1]
+        if any(c.isalnum() or c == "-" for c in beside):
+            return True
+        if match.group(1).lower().replace("_", "-") not in allowed:
+            return True
+    return False
+
+
+def recording_problems(text: str, allowed_ids: Iterable[str]) -> List[str]:
+    """What in a recording could name a workspace, a person, a URL or an id.
+
+    Descriptions only, never the text found.  ``allowed_ids`` are the ids a
+    committed recording may hold (the test fake's), compared in lower case.
+    """
+    allowed = {str(value).lower() for value in allowed_ids}
+    lowered = text.lower()
+    problems: List[str] = []
+    if "databricks.com" in lowered:
+        problems.append("a databricks.com name")
+    if "dbc-" in lowered:
+        problems.append("a workspace label (dbc-)")
+    if "@" in text:
+        problems.append("an @ (an e-mail address or a user)")
+    if "://" in text:
+        problems.append("a URL (://)")
+    if _other_uuid(text, allowed):
+        problems.append("a UUID other than an allowed id")
+    if any(
+        run.lower() not in allowed for run in _HEX_RUN.findall(_DECIMAL.sub(" ", text))
+    ):
+        problems.append("16 or more hex digits other than an allowed id")
+    problems.extend(find_secrets(text, []))
+    return problems
+
+
+class _RepeatedKey(ValueError):
+    """A JSON object names one key twice; a reader would see only one value."""
+
+
+def _unique_keys(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+    found: Dict[str, Any] = {}
+    for key, value in pairs:
+        if key in found:
+            raise _RepeatedKey("repeated key")
+        found[key] = value
+    return found
+
+
+def recording_file_problems(
+    path: Path, allowed_ids: Iterable[str], doc_roots: Sequence[str]
+) -> List[str]:
+    """:func:`recording_problems` for one recorded file, read as JSON.
+
+    A file that is not UTF-8 JSON, or that names a key twice in one object, is
+    a problem in itself.  Otherwise the parsed document is written out again
+    and searched, so an escape (``\\/``, ``\\u0040``) hides nothing.  The one
+    text removed first: the documentation root a ``_provenance.url`` starts
+    with (one of ``doc_roots``), from that field alone.
+    """
+    try:
+        raw = Path(path).read_bytes()
+    except OSError:
+        return ["cannot be read"]
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return ["is not UTF-8 text"]
+    data: Any = None
+    repeated = False
+    try:
+        data = json.loads(text, object_pairs_hook=_unique_keys)
+    except _RepeatedKey:
+        repeated = True
+    except (ValueError, RecursionError):
+        return ["is not JSON"]
+    if repeated:
+        return ["names one key twice in an object"]
+    provenance = data.get("_provenance") if isinstance(data, dict) else None
+    url = provenance.get("url") if isinstance(provenance, dict) else None
+    if isinstance(provenance, dict) and isinstance(url, str):
+        for root in doc_roots:
+            if root and url.startswith(root):
+                provenance["url"] = url[len(root) :]
+                break
+    return recording_problems(
+        json.dumps(data, ensure_ascii=False, sort_keys=True), allowed_ids
+    )
+
+
+def _holds_a_databricks_run(path: Path) -> bool:
+    """Whether a file names a Databricks run id anywhere (an unreadable one does)."""
+    try:
+        text = path.read_bytes().decode("utf-8", errors="replace")
+    except OSError:
+        return True
+    if DBX_RUN_ID_PREFIX in text.lower():
+        return True
+    run_ids: List[str] = []
+
+    def every_run_id(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+        run_ids.extend(v for k, v in pairs if k == "real_run_id" and isinstance(v, str))
+        return dict(pairs)
+
+    try:
+        json.loads(text, object_pairs_hook=every_run_id)
+    except (ValueError, RecursionError):
+        return False
+    return any(r.lower().startswith(DBX_RUN_ID_PREFIX) for r in run_ids)
+
+
+def recorded_databricks_problems(
+    root: Path, allowed_ids: Iterable[str], doc_roots: Sequence[str]
+) -> List[str]:
+    """Every problem in the Databricks recordings under ``root``, by file.
+
+    Read: every file under ``root/databricks``, whatever its name, and any
+    other file under ``root`` that names a Databricks run id.  Each file's
+    path is searched as well as its contents.  A symbolic link anywhere under
+    ``root`` is a problem in itself: the search does not follow one.
+    """
+    root = Path(root)
+    allowed = list(allowed_ids)
+    problems: List[str] = [
+        f"{path.relative_to(root).as_posix()}: is a symbolic link"
+        for path in sorted([root, *root.rglob("*")])
+        if path.is_symlink()
+    ]
+    for path in sorted(p for p in root.rglob("*") if p.is_file()):
+        relative = path.relative_to(root).as_posix()
+        if relative.split("/", 1)[0].lower() != "databricks" and not (
+            _holds_a_databricks_run(path)
+        ):
+            continue
+        found = recording_problems(relative, allowed)
+        found += recording_file_problems(path, allowed, doc_roots)
+        problems.extend(f"{relative}: {problem}" for problem in found)
+    return problems
 
 
 #: AWS services whose answers are recorded without a body: they carry credentials.
@@ -1523,8 +2125,8 @@ def compare_results(
     """Differences between two runner ``results``: counts exact, floats within ``rel``.
 
     ``results.diagnostics.session_offset`` is left out: only a dialect with a
-    session time zone (Snowflake) reports it, and the connector has already
-    refused any value but a UTC spelling (``Z`` or ``+00:00``).
+    session time zone (Snowflake, Databricks) reports it, and the connector has
+    already refused any value but a UTC spelling (``Z`` or ``+00:00``).
     """
     problems: List[str] = []
     skip = {"results.diagnostics.session_offset"}
