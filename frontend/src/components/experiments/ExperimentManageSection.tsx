@@ -78,6 +78,19 @@ export const DESIGN_SPLIT_URL_COPY =
   'split_url_config change together, through PUT /api/v1/experiments/{id}, and the dashboard ' +
   'cannot edit split_url_config.';
 
+/**
+ * A design save that leaves out or renames the metric CUPED reads its history
+ * from, while the method is `cuped` or `cuped_plus`, answers 422 with the type
+ * `covariate_metric_removed` (`COVARIATE_METRIC_REMOVED` in
+ * backend/app/services/experiment_service.py, #2415). The generic 422 copy
+ * names none of that, so this says what to do instead. It is chosen by the
+ * type of the error's first item; its text is still never shown.
+ */
+export const DESIGN_COVARIATE_COPY =
+  'The metrics were not accepted: CUPED reads its history from a metric you removed or renamed. ' +
+  "Keep that metric under the same name, or first change CUPED's history or turn CUPED off, " +
+  'then save again.';
+
 /** The `type` of the first item of a validation list, or undefined. */
 function firstErrorType(detail: unknown): unknown {
   if (!Array.isArray(detail) || detail.length === 0) return undefined;
@@ -111,6 +124,9 @@ export function errorCopy(action: ManageAction, err: unknown): string {
   if (demo) return demo;
   if (action === 'design' && err.status === 422 && firstErrorType(err.detail) === 'split_url_config') {
     return DESIGN_SPLIT_URL_COPY;
+  }
+  if (action === 'design' && err.status === 422 && firstErrorType(err.detail) === 'covariate_metric_removed') {
+    return DESIGN_COVARIATE_COPY;
   }
   return ERROR_COPY[action][err.status] ?? ERROR_COPY[action].fallback;
 }

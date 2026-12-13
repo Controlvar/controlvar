@@ -120,9 +120,10 @@ type Put = (body: Record<string, unknown>, current: Experiment) => unknown;
 /**
  * The route's answer, simplified: the setting as sent, and on a design save the
  * metrics as sent with new ids and the stored covariate id left as it was. The
- * route moves the covariate to the new metric with its name (#2415); this mock
- * does not, so the covariate it answers is the one the route leaves after a
- * save that left that metric out or renamed it.
+ * route moves the covariate to the new metric with its name, and refuses or
+ * clears it when the save leaves that metric out or renames it (#2415); this
+ * mock does neither, so the covariate it answers names none of the metrics, as
+ * one that named none before the save still does.
  */
 const replace: Put = (body, current) => ({
   ...current,
@@ -481,7 +482,7 @@ describe('a history that names none of the metrics', () => {
   });
 
   // Ids that name none of the metrics: as a design save or a clone left them before the covariate
-  // followed its metric (#2415), or as a design save that leaves that metric out or renames it does now.
+  // followed its metric (#2415), or as one set through the API that both still keep.
   it.each([
     ['after a design save', 'm-before-design-save'],
     ['on a clone', 'source-experiment-metric'],

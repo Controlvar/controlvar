@@ -291,10 +291,15 @@ class AnalysisConfigError(ValueError):
     """A create/update would leave an analysis config in a state it refuses.
 
     ``field`` is the request field at fault; the API answers 422 naming it.
+    ``error_type`` is the ``type`` of the 422's item: ``value_error``, unless
+    a refusal has a type of its own.
     """
 
-    def __init__(self, field: str, message: str) -> None:
+    def __init__(
+        self, field: str, message: str, error_type: str = "value_error"
+    ) -> None:
         super().__init__(message)
+        self.error_type = error_type
         self.field = field
         self.message = message
 
@@ -390,6 +395,18 @@ def _with_known_library_metrics(
 BAYESIAN_CONFIG_CLEAR_MESSAGE = (
     "bayesian_config cannot be cleared while bayesian_enabled is true; "
     "send bayesian_enabled: false to disable"
+)
+
+#: The ``type`` and the fixed text of the refusal of a design save that
+#: leaves out or renames the CUPED covariate's metric (#2415). The text names
+#: no metric and no id, and says how to remove or rename it.
+COVARIATE_METRIC_REMOVED = "covariate_metric_removed"
+COVARIATE_METRIC_REMOVED_MESSAGE = (
+    "metrics must keep the metric that variance_reduction_config."
+    "covariate_metric_id names, under the same name, while the method is cuped "
+    "or cuped_plus; to remove or rename it, send variance_reduction_config in "
+    "the same request with another covariate_metric_id, with "
+    "covariate_metric_id null, or with another method"
 )
 
 
@@ -500,10 +517,19 @@ def _covariate_follows_its_metric(data: Dict[str, Any], experiment: Experiment) 
     Each metric sent gets the id of the row that will hold it. The covariate of
     the config sent, else of the stored one, moves to the new metric with
     exactly the name of the metric it names now, and the moved config is put in
-    *data*. A covariate that names none of the experiment's metrics, or a
-    metric no new one has the name of, is left as it is. Reads the stored
-    metrics and config; writes nothing.
+    *data*. A covariate that names none of the experiment's metrics is left as
+    it is. One that names a metric no new one has the name of is refused while
+    the method is ``cuped`` or ``cuped_plus``, and is put in *data* as null
+    under any other method. Reads the stored metrics and config; writes
+    nothing.
+
+    Raises:
+        AnalysisConfigError: the covariate's metric is left out or renamed
+            under ``cuped`` or ``cuped_plus`` (type
+            ``covariate_metric_removed``), before anything is written.
     """
+    from backend.app.schemas.variance_reduction import VarianceReductionMethod
+
     metrics = data.get("metrics")
     if metrics is None:
         return
@@ -520,6 +546,23 @@ def _covariate_follows_its_metric(data: Dict[str, Any], experiment: Experiment) 
     )
     if moved is not config:
         data["variance_reduction_config"] = moved
+        return
+
+    covariate = config.get("covariate_metric_id") if isinstance(config, dict) else None
+    removed = isinstance(covariate, str) and any(
+        str(metric.id) == covariate and metric.name not in by_name
+        for metric in experiment.metric_definitions
+    )
+    if not removed:
+        return
+    if config.get("method") in (
+        VarianceReductionMethod.CUPED.value,
+        VarianceReductionMethod.CUPED_PLUS.value,
+    ):
+        raise AnalysisConfigError(
+            "metrics", COVARIATE_METRIC_REMOVED_MESSAGE, COVARIATE_METRIC_REMOVED
+        )
+    data["variance_reduction_config"] = {**config, "covariate_metric_id": None}
 
 
 # --- each experiment's partial rollout buckets on its own id (#533) ------------

@@ -951,6 +951,98 @@ describe('a split URL draft whose variant edit the API refuses (#1562)', () => {
 });
 
 // ---------------------------------------------------------------------------
+// #2415: a design save that leaves out or renames the metric CUPED reads its
+// history from is refused at ["body","metrics"] with the type
+// `covariate_metric_removed` while the method is cuped or cuped_plus. The
+// generic 422 copy (split, control, names) is the wrong advice, so the type
+// picks its own copy.
+// ---------------------------------------------------------------------------
+
+describe('a design save the API refuses because it removes the CUPED history metric (#2415)', () => {
+  const COVARIATE_COPY =
+    'The metrics were not accepted: CUPED reads its history from a metric you removed or renamed. ' +
+    "Keep that metric under the same name, or first change CUPED's history or turn CUPED off, " +
+    'then save again.';
+
+  const cupedDraft = () =>
+    experiment({
+      variance_reduction_config: {
+        method: 'cuped',
+        covariate_metric_id: 'm-2',
+        covariate_lookback_days: 7,
+        winsorization_percentile: 99,
+      },
+    });
+
+  const refusal = (items: Array<{ type: string }>) => () => {
+    throw new ApiError({
+      status: 422,
+      detail: items.map(({ type }) => ({ loc: ['body', 'metrics'], msg: PLANTED, type })),
+    });
+  };
+
+  it('says to keep the metric or change CUPED first, never the server text', async () => {
+    await openDesign(cupedDraft(), refusal([{ type: 'covariate_metric_removed' }]));
+    type('metric-name-1', 'Client errors');
+    save();
+    const alert = await screen.findByTestId('design-error');
+    expect(alert).toHaveTextContent(COVARIATE_COPY);
+    expect(alert).not.toHaveTextContent(ERROR_COPY.design[422]);
+    expect(alert).toHaveAttribute('role', 'alert');
+    expect(document.body.textContent).not.toContain('PLANTED');
+    expect(screen.getByTestId('metric-name-1')).toHaveValue('Client errors');
+    expect(screen.queryByTestId('design-saved')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('design-save')).toHaveFocus());
+    expect(screen.getByTestId('design-save')).not.toBeDisabled();
+  });
+
+  it('names no metric and no field', () => {
+    for (const metric of FULL.metrics) {
+      expect(COVARIATE_COPY).not.toContain(metric.name);
+      expect(COVARIATE_COPY).not.toContain(metric.id);
+    }
+    expect(COVARIATE_COPY).not.toContain('covariate_metric_id');
+    expect(COVARIATE_COPY).not.toContain('Client errors');
+  });
+
+  it.each<[string, unknown]>([
+    ['a 422 whose detail is text', apiError(422, PLANTED)],
+    ['a 422 whose first item has another type', new ApiError({
+      status: 422,
+      detail: [
+        { loc: ['body', 'metrics'], msg: PLANTED, type: 'value_error' },
+        { loc: ['body', 'metrics'], msg: PLANTED, type: 'covariate_metric_removed' },
+      ],
+    })],
+    ['a 422 with an empty list', new ApiError({ status: 422, detail: [] })],
+  ])('%s keeps the generic copy', async (_name, err) => {
+    await openDesign(cupedDraft(), () => {
+      throw err;
+    });
+    type('metric-name-1', 'Client errors');
+    save();
+    const alert = await screen.findByTestId('design-error');
+    expect(alert).toHaveTextContent(ERROR_COPY.design[422]);
+    expect(alert).not.toHaveTextContent(/CUPED/);
+    expect(document.body.textContent).not.toContain('PLANTED');
+  });
+
+  it('another status with that type keeps its own copy', async () => {
+    await openDesign(cupedDraft(), () => {
+      throw new ApiError({
+        status: 400,
+        detail: [{ loc: ['body', 'metrics'], msg: PLANTED, type: 'covariate_metric_removed' }],
+      });
+    });
+    type('metric-name-1', 'Client errors');
+    save();
+    const alert = await screen.findByTestId('design-error');
+    expect(alert).toHaveTextContent(ERROR_COPY.design[400]);
+    expect(alert).not.toHaveTextContent(/CUPED/);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Accessibility (QA #28). Scoped to the region that holds the form.
 // ---------------------------------------------------------------------------
 
