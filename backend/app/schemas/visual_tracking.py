@@ -282,7 +282,7 @@ class VisualExperimentAnswer(BaseModel):
         ...,
         description=(
             "As POST /api/v1/tracking/assign answers it: assigned, holdout, "
-            "mutual_exclusion or targeting."
+            "mutual_exclusion, targeting or coverage."
         ),
     )
     changes: Optional[Dict[str, Any]] = Field(

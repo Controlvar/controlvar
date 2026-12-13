@@ -40,15 +40,34 @@ def test_the_tree_is_apache_and_the_sdks_are_mit():
     licences = {
         tuple(a["path"]): a["SPDX-License-Identifier"] for a in reuse["annotations"]
     }
-    # One third-party file besides: GitHub's mark in the public site's header,
-    # Primer Octicons' mark-github-16, MIT, GitHub Inc. (NOTICE). Exactly that
-    # path, so a second exception has to be added here on purpose.
+    # Three third-party files besides: GitHub's mark in the public site's
+    # header, Primer Octicons' mark-github-16, MIT, GitHub Inc.; LaunchDarkly's
+    # SDK test harness evaluation cases, a test fixture, Apache-2.0,
+    # Catamorphic, Co.; and Unleash's client specification test cases, a test
+    # fixture, Apache-2.0, the authors of Unleash/client-specification (NOTICE
+    # lists all three). Exactly those paths, so another exception has to be
+    # added here on purpose.
     mark = ("frontend/src/components/GitHubMark.tsx",)
-    assert licences == {("**",): "Apache-2.0", ("sdk/**",): "MIT", mark: "MIT"}
+    cases = (
+        "backend/tests/unit/scripts/fixtures/launchdarkly/"
+        "sdk-test-harness-server-side-eval.yml",
+    )
+    specification = (
+        "backend/tests/unit/scripts/fixtures/unleash/client-specification.txt",
+    )
+    assert licences == {
+        ("**",): "Apache-2.0",
+        ("sdk/**",): "MIT",
+        mark: "MIT",
+        cases: "Apache-2.0",
+        specification: "Apache-2.0",
+    }
     owners = {
         tuple(a["path"]): a["SPDX-FileCopyrightText"] for a in reuse["annotations"]
     }
     assert owners[mark] == "GitHub Inc."
+    assert owners[cases] == "2021 Catamorphic, Co."
+    assert owners[specification] == "The authors of Unleash/client-specification"
     assert "Primer Octicons" in _text(mark[0]) and "GitHub Inc." in _text("NOTICE")
     assert "Apache License" in _text("LICENSE").split("\n", 3)[1]
     assert _text("sdk/LICENSE").startswith("MIT License")

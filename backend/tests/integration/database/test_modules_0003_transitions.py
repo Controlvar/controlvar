@@ -47,11 +47,12 @@ CORE_HEAD = tree_profiles.CORE_HEAD
 #: The modules head of the previous full release, and this revision's parent.
 PREVIOUS_MODULES_HEAD = "modules_0002_warehouse_analysis"
 #: The modules branch's head: not this revision since
-#: ``modules_0004_rbac_activation`` (#891), ``modules_0005_redshift`` (#826)
-#: and then ``modules_0006_saml_requests`` (#123) were added on top of it.
+#: ``modules_0004_rbac_activation`` (#891), ``modules_0005_redshift`` (#826),
+#: ``modules_0006_saml_requests`` (#123) and then
+#: ``modules_0007_sso_client_secret`` were added on top of it.
 #: ``upgrade heads`` runs on to the head, and a downgrade to
-#: :data:`PREVIOUS_MODULES_HEAD` unapplies all four.
-MODULES_HEAD = "modules_0006_saml_requests"
+#: :data:`PREVIOUS_MODULES_HEAD` unapplies all five.
+MODULES_HEAD = "modules_0007_sso_client_secret"
 PREVIOUS_FULL_HEADS = {CORE_HEAD, PREVIOUS_MODULES_HEAD}
 FULL_HEADS = {CORE_HEAD, MODULES_HEAD}
 

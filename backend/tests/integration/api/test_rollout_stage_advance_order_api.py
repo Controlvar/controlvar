@@ -10,7 +10,8 @@ progress still completes it and starts the next one.
 The checks run in a fixed order (PD-2): the trigger type (400), the stage's
 status (400), the schedule's status (400), then the locks and the schedule's
 status again, then this rule (409). So a time-based stage still answers 400
-with main's text, whatever the stages before it.
+(its text says how to advance a stage by hand, #2218), whatever the stages
+before it.
 """
 
 from __future__ import annotations
@@ -145,7 +146,10 @@ def test_a_time_based_stage_still_answers_400_before_the_order_is_judged(
 
     assert (response.status_code, response.json()) == (
         400,
-        {"detail": "Can only manually advance stages with manual trigger type"},
+        {
+            "detail": "Only a manual stage can be advanced. To advance a "
+            "metric-based stage by hand, change its trigger to manual first."
+        },
     )
     assert _state(fresh, flag_id, created) == (["s1"], 10)
 

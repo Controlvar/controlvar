@@ -27,7 +27,7 @@ What is pinned:
 4. the previous release's INSERTs (``bigquery``, ``snowflake`` and
    ``athena`` rows, its column list) still succeed on both origins;
 5. ``downgrade modules_0004_rbac_activation`` (which first unapplies
-   ``modules_0006_saml_requests``, #123) refuses while a Redshift row is
+   ``modules_0007_sso_client_secret`` and ``modules_0006_saml_requests``) refuses while a Redshift row is
    stored and changes nothing; with none stored it narrows the three
    constraints back to the previous release's text on both origins and keeps
    every row, and an upgrade afterwards widens them again;
@@ -56,11 +56,14 @@ CORE_HEAD = tree_profiles.CORE_HEAD
 PREVIOUS_MODULES_HEAD = "modules_0004_rbac_activation"
 #: This revision.
 MODULES_0005 = "modules_0005_redshift"
+#: The revision after it (#123).
+MODULES_0006 = "modules_0006_saml_requests"
 #: The modules branch's head: not this revision since
-#: ``modules_0006_saml_requests`` (#123) was added on top of it.  ``upgrade
-#: heads`` runs on to that one, and a downgrade to
-#: :data:`PREVIOUS_MODULES_HEAD` unapplies both.
-MODULES_HEAD = "modules_0006_saml_requests"
+#: ``modules_0006_saml_requests`` (#123) and then
+#: ``modules_0007_sso_client_secret`` were added on top of it.  ``upgrade
+#: heads`` runs on to the head, and a downgrade to
+#: :data:`PREVIOUS_MODULES_HEAD` unapplies all three.
+MODULES_HEAD = "modules_0007_sso_client_secret"
 PREVIOUS_FULL_HEADS = {CORE_HEAD, PREVIOUS_MODULES_HEAD}
 FULL_HEADS = {CORE_HEAD, MODULES_HEAD}
 
@@ -451,14 +454,15 @@ def test_downgrade_narrows_the_constraints_and_keeps_every_row(
 # ---------------------------------------------------------------------------
 def _previous_full_release(tmp_path):
     """The previous full release's migrations: this tree without this revision
-    and the one added after it, :data:`MODULES_HEAD` (whose ``down_revision``
-    would otherwise name a revision that is not there).
+    and the ones added after it, ``modules_0006_saml_requests`` and
+    :data:`MODULES_HEAD` (each one's ``down_revision`` would otherwise name a
+    revision that is not there).
 
     Built from parts, as ``tree_profiles`` builds its paths: a string literal
     naming a path under the modules would be a core -> module crossing.
     """
     tree = tree_profiles.full_tree(tmp_path / "previous-full-release")
-    for revision in (MODULES_HEAD, MODULES_0005):
+    for revision in (MODULES_HEAD, MODULES_0006, MODULES_0005):
         tree.joinpath(
             "modules",
             "backend",
@@ -477,7 +481,8 @@ def test_the_previous_release_refuses_the_database_until_it_is_downgraded(
 ):
     """The previous image against the upgraded database refuses by both
     documented paths and names the modules head the database records (this
-    revision until ``modules_0006_saml_requests`` was added); the modules
+    revision until ``modules_0006_saml_requests`` was added, and the newest
+    revision since); the modules
     downgrade to
     ``modules_0004_rbac_activation`` is the way back, and after it that image
     starts with every row in place."""

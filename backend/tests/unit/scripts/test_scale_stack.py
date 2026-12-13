@@ -871,7 +871,10 @@ def test_the_override_changes_only_what_it_says():
     assert set(override) == {"services"}, "the override sets more than services"
     services = override["services"]
     shipped = yaml.safe_load(ss.COMPOSE_FILE.read_text())["services"]
-    assert set(services) == {"api", "postgres", "redis", "web"} == set(shipped)
+    # The stack the scale run starts: the flag relay is in a Compose profile
+    # of its own, which it never turns on.
+    started = {name for name, svc in shipped.items() if not svc.get("profiles")}
+    assert set(services) == {"api", "postgres", "redis", "web"} == started
 
     api = services["api"]
     assert set(api) == {"cpuset", "environment"}, f"the override sets api's {set(api)}"

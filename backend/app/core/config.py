@@ -39,6 +39,7 @@ from backend.app.core.settings_rules import (
     allowed_host_pattern_error,
     cognito_domain_error,
     parse_allowed_hosts,
+    parse_retention_days,
     parse_two_factor_roles,
     public_base_url_error,
     secret_is_placeholder,
@@ -483,6 +484,14 @@ class Settings(BaseSettings):
     # but the bandit scheduler records every tick, so the tables still grow
     # without a purge. 0 disables the purge.
     ANALYSIS_HISTORY_RETENTION_DAYS: int = 90
+    # Days after which an ended experiment's assignments and events are
+    # deleted (#2042, beta): 90 to 3650, or 0 (also unset, empty or only
+    # spaces) for off, the default. Any other value stops the API starting,
+    # with the sentence the start-up check prints
+    # (`settings_rules.parse_retention_days`). The metrics tick runs it
+    # (metrics_scheduler.py); read from the environment or the dotenv file
+    # only, when the process starts.
+    EVENT_AND_ASSIGNMENT_RETENTION_DAYS: int = 0
     # The days a flag must go unevaluated, or unchanged while it serves one
     # answer to everyone, before the flag list marks it stale (#1808). One
     # value for the installation, read when the process starts.
@@ -900,6 +909,15 @@ class Settings(BaseSettings):
         VIEWER) exactly; anything else refuses to start, naming the entry
         (`settings_rules.parse_two_factor_roles`)."""
         return parse_two_factor_roles(v)
+
+    @field_validator("EVENT_AND_ASSIGNMENT_RETENTION_DAYS", mode="before")
+    @classmethod
+    def check_retention_days(cls, v: Any) -> int:
+        """Unset, empty, only spaces or ``0``: off (0). Otherwise two to four
+        digits 0-9, from 90 to 3650, and nothing else; any other value stops
+        the API starting with the start-up check's sentence
+        (`settings_rules.parse_retention_days`)."""
+        return parse_retention_days(v)
 
     @field_validator("COGNITO_DOMAIN")
     @classmethod

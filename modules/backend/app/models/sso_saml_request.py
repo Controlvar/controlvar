@@ -11,8 +11,10 @@ One row per request sent to an identity provider:
 * ``expires_at``: when it stops being accepted;
 * ``used_at``: when it completed; empty until then.
 
-``ix_sso_saml_requests_expires_at`` finds the expired rows. Nothing reads or
-writes the table yet.
+``ix_sso_saml_requests_expires_at`` finds the expired rows. The SAML sign-in
+writes a row when ``GET /api/v1/auth/sso/login`` starts one, deleting rows
+that expired more than an hour before, and the ACS uses it once
+(``modules/backend/app/services/sso_service.py``).
 
 Revision ``modules_0006_saml_requests`` creates the table with these names.
 Downgrading below that revision drops the table and every row in it.

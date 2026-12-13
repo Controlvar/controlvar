@@ -9,6 +9,8 @@ Tests validate:
 - CupedResultsResponse structure
 """
 
+import typing
+
 import pytest
 from pydantic import ValidationError
 
@@ -17,6 +19,8 @@ from backend.app.schemas.variance_reduction import (
     CupedResultsResponse,
     VarianceReductionConfig,
     VarianceReductionMethod,
+    WinsorizationResult,
+    WinsorizationVariantResult,
 )
 
 
@@ -226,3 +230,73 @@ class TestCupedResultsResponse:
         assert isinstance(data, dict)
         assert data["experiment_id"] == "exp-abc"
         assert isinstance(data["metrics"], list)
+
+
+class TestWinsorization:
+    """The ``winsorization`` object every mean view carries: one schema, its
+    names fixed."""
+
+    def test_its_names_are_fixed(self):
+        assert list(WinsorizationResult.model_fields) == [
+            "applied",
+            "percentile",
+            "cap",
+            "reason",
+            "variants",
+        ]
+        assert list(WinsorizationVariantResult.model_fields) == [
+            "variant_id",
+            "users_with_value",
+            "clipped_users",
+        ]
+
+    def test_every_view_carries_the_one_schema_null_by_default(self):
+        from backend.app.schemas.bayesian import BayesianResultsResponse
+        from backend.app.schemas.dimensional import DimensionalBreakdownResponse
+        from backend.app.schemas.results import (
+            DailyResultsResponse,
+            MetricResult,
+            SampleSizeResult,
+        )
+        from backend.app.schemas.sequential import SequentialTestingResponse
+
+        for schema in (
+            MetricResult,
+            SequentialTestingResponse,
+            BayesianResultsResponse,
+            SampleSizeResult,
+            DailyResultsResponse,
+            DimensionalBreakdownResponse,
+        ):
+            field = schema.model_fields["winsorization"]
+            assert field.default is None, schema.__name__
+            assert WinsorizationResult in typing.get_args(field.annotation), (
+                schema.__name__
+            )
+
+    def test_cap_says_every_role_that_reads_results_sees_it(self):
+        description = WinsorizationResult.model_fields["cap"].description or ""
+        assert "Every role that reads results sees it" in description
+
+    def test_an_unknown_reason_is_refused(self):
+        with pytest.raises(ValidationError):
+            WinsorizationResult(
+                applied=False,
+                percentile=99.0,
+                cap=0.0,
+                reason="cap_not_positive",
+                variants=[],
+            )
+
+    def test_a_variant_id_is_the_type_variant_results_carry(self):
+        """The same ``format: uuid`` as ``VariantResult.variant_id``."""
+        from backend.app.schemas.results import VariantResult
+
+        assert (
+            WinsorizationVariantResult.model_fields["variant_id"].annotation
+            is VariantResult.model_fields["variant_id"].annotation
+        )
+        with pytest.raises(ValidationError):
+            WinsorizationVariantResult(
+                variant_id="control", users_with_value=1, clipped_users=0
+            )

@@ -245,6 +245,11 @@ _APPROVER = (
     "an environment's approver role, read from GET /api/v1/environments, not a "
     "user's role; it only words the approver refusal text"
 )
+_ENVIRONMENTS_PAGE = "frontend/src/pages/admin/environments.tsx"
+_APPROVER_SETTING = (
+    "an environment's approver role, read from GET /api/v1/environments for the "
+    "superuser's approval setting form, not a user's role; the server decides"
+)
 
 #: (file, normalised line) -> (reads on that line, class, reason).
 SITES: Dict[Key, Tuple[int, str, str]] = {
@@ -538,11 +543,21 @@ SITES: Dict[Key, Tuple[int, str, str]] = {
         "approverRefusalText words who may decide a request in an environment, "
         "from that environment's approver role; the server decides",
     ),
+    (
+        _ENVIRONMENTS_PAGE,
+        "const { key, name, requires_approval: requires, approver_role: role } "
+        "= entry as Record<string, unknown>;",
+    ): (1, NOTHING, _APPROVER_SETTING),
+    (
+        _ENVIRONMENTS_PAGE,
+        "if (!isFlagEnvironment(key) || typeof requires !== 'boolean' "
+        "|| (role !== 'ADMIN' && role !== 'DEVELOPER')) {",
+    ): (2, NOTHING, _APPROVER_SETTING),
 }
 
 #: Reads per class, and in all: a classification that loses or gains one fails.
-EXPECTED_READS = {CONVERTED: 7, BASE: 20, NOTHING: 34}
-EXPECTED_TOTAL = 61
+EXPECTED_READS = {CONVERTED: 7, BASE: 20, NOTHING: 37}
+EXPECTED_TOTAL = 64
 
 
 # ---------------------------------------------------------------------------

@@ -1,0 +1,29 @@
+{
+ "total_count": 1,
+ "workflow_runs": [
+  {
+   "conclusion": "success",
+   "created_at": "2026-12-08T00:37:22Z",
+   "display_title": "API fuzzing",
+   "event": "workflow_dispatch",
+   "head_branch": "ci/fuzz-continue-on-failure",
+   "head_repository": {
+    "full_name": "Controlvar/controlvar"
+   },
+   "head_sha": "02088aa942cb236142ad5a9b87b02cf158751b28",
+   "html_url": "https://github.com/Controlvar/controlvar/actions/runs/47955386541",
+   "id": 47955386541,
+   "name": "API fuzzing",
+   "path": ".github/workflows/fuzz.yml",
+   "repository": {
+    "full_name": "Controlvar/controlvar"
+   },
+   "run_attempt": 1,
+   "run_number": 222,
+   "run_started_at": "2026-12-08T00:37:22Z",
+   "status": "completed",
+   "updated_at": "2026-12-08T01:49:07Z",
+   "workflow_id": 376467985
+  }
+ ]
+}

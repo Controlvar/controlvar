@@ -77,6 +77,23 @@ WORDS = {
     ],
     (E + "experiments.py", "clone_experiment"): [(("experiment", "create"), "clone")],
     (E + "experiments.py", "create_experiment"): [(("experiment", "create"), "Create")],
+    # The flag document export (#2216) needs both pairs.
+    (E + "export.py", "_may_export_flag_document"): [
+        (("feature_flag", "update"), "export every flag and segment"),
+        (("experiment", "update"), "export every flag and segment"),
+    ],
+    # Importing a flag document (#2216): either flag pair admits the caller;
+    # each created or replaced flag or segment needs its own pair.
+    (E + "flag_import.py", "may_import"): [
+        (("feature_flag", "create"), "import a flag document"),
+        (("feature_flag", "update"), "Import a flag document"),
+    ],
+    (E + "flag_import.py", "import_flag_document"): [
+        (("feature_flag", "create"), "flags a flag document import creates"),
+        (("feature_flag", "update"), "replace the flags it names"),
+        (("experiment", "create"), "segments a flag document import creates"),
+        (("experiment", "update"), "segments a flag document import replaces"),
+    ],
     (E + "feature_flags.py", "activate_feature_flag"): [
         (("feature_flag", "update"), "on and off")
     ],
@@ -138,6 +155,10 @@ WORDS = {
         (("experiment", "update"), "LLM experiments")
     ],
     (E + "llm_proxy.py", "run_judge"): [(("experiment", "update"), "LLM experiments")],
+    (E + "metric_library.py", "_require_permission"): [
+        (("experiment", "create"), "segments and library metrics"),
+        (("experiment", "update"), "change, archive and restore library metrics"),
+    ],
     (E + "llm_proxy.py", "submit_evaluation"): [
         (("experiment", "update"), "LLM experiments")
     ],

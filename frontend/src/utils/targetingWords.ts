@@ -15,6 +15,7 @@
  * as JSON, and the only change offered is to replace it.
  */
 import {
+  AttributeSuggestion,
   OPERATOR_LABELS,
   OperatorType,
   TargetingRules,
@@ -135,20 +136,31 @@ export function isEditableTargeting(value: Stored, options: OperatorOptions = {}
 /** Shown after a segment id the segment list does not contain. */
 export const SEGMENT_NOT_FOUND = '(segment not found)';
 
+/** A website detail by its key (`web_device`), or undefined for any other key. */
+export function websiteDetail(key: string): AttributeSuggestion | undefined {
+  return WEB_ATTRIBUTES.find((item) => item.value === key);
+}
+
+/**
+ * A website detail's value by the name the dashboard gives it ("Phone" for
+ * `phone`); a value outside the detail's closed set, or of a detail without
+ * one, as it is.
+ */
+export function websiteValueName(key: string, value: string): string {
+  return websiteDetail(key)?.values?.find((choice) => choice.value === value)?.label ?? value;
+}
+
 /**
  * A website detail's condition in words (#1545): its name, "is" / "is not"
  * or the operator's label, and each value by the name the dashboard gives it:
  * "Device type is Phone", never `web_device equals phone`.
  */
 export function describeWebsiteCondition(attribute: string, operator: string, value: unknown): string | null {
-  const detail = WEB_ATTRIBUTES.find((item) => item.value === attribute);
+  const detail = websiteDetail(attribute);
   if (detail === undefined) return null;
   const label = WEBSITE_OPERATOR_WORDS[operator as OperatorType] ?? OPERATOR_LABELS[operator as OperatorType] ?? operator;
   if (operator === 'is_null' || operator === 'is_not_null') return `${detail.label} ${label}`;
-  const named = (item: unknown): string => {
-    const text = String(item ?? '');
-    return detail.values?.find((choice) => choice.value === text)?.label ?? text;
-  };
+  const named = (item: unknown): string => websiteValueName(attribute, String(item ?? ''));
   const shown = Array.isArray(value) ? value.map(named).join(', ') : named(value);
   return `${detail.label} ${label} ${shown}`;
 }

@@ -7,7 +7,11 @@ name: Chart (kind)
 # scripts/chart_kind.sh; the `chart` workflow checks the chart without a
 # cluster.
 #
-# Two upgrade legs follow the install:
+# Then the flag relay (beta) in a release of its own, from this pull
+# request's relay build: its answer equals the API's, also with the API
+# scaled to 0 and after its container restarts.
+#
+# Two upgrade legs follow:
 #   N -> N'   this PR's images plus one more core revision made in the job:
 #             exactly one `migrate` applies it, the old pods keep serving.
 #             Runs everywhere, forks included (it needs no registry).
@@ -48,6 +52,9 @@ on:
       # workflow these two pages name (tests/acceptance/docs/inventory.toml).
       - 'charts/experimently/README.md'
       - 'charts/experimently/templates/NOTES.txt'
+      # The flag relay's image: its code and the SDK evaluator it copies.
+      - 'relay/**'
+      - 'sdk/python/**'
       - 'VERSION'
       - 'docs/self-hosting/kubernetes.md'
       - 'scripts/chart_kind.sh'
@@ -114,6 +121,7 @@ jobs:
       PROFILE: ${{ matrix.profile }}
       API_IMAGE: chart-kind-api:${{ matrix.profile }}
       WEB_IMAGE: chart-kind-web:${{ matrix.profile }}
+      RELAY_IMAGE: chart-kind-relay:local
     steps:
       - uses: actions/checkout@v7
 
@@ -217,6 +225,21 @@ jobs:
             type=gha,scope=web-full-kind
           cache-to: ${{ matrix.profile == 'full' && 'type=gha,scope=web-full-kind,mode=max' || '' }}
 
+      # The flag relay's image, one for both profiles, reading the cache
+      # Docker Smoke writes (it alone writes that scope).
+      - name: Build flag relay image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: relay/Dockerfile
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            OS_PACKAGES_REFRESHED=${{ steps.os-packages.outputs.date }}
+          load: true
+          # env.RELAY_IMAGE, written out (see the API image above).
+          tags: chart-kind-relay:local
+          cache-from: type=gha,scope=relay
+
       - name: Record the tools and image build time
         run: bash scripts/chart_kind.sh time tools-and-images "$BUILD_START"
 
@@ -231,6 +254,13 @@ jobs:
 
       - name: The guide's blocks (docs/self-hosting/kubernetes.md)
         run: bash scripts/chart_kind.sh guide
+
+      # The flag relay (beta), turned on with the guide's flags in a release of
+      # its own: its answer equals the API's, also with the API scaled to 0
+      # and after its container restarts; a new pod is not Ready without the
+      # API. The keys stay masked and in files; nothing is uploaded.
+      - name: Flag relay, with the API stopped
+        run: bash scripts/chart_kind.sh relay
 
       - name: Fresh install with two API replicas
         run: bash scripts/chart_kind.sh replicas

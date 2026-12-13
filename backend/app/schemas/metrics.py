@@ -87,9 +87,29 @@ class AggregatedMetricBase(BaseModel):
         None, description="Related segment ID if applicable"
     )
     count: int = Field(..., description="Number of occurrences")
-    sum_value: Optional[float] = Field(None, description="Sum of values")
-    min_value: Optional[float] = Field(None, description="Minimum value")
-    max_value: Optional[float] = Field(None, description="Maximum value")
+    sum_value: Optional[float] = Field(
+        None,
+        description=(
+            "Sum of values. For `flag_evaluation`: the number of answers the "
+            "percentage rollout decided that were on (each such evaluation "
+            "is 1 when on, 0 when off; one a targeting rule, an inactive flag "
+            "or an error decided has no value)"
+        ),
+    )
+    min_value: Optional[float] = Field(
+        None,
+        description=(
+            "Minimum value. For `flag_evaluation`: 0 or 1 once a percentage "
+            "rollout answer is counted, else null"
+        ),
+    )
+    max_value: Optional[float] = Field(
+        None,
+        description=(
+            "Maximum value. For `flag_evaluation`: 0 or 1 once a percentage "
+            "rollout answer is counted, else null"
+        ),
+    )
     distinct_users: Optional[int] = Field(None, description="Count of distinct users")
     metadata: Optional[Dict[str, Any]] = Field(
         None, description="Additional aggregated data"

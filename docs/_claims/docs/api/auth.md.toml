@@ -1213,11 +1213,19 @@ text = ".github/workflows/compose-production.yml | Seeded accounts that never tu
 by = ["mechanism:password-sign-ins"]
 
 [[unit]]
+text = ".github/workflows/docs-journeys.yml | Seeded accounts that never turn it on"
+by = ["mechanism:password-sign-ins"]
+
+[[unit]]
 text = ".github/workflows/pr-qa-gate.yml | Seeded accounts that never turn it on"
 by = ["mechanism:password-sign-ins"]
 
 [[unit]]
 text = "scripts/compose_upgrade.sh | Seeded accounts that never turn it on"
+by = ["mechanism:password-sign-ins"]
+
+[[unit]]
+text = "scripts/chart_kind.sh | Seeded accounts that never turn it on"
 by = ["mechanism:password-sign-ins"]
 
 [[unit]]
@@ -1250,6 +1258,14 @@ by = ["mechanism:password-sign-ins"]
 
 [[unit]]
 text = "tests/acceptance/docs/docs_runner/pacer.py | Seeded accounts that never turn it on"
+by = ["mechanism:password-sign-ins"]
+
+[[unit]]
+text = "tests/acceptance/docs/journeys/version-gated-rollout.yaml | Seeded accounts that never turn it on"
+by = ["mechanism:password-sign-ins"]
+
+[[unit]]
+text = "tests/acceptance/docs/journeys/one-page-checkout.yaml | Seeded accounts that never turn it on"
 by = ["mechanism:password-sign-ins"]
 
 [[unit]]

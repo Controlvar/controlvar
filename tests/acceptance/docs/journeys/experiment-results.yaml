@@ -55,15 +55,17 @@
 # * Sequential (mSPRT), on the A/B experiment at the documented defaults
 #   (tau_squared 0.001, alpha 0.05): lambda 4.6007 under the boundary of 20, so
 #   it continues. On the minimum-sample experiment with tau_squared 0.01:
-#   lambda 117.30, so it stops for the effect, with the confidence sequence
-#   0.0553 to 0.5447; and the same read with ?alpha=0.001: the boundary 1000,
-#   so it continues, the interval widened to -0.0557 to 0.6557. lambda, the
-#   always-valid p-value and both bounds are held to 1e-9 relative. The API
-#   and the oracle compute the same closed forms in doubles (they agreed to
-#   2e-15 on a local run), and the defects nearest the right answers are
-#   0.4% away or more: the plain variance in place of Agresti-Caffo's, a sign
-#   flip, the default tau_squared in place of the experiment's, the stored
-#   alpha in place of the request's, and the half-width without its
+#   lambda 104.27 (the pooled variance is the larger here, #2513), so it
+#   stops for the effect, with the confidence sequence 0.0526 to 0.5474; and
+#   the same read with ?alpha=0.001: the boundary 1000, so it continues, the
+#   interval widened to -0.0598 to 0.6598. lambda, the always-valid p-value
+#   and both bounds are held to 1e-9 relative. The API and the oracle compute
+#   the same closed forms in doubles (they agreed to 2e-15 on a local run),
+#   and the defects nearest the right answers are 0.4% away or more: the
+#   plain variance in place of V, Agresti-Caffo's variance alone in place of
+#   the larger of it and the pooled one (lambda 117.30), a sign flip, the
+#   default tau_squared in place of the experiment's, the stored alpha in
+#   place of the request's, and the half-width without its
 #   ln((V + tau^2) / V) term.
 # * Bayesian, on the minimum-sample experiment with the prior Beta(20, 180):
 #   the posteriors are exactly the prior plus each variant's converting and
@@ -124,10 +126,19 @@
 #   users and buyers. That is a listing, not a guardrail check: its rise is
 #   significant (Fisher's p 0.0000112), and the recommendation is still SHIP
 #   VARIANT, from the primary metric alone.
-# * The planned sample ("Sample Size"): the plan is for the share of the
-#   control's users who bought, 64 / 256 = 0.25, whatever the metric's type;
-#   at the 5% default effect, the formula of statistics/power-analysis.md
-#   gives 19,147 per variant (oracles.sample_size_proportions, held exactly).
+# * The planned sample ("Sample Size"): the plan is for the metric's mean per
+#   assigned user, as its results are (analysed_as mean, baseline_rate null,
+#   #2470), from the control's mean, 1840 / 256 = 7.1875 (held exactly), and
+#   its standard deviation per user, users with none counted as 0: the
+#   values' squares add up to 126400, so the variance (n - 1) is
+#   (126400 - 1840^2 / 256) / 255 = 7545 / 17, whose square root is
+#   21.06711962779356. At the 5% default effect the difference is 0.359375,
+#   and "Planning a mean" in statistics/power-analysis.md gives
+#   2 * (7545 / 17) * (1.959964 + 0.841621)^2 / 0.359375^2 = 53,945.12, so
+#   53,946 per variant (oracles.sample_size_means, held exactly). The wrong
+#   answers nearest it: the share of buyers' plan (19,147), the variance over
+#   n (53,735), the mean and variance of the buyers alone (8,863), the
+#   treatment's arm (27,537), 90% power (72,218) and one-sided (42,493).
 # * A fifth experiment is the same in everything but its values, each doubled
 #   (base -40, step 40): the buyers are the same 64 and 112, the means and the
 #   difference double exactly (14.375, 25.625, 11.25), the interval doubles and
@@ -1207,8 +1218,8 @@ steps:
       json:
         metric_name: Order value
         metric_type: revenue
-        analysed_as: conversion
-        baseline_rate: 0.25
+        analysed_as: mean
+        baseline_rate: null
         baseline_source: observed
         mde: 0.05
         mde_source: default
@@ -1216,12 +1227,17 @@ steps:
         current_sample_size_per_variant: 256
         is_adequate: false
       computed:
+        baseline_mean:
+          oracle:
+            name: revenue_mean
+            args: {control_users: 256, control_converted: 64, treatment_users: 256, treatment_converted: 112, base: -20, step: 20, modulo: 6, variant: control}
+          rel: 0
         required_sample_size_per_variant:
           oracle:
-            name: sample_size_proportions
-            args: {baseline_rate: 0.25, minimum_detectable_effect: 0.05, alpha: 0.05, power: 0.8}
+            name: sample_size_means
+            args: {baseline_rate: 7.1875, minimum_detectable_effect: 0.05, baseline_std: 21.06711962779356, alpha: 0.05, power: 0.8}
           rel: 0
-    fail: a revenue metric's planned sample is not the two-proportion formula's for the share of the control's users who bought, at the 5% default effect
+    fail: a revenue metric's planned sample is not the z-test's on its mean per assigned user, from the control's mean and standard deviation per user (0 for a user with none), at the 5% default effect
   - id: doubled-experiment
     doc: creating-an-experiment
     do:

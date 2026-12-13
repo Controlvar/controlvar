@@ -124,9 +124,10 @@ control gets `"action": "serve"`: serve the page they asked for.
 
 The assign route gives each visitor the variant `POST /api/v1/tracking/assign` gives them,
 through that route's own code: one assignment row, one exposure on each visit, and the global
-holdout, mutual exclusion groups, targeting rules and bandit weights, as for any experiment.
-A visitor the global holdout, a mutual exclusion group or the targeting rules keep out is
-served the page they asked for, and nothing is recorded for them.
+holdout, mutual exclusion groups, targeting rules, traffic coverage and bandit weights, as for
+any experiment. A visitor the global holdout, a mutual exclusion group, the targeting rules or
+the experiment's [traffic coverage](endpoints.md#traffic-coverage-beta) keep out is served the
+page they asked for, and nothing is recorded for them.
 
 ### `GET /api/v1/tracking/split-url/routes` (beta)
 
@@ -175,12 +176,13 @@ The answer is `{experiment_key, user_id, action, location, variant_id, variant_n
 | `holdout` | A new visitor the global holdout keeps out; served, nothing recorded |
 | `mutual_exclusion` | A new visitor a mutual exclusion group gives to another experiment; served, nothing recorded |
 | `targeting` | A new visitor the experiment's targeting rules exclude; served, nothing recorded |
+| `coverage` | A new visitor outside the experiment's traffic coverage; served, nothing recorded |
 | `draft` | The experiment is a draft; everyone is served, nothing recorded |
 | `paused` | The experiment is paused; everyone is served, nothing recorded |
 | `completed` | The experiment is completed; everyone is served, nothing recorded |
 | `archived` | The experiment is archived; everyone is served, nothing recorded |
 | `not_entry` | The host and path are not the control URL's; served, nothing recorded |
-| `bot` | A crawler; answered as a new visitor with that id would be, and nothing recorded |
+| `bot` | A crawler; answered as a new visitor with that id would be (the control when the id is outside the traffic coverage), and nothing recorded |
 
 The route answers in this order: `404` for a key no experiment has; `400` for an experiment
 that is not a split URL experiment, or has no `split_url_config`; `409` for a stored
@@ -252,7 +254,7 @@ COOKIE_MAX_AGE_DAYS = 30
 ROUTES_TIMEOUT = 1.0
 ASSIGN_TIMEOUT = 1.5
 SKIP_SECONDS = 30
-NOT_ENROLLED = {"holdout", "mutual_exclusion", "targeting", "not_entry"}
+NOT_ENROLLED = {"holdout", "mutual_exclusion", "targeting", "coverage", "not_entry"}
 MAX_QUERY_LENGTH = 8192
 MAX_USER_AGENT_LENGTH = 1024
 # A 4xx about one request: logged, and the next visitor is still asked about.
@@ -715,8 +717,8 @@ Controlvar for them. Check, in order:
 | First visit, in a treatment | A `302` to the treatment's URL, with the cookie set |
 | Later visits | The same variant: their assignment is stored |
 | Draft, paused or completed experiment | The page they asked for; nothing recorded. Assigned visitors get their variant again when it is resumed |
-| Kept out by the global holdout, a mutual exclusion group or targeting rules | The page they asked for; nothing recorded |
-| A crawler | What a new visitor with its id would see; nothing recorded |
+| Kept out by the global holdout, a mutual exclusion group, targeting rules or traffic coverage | The page they asked for; nothing recorded |
+| A crawler | What a new visitor with its id would see, the control outside the traffic coverage; nothing recorded |
 | Cookies blocked | Each visit is a new visitor, with a new assignment |
 | A treatment's URL opened directly | That page, whatever their assignment: only the control's URL is split |
 | A request that is not a `GET`, or a prefetch | The page they asked for |
@@ -806,8 +808,8 @@ GET /api/v1/experiments/{experiment_id}/split-url/preview?user_id=<visitor id>
 Returns the URL that visitor id gets now, without recording anything: their stored variant if
 they have one, else the variant a new visitor with that id would get (by the bandit weights
 for a bandit experiment). It checks no eligibility rule: a visitor the global holdout, a mutual
-exclusion group or the targeting rules keep out is served the control page by the assign route
-instead. It is for ADMIN and DEVELOPER users (and superusers), and in a core deployment it
+exclusion group, the targeting rules or the traffic coverage keep out is served the control page
+by the assign route instead. It is for ADMIN and DEVELOPER users (and superusers), and in a core deployment it
 answers `501`.
 
 ```{.bash exec}

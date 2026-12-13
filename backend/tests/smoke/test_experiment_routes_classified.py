@@ -96,6 +96,8 @@ CORE_ROUTES = {
     ("DELETE", f"{E}/{{experiment_id}}/visual/preview-links"): CHANGE_UPDATE,
     # visual_editor_tickets.py (#1545): opening the visual editor
     ("POST", f"{E}/{{experiment_id}}/visual/editor-tickets"): CHANGE_UPDATE,
+    # visual_editor_tickets.py (#1545): the page-origins check
+    ("GET", f"{E}/visual/page-origins"): ROLE_ONLY,
     # results.py and post_stratification.py
     ("GET", R): READ,
     ("GET", f"{R}/daily"): READ,
@@ -156,12 +158,14 @@ EXPLICIT = {("GET", "/api/v1/ws/active-experiments")}
 
 #: Every route under ``/api/v1/export/`` and ``/api/v1/interactions/``, most of
 #: which the selection rule above does not see: the list exports ask the LIST
-#: permission of their list pages, the report the experiment's READ, and the
-#: interaction routes name the roles they admit.
+#: permission of their list pages, the report the experiment's READ, the flag
+#: document UPDATE on feature flags and on experiments, and the interaction
+#: routes name the roles they admit.
 EXPORT_AND_INTERACTION_ROUTES = {
     ("GET", "/api/v1/export/experiments"): ROLE_ONLY,
     ("GET", "/api/v1/export/variants"): ROLE_ONLY,
     ("GET", "/api/v1/export/feature-flags"): ROLE_ONLY,
+    ("GET", "/api/v1/export/flags"): ROLE_ONLY,
     ("GET", "/api/v1/export/reports/overview"): ROLE_ONLY,
     ("GET", "/api/v1/export/reports/experiments/{experiment_id}"): READ,
     ("GET", "/api/v1/interactions/scan"): ROLE_ONLY,
@@ -169,8 +173,8 @@ EXPORT_AND_INTERACTION_ROUTES = {
 }
 EXPORT_AND_INTERACTION_PREFIXES = ("/api/v1/export/", "/api/v1/interactions/")
 
-CORE_COUNT = 55  # 53 HTTP + 1 WebSocket selected, and the explicit entry
-FULL_COUNT = 60
+CORE_COUNT = 56  # 54 HTTP + 1 WebSocket selected, and the explicit entry
+FULL_COUNT = 61
 
 
 def _full_profile() -> bool:

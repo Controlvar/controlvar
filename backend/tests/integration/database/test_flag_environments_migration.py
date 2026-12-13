@@ -129,7 +129,11 @@ pytestmark = [pytest.mark.integration]
 #: This revision, and the core revision it extends (0.48.0's core head).
 REVISION = "t2011_flag_environments"
 PREVIOUS_CORE_HEAD = "t449_identity_aliases"
-#: The core head of this tree: ``t1932_experiment_coverage`` (#1932), whose
+#: The core head of this tree: ``t2213_metric_library`` (#2213), whose downgrade
+#: drops ``metrics.library_metric_id`` and ``library_metrics``, after
+#: ``t2217_alert_hooks`` (#2217), whose downgrade
+#: drops ``alert_hooks``, after ``t2218_guardrails`` (#2218), whose downgrade
+#: drops ``guardrails``, after ``t1932_experiment_coverage`` (#1932), whose
 #: downgrade drops ``experiments.coverage_percentage``, after
 #: ``t2014_flag_prerequisites`` (#2014), whose
 #: downgrade drops ``flag_prerequisites``, after ``t2013_flag_approvals``
@@ -139,8 +143,8 @@ PREVIOUS_CORE_HEAD = "t449_identity_aliases"
 #: drops ``metrics.conversion_window_hours``, after ``t2012_flag_split``
 #: (#2012), the revision after this one, whose downgrade drops
 #: ``feature_flags.split`` and ``flag_environment_settings.split``.
-CORE_HEAD = "t1932_experiment_coverage"
-MODULES_HEAD = "modules_0006_saml_requests"
+CORE_HEAD = "t2213_metric_library"
+MODULES_HEAD = "modules_0007_sso_client_secret"
 #: The core revisions after this one, which the previous release does not have
 #: either, and the side table's columns they add: this file compares what this
 #: revision makes, and ``test_flag_split_migration.py`` compares ``split``.
@@ -398,7 +402,7 @@ def _bootstrapped(profile, schema, tmp_path):
 
 def _to_previous_release(engine, profile, schema) -> None:
     """Turn a bootstrapped *schema* into what 0.48.0 left: no side table, no
-    key column or check, nothing a later revision adds to an existing table,
+    key column or check, nothing 0.49.0 or 0.50.0 adds to an existing table,
     0.48.0's heads."""
     with engine.begin() as conn:
         # IF EXISTS: a plant that removes them from the model leaves create_all
@@ -409,6 +413,10 @@ def _to_previous_release(engine, profile, schema) -> None:
         # meets them as create_all left them and adds nothing to them.
         # test_flag_approvals_migration.py and
         # test_flag_prerequisites_migration.py drop them for their own start.
+        # t2213_metric_library's table and metrics.library_metric_id (#2213)
+        # stay: an upgrade from here meets them as create_all left them and
+        # adds neither. test_metric_library_migration.py drops them for its
+        # own start.
         conn.execute(
             text(f'ALTER TABLE "{schema}".feature_flags DROP COLUMN IF EXISTS split')
         )

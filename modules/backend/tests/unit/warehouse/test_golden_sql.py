@@ -107,6 +107,22 @@ TABLES = {
             "is_test",
         ),
     },
+    # catalog.schema.table.
+    "databricks": {
+        "exposures": ("main", "analytics", "exposures"),
+        "orders": ("main", "analytics", "orders"),
+        "columns": (
+            "user_id",
+            "experiment_key",
+            "variant",
+            "exposed_at",
+            "platform",
+            "event_at",
+            "amount",
+            "status",
+            "is_test",
+        ),
+    },
 }
 
 KINDS = (
@@ -213,6 +229,7 @@ _OFFSET_SUFFIX = {
     "bigquery": "+00:00",
     "athena": " UTC",
     "redshift": "+00:00",
+    "databricks": "+00:00",
 }
 
 
@@ -244,6 +261,9 @@ _SERIALISED = {
     # The digits are the session's (extra_float_digits, set and probed by the
     # connector in the same batch: test_redshift.py), not the statement's.
     "redshift": re.compile(r"^  CAST\(.+ AS VARCHAR\) AS (k|sum_d|sum_d2),$"),
+    # The statement names no digit count; the exact lines are pinned by
+    # test_databricks_casts_each_float_to_text_and_nothing_else.
+    "databricks": re.compile(r"^  CAST\(.+ AS STRING\) AS (k|sum_d|sum_d2),$"),
 }
 #: Dialects whose statement names its own digit count (``%.17g``).
 _DIGITS_IN_THE_STATEMENT = frozenset({"bigquery", "athena"})
@@ -262,6 +282,25 @@ def test_every_float_is_serialised_with_17_digits(dialect: str, kind: str) -> No
             assert match, line
             if dialect in _DIGITS_IN_THE_STATEMENT:
                 assert int(match.group(1)) >= 17, line
+
+
+#: A Databricks metric statement's three serialised lines, in order, written
+#: out in full: the pattern above accepts any expression inside the cast, so a
+#: narrower cast or a rounding there would still match it.
+DATABRICKS_SERIALISED_LINES = (
+    "  CAST(MIN(k.k) AS STRING) AS k,",
+    "  CAST(SUM(y.y - k.k) AS STRING) AS sum_d,",
+    "  CAST(SUM((y.y - k.k) * (y.y - k.k)) AS STRING) AS sum_d2,",
+)
+
+
+@pytest.mark.parametrize("kind", ["metric_mean", "metric_proportion"])
+def test_databricks_casts_each_float_to_text_and_nothing_else(kind: str) -> None:
+    for sql in _golden_and_built("databricks", kind):
+        projected = [
+            ln for ln in sql.splitlines() if re.search(r" AS (k|sum_d|sum_d2),$", ln)
+        ]
+        assert tuple(projected) == DATABRICKS_SERIALISED_LINES
 
 
 @pytest.mark.parametrize("kind", ["metric_mean", "metric_proportion"])
@@ -351,11 +390,25 @@ def test_snowflake_statements_report_the_session_offset() -> None:
             assert "AS session_offset" in sql
 
 
+def test_databricks_statements_report_the_session_offset() -> None:
+    """The session's zone, as ``+00:00`` when the zone is UTC, Etc/UTC, Z or
+    +00:00; any other name is reported as it is and refused as
+    ``timezone_not_utc``."""
+    for kind in KINDS:
+        for sql in _golden_and_built("databricks", kind):
+            assert (
+                "CASE WHEN current_timezone() IN ('UTC','Etc/UTC','Z','+00:00')"
+                " THEN '+00:00' ELSE current_timezone() END"
+            ) in sql
+            assert "AS session_offset" in sql
+
+
 _STRING_TYPE = {
     "snowflake": "VARCHAR",
     "bigquery": "STRING",
     "athena": "VARCHAR",
     "redshift": "VARCHAR(65535)",
+    "databricks": "STRING",
 }
 
 
@@ -373,6 +426,7 @@ _EPOCH = {
     "bigquery": "UNIX_SECONDS(",
     "athena": "CAST(floor(to_unixtime(",
     "redshift": "CAST(FLOOR(EXTRACT(EPOCH FROM ",
+    "databricks": "unix_seconds(",
 }
 
 
@@ -406,7 +460,7 @@ def test_previews_return_aggregates_and_whole_epoch_seconds(
                 "units",
             ]
             assert "LIMIT 51" in sql
-        if dialect == "snowflake":
+        if SQL_DIALECTS[dialect].session_offset is not None:
             expected.append("session_offset")
         assert outer == expected
 

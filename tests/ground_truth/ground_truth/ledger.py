@@ -587,7 +587,8 @@ class Writer:
     """Writes a ledger as the requests are made.
 
     ``send`` before a request goes out, ``answer`` when its answer arrives (or
-    ``transport_error`` when none does), ``end`` when the run is over. A
+    ``transport_error`` when none does), ``end`` when the run is over, or
+    ``refuse`` when the sender stops the run for a reason of its own. A
     refusal writes an ``end`` whose ``errors`` say why, so the file explains
     itself, and raises ``LedgerRefused``; every call after that is refused too.
     """
@@ -890,6 +891,14 @@ class Writer:
                 self._refuse(f"send {seq} (/batch): event {index} is not an object")
             extra = {"route": "/batch", "seq": seq, "batch_index": index}
             self._write(self._event(event, common, extra))
+
+    def refuse(self, message: str) -> NoReturn:
+        """Close the ledger as refused, for a reason the sender knows and the
+        records do not show (it stopped the run): the ``end`` lists *message*,
+        so ``read`` refuses the ledger. Raises ``LedgerRefused``."""
+        if self._closed:
+            raise LedgerRefused("a refusal after end")
+        self._refuse(message)
 
     def end(self) -> dict[str, int]:
         """Close the ledger; the counts its ``end`` record carries."""

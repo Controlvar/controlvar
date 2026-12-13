@@ -6,6 +6,9 @@ URL and digest (#1497). Three things read it through this module:
 * ``test_published_ruleset.py`` (G1): each release is fed the ruleset the server
   sends (``ruleset-vectors.json``, which the unit tests keep equal to the
   server's output) and must meet its declared expectation;
+* ``test_published_ruleset_schema_2.py``: each release is fed the schema 2
+  ruleset (``ruleset-vectors-2.json``), which no published release reads, and
+  must refuse it by its format;
 * ``backend/tests/integration/api/test_ruleset_published_sdk_compat.py`` (G2):
   the Python releases are fed ``GET /api/v1/sdk/ruleset``'s own bytes;
 * ``published_versions_check.py``: every release on the registries with a
@@ -59,6 +62,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 HERE = Path(__file__).resolve().parent
 PINS_PATH = HERE / "published-sdks.json"
 VECTORS_PATH = HERE / "ruleset-vectors.json"
+#: The schema 2 vectors (``GET /api/v1/sdk/ruleset?schema=2``, beta).
+VECTORS_2_PATH = HERE / "ruleset-vectors-2.json"
 HARNESS_DIR = HERE / "harness"
 HARNESSES = {
     "js": HARNESS_DIR / "published_js_ruleset.cjs",

@@ -9,6 +9,7 @@
  * tests/pages/experiment-detail-design.test.tsx.
  */
 import {
+  buildCreatePayload,
   buildDesignPayload,
   checkDesign,
   checkMetrics,
@@ -18,9 +19,11 @@ import {
   ExperimentFormAction,
   ExperimentFormState,
   formStateFromExperiment,
+  LibraryPick,
   ONE_CONTROL,
   ONE_PRIMARY,
   TWO_VARIANTS,
+  createInitialFormState,
 } from '@/components/experiments/new/formState';
 import { Experiment, ExperimentMetric, ExperimentVariant } from '@/types/experiments';
 
@@ -102,6 +105,18 @@ const FULL = experiment(
       event_value_path: 'amount',
       lower_is_better: true,
       conversion_window_hours: 168,
+      guardrail: {
+        max_harm_percent: 2.5,
+        action: 'alert',
+        min_users: 400,
+        state: 'breached',
+        reason: null,
+        checked_at: '2026-12-01T06:00:00+00:00',
+        reading: { margin: 0.1 },
+        acted_at: null,
+        action_result: null,
+      },
+      library_metric_id: 'lib-revenue',
     }),
     metric({
       id: 'm-2',
@@ -115,13 +130,24 @@ const FULL = experiment(
       event_value_path: 'count',
       lower_is_better: true,
       conversion_window_hours: 36,
+      guardrail: null,
+      library_metric_id: null,
     }),
   ],
 );
 
-/** A stored item as the body sends it back: the server's own fields gone. */
-function asSent<T extends { id: string; experiment_id?: string; created_at?: string; updated_at?: string }>(item: T) {
+/** The guardrail's settings, as the design edit sends them (#2218). */
+const GUARDRAIL = { max_harm_percent: 2.5, action: 'alert', min_users: 400 };
+
+/**
+ * A stored item as the body sends it back: the server's own fields gone, and
+ * a metric's guardrail as its settings only.
+ */
+function asSent<
+  T extends { id: string; experiment_id?: string; created_at?: string; updated_at?: string; guardrail?: unknown },
+>(item: T) {
   const { id, experiment_id, created_at, updated_at, ...rest } = item;
+  if ('guardrail' in item) return { ...rest, guardrail: item.guardrail ? GUARDRAIL : null };
   return rest;
 }
 
@@ -163,6 +189,8 @@ describe('formStateFromExperiment', () => {
           minimum_sample_size: 500,
           expected_effect: null,
           event_value_path: 'amount',
+          guardrail: GUARDRAIL,
+          library_metric_id: 'lib-revenue',
         },
       },
       {
@@ -178,6 +206,8 @@ describe('formStateFromExperiment', () => {
           minimum_sample_size: 250,
           expected_effect: 0.03,
           event_value_path: 'count',
+          guardrail: null,
+          library_metric_id: null,
         },
       },
     ]);
@@ -227,6 +257,8 @@ describe('buildDesignPayload', () => {
         event_value_path: null,
         lower_is_better: false,
         conversion_window_hours: null,
+        guardrail: null,
+        library_metric_id: null,
       },
     ]);
     expect(body.metrics[0]).not.toHaveProperty('aggregation_method');
@@ -265,7 +297,19 @@ describe('buildDesignPayload', () => {
       event_value_path: null,
       lower_is_better: false,
       conversion_window_hours: null,
+      guardrail: null,
+      library_metric_id: null,
     });
+  });
+
+  it('a save that changes only a name keeps the metric’s guardrail, its settings only (#2218)', () => {
+    const state = apply(formStateFromExperiment(FULL), [
+      { type: 'changeMetric', index: 0, field: 'name', value: 'Revenue per user' },
+    ]);
+    const body = buildDesignPayload(state);
+    expect(body.metrics[0].guardrail).toEqual(GUARDRAIL);
+    expect(body.metrics[1].guardrail).toBeNull();
+    expect(Object.keys(body.metrics[0].guardrail ?? {}).sort()).toEqual(['action', 'max_harm_percent', 'min_users']);
   });
 
   it('every carried field survives an edit of its own row', () => {
@@ -389,5 +433,93 @@ describe('checkDesign', () => {
       { type: 'changeMetric', index: 1, field: 'name', value: '' },
     ]);
     expect(problem?.field.list).toBe('variants');
+  });
+});
+
+describe('a row picked from the metric library (#2213)', () => {
+  const PICK: LibraryPick = {
+    library_metric_id: 'lib-refunds',
+    name: 'Refunds',
+    description: 'Money given back',
+    event_name: 'refund',
+    metric_type: 'count',
+    lower_is_better: true,
+    conversion_window_hours: 48,
+  };
+
+  it('copies the fields into a new, non-primary row and carries only the description and the link', () => {
+    const state = apply(formStateFromExperiment(FULL), [{ type: 'pickLibraryMetric', pick: PICK }]);
+    expect(state.metrics).toHaveLength(3);
+    expect(state.metrics[2]).toEqual({
+      name: 'Refunds',
+      event_name: 'refund',
+      metric_type: 'count',
+      is_primary: false,
+      lower_is_better: true,
+      conversion_window_text: '48',
+      carried: {
+        description: 'Money given back',
+        aggregation_method: null,
+        minimum_sample_size: null,
+        expected_effect: null,
+        event_value_path: null,
+        guardrail: null,
+        library_metric_id: 'lib-refunds',
+      },
+      fromLibrary: PICK,
+    });
+  });
+
+  it('a pick into an empty list is the primary, and a library metric with no window leaves the box blank', () => {
+    const empty = { ...createInitialFormState(), metrics: [] };
+    const state = apply(empty, [{ type: 'pickLibraryMetric', pick: { ...PICK, conversion_window_hours: null } }]);
+    expect(state.metrics[0].is_primary).toBe(true);
+    expect(state.metrics[0].conversion_window_text).toBeUndefined();
+  });
+
+  it('the design body carries the pick\'s description and link; the stored metrics are unchanged', () => {
+    const state = apply(formStateFromExperiment(FULL), [{ type: 'pickLibraryMetric', pick: PICK }]);
+    const body = buildDesignPayload(state);
+    expect(body.metrics.slice(0, 2)).toEqual(FULL.metrics.map(asSent));
+    expect(body.metrics[2]).toEqual({
+      name: 'Refunds',
+      description: 'Money given back',
+      event_name: 'refund',
+      metric_type: 'count',
+      is_primary: false,
+      expected_effect: null,
+      event_value_path: null,
+      lower_is_better: true,
+      conversion_window_hours: 48,
+      guardrail: null,
+      library_metric_id: 'lib-refunds',
+    });
+  });
+
+  it('the create body carries the link only for the picked row, and none of the other carried fields', () => {
+    const state = apply({ ...createInitialFormState(), name: 'Checkout' }, [
+      { type: 'pickLibraryMetric', pick: PICK },
+      { type: 'addMetric' },
+      { type: 'changeMetric', index: 2, field: 'name', value: 'Plain' },
+      { type: 'changeMetric', index: 2, field: 'event_name', value: 'plain' },
+    ]);
+    const { metrics } = buildCreatePayload(state);
+    expect(metrics[0]).toStrictEqual({ name: 'Conversion', event_name: 'conversion', metric_type: 'conversion', is_primary: true });
+    expect(metrics[1]).toStrictEqual({
+      name: 'Refunds',
+      event_name: 'refund',
+      metric_type: 'count',
+      is_primary: false,
+      lower_is_better: true,
+      conversion_window_hours: 48,
+      description: 'Money given back',
+      library_metric_id: 'lib-refunds',
+    });
+    expect(metrics[2]).toStrictEqual({ name: 'Plain', event_name: 'plain', metric_type: 'conversion', is_primary: false });
+  });
+
+  it('a stored linked metric is not a pick: a create made from it sends no link', () => {
+    const state = formStateFromExperiment(FULL);
+    expect(buildCreatePayload(state).metrics.every((m) => !('library_metric_id' in m))).toBe(true);
   });
 });

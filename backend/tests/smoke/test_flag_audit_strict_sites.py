@@ -7,7 +7,8 @@ entry after the change is committed again:
 
 * the flag routes (``feature_flags.py``), bulk toggle (``bulk_toggle.py``), a
   flag's settings per environment (``flag_environments.py``), a flag's
-  prerequisites (``flag_prerequisites.py``, #2014), the rollout
+  prerequisites (``flag_prerequisites.py``, #2014), importing a flag
+  document (``flag_import.py``, #2216), the rollout
   schedule routes (``rollout_schedules.py``) and approval requests
   (``flag_approvals.py``, #2013: approving applies the change through
   ``flag_environments._save``, so the writer count below does not move) call
@@ -23,9 +24,12 @@ entry after the change is committed again:
   commits or awaits: the change and its entries are committed after the
   block, together;
 * the five ``FeatureFlagService`` writers, the one ``FlagEnvironmentService``
-  writer and the ten ``RolloutService`` writers are called exactly seventeen
+  writer and the ten ``RolloutService`` writers are called exactly nineteen
   times in the application (``backend/app``, and ``modules/backend/app`` when
-  it is present), each with ``record=`` set to something other than ``None``.
+  it is present), each with ``record=`` set to something other than ``None``;
+  the eighteenth is the alert hook's pause of a flag's schedule (#2217), and
+  the nineteenth the pause a rollout schedule's guardrail makes
+  (``services/rollout_guardrails.py``).
   ``record`` defaults to ``None`` for the tests that call the services
   directly, so a route that leaves it out would save its change alone.
 
@@ -63,6 +67,7 @@ STRICT_FILES = (
     "bulk_toggle.py",
     "flag_environments.py",
     "flag_prerequisites.py",
+    "flag_import.py",
     "rollout_schedules.py",
     "flag_approvals.py",
 )
@@ -97,7 +102,7 @@ SERVICE_WRITERS = {
     "delete_rollout_stage",
     "manually_advance_stage",
 }
-SERVICE_WRITER_CALLS = 17
+SERVICE_WRITER_CALLS = 19
 
 
 def _tree(path: Path) -> ast.Module:

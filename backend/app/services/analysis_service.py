@@ -2,6 +2,7 @@
 import json
 import logging
 import math
+import threading
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 from uuid import UUID
@@ -39,7 +40,16 @@ from backend.app.services.event_matching import (
     windowed,
     windowed_users,
 )
-from backend.app.services.mean_arms import prepare_mean_arms
+from backend.app.services.mean_arms import (
+    DailyMeanArms,
+    prepare_daily_mean_arms,
+    prepare_mean_arms,
+    prepare_segment_mean_arms,
+    reads_values,
+    welch_arms,
+    winsorization_dict,
+    winsorization_without_arms,
+)
 from backend.app.services.segment_breakdown import segment_rows
 from backend.app.services.srm_service import (
     recommendation_under_srm,
@@ -59,8 +69,41 @@ from backend.app.services.sufficient_stats_analysis import (
 
 logger = logging.getLogger(__name__)
 
+#: The level of the arms' intervals when ``get_segmented_results`` reads a
+#: mean metric's means per segment: it reports the means only, and a mean
+#: does not depend on it.
+SEGMENTED_MEAN_ALPHA = 0.05
+
 #: Monte Carlo samples per variant for the Bayesian block of the results API.
 BAYESIAN_N_SAMPLES: int = DEFAULT_N_SAMPLES
+
+#: One daily series of a revenue, count, duration or custom metric per API
+#: process at a time, as for segment results (``segment_results.COMPUTE_SLOT``).
+DAILY_MEAN_SLOT = threading.BoundedSemaphore(1)
+
+#: The 503 ``detail`` while ``DAILY_MEAN_SLOT`` is taken.
+DAILY_MEAN_BUSY = (
+    "Another daily series of a revenue, count, duration or custom metric is "
+    "being computed. Try again shortly."
+)
+
+#: The ``Retry-After`` header of that 503, in seconds.  The contract is the
+#: 503 and the presence of the header; neither this value nor the detail's
+#: text is promised.
+DAILY_MEAN_RETRY_AFTER_SECONDS = 5
+
+#: The 503's description in the OpenAPI document: when it is answered, not
+#: its detail.
+DAILY_MEAN_BUSY_RESPONSE = (
+    "Another daily series of a revenue, count, duration or custom metric is "
+    "being computed in the same API process. Retry after the Retry-After "
+    "header."
+)
+
+
+class DailyMeanBusy(Exception):
+    """``get_daily_results`` found ``DAILY_MEAN_SLOT`` taken: the routes answer
+    503 with ``Retry-After``, never 500 and never cached."""
 
 
 def _naive(moment: Optional[datetime]) -> Optional[datetime]:
@@ -269,6 +312,46 @@ class AnalysisService:
         summary.update(
             self._summarise_decision(experiment, metrics, sample_size_adequate)
         )
+        # A completed or archived experiment assigns no more users, so more data
+        # will not come and CONTINUE_TESTING would be wrong advice. It is
+        # INCONCLUSIVE instead, with a reason for each case: no assignment
+        # stored (none were made, or they have been deleted); no significant
+        # difference; a significantly better variant before every variant
+        # reached the minimum sample size, whose sentence comes from
+        # _winner_sentence, as in _summarise_decision (no reason is read or
+        # edited). has_winner and winning_variant_id are left alone. Here and
+        # not in _summarise_decision, which the segment results also call: a
+        # segment's answer is unchanged. A failed sample-ratio check below
+        # still gives its own reason; with no assignment it is None.
+        status = str(getattr(experiment.status, "value", experiment.status)).lower()
+        ended_reason = None
+        if status in ("completed", "archived") and summary["total_users"] == 0:
+            ended_reason = (
+                f"No assignments are stored for this {status} experiment: none "
+                "were made, or they have been deleted."
+            )
+        elif (
+            status in ("completed", "archived")
+            and summary["recommendation"] == "CONTINUE_TESTING"
+            and metrics
+        ):
+            primary = self._primary_result(metrics)
+            assigned = sum(v["sample_size"] for v in primary["variants"])
+            if summary["has_winner"]:
+                ended_reason = (
+                    f"{self._winner_sentence(primary)} This experiment ended "
+                    "before every variant reached the minimum sample size, so "
+                    "this result is not enough to ship on. Clone it to test again."
+                )
+            elif assigned > 0:
+                ended_reason = (
+                    f"No statistically significant difference on "
+                    f"{primary['metric_name']} ({assigned} users assigned), and "
+                    "this experiment has ended. Clone it to test again."
+                )
+        if ended_reason is not None:
+            summary["recommendation"] = "INCONCLUSIVE"
+            summary["recommendation_reason"] = ended_reason
         # A failed sample-ratio check overrides the recommendation (#880).
         # Here rather than in the endpoint, so that /results, the data export
         # and the report, which all read this dict, give the same answer.
@@ -548,6 +631,46 @@ class AnalysisService:
         return all(v["sample_size"] >= minimum for v in raw["variant_results"])
 
     @staticmethod
+    def _primary_result(metrics: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """The result of the metric marked primary, else the first one."""
+        return next((m for m in metrics if m["is_primary"]), metrics[0])
+
+    @staticmethod
+    def _winner_sentence(primary: Dict[str, Any]) -> str:
+        """The sentence naming the winner of a metric result that has one.
+
+        For a lower-is-better metric it gives the improvement as a positive
+        figure and says that lower is better. It always ends in a full stop,
+        so a caller can add a sentence after it.
+        """
+        winner_id = primary["winning_variant_id"]
+        winner = next(v for v in primary["variants"] if v["variant_id"] == winner_id)
+        pct = winner["relative_improvement_pct"]
+        p = (
+            winner["adjusted_p_value"]
+            if winner["adjusted_p_value"] is not None
+            else winner["p_value"]
+        )
+        if primary.get("lower_is_better", False) is True:
+            # The figure is the fall, so it is positive in the good
+            # direction; never "-20.0% improvement".
+            return (
+                f"{winner['variant_name']} shows "
+                f"{abs(pct):.1f}% improvement on {primary['metric_name']} "
+                f"(p={p:.4f}): it fell by {abs(pct):.1f}%, and lower is "
+                "better for this metric."
+                if pct is not None and p is not None
+                else f"{winner['variant_name']} is significantly better on "
+                f"{primary['metric_name']}, where lower is better."
+            )
+        return (
+            f"{winner['variant_name']} shows "
+            f"{pct:.1f}% improvement on {primary['metric_name']} (p={p:.4f})."
+            if pct is not None and p is not None
+            else f"{winner['variant_name']} is significantly better on {primary['metric_name']}."
+        )
+
+    @staticmethod
     def _summarise_decision(
         experiment: Experiment,
         metrics: List[Dict[str, Any]],
@@ -576,38 +699,11 @@ class AnalysisService:
                 "recommendation": "CONTINUE_TESTING",
                 "recommendation_reason": "No metrics are defined for this experiment yet.",
             }
-        primary = next((m for m in metrics if m["is_primary"]), metrics[0])
+        primary = AnalysisService._primary_result(metrics)
         lower_is_better = primary.get("lower_is_better", False) is True
         winner_id = primary["winning_variant_id"]
         if winner_id:
-            winner = next(
-                v for v in primary["variants"] if v["variant_id"] == winner_id
-            )
-            pct = winner["relative_improvement_pct"]
-            p = (
-                winner["adjusted_p_value"]
-                if winner["adjusted_p_value"] is not None
-                else winner["p_value"]
-            )
-            if lower_is_better:
-                # The figure is the fall, so it is positive in the good
-                # direction; never "-20.0% improvement".
-                reason = (
-                    f"{winner['variant_name']} shows "
-                    f"{abs(pct):.1f}% improvement on {primary['metric_name']} "
-                    f"(p={p:.4f}): it fell by {abs(pct):.1f}%, and lower is "
-                    "better for this metric."
-                    if pct is not None and p is not None
-                    else f"{winner['variant_name']} is significantly better on "
-                    f"{primary['metric_name']}, where lower is better."
-                )
-            else:
-                reason = (
-                    f"{winner['variant_name']} shows "
-                    f"{pct:.1f}% improvement on {primary['metric_name']} (p={p:.4f})."
-                    if pct is not None and p is not None
-                    else f"{winner['variant_name']} is significantly better on {primary['metric_name']}."
-                )
+            reason = AnalysisService._winner_sentence(primary)
             if not sample_size_adequate:
                 return {
                     "has_winner": True,
@@ -806,16 +902,48 @@ class AnalysisService:
         self,
         experiment_id: Union[str, UUID],
         metric_id: Optional[Union[str, UUID]] = None,
+        first_metric_only: bool = False,
     ) -> List[Dict[str, Any]]:
         """
         Get daily results for an experiment or specific metric.
 
+        One entry per day from the start date to the end date (or today), each
+        with one entry per metric, in the order the results list them, and in
+        it one per variant: ``assignments`` (users assigned that day),
+        ``conversions`` (users whose first conversion falls on it) and
+        ``conversion_rate`` (the one over the other, in percent; 0 with no
+        assignments).  Each metric carries ``analysis``, as ``/results``
+        names it.  A revenue, count, duration or custom metric
+        (``analysis`` ``"mean"``) also carries, per variant, ``mean`` and
+        ``cumulative_mean`` from its values per user
+        (``mean_arms.prepare_daily_mean_arms``): ``cumulative_mean`` is the
+        total of the values of the users assigned by that day, from their
+        events by that day, over those users, so the last day's is the mean
+        ``/results`` reports; ``mean`` is the day's increase in that total
+        over the day's assignments (0 with none).  For such a metric an
+        assignment before the first day counts on the first day and one
+        after the last on the last, and the metric's entry carries
+        ``winsorization`` (``mean_arms.WinsorizationOutcome.as_dict``; None
+        when the experiment does not store the method): with it applied,
+        each user's total by each day is capped at the last day's cap.
+
+        At most one call that computes a mean metric runs per process at a
+        time (``DAILY_MEAN_SLOT``); another raises ``DailyMeanBusy``.
+
         Args:
             experiment_id: ID of the experiment
             metric_id: Optional ID of the metric to filter by
+            first_metric_only: compute only the first metric (the primary,
+                or ``metric_id``'s), which is all ``GET /results/{id}/daily``
+                answers for
 
         Returns:
             List of daily result dictionaries
+
+        Raises:
+            ValueError: no such experiment.
+            DailyMeanBusy: a mean metric is to be computed and another call
+                holds ``DAILY_MEAN_SLOT``.
         """
         # Get experiment with variants and metrics
         experiment = (
@@ -856,10 +984,37 @@ class AnalysisService:
             for m in self._ordered_metrics(experiment)
             if not metric_id or str(m.id) == str(metric_id)
         ]
+        if first_metric_only:
+            metrics = metrics[:1]
 
         if not metrics or not dates:
             return []
 
+        means = [m for m in metrics if metric_type_name(m) in MEAN_METRIC_TYPES]
+        if not means:
+            return self._daily_entries(experiment, metrics, dates, {})
+        # Taken before anything is read; raised outside any failure mapping by
+        # the routes (a 503 with Retry-After).
+        if not DAILY_MEAN_SLOT.acquire(blocking=False):
+            raise DailyMeanBusy()
+        try:
+            daily_means = {
+                str(metric.id): prepare_daily_mean_arms(self, experiment, metric, dates)
+                for metric in means
+            }
+            return self._daily_entries(experiment, metrics, dates, daily_means)
+        finally:
+            DAILY_MEAN_SLOT.release()
+
+    def _daily_entries(
+        self,
+        experiment: Experiment,
+        metrics: List[Metric],
+        dates: List[str],
+        daily_means: Dict[str, DailyMeanArms],
+    ) -> List[Dict[str, Any]]:
+        """``get_daily_results``' entries; ``daily_means`` holds each mean
+        metric's ``DailyMeanArms``, by metric id."""
         # Get daily assignments (can be optimized with a single query)
         daily_assignments = {}
         for date in dates:
@@ -907,21 +1062,40 @@ class AnalysisService:
 
         # Get daily conversions by metric and variant
         results = []
-        for date in dates:
+        for day, date in enumerate(dates):
             date_results = {"date": date, "metrics": []}
 
             for metric in metrics:
+                daily = daily_means.get(str(metric.id))
+                arms = (
+                    None
+                    if daily is None
+                    else {str(arm.variant.id): arm for arm in daily.arms}
+                )
                 metric_result = {
                     "metric_id": str(metric.id),
                     "metric_name": metric.name,
+                    "analysis": "proportion" if arms is None else "mean",
                     "variants": [],
                 }
+                if daily is not None:
+                    metric_result["winsorization"] = winsorization_dict(
+                        daily.winsorization
+                    )
 
                 for variant in experiment.variants:
                     # Users whose first conversion falls on this date
                     conversions = first_conversion_days[
                         (str(metric.id), str(variant.id))
                     ].count(date)
+
+                    if arms is not None:
+                        metric_result["variants"].append(
+                            self._daily_mean_entry(
+                                variant, arms[str(variant.id)], day, conversions
+                            )
+                        )
+                        continue
 
                     # Calculate conversion rate
                     assignments = daily_assignments[date][str(variant.id)]
@@ -943,6 +1117,30 @@ class AnalysisService:
             results.append(date_results)
 
         return results
+
+    @staticmethod
+    def _daily_mean_entry(
+        variant: Any, arm: Any, day: int, conversions: int
+    ) -> Dict[str, Any]:
+        """One variant's day of a mean metric's series, from its
+        ``DailyMeanArm`` (``get_daily_results`` defines each number)."""
+        assignments = arm.assigned[day]
+        assigned_so_far = sum(arm.assigned[: day + 1])
+        increase = arm.totals[day] - (arm.totals[day - 1] if day else 0.0)
+        return {
+            "variant_id": str(variant.id),
+            "variant_name": variant.name,
+            "is_control": variant.is_control,
+            "assignments": assignments,
+            "conversions": conversions,
+            "conversion_rate": (
+                (conversions / assignments) * 100 if assignments > 0 else 0
+            ),
+            "mean": increase / assignments if assignments > 0 else 0.0,
+            "cumulative_mean": (
+                arm.totals[day] / assigned_so_far if assigned_so_far > 0 else 0.0
+            ),
+        }
 
     def _find_best_variant(
         self,
@@ -1199,6 +1397,8 @@ class AnalysisService:
         *metrics_data* (``_bayesian_observations``), and analysed by
         ``BayesianService.analyze_means``: a Student-t posterior per variant,
         with ``loss_threshold`` and ``rope`` fractions of the control's mean.
+        ``winsorization`` is what winsorization did to those values (None
+        when the experiment does not store the method).
         The seed is ``_compute_bayesian_results``' rule.  With no control
         variant there is no mean to measure the thresholds by, and, as while a
         variant has fewer than 2 users, ``variant_results`` is empty and
@@ -1210,7 +1410,12 @@ class AnalysisService:
             "analysis": "mean",
         }
         if not any(v.is_control for v in experiment.variants):
-            return BayesianResultsResponse(**response)
+            return BayesianResultsResponse(
+                **response,
+                winsorization=winsorization_dict(
+                    winsorization_without_arms(experiment)
+                ),
+            )
         rows = [
             {
                 "variant_id": variant.id,
@@ -1223,8 +1428,9 @@ class AnalysisService:
             }
             for variant in experiment.variants
         ]
+        prepared = prepare_mean_arms(self, experiment, metric, rows)
         analysis = BayesianService(self._bayesian_config(experiment)).analyze_means(
-            prepare_mean_arms(self, experiment, metric, rows),
+            prepared,
             n_samples=n_samples,
             seed=derive_seed(experiment.id, as_of_bucket(as_of), n_samples),
             lower_is_better=metric_lower_is_better(metric),
@@ -1253,6 +1459,7 @@ class AnalysisService:
         ]
         return BayesianResultsResponse(
             **response,
+            winsorization=winsorization_dict(prepared.winsorization),
             decision=analysis["decision"],
             decision_reason=analysis["decision_reason"],
             variant_results=variant_results,
@@ -1492,6 +1699,13 @@ class AnalysisService:
         (``unknown`` and ``other`` included), with each metric's converting
         users, so per variant and metric the rows add up to the headline.
         Each variant's ``conversion_rate`` is a percentage; no test is run.
+        A revenue, count, duration or custom metric also carries ``analysis``
+        ``"mean"``, and its variants ``mean``, the mean per assigned user of
+        the segment's users from the values ``/results`` reads
+        (``mean_arms.prepare_segment_mean_arms``), and ``winsorization``:
+        capped at the experiment's cap when the experiment stores the method
+        (None otherwise).  A conversion metric's entries keep exactly their
+        keys.
 
         Args:
             experiment_id: ID of the experiment
@@ -1525,20 +1739,76 @@ class AnalysisService:
         if not metrics:
             return {"segments": []}
 
-        rows = segment_rows(
-            self.db, experiment.id, segment_by, [metric_events(m) for m in metrics]
-        )
+        means = [m for m in metrics if reads_values(m)]
+        if means:
+            rows = segment_rows(
+                self.db,
+                experiment.id,
+                segment_by,
+                [metric_events(m) for m in metrics],
+                members=True,
+            )
+        else:
+            rows = segment_rows(
+                self.db, experiment.id, segment_by, [metric_events(m) for m in metrics]
+            )
+        # Each mean metric's mean per variant id, one dict per row, and its
+        # winsorization (the experiment's cap, the same on every row).
+        row_means: Dict[str, List[Dict[str, float]]] = {}
+        row_winsorization: Dict[str, Optional[Dict[str, Any]]] = {}
+        for metric in means:
+            prepared = prepare_segment_mean_arms(
+                self,
+                experiment,
+                metric,
+                [
+                    (
+                        [
+                            {
+                                "variant_id": variant.id,
+                                "variant_name": variant.name,
+                                "is_control": bool(variant.is_control),
+                                "sample_size": row.users.get(str(variant.id), 0),
+                                "conversions": row.converters[
+                                    metric_events(metric)
+                                ].get(str(variant.id), 0),
+                            }
+                            for variant in experiment.variants
+                        ],
+                        row.members,
+                    )
+                    for row in rows
+                ],
+            )
+            row_means[str(metric.id)] = [
+                {
+                    str(arm.variant.id): arm.mean
+                    for arm in welch_arms(segment, SEGMENTED_MEAN_ALPHA)
+                }
+                for segment in prepared
+            ]
+            row_winsorization[str(metric.id)] = (
+                winsorization_dict(prepared[0].winsorization) if prepared else None
+            )
 
         segments = []
-        for row in rows:
+        for index, row in enumerate(rows):
             segment_result = {"segment_value": row.value, "metrics": []}
 
             for metric in metrics:
+                mean_of = (
+                    row_means[str(metric.id)][index]
+                    if str(metric.id) in row_means
+                    else None
+                )
                 metric_result = {
                     "metric_id": str(metric.id),
                     "metric_name": metric.name,
                     "variants": [],
                 }
+                if mean_of is not None:
+                    metric_result["analysis"] = "mean"
+                    metric_result["winsorization"] = row_winsorization[str(metric.id)]
 
                 for variant in experiment.variants:
                     assignments = row.users.get(str(variant.id), 0)
@@ -1557,6 +1827,8 @@ class AnalysisService:
                         "conversions": conversions,
                         "conversion_rate": rate,
                     }
+                    if mean_of is not None:
+                        variant_result["mean"] = mean_of.get(str(variant.id), 0.0)
 
                     metric_result["variants"].append(variant_result)
 

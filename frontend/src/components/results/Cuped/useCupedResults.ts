@@ -9,17 +9,21 @@ export const CUPED_NOT_FOUND = 'No results were found for this experiment.';
 export const CUPED_SERVER_ERROR =
   'The server could not compute the CUPED results. Try again; if it keeps failing, check the API logs.';
 export const CUPED_LOAD_FAILED = 'The CUPED results could not be loaded.';
+export const CUPED_BUSY =
+  'Another CUPED computation is running on the server. Try again in a few seconds.';
 
 /**
  * A 5xx body can carry a stack trace and a 4xx detail can be out of date, so
  * neither is shown. An unreachable API (status 0) keeps its own message, which
- * the dashboard writes itself.
+ * the dashboard writes itself. A 503 is the server computing another mean
+ * metric's CUPED results: a reason to try again, not a failure.
  */
 export function cupedErrorMessage(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.status === 0) return e.message;
     if (e.status === 404) return CUPED_NOT_FOUND;
     if (e.status === 403) return CUPED_FORBIDDEN;
+    if (e.status === 503) return CUPED_BUSY;
     if (e.status >= 500) return CUPED_SERVER_ERROR;
   }
   return CUPED_LOAD_FAILED;

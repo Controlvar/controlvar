@@ -434,3 +434,19 @@ by = ["test:backend/tests/unit/services/test_flag_prerequisite_evaluation.py::te
 [[unit]]
 text = "Turning off a flag it requires reaches it once its cached answer expires (5 minutes by default), not at the next refresh: turn the flag that requires it off too if it must stop sooner."
 by = ["test:sdk/js/__tests__/client.test.ts::caches a success for 300000 ms by default", "test:sdk/python/tests/test_client.py::TestGetFeatureFlag::test_cache_expires_after_ttl", "test:backend/tests/unit/sdk/test_kill_switch_numbers.py::test_every_sdk_but_the_edge_sdk_keeps_an_answer_five_minutes_and_the_edge_sdk_one"]
+
+[[unit]]
+text = "Where production requires approval, \"is_active\": false on the PUT, POST …/deactivate and the other on and off routes answer 403 to everyone, superusers included, and turn nothing off."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_procedures.py::test_a_superusers_rollback_to_zero_turns_a_flag_off_where_the_routes_refuse",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_status_route_that_would_change_nothing_is_refused",
+    "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_each_route_behaves_as_classified_in_a_protected_production",
+]
+
+[[unit]]
+text = "The dashboard's switch then files a request instead."
+by = ["test:frontend/src/tests/pages/feature-flag-approvals.test.tsx::never flips the switch before an approver approves"]
+
+[[unit]]
+text = "The way to turn the flag off at once is a superuser's safety rollback to 0%, or a superuser turning approval off."
+by = ["test:backend/tests/integration/api/test_flag_approval_procedures.py::test_a_superusers_rollback_to_zero_turns_a_flag_off_where_the_routes_refuse"]

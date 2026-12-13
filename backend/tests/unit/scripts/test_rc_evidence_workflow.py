@@ -959,9 +959,22 @@ def test_the_19_sdk_jobs_are_sdk_unit_tests_own_lists():
 
 def test_the_verdicts_the_verifier_downloads_are_uploaded_by_the_journeys():
     text = (WORKFLOWS / "docs-journeys.yml").read_text(encoding="utf-8")
-    for artifact in (rc.JOURNEY_VERDICTS, rc.DEMO_VERDICTS):
+    for artifact in (rc.JOURNEY_VERDICTS, rc.DEMO_VERDICTS, rc.QUIET_VERDICTS):
         assert f"name: {artifact}\n" in text
     assert "DOCS_JOURNEY_PUBLISHED_SHA: ${{ steps.source.outputs.sha }}" in text
+
+
+def test_every_docs_journeys_job_that_writes_verdicts_is_required():
+    """Each job whose ``verdicts`` output the report reads is a job a release
+    needs, and none may be skipped: a job that gates the docs journeys gates
+    the release from the day it is added."""
+    jobs = _load(WORKFLOWS / "docs-journeys.yml")["jobs"]
+    walking = sorted(
+        job["name"] for job in jobs.values() if "verdicts" in job.get("outputs", {})
+    )
+    assert walking == sorted(rc.REQUIRED_JOBS["docs-journeys.yml"])
+    assert "Quiet demo journeys" in walking
+    assert not [key for key in rc.ALLOWED_SKIPS if key[0] == "docs-journeys.yml"]
 
 
 def test_the_published_sdks_are_the_ones_the_docs_call_published():

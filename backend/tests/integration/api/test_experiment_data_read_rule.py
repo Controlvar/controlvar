@@ -7,7 +7,8 @@ stream admit a caller by the rule
 ``GET /api/v1/experiments/{id}`` uses: experiment READ. The experiment and
 variant exports need experiment LIST and the flag export feature-flag LIST, as
 their list pages do, and the overview needs both. The interaction routes admit
-the ANALYST, DEVELOPER and ADMIN roles.
+the ANALYST, DEVELOPER and ADMIN roles. The flag document export needs UPDATE
+on feature flags and on experiments: a superuser, ADMIN and DEVELOPER.
 
 Every cell is a real request: real ``User`` rows, a real local JWT from
 ``create_local_access_token``, and no dependency override but ``deps.get_db``
@@ -61,6 +62,11 @@ CANNOT_VIEW = "You don't have permission to view experiments"
 CANNOT_LIST_EXPERIMENTS = "You don't have permission to list experiments"
 CANNOT_LIST_FLAGS = "You don't have permission to list feature flags"
 INTERACTIONS_ROLES = "Interaction analysis needs the ANALYST, DEVELOPER or ADMIN role."
+CANNOT_EXPORT_FLAG_DOCUMENT = (
+    "Exporting the flag document needs the permission to change feature flags "
+    "and experiments: the ADMIN and DEVELOPER roles, or a custom role or direct "
+    "grant of both feature_flag (update) and experiment (update)."
+)
 NOT_SUPERUSER = "Not enough permissions"
 WS_UNAUTHORIZED = 4401
 WS_FORBIDDEN = 4403
@@ -105,6 +111,7 @@ ROUTES = {
         "/api/v1/export/reports/experiments/{experiment_id}",
         None,
     ),
+    "export_flags": ("GET", "/api/v1/export/flags", None),
     "bandit": ("GET", "/api/v1/bandit/{experiment_id}", None),
     "bandit_history": ("GET", "/api/v1/bandit/{experiment_id}/history", None),
     "interaction_scan": ("GET", "/api/v1/interactions/scan", None),
@@ -169,6 +176,7 @@ FOUR_ROLES = {
     "export_feature_flags": _everyone(200),
     "export_overview": _everyone(200),
     "export_report": _everyone(200),
+    "export_flags": {**_everyone(200), "analyst": 403, "viewer": 403},
     "bandit": _everyone(200),
     "bandit_history": _everyone(200),
     "interaction_scan": {**_everyone(200), "viewer": 403},
@@ -176,6 +184,13 @@ FOUR_ROLES = {
     "stream": _everyone("snapshot"),
 }
 MODULE_FOUR_ROLES = {"counters": _everyone(200)}
+
+#: route -> the detail of a shipped role's 403 there.
+REFUSAL = {
+    "interaction_scan": INTERACTIONS_ROLES,
+    "interaction_pair": INTERACTIONS_ROLES,
+    "export_flags": CANNOT_EXPORT_FLAG_DOCUMENT,
+}
 
 #: route -> (answer, detail) for the caller with no base role.
 NO_ROLE = {
@@ -185,6 +200,7 @@ NO_ROLE = {
     "export_feature_flags": (403, CANNOT_LIST_FLAGS),
     "export_overview": (403, CANNOT_LIST_EXPERIMENTS),
     "export_report": (403, CANNOT_VIEW),
+    "export_flags": (403, CANNOT_EXPORT_FLAG_DOCUMENT),
     "bandit": (403, CANNOT_VIEW),
     "bandit_history": (403, CANNOT_VIEW),
     "interaction_scan": (403, INTERACTIONS_ROLES),
@@ -503,8 +519,23 @@ def _stream(client, url, user):
     return "snapshot"
 
 
+def _no_flags_or_segments(db_session):
+    """The flag document holds every flag and segment in the database, and an
+    export another installation could not import answers 409: its cells start
+    from none, which earlier tests of the session leave behind."""
+    for statement in (
+        "DELETE FROM flag_prerequisites",
+        "DELETE FROM feature_flags",
+        "DELETE FROM segments",
+    ):
+        db_session.execute(text(statement))
+    db_session.commit()
+
+
 def _ask(client, db_session, people, route, user, experiment_id=None):
     """(answer, detail) when *user* asks (None: no token)."""
+    if route == "export_flags":
+        _no_flags_or_segments(db_session)
     if experiment_id is None:
         experiment_id = _experiment(client, db_session, people)
     other_id = None
@@ -561,12 +592,12 @@ def test_the_development_sign_in_is_off():
 
 
 def test_the_table_is_the_live_application_routes():
-    """20 routes in the core profile and 21 in the full one, by 5 callers:
-    100 and 105 answers. A route added under these prefixes, or one of them
+    """21 routes in the core profile and 22 in the full one, by 5 callers:
+    105 and 110 answers. A route added under these prefixes, or one of them
     mounted somewhere else, fails here until it is in the table."""
     declared = {(method, path) for method, path, _ in _routes().values()}
     assert _live_read_routes() == declared
-    expected_routes = 21 if _full_profile() else 20
+    expected_routes = 22 if _full_profile() else 21
     assert len(_four_roles()) == len(_routes()) == expected_routes
     answers = sum(len(row) for row in _four_roles().values())
     assert answers == expected_routes * len(SHIPPED)
@@ -584,7 +615,7 @@ def test_every_shipped_role_keeps_its_answer_on_each_route(
     answer, detail = _ask(client, db_session, people, route, people[caller])
     assert answer == _four_roles()[route][caller], detail
     if answer == 403:
-        assert detail == INTERACTIONS_ROLES
+        assert detail == REFUSAL[route]
 
 
 @pytest.mark.parametrize("caller", SHIPPED)
@@ -797,6 +828,11 @@ def test_export_routes_follow_the_list_page_rule(
 def test_no_base_role_is_refused_the_list_exports(client, db_session, people, route):
     answer = _ask(client, db_session, people, route, people["no_role"])
     assert answer == NO_ROLE[route]
+
+
+def test_no_base_role_is_refused_the_flag_document(client, db_session, people):
+    answer = _ask(client, db_session, people, "export_flags", people["no_role"])
+    assert answer == NO_ROLE["export_flags"]
 
 
 # --- interactions name their roles --------------------------------------------

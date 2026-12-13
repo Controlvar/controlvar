@@ -10,8 +10,11 @@ presented.
 Covered:
 * parity: each user gets what N single ``POST /api/v1/tracking/assign`` calls
   give, over holdout, mutual exclusion (hashed and sibling-held), targeting,
-  bandit, sticky and plain users; the same Assignment rows; no view events;
-  and for an experiment targeted at a segment (#440);
+  traffic coverage below 100 (#1932), bandit, sticky and plain users; the
+  same Assignment rows; no view events; and for an experiment targeted at a
+  segment (#440);
+* the counts have a key for each of the five reasons and add up to the users
+  sent, at 10, 50 and 100;
 * the order of the list changes nobody's answer; a resend adds no rows;
 * the bandit weights are read once per request, and the statements per user
   are exact;
@@ -24,6 +27,7 @@ Covered:
 from __future__ import annotations
 
 import uuid
+from collections import Counter
 from contextlib import contextmanager
 from typing import Dict, List, Tuple
 
@@ -453,6 +457,13 @@ def _reset_to(session_factory, experiment, keep_user_ids) -> None:
         session.close()
 
 
+def _cover(db_session, experiment, percentage: int) -> None:
+    """Write *experiment*'s traffic coverage on its row (#1932)."""
+    experiment.coverage_percentage = percentage
+    db_session.commit()
+    db_session.refresh(experiment)
+
+
 def _answers(resp) -> Dict[str, Tuple[str, bool, str]]:
     assert resp.status_code == 200, resp.text
     return {
@@ -492,10 +503,12 @@ class TestParity:
         }
         return user_ids, contexts
 
+    @pytest.mark.parametrize("coverage", [100, 50])
     def test_each_user_gets_what_a_single_call_gives(
-        self, client, headers, everything, session_factory
+        self, client, headers, everything, session_factory, db_session, coverage
     ):
         exp = everything["experiment"]
+        _cover(db_session, exp, coverage)
         user_ids, contexts = self._population(everything)
         before = _assignment_rows(session_factory, exp)
         assert set(before) == set(everything["sticky"])
@@ -527,9 +540,10 @@ class TestParity:
         batch = _answers(batch_resp)
         assert [a["user_id"] for a in batch_resp.json()["assignments"]] == user_ids
 
-        # Not vacuous: every path is in the population.
+        # Not vacuous: every path is in the population, coverage below 100.
         reasons = {reason for _v, _a, reason in single.values()}
-        assert reasons == {"assigned", "holdout", "mutual_exclusion", "targeting"}
+        expected = {"assigned", "holdout", "mutual_exclusion", "targeting"}
+        assert reasons == expected | ({"coverage"} if coverage < 100 else set())
         assert all(single[u] == (before[u], True, "assigned") for u in before)
         assert all(single[u][2] == "mutual_exclusion" for u in everything["held"])
         assigned_variants = {v for v, a, _r in single.values() if a}
@@ -556,6 +570,7 @@ class TestParity:
             }
         expected_counts = {"assigned": 0, "holdout": 0, "mutual_exclusion": 0}
         expected_counts["targeting"] = 0
+        expected_counts["coverage"] = 0
         for _v, _a, reason in single.values():
             expected_counts[reason] += 1
         assert body["counts"] == expected_counts
@@ -624,11 +639,11 @@ class TestParity:
 
 
 class TestCounts:
-    def test_counts_has_all_four_keys_when_three_of_them_are_zero(
+    def test_counts_has_all_five_keys_when_four_of_them_are_zero(
         self, client, headers, plain_experiment
     ):
-        """No holdout, no group and no targeting: every user is assigned, and
-        the three other counts are present at 0, not left out."""
+        """No holdout, no group, no targeting and full coverage: every user is
+        assigned, and the four other counts are present at 0, not left out."""
         resp = client.post(
             URL, json=_body(plain_experiment, _users(3)), headers=headers
         )
@@ -638,7 +653,40 @@ class TestCounts:
             "holdout": 0,
             "mutual_exclusion": 0,
             "targeting": 0,
+            "coverage": 0,
         }
+
+    @pytest.mark.regression
+    @pytest.mark.parametrize("coverage", [10, 50, 100])
+    def test_the_counts_add_up_to_the_users_sent_for_every_reason(
+        self, client, headers, everything, db_session, coverage
+    ):
+        """#1932: each reason's count is the number of users answered with
+        it, and the five add up to the users sent. A reason the counts have
+        no key for would go uncounted. Below 100 every reason occurs."""
+        exp = everything["experiment"]
+        _cover(db_session, exp, coverage)
+        user_ids, contexts = TestParity()._population(everything)
+
+        resp = client.post(URL, json=_body(exp, user_ids, contexts), headers=headers)
+
+        assert resp.status_code == 200, resp.text
+        counts = resp.json()["counts"]
+        answered = Counter(a["reason"] for a in resp.json()["assignments"])
+        print(f"coverage {coverage}: {counts}")
+        assert set(counts) == {
+            "assigned",
+            "holdout",
+            "mutual_exclusion",
+            "targeting",
+            "coverage",
+        }
+        assert counts == {reason: answered.get(reason, 0) for reason in counts}
+        assert sum(counts.values()) == len(user_ids)
+        if coverage < 100:
+            assert all(counts.values()), counts
+        else:
+            assert counts["coverage"] == 0
 
 
 class TestResend:

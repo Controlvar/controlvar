@@ -73,8 +73,10 @@ def multi_platform(second: dict | None = None, **kwargs) -> dict:
 
 
 def run(payload: dict, tmp_path: Path, version: str = "0.1.0", profile: str = "core"):
+    """The checker on *payload*; ``profile="relay"`` passes ``--relay``."""
     path = tmp_path / "image.json"
     path.write_text(json.dumps(payload), encoding="utf-8")
+    which = ["--relay"] if profile == "relay" else ["--profile", profile]
     return subprocess.run(
         [
             sys.executable,
@@ -83,12 +85,95 @@ def run(payload: dict, tmp_path: Path, version: str = "0.1.0", profile: str = "c
             str(path),
             "--version",
             version,
-            "--profile",
-            profile,
+            *which,
         ],
         capture_output=True,
         text=True,
     )
+
+
+RELAY_LICENSES = "Apache-2.0 AND MIT"
+
+
+def relay_labels(version: str = "0.1.0") -> dict:
+    """The flag relay's image: no profile label, both licences."""
+    found = {k: v for k, v in labels(version).items() if not k.endswith(".profile")}
+    found["org.opencontainers.image.title"] = "Controlvar flag relay"
+    found["org.opencontainers.image.licenses"] = RELAY_LICENSES
+    return found
+
+
+def relay_image(**overrides: object) -> dict:
+    config = single_platform()
+    config["config"]["Labels"] = {**relay_labels(), **overrides}
+    return config
+
+
+def test_the_relay_image_passes_with_no_profile_and_both_licences(
+    tmp_path: Path,
+) -> None:
+    result = run(relay_image(), tmp_path, profile="relay")
+    assert result.returncode == 0, result.stderr
+
+
+#: The profile label's key, as labels() spells it.
+PROFILE_LABEL = next(key for key in labels() if key.endswith(".profile"))
+
+
+@pytest.mark.parametrize(
+    ("label", "value", "named"),
+    [
+        (PROFILE_LABEL, "core", PROFILE_LABEL),
+        ("org.opencontainers.image.licenses", "Apache-2.0", "licenses"),
+        ("org.opencontainers.image.version", "0.0.0+unknown", "0.0.0+unknown"),
+        ("org.opencontainers.image.source", NGINX_SOURCE, "source"),
+    ],
+    ids=["a profile label", "Apache-2.0 alone", "the placeholder version", "nginx"],
+)
+def test_a_relay_image_with_a_wrong_label_is_refused(
+    tmp_path: Path, label: str, value: str, named: str
+) -> None:
+    result = run(relay_image(**{label: value}), tmp_path, profile="relay")
+    assert result.returncode != 0
+    assert named in result.stderr
+
+
+def test_the_relay_image_is_refused_the_placeholder_version(tmp_path: Path) -> None:
+    payload = relay_image(**{"org.opencontainers.image.version": "0.0.0+unknown"})
+    result = run(payload, tmp_path, version="0.0.0+unknown", profile="relay")
+    assert result.returncode != 0
+    assert "placeholder" in result.stderr
+
+
+def test_an_api_image_is_not_a_relay_image(tmp_path: Path) -> None:
+    """--relay refuses the API's labels (a profile, Apache-2.0 alone), and
+    --profile refuses the relay's."""
+    assert run(single_platform(), tmp_path, profile="relay").returncode != 0
+    assert run(relay_image(), tmp_path, profile="core").returncode != 0
+
+
+@pytest.mark.parametrize(
+    "which", [[], ["--relay", "--profile", "core"]], ids=["neither", "both"]
+)
+def test_the_checker_takes_exactly_one_of_profile_and_relay(
+    tmp_path: Path, which: list
+) -> None:
+    path = tmp_path / "image.json"
+    path.write_text(json.dumps(relay_image()), encoding="utf-8")
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(CHECKER),
+            "--file",
+            str(path),
+            "--version",
+            "0.1.0",
+            *which,
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 2, result.stderr
 
 
 def test_single_platform_image_passes(tmp_path: Path) -> None:
@@ -272,6 +357,27 @@ def test_both_dockerfiles_label_this_repository_as_the_source() -> None:
 
 def _workflow(path: Path) -> dict:
     return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def test_every_dockerfile_the_release_builds_labels_its_version_and_source() -> None:
+    """The two checks above, for every Dockerfile release.yml builds (read
+    from its build steps, so the flag relay's is held too)."""
+    files = {
+        str(step["with"]["file"])
+        for job in _workflow(RELEASE)["jobs"].values()
+        for step in job.get("steps", [])
+        if "docker/build-push-action" in str(step.get("uses", ""))
+    }
+    assert {"backend/Dockerfile", "frontend/Dockerfile"} <= files, files
+    for dockerfile in sorted(files):
+        text = (ROOT / dockerfile).read_text(encoding="utf-8")
+        assert "ARG VERSION=0.0.0+unknown" in text, dockerfile
+        assert 'org.opencontainers.image.version="${VERSION}"' in text, dockerfile
+        for key in ("source", "url"):
+            assert f'org.opencontainers.image.{key}="{SOURCE}"' in text, (
+                dockerfile,
+                key,
+            )
 
 
 def _built_platforms(workflow: dict) -> dict[str, set[str]]:

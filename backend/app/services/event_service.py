@@ -2,7 +2,7 @@
 # backend/app/services/event_service.py
 import logging
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple, Union
 from uuid import UUID
 
@@ -455,25 +455,4 @@ class EventService:
         self.db.commit()
 
         logger.info(f"Deleted {count} events for experiment {experiment_id}")
-        return count
-
-    def purge_old_events(self, days_to_keep: int = 90) -> int:
-        """Delete events older than ``days_to_keep`` days; returns the count."""
-        cutoff = _to_iso_timestamp(
-            datetime.now(timezone.utc) - timedelta(days=days_to_keep)
-        )
-
-        count = (
-            self.db.query(func.count(Event.id))
-            .filter(Event.created_at < cutoff)
-            .scalar()
-            or 0
-        )
-
-        self.db.query(Event).filter(Event.created_at < cutoff).delete(
-            synchronize_session=False
-        )
-        self.db.commit()
-
-        logger.info(f"Purged {count} events older than {days_to_keep} days")
         return count

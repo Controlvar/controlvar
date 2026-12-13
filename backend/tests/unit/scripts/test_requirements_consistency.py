@@ -77,6 +77,56 @@ class TestTheSupersetCheck:
         assert checker.main() == 0, capsys.readouterr().out
 
 
+LOCKED = "    --hash=sha256:" + "0" * 64 + "\n"
+
+
+class TestTheLocks:
+    """Each lock against its pins, and the locks against each other."""
+
+    @staticmethod
+    def _write(tmp_path: Path, name: str, body: str) -> Path:
+        path = tmp_path / name
+        path.write_text(body)
+        return path
+
+    def test_the_relay_image_lock_is_checked_against_its_pins(self, checker):
+        """relay/Dockerfile installs relay/requirements.lock."""
+        assert (
+            REPO_ROOT / "relay" / "requirements.txt",
+            REPO_ROOT / "relay" / "requirements.lock",
+            True,
+        ) in checker.PAIRS
+
+    @pytest.mark.regression
+    def test_a_relay_pin_bumped_without_its_lock_is_reported(self, checker, tmp_path):
+        pins = self._write(tmp_path, "requirements.txt", "uvicorn==0.55.0\n")
+        lock = self._write(
+            tmp_path, "requirements.lock", "uvicorn==0.54.0 \\\n" + LOCKED
+        )
+        _, problems = checker.check_pair(pins, lock)
+        assert len(problems) == 1 and "0.55.0" in problems[0], problems
+
+    @pytest.mark.regression
+    def test_two_locks_that_name_one_package_at_two_versions_fail(
+        self, checker, tmp_path, monkeypatch, capsys
+    ):
+        """The full image installs the API's two locks one over the other, and
+        the relay's lock is held to the API image's versions: a package two
+        locks pin differently fails, whichever locks they are."""
+        first = self._write(tmp_path, "a.txt", "anyio==4.15.1\n")
+        first_lock = self._write(tmp_path, "a.lock", "anyio==4.15.1 \\\n" + LOCKED)
+        second = self._write(tmp_path, "b.txt", "")
+        second_lock = self._write(tmp_path, "b.lock", "anyio==4.16.0 \\\n" + LOCKED)
+        monkeypatch.setattr(checker, "ROOT", tmp_path)
+        monkeypatch.setattr(
+            checker, "PAIRS", [(first, first_lock, True), (second, second_lock, True)]
+        )
+        monkeypatch.setattr(checker, "SUPERSETS", [])
+        assert checker.main() == 1
+        out = capsys.readouterr().out
+        assert "anyio: a.lock pins 4.15.1, b.lock pins 4.16.0" in out, out
+
+
 @pytest.mark.skipif(
     not DEPENDABOT.is_file(), reason="this tree has no .github/dependabot.yml"
 )

@@ -252,6 +252,36 @@ class SlackNotifier:
             logger.error("Error in send_safety_rollback_alert: %s", exc)
             return False
 
+    def send_guardrail_alert(
+        self,
+        message: str,
+        channel: Optional[str] = None,
+    ) -> bool:
+        """
+        Send a metric guardrail's alert (#2218): breached, or not measured.
+
+        Args:
+            message: The alert, as one plain sentence or a few; it is escaped
+                     here, names included, so it is shown as written.
+
+        Returns:
+            True on success, False on any failure (exceptions swallowed).
+        """
+        try:
+            shown = escape_text(message)
+            blocks = [
+                {
+                    "type": "header",
+                    "text": {"type": "plain_text", "text": "Metric guardrail alert"},
+                },
+                {"type": "section", "text": {"type": "mrkdwn", "text": shown}},
+                {"type": "divider"},
+            ]
+            return self._send_message(channel=channel, blocks=blocks, text=shown)
+        except Exception as exc:
+            logger.error("Error in send_guardrail_alert: %s", exc)
+            return False
+
     def send_experiment_started(
         self,
         experiment_name: str,

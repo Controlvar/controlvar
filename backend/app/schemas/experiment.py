@@ -8,7 +8,8 @@ These models are used for request/response validation and documentation.
 from datetime import datetime, timedelta, timezone, tzinfo
 from enum import Enum
 from functools import lru_cache
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Literal, Optional, Tuple, Union
+from uuid import UUID
 from zoneinfo import ZoneInfo, available_timezones
 
 from pydantic import (
@@ -29,7 +30,10 @@ from backend.app.core.targeting_adapter import (
     TargetingRulesError,
     validate_experiment_targeting,
 )
-from backend.app.models.experiment import MAX_CONVERSION_WINDOW_HOURS
+from backend.app.models.experiment import (
+    MAX_CONVERSION_WINDOW_HOURS,
+    MAX_COVERAGE_PERCENTAGE,
+)
 from backend.app.schemas.balance_within import BalanceWithin
 from backend.app.schemas.bandit import OptimizationType
 from backend.app.schemas.bayesian import BayesianConfig
@@ -143,6 +147,168 @@ CONVERSION_WINDOW_DESCRIPTION = (
     "leaves draft; a PUT that sends metrics replaces them, so a metric sent "
     "without it no longer has one."
 )
+#: A metric's link to the library metric it was copied from (#2213), on the
+#: request (``MetricBase``) and the response (``MetricResponse``).
+LIBRARY_METRIC_ID_DESCRIPTION = (
+    "Beta. The library metric this was copied from, or null. A record only: "
+    "changing the library metric never alters this one. Must name a library "
+    "metric, archived ones included (422 otherwise). A PUT that leaves it out "
+    "clears it."
+)
+
+
+#: A metric's guardrail (#2218): the refusals, each one fixed sentence.
+GUARDRAIL_ROLL_BACK_REFUSED = (
+    "An experiment's guardrail can alert or pause; roll_back is a rollout schedule's."
+)
+GUARDRAIL_MEAN_METRIC_ALERT_ONLY = (
+    "A guardrail on a revenue, count, duration or custom metric can only alert for now."
+)
+GUARDRAIL_ON_BANDIT_REFUSED = "A bandit experiment cannot have a guardrail."
+#: ``min_users`` when a guardrail is sent without it: the guardrails table's
+#: server default and ``guardrail_check.MIN_USERS_DEFAULT`` (a test holds the
+#: three equal; this module cannot import the check, which imports it).
+GUARDRAIL_MIN_USERS_DEFAULT = 1000
+#: The keys a metric's guardrail answers with that a request does not set.
+#: A body read back from GET and sent again carries them; they are dropped,
+#: and any other key a request does not set is refused.
+GUARDRAIL_RESPONSE_ONLY_KEYS = (
+    "state",
+    "reason",
+    "checked_at",
+    "reading",
+    "acted_at",
+    "action_result",
+)
+GUARDRAIL_DESCRIPTION = (
+    "Beta.  A harm threshold on this metric, checked by the experiment "
+    "scheduler while the experiment is active (each run, every 15 minutes by "
+    "default).  `max_harm_percent`: how much worse than the control a "
+    "treatment may be, as a percentage of the control's value per user, a "
+    "number from 0 to 100; worse is higher when the metric's "
+    "`lower_is_better` is true, lower otherwise.  `action`: `alert` (the "
+    "default) or `pause`; `alert` records an audit entry and sends the "
+    "configured Slack and webhook alerts; `pause` also pauses the whole "
+    "experiment once.  A revenue, count, duration or custom metric's "
+    "guardrail can only alert for now.  `min_users`: the users every variant "
+    "needs before the guardrail is measured, a whole number from 100 to "
+    "1,000,000, 1000 by default.  null, or left out, means no guardrail.  It "
+    "cannot be changed once the experiment leaves draft; a PUT that sends "
+    "metrics replaces them, so a metric sent without it no longer has one.  "
+    "A bandit experiment cannot have one."
+)
+GUARDRAIL_STATE_DESCRIPTION = (
+    "Beta.  The metric's guardrail as set, and its last check: `state` "
+    "(`not_measured`, `no_breach` or `breached`); `reason`, why it is not "
+    "measured (`not_checked_yet`, `too_few_users`, `no_recent_events`, "
+    "`no_comparison_group`, `control_is_zero`, `no_variance` or "
+    "`check_failed`), null when measured; `checked_at`; `reading`, the "
+    "numbers the check read (null before the first check and after a failed "
+    "one); `acted_at` and `action_result` (`paused`) once it has paused the "
+    "experiment.  null when the metric has no guardrail."
+)
+
+
+def _guardrail_checks():
+    """``backend.app.services.guardrail_check``, imported when a request is
+    validated: it imports this module, through the services package."""
+    from backend.app.services import guardrail_check
+
+    return guardrail_check
+
+
+def _guardrail_range(check: str, value: Any) -> Any:
+    """``value`` through the guardrail check's own range check named *check*.
+    Its message is cut before the value it quotes, so a refusal never repeats
+    what was sent."""
+    try:
+        return getattr(_guardrail_checks(), check)(value)
+    except ValueError as error:
+        raise ValueError(str(error).split(", not ", 1)[0]) from None
+
+
+class GuardrailSettings(BaseModel):
+    """A metric's guardrail as a request sets it (#2218, beta)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    max_harm_percent: FiniteFloat = Field(
+        ...,
+        description=(
+            "How much worse than the control a treatment may be, as a "
+            "percentage of the control's value per user: a number from 0 to "
+            "100."
+        ),
+    )
+    action: Literal["alert", "pause"] = Field(
+        "alert",
+        description=(
+            "`alert`: an audit entry and the configured alerts. `pause`: "
+            "also pause the experiment, once."
+        ),
+    )
+    min_users: int = Field(
+        GUARDRAIL_MIN_USERS_DEFAULT,
+        description=(
+            "The users every variant needs before the guardrail is measured: "
+            "a whole number from 100 to 1,000,000."
+        ),
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def drop_response_only_keys(cls, data: Any) -> Any:
+        """A guardrail read back from GET can be sent again as it is: the
+        keys only a response carries are dropped here."""
+        if isinstance(data, dict):
+            return {
+                key: value
+                for key, value in data.items()
+                if key not in GUARDRAIL_RESPONSE_ONLY_KEYS
+            }
+        return data
+
+    @field_validator("max_harm_percent", mode="before")
+    @classmethod
+    def refuse_a_bool(cls, value: Any) -> Any:
+        """``true`` is not a number here, as pydantic would read it (1.0)."""
+        if isinstance(value, bool):
+            return _guardrail_range("check_max_harm_percent", value)
+        return value
+
+    @field_validator("max_harm_percent")
+    @classmethod
+    def check_max_harm_percent(cls, value: float) -> float:
+        """The range, as the check holds it. A number sent as a string is read
+        as the number, as every number field reads it; one that is not finite
+        has already answered ``finite_number``."""
+        return _guardrail_range("check_max_harm_percent", value)
+
+    @field_validator("min_users", mode="before")
+    @classmethod
+    def check_min_users(cls, value: Any) -> Any:
+        return _guardrail_range("check_min_users", value)
+
+    @field_validator("action", mode="before")
+    @classmethod
+    def refuse_roll_back(cls, value: Any) -> Any:
+        if value == "roll_back":
+            raise ValueError(GUARDRAIL_ROLL_BACK_REFUSED)
+        return value
+
+
+class GuardrailResponse(BaseModel):
+    """A metric's guardrail and its last check (#2218, beta)."""
+
+    max_harm_percent: float
+    action: str
+    min_users: int
+    state: str
+    reason: Optional[str] = None
+    checked_at: Optional[datetime] = None
+    reading: Optional[Dict[str, Any]] = None
+    acted_at: Optional[datetime] = None
+    action_result: Optional[str] = None
 
 
 #: The message for a ``time_zone`` that is not a known IANA zone name. Fixed:
@@ -320,6 +486,13 @@ class MetricBase(BaseModel):
         le=MAX_CONVERSION_WINDOW_HOURS,
         description=CONVERSION_WINDOW_DESCRIPTION,
     )
+    # Declared after metric_type, which its check reads.
+    guardrail: Optional[GuardrailSettings] = Field(
+        None, description=GUARDRAIL_DESCRIPTION
+    )
+    library_metric_id: Optional[UUID] = Field(
+        None, description=LIBRARY_METRIC_ID_DESCRIPTION
+    )
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -348,6 +521,27 @@ class MetricBase(BaseModel):
     def refuse_unstorable_text(cls, value: Any, info: ValidationInfo) -> Any:
         """A metric's text the database cannot store answers 422 at the field."""
         return _refuse_unstorable_text(value, info)
+
+    @field_validator("guardrail")
+    @classmethod
+    def mean_metric_guardrail_alerts_only(
+        cls, value: Optional[GuardrailSettings], info: ValidationInfo
+    ) -> Optional[GuardrailSettings]:
+        """A guardrail on a revenue, count, duration or custom metric is
+        ``alert`` only: anything else answers 422 at the guardrail."""
+        from backend.app.services.sufficient_stats_analysis import (
+            MEAN_METRIC_TYPES as mean_types,
+        )
+
+        metric_type = info.data.get("metric_type")
+        if (
+            value is not None
+            and metric_type is not None
+            and getattr(metric_type, "value", metric_type) in mean_types
+            and value.action != "alert"
+        ):
+            raise ValueError(GUARDRAIL_MEAN_METRIC_ALERT_ONLY)
+        return value
 
 
 #: The 422 message for a metric name that repeats in one request (#1461). It
@@ -596,6 +790,53 @@ VISUAL_CONFIG_DESCRIPTION = (
     "design_etag. Stored and returned; nothing applies it to a page yet."
 )
 
+#: The smallest traffic coverage (#1932). The largest is the model's
+#: ``MAX_COVERAGE_PERCENTAGE``, 100, which enrols every eligible user.
+MIN_COVERAGE_PERCENTAGE = 1
+
+#: ``coverage_percentage`` on a create, an update and the response (#1932).
+COVERAGE_DESCRIPTION = (
+    "Beta. Traffic coverage: the share of eligible users the experiment "
+    "enrols, a whole number from 1 to 100 (default 100). A new user who "
+    "passes the global holdout, the exclusion group and the targeting rules "
+    "is enrolled when a hash of their id and the experiment's key falls "
+    "inside it; anyone else gets the control with `assigned: false` and "
+    "reason `coverage`, and nothing is recorded for them. Raising it enrols "
+    "more users and moves nobody already in."
+)
+#: Ends the update's description of ``coverage_percentage``: when it may change.
+COVERAGE_CHANGE_RULE = (
+    " On a draft it may change with other fields. On an active or paused "
+    "experiment it may only be raised (an equal value is accepted), and only "
+    "when it is the one field sent. It cannot change once the experiment is "
+    "completed or archived, and cannot be null."
+)
+#: The 422 message for a coverage that is not a whole number from 1 to 100.
+COVERAGE_ERROR = "Coverage must be a whole number from 1 to 100."
+#: The 422 message for a coverage below 1.
+COVERAGE_BELOW_ONE_ERROR = (
+    "Coverage must be at least 1. To stop enrolling users, pause the experiment."
+)
+
+
+def checked_coverage(value: Any) -> Any:
+    """Refuse a ``coverage_percentage`` that is not a whole number from 1 to
+    100, in the field's own words (#1932). Called from a ``mode="before"``
+    validator, so it sees the raw value: 10.0, "10", true and null are
+    refused as ``int_type``, never read as 10 or 1, and so is NaN given to
+    the model directly. Over HTTP a NaN never gets here: the application's
+    check of every JSON body (``finite_json``) refuses it first, as
+    ``finite_number`` at the same place. A value below 1 is
+    ``greater_than_equal`` and one above 100 ``less_than_equal``. Nothing in
+    a message comes from the value."""
+    if type(value) is not int:  # bool is an int subclass, and is refused
+        raise PydanticCustomError("int_type", COVERAGE_ERROR)
+    if value < MIN_COVERAGE_PERCENTAGE:
+        raise PydanticCustomError("greater_than_equal", COVERAGE_BELOW_ONE_ERROR)
+    if value > MAX_COVERAGE_PERCENTAGE:
+        raise PydanticCustomError("less_than_equal", COVERAGE_ERROR)
+    return value
+
 
 class ExperimentCreate(ExperimentBase):
     """Model for creating a new experiment."""
@@ -683,6 +924,14 @@ class ExperimentCreate(ExperimentBase):
         description=CONFIDENCE_LEVEL_DESCRIPTION,
     )
 
+    # #1932: not Optional, so null is refused as a value of the wrong type.
+    coverage_percentage: StrictInt = Field(
+        default=MAX_COVERAGE_PERCENTAGE,
+        ge=MIN_COVERAGE_PERCENTAGE,
+        le=MAX_COVERAGE_PERCENTAGE,
+        description=COVERAGE_DESCRIPTION,
+    )
+
     model_config = ConfigDict(
         json_schema_extra={
             "example": {
@@ -762,6 +1011,13 @@ class ExperimentCreate(ExperimentBase):
         from the first one's dump, and the value is returned unchanged.
         """
         return _checked_targeting_rules(value)
+
+    @field_validator("coverage_percentage", mode="before")
+    @classmethod
+    def refuse_coverage_outside_1_to_100(cls, value: Any) -> Any:
+        """A coverage that is not a whole number from 1 to 100 answers 422 at
+        the field, in its own words (#1932); null included."""
+        return checked_coverage(value)
 
     @field_validator("metrics")
     @classmethod
@@ -870,6 +1126,7 @@ NOT_NULL_UPDATE_FIELDS = (
     "optimization_type",
     "correction_method",
     "confidence_level",
+    "coverage_percentage",
 )
 
 
@@ -890,8 +1147,9 @@ class ExperimentUpdate(BaseModel):
 
     Every field is optional: a field left out is not changed. `name`,
     `status`, `experiment_type`, `sequential_testing_enabled`,
-    `optimization_type`, `correction_method` and `confidence_level` cannot be
-    set to null; a request that does is refused with 422.
+    `optimization_type`, `correction_method`, `confidence_level` and
+    `coverage_percentage` cannot be set to null; a request that does is
+    refused with 422.
     """
 
     # The NOT_NULL_UPDATE_FIELDS default to None only to mean "not sent":
@@ -1026,6 +1284,15 @@ class ExperimentUpdate(BaseModel):
         + " Changeable only while the experiment is a draft; cannot be null.",
     )
 
+    # #1932: who may change it and when is the update route's rule
+    # (``_refuse_coverage_change``); the schema holds the value to 1-100.
+    coverage_percentage: StrictInt = Field(
+        default=None,
+        ge=MIN_COVERAGE_PERCENTAGE,
+        le=MAX_COVERAGE_PERCENTAGE,
+        description=COVERAGE_DESCRIPTION + COVERAGE_CHANGE_RULE,
+    )
+
     model_config = ConfigDict(
         json_schema_extra={
             "example": {
@@ -1046,6 +1313,15 @@ class ExperimentUpdate(BaseModel):
                 "null_not_allowed", f"{info.field_name} cannot be null"
             )
         return value
+
+    @field_validator("coverage_percentage", mode="before")
+    @classmethod
+    def refuse_coverage_outside_1_to_100(cls, value: Any) -> Any:
+        """As on a create (#1932); null is left to ``refuse_null``, so it is
+        ``null_not_allowed`` whichever of the two runs first."""
+        if value is None:
+            return value
+        return checked_coverage(value)
 
     @field_validator("schedule", mode="before")
     @classmethod
@@ -1145,6 +1421,12 @@ class MetricResponse(BaseModel):
     lower_is_better: bool
     conversion_window_hours: Optional[int] = Field(
         None, description=CONVERSION_WINDOW_DESCRIPTION
+    )
+    guardrail: Optional[GuardrailResponse] = Field(
+        None, description=GUARDRAIL_STATE_DESCRIPTION
+    )
+    library_metric_id: Optional[UUID] = Field(
+        None, description=LIBRARY_METRIC_ID_DESCRIPTION
     )
     experiment_id: UUID4
     created_at: datetime
@@ -1257,6 +1539,14 @@ class ExperimentResponse(BaseModel):
     )
     confidence_level: float = Field(
         default=0.95, description=CONFIDENCE_LEVEL_DESCRIPTION
+    )
+
+    # #1932: the default is what every row read before the field existed
+    # holds (the migration's server default), so a detail cached by an
+    # earlier release still reads. _experiment_to_dict copies the stored
+    # value, never this default.
+    coverage_percentage: int = Field(
+        default=MAX_COVERAGE_PERCENTAGE, description=COVERAGE_DESCRIPTION
     )
 
     model_config = ConfigDict(from_attributes=True)

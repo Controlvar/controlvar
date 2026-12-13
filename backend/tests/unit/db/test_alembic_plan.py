@@ -45,9 +45,16 @@ CORE_VERSIONS = REPO_ROOT / "backend" / "app" / "db" / "migrations" / "versions"
 
 pytestmark = pytest.mark.unit
 
-#: The core chain's head: each experiment's traffic coverage (#1932).
-CORE_HEAD = "t1932_experiment_coverage"
-#: The flags each flag requires (#2014), the revision before it.
+#: The core chain's head: the metric library's table, and each metric's link
+#: to one (#2213).
+CORE_HEAD = "t2213_metric_library"
+#: The alert hooks table (#2217), the revision before it.
+ALERT_HOOKS = "t2217_alert_hooks"
+#: The guardrails table (#2218), the revision before that.
+GUARDRAILS = "t2218_guardrails"
+#: Each experiment's traffic coverage (#1932), the revision before that.
+EXPERIMENT_COVERAGE = "t1932_experiment_coverage"
+#: The flags each flag requires (#2014), the revision before that.
 FLAG_PREREQUISITES = "t2014_flag_prerequisites"
 #: Each environment's approval setting and the approval requests (#2013), the
 #: revision before that.
@@ -119,14 +126,18 @@ MODULES_LOWER_IS_BETTER = "modules_0003_lower_is_better"
 #: :data:`MODULES_REDSHIFT` was added.
 MODULES_RBAC_ACTIVATION = "modules_0004_rbac_activation"
 #: The Amazon Redshift connection type's widened constraints (#826): the
-#: branch's fifth revision, and its head until :data:`MODULES_HEAD` was added.
+#: branch's fifth revision, and its head until :data:`MODULES_SAML_REQUESTS`
+#: was added.
 MODULES_REDSHIFT = "modules_0005_redshift"
+#: The table of SAML sign-ins in progress (#123): the branch's sixth
+#: revision, and its head until :data:`MODULES_HEAD` was added.
+MODULES_SAML_REQUESTS = "modules_0006_saml_requests"
 #: The modules branch's HEAD: what ``heads`` names and ``modules@-1`` unapplies.
 #: Not the same revision as :data:`MODULES_FIRST` since the branch grew a second
 #: one (#312); an assertion that means "first" and says "head" silently changes
 #: meaning the day the branch grows, which is why the two are separate names.
-#: The table of SAML sign-ins in progress (#123).
-MODULES_HEAD = "modules_0006_saml_requests"
+#: The column that holds OIDC client secrets encrypted.
+MODULES_HEAD = "modules_0007_sso_client_secret"
 #: The modules branch, in apply order.
 MODULES_BRANCH_PLAN = [
     MODULES_FIRST,
@@ -134,6 +145,7 @@ MODULES_BRANCH_PLAN = [
     MODULES_LOWER_IS_BETTER,
     MODULES_RBAC_ACTIVATION,
     MODULES_REDSHIFT,
+    MODULES_SAML_REQUESTS,
     MODULES_HEAD,
 ]
 #: The core revision the branch must run *after*: it drops the two
@@ -190,6 +202,9 @@ CORE_PLAN = [
     METRIC_WINDOW,
     FLAG_APPROVALS,
     FLAG_PREREQUISITES,
+    EXPERIMENT_COVERAGE,
+    GUARDRAILS,
+    ALERT_HOOKS,
     CORE_HEAD,
 ]
 
@@ -198,7 +213,7 @@ CORE_PLAN = [
 #: whole reason the edge exists, and before the core marker and everything the
 #: core chain adds after it.
 FULL_PLAN = [
-    *CORE_PLAN[:-23],
+    *CORE_PLAN[:-26],
     *MODULES_BRANCH_PLAN,
     CORE_MARKER,
     SDK_COUNTERS,
@@ -222,6 +237,9 @@ FULL_PLAN = [
     METRIC_WINDOW,
     FLAG_APPROVALS,
     FLAG_PREREQUISITES,
+    EXPERIMENT_COVERAGE,
+    GUARDRAILS,
+    ALERT_HOOKS,
     CORE_HEAD,
 ]
 
@@ -310,7 +328,7 @@ def test_the_core_plan_is_the_full_plan_without_the_branch():
 #: What the documentation tells an operator to type to unapply the branch's
 #: newest revision, and the whole branch (its length back).
 UNAPPLY_MODULES_BRANCH = "modules@-1"
-UNAPPLY_WHOLE_MODULES_BRANCH = "modules@-6"
+UNAPPLY_WHOLE_MODULES_BRANCH = "modules@-7"
 
 #: Every file that spells a rollback command for this branch.
 ROLLBACK_DOCS = (
@@ -342,9 +360,9 @@ def test_unapplying_the_branch_is_one_revision_and_modules_at_base_is_all_of_the
     assert _downgrade_plan(script, UNAPPLY_WHOLE_MODULES_BRANCH) == list(
         reversed(MODULES_BRANCH_PLAN)
     )
-    # 53: the 47 core revisions (through t1932_experiment_coverage, #1932) and
-    # the branch's 6.
-    assert len(_downgrade_plan(script, "modules@base")) == len(FULL_PLAN) == 53
+    # 57: the 50 core revisions (through t2213_metric_library, #2213) and the
+    # branch's 7.
+    assert len(_downgrade_plan(script, "modules@base")) == len(FULL_PLAN) == 57
 
 
 #: A command line, not a mention of one: the three documents all warn about
@@ -391,8 +409,9 @@ def test_a_documented_relative_modules_downgrade_is_one_revision_or_the_whole_br
     ``modules_0003_lower_is_better`` (#1386), and from then on keeps the RBAC
     tables; ``modules@-3`` was the whole branch until
     ``modules_0004_rbac_activation`` (#891), ``modules@-4`` until
-    ``modules_0005_redshift`` (#826), and ``modules@-5`` until
-    ``modules_0006_saml_requests`` (#123).  So the documents name a partial
+    ``modules_0005_redshift`` (#826), ``modules@-5`` until
+    ``modules_0006_saml_requests`` (#123), and ``modules@-6`` until
+    ``modules_0007_sso_client_secret``.  So the documents name a partial
     rollback's target by its id, and
     every relative command line they still give is one of those two counts --
     the branch's length read from the revision files, not typed here.

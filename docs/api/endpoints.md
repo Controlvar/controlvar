@@ -978,6 +978,45 @@ at or before `computed_at`, and at `computed_at` while it is a draft or
 active. Both are `null` for a metric with no window, and `open_window_users`
 also while the experiment is paused, or archived without such an `end_date`.
 
+### A metric's guardrail (beta)
+
+A metric's `guardrail`, sent on create, on a draft's `PUT` or in the visual editor's save
+(`PATCH /visual-editor/sessions/current/experiment`), is a harm threshold the experiment
+scheduler checks while the experiment is active
+([Guardrails](../guides/user-guide.md#guardrails-beta)). It takes three keys:
+`max_harm_percent`, a number from 0 to 100; `action`, `alert` (the default) or `pause`; and
+`min_users`, a whole number from 100 to 1,000,000, 1000 by default. `null`, or leaving it out,
+means none. Every experiment response carries it with its last check: `state`, `reason`,
+`checked_at`, `reading`, `acted_at` and `action_result`. A guardrail read with `GET` can be sent
+back as it is: those six keys are dropped, and any other key answers 422. A clone copies the
+three settings with a fresh state, and they cannot be changed once the experiment leaves draft
+(`400`). A `PUT` that sends `metrics` replaces them, so a metric resent without `guardrail` no
+longer has one.
+
+Each refusal answers 422 at the field, with one sentence that does not repeat what was sent:
+
+| Sent | Message |
+|---|---|
+| `action` `roll_back` | An experiment's guardrail can alert or pause; roll_back is a rollout schedule's. |
+| `action` `pause` on a revenue, count, duration or custom metric | A guardrail on a revenue, count, duration or custom metric can only alert for now. |
+| A guardrail on a bandit experiment, on create or on any update that sends `metrics` or `optimization_type`, in any status | A bandit experiment cannot have a guardrail. |
+| `max_harm_percent` outside 0 to 100, or `true` | max_harm_percent must be a finite number from 0 to 100 |
+| `min_users` outside 100 to 1,000,000, or not a whole number (`true`, `1000.0`, `"1000"`) | min_users must be an integer from 100 to 1,000,000 |
+
+### A metric's library link (beta)
+
+A metric's `library_metric_id`, sent on create or on a draft's `PUT`, records
+the library metric it was copied from ([Metric library](#metric-library-beta)).
+It is a record only: the experiment keeps the fields it is sent, and changing
+or archiving the library metric never changes this metric. It must name a
+library metric, archived ones included; any other id answers 422 at
+`["body", "metrics", i, "library_metric_id"]` with
+`no library metric has this id`, and nothing is saved. Two metrics may name
+the same one. Every experiment response carries it, `null` for a metric with
+none, a clone keeps it, and it cannot be changed once the experiment leaves
+draft (`400`). A `PUT` that sends `metrics` replaces them, so a metric resent
+without `library_metric_id` no longer has one. No result reads it.
+
 ### Balancing the split within groups (beta)
 
 `balance_within`, sent on create or on a draft's `PUT`, gives each group of
@@ -994,6 +1033,48 @@ experiment, or a split whose shares are not all multiples of 5, and at
 archived or inactive, or whose rules are not valid; a clone answers 409 when a
 segment it would balance within cannot be used. See
 [Balance the split within groups](../guides/balance-within-groups.md).
+
+### Traffic coverage (beta)
+
+`coverage_percentage`, sent on create or on a `PUT`, is the share of eligible users
+the experiment enrols: a whole number from 1 to 100, and 100 when a create leaves it out.
+A new user who passes the global holdout, the experiment's mutual exclusion group and its
+targeting rules is enrolled only when a hash of their id and the experiment's `key` falls
+inside it; anyone else gets 200 OK with the control variant, `assigned: false` and
+`reason: "coverage"`, and nothing is recorded for them. A user who already has an
+assignment keeps it. Every experiment response carries it, and a clone copies it.
+
+Any other value answers 422 at `["body", "coverage_percentage"]`, and nothing is created or
+changed:
+
+- `0`: `Coverage must be at least 1. To stop enrolling users, pause the experiment.`
+- `101`, `10.5`, `10.0`, `"10"`, `true`, and `null` on create: `Coverage must be a whole
+  number from 1 to 100.`
+- `null` on a `PUT`: `coverage_percentage cannot be null`.
+
+Who may change it is every role that may update experiments, a superuser no more than the
+others:
+
+| Status | A `PUT` with `coverage_percentage` |
+|---|---|
+| `draft` | Any value, with any other fields |
+| `active`, `paused` | Only on its own, and not lower than the stored value; an equal value is accepted |
+| `completed`, `archived` | Refused |
+
+Each refusal is a 400:
+
+- lower than the stored value: `coverage_percentage can only be raised once the experiment
+  has started; it is 50. People already in the experiment keep their variant, so a lower
+  value would take nobody out. Pause or complete the experiment to stop enrolling.`
+- with another field, `status` included: `While the experiment is active, coverage_percentage
+  can be changed only on its own; send it without other fields.`
+- completed or archived: `coverage_percentage can be changed only while the experiment is
+  draft, active or paused; it is completed.`
+
+Each names the stored value or status. Raising it enrols more users and moves nobody:
+everyone already in keeps their variant, and each user it adds gets the variant the split
+gives them at 100. The rule is checked again on the experiment as stored when the change is
+written, so a start, a completion or another raise that lands first decides the answer.
 
 ### Unarchive Experiment (beta)
 - **Endpoint**: `POST /api/v1/experiments/{experiment_id}/unarchive`
@@ -1016,6 +1097,58 @@ segment it would balance within cannot be used. See
 - **Response**: 200 OK, the experiment, as archive answers it
 - **Errors**: 400 as above, 403 without permission to change experiments, 404 for an
   unknown experiment
+
+### Metric library (beta)
+
+A library metric is a metric defined once, to be copied into experiments: its
+`name`, `description`, `event_name`, `metric_type`, `lower_is_better` and
+`conversion_window_hours`. Picking one copies it: send the experiment's metric
+with those fields and the library metric's id
+([A metric's library link](#a-metrics-library-link-beta)). Changing or
+archiving a library metric changes no experiment: each keeps its copy.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/v1/metric-library` | Library metrics by name, case ignored, and `total`, how many match: `include_archived` (default `false`), `search` (part of the name, case ignored, matched literally) and `limit` (1 to 500, default 100). Each carries `experiment_count` |
+| `POST /api/v1/metric-library` | Create one (201) |
+| `GET /api/v1/metric-library/uses` | With `library_metric_id`, the metrics copied from it; with `experiment_id`, that experiment's metrics copied from any |
+| `GET /api/v1/metric-library/{id}` | One library metric, archived or not |
+| `PATCH /api/v1/metric-library/{id}` | Change it; `archived: true` archives it and `archived: false` restores it |
+
+- **Headers**: Authorization: Bearer {token}
+- **Permissions**: the experiments': every role lists and reads the library
+  and its uses. Creating needs `experiment (create)`, and changing, archiving
+  and restoring `experiment (update)`: ADMIN and DEVELOPER, and in the full
+  profile anyone whose custom role or direct grant gives them; anyone else
+  gets 403
+- **Body**: `name` (1 to 100 characters, with no control character and none of
+  `<`, `>` and `&`, and not only spaces), `event_name` (1 to 100 characters),
+  `description`, `metric_type` (default `conversion`), `lower_is_better`
+  (default `false`) and `conversion_window_hours` (as a metric's). A field a
+  library metric does not have, such as `is_primary` or `event_value_path`,
+  answers 422. A `PATCH` changes only the fields it sends: `null` clears
+  `description` and `conversion_window_hours` and answers 422 for the others,
+  and an empty body changes nothing
+- **Names**: no two library metrics that are not archived have the same name,
+  ignoring case and the spaces around it, so `Revenue` and ` revenue ` are one
+  name. An archived library metric's name is free. A create, a rename or a
+  restore onto a name that is taken answers 409 with
+  `{"detail": {"code": "library_metric_name_taken", "message": "A library metric that is not archived already has this name."}}`,
+  and nothing changes
+- **Archive, not delete**: there is no `DELETE` (405). An archived library
+  metric keeps its uses and can be restored
+- **Uses**: exactly one of `library_metric_id` and `experiment_id` (422
+  otherwise; 404 when it names nothing). Each use gives the experiment's id,
+  name and status, the metric's id and name, its `library_metric_id`, and
+  `differing_fields`: the copied fields whose value the metric no longer
+  shares with the library metric, in the order above, empty when the copy
+  matches. At most 1000, by experiment name, with `total`
+- **Errors**: 403 without permission, 404 for an unknown library metric, 405
+  for `DELETE`, 409 for a name that is taken, and 422 as above or for a
+  `search` with a control character
+- **Audit**: `library_metric_create`, `library_metric_update`,
+  `library_metric_archive` and `library_metric_restore`, one entry per change
+  ([Audit logging](audit-logging.md))
 
 ## Feature Flag Endpoints
 
@@ -1113,7 +1246,8 @@ development a flag is off until someone configures it there.
 
 | Endpoint | What it does |
 |---|---|
-| `GET /api/v1/environments` | The three environments |
+| `GET /api/v1/environments` | The three environments, each with `requires_approval` and `approver_role` |
+| `PUT /api/v1/environments/{environment}` | Turn approval for flag changes on or off there, and say who approves. A superuser only |
 | `GET /api/v1/feature-flags/{flag_id}/environments` | The flag's settings in each |
 | `GET /api/v1/feature-flags/{flag_id}/environments/{environment}` | Its settings in one |
 | `GET /api/v1/environments/{environment}/feature-flag-settings?flag_id={id}` | Several flags' settings in one: `flag_id` 1 to 100 times; an id that names no flag has no entry |
@@ -1130,16 +1264,79 @@ development a flag is off until someone configures it there.
 - **PUT body**: `{"is_active", "rollout_percentage", "targeting_rules", "split"}`, each optional;
   only the fields sent change, and `targeting_rules: null` clears the rules, `split: null` the
   split. A change to `production` is
-  the one `PUT /api/v1/feature-flags/{flag_id}` makes
+  the one `PUT /api/v1/feature-flags/{flag_id}` makes, except where the environment requires
+  approval
 - **Promote body**: `{"from": environment}`. `is_active`, `rollout_percentage`,
   `targeting_rules` and `split` are copied, all four together, and nothing else: not the flag's
   value type, on value and off value, its rollout schedules or its safety configuration
 - **Errors**: 400 for `is_active: true` on an archived flag; 403 without permission to change
-  flags; 404 for an unknown flag; 422 for a name that is not an environment, for a field the
+  flags; 404 for an unknown flag; 409 when the environment requires approval and the flag already
+  has a change waiting there; 422 for a name that is not an environment, for a field the
   routes do not read, for rules a flag update refuses, or for `from` naming the target; 500 when
   the change cannot be saved with its audit entry, and then nothing is changed
+- **202**: where the environment requires approval and the change would change what it serves,
+  the `PUT` and the promotion apply nothing and answer `{"approval_request": {...}}`, the request
+  with the status `pending`. A change that would change nothing answers 200 as before
+- **Approval setting body**: `{"requires_approval", "approver_role"}`, each optional; only the fields
+  sent change. `approver_role` is `ADMIN` or `DEVELOPER`, who approves besides superusers. The
+  answer is the environment as stored: `{"key", "name", "default", "requires_approval", "approver_role"}`.
+  An empty body, or values the environment already has, change nothing and write no audit entry. A
+  request that is waiting stays waiting, and an approver of the stored role decides it
+- **Approval setting errors**: 403 `Not enough permissions` for anyone but a superuser; 422 for an
+  unknown field, a null or a value that is not allowed; 500 when the setting cannot be saved with
+  its audit entry, and then nothing is changed. The change is recorded as `environment_policy_update`
 - Archiving a flag with bulk toggle turns it off in staging and development too; unarchiving it
   leaves it off there
+
+### Approval requests (beta)
+Where an environment [requires approval](../feature-flags/environments.md#approvals-beta), a change
+to what it serves is filed as an approval request, and an approver applies it later.
+
+| Endpoint | Who may call it | What it does |
+|---|---|---|
+| `GET /api/v1/approval-requests` | any signed-in user | A page of requests, newest first |
+| `GET /api/v1/approval-requests/{request_id}` | any signed-in user | One request |
+| `POST /api/v1/approval-requests/{request_id}/approve` | an approver for the request's environment: a superuser, an ADMIN, and under a `DEVELOPER` policy a DEVELOPER; never the requester | Applies the change now |
+| `POST /api/v1/approval-requests/{request_id}/reject` | the same | Rejects it; nothing is applied |
+| `POST /api/v1/approval-requests/{request_id}/cancel` | the requester or a superuser | Cancels it; nothing is applied |
+
+- **Headers**: Authorization: Bearer {token}
+- **List query**: `status` (`pending`, the default, `applied`, `rejected`, `cancelled` or
+  `failed`), `environment`, `feature_flag_id` and `limit` (1 to 100, default 50). The answer is
+  `{"items", "total", "limit"}`: the newest `limit` matches, and `total` counts every match
+- **A request carries**: `id`, `feature_flag_id`, `flag_key`, `environment`, `status`,
+  `requested_at`, `decided_at`, `decision_comment`, `can_approve` and `can_cancel`, the last two
+  for the caller. Who asked is `requested_by` and `requested_by_email`, who decided
+  `decided_by` and `decided_by_email`. They are filled for whoever may read the whole audit log,
+  who asked also for the requester and for that environment's approvers, who decided also for the
+  decider, and are `null` for everyone else
+- **Summary**: every answer about a request carries `summary`, the change to each of `is_active`,
+  `rollout_percentage`, `targeting_rules` and `split` as `{"before", "after"}`, `null` for a
+  setting the request leaves as it was; the rules and the split are only `none` or `set`. A list
+  item carries no more; an answer about one request also carries `changes`, the settings it sends,
+  and `base`, the environment's settings when it was requested
+- **Approve body**: `{"comment"}`, optional, up to 2,000 characters. The answer is the request,
+  now `applied`. It applies only while the environment still has the settings the request was made
+  against: otherwise the request is `failed` and the answer is 409. A change refused now (the
+  flag archived since: 400; rules, a split or a segment that cannot be used: 422) fails the
+  request too
+- **Reject body**: `{"comment"}`, the reason, 1 to 2,000 characters and required. The answer is the
+  request, now `rejected`
+- **Cancel**: no body. The answer is the request, now `cancelled`
+- **Errors**:
+  - 401 without a sign-in.
+  - 403 for someone who may not decide: `Only an approver for <environment> can approve or reject this change: a user with the ADMIN role, or a superuser.`
+  - A custom role or direct grant is not an approver, and under a `DEVELOPER` policy that text names `the DEVELOPER or ADMIN role`.
+  - 403 for the requester: `You requested this change. Another approver must approve it.`
+  - 403 for anyone but the requester or a superuser who cancels: `Only the user who requested this change, or a superuser, can cancel it.`
+  - 404 for an unknown request.
+  - 409 for a request that is not pending: `This approval request is already <status>.`
+  - 409 when approving after the environment's settings changed: `This flag's settings in <environment> changed after the request was made, so the request failed and nothing was applied. Request the change again.`
+  - 422 for a missing or too long reason.
+  - 500 when the decision cannot be saved with its audit entry, and then nothing is changed.
+- A request, its decision and an applied change are in the audit log as `approval_request_create`,
+  `approval_request_approve`, `approval_request_reject`, `approval_request_cancel` and
+  `approval_request_fail`; see [Audit logging](audit-logging.md#action-types)
 
 ### Flag prerequisites (beta)
 A flag can require other flags. It is on for a user only while each flag it requires is on for
@@ -1215,6 +1412,30 @@ is allowed, and keeps those flags off.
 **Upgrading.** Add prerequisites only once every API task runs this release: a release before
 0.50.0 serves a flag without checking its prerequisites.
 
+### The flag ruleset's second format (beta)
+- **Endpoint**: `GET /api/v1/sdk/ruleset?schema=2`
+- **Description**: The ruleset a server-side SDK evaluates flags from
+  ([Local evaluation](../sdk/local-evaluation.md)) has two formats. With no `schema`, or
+  `schema=1`, the route answers schema 1, the format the SDKs read, exactly as before the
+  parameter. With `schema=2` it answers schema 2, in which a string, number or json flag with a
+  split or with a rule's own value, and a flag that requires other flags, are local entries
+  rather than remote ones.
+- **Headers**: `X-API-Key: {api_key}`, a key with the `sdk:ruleset` scope: the keys that get
+  schema 1 get schema 2, and no others.
+- **Schema 2 adds**: `split_bucketing` (`md5-mod100-split-v1`) to the document, and to a local
+  entry `split` (each value and its whole-number weight, in stored order), a `value` on each rule
+  and `default_rule` that has one of its own, and `prerequisites` (each `{"key", "is": "on"}` or
+  `{"key", "value"}`, sorted by key). Each is there only when the flag has one. A flag that
+  requires others stays remote when one of them, directly or through another, is remote or
+  missing, when a boolean flag is required by value, when its prerequisites form a cycle, a chain
+  of more than 3 links or reach more than 20 flags, or when it has a requirement it cannot read.
+- **ETag**: each format has its own, and one format's never answers 304 to the other's request
+- **Errors**: anything but exactly one `1` or one `2` (`3`, `02`, `2.0`, an empty value, or
+  `schema` given twice, even with the same value) answers 422 with
+  `{"detail": "The ruleset schema must be 1 or 2."}`, after the key's 401 or 403. `Schema=2` is
+  another parameter: it is ignored, and the answer is schema 1.
+- The published SDKs ask for schema 1, and each one refuses a schema 2 document by its format.
+
 ## Tracking Endpoints
 
 All tracking endpoints use API-key authentication (`X-API-Key`). They address experiments and flags by
@@ -1227,9 +1448,10 @@ their public `key`, except `POST /api/v1/tracking/events`, which takes ids. They
   route new users by the current `BanditState` weights. Every call for an enrolled user records a view
   event (the user saw the experiment): the first call and every later sticky call alike.
 - **Eligibility**: a new user is first checked against the global holdout, the experiment's mutual
-  exclusion group and its targeting rules (evaluated against `context`). An ineligible user still gets
-  200 OK with the control variant, `assigned: false` and `reason` set to `holdout`, `mutual_exclusion` or
-  `targeting`; nothing is recorded for them. A user who already has an assignment keeps it.
+  exclusion group, its targeting rules (evaluated against `context`) and, last, its
+  [traffic coverage](#traffic-coverage-beta). An ineligible user still gets
+  200 OK with the control variant, `assigned: false` and `reason` set to `holdout`, `mutual_exclusion`,
+  `targeting` or `coverage`; nothing is recorded for them. A user who already has an assignment keeps it.
 - **An experiment that is not ACTIVE**: a draft, or a paused, completed or archived experiment, answers
   every user, enrolled or not, with 200 OK, its control variant, `assigned: false` and `reason` set to
   its status: `draft`, `paused`, `completed` or `archived`. Nothing is recorded. Users who were
@@ -1255,7 +1477,7 @@ their public `key`, except `POST /api/v1/tracking/events`, which takes ids. They
   }
   ```
   `assigned` is `false` when the user was not enrolled; `reason` is `assigned`, `holdout`,
-  `mutual_exclusion` or `targeting`, or the status of an experiment that is not ACTIVE.
+  `mutual_exclusion`, `targeting` or `coverage`, or the status of an experiment that is not ACTIVE.
 - **Errors**: 404 when no experiment has that key (`No experiment has the key 'checkout'.`), or for a
   draft with no control variant; 422 when `context` is over a [limit](#targeting-context-limits)
 
@@ -1264,8 +1486,8 @@ their public `key`, except `POST /api/v1/tracking/events`, which takes ids. They
 - **Description**: Assign up to 1,000 users to an ACTIVE experiment in one request. Each user gets
   what `POST /api/v1/tracking/assign` would give them, with the bandit weights read at the start of
   the request: the same eligibility checks for a new user (global holdout, mutual exclusion group,
-  targeting rules against that user's `context`) and the same sticky answer for a user already
-  assigned. Users are processed in the order sent, and each new assignment is saved on its own.
+  targeting rules against that user's `context`, traffic coverage) and the same sticky answer for
+  a user already assigned. Users are processed in the order sent, and each new assignment is saved on its own.
   Only assignments are recorded: the user's first `POST /api/v1/tracking/assign` (from an SDK, when
   they actually see the experiment) records the view. Assigned users count in the experiment's
   results from the moment they are assigned, and for a bandit experiment they count as pulls.
@@ -1294,15 +1516,17 @@ their public `key`, except `POST /api/v1/tracking/events`, which takes ids. They
       {"user_id": "cust-001", "variant_id": "c41f9e10-2b7a-4d8e-9f01-3a5b6c7d8e9f", "assigned": true, "reason": "assigned"},
       {"user_id": "cust-002", "variant_id": "7b0a1a2e-4c3d-4f5e-8a9b-0c1d2e3f4a5b", "assigned": false, "reason": "holdout"}
     ],
-    "counts": {"assigned": 1, "holdout": 1, "mutual_exclusion": 0, "targeting": 0}
+    "counts": {"assigned": 1, "holdout": 1, "mutual_exclusion": 0, "targeting": 0, "coverage": 0}
   }
   ```
   `assignments` is in request order, one entry per user. `assigned: false` means the user was not
   enrolled and nothing was recorded for them; `variant_id` is then the control, the experience to
   show them, and `reason` says why: `holdout` (the user is in the global holdout),
   `mutual_exclusion` (the user is enrolled in, or hashed to, another experiment of the same mutual
-  exclusion group) or `targeting` (the user's `context` does not match the experiment's targeting
-  rules). `counts` always has all four keys.
+  exclusion group), `targeting` (the user's `context` does not match the experiment's targeting
+  rules) or `coverage` (the user is outside the experiment's
+  [traffic coverage](#traffic-coverage-beta)). `counts` always has all five keys, and they add up
+  to the number of users sent.
 - **Errors**: see the table below. A 409 or a 500 may follow partial assignment: the users before the
   failure are assigned. Send the same request again; that is safe, because assignments are sticky.
   Any other 4xx assigns nobody.
@@ -1407,7 +1631,9 @@ A 422 names positions and fields, never the ids that were sent.
 - **Path Parameters**:
   - user_id: string
 - **Query Parameters**:
-  - active_only: boolean (default: true)
+  - active_only: boolean (default: true). `false` also lists ended experiments'
+    assignments, but none of an experiment whose assignments were deleted by age
+    ([Data Retention](../self-hosting/data-retention.md)).
 - **Response**: 200 OK
   ```json
   [
@@ -1965,8 +2191,8 @@ once the experiment is started again.
 
 Every field of `PUT /api/v1/experiments/{experiment_id}` is optional: a field
 left out keeps its value. `name`, `status`, `experiment_type`,
-`sequential_testing_enabled`, `optimization_type`, `correction_method` and
-`confidence_level` cannot be set to `null`;
+`sequential_testing_enabled`, `optimization_type`, `correction_method`,
+`confidence_level` and `coverage_percentage` cannot be set to `null`;
 such a request is refused with 422, nothing is changed, and the message names
 the field, for example `name cannot be null`. `name` is at most 100
 characters, as on create. Other fields, such as `description`, may still be
@@ -1976,7 +2202,10 @@ A refusal because of the experiment's state is a 400 whose detail names the
 state; a 403 means the caller's role may not update experiments, and is
 decided before the state is looked at. Outside `draft`, only a superuser may
 change an experiment's other fields (`Cannot update experiments in active
-status`), and `variants`, `metrics`, `correction_method`, `confidence_level`,
+status`), apart from `targeting_rules` on a `paused` experiment and
+`coverage_percentage` on an `active` or `paused` one, each sent on its own by any
+role that may update experiments ([Traffic coverage](#traffic-coverage-beta)),
+and `variants`, `metrics`, `correction_method`, `confidence_level`,
 `balance_within`, `variance_reduction_config`, `sequential_testing_enabled`,
 `sequential_testing_config`, `bayesian_enabled` and `bayesian_config` cannot be
 changed by anyone, even to the value already stored (`Cannot update variants
@@ -2103,14 +2332,17 @@ See [Statistical Power Analysis](../statistics/power-analysis.md#during-the-expe
 GET /api/v1/results/{experiment_id}/sample-size
 ```
 Returns the users each variant needs to detect a relative lift of `mde` over the baseline on the
-primary metric (a two-sided two-proportion test), the smallest variant's users so far, the power
+primary metric (a two-sided two-proportion test; for a revenue, count, duration or custom metric a
+two-sided z-test on the mean per assigned user), the smallest variant's users so far, the power
 they give at that MDE, and every input used with where it came from.
 
 **Query params** (all optional; send only what you want to change):
 
 | Parameter | Default | Range |
 |---|---|---|
-| `baseline_conversion_rate` | the control variant's observed rate so far | above 0, below 1 |
+| `baseline_conversion_rate` | the control variant's observed rate so far | above 0, below 1; not for a revenue, count, duration or custom metric |
+| `baseline_mean` | the control's mean per assigned user so far, users with none counted as 0 | any finite number but 0; a revenue, count, duration or custom metric only, with `baseline_std_dev` |
+| `baseline_std_dev` | the control's standard deviation per assigned user so far | above 0; with `baseline_mean` |
 | `mde` | the primary metric's `expected_effect` when it is above 0 and below 1, else `0.05` (relative: 12% → 12.6%) | above 0, below 1 |
 | `confidence_level` | the experiment's stored `confidence_level` | 0.80 to 0.99 |
 | `power_target` | `0.80` | 0.50 to 0.99 |
@@ -2121,18 +2353,28 @@ they give at that MDE, and every input used with where it came from.
 (`observed` or `request`), `baseline_users`, `mde`, `mde_source` (`request`, `experiment` or
 `default`), `mde_absolute`, `confidence_level`, `alpha`
 (per comparison), `comparisons`, `correction_method`, `power_target`, `metric_id`, `metric_name`,
-`metric_type`, `analysed_as` (always `conversion` today), `guide_only_reasons` (why a fixed sample
+`metric_type`, `analysed_as` (`conversion`, or `mean` for a revenue, count, duration or custom
+metric, whose baseline is `baseline_mean` and `baseline_std_dev` and whose `baseline_rate` is
+`null`), `winsorization` (for such a metric of an experiment that stores the method
+`winsorization`, how its observed baseline was capped: see
+[Winsorization](cuped.md#winsorization)), `guide_only_reasons` (why a fixed sample
 size is only a guide here: `adaptive_allocation`, `unequal_allocation`, `sequential_testing`,
 `bayesian`) and `unavailable_reason`. `days_to_significance` and `projected_completion_date` are always `null`.
 
 With nothing to plan from, the answer is still **200**: `required_sample_size_per_variant`,
 `achieved_power` and `baseline_rate` are `null`, and `unavailable_reason` is one of
 `no_metric`, `no_control_data`, `no_control_conversions`, `rate_at_boundary` (every control user
-converted), `effect_out_of_range` (the observed rate raised by `mde` reaches 100%) or
-`effect_too_small` (the observed rate raised by `mde` changes too little for the size to be a
-finite number). A `baseline_conversion_rate` that `mde` raises to 100% or more answers **422**,
-and so does one that `mde` changes too little for the size to be a finite number; an unknown
-experiment answers **404**, whatever the other parameters.
+converted), `effect_out_of_range` (the observed rate raised by `mde` reaches 100%),
+`effect_too_small` (the observed baseline raised by `mde` changes too little for the size to be a
+finite number), `control_mean_zero` (a mean whose control mean so far is 0) or
+`control_std_dev_zero` (a mean whose control values so far do not vary, or only one control
+user so far). A
+`baseline_conversion_rate` that `mde` raises to 100% or more answers **422**, and so does one that
+`mde` changes too little for the size to be a finite number; so do `baseline_mean` or
+`baseline_std_dev` sent alone, either of them for a metric that is not a mean,
+`baseline_conversion_rate` for one that is, a `baseline_mean` of 0, two that give no finite size,
+and a value that is not a finite number. An unknown experiment answers **404**, whatever the other
+parameters.
 
 ---
 
@@ -2143,7 +2385,7 @@ See [CUPED Guide](cuped.md) for full documentation.
 ```text
 GET /api/v1/results/{experiment_id}/cuped
 ```
-Returns, for each conversion metric and each treatment, the effect against the control adjusted for each user's own events before assignment, with the variance reduction and the share of users with history. History counts only if the server received it before the user was assigned.
+Returns, for each metric and each treatment, the effect against the control adjusted for each user's own events before assignment, with the variance reduction and the share of users with history: a conversion metric's change in its conversion rate, a revenue, count, duration or custom metric's in its mean per assigned user. History counts only if the server received it before the user was assigned.
 
 It takes no query parameters: the method comes from the experiment's `variance_reduction_config`, the interval from its stored `confidence_level` and `corrected_p_value` from its stored `correction_method`. A comparison that cannot be computed is listed with `unavailable_reason`.
 
@@ -2157,7 +2399,9 @@ See [Dimensional Analysis Guide](dimensional-analysis.md) for full documentation
 GET /api/v1/experiments/{experiment_id}/segmented-results/{segment_by}
 ```
 Returns counts per segment of `segment_by`, variant and metric, with no significance test;
-an experiment in `draft` answers `400`. The breakdown with a test per segment is
+an experiment in `draft` answers `400`. A revenue, count, duration or custom metric also
+carries `analysis` `mean`, and its variants `mean`, their mean per assigned user in the
+segment. The breakdown with a test per segment is
 `GET /api/v1/results/{experiment_id}?breakdown=` (see the guide).
 
 **Query params:** `metric_id` (one metric only), `skip_cache` (default `false`)
@@ -2264,6 +2508,47 @@ PUT    /api/v1/rollout-schedules/stages/{stage_id}    — Update stage
 DELETE /api/v1/rollout-schedules/stages/{stage_id}    — Delete stage
 POST   /api/v1/rollout-schedules/stages/{stage_id}/advance — Manual advance
 ```
+
+#### A rollout schedule's guardrails (beta)
+
+A schedule's `guardrails`, sent on create or on a `PUT` of a draft or paused schedule, are harm
+thresholds the rollout scheduler checks while the schedule is active
+([Guardrails](../feature-flags/rollouts.md#guardrails-beta)). Each takes `name` and
+`event_name` (each required, 1 to 100 characters), `metric_type` (`conversion`, the default),
+`lower_is_better` (`false` by default), `max_harm_percent` (required, from 0 to 100), `action`
+and `min_users` (from 100 to 1,000,000, 1000 by default). `action` is `alert` (the default) or
+`roll_back`. A rollout guardrail's rollback is separate from the error-rate rule of safety
+monitoring: it counts the evaluations and events of every production key, browser and mobile
+keys included. A guardrail does not replace the error-rate check.
+
+Every schedule response carries `guardrails`, `[]` for none, each with `id` and its last check:
+`state`, `reason`, `checked_at`, `measured_stage_id`, `reading`, `acted_at` and `action_result`
+(`rolled_back`, `nothing_to_roll_back`, `automatic_rollbacks_off` or `failed`). A guardrail read
+with `GET` can be sent back as it is: those keys are dropped, and any other key answers 422. A
+`PUT` that sends `guardrails` replaces them all, and one that leaves them out keeps them.
+
+| Sent | Answer |
+|---|---|
+| `action` `pause` | 422: A rollout schedule's guardrail can alert or roll back; pause is an experiment's. |
+| `metric_type` other than `conversion` | 422: A rollout schedule's guardrail takes a conversion metric only for now. |
+| An eleventh guardrail | 422: A rollout schedule takes at most 10 guardrails. |
+| Two guardrails with one name | 422: Each guardrail of a schedule needs its own name. |
+| `name` with a control character or `<`, `>`, `&` | 422: name must not contain a control character or any of < > &. |
+| `guardrails: null` on a `PUT` | 422: guardrails cannot be null; leave it out to keep it |
+| `guardrails` on a `PUT` of a schedule that is not a draft or paused | 400: Pause the schedule to change its guardrails. |
+| A metric-based stage on a schedule with no guardrail, on create, a `PUT` that sends `guardrails: []`, a stage added or changed, or `/activate` | 422: A metric-based stage needs a guardrail on its schedule. |
+| A metric-based first stage, the same ways | 422: A schedule's first stage cannot be metric-based. |
+
+`POST /api/v1/rollout-schedules/stages/{stage_id}/advance` on a manual stage in progress
+completes it and leaves a metric-based next stage pending. On a stage that is not manual it
+answers 400: Only a manual stage can be advanced. To advance a metric-based stage by hand, change
+its trigger to manual first.
+
+A `flag_evaluation` row's value is 1 when the percentage rollout decided the answer and it was
+on, 0 when it was off, and none when a targeting rule, an inactive flag or an error decided it.
+So a `flag_evaluation` aggregate of `GET /api/v1/metrics/aggregated` has, as `sum_value`, the
+number of those on answers, and as `min_value` and `max_value` 0 or 1, or null when it counts no
+such answer.
 
 ---
 

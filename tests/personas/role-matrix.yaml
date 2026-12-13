@@ -186,3 +186,85 @@ rows:
       DEVELOPER: {ui: refusal_page, api: "403"}
       ANALYST: {ui: refusal_page, api: "403"}
       VIEWER: {ui: refusal_page, api: "403"}
+
+  # Approval requests (beta). Their cells hold with approval required in
+  # staging, approvers ADMIN, and a request dev@demo.com filed there, so the
+  # DEVELOPER is its requester (core/permissions.py can_approve_flag_change,
+  # can_cancel_flag_change). The dashboard's page is /feature-flags/approvals:
+  # it lists the requests, and a request's row offers Approve and Reject where
+  # the API answers can_approve, and Cancel request where it answers
+  # can_cancel. It reads one request only as its row.
+  - id: approval-request-list
+    action: list approval requests
+    method: GET
+    path: /api/v1/approval-requests
+    profile: core
+    source:
+      path: docs/rbac/README.md
+      anchor: "Every signed-in user may list and read approval requests, whatever their role."
+    cells:
+      OWNER: {ui: offered, api: 2xx}
+      ADMIN: {ui: offered, api: 2xx}
+      DEVELOPER: {ui: offered, api: 2xx}
+      ANALYST: {ui: offered, api: 2xx}
+      VIEWER: {ui: offered, api: 2xx}
+
+  - id: approval-request-read
+    action: read an approval request
+    method: GET
+    path: /api/v1/approval-requests/{request_id}
+    profile: core
+    source:
+      path: docs/rbac/README.md
+      anchor: "Every signed-in user may list and read approval requests, whatever their role."
+    cells:
+      OWNER: {ui: offered, api: 2xx}
+      ADMIN: {ui: offered, api: 2xx}
+      DEVELOPER: {ui: offered, api: 2xx}
+      ANALYST: {ui: offered, api: 2xx}
+      VIEWER: {ui: offered, api: 2xx}
+
+  - id: approval-request-approve
+    action: approve a request the developer filed in staging
+    method: POST
+    path: /api/v1/approval-requests/{request_id}/approve
+    profile: core
+    source:
+      path: docs/rbac/README.md
+      anchor: "A superuser or an ADMIN may, and under a `DEVELOPER` policy so may a DEVELOPER, if they may also change the flag; nobody may on their own request"
+    cells:
+      OWNER: {ui: offered, api: 2xx}
+      ADMIN: {ui: offered, api: 2xx}
+      DEVELOPER: {ui: not_offered, api: "403"}
+      ANALYST: {ui: not_offered, api: "403"}
+      VIEWER: {ui: not_offered, api: "403"}
+
+  - id: approval-request-reject
+    action: reject a request the developer filed in staging
+    method: POST
+    path: /api/v1/approval-requests/{request_id}/reject
+    profile: core
+    source:
+      path: docs/rbac/README.md
+      anchor: "A superuser or an ADMIN may, and under a `DEVELOPER` policy so may a DEVELOPER, if they may also change the flag; nobody may on their own request"
+    cells:
+      OWNER: {ui: offered, api: 2xx}
+      ADMIN: {ui: offered, api: 2xx}
+      DEVELOPER: {ui: not_offered, api: "403"}
+      ANALYST: {ui: not_offered, api: "403"}
+      VIEWER: {ui: not_offered, api: "403"}
+
+  - id: approval-request-cancel
+    action: cancel a request the developer filed in staging
+    method: POST
+    path: /api/v1/approval-requests/{request_id}/cancel
+    profile: core
+    source:
+      path: docs/rbac/README.md
+      anchor: "Only the requester or a superuser may cancel a request."
+    cells:
+      OWNER: {ui: offered, api: 2xx}
+      ADMIN: {ui: not_offered, api: "403"}
+      DEVELOPER: {ui: offered, api: 2xx}
+      ANALYST: {ui: not_offered, api: "403"}
+      VIEWER: {ui: not_offered, api: "403"}

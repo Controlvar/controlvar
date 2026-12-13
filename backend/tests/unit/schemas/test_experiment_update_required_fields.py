@@ -20,6 +20,7 @@ REQUIRED = (
     "optimization_type",
     "correction_method",
     "confidence_level",
+    "coverage_percentage",
 )
 
 

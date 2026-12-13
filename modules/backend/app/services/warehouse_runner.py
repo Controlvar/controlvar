@@ -111,6 +111,12 @@ STALE_MARGIN_SECONDS = 300
 #: The longest a reserved job waits for its admission to commit.
 ADMISSION_WAIT_SECONDS = 30.0
 RESULTS_SCHEMA = "experimently.warehouse.results/v1"
+#: Every run's ``results.variance_reduction``: a warehouse analysis applies
+#: neither winsorization nor CUPED, whatever the experiment stores.
+VARIANCE_REDUCTION_NOT_APPLIED = {
+    "winsorization": "not_applied",
+    "cuped": "not_applied",
+}
 
 SessionFactory = Callable[[], Session]
 Clock = Callable[[], datetime]
@@ -729,6 +735,10 @@ def _execute(plan: RunPlan, deadline: Deadline, run_id: UUID) -> Dict[str, Any]:
         "srm": srm,
         "srm_skipped": srm_skipped,
         "metrics": metric_results,
+        # A warehouse analysis does not read the experiment's
+        # variance_reduction_config: no mean is capped or adjusted, whatever
+        # it stores. A metric source's cap_value is the warehouse's own cap.
+        "variance_reduction": dict(VARIANCE_REDUCTION_NOT_APPLIED),
     }
     return {
         "results": results,

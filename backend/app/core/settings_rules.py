@@ -18,6 +18,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import re
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
@@ -300,6 +301,71 @@ def two_factor_roles_error(value: Optional[str]) -> Optional[str]:
     ``None`` (the start-up check's form of :func:`parse_two_factor_roles`)."""
     try:
         parse_two_factor_roles(value)
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
+#: The setting that turns on deleting ended experiments' assignments and
+#: events by age (#2042, beta): a number of days, off by default.
+RETENTION_DAYS_SETTING = "EVENT_AND_ASSIGNMENT_RETENTION_DAYS"
+
+#: The fewest and the most days it accepts. 0 is off.
+RETENTION_MIN_DAYS = 90
+RETENTION_MAX_DAYS = 3650
+
+#: Two to four ASCII digits, the first not 0, matched whole (``fullmatch``):
+#: ``int()`` would also take a sign, spaces, underscores, leading zeros and
+#: other scripts' digits, and ``$`` a trailing newline.
+_RETENTION_DAYS_VALUE = re.compile(r"[1-9][0-9]{1,3}")
+
+
+def retention_days_refusal(value: Any) -> str:
+    """The one sentence a refused ``EVENT_AND_ASSIGNMENT_RETENTION_DAYS`` gets,
+    from the start-up check and from the settings alike: the value as typed,
+    cut at 200 characters."""
+    shown = value if isinstance(value, str) else str(value)
+    return (
+        f"{RETENTION_DAYS_SETTING}={shown[:200]!r} is not accepted. Write a whole "
+        f"number of days from {RETENTION_MIN_DAYS} to {RETENTION_MAX_DAYS}, in "
+        "digits 0-9, or leave it empty (or 0) to delete nothing by age. What it "
+        "deletes cannot be restored without a backup."
+    )
+
+
+def parse_retention_days(value: Any) -> int:
+    """``EVENT_AND_ASSIGNMENT_RETENTION_DAYS`` as a number of days; 0 is off.
+
+    Off: unset (``None``), empty, only ASCII spaces, or ``0``. Compose passes
+    an unset ``${EVENT_AND_ASSIGNMENT_RETENTION_DAYS:-}`` as ``""``. On: two
+    to four digits 0-9 with no leading zero, from 90 to 3650, and nothing
+    else around them. Anything else raises ``ValueError`` with
+    :func:`retention_days_refusal`: ``' 90 '``, ``+90``, ``9_0``, ``90.0``,
+    ``0090``, other scripts' digits, ``89`` and ``3651`` among them. An
+    integer (not the environment's form) is read as its digits.
+    """
+    if value is None:
+        return 0
+    if isinstance(value, int) and not isinstance(value, bool):
+        text = str(value)
+    elif isinstance(value, str):
+        text = value
+    else:
+        raise ValueError(retention_days_refusal(value))
+    if text.strip(" ") == "" or text == "0":
+        return 0
+    if _RETENTION_DAYS_VALUE.fullmatch(text):
+        days = int(text)
+        if RETENTION_MIN_DAYS <= days <= RETENTION_MAX_DAYS:
+            return days
+    raise ValueError(retention_days_refusal(value))
+
+
+def retention_days_error(value: Optional[str]) -> Optional[str]:
+    """Why *value* is not a usable ``EVENT_AND_ASSIGNMENT_RETENTION_DAYS``, or
+    ``None`` (the start-up check's form of :func:`parse_retention_days`)."""
+    try:
+        parse_retention_days(value)
     except ValueError as exc:
         return str(exc)
     return None

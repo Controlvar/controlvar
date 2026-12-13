@@ -35,6 +35,7 @@ from modules.backend.app.models.warehouse_connection import (
 )
 from modules.backend.app.services.warehouse_query_builder import (
     BIGQUERY_SQL,
+    DATABRICKS_SQL,
     REDSHIFT_SQL,
     SNOWFLAKE_SQL,
     SqlDialect,
@@ -82,6 +83,9 @@ TIME_TYPES: Mapping[str, FrozenSet[str]] = {
             "TIMESTAMP WITH TIME ZONE",
         }
     ),
+    # The names DESCRIBE TABLE ... AS JSON is expected to report, upper-cased;
+    # the check against a real warehouse records the ones it does.
+    "databricks": frozenset({"TIMESTAMP", "TIMESTAMP_LTZ", "TIMESTAMP_NTZ"}),
 }
 NUMERIC_TYPES: Mapping[str, FrozenSet[str]] = {
     "snowflake": frozenset(
@@ -125,6 +129,9 @@ NUMERIC_TYPES: Mapping[str, FrozenSet[str]] = {
             "NUMERIC",
             "DECIMAL",
         }
+    ),
+    "databricks": frozenset(
+        {"TINYINT", "SMALLINT", "INT", "BIGINT", "FLOAT", "DOUBLE", "DECIMAL"}
     ),
 }
 
@@ -264,14 +271,50 @@ def _redshift_client(spec: ConnectionSpec) -> WarehouseClient:
     )
 
 
+def _databricks_client(spec: ConnectionSpec) -> WarehouseClient:
+    from modules.backend.app.warehouse.databricks import (
+        DatabricksAdapter,
+        DatabricksConnection,
+        DatabricksSecret,
+    )
+
+    if spec.credential is None:
+        raise WarehouseError(WarehouseErrorCode.INTERNAL)
+    secret = DatabricksSecret.from_blob(spec.credential)
+    # The host and client id the secret was saved with must be the
+    # connection's own; a missing parameter does not match.
+    if (
+        spec.parameters.get("workspace_host") != secret.host
+        or spec.parameters.get("client_id") != secret.client_id
+    ):
+        raise WarehouseError(WarehouseErrorCode.CREDENTIALS_UNAVAILABLE)
+    adapter = DatabricksAdapter(
+        DatabricksConnection(
+            workspace_host=secret.host,
+            warehouse_id=spec.parameters.get("warehouse_id"),  # type: ignore[arg-type]
+            query_timeout_seconds=spec.query_timeout_seconds,
+        ),
+        secret,
+    )
+    return WarehouseClient(
+        "databricks",
+        adapter,
+        DATABRICKS_SQL,
+        TIME_TYPES["databricks"],
+        NUMERIC_TYPES["databricks"],
+    )
+
+
 #: The connectors this code can build.  Athena's adapter is not built yet; a
 #: type with no builder answers ``connector_disabled`` before it gets here.
-#: Redshift's is built, and ships disabled
-#: (:mod:`modules.backend.app.warehouse.connectors`).
+#: Redshift's and Databricks' are built.  Redshift's ships disabled
+#: (:mod:`modules.backend.app.warehouse.connectors`); Databricks is not a
+#: known connector yet, and no stored connection can have its type.
 _BUILDERS: Mapping[str, ClientFactory] = {
     "bigquery": _bigquery_client,
     "snowflake": _snowflake_client,
     "redshift": _redshift_client,
+    "databricks": _databricks_client,
 }
 
 

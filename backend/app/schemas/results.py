@@ -17,6 +17,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from backend.app.schemas.bayesian import BayesianResultsResponse
 from backend.app.schemas.dimensional import DimensionalBreakdownResponse
 from backend.app.schemas.sequential import SequentialTestingResponse
+from backend.app.schemas.variance_reduction import (
+    WINSORIZATION_FIELD_DESCRIPTION,
+    WinsorizationResult,
+)
 
 # ---------------------------------------------------------------------------
 # SRMResult (sample-ratio mismatch)
@@ -444,6 +448,9 @@ class MetricResult(BaseModel):
             "compared with Fisher's exact test."
         ),
     )
+    winsorization: Optional[WinsorizationResult] = Field(
+        None, description=WINSORIZATION_FIELD_DESCRIPTION
+    )
     conversion_window_hours: Optional[int] = Field(
         None,
         description=(
@@ -696,16 +703,26 @@ class DailyDataPoint(BaseModel):
     conversions: Optional[int] = Field(
         None,
         description=(
-            "Number of users whose first conversion falls in this data point "
-            "(daily), or users converted so far (cumulative).  None for "
-            "non-conversion metric types."
+            "Number of users whose first conversion (for a revenue, count, "
+            "duration or custom metric, first event) falls in this data point "
+            "(daily), or users converted so far (cumulative)."
         ),
     )
     mean: float = Field(
         ...,
         description=(
-            "For conversion metrics: conversion rate for this data point.  "
-            "For continuous metrics: arithmetic mean of observed values."
+            "For a conversion metric (analysis 'proportion'): the conversion "
+            "rate, conversions over sample_size.  For a revenue, count, "
+            "duration or custom metric (analysis 'mean'), from each user's "
+            "value as GET /results reads it, users with none counted as 0: in "
+            "cumulative, the total of the values of the users assigned by "
+            "that day, from their events by that day, over those users, so "
+            "the last point is the mean GET /results reports; in values, the "
+            "day's increase in that total over the users assigned that day "
+            "(0 when none were).  For a mean, an assignment or an event before "
+            "the first day counts on the first day and one after the last on "
+            "the last, and a user's events count from the day they were "
+            "assigned."
         ),
     )
 
@@ -775,7 +792,24 @@ class DailyResultsResponse(BaseModel):
         description=(
             "Metric for which time-series data is returned.  None when the "
             "response covers the primary metric and the client did not filter "
-            "by metric."
+            "by metric, except for a revenue, count, duration or custom "
+            "metric (analysis 'mean'), whose series always names its metric."
+        ),
+    )
+    analysis: Literal["proportion", "mean"] = Field(
+        "proportion",
+        description=(
+            "How the metric is read, as GET /results names it: 'mean' for a "
+            "revenue, count, duration or custom metric, whose points are "
+            "means per assigned user (see DailyDataPoint.mean); 'proportion' "
+            "for a conversion metric, whose points are conversion rates."
+        ),
+    )
+    winsorization: Optional[WinsorizationResult] = Field(
+        None,
+        description=(
+            WINSORIZATION_FIELD_DESCRIPTION + " Each user's total by each day is "
+            "capped at the cap of every user's total by the last day."
         ),
     )
     series: List[VariantTimeSeries] = Field(
@@ -797,6 +831,8 @@ SampleSizeUnavailableReason = Literal[
     "rate_at_boundary",
     "effect_out_of_range",
     "effect_too_small",
+    "control_mean_zero",
+    "control_std_dev_zero",
 ]
 
 #: Why a fixed sample size is only a guide for this experiment.
@@ -811,18 +847,23 @@ SampleSizeGuideOnlyReason = Literal[
 class SampleSizeResult(BaseModel):
     """The planned sample size for an experiment, and how far it has got.
 
-    Plans a two-sided two-proportion test on the primary metric: the users
-    each variant needs to detect a relative lift of ``mde`` over the baseline
-    rate.  The MDE is the request's ``mde`` or, without one, the effect saved
-    with the experiment (the primary metric's ``expected_effect``), or 0.05
-    when none was saved.  The baseline is the request's
-    ``baseline_conversion_rate`` or, without one, the rate observed in the
-    control variant so far.  Every input used is returned with where it came
-    from.
+    Plans a two-sided test on the primary metric: the users each variant
+    needs to detect a relative lift of ``mde`` over the baseline.  The MDE is
+    the request's ``mde`` or, without one, the effect saved with the
+    experiment (the primary metric's ``expected_effect``), or 0.05 when none
+    was saved.  For a conversion metric the test is a two-proportion test,
+    and the baseline is the request's ``baseline_conversion_rate`` or,
+    without one, the rate observed in the control variant so far.  For a
+    revenue, count, duration or custom metric (``analysed_as`` ``mean``) it
+    is a two-sample z-test on the mean per assigned user, and the baseline is
+    the request's ``baseline_mean`` and ``baseline_std_dev`` or, without
+    them, the control's mean and standard deviation per assigned user so far.
+    Every input used is returned with where it came from.
 
     When there is nothing to plan from yet (no metric, no control users, no
-    control conversions) the answer is still 200: the required size and the
-    achieved power are ``null`` and ``unavailable_reason`` says why.
+    control conversions, a control mean of 0) the answer is still 200: the
+    required size and the achieved power are ``null`` and
+    ``unavailable_reason`` says why.
     """
 
     model_config = ConfigDict(from_attributes=True)
@@ -871,14 +912,16 @@ class SampleSizeResult(BaseModel):
         description=(
             "Baseline conversion rate the plan starts from: the request's "
             "baseline_conversion_rate, or the control variant's observed rate. "
-            "null when neither is available."
+            "null when neither is available, and for a mean (analysed_as "
+            "'mean'), whose baseline is baseline_mean."
         ),
     )
     mde: float = Field(
         ...,
         description=(
-            "Minimum detectable effect planned for, relative to the baseline "
-            "rate: 0.05 means 12% -> 12.6%. mde_source says where it came from."
+            "Minimum detectable effect planned for, relative to the baseline: "
+            "0.05 means 12% -> 12.6%, or for a mean 12.40 -> 13.02. mde_source "
+            "says where it came from."
         ),
     )
     mde_source: Literal["request", "experiment", "default"] = Field(
@@ -901,16 +944,18 @@ class SampleSizeResult(BaseModel):
     baseline_source: Optional[Literal["observed", "request"]] = Field(
         None,
         description=(
-            "Where baseline_rate came from: 'request' (baseline_conversion_rate "
-            "was sent) or 'observed' (the control variant's rate so far). null "
-            "when there is no baseline."
+            "Where the baseline came from: 'request' (baseline_conversion_rate, "
+            "or for a mean baseline_mean and baseline_std_dev, was sent) or "
+            "'observed' (the control variant's so far). null when there is no "
+            "baseline."
         ),
     )
     baseline_users: Optional[int] = Field(
         None,
         description=(
-            "Control users behind an observed baseline rate. null unless "
-            "baseline_source is 'observed'."
+            "Control users behind an observed baseline, also when they gave "
+            "nothing to plan from (unavailable_reason). null when the baseline "
+            "was sent, and when there is no metric or no control user."
         ),
     )
     metric_id: Optional[UUID] = Field(
@@ -920,12 +965,41 @@ class SampleSizeResult(BaseModel):
     metric_type: Optional[str] = Field(
         None, description="The metric's configured type, e.g. 'conversion'."
     )
-    analysed_as: Literal["conversion"] = Field(
+    analysed_as: Literal["conversion", "mean"] = Field(
         "conversion",
         description=(
-            "The test planned for: always 'conversion', whatever the metric's "
-            "type. For a revenue metric, which the results analyse as a mean "
-            "per user, the plan is for the share of users who send its event."
+            "The test planned for, as the results analyse the metric: 'mean' "
+            "for a revenue, count, duration or custom metric (a two-sample "
+            "z-test on the mean per assigned user, from baseline_mean and "
+            "baseline_std_dev), 'conversion' for a conversion metric or no "
+            "metric (a two-proportion test, from baseline_rate)."
+        ),
+    )
+    baseline_mean: Optional[float] = Field(
+        None,
+        description=(
+            "For analysed_as 'mean': the mean per assigned user the plan "
+            "starts from, in the metric's own units, users with none counted "
+            "as 0: the request's baseline_mean, or the control's so far, read "
+            "as GET /results reads it. null for a conversion plan and when "
+            "there is no baseline."
+        ),
+    )
+    baseline_std_dev: Optional[float] = Field(
+        None,
+        description=(
+            "For analysed_as 'mean': the standard deviation of the value per "
+            "assigned user the plan starts from (ddof 1, users with none "
+            "counted as 0): the request's baseline_std_dev, or the control's "
+            "so far. null for a conversion plan and when there is no baseline."
+        ),
+    )
+    winsorization: Optional[WinsorizationResult] = Field(
+        None,
+        description=(
+            WINSORIZATION_FIELD_DESCRIPTION + " An observed baseline reads every "
+            "variant, so the cap is the one GET /results uses. Null also for a "
+            "plan from a sent baseline, which reads no user's total."
         ),
     )
     alpha: float = Field(
@@ -950,7 +1024,10 @@ class SampleSizeResult(BaseModel):
     )
     mde_absolute: Optional[float] = Field(
         None,
-        description="baseline_rate * mde, in rate units. null when there is no baseline.",
+        description=(
+            "baseline_rate * mde, in rate units, or for a mean |baseline_mean| "
+            "* mde, in the metric's units. null when there is no baseline."
+        ),
     )
     unavailable_reason: Optional[SampleSizeUnavailableReason] = Field(
         None,
@@ -959,9 +1036,13 @@ class SampleSizeResult(BaseModel):
             "no_control_data (no control variant or no control users yet), "
             "no_control_conversions, rate_at_boundary (every control user "
             "converted), effect_out_of_range (the observed rate raised by the "
-            "MDE reaches 100%), effect_too_small (the observed rate raised by "
-            "the MDE changes too little for the size to be a finite number). "
-            "null when a size was computed."
+            "MDE reaches 100%), effect_too_small (the observed baseline raised "
+            "by the MDE changes too little for the size to be a finite "
+            "number), control_mean_zero (a mean whose control mean so far is "
+            "0, so no effect is relative to it), control_std_dev_zero (a mean "
+            "whose control values so far do not vary, or only one control user "
+            "so far). null when a size was "
+            "computed."
         ),
     )
     guide_only_reasons: List[SampleSizeGuideOnlyReason] = Field(

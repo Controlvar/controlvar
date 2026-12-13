@@ -1,10 +1,17 @@
-# The flag relay's dependencies (#2212), as plain pins. The relay leg of
-# .github/workflows/sdk-unit-tests.yml installs these with the Python SDK
-# built from this tree (sdk/python, for its evaluator) and runs relay/tests.
+# The flag relay's dependencies (#2212), as plain pins. relay/requirements.lock
+# is their hashed closure (`make lock-relay`), which the image
+# (relay/Dockerfile) and the relay leg of .github/workflows/sdk-unit-tests.yml
+# install, with the Python SDK from this tree (sdk/python, for its evaluator).
 #
-# uvicorn and httpx are pinned at backend/requirements.txt's versions, and
-# scripts/check_requirements_lock.py fails the lint job when they differ.
-# starlette has no pin there (FastAPI brings it in), so it has its own here.
-starlette==1.10.0
+# The lock is resolved with backend/requirements/runtime.lock as a constraint,
+# so every package the relay installs is one the API image installs, at the
+# same version: the licence record and the advisory audit of that lock cover
+# the relay too. scripts/check_requirements_lock.py fails the lint job when
+# they differ.
+#
+# uvicorn and httpx are pinned at backend/requirements.txt's versions too.
+# starlette has no pin there (FastAPI brings it in), so it is pinned here at
+# runtime.lock's version, and moves when that lock does.
+starlette==1.6.0
 uvicorn==0.54.0
 httpx==0.28.1

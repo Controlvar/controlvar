@@ -10,13 +10,11 @@ Provides helpers for:
   - The OIDC login's state: a signed cookie binding the callback to the
     browser that started the login, carrying the PKCE verifier
 
-SAML operations degrade to stub implementations when the ``python3-saml``
-(onelogin) package is not installed, so the service remains importable in
-CI/test environments that skip the optional dependency -- but the stub only
-*runs* in development and test.  It reads the NameID out of the POSTed XML
-without checking a signature, an issuer, an audience or an expiry, so anywhere
-else a missing library is an error and every SAML route answers 501
-(:func:`_require_saml_support`).
+The service stays importable without the optional ``python3-saml`` (onelogin)
+package. A SAML sign-in needs it in every environment: without it the ACS
+answers 501 (:func:`require_saml_library`) and ``/login`` does not start one
+(:func:`start_saml_login`). Only the SP metadata falls back to minimal XML
+without it, in development and test (:func:`_require_saml_support`).
 """
 
 from __future__ import annotations
@@ -31,7 +29,8 @@ import secrets
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
+from datetime import timedelta
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlencode, urlparse
 
 # defusedxml guards against entity-expansion / external-entity attacks when
@@ -39,7 +38,7 @@ from urllib.parse import urlencode, urlparse
 import jwt
 from defusedxml import ElementTree as ET
 from fastapi import HTTPException, status
-from sqlalchemy import func
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -55,17 +54,34 @@ from backend.app.services.audit_service import (
     audit_snapshot,
     role_value,
 )
+from modules.backend.app.core.sso_secret import (
+    MAX_CLIENT_SECRET_LENGTH,
+    SSOSecretUnreadable,
+)
 from modules.backend.app.models.sso_config import SSOConfig
+from modules.backend.app.models.sso_saml_request import SSOSAMLRequest
 
 # Optional: python3-saml
 try:
-    from onelogin.saml2.auth import OneLogin_Saml2_Auth  # type: ignore
+    from onelogin.saml2.authn_request import (  # type: ignore
+        OneLogin_Saml2_Authn_Request,
+    )
+    from onelogin.saml2.constants import OneLogin_Saml2_Constants  # type: ignore
+    from onelogin.saml2.errors import OneLogin_Saml2_ValidationError  # type: ignore
+    from onelogin.saml2.response import OneLogin_Saml2_Response  # type: ignore
     from onelogin.saml2.settings import OneLogin_Saml2_Settings  # type: ignore
+    from onelogin.saml2.utils import OneLogin_Saml2_Utils  # type: ignore
+    from onelogin.saml2.xml_utils import OneLogin_Saml2_XML  # type: ignore
 
     _SAML_AVAILABLE = True
 except ImportError:  # pragma: no cover
-    OneLogin_Saml2_Auth = None  # type: ignore
+    OneLogin_Saml2_Authn_Request = None  # type: ignore
+    OneLogin_Saml2_Constants = None  # type: ignore
+    OneLogin_Saml2_ValidationError = None  # type: ignore
+    OneLogin_Saml2_Response = None  # type: ignore
     OneLogin_Saml2_Settings = None  # type: ignore
+    OneLogin_Saml2_Utils = None  # type: ignore
+    OneLogin_Saml2_XML = None  # type: ignore
     _SAML_AVAILABLE = False
 
 # Optional: authlib
@@ -88,10 +104,12 @@ logger = logging.getLogger(__name__)
 # JSON-mode caller (the legacy `/oidc/{provider}/login` flow) gets exactly the
 # status and detail it always did, which also carries the code a dashboard
 # sign-in is redirected to `/login?sso_error=<code>` with. A plain
-# HTTPException that reaches the dashboard callback is `sso_failed`.
+# HTTPException that reaches the dashboard callback is `sso_failed`. A SAML
+# sign-in's refusals are `SSORefusal`s too; the ACS always redirects.
 
 SSO_EXPIRED = "sso_expired"
 SSO_STATE = "sso_state"
+SSO_UNSOLICITED = "sso_unsolicited"
 SSO_IDP_ERROR = "sso_idp_error"
 SSO_EMAIL = "sso_email"
 SSO_UNVERIFIED = "sso_unverified"
@@ -99,6 +117,8 @@ SSO_DOMAIN = "sso_domain"
 SSO_ACCOUNT = "sso_account"
 SSO_INACTIVE = "sso_inactive"
 SSO_NOT_CONFIGURED = "sso_not_configured"
+#: No longer sent: ``/login`` starts a SAML sign-in. Kept so that a link that
+#: still carries it shows its message.
 SSO_SAML_ONLY = "sso_saml_only"
 SSO_FAILED = "sso_failed"
 
@@ -106,6 +126,7 @@ SSO_ERROR_CODES = frozenset(
     {
         SSO_EXPIRED,
         SSO_STATE,
+        SSO_UNSOLICITED,
         SSO_IDP_ERROR,
         SSO_EMAIL,
         SSO_UNVERIFIED,
@@ -148,36 +169,28 @@ def current_request_id() -> Optional[str]:
     return None
 
 
-#: The ACS's answer to a SAML response it cannot read. Fixed text, plus the
-#: request id an administrator searches the API log for; the reason is logged.
-SAML_PARSE_FAILED_DETAIL = "Failed to parse SAML response"
-#: The same, from the development and test stand-in.
-SAML_DECODE_FAILED_DETAIL = "Cannot decode SAML response"
+#: The detail of every SAML response the ACS refuses before or during
+#: validation: fixed text. The reason is logged, never shown.
+SAML_REFUSED_DETAIL = "The SAML response was refused"
 #: How much of the reason the log line keeps.
 SAML_LOG_REASON_LIMIT = 200
 
 
-def _saml_unreadable(detail: str, exc: BaseException) -> HTTPException:
-    """A 400 with *detail* and the request id; the reason goes to the log only."""
-    request_id = current_request_id()
-    reason = str(exc)[:SAML_LOG_REASON_LIMIT]
+def _saml_refused(reason: str) -> SSORefusal:
+    """``sso_failed`` with fixed text; *reason*, cut to the log limit, is logged."""
     logger.warning(
-        "SAML response refused: %s: %s reason=%r request_id=%s",
-        detail,
-        type(exc).__name__,
-        reason,
-        request_id,
+        "SAML response refused: reason=%r request_id=%s",
+        reason[:SAML_LOG_REASON_LIMIT],
+        current_request_id(),
     )
-    return HTTPException(
-        status_code=status.HTTP_400_BAD_REQUEST,
-        detail=f"{detail} (request ID: {request_id})" if request_id else detail,
-    )
+    return SSORefusal(status.HTTP_400_BAD_REQUEST, SAML_REFUSED_DETAIL, SSO_FAILED)
 
 
-#: Refusal used by every SAML route when ``python3-saml`` is not installed and
-#: the environment is not one where the stub may stand in for it.  501 is the
-#: same "this deployment does not have it" answer the core gives for a
-#: capability no module registered (``backend/app/core/optional_modules.py``).
+#: The 501 of the metadata when ``python3-saml`` is not installed and the
+#: environment is not one where it may be served without it, and of the ACS
+#: whenever it is not installed. 501 is the same "this deployment does not
+#: have it" answer the core gives for a capability no module registered
+#: (``backend/app/core/optional_modules.py``).
 SAML_NOT_INSTALLED_DETAIL = (
     "SAML single sign-on is not available in this deployment: the optional "
     "'python3-saml' dependency is not installed, and without it assertions "
@@ -186,8 +199,26 @@ SAML_NOT_INSTALLED_DETAIL = (
 )
 
 
+def require_saml_library() -> None:
+    """Raise 501 when ``python3-saml`` is not installed, in every environment.
+
+    The ACS's check. Without the library no response can be validated, and
+    nothing stands in for it.
+    """
+    if _SAML_AVAILABLE:
+        return
+    logger.error(
+        "Refusing a SAML response: python3-saml is not installed (ENVIRONMENT=%s).",
+        core_settings.ENVIRONMENT,
+    )
+    raise HTTPException(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED,
+        detail=SAML_NOT_INSTALLED_DETAIL,
+    )
+
+
 def saml_stub_allowed() -> bool:
-    """Whether the signature-blind SAML stub below may stand in for the library.
+    """Whether the SP metadata may be served without the library (minimal XML).
 
     ``development`` and ``test`` only -- the allow-list
     ``settings.dev_fallbacks_allowed`` shares with the dev-admin auth bypass,
@@ -383,6 +414,82 @@ def refuse_incomplete_active_saml(values: Dict[str, Any]) -> None:
         )
 
 
+#: The 400 for a ``client_secret`` longer than the configuration stores, on
+#: create and on update, before anything is written.
+CLIENT_SECRET_TOO_LONG_DETAIL = (
+    f"client_secret is longer than {MAX_CLIENT_SECRET_LENGTH} characters"
+)
+
+
+def refuse_long_client_secret(client_secret: Any) -> None:
+    """400 when *client_secret* is a string over ``MAX_CLIENT_SECRET_LENGTH``
+    characters; exactly that many is accepted."""
+    if isinstance(client_secret, str) and len(client_secret) > MAX_CLIENT_SECRET_LENGTH:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=CLIENT_SECRET_TOO_LONG_DETAIL,
+        )
+
+
+#: The 400 for a ``client_secret`` with a U+0000 in it, which no text column
+#: holds: on create and on update, before anything is written.
+CLIENT_SECRET_UNSTORABLE_DETAIL = (
+    "client_secret holds a character that cannot be stored (U+0000)"
+)
+
+
+#: The 400 for a ``client_secret`` with an unpaired surrogate (U+D800-U+DFFF)
+#: in it: ``json.loads`` makes one from ``"\\ud800"``, and it has no UTF-8
+#: form, so it can be neither encrypted nor stored.
+CLIENT_SECRET_SURROGATE_DETAIL = (
+    "client_secret holds a character that cannot be stored (an unpaired surrogate)"
+)
+_UNPAIRED_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def refuse_unstorable_client_secret(client_secret: Any) -> None:
+    """400 when *client_secret* is a string with a U+0000 or an unpaired
+    surrogate in it."""
+    if not isinstance(client_secret, str):
+        return
+    if "\x00" in client_secret:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=CLIENT_SECRET_UNSTORABLE_DETAIL,
+        )
+    if _UNPAIRED_SURROGATE.search(client_secret):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=CLIENT_SECRET_SURROGATE_DETAIL,
+        )
+
+
+#: The 400 of a token exchange whose configuration's client secret cannot be
+#: opened with this deployment's ``SECRET_KEY``: fixed text. The log line
+#: names the configuration; neither carries any part of the stored value.
+CLIENT_SECRET_UNREADABLE_DETAIL = (
+    "This SSO configuration's client secret must be entered again"
+)
+
+
+def _refuse_unreadable_client_secret(config: SSOConfig) -> None:
+    """``sso_failed`` and one log line when *config*'s client secret cannot
+    be opened; nothing when it can, or when there is none."""
+    try:
+        config.client_secret
+    except SSOSecretUnreadable:
+        logger.error(
+            "SSO configuration %s: its stored client secret cannot be opened "
+            "with this SECRET_KEY; re-enter the client secret",
+            getattr(config, "id", None),
+        )
+        raise SSORefusal(
+            status.HTTP_400_BAD_REQUEST,
+            CLIENT_SECRET_UNREADABLE_DETAIL,
+            SSO_FAILED,
+        ) from None
+
+
 def _stored_domain_normalised() -> Any:
     """``SSOConfig.org_domain`` normalised in SQL, as :func:`normalise_domain` does.
 
@@ -416,6 +523,10 @@ def create_sso_config(db: Session, config_data: Dict[str, Any]) -> SSOConfig:
         HTTPException 400 if the provider builds its endpoints from
         ``sso_url``, or is SAML, and it is not https
         (:func:`refuse_non_https_sso_url`).
+        HTTPException 400 if ``client_secret`` is longer than the
+        configuration stores (:func:`refuse_long_client_secret`) or has a
+        U+0000 or an unpaired surrogate in it
+        (:func:`refuse_unstorable_client_secret`).
         HTTPException 409 if another configuration's ``org_domain``
         normalises to the same domain.
         HTTPException 400 if it is an active SAML configuration without one
@@ -430,6 +541,8 @@ def create_sso_config(db: Session, config_data: Dict[str, Any]) -> SSOConfig:
     refuse_non_https_sso_url(
         config_data.get("provider_type"), config_data.get("sso_url")
     )
+    refuse_long_client_secret(config_data.get("client_secret"))
+    refuse_unstorable_client_secret(config_data.get("client_secret"))
 
     _refuse_taken_domain(db, org_domain)
     refuse_incomplete_active_saml(config_data)
@@ -470,6 +583,10 @@ def update_sso_config(
         and the result is a provider that builds its endpoints from an
         ``sso_url`` that is not https, or a SAML configuration whose
         ``sso_url`` is not https (:func:`refuse_non_https_sso_url`).
+        HTTPException 400 if a given ``client_secret`` is longer than the
+        configuration stores (:func:`refuse_long_client_secret`) or has a
+        U+0000 or an unpaired surrogate in it
+        (:func:`refuse_unstorable_client_secret`).
         HTTPException 409 if a given ``org_domain`` normalises to another
         configuration's.
         HTTPException 400 if the result is an active SAML configuration
@@ -492,6 +609,8 @@ def update_sso_config(
             data.get("provider_type", sso_config.provider_type),
             data.get("sso_url", sso_config.sso_url),
         )
+    refuse_long_client_secret(data.get("client_secret"))
+    refuse_unstorable_client_secret(data.get("client_secret"))
 
     # Checked even when the normalised value equals this row's own: two
     # legacy rows may differ only in case, and writing one's normalised form
@@ -515,6 +634,13 @@ def update_sso_config(
 
     for key, value in data.items():
         setattr(sso_config, key, value)
+
+    # A value in the ``client_secret`` column itself was saved by the previous
+    # release while both were serving: store it as this release does. (An
+    # update that sent ``client_secret`` has emptied that column already.)
+    earlier = getattr(sso_config, "client_secret_plaintext", None)
+    if isinstance(earlier, str):
+        sso_config.client_secret = earlier
 
     db.commit()
     db.refresh(sso_config)
@@ -654,7 +780,7 @@ def generate_saml_metadata(config: SSOConfig) -> str:
                 "x509cert": config.x509_certificate or "",
             },
             # What the metadata advertises; the ACS's own checks are set in
-            # _parse_saml_response_with_library.
+            # _saml_validation_settings.
             "security": {
                 "authnRequestsSigned": False,
                 "wantAssertionsSigned": True,
@@ -699,179 +825,519 @@ def _build_minimal_sp_metadata(
     )
 
 
-def parse_saml_response(config: SSOConfig, saml_response_b64: str) -> Dict[str, Any]:
-    """Parse and validate a base-64-encoded SAML response.
+# ---------------------------------------------------------------------------
+# SAML sign-in from the dashboard (#123): started at /login, finished at the ACS
+# ---------------------------------------------------------------------------
+#
+# `/login` sends the browser to the IdP with an AuthnRequest and records one
+# row in `sso_saml_requests`: the request's id, the configuration, the
+# dashboard origin to return to and the hand-off hash the starting tab holds.
+# The ACS accepts a response only for a row of its own configuration that is
+# unused and unexpired, uses the row once, and answers with the same hand-off
+# as an OIDC sign-in: `{return_to}/sso/complete#code=<hand-off code>`. Every
+# expiry is compared with the database's clock.
 
-    Returns a ``user_info`` dict with at minimum:
-      - ``email``
-      - ``name_id``
-      - ``attributes`` (raw IdP attributes dict)
-      - ``groups`` (list of group/role strings if present)
+#: How long a started SAML sign-in stays usable: ten minutes, as an OIDC one
+#: (``OIDC_STATE_TTL_SECONDS``).
+SAML_REQUEST_TTL = timedelta(seconds=600)
+#: How long an expired row is kept before a later sign-in start deletes it.
+SAML_REQUEST_KEPT_AFTER_EXPIRY = timedelta(hours=1)
+#: The longest ``SAMLResponse`` the ACS reads, in characters, checked before
+#: anything decodes it.
+SAML_RESPONSE_MAX_LENGTH = 262_144
+#: The longest request id the table holds (its primary key's length).
+SAML_REQUEST_ID_MAX_LENGTH = 64
 
-    Raises:
-        HTTPException 400 for invalid/expired assertions.
-        HTTPException 401 for signature validation failures.
-        HTTPException 501 when ``PUBLIC_BASE_URL`` is not set, in every
-        environment (:func:`saml_service_provider`).
-        HTTPException 501 when *python3-saml* is not installed and the
-        environment does not permit the stub parser (see
-        :func:`_require_saml_support`).
+SAMLP_NS = "urn:oasis:names:tc:SAML:2.0:protocol"
+SAML_NS = "urn:oasis:names:tc:SAML:2.0:assertion"
+SAML_BEARER = "urn:oasis:names:tc:SAML:2.0:cm:bearer"
+_SAML_HTTP_POST = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"
+_SAML_HTTP_REDIRECT = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"
+_SAML_STATUS_PREFIX = "urn:oasis:names:tc:SAML:2.0:status:"
+
+#: The second-level SAML status codes the dashboard may name as `idp_error`.
+#: Anything else is sent as `sso_idp_error` with no `idp_error`; the IdP's own
+#: StatusMessage is never sent.
+SAML_STATUS_IDP_ERRORS = {
+    "AuthnFailed": "authn_failed",
+    "RequestDenied": "request_denied",
+    "NoPassive": "no_passive",
+    "NoAuthnContext": "no_authn_context",
+    "UnknownPrincipal": "unknown_principal",
+    "InvalidNameIDPolicy": "invalid_name_id_policy",
+    "RequestUnsupported": "request_unsupported",
+}
+
+SAML_NOT_STARTED_DETAIL = "SAML sign-in cannot start for this configuration"
+SAML_RESPONSE_REQUIRED_DETAIL = "SAMLResponse is required"
+SAML_RESPONSE_TOO_LONG_DETAIL = (
+    f"SAMLResponse is longer than {SAML_RESPONSE_MAX_LENGTH} characters"
+)
+SAML_UNSOLICITED_DETAIL = (
+    "This SAML response answers no sign-in started here: start it from the dashboard"
+)
+SAML_STATE_DETAIL = "This SAML response does not match a sign-in in progress"
+SAML_EXPIRED_DETAIL = "This SAML sign-in expired; start it again"
+SAML_IDP_STATUS_DETAIL = "The identity provider did not sign the user in"
+
+
+@dataclass(frozen=True)
+class SamlLoginStart:
+    """A started SAML sign-in: the AuthnRequest's id and where to send the browser."""
+
+    request_id: str
+    redirect_url: str
+
+
+def start_saml_login(config: Any) -> SamlLoginStart:
+    """An unsigned AuthnRequest for *config*, by HTTP-Redirect to its ``sso_url``.
+
+    No ``RequestedAuthnContext`` and no ``NameIDPolicy``. The RelayState is a
+    random value of 22 characters that is never read back: where the sign-in
+    returns is in its row, not in the URL.
+
+    Refuses with ``sso_not_configured`` and one ERROR line: no python3-saml, no
+    ``PUBLIC_BASE_URL`` (:func:`saml_service_provider` logs that one), or a
+    configuration the request cannot be built from.
     """
-    if not saml_response_b64:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="SAML response is required",
+    if not _SAML_AVAILABLE:
+        logger.error(
+            "SAML sign-in not started for SSO config %s: python3-saml is not "
+            "installed (ENVIRONMENT=%s).",
+            config.id,
+            core_settings.ENVIRONMENT,
         )
+        raise SSORefusal(
+            status.HTTP_501_NOT_IMPLEMENTED,
+            SAML_NOT_INSTALLED_DETAIL,
+            SSO_NOT_CONFIGURED,
+        )
+    try:
+        sp = saml_service_provider(config.id)
+    except HTTPException as exc:
+        raise SSORefusal(exc.status_code, str(exc.detail), SSO_NOT_CONFIGURED) from None
+    try:
+        saml_settings = OneLogin_Saml2_Settings(
+            {
+                "strict": True,
+                "debug": False,
+                "sp": {
+                    "entityId": sp.entity_id,
+                    "assertionConsumerService": {
+                        "url": sp.acs_url,
+                        "binding": _SAML_HTTP_POST,
+                    },
+                    "NameIDFormat": SAML_NAMEID_FORMAT,
+                },
+                "idp": {
+                    "entityId": config.entity_id or "",
+                    "singleSignOnService": {
+                        "url": config.sso_url or "",
+                        "binding": _SAML_HTTP_REDIRECT,
+                    },
+                },
+                "security": {
+                    "authnRequestsSigned": False,
+                    "requestedAuthnContext": False,
+                },
+            },
+            sp_validation_only=True,
+        )
+        authn_request = OneLogin_Saml2_Authn_Request(
+            saml_settings, set_nameid_policy=False
+        )
+        request_id = authn_request.get_id()
+        if not request_id or len(request_id) > SAML_REQUEST_ID_MAX_LENGTH:
+            raise ValueError("the AuthnRequest's id does not fit the table")
+        redirect_url = OneLogin_Saml2_Utils.redirect(
+            config.sso_url or "",
+            {
+                "SAMLRequest": authn_request.get_request(),
+                "RelayState": secrets.token_urlsafe(16),
+            },
+        )
+    except Exception as exc:
+        logger.error(
+            "SAML sign-in not started for SSO config %s: %s",
+            config.id,
+            type(exc).__name__,
+        )
+        raise SSORefusal(
+            status.HTTP_400_BAD_REQUEST, SAML_NOT_STARTED_DETAIL, SSO_NOT_CONFIGURED
+        ) from None
+    return SamlLoginStart(request_id=request_id, redirect_url=redirect_url)
 
-    # Before either parser, so the ACS answers 501 without PUBLIC_BASE_URL in
-    # every environment, as the metadata does.
-    saml_service_provider(config.id)
 
-    if _SAML_AVAILABLE and OneLogin_Saml2_Auth is not None:
-        return _parse_saml_response_with_library(config, saml_response_b64)
+def record_saml_request(
+    db: Session,
+    *,
+    request_id: str,
+    config_id: uuid.UUID,
+    return_to: str,
+    handoff_hash: str,
+) -> None:
+    """Store a started SAML sign-in, in one transaction with the purge.
 
-    # Stub implementation used when python3-saml is not installed.  It
-    # validates nothing, so it may only run where _require_saml_support()
-    # permits it; everywhere else this raises 501 instead.
-    _require_saml_support()
-    return _parse_saml_response_stub(config, saml_response_b64)
-
-
-def _parse_saml_response_with_library(
-    config: SSOConfig, saml_response_b64: str
-) -> Dict[str, Any]:
-    """Parse SAML response using the python3-saml library.
-
-    The library checks the response against this configuration's entity ID
-    and ACS URL (:func:`saml_service_provider`): the ``Audience`` against the
-    entity ID, the ``Destination`` and ``Recipient`` against the URL it
-    builds from the request data below, which is the ACS URL's own scheme,
-    host, port and path.
+    Rows that expired more than :data:`SAML_REQUEST_KEPT_AFTER_EXPIRY` ago are
+    deleted first, so the table holds only recent starts. ``expires_at`` is
+    the database's ``now()`` plus :data:`SAML_REQUEST_TTL`.
     """
-    sp = saml_service_provider(config.id)
+    db.execute(
+        delete(SSOSAMLRequest)
+        .where(SSOSAMLRequest.expires_at < func.now() - SAML_REQUEST_KEPT_AFTER_EXPIRY)
+        .execution_options(synchronize_session=False)
+    )
+    db.execute(
+        insert(SSOSAMLRequest).values(
+            id=request_id,
+            config_id=config_id,
+            return_to=return_to,
+            handoff_hash=handoff_hash,
+            expires_at=func.now() + SAML_REQUEST_TTL,
+        )
+    )
+    db.commit()
 
-    saml_settings_dict: Dict[str, Any] = {
+
+@dataclass(frozen=True)
+class SamlSignInRequest:
+    """A SAML sign-in in progress, as plain values."""
+
+    id: str
+    return_to: str
+    handoff_hash: str
+
+
+def live_saml_request(
+    db: Session, request_id: Optional[str], config_id: uuid.UUID
+) -> Optional[SamlSignInRequest]:
+    """The row *request_id* names, if it is *config_id*'s, unused and unexpired.
+
+    Reads only; nothing is written.
+    """
+    if not request_id or len(request_id) > SAML_REQUEST_ID_MAX_LENGTH:
+        return None
+    row = db.execute(
+        select(
+            SSOSAMLRequest.id, SSOSAMLRequest.return_to, SSOSAMLRequest.handoff_hash
+        ).where(
+            SSOSAMLRequest.id == request_id,
+            SSOSAMLRequest.config_id == config_id,
+            SSOSAMLRequest.used_at.is_(None),
+            SSOSAMLRequest.expires_at > func.now(),
+        )
+    ).first()
+    if row is None:
+        return None
+    return SamlSignInRequest(
+        id=row.id, return_to=row.return_to, handoff_hash=row.handoff_hash
+    )
+
+
+def saml_request_refusal(
+    db: Session, request_id: Optional[str], config_id: uuid.UUID
+) -> Tuple[SSORefusal, Optional[str]]:
+    """Why a verified response that names no live row is refused, and where to.
+
+    No InResponseTo: ``sso_unsolicited`` (a sign-in started from the IdP's
+    portal). A row of this configuration that has expired: ``sso_expired``.
+    Anything else -- no such row, another configuration's, one already used:
+    ``sso_state``. The second value is the row's ``return_to`` when the row is
+    this configuration's, else None.
+    """
+    if not request_id:
+        return (
+            SSORefusal(
+                status.HTTP_400_BAD_REQUEST, SAML_UNSOLICITED_DETAIL, SSO_UNSOLICITED
+            ),
+            None,
+        )
+    state = SSORefusal(status.HTTP_400_BAD_REQUEST, SAML_STATE_DETAIL, SSO_STATE)
+    if len(request_id) > SAML_REQUEST_ID_MAX_LENGTH:
+        return state, None
+    row = db.execute(
+        select(
+            SSOSAMLRequest.config_id,
+            SSOSAMLRequest.return_to,
+            SSOSAMLRequest.used_at,
+            (SSOSAMLRequest.expires_at <= func.now()).label("expired"),
+        ).where(SSOSAMLRequest.id == request_id)
+    ).first()
+    if row is None or row.config_id != config_id:
+        return state, None
+    if row.used_at is None and row.expired:
+        return (
+            SSORefusal(status.HTTP_400_BAD_REQUEST, SAML_EXPIRED_DETAIL, SSO_EXPIRED),
+            row.return_to,
+        )
+    return state, row.return_to
+
+
+def consume_saml_request(db: Session, request_id: str) -> bool:
+    """Mark the row used, once: True for the one call that does.
+
+    One ``UPDATE ... WHERE used_at IS NULL AND expires_at > now()``: of two
+    requests consuming the same row at once, the second waits for the first
+    to commit and then matches nothing.
+    """
+    consumed = db.execute(
+        update(SSOSAMLRequest)
+        .where(
+            SSOSAMLRequest.id == request_id,
+            SSOSAMLRequest.used_at.is_(None),
+            SSOSAMLRequest.expires_at > func.now(),
+        )
+        .values(used_at=func.now())
+        .returning(SSOSAMLRequest.id)
+        .execution_options(synchronize_session=False)
+    ).first()
+    db.commit()
+    return consumed is not None
+
+
+def bounded_saml_response(value: Optional[str]) -> str:
+    """``SAMLResponse`` as posted, refused before decoding when absent or too long."""
+    if not isinstance(value, str) or not value:
+        raise SSORefusal(
+            status.HTTP_400_BAD_REQUEST, SAML_RESPONSE_REQUIRED_DETAIL, SSO_FAILED
+        )
+    if len(value) > SAML_RESPONSE_MAX_LENGTH:
+        raise SSORefusal(
+            status.HTTP_400_BAD_REQUEST, SAML_RESPONSE_TOO_LONG_DETAIL, SSO_FAILED
+        )
+    return value
+
+
+def saml_response_in_response_to(saml_response_b64: str) -> Optional[str]:
+    """The ``InResponseTo`` of the Response element, read before validation.
+
+    It only chooses which row to validate against; nothing is trusted or
+    written on the strength of it. Parsed with defusedxml (``ET``). None when
+    the response cannot be read, is not a ``samlp:Response`` or carries none.
+    """
+    try:
+        root = ET.fromstring(base64.b64decode(saml_response_b64), forbid_dtd=True)
+    except Exception:
+        return None
+    if root.tag != f"{{{SAMLP_NS}}}Response":
+        return None
+    value = root.get("InResponseTo")
+    return value if isinstance(value, str) and value else None
+
+
+def _saml_validation_settings(config: Any, sp: SamlServiceProvider) -> Dict[str, Any]:
+    """python3-saml's settings for validating a response at *config*'s ACS."""
+    return {
+        "strict": True,
+        "debug": False,
         "sp": {
             "entityId": sp.entity_id,
-            "assertionConsumerService": {
-                "url": sp.acs_url,
-                "binding": "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST",
-            },
+            "assertionConsumerService": {"url": sp.acs_url, "binding": _SAML_HTTP_POST},
         },
         "idp": {
             "entityId": config.entity_id or "",
             "singleSignOnService": {
                 "url": config.sso_url or "",
-                "binding": "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect",
+                "binding": _SAML_HTTP_REDIRECT,
             },
             "x509cert": config.x509_certificate or "",
         },
-        "strict": True,
-        "debug": False,
+        "security": {
+            "rejectDeprecatedAlgorithm": True,
+            "wantAttributeStatement": False,
+            "wantNameId": True,
+        },
     }
 
-    request_data = saml_request_data(sp, saml_response_b64)
 
-    try:
-        auth = OneLogin_Saml2_Auth(request_data, saml_settings_dict)
-        auth.process_response()
-        errors = auth.get_errors()
-        if errors:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=f"SAML validation failed: {', '.join(errors)}",
-            )
-        if not auth.is_authenticated():
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="SAML authentication failed",
-            )
-        attributes = auth.get_attributes()
-        name_id = auth.get_nameid()
-        email = (
-            name_id
-            if "@" in (name_id or "")
-            else (
-                attributes.get("email", [None])[0]
-                or attributes.get(
-                    "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
-                    [None],
-                )[0]
-                or name_id
-            )
-        )
-        groups = attributes.get("groups", []) or attributes.get(
-            "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups", []
-        )
-        first_name = (attributes.get("firstName", [None]) or [None])[0]
-        last_name = (attributes.get("lastName", [None]) or [None])[0]
+def _signed_status_idp_error(
+    response: Any, saml_settings: Any, request_id: str
+) -> Optional[str]:
+    """For a response whose status is not Success: its ``idp_error``, or None.
 
-        return {
-            "email": email,
-            "name_id": name_id,
-            "attributes": attributes,
-            "groups": groups,
-            "first_name": first_name,
-            "last_name": last_name,
-        }
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise _saml_unreadable(SAML_PARSE_FAILED_DETAIL, exc) from None
-
-
-def _parse_saml_response_stub(
-    config: SSOConfig, saml_response_b64: str
-) -> Dict[str, Any]:
-    """Minimal stub parser used in test environments without python3-saml.
-
-    Attempts to decode the base-64 payload as XML and extract a NameID/email.
-    If the payload is not valid XML, raises 400.
-
-    The stub treats a NameID starting with ``"invalid"`` or ``"expired"``
-    as an error condition (used in unit tests).
-
-    **This function trusts its input completely**: no signature, issuer,
-    audience or expiry is checked, so whoever POSTs the assertion chooses the
-    email it provisions.  It is reachable only through
-    :func:`_require_saml_support`, which permits it in development and test and
-    answers 501 everywhere else.  Never call it directly.
+    Only when the Response element itself carries a signature by the
+    configured IdP, names that IdP as its Issuer and answers *request_id*;
+    otherwise None, and the response is refused as ``sso_failed``. The value
+    is from :data:`SAML_STATUS_IDP_ERRORS` ("" for a code not in it).
     """
-    import base64
-
     try:
-        xml_bytes = base64.b64decode(saml_response_b64)
-        root = ET.fromstring(xml_bytes)
+        signed = response.process_signed_elements()
+        if f"{{{SAMLP_NS}}}Response" not in signed:
+            return None
+        certificate = saml_settings.get_idp_cert()
+        if not certificate or not OneLogin_Saml2_Utils.validate_sign(
+            response.document,
+            certificate,
+            xpath=OneLogin_Saml2_Utils.RESPONSE_SIGNATURE_XPATH,
+            raise_exceptions=False,
+        ):
+            return None
+        if response.get_in_response_to() != request_id:
+            return None
+        issuers = OneLogin_Saml2_XML.query(
+            response.document, "/samlp:Response/saml:Issuer"
+        )
+        idp_entity_id = saml_settings.get_idp_data()["entityId"]
+        if len(issuers) != 1 or (
+            OneLogin_Saml2_XML.element_text(issuers[0]) != idp_entity_id
+        ):
+            return None
+        codes = OneLogin_Saml2_XML.query(
+            response.document,
+            "/samlp:Response/samlp:Status/samlp:StatusCode/samlp:StatusCode",
+        )
+    except Exception:
+        return None
+    value = codes[0].get("Value", "") if codes else ""
+    if not value.startswith(_SAML_STATUS_PREFIX):
+        return ""
+    return SAML_STATUS_IDP_ERRORS.get(value[len(_SAML_STATUS_PREFIX) :], "")
+
+
+def verify_saml_response(
+    config: Any, saml_response_b64: str, request_id: Optional[str]
+) -> Any:
+    """python3-saml's strict validation of a response at *config*'s ACS.
+
+    With *request_id*, the library also refuses a Response or a
+    SubjectConfirmationData whose InResponseTo names another request. Returns
+    the library's response object, verified; everything read from it after
+    this comes from the signed element.
+
+    Refuses with ``sso_failed`` (fixed text; the reason logged, cut to
+    :data:`SAML_LOG_REASON_LIMIT`), except a response whose status is not
+    Success, whose Response element is signed by the configured IdP and which
+    answers *request_id*: ``sso_idp_error``.
+    """
+    sp = saml_service_provider(config.id)
+    try:
+        saml_settings = OneLogin_Saml2_Settings(_saml_validation_settings(config, sp))
+        response = OneLogin_Saml2_Response(saml_settings, saml_response_b64)
     except Exception as exc:
-        raise _saml_unreadable(SAML_DECODE_FAILED_DETAIL, exc) from None
-
-    # Find NameID
-    ns = {
-        "saml": "urn:oasis:names:tc:SAML:2.0:assertion",
-        "samlp": "urn:oasis:names:tc:SAML:2.0:protocol",
-    }
-    name_id_el = root.find(".//saml:NameID", ns)
-    name_id = name_id_el.text if name_id_el is not None else None
-
-    if name_id and name_id.startswith("invalid"):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid SAML assertion signature",
+        raise _saml_refused(f"{type(exc).__name__}: {exc}") from None
+    try:
+        response.is_valid(
+            saml_request_data(sp, saml_response_b64), request_id, raise_exceptions=True
         )
-    if name_id and name_id.startswith("expired"):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="SAML assertion has expired",
+    except Exception as exc:
+        not_success = (
+            isinstance(exc, OneLogin_Saml2_ValidationError)
+            and exc.code == OneLogin_Saml2_ValidationError.STATUS_CODE_IS_NOT_SUCCESS
         )
+        if not_success and request_id is not None:
+            idp_error = _signed_status_idp_error(response, saml_settings, request_id)
+            if idp_error is not None:
+                logger.warning(
+                    "SAML sign-in refused by the identity provider: idp_error=%r "
+                    "request_id=%s",
+                    idp_error,
+                    current_request_id(),
+                )
+                raise SSORefusal(
+                    status.HTTP_400_BAD_REQUEST,
+                    SAML_IDP_STATUS_DETAIL,
+                    SSO_IDP_ERROR,
+                    idp_error=idp_error or None,
+                ) from None
+        raise _saml_refused(f"{type(exc).__name__}: {exc}") from None
+    return response
 
-    email = name_id
+
+def check_saml_assertion(
+    response: Any, sp: SamlServiceProvider, request_id: str
+) -> None:
+    """The checks python3-saml leaves out, on the signed element (``sso_failed``).
+
+    * every AudienceRestriction names this configuration's entity ID, and
+      there is at least one;
+    * there is a bearer SubjectConfirmation, and each one's
+      SubjectConfirmationData carries InResponseTo equal to *request_id*, a
+      Recipient equal to this configuration's ACS URL and a NotOnOrAfter;
+    * the Response's Destination, when present, equals the ACS URL.
+
+    Each comparison is exact. The library compares the Recipient as a
+    substring and the Destination as a prefix, and checks each of these only
+    when it is present.
+    """
+    # _query_assertion is python3-saml's reader of the signed assertion: the
+    # one its own checks and get_nameid() use (response.py:795).
+    restrictions = response._query_assertion(
+        "/saml:Conditions/saml:AudienceRestriction"
+    )
+    if not restrictions:
+        raise _saml_refused("the assertion has no AudienceRestriction")
+    for restriction in restrictions:
+        audiences = [
+            OneLogin_Saml2_XML.element_text(node)
+            for node in OneLogin_Saml2_XML.query(restriction, "./saml:Audience")
+        ]
+        if sp.entity_id not in audiences:
+            raise _saml_refused("an AudienceRestriction does not name this entity ID")
+    confirmations = [
+        node
+        for node in response._query_assertion("/saml:Subject/saml:SubjectConfirmation")
+        if node.get("Method") == SAML_BEARER
+    ]
+    if not confirmations:
+        raise _saml_refused("the assertion has no bearer SubjectConfirmation")
+    for node in confirmations:
+        data = OneLogin_Saml2_XML.query(node, "./saml:SubjectConfirmationData")
+        if len(data) != 1:
+            raise _saml_refused(
+                "a bearer SubjectConfirmation has no single data element"
+            )
+        values = data[0]
+        if values.get("InResponseTo") != request_id:
+            raise _saml_refused(
+                "a SubjectConfirmationData's InResponseTo is not the request's"
+            )
+        if values.get("Recipient") != sp.acs_url:
+            raise _saml_refused(
+                "a SubjectConfirmationData's Recipient is not this ACS URL"
+            )
+        if not values.get("NotOnOrAfter"):
+            raise _saml_refused("a SubjectConfirmationData has no NotOnOrAfter")
+    destination = response.document.get("Destination")
+    if destination is not None and destination != sp.acs_url:
+        raise _saml_refused("the Response's Destination is not this ACS URL")
+
+
+def saml_user_info(response: Any) -> Dict[str, Any]:
+    """The account a verified response asserts, read from its signed element.
+
+    ``email`` is the NameID when it is an address, else the first ``email``
+    attribute (or its claims URI). ``groups`` from the ``groups`` attribute
+    (or its claims URI).
+    """
+    try:
+        name_id = response.get_nameid()
+        attributes = response.get_attributes()
+    except Exception as exc:
+        raise _saml_refused(f"{type(exc).__name__}: {exc}") from None
+    email = (
+        name_id
+        if "@" in (name_id or "")
+        else (
+            attributes.get("email", [None])[0]
+            or attributes.get(
+                "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+                [None],
+            )[0]
+            or name_id
+        )
+    )
+    groups = attributes.get("groups", []) or attributes.get(
+        "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups", []
+    )
+    first_name = (attributes.get("firstName", [None]) or [None])[0]
+    last_name = (attributes.get("lastName", [None]) or [None])[0]
     return {
         "email": email,
         "name_id": name_id,
-        "attributes": {},
-        "groups": [],
-        "first_name": None,
-        "last_name": None,
+        "attributes": attributes,
+        "groups": groups,
+        "first_name": first_name,
+        "last_name": last_name,
     }
 
 
@@ -1089,6 +1555,7 @@ async def exchange_oidc_code(
         )
 
     token_url = _provider_endpoint(config, meta, "token_endpoint")
+    _refuse_unreadable_client_secret(config)
 
     token_params = {
         "grant_type": "authorization_code",

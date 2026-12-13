@@ -44,6 +44,7 @@ def _draft() -> Experiment:
         status=ExperimentStatus.DRAFT,
         correction_method="benjamini_hochberg",
         confidence_level=0.95,
+        coverage_percentage=100,
         created_at=NOW,
         updated_at=NOW,
         visual_config={

@@ -15,6 +15,12 @@ inherited from the base image unless overridden, and the dashboard's base
 (``nginxinc/nginx-unprivileged``) sets both to nginx's repository, so an image
 without its own pair names the wrong project.  Both must equal :data:`SOURCE`.
 
+The API and dashboard images are checked with ``--profile core|full``, which
+their profile label must name.  The flag relay's image
+(``relay/Dockerfile``) is checked with ``--relay``: it has no profile, so it
+must carry no profile label, and it ships the Python SDK (MIT) beside the
+relay (Apache-2.0), so its licence label is :data:`RELAY_LICENSES`.
+
 Input is either the registry's view,
 ``docker buildx imagetools inspect <ref> --format '{{ json .Image }}'``, whose
 shape depends on the manifest:
@@ -47,6 +53,12 @@ PLACEHOLDER_VERSION = "0.0.0+unknown"
 #: Where every published image comes from. Not derived from the repository the
 #: workflow runs in: a fork's build is still this project's code.
 SOURCE = "https://github.com/Controlvar/controlvar"
+
+#: The licence of the API and dashboard images: this project's own code.
+LICENSES = "Apache-2.0"
+#: The flag relay's image: the relay (Apache-2.0) and the Python SDK it
+#: carries (MIT, sdk/python), as an SPDX expression.
+RELAY_LICENSES = "Apache-2.0 AND MIT"
 
 
 def image_configs(data: object) -> list[dict]:
@@ -83,7 +95,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--file", required=True, type=Path, help="The imagetools JSON.")
     parser.add_argument("--version", required=True, help="The version the tag claims.")
-    parser.add_argument("--profile", required=True, choices=["core", "full"])
+    image = parser.add_mutually_exclusive_group(required=True)
+    image.add_argument(
+        "--profile", choices=["core", "full"], help="An API or dashboard image."
+    )
+    image.add_argument(
+        "--relay",
+        action="store_true",
+        help="The flag relay's image: no profile label, and RELAY_LICENSES.",
+    )
     args = parser.parse_args()
 
     if args.version == PLACEHOLDER_VERSION:
@@ -95,9 +115,12 @@ def main() -> int:
         return 1
 
     configs = image_configs(json.loads(args.file.read_text(encoding="utf-8")))
+    # With --relay, args.profile is None, so the profile label must be absent:
+    # the relay's image has none, and one inherited or set by mistake would
+    # say it had.
     wanted = {
         "org.opencontainers.image.version": args.version,
-        "org.opencontainers.image.licenses": "Apache-2.0",
+        "org.opencontainers.image.licenses": RELAY_LICENSES if args.relay else LICENSES,
         "org.opencontainers.image.source": SOURCE,
         "org.opencontainers.image.url": SOURCE,
         "io.experimently.profile": args.profile,

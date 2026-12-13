@@ -400,9 +400,12 @@ def test_an_unknown_domain_goes_back_as_sso_not_configured(browser, dashboard):
     assert params["sso_error"] == "sso_not_configured"
 
 
-def test_a_saml_only_domain_goes_back_as_sso_saml_only(
-    browser, db_session, dashboard, domain
+@pytest.mark.regression
+def test_a_saml_domain_is_sent_to_its_identity_provider(
+    browser, db_session, dashboard, domain, monkeypatch
 ):
+    """`sso_saml_only` is no longer sent: the sign-in starts at the IdP."""
+    monkeypatch.setattr(core_settings, "PUBLIC_BASE_URL", "https://api.example.com")
     db_session.add(
         SSOConfig(
             org_name="SAML Org",
@@ -414,7 +417,11 @@ def test_a_saml_only_domain_goes_back_as_sso_saml_only(
         )
     )
     db_session.commit()
-    assert _error_of(_start(browser, domain))["sso_error"] == "sso_saml_only"
+    resp = _start(browser, domain)
+    assert resp.status_code == 302, resp.text
+    location = resp.headers["location"]
+    assert location.startswith("https://idp.example.com/sso?SAMLRequest="), location
+    assert "sso_saml_only" not in location
 
 
 def test_two_configs_for_one_domain_is_sso_not_configured_and_names_them(

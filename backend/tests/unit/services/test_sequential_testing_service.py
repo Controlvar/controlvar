@@ -207,8 +207,10 @@ class TestAlwaysValidCI:
         The pre-#231 interval also shrank here (0.084 -> 0.078) while stalling
         at 0.0774 however much data arrived, so ``<`` alone proved nothing:
         the widths are pinned (#231).  Since #854 the variance is
-        Agresti-Caffo; the widths are literals computed outside the service
-        (exact fractions for V, 50-digit decimals for the rest):
+        Agresti-Caffo's, since #2513 the larger of it and the pooled one,
+        which at these counts is Agresti-Caffo's; the widths are literals
+        computed outside the service (exact fractions for V, 50-digit
+        decimals for the rest):
 
         * 10/100 vs 15/100: V = 2377/1061208, half-width 0.214846539951513;
         * 100/1000 vs 150/1000: V = 109751/503006004, half-width 0.045272734838509.

@@ -15,6 +15,14 @@
 # dispatch fuzz.yml on its branch, and if a list moved, rebuild it in the same
 # pull request (see .github/dependabot.yml).
 #
+# A release can also change what the same command sends. Since 4.34.0 the
+# coverage phase sends an operation's unmodified valid request first, and
+# Schemathesis stops sending an operation's cases at its first failing check
+# unless it runs with --continue-on-failure, so without that flag an operation
+# whose valid request answers 5xx gets one coverage request (#2419). The fuzz
+# command carries it (_platform.yml's fuzz arm and scripts/fuzz_local.sh), so
+# the rest are sent; a change to that command can move both lists too.
+#
 # A package this file shares with backend/requirements.txt must name the same
 # version there; scripts/check_requirements_lock.py fails the lint job
 # otherwise.

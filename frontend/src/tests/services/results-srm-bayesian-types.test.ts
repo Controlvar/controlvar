@@ -55,6 +55,7 @@ const BAYESIAN_KEYS: Every<BayesianResultsResponse> = {
   is_enabled: true,
   metric_id: true,
   analysis: true,
+  winsorization: true,
   decision: true,
   decision_reason: true,
   variant_results: true,
@@ -64,6 +65,7 @@ const BAYESIAN_KEYS: Every<BayesianResultsResponse> = {
 };
 const BAYESIAN_NULLABLE: Nullable<BayesianResultsResponse> = {
   metric_id: true,
+  winsorization: true,
   decision: true,
   decision_reason: true,
   seed: true,

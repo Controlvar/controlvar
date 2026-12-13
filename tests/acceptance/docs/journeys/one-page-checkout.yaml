@@ -1,0 +1,289 @@
+# One-page checkout: CUPED narrows the interval on a small sample
+# (docs/use-cases/one-page-checkout.md), as its reader follows it (#2381):
+# every step of the page, in the page's order, on the stack demo/setup-local.sh
+# starts (demo-local), with the answer key
+# tests/ground_truth/journeys/one-page-checkout.toml checked by
+# tests/ground_truth/journey_check.py once the history is loaded and the
+# experiment is paused.
+#
+# It is walked by the Quiet demo journeys job of docs-journeys.yml, which walks
+# the journeys tests/ground_truth/journeys/quiet-demo.txt lists, and the Demo
+# journeys job leaves it out. Its first step is the page's ./demo/quiet-local.sh:
+# it stops the three traffic sources setup-local.sh started, checks that none
+# is running, and seeds ShopLab again without its history and with the same app
+# key. The loader refuses an experiment that already has assignments, so that
+# step comes before the load.
+#
+# What it holds:
+# - the history plan (checkout-returning, seed 1, 14 days) is written to /tmp,
+#   outside the checkout, and loaded: 516 checkout shoppers and 244 history
+#   purchases before their assignment;
+# - the checkout experiment, found by a fragment of its name, is paused, and
+#   every read after that is of one frozen state;
+# - the key's one moment, frozen, with the demo administrator's token alone (it
+#   has no evaluation row), ending "3 of 3 assertions passed";
+# - /results uncached: the recommendation and its reason, Purchase not
+#   significant, Order value significant by its permutation test (its p-value
+#   is not held: the test's draws are seeded by the experiment's ids);
+# - the results by device, and the decision written in the experiment's notes;
+# - on the dashboard, signed in as the demo administrator: the Overview's
+#   summary and table, then the CUPED tab's Order value and Purchase rows.
+#
+# Not held: the Bayesian analysis (its draws change with the experiment and the
+# day) and any live tail.
+#
+# Expectations written on 2026-11-30 from the page, the key, the generator
+# (demo/shoplab/simulator/traffic.py), the loader
+# (backend/scripts/load_demo_history.py), the dashboard's source and a run of
+# the product on a development database loaded with the same plan, before the
+# first walk. The CUPED tab's Order value row was written again on 2026-12-10,
+# the same way, once CUPED adjusted a mean metric as well.
+guide: use-cases/one-page-checkout.md
+stack: demo-local
+profile: full
+video: false
+written: 2026-11-30
+steps:
+  - id: quiet
+    doc: before-you-start
+    do:
+      run:
+        command: ./demo/quiet-local.sh
+        up_to_seconds: 300
+    expect:
+      exit: 0
+      output:
+        - No live traffic is running, and ShopLab is seeded again without its history.
+    fail: a traffic source is still running, or ShopLab is not seeded again without its history and with the same app key
+  - id: plan
+    doc: plan
+    do:
+      run:
+        command: python demo/shoplab/simulator/traffic.py --scenario checkout-returning --seed 1 --backfill-days 14 --plan-out /tmp/shoplab-checkout-plan.jsonl
+        up_to_seconds: 300
+    expect:
+      exit: 0
+      output:
+        - 12099 assignments and 43494 events, scenario checkout-returning, seed 1, 14 days from 2026-01-05
+    fail: the traffic generator does not write the checkout-returning plan at seed 1 with its pinned counts
+  - id: load
+    doc: load
+    do:
+      run:
+        command: python backend/scripts/load_demo_history.py --plan /tmp/shoplab-checkout-plan.jsonl
+        up_to_seconds: 600
+    expect:
+      exit: 0
+      output:
+        - 516 assignments, 1862 events (exposures included)
+        - "untagged history: 244 events"
+        - Committed in one transaction
+    fail: the loader refuses the plan, or does not load the checkout's 516 shoppers and the 244 history purchases
+  - id: find
+    doc: pause
+    do:
+      api:
+        method: GET
+        path: /api/v1/experiments/?search=3%20steps%20vs%20one%20page
+        as: admin
+    expect:
+      status: 200
+      json:
+        total: 1
+        items.0.key: shoplab_checkout_flow
+        items.0.status: active
+    save:
+      checkout-id:
+        path: items.0.id
+    fail: the checkout experiment is not found by a fragment of its name, or is not active after the seed
+  - id: pause
+    doc: pause
+    do:
+      api:
+        method: POST
+        path: /api/v1/experiments/{{checkout-id}}/pause
+        as: admin
+    expect:
+      status: 200
+      json:
+        key: shoplab_checkout_flow
+        status: paused
+    fail: the checkout experiment cannot be paused
+  - id: check
+    doc: check
+    do:
+      run:
+        command: |
+          export CONTROLVAR_JOURNEY_TOKEN="$(curl -s -X POST localhost:8000/api/v1/auth/login -H 'content-type: application/json' -d '{"email":"admin@demo.com","password":"Demo1234!"}' | jq -r .access_token)"
+          python tests/ground_truth/journey_check.py tests/ground_truth/journeys/one-page-checkout.toml --moment frozen --api-url http://localhost:8000 --profile full --plan /tmp/shoplab-checkout-plan.jsonl
+        up_to_seconds: 120
+    expect:
+      exit: 0
+      output:
+        - 3 of 3 assertions passed
+    fail: the paused checkout is not at the answer key's frozen moment
+  - id: results
+    doc: overview
+    do:
+      api:
+        method: GET
+        path: /api/v1/results/{{checkout-id}}?use_cache=false
+        as: admin
+    expect:
+      status: 200
+      json:
+        status: paused
+        sample_size_adequate: false
+        srm.warning: false
+        summary.total_users: 516
+        summary.recommendation: CONTINUE_TESTING
+        summary.recommendation_reason: No statistically significant difference on Purchase yet (516 users assigned).
+        metrics.0.metric_name: Purchase
+        metrics.0.variants.1.variant_name: one_page
+        metrics.0.variants.1.statistical_test_used: fisher_exact
+        metrics.0.variants.1.is_significant: false
+        metrics.1.metric_name: Order value
+        metrics.1.variants.1.variant_name: one_page
+        metrics.1.variants.1.statistical_test_used: permutation_t_test
+        metrics.1.variants.1.is_significant: true
+    fail: the paused checkout's recommendation is not to keep testing for the reason the page quotes, or Purchase and Order value are not read as the page says
+  - id: sign-in-page
+    doc: overview
+    do:
+      goto: /login
+    expect:
+      status: 200
+      aria: |
+        - main:
+          - heading "Sign in" [level=1]
+    fail: the dashboard's sign-in page does not answer
+  - id: email
+    doc: overview
+    do:
+      fill:
+        label: Email
+        value: admin@demo.com
+    expect:
+      aria: |
+        - textbox "Email": admin@demo.com
+    fail: there is no Email field to fill
+  - id: password
+    doc: overview
+    do:
+      fill:
+        label: Password
+        value: Demo1234!
+    expect:
+      aria: |
+        - textbox "Password"
+    fail: there is no Password field to fill
+  - id: signed-in
+    doc: overview
+    do:
+      click:
+        role: button
+        name: Sign in
+    expect:
+      url: /experiments
+      aria: |
+        - main:
+          - heading "Experiments" [level=1]
+    fail: admin@demo.com cannot sign in to the dashboard with the page's password
+  - id: overview
+    doc: overview
+    do:
+      goto: /results/{{checkout-id}}
+    expect:
+      status: 200
+      aria: |
+        - main:
+          - 'heading "ShopLab: Checkout flow — 3 steps vs one page" [level=2]'
+          - text: /Continue Testing/
+          - paragraph: Total Users
+          - paragraph: "516"
+          - paragraph: "No statistically significant difference on Purchase yet (516 users assigned)."
+          - paragraph: "Sample ratio check passed: the traffic split matches the allocation (p = 0.54)."
+          - tabpanel:
+            - region "Metric comparison":
+              - table:
+                - rowgroup:
+                  - row /Metric Variant Sample Size/
+                - rowgroup:
+                  - row /standard\(control\) 251 .*51\.92/
+                  - row /one_page 265 .*77\.88/
+                  - row /standard\(control\) 251 56\.97%/
+                  - row /one_page 265 64\.53%/
+    fail: the results page does not show the paused checkout's recommendation, its reason, the sample ratio check or the two metrics' rates and averages the page gives
+  - id: cuped-tab
+    doc: cuped
+    do:
+      click:
+        role: tab
+        name: CUPED (beta)
+    expect:
+      aria: |
+        - tablist "Results sections":
+          - tab "CUPED (beta)" [selected]
+        - tabpanel:
+          - region "CUPED-adjusted results":
+            - heading /CUPED-adjusted results/ [level=3]
+            - paragraph: "Method: CUPED."
+            - table /CUPED-adjusted results. Order value/:
+              - rowgroup:
+                - row /one_page vs standard 265 \/ 251 78\.34 \/ 51\.44 \+26\.90 per user .*−5\.27 to \+59\.07.* \+25\.96 per user 2\.6% 33\.1%/:
+                  - cell:
+                    - status: Not Significant (corrected p=0.101)
+            - table /CUPED-adjusted results. Purchase/:
+              - rowgroup:
+                - row /one_page vs standard 265 \/ 251 64\.85% \/ 56\.63% \+8\.22 percentage points .*\+0\.73 to \+15\.72.* \+7\.56 percentage points 20\.8% 33\.1%/:
+                  - cell:
+                    - status: Significant (corrected p=0.032)
+    fail: the CUPED tab does not show Purchase with CUPED at the page's rates, change, interval, variance reduction and history, or Order value with CUPED at the page's change, interval, variance reduction and p-value
+  - id: devices
+    doc: devices
+    do:
+      api:
+        method: GET
+        path: /api/v1/results/{{checkout-id}}?breakdown=device&use_cache=false
+        as: admin
+    expect:
+      status: 200
+      json:
+        breakdown.dimension: device
+        breakdown.is_exploratory: true
+        breakdown.has_heterogeneous_effects: true
+        breakdown.segments.0.segment_value: desktop
+        breakdown.segments.0.variants.0.variant_name: standard
+        breakdown.segments.0.variants.0.sample_size: 141
+        breakdown.segments.0.variants.0.conversions: 84
+        breakdown.segments.0.variants.1.variant_name: one_page
+        breakdown.segments.0.variants.1.sample_size: 150
+        breakdown.segments.0.variants.1.conversions: 87
+        breakdown.segments.0.variants.1.is_significant: false
+        breakdown.segments.1.segment_value: mobile
+        breakdown.segments.1.variants.0.sample_size: 93
+        breakdown.segments.1.variants.0.conversions: 53
+        breakdown.segments.1.variants.1.sample_size: 97
+        breakdown.segments.1.variants.1.conversions: 71
+        breakdown.segments.1.variants.1.is_significant: false
+        breakdown.segments.2.segment_value: tablet
+        breakdown.segments.2.variants.0.sample_size: 17
+        breakdown.segments.2.variants.0.conversions: 6
+        breakdown.segments.2.variants.1.sample_size: 18
+        breakdown.segments.2.variants.1.conversions: 13
+        breakdown.segments.2.variants.1.is_significant: false
+    fail: the results by device are not the plan's three segments, are not marked exploratory with the varying difference flagged, or find a segment significant
+  - id: note
+    doc: decide
+    do:
+      api:
+        method: POST
+        path: /api/v1/experiments/{{checkout-id}}/metadata
+        as: admin
+        body:
+          notes: "Keep testing: CUPED's interval on Purchase excludes 0 at this sample and the plain one does not, each arm is far below the 2,000 users Purchase needs, and Order value's difference rests on one order."
+    expect:
+      status: 200
+      json:
+        experiment_metadata.notes: "Keep testing: CUPED's interval on Purchase excludes 0 at this sample and the plain one does not, each arm is far below the 2,000 users Purchase needs, and Order value's difference rests on one order."
+    fail: the decision cannot be written in the experiment's notes

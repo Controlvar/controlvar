@@ -1,7 +1,7 @@
 """The flag environment routes are beta in the document the application serves (#2011).
 
 A route that is not marked ``x-stability: beta`` is a stable promise, and the
-snapshot test only warns about a route it does not know. This lists the six
+snapshot test only warns about a route it does not know. This lists the seven
 operations by name: exactly these exist under ``/environments`` and under a
 flag's ``environments``, each is beta, and each has the answers, parameters,
 request body and response its route has.
@@ -24,11 +24,18 @@ FLAG = "/api/v1/feature-flags/{flag_id}/environments"
 ONE = FLAG + "/{environment}"
 PROMOTE = FLAG + "/{target}/promote"
 ENVIRONMENTS = "/api/v1/environments"
+POLICY = ENVIRONMENTS + "/{environment}"
 BATCH = ENVIRONMENTS + "/{environment}/feature-flag-settings"
 
 #: (method, path) -> (answers, response schema, request body schema).
 OPERATIONS = {
     ("get", ENVIRONMENTS): ({"200", "401"}, ["FlagEnvironmentRead"], None),
+    # #2013: a superuser's change of the environment's approval setting.
+    ("put", POLICY): (
+        {"200", "401", "403", "422", "500"},
+        "FlagEnvironmentRead",
+        "FlagEnvironmentPolicyUpdate",
+    ),
     ("get", BATCH): (
         {"200", "401", "403", "422"},
         "EnvironmentFlagSettings",
@@ -175,6 +182,13 @@ def check_the_schemas(document: Dict[str, Any]) -> None:
         "requires_approval",
         "approver_role",
     }
+    # #2013: only the fields sent change, and nothing else is accepted.
+    policy = schemas["FlagEnvironmentPolicyUpdate"]
+    assert policy["additionalProperties"] is False
+    assert "required" not in policy
+    assert set(policy["properties"]) == {"requires_approval", "approver_role"}
+    assert policy["properties"]["requires_approval"]["type"] == "boolean"
+    assert policy["properties"]["approver_role"]["enum"] == ["ADMIN", "DEVELOPER"]
 
 
 # --- the served document --------------------------------------------------------

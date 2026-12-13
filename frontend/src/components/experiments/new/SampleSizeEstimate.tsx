@@ -18,6 +18,7 @@ import {
 import { wizardInputClass } from './fieldStyles';
 import { CorrectionMethod } from '@/types/results';
 import { correctionName } from '@/components/results/shared/analysisSettings';
+import { meanLabelForType } from '@/components/results/shared/resultFormat';
 
 /** The estimate's inputs other than the effect, which lives in the form state. */
 export type EstimatePanelInputs = Omit<EstimateInputs, 'mdePct'>;
@@ -68,6 +69,26 @@ interface SampleSizeEstimateProps {
   confidenceLevel: number;
   /** The experiment's correction: the estimate sends it, and the copy describes the correction the answer applied. */
   correctionMethod: CorrectionMethod;
+  /**
+   * The type of the primary metric (the first metric when none is primary).
+   * For a revenue, count, duration or custom metric the results page plans
+   * from the control's mean and standard deviation per user, so the intro says
+   * so and a note says this estimate plans a conversion rate. Absent, or any
+   * other type, keeps the conversion text.
+   */
+  primaryMetricType?: string;
+}
+
+/** The metric types the results analyse as a mean per assigned user. */
+const MEAN_METRIC_TYPES = new Set(['revenue', 'count', 'duration', 'custom']);
+
+/**
+ * What the results page plans a primary metric of this type on ("revenue per
+ * user", "events per user", ...), or null for a conversion metric, an unknown
+ * type or none: the results page then plans from the control's conversion rate.
+ */
+export function plannedMeanLabel(metricType: string | undefined): string | null {
+  return metricType !== undefined && MEAN_METRIC_TYPES.has(metricType) ? meanLabelForType(metricType) : null;
 }
 
 const pct = (fraction: number) => `${Math.round(fraction * 1000) / 10}%`;
@@ -178,8 +199,10 @@ export function SampleSizeEstimate({
   allocations,
   confidenceLevel,
   correctionMethod,
+  primaryMetricType,
 }: SampleSizeEstimateProps) {
   const variantCount = allocations.length;
+  const meanLabel = plannedMeanLabel(primaryMetricType);
   const { result, problem, loading } = value;
   const inputs: EstimateInputs = { ...value.inputs, mdePct };
   const stale =
@@ -229,10 +252,16 @@ export function SampleSizeEstimate({
       <p className="text-sm text-slate-600" data-testid="estimate-intro">
         The minimum detectable effect you enter is saved with the experiment, and its results page plans
         the sample for it. The rest of this estimate is a guide and is not saved: the results page plans
-        from the control variant&apos;s own conversion rate, at 80% power. This estimate plans at{' '}
-        {pct(estimateSignificance(confidenceLevel))} significance, from the confidence level above, before
-        any correction.
+        from the control variant&apos;s own{' '}
+        {meanLabel === null ? 'conversion rate' : `${meanLabel} and its standard deviation`}, at 80% power.
+        This estimate plans at {pct(estimateSignificance(confidenceLevel))} significance, from the
+        confidence level above, before any correction.
       </p>
+      {meanLabel !== null && (
+        <p className="text-sm text-slate-700" data-testid="estimate-mean-note">
+          This estimate plans a conversion rate; the Sample Size tab plans {meanLabel} once users arrive.
+        </p>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>

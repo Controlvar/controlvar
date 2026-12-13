@@ -43,6 +43,10 @@ count, send them to your server and forward them from there with a server-side k
 JavaScript or Python SDK sends one with `reportError` or `report_error`; `true` from either means
 the report was stored, not that it counts. No other SDK has its own call for it; the OpenFeature providers expose the JavaScript or Python client, which does.
 
+A rollout guardrail's rollback is separate from this rule: it counts the evaluations and events of
+every production key, browser and mobile keys included (see
+[Guardrails](rollouts.md#guardrails-beta)).
+
 `GET /api/v1/metrics/summary` counts errors by the same rule: its `error_rate` leaves out the
 reports that do not count, and its `uncounted_error_count` is the number of them in its period,
 in production.
@@ -70,6 +74,11 @@ Safety monitoring measures production only. A rollback, automatic or manual, cha
 production settings: what this page says a rollback does to a flag is what it does for a
 production key, and the flag's settings in staging and development stay as they were. See
 [Flag environments](environments.md#what-runs-in-production-only).
+
+A rollback never waits for approval, in an environment that
+[requires it](environments.md#approvals-beta) too: the safety monitor's applies at once, and so
+does a superuser's. A production change waiting for approval when a rollback lands then fails when it is
+approved.
 
 ---
 
@@ -262,7 +271,13 @@ carries `default_metrics`, `id`, `created_at` and `updated_at`.
 
 On a database where no settings have been stored, the first read creates them with
 `enable_automatic_rollbacks: false` and no defaults. **Automatic rollbacks are then off until
-a superuser turns them on.**
+a superuser turns them on.** So they are off on a fresh database; the demo seeds turn them on,
+and `seed_streampulse.py` turns them back on.
+
+With them on, a [rollout guardrail](rollouts.md#guardrails-beta) set to `roll_back` can roll a
+flag back too. A rollout guardrail's rollback is separate from the rule in
+[Which errors count](#which-errors-count): it counts the evaluations and events of every
+production key, browser and mobile keys included.
 
 ### Update Global Settings
 
@@ -388,8 +403,9 @@ A rollback, automatic or manual, does one of two things, depending on its target
   whether that user gets the flag. Every user the flag stays on for keeps the value they had,
   from a [split](multi-way.md) or from a rule's own value.
 
-Either way, the flag's active rollout schedules are paused, so a later stage cannot raise the
-percentage again; they stay paused until you resume them.
+Either way, and also when a manual rollback finds nothing to change, the flag's active rollout
+schedules are paused, so a later stage cannot raise the percentage again; they stay paused until
+you resume them.
 
 So the flag's off value is served to every user after a rollback to `0%`, and after a partial
 rollback to the users it removes, while users matched by a targeting rule keep their rule's
@@ -411,6 +427,7 @@ target; use a target of `0` for such a flag.
 | Any metric's current value breaches its `critical_threshold` | Automatic rollback (first breaching metric is named in the reason) |
 | Only `warning_threshold`s are breached | Reported in the check; no rollback |
 | `enable_automatic_rollbacks` is off | Check reports unhealthy; no rollback |
+| A rollout schedule's guardrail set to `roll_back` is breached, with `enable_automatic_rollbacks` on | Rollback to the configuration's `rollback_percentage`, trigger type `guardrail` (see [Guardrails](rollouts.md#guardrails-beta)) |
 
 ---
 
@@ -422,7 +439,10 @@ Every rollback (automatic or manual) is stored in the `safety_rollback_records` 
 own safety configuration, or null for a flag that has none and is checked against the global defaults: a
 rollback does not give such a flag a configuration, so it stays on the defaults. The rollback response includes the
 record's id as `rollback_record_id`. No endpoint lists the records, and the dashboard lists only the
-manual rollbacks made in the current browser session, so query the table for automatic ones.
+manual rollbacks made in the current browser session, so query the table for automatic ones. A
+rollout guardrail's rollback is recorded with trigger type `guardrail`, and its `trigger_reason`
+names the guardrail and the schedule; its `safety_rollback` audit entry is written by
+`system:rollout-scheduler`.
 
 ---
 
@@ -454,8 +474,12 @@ curl -s -X POST "localhost:8000/api/v1/safety/feature-flags/$FLAG_ID/rollback?pe
 The response also carries `feature_flag_id`, `trigger_type` (`manual`), `rollback_record_id`,
 `timestamp` and `details`: the reason, `deactivated`, and `paused_schedules` (the ids of the
 rollout schedules the rollback paused). A rollback that would change nothing returns
-`success: false`, writes nothing, and says why: the flag is archived, the flag is already off,
-or, for a target above 0, its global percentage is already at or below the target.
+`success: false` and says why: the flag is archived, the flag is already off, or, for a target
+above 0, its global percentage is already at or below the target. It keeps no rollback record and
+leaves the flag as it is, but it still pauses the flag's active rollout schedules: the message
+says so, `details` holds `reason` and `paused_schedules`, and the flag's audit history gets one
+`feature_flag_update` entry. With no active schedule, nothing is written and the response has no
+`details`.
 
 A manual rollback changes the same thing as an automatic one (see
 [What a rollback changes](#what-a-rollback-changes)). This one was to `0%`, so the flag is now off:
@@ -474,6 +498,10 @@ It prints `"status": "inactive"` and `"rollout_percentage": 0`.
 ## Re-Enabling After Rollback
 
 After investigating and resolving the root cause, bring the flag back in this order.
+
+After a rollout guardrail's rollback, resuming the schedule does not roll the flag back again:
+the guardrail has acted. To have it act again, pause the schedule and send its `guardrails`
+again (see [Guardrails](rollouts.md#guardrails-beta)).
 
 The percentage the flag had before the rollback is the rollback response's `previous_percentage`
 (50 above). For an automatic rollback, read it from the flag's latest `safety_rollback` audit

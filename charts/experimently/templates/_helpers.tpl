@@ -71,6 +71,20 @@ app.kubernetes.io/component: {{ .component }}
 {{- end }}
 {{- end }}
 
+{{/*
+The flag relay's image: one image for both profiles, so `<appVersion>` with no
+`<profile>-` prefix, and image.tag (a profile's tag) does not apply; or
+`@digest`.
+*/}}
+{{- define "controlvar.relayImage" -}}
+{{- $image := .Values.image.relay }}
+{{- if $image.digest }}
+{{- printf "%s@%s" $image.repository $image.digest }}
+{{- else }}
+{{- printf "%s:%s" $image.repository .Chart.AppVersion }}
+{{- end }}
+{{- end }}
+
 {{/* The host people reach: publicBaseUrl without scheme (and without port). */}}
 {{- define "controlvar.publicHost" -}}
 {{- $u := urlParse (required "publicBaseUrl is required, e.g. https://controlvar.example.com" .Values.publicBaseUrl) }}

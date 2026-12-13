@@ -12,6 +12,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {
@@ -93,6 +94,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {
@@ -174,6 +176,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "mean",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {
@@ -255,6 +258,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "mean",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {
@@ -333,6 +337,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "mean",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {
@@ -411,6 +416,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {
@@ -489,6 +495,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {
@@ -570,6 +577,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {
@@ -651,6 +659,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {
@@ -723,6 +732,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "mean",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {
@@ -795,6 +805,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {
@@ -912,6 +923,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {
@@ -993,6 +1005,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {
@@ -1074,6 +1087,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {
@@ -1155,6 +1169,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {
@@ -1236,6 +1251,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {
@@ -1317,6 +1333,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {
@@ -1434,6 +1451,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {
@@ -1515,6 +1533,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "mean",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {
@@ -1596,6 +1615,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "mean",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {
@@ -1677,6 +1697,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {
@@ -1758,6 +1779,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "mean",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {
@@ -1836,6 +1858,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "mean",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {
@@ -1908,6 +1931,7 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "mean",
+        "winsorization": null,
         "conversion_window_hours": null,
         "variants": [
           {

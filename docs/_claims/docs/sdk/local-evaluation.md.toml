@@ -560,6 +560,21 @@ by = [
 ]
 
 [[unit]]
+text = "The SDKs read schema 1 of the ruleset."
+by = [
+    "test:sdk/python/tests/test_local.py::test_an_unknown_format_discards_and_defers",
+    "test:tests/sdk-contract/test_published_ruleset_schema_2.py::test_every_published_release_refuses_the_schema_2_vectors",
+]
+
+[[unit]]
+text = "Its second format, GET /api/v1/sdk/ruleset?schema=2 (beta), lists such flags, and flags that require other flags, as local entries unless something else makes them remote; no SDK reads it (the ruleset's second format)."
+by = [
+    "test:backend/tests/unit/services/test_sdk_ruleset_vectors_2.py::test_the_flags_schema_2_makes_local_are_these",
+    "test:backend/tests/smoke/test_ruleset_vectors_readers.py::test_exactly_these_files_name_the_schema_2_vectors",
+    "test:tests/sdk-contract/test_published_ruleset_schema_2.py::test_every_published_release_refuses_the_schema_2_vectors",
+]
+
+[[unit]]
 text = "Rollout percentages bucket users exactly as the server does (md5-mod100-v1: the whole MD5 digest of \"{userId}:{flagKey}\" read as a big-endian integer, mod 100)."
 by = [
     "test:sdk/js/__tests__/evaluator.test.ts::is the server bucket: the whole digest, big-endian, mod 100",
@@ -772,6 +787,17 @@ text = "unique users are under-counted: only evaluations made on the server carr
 by = [
     "test:backend/tests/integration/api/test_flag_evaluations_api.py::TestRecording::test_local_counts_add_evaluations_that_carry_no_user_and_no_rule",
     "test:backend/tests/integration/api/test_flag_evaluations_api.py::TestRecording::test_one_row_per_flag_stamped_with_the_server_receive_time",
+]
+
+[[unit]]
+text = "A rollout schedule's guardrail on a flag evaluated locally reads not measured (evaluated_locally) while any count is reported in its window, and a metric-based stage of that schedule holds."
+by = ["test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_locally_evaluated_flag_is_not_measured_and_holds_the_stage"]
+
+[[unit]]
+text = "Unlike an error rate, which reads 0 with no counts, it never reads as no breach."
+by = [
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_not_measured_never_moves_a_metric_based_stage",
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_the_gate_opens_only_on_this_tick_s_no_breach_on_the_stage_measured",
 ]
 
 [[unit]]

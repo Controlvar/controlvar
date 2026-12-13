@@ -1,7 +1,6 @@
 /**
  * The experiment page's "Exclusion group" and "Global holdout" rows, and the
- * note under the header that links to where they are set (#1449, plan-1449
- * #4, #5, #7, #9, #11, #16).
+ * note under the header (#1449, plan-1449 #4, #5, #7, #9, #11, #16; #2282).
  *
  * `GET /api/v1/mutual-exclusion-groups/{id}` and `GET /api/v1/holdout` both
  * check EXPERIMENT CREATE: ADMIN, DEVELOPER, superusers and, in the full
@@ -17,7 +16,6 @@ import { render, screen, waitFor } from '@testing-library/react';
 import axe from 'axe-core';
 import ExperimentDetailPage from '@/pages/experiments/[id]';
 import { ApiError, apiFetch } from '@/services/api';
-import { docsUrl } from '@/services/docs';
 import { Experiment } from '@/types/experiments';
 import { Route, apiError, makeRouter, routedApi } from './helpers/apiMock';
 
@@ -566,29 +564,21 @@ describe('accessibility (axe-core in jsdom; colour contrast is not computable he
 });
 
 describe('the note under the header', () => {
-  it.each(['ADMIN', 'VIEWER'])('says, to %s, where each setting is made, with links that are always underlined', async (role) => {
+  it.each(['ADMIN', 'VIEWER'])('says, to %s, that the analysis settings are fixed once it starts, with no link', async (role) => {
     signIn(role);
     serve();
     await open();
     const note = screen.getByTestId('experiment-api-settings-note');
     // Exclusion groups and the global holdout are no longer named (#1455):
     // their own pages change them, and their rows link there. Guided setup
-    // turns sequential testing on (#1463); only changing it afterwards is
-    // API-only. The sentence is fixed word for word (EM-3), and video 9 pins
-    // the same string.
+    // turns sequential testing on (#1463), and a draft's page turns it on or
+    // off (#2282), so nothing is left that only the API sets; once the
+    // experiment starts nobody can change an analysis setting. The sentence is
+    // fixed word for word, and video 9 pins the same string.
     expect(note.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      "Set through the API, not on this page: turning sequential testing on or off after creation.",
+      'Once the experiment starts, nobody can change its analysis settings. Clone it to use others.',
     );
-    const links = Array.from(note.querySelectorAll('a'));
-    expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
-      ['turning sequential testing on or off after creation', docsUrl('api/sequential-testing', 'turning-it-on')],
-    ]);
-    for (const a of links) {
-      // Blue on slate is 1.09:1, so colour alone cannot mark a link (WCAG 1.4.1).
-      expect(Array.from(a.classList)).toContain('underline');
-      expect(Array.from(a.classList).filter((c) => c.startsWith('hover:'))).toEqual([]);
-      expect(a.getAttribute('target')).toBe('_blank');
-      expect(a.getAttribute('rel')).toBe('noreferrer');
-    }
+    // It links nowhere now; were a link added, it would need the underline the rows' links have.
+    expect(Array.from(note.querySelectorAll('a'))).toEqual([]);
   });
 });

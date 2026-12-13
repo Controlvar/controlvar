@@ -96,8 +96,8 @@ jobs:
       #   core: ServiceAccount, Secret, ConfigMap, api/web/postgres/redis
       #         Services, redis PVC, api/web/redis Deployments, postgres
       #         StatefulSet, Ingress, helm-test Pod                      = 14
-      #   full: ServiceAccount, ConfigMap, api/web Services and
-      #         Deployments, Ingress, PodDisruptionBudget, helm-test Pod =  9
+      #   full: ServiceAccount, ConfigMap, api/web/relay Services and
+      #         Deployments, Ingress, PodDisruptionBudget, helm-test Pod = 11
       - name: kubeconform -strict, exact resource counts
         run: |
           set -euo pipefail
@@ -123,7 +123,7 @@ jobs:
           # The chart's kubeVersion floor, and a current release.
           for k8s in 1.27.0 1.33.0; do
             check charts/experimently/ci/values-core.yaml 14 "$k8s"
-            check charts/experimently/ci/values-full.yaml 9 "$k8s"
+            check charts/experimently/ci/values-full.yaml 11 "$k8s"
           done
 
       - name: Install test dependencies

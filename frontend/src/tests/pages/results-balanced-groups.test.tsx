@@ -205,9 +205,17 @@ interface Setup {
   answer?: () => unknown;
   /** `/results?breakdown=<key>`'s breakdown: by default every user in unknown. */
   breakdown?: (key: string) => unknown;
+  /** `/results`' answer without a breakdown: by default `HEADLINE`. */
+  headline?: unknown;
 }
 
-function install({ balanceWithin = PLATFORM, omitBalance = false, answer, breakdown }: Setup = {}) {
+function install({
+  balanceWithin = PLATFORM,
+  omitBalance = false,
+  answer,
+  breakdown,
+  headline = HEADLINE,
+}: Setup = {}) {
   const experiment: Record<string, unknown> = {
     id: 'exp-1',
     correction_method: 'benjamini_hochberg',
@@ -221,7 +229,7 @@ function install({ balanceWithin = PLATFORM, omitBalance = false, answer, breakd
         path: RESULTS_ROUTE,
         handler: (_p: string, o: ApiFetchOptions) => {
           const key = (o.query as Record<string, unknown> | undefined)?.breakdown;
-          if (typeof key !== 'string') return HEADLINE;
+          if (typeof key !== 'string') return headline;
           return {
             ...HEADLINE,
             breakdown: breakdown
@@ -713,6 +721,56 @@ describe('the notes', () => {
 });
 
 // --- UC12 ---------------------------------------------------------------------
+
+describe('a revenue primary metric', () => {
+  /** The groups of a revenue metric: each row's mean per assigned user. */
+  function revenueGroups() {
+    const meanArm = (id: string, name: string, isControl: boolean, mean: number) => ({
+      ...arm(id, name, isControl, [60, 6]),
+      mean,
+    });
+    return {
+      ...rows('platform', [
+        {
+          segment_value: 'ios',
+          sample_size: 120,
+          variants: [meanArm('ctrl', 'Control', true, 6), meanArm('trt', 'Treatment', false, 7.8)],
+        },
+      ]),
+      metric_id: 'm-1',
+      analysis: 'mean',
+    };
+  }
+  const revenueHeadline = {
+    ...HEADLINE,
+    metrics: [{ ...HEADLINE.metrics[0], metric_name: 'Revenue', metric_type: 'revenue' }],
+  };
+
+  it('heads the groups with revenue per user, shows amounts, and gives no estimate over them', async () => {
+    install({
+      headline: revenueHeadline,
+      answer: () => balanced({ groups: revenueGroups(), overall: null, reason: 'mean_metric' }),
+    });
+    const { table } = await openBalanced();
+    expect(within(table).getByText('Revenue per user')).toBeInTheDocument();
+    expect(within(table).getByText('6.00')).toBeInTheDocument();
+    expect(within(table).getByText('7.80')).toBeInTheDocument();
+    const cells = Array.from(table.querySelectorAll('tbody td')).map((td) => td.textContent ?? '');
+    expect(cells.filter((text) => text.includes('%'))).toEqual([]);
+    expect(screen.getByTestId('balanced-mean-caption')).toBeInTheDocument();
+    expect(screen.getByTestId('balanced-overall-none')).toHaveTextContent(
+      `${OVERALL}: no estimate, because the primary metric is not a conversion.`,
+    );
+    expect(await violations(screen.getByTestId('balanced-groups'))).toEqual([]);
+  });
+
+  it('keeps the groups as they were without `analysis` (an older server)', async () => {
+    install({ headline: revenueHeadline });
+    const { table } = await openBalanced();
+    expect(within(table).getByText('Mean')).toBeInTheDocument();
+    expect(screen.queryByTestId('balanced-mean-caption')).not.toBeInTheDocument();
+  });
+});
 
 describe('axe', () => {
   it('finds no violation in the balanced groups with every note (colour contrast is not computable in jsdom)', async () => {

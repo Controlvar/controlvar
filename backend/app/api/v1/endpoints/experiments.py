@@ -68,6 +68,7 @@ from backend.app.models.experiment import (
 )
 from backend.app.models.user import User, UserRole
 from backend.app.schemas.experiment import (
+    GUARDRAIL_ON_BANDIT_REFUSED,
     ExperimentCreate,
     ExperimentDetailResponse,
     ExperimentListResponse,
@@ -90,7 +91,13 @@ from backend.app.schemas.split_url_config import (
 )
 from backend.app.schemas.storable_text import storable_text_param
 from backend.app.schemas.visual import VISUAL_CONFIG_ERROR, visual_write_problem
-from backend.app.services.analysis_service import AnalysisService
+from backend.app.services.analysis_service import (
+    DAILY_MEAN_BUSY,
+    DAILY_MEAN_BUSY_RESPONSE,
+    DAILY_MEAN_RETRY_AFTER_SECONDS,
+    AnalysisService,
+    DailyMeanBusy,
+)
 from backend.app.services.audit_log_service import AuditLogService
 from backend.app.services.audit_service import (
     AuditService,
@@ -98,12 +105,14 @@ from backend.app.services.audit_service import (
     audit_snapshot,
     record_experiment_change,
 )
+from backend.app.services.experiment_guardrails import guardrails_of
 from backend.app.services.experiment_service import (
     END_DATE_PASSED,
     SORT_BY_COLUMNS,
     AnalysisConfigError,
     EndDatePassedError,
     ExperimentService,
+    RequestFieldError,
     is_experiment_key_conflict,
     record_end_date,
     unarchive_refusal,
@@ -142,6 +151,13 @@ SORT_BY_DESCRIPTION = (
 #: (#523). PAUSED only when targeting is the one field sent; see the route.
 TARGETING_EDITABLE_STATUSES = frozenset(
     {ExperimentStatus.DRAFT, ExperimentStatus.PAUSED}
+)
+
+#: The states in which ``PUT /experiments/{id}`` accepts ``coverage_percentage``
+#: (#1932). ACTIVE and PAUSED only when it is the one field sent, and never
+#: lower than the stored value; see ``_refuse_coverage_change``.
+COVERAGE_EDITABLE_STATUSES = frozenset(
+    {ExperimentStatus.DRAFT, ExperimentStatus.ACTIVE, ExperimentStatus.PAUSED}
 )
 
 #: What ``PUT /experiments/{id}`` refuses to change once the experiment has left
@@ -526,6 +542,66 @@ def _refuse_unbalanceable_update(
     )
 
 
+def _is_bandit(optimization_type: Any) -> bool:
+    """Whether *optimization_type* (sent or stored; null is ``fixed``) is a
+    bandit's."""
+    return (getattr(optimization_type, "value", optimization_type) or "fixed") != (
+        "fixed"
+    )
+
+
+def _guardrail_on_bandit(loc: List[Any]) -> HTTPException:
+    """The 422 for a guardrail on a bandit experiment (#2218), at *loc*."""
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail=[
+            {
+                "loc": ["body", *loc],
+                "msg": GUARDRAIL_ON_BANDIT_REFUSED,
+                "type": "value_error",
+            }
+        ],
+    )
+
+
+def _refuse_guardrail_on_bandit_create(experiment_in: ExperimentCreate) -> None:
+    """Refuse a new bandit experiment with a metric guardrail (#2218): 422
+    at the first metric's ``guardrail``."""
+    if not _is_bandit(experiment_in.optimization_type):
+        return
+    for index, metric in enumerate(experiment_in.metrics or []):
+        if metric.guardrail is not None:
+            raise _guardrail_on_bandit(["metrics", index, "guardrail"])
+
+
+def _refuse_guardrail_on_bandit_update(
+    db: Session, experiment: Experiment, experiment_in: ExperimentUpdate, fields_sent
+) -> None:
+    """Refuse an update whose result is a bandit experiment with a metric
+    guardrail (#2218), whatever the experiment's status: a bandit sent to an
+    experiment whose stored metrics have one (422 at ``optimization_type``),
+    or metrics with one sent to a bandit (422 at the first one's
+    ``guardrail``). The result is what the request sent, and what is stored
+    for what it left out. Only a request that sends ``metrics`` or
+    ``optimization_type`` is judged."""
+    if not fields_sent & {"metrics", "optimization_type"}:
+        return
+    if "optimization_type" in fields_sent:
+        optimization_type = experiment_in.optimization_type
+    else:
+        optimization_type = experiment.optimization_type
+    if not _is_bandit(optimization_type):
+        return
+    if "metrics" in fields_sent and experiment_in.metrics is not None:
+        for index, metric in enumerate(experiment_in.metrics):
+            if metric.guardrail is not None:
+                raise _guardrail_on_bandit(["metrics", index, "guardrail"])
+        return
+    stored = [metric.id for metric in experiment.metric_definitions or []]
+    if guardrails_of(db, stored):
+        raise _guardrail_on_bandit(["optimization_type"])
+
+
 def _end_transaction_on_refusal(db: Session) -> None:
     """Roll *db* back as a 4xx is raised, so a row read for update is freed at
     once (#1545). Defence in depth: with production's async ``get_db``,
@@ -541,8 +617,8 @@ def _end_transaction_on_refusal(db: Session) -> None:
         )
 
 
-#: How long PUT /{experiment_id} with visual_config, and PUT
-#: /{experiment_id}/schedule with a start date, wait for another transaction's
+#: How long PUT /{experiment_id} with visual_config or coverage_percentage, and
+#: PUT /{experiment_id}/schedule with a start date, wait for another transaction's
 #: hold on the experiment's row (``_read_row_for_update``) before they give up
 #: with a database error (a 500). The bound and the pattern are users.py's
 #: (``SUPERUSER_LOCK_TIMEOUT``): these handlers run on the API's event loop, so
@@ -589,11 +665,66 @@ def _refuse_fields_fixed_after_draft(
             )
 
 
+def _refuse_coverage_change(experiment: Experiment, coverage: int, alone: bool) -> None:
+    """400 when *experiment*, as read, may not take traffic coverage
+    *coverage* (#1932). *alone* is whether ``coverage_percentage`` is the one
+    field the client sent. For every role, a superuser included:
+
+    * DRAFT: any value, with any other fields;
+    * ACTIVE or PAUSED: only alone, and not lower than the stored value (an
+      equal value is accepted): people already in keep their variant, so a
+      lower value would take nobody out;
+    * COMPLETED or ARCHIVED: refused.
+
+    The route runs it on the row it first read, before the role guard, and
+    again on the row read for update, so a start, completion or raise
+    committed in between decides the answer."""
+    state = experiment.status.value
+    if experiment.status not in COVERAGE_EDITABLE_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "coverage_percentage can be changed only while the experiment "
+                f"is draft, active or paused; it is {state}."
+            ),
+        )
+    if experiment.status == ExperimentStatus.DRAFT:
+        return
+    if not alone:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"While the experiment is {state}, coverage_percentage can be "
+                "changed only on its own; send it without other fields."
+            ),
+        )
+    if coverage < experiment.coverage_percentage:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "coverage_percentage can only be raised once the experiment has "
+                f"started; it is {experiment.coverage_percentage}. People "
+                "already in the experiment keep their variant, so a lower value "
+                "would take nobody out. Pause or complete the experiment to "
+                "stop enrolling."
+            ),
+        )
+
+
 def _visual_refusal(loc: List[Any], message: str, error_type: str) -> HTTPException:
     """A 422 in the shape of a request-validation error, at *loc*."""
     return HTTPException(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         detail=[{"loc": ["body", *loc], "msg": message, "type": error_type}],
+    )
+
+
+def _field_refusal(error: RequestFieldError) -> HTTPException:
+    """The service's refusal of a request field, as a request-validation
+    error at the field it names."""
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail=[{"loc": list(error.loc), "msg": error.msg, "type": error.type}],
     )
 
 
@@ -861,8 +992,9 @@ async def create_experiment(
         ExperimentResponse: The created experiment
 
     Raises:
-        HTTPException 422: If the experiment data is invalid, or `status` is
-            anything other than `draft`
+        HTTPException 422: If the experiment data is invalid, `status` is
+            anything other than `draft`, or a bandit experiment has a metric
+            guardrail
         HTTPException: If creation fails
     """
     # Role decides, not the username: this used to gate on the substring
@@ -880,6 +1012,9 @@ async def create_experiment(
         raise _refuse_status(STATUS_ON_CREATE)
 
     _reject_unroutable_split_url(getattr(experiment_in, "experiment_type", None))
+
+    # A bandit has no metric guardrail (#2218).
+    _refuse_guardrail_on_bandit_create(experiment_in)
 
     # Every segment the rules name exists and is active (#440).
     refuse_unusable_segments(db, experiment_in.targeting_rules)
@@ -903,10 +1038,13 @@ async def create_experiment(
                 experiment_data["status"] = "draft"
 
         # Create experiment
-        experiment = experiment_service.create_experiment(
-            obj_in=ExperimentCreate(**experiment_data),
-            user_id=current_user.id,  # Add the user_id parameter
-        )
+        try:
+            experiment = experiment_service.create_experiment(
+                obj_in=ExperimentCreate(**experiment_data),
+                user_id=current_user.id,  # Add the user_id parameter
+            )
+        except RequestFieldError as err:
+            raise _field_refusal(err) from None
 
         # Compliance audit logging (non-fatal)
         try:
@@ -1155,6 +1293,14 @@ async def update_experiment(
       when the value equals the stored one; pause the experiment first.
       People already assigned keep their variant; the new rules apply to
       people not yet in the experiment once it is resumed.
+    - Traffic coverage (`coverage_percentage`, beta), for every role that may
+      update, a superuser no more than the others: on a DRAFT, any value
+      with other fields; on an ACTIVE or PAUSED experiment it must be the
+      only field in the request and may only be raised (an equal value is
+      accepted); on a COMPLETED or ARCHIVED experiment it is refused. People
+      already in the experiment keep their variant. The rule is checked again
+      on the experiment as stored when the change is written, so a start,
+      completion or raise that lands first is not overwritten.
 
     `status` is not changed by an update, for any role including superusers.
     A `status` equal to the current one is accepted and changes nothing, so an
@@ -1175,10 +1321,13 @@ async def update_experiment(
             experiments. This is checked before the experiment's state.
         HTTPException 400: If the experiment's state does not allow the change
             (the detail names the state): any change to a non-DRAFT experiment
-            by a non-superuser, other than targeting alone on a PAUSED one;
+            by a non-superuser, other than targeting alone on a PAUSED one or
+            `coverage_percentage` alone on an ACTIVE or PAUSED one;
             targeting outside DRAFT or PAUSED; targeting with other fields on
-            a PAUSED experiment; variants, metrics, `balance_within` or an
-            analysis setting outside DRAFT
+            a PAUSED experiment; `coverage_percentage` on a COMPLETED or
+            ARCHIVED experiment, with other fields on an ACTIVE or PAUSED
+            one, or lower than the stored value there; variants, metrics,
+            `balance_within` or an analysis setting outside DRAFT
         HTTPException 404: If the experiment doesn't exist
         HTTPException 422: If `targeting_rules` is not a valid rule set,
             `status` differs from the experiment's current status, the
@@ -1194,6 +1343,9 @@ async def update_experiment(
             a result in which page changes sit on the control or on an
             experiment without `visual_config`, a goal's event_name is no
             metric's, or a split URL experiment has `visual_config`.
+            Also (#2218), in any status: a request sending `metrics` or
+            `optimization_type` whose result is a bandit experiment with a
+            metric guardrail.
 
     A variant sent without `visual_changes` keeps the page changes stored
     for the variant of the same name; `visual_changes: null` removes them.
@@ -1224,8 +1376,9 @@ async def _apply_experiment_update(
     ``visual editor session <8 hex>``); nothing else.
     """
     try:
-        # Get experiment. A request that sends visual_config reads the row
-        # again, for update, once the role and state checks below have passed.
+        # Get experiment. A request that sends visual_config or
+        # coverage_percentage reads the row again, for update, once the role
+        # and state checks below have passed.
         experiment = db.query(Experiment).filter(Experiment.id == experiment_id).first()
         if not experiment:
             raise HTTPException(
@@ -1268,11 +1421,28 @@ async def _apply_experiment_update(
             fields_sent == {"targeting_rules"}
         )
 
+        # Traffic coverage by state (#1932), for every role including the
+        # superuser, and before the guard below, so a role that may raise it
+        # on a running experiment hears this rule rather than that guard's.
+        # Keyed on the fields SENT, exactly, as targeting's is: alone means
+        # the request names no other field, ``status`` included.
+        sends_coverage = "coverage_percentage" in fields_sent
+        coverage_alone = fields_sent == {"coverage_percentage"}
+        if sends_coverage:
+            _refuse_coverage_change(
+                experiment, experiment_in.coverage_percentage, coverage_alone
+            )
+        running_coverage_only = coverage_alone and experiment.status in (
+            COVERAGE_EDITABLE_STATUSES
+        )
+
         # Prevent updates to non-draft experiments unless user is superuser;
-        # a PAUSED experiment's targeting, sent on its own, is the exception.
+        # a PAUSED experiment's targeting, sent on its own, and an ACTIVE or
+        # PAUSED experiment's coverage, sent on its own, are the exceptions.
         if (
             experiment.status != ExperimentStatus.DRAFT
             and not paused_targeting_only
+            and not running_coverage_only
             and not current_user.is_superuser
         ):
             raise HTTPException(
@@ -1329,7 +1499,13 @@ async def _apply_experiment_update(
         # read here is a draft or the request is refused: visual_config is
         # fixed outside draft. No await may come between this read and the
         # commit; a refusal rolls back at once (the except below).
-        if "visual_config" in fields_sent:
+        # A request that sends coverage_percentage reads it the same way and
+        # runs the WHOLE coverage rule again on that row (#1932): status,
+        # alone, not lower. Re-checking only FIXED_AFTER_DRAFT would let a
+        # stale raise store a value below one committed since, a draft's value
+        # land on an experiment /start has just started, and a completed
+        # experiment's coverage change.
+        if "visual_config" in fields_sent or sends_coverage:
             experiment = _read_row_for_update(db, experiment_id)
             if not experiment:
                 raise HTTPException(
@@ -1337,6 +1513,10 @@ async def _apply_experiment_update(
                     detail="Experiment not found",
                 )
             _refuse_fields_fixed_after_draft(experiment, update_data)
+            if sends_coverage:
+                _refuse_coverage_change(
+                    experiment, experiment_in.coverage_percentage, coverage_alone
+                )
 
         # A visual draft keeps its visual settings, a dated draft cannot
         # become visual, and the design that results follows the visual rules
@@ -1351,6 +1531,10 @@ async def _apply_experiment_update(
         # A balanced experiment is not a bandit, not a split URL experiment,
         # and its shares are multiples of 5 (#448), on the result too.
         _refuse_unbalanceable_update(experiment, experiment_in, fields_sent)
+
+        # A bandit has no metric guardrail (#2218), whatever the status: the
+        # superuser reaches here on an active experiment too.
+        _refuse_guardrail_on_bandit_update(db, experiment, experiment_in, fields_sent)
 
         # Every segment a draft is set to balance within exists and is
         # active (#448).
@@ -1388,6 +1572,8 @@ async def _apply_experiment_update(
                     }
                 ],
             )
+        except RequestFieldError as err:
+            raise _field_refusal(err) from None
 
         # Compliance audit logging (non-fatal)
         try:
@@ -2514,6 +2700,7 @@ async def clone_experiment(
     response_model=List[Dict[str, Any]],
     summary="Get daily experiment results",
     response_description="Returns the experiment results by day",
+    responses={503: {"description": DAILY_MEAN_BUSY_RESPONSE}},
 )
 async def get_daily_experiment_results(
     experiment_id: UUID = Path(
@@ -2537,12 +2724,21 @@ async def get_daily_experiment_results(
     This is useful for visualizing how the experiment is performing over time
     and identifying any temporal patterns or anomalies.
 
+    Each metric carries ``analysis``, as ``GET /results`` names it. For a
+    revenue, count, duration or custom metric (``analysis`` ``"mean"``) each
+    variant also carries ``mean`` and ``cumulative_mean``, read from the
+    values per user as ``GET /results/{id}/daily`` defines its points. Such
+    a metric is computed by one request at a time per API process; another
+    answers 503 with ``Retry-After``, which is not cached.
+
     Returns:
         List[Dict[str, Any]]: List of daily result objects
 
     Raises:
         HTTPException 400: If the experiment has no data or is in DRAFT status
         HTTPException 403: If the caller's role does not hold READ on experiments
+        HTTPException 503: While another daily series of a mean metric is
+            being computed in this process
     """
     try:
         # The lookup, the 404, 403 and DRAFT checks and the analysis run in the
@@ -2564,6 +2760,14 @@ async def get_daily_experiment_results(
         try:
             results = await run_in_threadpool(
                 _daily_results, experiment_id, metric_id, db
+            )
+        except DailyMeanBusy:
+            # A busy slot is a 503 with Retry-After, never a 500, logs no
+            # traceback, and is raised before the cache is written.
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=DAILY_MEAN_BUSY,
+                headers={"Retry-After": str(DAILY_MEAN_RETRY_AFTER_SECONDS)},
             )
         except ValueError as e:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
@@ -3048,6 +3252,9 @@ async def trigger_schedule_processing(
     This is an admin-only endpoint that runs the scheduler process to:
     1. Activate experiments that have reached their start_date
     2. Complete experiments that have reached their end_date
+    3. Check the guardrails of active experiments (beta): a breached
+       guardrail whose action is pause pauses its experiment, and each new
+       breach or not-measured reason is alerted
 
     The processing happens in a background task to avoid blocking the response.
 
@@ -3093,8 +3300,8 @@ async def preview_split_url_assignment(
     their stored variant if they have one, else the variant a new visitor with
     that id would get (the bandit weights for a bandit experiment, else the
     traffic allocation). It checks no eligibility rule: a visitor the global
-    holdout, mutual exclusion or targeting would keep out is served the
-    control page by POST /api/v1/tracking/split-url/assign instead.
+    holdout, mutual exclusion, targeting or traffic coverage would keep out is
+    served the control page by POST /api/v1/tracking/split-url/assign instead.
 
     For ADMIN and DEVELOPER users (and superusers). A deployment without split
     URL testing (the core profile) answers 501.

@@ -179,8 +179,9 @@ DOCS_TESTS = (
     "backend/tests/unit/scripts/test_doc_examples.py",
     # docs/self-hosting/kubernetes.md against chart_kind.sh; stdlib only.
     "backend/tests/unit/scripts/test_guide_blocks.py",
-    # Includes test_dashboard_and_api.py, which reads frontend/src as well as
-    # docs/: a docs-only change to its table must still meet the dashboard.
+    # Includes test_dashboard_and_api.py, which reads frontend/src (and, in the
+    # full profile, modules/frontend/src) as well as docs/: a docs-only change
+    # to its table must still meet the dashboard.
     "backend/tests/unit/docs/",
     "backend/tests/smoke/test_openapi_snapshot.py",
     "backend/tests/smoke/test_version_sources.py",
@@ -259,6 +260,9 @@ NOT_DOCS_TESTS = {
     "backend/tests/smoke/test_alias_route_in_snapshot.py": "docs/api only",
     # Reads only the two docs/api/ OpenAPI snapshots (same reason as above).
     "backend/tests/smoke/test_flag_environment_routes_in_snapshot.py": "docs/api only",
+    # Reads only the two docs/api/ OpenAPI snapshots, docs/api/stability.md and
+    # frontend/src/tests/fixtures/openapi.json (same reason as above).
+    "backend/tests/smoke/test_metric_library_routes_in_snapshot.py": "docs/api only",
     # Reads only docs/api/openapi-v1.full.json and demo/*/src, to hold the
     # routes the demo apps print to the live document (same reason as above).
     "backend/tests/unit/scripts/test_demo_routes_in_snapshot.py": "docs/api only",
@@ -324,6 +328,14 @@ NOT_DOCS_TESTS = {
     # Builds its own base and head trees in tmp_path with pages such as
     # "docs/a.md" for scripts/removed_units.py; opens no file under docs/.
     "backend/tests/unit/scripts/test_removed_units.py": "fixture strings only",
+    # Hands scripts/fuzz_gate.py diff TEXTS that name pages such as
+    # "docs/guides/user-guide.md", and commits pages such as "docs/page.md"
+    # to a repository of its own in tmp_path; opens no file under docs/. It
+    # reads a section of CONTRIBUTING.md, which is never docs-only
+    # (scripts/classify_changes.py), so a change to it runs this test.
+    "backend/tests/unit/scripts/test_fuzz_gate.py": (
+        "fixture strings only; a CONTRIBUTING.md section"
+    ),
     # Names made-up pages such as "docs/a.md" in its fixtures; it reads the
     # registries only to compare scripts/rc_evidence.py's reading of them with
     # scripts/doc_claims.py's own, and test_doc_claims.py (DOCS_TESTS) holds
@@ -374,6 +386,10 @@ NOT_DOCS_TESTS = {
     # the same check (scripts/check_legacy_name.py) on every pull request,
     # docs-only ones too.
     "backend/tests/smoke/test_legacy_name.py": "the lint job runs the same check",
+    # Holds the ground-truth library's CUPED copy to the docs runner's CUPED
+    # oracles, imported from tests/acceptance/docs/docs_runner (a path with a
+    # quoted "docs" segment); it opens no page.
+    "backend/tests/unit/ground_truth/test_journey_cuped.py": "imports tests/acceptance/docs/docs_runner, never docs-only; reads nothing under docs/",
 }
 # A Jest test that reads docs/ runs on a docs-only change as its Python twin
 # (JEST_TWINS below).

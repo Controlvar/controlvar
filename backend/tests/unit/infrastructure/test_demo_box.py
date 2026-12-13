@@ -937,9 +937,17 @@ DEMO_SETTINGS = (
 
 
 def test_every_service_rotates_its_log():
-    base = _yaml(REPO_ROOT / "deploy" / "compose" / "compose.yml")["services"]
+    # The services the demo box starts: not the flag relay, which is in a
+    # Compose profile of its own that the box never turns on.
+    base = {
+        name
+        for name, service in _yaml(REPO_ROOT / "deploy" / "compose" / "compose.yml")[
+            "services"
+        ].items()
+        if not service.get("profiles")
+    }
     overlay = _yaml(OVERLAY)["services"]
-    assert set(base) <= set(overlay), "a production service the overlay leaves alone"
+    assert base <= set(overlay), "a production service the overlay leaves alone"
     for name, service in overlay.items():
         assert service.get("logging") == {
             "driver": "json-file",

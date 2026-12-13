@@ -1,0 +1,597 @@
+{
+ "jobs": [
+  {
+   "completed_at": "2026-11-01T22:53:10Z",
+   "conclusion": "success",
+   "head_sha": "ab7d75f083443a377f6c7730a27e237fd1446cf3",
+   "html_url": "https://github.com/Controlvar/controlvar/actions/runs/41349510973/job/124991689006",
+   "id": 124991689006,
+   "name": "viewer / fuzz (full)",
+   "run_attempt": 2,
+   "run_id": 41349510973,
+   "started_at": "2026-11-01T21:56:30Z",
+   "status": "completed",
+   "steps": [
+    {
+     "conclusion": "success",
+     "name": "Set up job",
+     "number": 1,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Initialize containers",
+     "number": 2,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Skipped",
+     "number": 3,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Run actions/checkout@v7",
+     "number": 4,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Make the core profile real",
+     "number": 5,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Set up Python",
+     "number": 6,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Set up Node.js",
+     "number": 7,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Set up Go",
+     "number": 8,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Set up Java",
+     "number": 9,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Set up Ruby",
+     "number": 10,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Set up PHP",
+     "number": 11,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Set up .NET",
+     "number": 12,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Install backend dependencies",
+     "number": 13,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Install module dependencies",
+     "number": 14,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Install SDK dependencies",
+     "number": 15,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Install the fuzzer",
+     "number": 16,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Create the schema",
+     "number": 17,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Apply seeds",
+     "number": 18,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Start the API",
+     "number": 19,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Assert the running profile",
+     "number": 20,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Run suite",
+     "number": 21,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Backend log (on failure)",
+     "number": 22,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Post Set up Python",
+     "number": 42,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Post Run actions/checkout@v7",
+     "number": 43,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Stop containers",
+     "number": 44,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Complete job",
+     "number": 45,
+     "status": "completed"
+    }
+   ]
+  },
+  {
+   "completed_at": "2026-11-01T20:58:40Z",
+   "conclusion": "success",
+   "head_sha": "ab7d75f083443a377f6c7730a27e237fd1446cf3",
+   "html_url": "https://github.com/Controlvar/controlvar/actions/runs/41349510973/job/124991690615",
+   "id": 124991690615,
+   "name": "seed",
+   "run_attempt": 2,
+   "run_id": 41349510973,
+   "started_at": "2026-11-01T20:58:38Z",
+   "status": "completed",
+   "steps": [
+    {
+     "conclusion": "success",
+     "name": "Set up job",
+     "number": 1,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Run set -euo pipefail",
+     "number": 2,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Complete job",
+     "number": 3,
+     "status": "completed"
+    }
+   ]
+  },
+  {
+   "completed_at": "2026-11-01T21:06:07Z",
+   "conclusion": "success",
+   "head_sha": "ab7d75f083443a377f6c7730a27e237fd1446cf3",
+   "html_url": "https://github.com/Controlvar/controlvar/actions/runs/41349510973/job/124991714214",
+   "id": 124991714214,
+   "name": "sdk / fuzz (full)",
+   "run_attempt": 2,
+   "run_id": 41349510973,
+   "started_at": "2026-11-01T20:59:02Z",
+   "status": "completed",
+   "steps": [
+    {
+     "conclusion": "success",
+     "name": "Set up job",
+     "number": 1,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Initialize containers",
+     "number": 2,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Skipped",
+     "number": 3,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Run actions/checkout@v7",
+     "number": 4,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Make the core profile real",
+     "number": 5,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Set up Python",
+     "number": 6,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Set up Node.js",
+     "number": 7,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Set up Go",
+     "number": 8,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Set up Java",
+     "number": 9,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Set up Ruby",
+     "number": 10,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Set up PHP",
+     "number": 11,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Set up .NET",
+     "number": 12,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Install backend dependencies",
+     "number": 13,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Install module dependencies",
+     "number": 14,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Install SDK dependencies",
+     "number": 15,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Install the fuzzer",
+     "number": 16,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Create the schema",
+     "number": 17,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Apply seeds",
+     "number": 18,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Start the API",
+     "number": 19,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Assert the running profile",
+     "number": 20,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Run suite",
+     "number": 21,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Backend log (on failure)",
+     "number": 22,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Post Set up Python",
+     "number": 42,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Post Run actions/checkout@v7",
+     "number": 43,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Stop containers",
+     "number": 44,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Complete job",
+     "number": 45,
+     "status": "completed"
+    }
+   ]
+  },
+  {
+   "completed_at": "2026-11-01T21:55:08Z",
+   "conclusion": "success",
+   "head_sha": "ab7d75f083443a377f6c7730a27e237fd1446cf3",
+   "html_url": "https://github.com/Controlvar/controlvar/actions/runs/41349510973/job/124991726541",
+   "id": 124991726541,
+   "name": "superuser / fuzz (full)",
+   "run_attempt": 2,
+   "run_id": 41349510973,
+   "started_at": "2026-11-01T20:58:55Z",
+   "status": "completed",
+   "steps": [
+    {
+     "conclusion": "success",
+     "name": "Set up job",
+     "number": 1,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Initialize containers",
+     "number": 2,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Skipped",
+     "number": 3,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Run actions/checkout@v7",
+     "number": 4,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Make the core profile real",
+     "number": 5,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Set up Python",
+     "number": 6,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Set up Node.js",
+     "number": 7,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Set up Go",
+     "number": 8,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Set up Java",
+     "number": 9,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Set up Ruby",
+     "number": 10,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Set up PHP",
+     "number": 11,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Set up .NET",
+     "number": 12,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Install backend dependencies",
+     "number": 13,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Install module dependencies",
+     "number": 14,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Install SDK dependencies",
+     "number": 15,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Install the fuzzer",
+     "number": 16,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Create the schema",
+     "number": 17,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Apply seeds",
+     "number": 18,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Start the API",
+     "number": 19,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Assert the running profile",
+     "number": 20,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Run suite",
+     "number": 21,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Backend log (on failure)",
+     "number": 22,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Post Set up Python",
+     "number": 42,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Post Run actions/checkout@v7",
+     "number": 43,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Stop containers",
+     "number": 44,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Complete job",
+     "number": 45,
+     "status": "completed"
+    }
+   ]
+  },
+  {
+   "completed_at": "2026-11-01T22:53:18Z",
+   "conclusion": "success",
+   "head_sha": "ab7d75f083443a377f6c7730a27e237fd1446cf3",
+   "html_url": "https://github.com/Controlvar/controlvar/actions/runs/41349510973/job/125006170068",
+   "id": 125006170068,
+   "name": "API fuzzing issue",
+   "run_attempt": 2,
+   "run_id": 41349510973,
+   "started_at": "2026-11-01T22:53:13Z",
+   "status": "completed",
+   "steps": [
+    {
+     "conclusion": "success",
+     "name": "Set up job",
+     "number": 1,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Run actions/checkout@v7",
+     "number": 2,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Decide and render",
+     "number": 3,
+     "status": "completed"
+    },
+    {
+     "conclusion": "skipped",
+     "name": "Post to the fuzz-failure issue",
+     "number": 4,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Post Run actions/checkout@v7",
+     "number": 8,
+     "status": "completed"
+    },
+    {
+     "conclusion": "success",
+     "name": "Complete job",
+     "number": 9,
+     "status": "completed"
+    }
+   ]
+  }
+ ],
+ "total_count": 5
+}

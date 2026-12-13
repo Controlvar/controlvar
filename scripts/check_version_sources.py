@@ -27,10 +27,11 @@ them can drift *silently*:
   ``<profile>-<appVersion>``.  release-please updates both lines only because
   each carries an ``x-release-please-version`` marker; a lost marker is a
   silent no-op on its side, so it is caught here.
-* the two published-image lines of ``deploy/compose/compose.yml`` -- what a
-  self-hoster who downloads that file at a tag actually runs.  release-please
-  rewrites them (``x-release-please-version``); a line it missed would start
-  the previous release with no error anywhere.
+* the three published-image lines of ``deploy/compose/compose.yml`` (the api,
+  the dashboard and the flag relay) -- what a self-hoster who downloads that
+  file at a tag actually runs.  release-please rewrites them
+  (``x-release-please-version``); a line it missed would start the previous
+  release with no error anywhere.
 * the git tag, when run with ``--expect`` (the release workflow passes the tag
   it is building, so a tag that does not match the tree never becomes images).
 
@@ -204,10 +205,18 @@ PRODUCTION_COMPOSE = "deploy/compose/compose.yml"
 COMPOSE_IMAGES = {
     "api": "ghcr.io/controlvar/controlvar",
     "web": "ghcr.io/controlvar/controlvar-web",
+    "relay": "ghcr.io/controlvar/controlvar-relay",
 }
 COMPOSE_IMAGE_LINE_RE = re.compile(
     r"^\s*image:\s*(?P<repo>ghcr\.io/controlvar/controlvar(?:-web)?)"
     r":\$\{EXPERIMENTLY_PROFILE:-core\}-(?P<version>[^\s#]+)"
+    r"\s+# x-release-please-version\s*$"
+)
+#: The flag relay's image has no profile, so its line is the repository and the
+#: literal version alone, followed by the marker.
+COMPOSE_RELAY_LINE_RE = re.compile(
+    r"^\s*image:\s*(?P<repo>ghcr\.io/controlvar/controlvar-relay)"
+    r":(?P<version>[^\s#$]+)"
     r"\s+# x-release-please-version\s*$"
 )
 
@@ -229,13 +238,14 @@ def read_compose_image_versions() -> dict[str, str]:
             continue
         if line.lstrip().startswith("#"):
             continue
-        match = COMPOSE_IMAGE_LINE_RE.match(line)
+        match = COMPOSE_IMAGE_LINE_RE.match(line) or COMPOSE_RELAY_LINE_RE.match(line)
         if not match or match["repo"] not in found:
             raise AssertionError(
                 f"{PRODUCTION_COMPOSE}:{number} is not "
                 "`image: ghcr.io/controlvar/controlvar[-web]:"
-                "${EXPERIMENTLY_PROFILE:-core}-X.Y.Z # x-release-please-version`: "
-                f"{line.strip()!r}"
+                "${EXPERIMENTLY_PROFILE:-core}-X.Y.Z # x-release-please-version` "
+                "or `image: ghcr.io/controlvar/controlvar-relay:X.Y.Z "
+                f"# x-release-please-version`: {line.strip()!r}"
             )
         found[match["repo"]].append(match["version"])
     versions: dict[str, str] = {}
@@ -273,6 +283,9 @@ def main() -> int:
         ],
         f"{PRODUCTION_COMPOSE} (web image)": lambda: read_compose_image_versions()[
             "web"
+        ],
+        f"{PRODUCTION_COMPOSE} (relay image)": lambda: read_compose_image_versions()[
+            "relay"
         ],
     }
 
@@ -316,7 +329,7 @@ def main() -> int:
     version = found["VERSION"]
 
     # The compose lines and Chart.yaml's appVersion are image tags, and the
-    # chart's version is the name of the packaged chart, so all four must be
+    # chart's version is the name of the packaged chart, so all five must be
     # VERSION's own spelling, not merely an equal PEP 440 version:
     # `core-0.1.0rc1` is not the tag the release pushed for 0.1.0-rc.1, and
     # `appVersion: v0.1.0` or `0.1.0.0` both compare equal to 0.1.0 and name an

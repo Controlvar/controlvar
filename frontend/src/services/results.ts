@@ -22,16 +22,29 @@ export interface ResultsQuery {
   confidence_level?: number;
 }
 
+/** How `getResults` asks. */
+export interface ResultsRequestOptions {
+  /**
+   * Compute the results now (`use_cache=false`) instead of taking the API's
+   * cached answer, which the computation then replaces. Only the results
+   * page's Refresh results button sends it; a page load never does.
+   */
+  fresh?: boolean;
+}
+
 export class ResultsService {
   static async getResults(
     experimentId: string,
-    params?: ResultsQuery
+    params?: ResultsQuery,
+    options?: ResultsRequestOptions
   ): Promise<ExperimentResultsResponse> {
     return apiFetch<ExperimentResultsResponse>(`/api/v1/results/${experimentId}`, {
       query: {
         breakdown: params?.breakdown || undefined,
         correction_method: params?.correction_method,
         confidence_level: params?.confidence_level,
+        // Undefined is not sent: a page load sends no use_cache at all.
+        use_cache: options?.fresh ? false : undefined,
       },
       timeoutMs: LONG_REQUEST_TIMEOUT_MS,
     });
@@ -73,7 +86,8 @@ export class ResultsService {
    * out is decided by the server (the observed control rate, the effect saved
    * with the experiment as its primary metric's `expected_effect`, or a 5%
    * relative MDE when none is saved, 80% power, and the experiment's own
-   * confidence level and correction).
+   * confidence level and correction). A mean metric's baseline is sent as
+   * `baseline_mean` and `baseline_std_dev` together.
    */
   static async getSampleSize(
     experimentId: string,
@@ -82,6 +96,8 @@ export class ResultsService {
     return apiFetch<SampleSizeResult>(`/api/v1/results/${experimentId}/sample-size`, {
       query: {
         baseline_conversion_rate: overrides?.baseline_conversion_rate,
+        baseline_mean: overrides?.baseline_mean,
+        baseline_std_dev: overrides?.baseline_std_dev,
         mde: overrides?.mde,
         power_target: overrides?.power_target,
         confidence_level: overrides?.confidence_level,

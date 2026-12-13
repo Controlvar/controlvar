@@ -379,15 +379,29 @@ text = "Guardrail Metrics"
 by = ["exempt:label"]
 
 [[unit]]
-text = "Guardrail metrics are secondary metrics with a minimum acceptable threshold."
+text = "A guardrail metric is a secondary metric that must not get worse by more than a threshold."
 by = ["exempt:theory"]
 
 [[unit]]
-text = "If a treatment improves your primary metric but degrades a guardrail metric beyond its threshold, the experiment should not ship."
-by = ["exempt:advice"]
+text = "A metric's guardrail (beta), set through the API, is that threshold: max_harm_percent, a percentage of the control's value per user."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail",
+    "test:backend/tests/unit/services/test_guardrail_check.py::test_the_margin_is_a_share_of_the_controls_absolute_mean",
+]
 
 [[unit]]
-text = "Example guardrail: \"Support ticket rate must not increase by more than 5%.\""
+text = "The scheduler checks it while the experiment runs, and it alerts, or pauses the experiment, when a treatment is confidently worse than that."
+by = [
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_conversion_harm_pauses_the_experiment_once_and_says_so",
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_an_alert_only_guardrail_changes_nothing",
+]
+
+[[unit]]
+text = "See Guardrails."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "Example guardrail: \"Support ticket rate must not increase by more than 5%\": a lower-is-better metric with max_harm_percent 5."
 by = ["exempt:example"]
 
 [[unit]]
@@ -721,8 +735,11 @@ text = "Feature flag | A runtime configuration key that controls feature visibil
 by = ["exempt:theory"]
 
 [[unit]]
-text = "Guardrail metric | A secondary metric that must not degrade beyond a threshold"
-by = ["exempt:theory"]
+text = "Guardrail metric | A secondary metric that must not get worse by more than a threshold, a percentage of the control's value; its guardrail (beta) alerts or pauses the experiment"
+by = [
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_conversion_harm_pauses_the_experiment_once_and_says_so",
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_an_alert_only_guardrail_changes_nothing",
+]
 
 [[unit]]
 text = "Holdout | A percentage of new users kept out of all experiments, to compare with everyone else. Users already assigned keep their assignments, and feature flags ignore it"

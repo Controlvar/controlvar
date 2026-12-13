@@ -12,7 +12,7 @@ import logging
 import math
 import numbers
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from scipy import stats
 
@@ -26,6 +26,73 @@ logger = logging.getLogger(__name__)
 #: (``hte_tested_segments``).  The seeded simulations that hold it are in
 #: ``backend/tests/unit/stats_validation/test_golden_hte_false_positive_rate.py``.
 HTE_MIN_EXPECTED_PER_CELL = 10
+
+#: A segment enters the heterogeneity test of a mean metric only when, in both
+#: the control and the tested treatment, at least this many of its users have
+#: a value, and the difference of the two means has a variance
+#: (``mean_hte_tested``).  The seeded simulations that hold it are in
+#: ``backend/tests/unit/stats_validation/test_mean_hte_false_positive_rate.py``.
+MEAN_HTE_MIN_USERS_WITH_VALUE = 20
+
+
+def mean_hte_tested(control: Any, treatment: Any) -> bool:
+    """Whether a segment enters the heterogeneity test of a mean metric.
+
+    ``control`` and ``treatment`` are the segment's two arms as
+    ``mean_arms.welch_arms`` returns them (None for an arm the segment does
+    not have).  Tested when each arm has at least
+    ``MEAN_HTE_MIN_USERS_WITH_VALUE`` users with a value and the treatment's
+    difference from the control has a positive variance.
+    """
+    if control is None or treatment is None:
+        return False
+    return (
+        min(control.valued, treatment.valued) >= MEAN_HTE_MIN_USERS_WITH_VALUE
+        and treatment.difference_variance is not None
+        and treatment.difference_variance > 0
+    )
+
+
+def mean_heterogeneity_test(
+    segments: Sequence[Sequence[Any]],
+) -> Optional[Tuple[float, int, float]]:
+    """Cochran's Q over the first treatment's per-segment differences of means.
+
+    ``segments`` holds each segment's arms as ``mean_arms.welch_arms`` returns
+    them.  The control is the arm flagged ``is_control`` and the treatment the
+    first other arm of the first segment, both looked up by variant id in
+    every segment.  Over the segments ``mean_hte_tested`` admits, with ``d``
+    each segment's difference and ``w`` one over Welch's variance of it,
+    ``Q = sum(w * (d - dbar) ** 2)`` around the weighted mean ``dbar``, on
+    ``J - 1`` degrees of freedom for ``J`` tested segments.
+
+    Returns ``(Q, J - 1, p-value)``, the p-value from the chi-squared
+    distribution, or None with fewer than two tested segments.
+    """
+    if not segments:
+        return None
+    first = segments[0]
+    control_id = next((a.variant.id for a in first if a.variant.is_control), None)
+    treatment_id = next((a.variant.id for a in first if not a.variant.is_control), None)
+    if control_id is None or treatment_id is None:
+        return None
+    differences: List[float] = []
+    weights: List[float] = []
+    for arms in segments:
+        by_id = {str(a.variant.id): a for a in arms}
+        control = by_id.get(str(control_id))
+        treatment = by_id.get(str(treatment_id))
+        if not mean_hte_tested(control, treatment):
+            continue
+        differences.append(treatment.difference)
+        weights.append(1.0 / treatment.difference_variance)
+    if len(differences) < 2:
+        return None
+    total = math.fsum(weights)
+    centre = math.fsum(w * d for w, d in zip(weights, differences)) / total
+    q = math.fsum(w * (d - centre) ** 2 for w, d in zip(weights, differences))
+    df = len(differences) - 1
+    return q, df, float(stats.chi2.sf(q, df))
 
 
 def hte_tested_segments(rows: Sequence[Sequence[int]]) -> List[int]:
@@ -225,6 +292,73 @@ class DimensionalAnalysisService:
             )
 
         return results
+
+    def compute_mean_segment_results(
+        self,
+        segments: Mapping[str, Sequence[Any]],
+        adjusted_alpha: float,
+    ) -> List[SegmentResult]:
+        """The rows of a mean metric's breakdown, from each segment's arms.
+
+        ``segments`` maps each segment value to its arms as
+        ``mean_arms.welch_arms`` returns them, computed at ``adjusted_alpha``
+        (the Bonferroni threshold, ``get_adjusted_alpha``).  Each variant's
+        ``mean`` is its mean per assigned user in the segment, with that
+        arm's t interval, and each treatment's ``p_value`` is Welch's t-test
+        against the segment's control, significant below ``adjusted_alpha``.
+        ``conversions`` stays the users who sent the metric's event.
+        """
+        results: List[SegmentResult] = []
+        for segment_value, arms in segments.items():
+            variants = [
+                SegmentVariantResult(
+                    variant_id=str(arm.variant.id),
+                    variant_name=arm.variant.name,
+                    is_control=bool(arm.variant.is_control),
+                    sample_size=arm.n,
+                    conversions=arm.converted,
+                    mean=arm.mean,
+                    confidence_interval=arm.interval,
+                    p_value=arm.p_value,
+                    is_significant=arm.p_value is not None
+                    and arm.p_value < adjusted_alpha,
+                )
+                for arm in arms
+            ]
+            results.append(
+                SegmentResult(
+                    segment_value=segment_value if segment_value else "unknown",
+                    sample_size=sum(v.sample_size for v in variants),
+                    adjusted_alpha=adjusted_alpha,
+                    is_exploratory=True,
+                    variants=variants,
+                )
+            )
+        return results
+
+    def detect_mean_hte(
+        self, segments: Sequence[Sequence[Any]], *, alpha: float
+    ) -> bool:
+        """Whether a mean metric's treatment effect differs between segments.
+
+        True only when Cochran's Q (``mean_heterogeneity_test``) over the
+        first treatment's per-segment differences of means rejects at
+        ``alpha``, the experiment's ``1 - confidence_level``.  With fewer
+        than two tested segments the answer is False, as for ``detect_hte``.
+
+        Raises:
+            ValueError: ``alpha`` is not a finite number between 0 and 1.
+        """
+        if not (
+            isinstance(alpha, numbers.Real)
+            and math.isfinite(alpha)
+            and 0.0 < alpha < 1.0
+        ):
+            raise ValueError(
+                f"alpha must be a finite number between 0 and 1, got {alpha!r}"
+            )
+        result = mean_heterogeneity_test(segments)
+        return result is not None and bool(result[2] < alpha)
 
     def detect_hte(self, segment_results: List[SegmentResult], *, alpha: float) -> bool:
         """

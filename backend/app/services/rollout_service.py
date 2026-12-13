@@ -7,14 +7,15 @@ rollout schedules for feature flags.
 
 import functools
 from datetime import datetime, timezone
-from typing import Any, Callable, List, Optional, Tuple, TypeVar
+from typing import Any, Callable, Iterable, List, Optional, Tuple, TypeVar
 from uuid import UUID
 
-from sqlalchemy import and_
+from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
 from backend.app.core.logging import get_logger
 from backend.app.models.feature_flag import FeatureFlag
+from backend.app.models.guardrail import Guardrail
 from backend.app.models.rollout_schedule import (
     RolloutSchedule,
     RolloutScheduleStatus,
@@ -23,6 +24,11 @@ from backend.app.models.rollout_schedule import (
     TriggerType,
 )
 from backend.app.schemas.rollout_schedule import (
+    GUARDRAILS_CHANGE_NEEDS_PAUSE,
+    METRIC_STAGE_FIRST_REFUSED,
+    METRIC_STAGE_NEEDS_GUARDRAIL,
+    STAGE_ADVANCE_MANUAL_ONLY,
+    RolloutGuardrailSettings,
     RolloutScheduleCreate,
     RolloutScheduleUpdate,
     RolloutStageCreate,
@@ -30,6 +36,84 @@ from backend.app.schemas.rollout_schedule import (
 )
 
 logger = get_logger(__name__)
+
+#: The fields a request sets on a schedule's guardrail (#2218); the rest of
+#: a row is its last check.
+GUARDRAIL_DEFINITION_FIELDS = (
+    "name",
+    "event_name",
+    "metric_type",
+    "lower_is_better",
+    "max_harm_percent",
+    "action",
+    "min_users",
+)
+
+
+class MetricStageRefused(ValueError):
+    """A metric-based stage the schedule's guardrails cannot decide (#2218):
+    on a schedule with no guardrail, or as its first stage.
+
+    The routes answer it with 422 and its one fixed sentence, in an
+    ``except`` placed before their ``except ValueError`` (400).
+    """
+
+
+def _is_metric_based(trigger: Any) -> bool:
+    return getattr(trigger, "value", trigger) == TriggerType.METRIC_BASED.value
+
+
+def check_metric_stages(
+    stages: Iterable[Tuple[int, Any]], guardrail_count: Callable[[], int]
+) -> None:
+    """Refuse a schedule, as a change would leave it, whose metric-based
+    stage could never be decided (#2218).
+
+    *stages* is ``(stage_order, trigger_type)`` for every stage;
+    *guardrail_count* is called only when a stage is metric-based. A
+    metric-based stage needs at least one guardrail on its schedule, and the
+    first stage (the lowest ``stage_order``) cannot be metric-based: nothing
+    has run before it to measure.
+
+    Raises:
+        MetricStageRefused: with ``METRIC_STAGE_NEEDS_GUARDRAIL`` or
+            ``METRIC_STAGE_FIRST_REFUSED``.
+    """
+    entries = list(stages)
+    if not any(_is_metric_based(trigger) for _, trigger in entries):
+        return
+    if guardrail_count() == 0:
+        raise MetricStageRefused(METRIC_STAGE_NEEDS_GUARDRAIL)
+    first = min(order for order, _ in entries)
+    if any(_is_metric_based(trigger) for order, trigger in entries if order == first):
+        raise MetricStageRefused(METRIC_STAGE_FIRST_REFUSED)
+
+
+def _stored_guardrail_count(db: Session, schedule_id: Any) -> Callable[[], int]:
+    def count() -> int:
+        return (
+            db.query(func.count(Guardrail.id))
+            .filter(Guardrail.rollout_schedule_id == schedule_id)
+            .scalar()
+            or 0
+        )
+
+    return count
+
+
+def _add_guardrails(
+    db: Session, schedule_id: Any, guardrails: Iterable[RolloutGuardrailSettings]
+) -> None:
+    """One ``guardrails`` row per guardrail sent, keyed by the schedule; its
+    state takes the columns' defaults (not checked yet)."""
+    for settings in guardrails:
+        values = settings.model_dump()
+        db.add(
+            Guardrail(
+                rollout_schedule_id=schedule_id,
+                **{name: values[name] for name in GUARDRAIL_DEFINITION_FIELDS},
+            )
+        )
 
 
 class RolloutRuleConflict(ValueError):
@@ -298,6 +382,13 @@ class RolloutService:
         if not feature_flag:
             raise ValueError(f"Feature flag with ID {data.feature_flag_id} not found")
 
+        # A metric-based stage is decided by the schedule's guardrails (#2218).
+        guardrails = list(data.guardrails or [])
+        check_metric_stages(
+            [(stage.stage_order, stage.trigger_type) for stage in data.stages],
+            lambda: len(guardrails),
+        )
+
         # Create the schedule
         schedule = RolloutSchedule(
             name=data.name,
@@ -329,6 +420,7 @@ class RolloutService:
                 status=RolloutStageStatus.PENDING,
             )
             db.add(stage)
+        _add_guardrails(db, schedule.id, guardrails)
 
         # Commit the transaction
         _commit(db, record)
@@ -450,6 +542,22 @@ class RolloutService:
 
         _, schedule, stages = _lock_schedule_for_change(db, schedule)
 
+        # A schedule's guardrails change only while it is a draft or paused
+        # (#2218): its status is read under the lock, so a schedule
+        # activated while this request waited is refused.
+        guardrails_sent = "guardrails" in data.model_fields_set
+        if guardrails_sent:
+            if schedule.status not in (
+                RolloutScheduleStatus.DRAFT,
+                RolloutScheduleStatus.PAUSED,
+            ):
+                raise ValueError(GUARDRAILS_CHANGE_NEEDS_PAUSE)
+            sent_count = len(data.guardrails or [])
+            check_metric_stages(
+                [(s.stage_order, s.trigger_type) for s in stages],
+                lambda: sent_count,
+            )
+
         # Update basic fields
         update_data = data.model_dump(exclude_unset=True)
 
@@ -476,11 +584,20 @@ class RolloutService:
         # ``stages`` is refused by RolloutScheduleUpdate (#1529); stages change
         # through the stage routes only. Never set it as a schedule attribute.
         update_data.pop("stages", None)
+        # Not an attribute either: written as the schedule's own rows below.
+        update_data.pop("guardrails", None)
 
         for key, value in update_data.items():
             setattr(schedule, key, value)
 
         db.add(schedule)
+        if guardrails_sent:
+            # Sent, the list replaces the schedule's guardrails: new rows,
+            # each not checked yet (the way to re-arm one that has acted).
+            db.query(Guardrail).filter(
+                Guardrail.rollout_schedule_id == schedule.id
+            ).delete(synchronize_session=False)
+            _add_guardrails(db, schedule.id, data.guardrails or [])
         _commit(db, record)
         db.refresh(schedule)
 
@@ -537,6 +654,19 @@ class RolloutService:
             ]
             + [(data.stage_order, data.target_percentage)],
             schedule.max_percentage,
+        )
+        check_metric_stages(
+            [
+                (
+                    s.stage_order + 1
+                    if s.stage_order >= data.stage_order
+                    else s.stage_order,
+                    s.trigger_type,
+                )
+                for s in stages
+            ]
+            + [(data.stage_order, data.trigger_type)],
+            _stored_guardrail_count(db, schedule.id),
         )
 
         # If order is in the middle, we need to shift other stages
@@ -658,6 +788,24 @@ class RolloutService:
             ],
             schedule.max_percentage,
         )
+        # A metric-based stage, as the change would leave the schedule
+        # (#2218): only a change of trigger or of place can make one.
+        if sent & {"trigger_type", "stage_order"}:
+            new_trigger = (
+                data.trigger_type
+                if data.trigger_type is not None
+                else stage.trigger_type
+            )
+            check_metric_stages(
+                [
+                    (
+                        order_after(s),
+                        new_trigger if s.id == stage.id else s.trigger_type,
+                    )
+                    for s in stages
+                ],
+                _stored_guardrail_count(db, schedule.id),
+            )
 
         # Move the stages between the old and the new order one place.
         if new_order != old_order:
@@ -791,7 +939,7 @@ class RolloutService:
         # With the flag locked, read the schedule again: another request may
         # have activated it, or another schedule of the flag, while this one
         # waited (#1460).
-        _, schedule, _ = _lock_schedule_for_change(db, schedule)
+        _, schedule, stages = _lock_schedule_for_change(db, schedule)
         if (
             schedule.status != RolloutScheduleStatus.DRAFT
             and schedule.status != RolloutScheduleStatus.PAUSED
@@ -799,6 +947,13 @@ class RolloutService:
             raise ValueError(
                 f"Cannot activate schedule in {schedule.status.value} status"
             )
+        # A schedule stored with a metric-based stage its guardrails cannot
+        # decide (before #2218, or by an older release) is not started or
+        # resumed: it would hold at that stage for ever.
+        check_metric_stages(
+            [(s.stage_order, s.trigger_type) for s in stages],
+            _stored_guardrail_count(db, schedule.id),
+        )
         _refuse_another_active(db, schedule)
 
         # Update status
@@ -942,9 +1097,7 @@ class RolloutService:
 
         # Must be a manual trigger type
         if stage.trigger_type != TriggerType.MANUAL:
-            raise ValueError(
-                "Can only manually advance stages with manual trigger type"
-            )
+            raise ValueError(STAGE_ADVANCE_MANUAL_ONLY)
 
         # Must be in PENDING or IN_PROGRESS status
         valid_statuses = [RolloutStageStatus.PENDING, RolloutStageStatus.IN_PROGRESS]
@@ -1019,7 +1172,13 @@ class RolloutService:
                 default=None,
             )
 
-            if next_stage:
+            if next_stage is not None and _is_metric_based(next_stage.trigger_type):
+                # A metric-based stage is started by the rollout scheduler's
+                # gate, once the schedule's guardrails show no breach on the
+                # stage just completed (#2218): it stays pending, and the flag
+                # stays at the completed stage's percentage.
+                pass
+            elif next_stage:
                 # Activate next stage, and record when it started (#1528).
                 next_stage.status = RolloutStageStatus.IN_PROGRESS
                 next_stage.started_at = current_time

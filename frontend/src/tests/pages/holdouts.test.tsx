@@ -879,6 +879,10 @@ describe('results (beta)', () => {
     ['not_activated', 'It has not been activated yet.'],
     ['too_few_users', 'Each group needs 100 users; one has fewer so far.'],
     ['no_events', 'Neither group has sent a “signup” event. Check the name; it must match exactly.'],
+    [
+      'deleted_by_age',
+      'Some of the assignments and events this holdout compares were deleted by age after it ended, so it can no longer be measured.',
+    ],
   ])('%s reads as the page\'s own sentence, never the message', async (reason, copy) => {
     serve({
       results: () => ({

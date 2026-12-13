@@ -34,6 +34,10 @@ class RollbackTriggerType(str, Enum):
     AUTOMATIC = "automatic"
     SCHEDULED = "scheduled"
     CUSTOM_METRIC = "custom_metric"
+    # An outside monitor's alert, sent to an alert hook (#2217).
+    ALERT_HOOK = "alert_hook"
+    # A rollout schedule's guardrail found its metric harmed (#2218).
+    GUARDRAIL = "guardrail"
 
 
 class SafetySettings(Base, BaseModel):

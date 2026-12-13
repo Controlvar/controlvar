@@ -88,7 +88,12 @@ def test_the_entity_types():
         "holdout",
         "mutual_exclusion_group",
         "segment",
+        "library_metric",
         "app_user",
+        "data_retention",
+        # #2013: an environment's approval setting.
+        "environment",
+        "alert_hook",
     }
 
 

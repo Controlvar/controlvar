@@ -3,8 +3,8 @@
 ``sso_service.provision_user`` finds or creates the account a sign-in is for,
 and refuses an account single sign-on does not sign in (a superuser's). So
 each place under ``modules/backend/app`` that mints a session
-(``create_local_access_token``, or the SAML sign-in's ``_issue_jwt``) or a
-dashboard hand-off code (``issue_handoff_code``) is pinned here, keyed on its
+(``create_local_access_token``) or a dashboard hand-off code
+(``issue_handoff_code``: the OIDC callback's and the SAML ACS's) is pinned here, keyed on its
 enclosing function, with the way its account was reached:
 
 * ``provision_user``: the function mentions it, or a function of its own file
@@ -16,7 +16,7 @@ enclosing function, with the way its account was reached:
 Any mention of a minter counts, not only a call, so one passed as a callback or
 imported under another name is a place too. A new place fails until it is added
 here. So does a new function that calls ``jwt.encode`` (under any name it is
-imported as): the five there are pinned in ``ENCODERS``. The refusal itself must
+imported as): the four there are pinned in ``ENCODERS``. The refusal itself must
 stay in ``provision_user``, above the first line that reads or sets the
 account's role. Which functions may sign with ``SECRET_KEY`` at all is the core's
 ``backend/tests/unit/core/test_local_token_mint_sites.py``.
@@ -38,7 +38,7 @@ APP = REPO_ROOT / "modules" / "backend" / "app"
 SSO = "modules/backend/app/api/v1/endpoints/sso.py"
 SERVICE = "modules/backend/app/services/sso_service.py"
 
-MINTERS = frozenset({"create_local_access_token", "issue_handoff_code", "_issue_jwt"})
+MINTERS = frozenset({"create_local_access_token", "issue_handoff_code"})
 
 Function = Tuple[str, str]
 Site = Tuple[str, str, str]
@@ -49,14 +49,13 @@ SITES: Dict[Site, str] = {
     (SSO, "_oidc_sign_in", "create_local_access_token"): "provision_user",
     (SSO, "_exchange_session", "create_local_access_token"): "redeem_handoff_code",
     (SSO, "_redirect_mode_callback", "issue_handoff_code"): "provision_user",
-    (SSO, "saml_acs", "_issue_jwt"): "provision_user",
+    (SSO, "saml_acs", "issue_handoff_code"): "provision_user",
 }
 
 #: Every function under modules/backend/app that calls ``jwt.encode``: the
-#: SAML sign-in's token, the hand-off code, the OIDC state cookie, and the two
-#: warehouses' own service credentials.
+#: hand-off code, the OIDC state cookie, and the two warehouses' own service
+#: credentials.
 ENCODERS: Set[Function] = {
-    (SSO, "_issue_jwt"),
     (SERVICE, "issue_handoff_code"),
     (SERVICE, "start_oidc_login"),
     ("modules/backend/app/warehouse/bigquery.py", "_assertion"),

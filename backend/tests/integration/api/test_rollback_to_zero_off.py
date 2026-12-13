@@ -1006,7 +1006,7 @@ def test_p11_the_documented_restore_steps_restore_every_user(
 
 
 # ---------------------------------------------------------------------------
-# Refusals name their reason; nothing is written
+# Refusals name their reason; only the active schedule is paused
 # ---------------------------------------------------------------------------
 
 
@@ -1033,7 +1033,7 @@ def test_a_rollback_that_changes_nothing_says_why(
     assert message in body["message"]
     stored = _stored(db_session, flag)
     assert (stored.status, stored.rollout_percentage) == (status, rollout)
-    assert _schedule_status(db_session, schedule) == RolloutScheduleStatus.ACTIVE
+    assert _schedule_status(db_session, schedule) == RolloutScheduleStatus.PAUSED
     assert _records(db_session, flag) == []
 
 

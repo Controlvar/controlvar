@@ -10,6 +10,11 @@
 # row's call through the API with a valid body and a real id, and reads the
 # state back: a 2xx cell's change is there, a 403 cell's is not. A 404 or a
 # 422 is "not reached", never a refusal.
+#
+# Steps 12 to 16 are the approval request rows. Before step 12 the superuser
+# turns approval on for staging, approvers Admins and superusers, and
+# dev@demo.com files the day's requests there. Approval is off again after
+# step 16, whatever happened, and reads back off.
 id: U-QA
 role: ADMIN
 account: admin@demo.com
@@ -209,3 +214,92 @@ day:
       - id: u-qa.11.custom-role-create.refused
         kind: api_refused
         expect: each 403 role is refused with 403 and no role has its name
+  - n: 12
+    intent: check the role matrix row approval-request-list
+    layer: A
+    oracles:
+      - id: u-qa.12.approval-request-list.ui
+        kind: ui_matches_api
+        expect: >-
+          with approval required in staging, each role's Approval requests
+          page lists the request the developer filed there
+        source:
+          path: tests/personas/role-matrix.yaml
+          anchor: "id: approval-request-list"
+      - id: u-qa.12.approval-request-list.allowed
+        kind: api_state
+        expect: each role's list of the flag's requests answers 200 and holds that request
+  - n: 13
+    intent: check the role matrix row approval-request-read
+    layer: A
+    oracles:
+      - id: u-qa.13.approval-request-read.ui
+        kind: ui_matches_api
+        expect: >-
+          each role's Approval requests page shows that request's row, the
+          only way the dashboard reads one request
+        source:
+          path: tests/personas/role-matrix.yaml
+          anchor: "id: approval-request-read"
+      - id: u-qa.13.approval-request-read.allowed
+        kind: api_state
+        expect: each role's read of that request answers 200 with its id
+  - n: 14
+    intent: check the role matrix row approval-request-approve
+    layer: A
+    writes: true
+    oracles:
+      - id: u-qa.14.approval-request-approve.ui
+        kind: ui_matches_api
+        expect: >-
+          with the row's actions rendered, each role is offered Approve on
+          the waiting request exactly as the row's ui cell says
+        source:
+          path: tests/personas/role-matrix.yaml
+          anchor: "id: approval-request-approve"
+      - id: u-qa.14.approval-request-approve.allowed
+        kind: api_state
+        expect: >-
+          each 2xx role's request, one of its own, reads back applied and
+          its flag reads back on in staging
+      - id: u-qa.14.approval-request-approve.refused
+        kind: api_refused
+        expect: each 403 role is refused with 403 and the waiting request reads back pending
+  - n: 15
+    intent: check the role matrix row approval-request-reject
+    layer: A
+    writes: true
+    oracles:
+      - id: u-qa.15.approval-request-reject.ui
+        kind: ui_matches_api
+        expect: >-
+          with the row's actions rendered, each role is offered Reject on the
+          waiting request exactly as the row's ui cell says
+        source:
+          path: tests/personas/role-matrix.yaml
+          anchor: "id: approval-request-reject"
+      - id: u-qa.15.approval-request-reject.allowed
+        kind: api_state
+        expect: each 2xx role's request, one of its own, reads back rejected
+      - id: u-qa.15.approval-request-reject.refused
+        kind: api_refused
+        expect: each 403 role is refused with 403 and the waiting request reads back pending
+  - n: 16
+    intent: check the role matrix row approval-request-cancel
+    layer: A
+    writes: true
+    oracles:
+      - id: u-qa.16.approval-request-cancel.ui
+        kind: ui_matches_api
+        expect: >-
+          with the row's actions rendered, each role is offered Cancel request
+          on the waiting request exactly as the row's ui cell says
+        source:
+          path: tests/personas/role-matrix.yaml
+          anchor: "id: approval-request-cancel"
+      - id: u-qa.16.approval-request-cancel.allowed
+        kind: api_state
+        expect: each 2xx role's request, one of its own, reads back cancelled
+      - id: u-qa.16.approval-request-cancel.refused
+        kind: api_refused
+        expect: each 403 role is refused with 403 and the waiting request reads back pending

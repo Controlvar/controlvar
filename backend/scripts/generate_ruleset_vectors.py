@@ -67,6 +67,20 @@ comparison as ``--check`` in every backend job (it needs no database and no
 the rules engine, the targeting adapter or the flag service that moves any
 answer fails it until the file is regenerated -- and then the SDK jobs fail
 until the SDKs agree.
+
+``--schema 2`` writes (or, with ``--check``, compares)
+``tests/sdk-contract/ruleset-vectors-2.json``: the same corpus plus flags only
+schema 2 needs (a cycle, a chain of four links, 21 prerequisites, a missing
+and a remote prerequisite, a boolean flag required by value, values that
+``==`` and ``jsonb`` compare differently, prerequisites beside a split or a
+rule's own value), with the schema 2 ruleset
+(``GET /api/v1/sdk/ruleset?schema=2``) and every case answered by the server
+as above. ``must_local`` there is the schema 2 procedure not deferring: the
+entry is local; its prerequisites, in document order, are each evaluated by
+the same procedure for the same user and context, stopping at the first one
+unmet; then its rules, as above. ``ruleset-vectors.json`` is not changed by
+it. ``backend/tests/unit/services/test_sdk_ruleset_vectors_2.py`` is its
+drift test.
 """
 
 from __future__ import annotations
@@ -97,6 +111,7 @@ from backend.app.core.flag_prerequisites import (
     VALUE,
     PrerequisiteGraph,
     Requirement,
+    requirement_met,
 )
 from backend.app.core.flag_values import (
     BOOLEAN,
@@ -132,6 +147,8 @@ from backend.app.services.sdk_ruleset import (
     NUMERIC_OPERATORS,
     PRESENCE_OPERATORS,
     RULESET_SCHEMA,
+    RULESET_SCHEMA_2,
+    SPLIT_BUCKETING,
     STRING_OPERATORS,
     WHITESPACE_CODE_POINTS,
     build_flag_entry,
@@ -141,6 +158,7 @@ from backend.app.services.sdk_ruleset import (
 from backend.app.services.segment_membership import SegmentMemberships
 
 VECTORS_PATH = REPO_ROOT / "tests" / "sdk-contract" / "ruleset-vectors.json"
+VECTORS_2_PATH = REPO_ROOT / "tests" / "sdk-contract" / "ruleset-vectors-2.json"
 
 #: A context that does not carry the attribute under test.
 ABSENT = {"other": "x"}
@@ -1071,6 +1089,250 @@ def _prerequisite_flags(corpus: Corpus) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Schema 2 only (``--schema 2``): flags ruleset-vectors.json does not hold
+# ---------------------------------------------------------------------------
+
+#: A key no flag of the corpus has: the flag requiring it requires a flag the
+#: server cannot find (only a race between two reads leaves one).
+MISSING_KEY = "s2-gone"
+
+
+def build_corpus_2() -> Corpus:
+    """The corpus of ``ruleset-vectors-2.json``: :func:`build_corpus`'s, then
+    :func:`_schema_2_flags`. ``ruleset-vectors.json`` never holds the latter."""
+    corpus = build_corpus()
+    _schema_2_flags(corpus)
+    return corpus
+
+
+def _schema_2_flags(corpus: Corpus) -> None:
+    """What schema 2 lists as remote, and the shapes it lists as local that
+    the corpus above does not hold. Most of these graphs only a direct
+    database write can leave."""
+    users = USERS[:20]
+    pro, free = {"plan": "pro"}, {"plan": "free"}
+
+    def each_user(key: str, count: int = 10, context=None) -> None:
+        for user in users[:count]:
+            corpus.case(key, user, context)
+
+    # A cycle of two flags (a flag never requires itself), and a flag that
+    # requires one of them: the server answers each "error".
+    cycle_a = corpus.flag("s2-cycle-a", None, rollout_percentage=100)
+    cycle_b = corpus.flag(
+        "s2-cycle-b", None, rollout_percentage=100, prerequisites=[requires_on(cycle_a)]
+    )
+    corpus.flags[cycle_a]["prerequisites"] = [requires_on(cycle_b)]
+    below = corpus.flag(
+        "s2-requires-cycle",
+        None,
+        rollout_percentage=100,
+        prerequisites=[requires_on(cycle_a)],
+    )
+    for key in (cycle_a, cycle_b, below):
+        each_user(key, 4)
+
+    # Four links: one more than a chain may have. Its last three are local.
+    depth_d = corpus.flag(
+        "s2-depth-d",
+        None,
+        rollout_percentage=100,
+        prerequisites=[requires_on("rollout-50")],
+    )
+    depth_c = corpus.flag(
+        "s2-depth-c", None, rollout_percentage=100, prerequisites=[requires_on(depth_d)]
+    )
+    depth_b = corpus.flag(
+        "s2-depth-b", None, rollout_percentage=100, prerequisites=[requires_on(depth_c)]
+    )
+    depth_a = corpus.flag(
+        "s2-depth-a", None, rollout_percentage=100, prerequisites=[requires_on(depth_b)]
+    )
+    for key in (depth_a, depth_b, depth_c, depth_d):
+        each_user(key)
+
+    # 21 flags required directly: one more than a flag may reach. 20 is local.
+    leaves = [
+        corpus.flag(f"s2-leaf-{index:02d}", None, rollout_percentage=100)
+        for index in range(1, 22)
+    ]
+    corpus.case(leaves[0], USER, None)
+    for count in (20, 21):
+        key = corpus.flag(
+            f"s2-reach-{count}",
+            None,
+            rollout_percentage=100,
+            prerequisites=[requires_on(leaf) for leaf in leaves[:count]],
+        )
+        each_user(key, 4)
+
+    # A boolean flag required by value: the server's alone.
+    key = corpus.flag(
+        "s2-bool-by-value",
+        None,
+        rollout_percentage=100,
+        prerequisites=[requires_value("rollout-50", True)],
+    )
+    each_user(key)
+
+    # A flag that is not there: off, so never met.
+    key = corpus.flag("s2-missing", None, rollout_percentage=100)
+    corpus.flags[key]["prerequisites"] = [requires_on(MISSING_KEY)]
+    each_user(key, 4)
+
+    # A remote flag required: its dependent is remote, and so is the flag
+    # that requires the dependent.
+    remote = corpus.flag(
+        "s2-requires-regex",
+        None,
+        rollout_percentage=100,
+        prerequisites=[requires_on("op-regex")],
+    )
+    corpus.case(remote, USER, {"email": "abc"})
+    corpus.case(remote, USER, {"email": "xyz"})
+    key = corpus.flag(
+        "s2-requires-remote-chain",
+        None,
+        rollout_percentage=100,
+        prerequisites=[requires_on(remote)],
+    )
+    corpus.case(key, USER, {"email": "abc"})
+
+    # A string flag that serves the text "on" to the users it is on for, and
+    # "other" to the ones its rule matches: "is on" and the value "on" are
+    # two requirements, met for different users.
+    serves_on = corpus.flag(
+        "s2-serves-on",
+        {**dashboard(cond("plan", "equals", "pro")), "value": "other"},
+        rollout_percentage=50,
+        values=(STRING, "on", "off"),
+    )
+    on_by_value = corpus.flag(
+        "s2-value-on",
+        None,
+        rollout_percentage=100,
+        prerequisites=[requires_value(serves_on, "on")],
+    )
+    on_by_state = corpus.flag(
+        "s2-is-on", None, rollout_percentage=100, prerequisites=[requires_on(serves_on)]
+    )
+    for key in (serves_on, on_by_value, on_by_state):
+        each_user(key, 10, free)
+        each_user(key, 3, pro)
+
+    # Values Python's == holds equal and jsonb does not: [true] is not [1],
+    # while [1.0] is [1].
+    json_one = corpus.flag(
+        "s2-json-one", None, rollout_percentage=100, values=(JSON, [1], ["no"])
+    )
+    each_user(json_one, 3)
+    for key, value in (("s2-requires-true", [True]), ("s2-requires-one", [1.0])):
+        key = corpus.flag(
+            key,
+            None,
+            rollout_percentage=100,
+            prerequisites=[requires_value(json_one, value)],
+        )
+        each_user(key, 6)
+
+    # A split on for 40% of the users, with 0 among its values and its
+    # weights stored as fractions: every value still reaches some of them.
+    key = corpus.flag(
+        "s2-split-number-40",
+        None,
+        rollout_percentage=40,
+        values=(NUMBER, 10, 2.5),
+        split=[
+            {"value": 0, "weight": 40.0},
+            {"value": 7, "weight": 30.0},
+            {"value": -3.5, "weight": 30.0},
+        ],
+    )
+    for index in range(40):
+        corpus.case(key, f"user-{index}", None)
+
+    # Prerequisites beside a split, and beside rules' own values: 0, "", []
+    # and {} are values like any other.
+    key = corpus.flag(
+        "s2-prereq-split",
+        None,
+        rollout_percentage=100,
+        values=(STRING, *VALUE_PAIRS[STRING]),
+        split=SPLITS[STRING],
+        prerequisites=[requires_on("rollout-50")],
+    )
+    each_user(key, 20)
+    key = corpus.flag(
+        "s2-prereq-json-rule",
+        native(
+            {**nrule("pro", group("and", cond("plan", "eq", "pro"))), "value": []},
+            default_rule={**nrule("rest", group("and"), 60), "value": {}},
+        ),
+        values=(JSON, *VALUE_PAIRS[JSON]),
+        prerequisites=[requires_on("rollout-50")],
+    )
+    each_user(key, 12, free)
+    each_user(key, 6, pro)
+    key = corpus.flag(
+        "s2-number-rule-zero",
+        {**dashboard(cond("plan", "equals", "pro")), "value": 0},
+        rollout_percentage=50,
+        values=(NUMBER, *VALUE_PAIRS[NUMBER]),
+    )
+    each_user(key, 4, pro)
+    each_user(key, 6, free)
+    # A rule's value belongs to the rule with its id: stored first and tried
+    # second, so its place in the stored list is not its place in the entry.
+    key = corpus.flag(
+        "s2-rule-value-by-id",
+        native(
+            {
+                **nrule("late", group("and", cond("plan", "eq", "pro")), priority=5),
+                "value": 5,
+            },
+            nrule("early", group("and", cond("country", "eq", "US")), priority=1),
+        ),
+        values=(NUMBER, *VALUE_PAIRS[NUMBER]),
+    )
+    for context in (
+        {"plan": "pro"},
+        {"country": "US"},
+        {"plan": "pro", "country": "US"},
+    ):
+        corpus.case(key, USER, context)
+    key = corpus.flag(
+        "s2-string-rule-empty",
+        {**dashboard(cond("plan", "equals", "pro")), "value": ""},
+        values=(STRING, *VALUE_PAIRS[STRING]),
+        prerequisites=[requires_on("rollout-25")],
+    )
+    each_user(key, 8, pro)
+    corpus.case(key, USER, free)
+
+    # A flag whose prerequisite's rule cannot be answered locally for some
+    # contexts: the dependent's own rules are in domain, the case is not.
+    key = corpus.flag(
+        "s2-requires-gt",
+        None,
+        rollout_percentage=100,
+        prerequisites=[requires_on("gt-0")],
+    )
+    for context in ({"a": 10}, {"a": 1}, {"a": "10"}, {"a": 10**400}, {"a": True}):
+        corpus.case(key, USER, context)
+
+    # Off, it is the entry any other inactive flag is: no prerequisites.
+    key = corpus.flag(
+        "s2-inactive-dependent",
+        None,
+        rollout_percentage=100,
+        status="INACTIVE",
+        values=(STRING, *VALUE_PAIRS[STRING]),
+        prerequisites=[requires_on("rollout-50")],
+    )
+    each_user(key, 3)
+
+
+# ---------------------------------------------------------------------------
 # Evaluation
 # ---------------------------------------------------------------------------
 
@@ -1240,6 +1502,13 @@ def must_answer_locally(
         return True
     if entry["evaluation"] != "local":
         return False
+    return rules_in_domain(spec, context)
+
+
+def rules_in_domain(spec: Dict[str, Any], context: Optional[Dict[str, Any]]) -> bool:
+    """Whether every condition of every rule the server tries for *context*
+    -- in priority order, up to and including the first that matches -- is in
+    its operator's domain (module docstring)."""
     stored = _roundtrip(spec["targeting_rules"])
     rules = (
         normalise_targeting_rules(stored, owner=f"flag:{spec['key']}")
@@ -1338,6 +1607,121 @@ def build_vectors() -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# Schema 2 (``--schema 2``)
+# ---------------------------------------------------------------------------
+
+
+def must_answer_locally_2(
+    specs: Dict[str, Dict[str, Any]],
+    entries: Dict[str, Dict[str, Any]],
+    flags: Dict[str, FeatureFlag],
+    graph: PrerequisiteGraph,
+    key: str,
+    user_id: str,
+    context: Optional[Dict[str, Any]],
+) -> bool:
+    """Whether the schema 2 procedure answers this case without deferring
+    (module docstring): every entry it reaches is local or inactive, and
+    every rule it tries is in its operator's domain."""
+    if not _well_formed(user_id) or not _strings_well_formed(context):
+        return False
+    return _reaches_only_local(specs, entries, flags, graph, key, user_id, context)
+
+
+def _reaches_only_local(specs, entries, flags, graph, key, user_id, context) -> bool:
+    entry = entries[key]
+    if not entry["active"]:
+        return True
+    if entry["evaluation"] != "local":
+        return False
+    # A local entry's prerequisites are at most three links deep (the builder
+    # lists any deeper as remote), so this recursion is too.
+    for requirement in entry.get("prerequisites", ()):
+        required = requirement["key"]
+        if not _reaches_only_local(
+            specs, entries, flags, graph, required, user_id, context
+        ):
+            return False
+        # Answered locally, the flag it requires answers as the server does:
+        # whether this requirement is met is the server's to say.
+        evaluation = server_evaluation(flags[required], user_id, context, graph)
+        _, served = serve(flags[required], evaluation, user_id)
+        if "is" in requirement:
+            met = requirement_met(ON, None, evaluation["enabled"], served)
+        else:
+            met = requirement_met(
+                VALUE, requirement["value"], evaluation["enabled"], served
+            )
+        if not met:
+            # The first unmet one answers; nothing after it is read.
+            return True
+    return rules_in_domain(specs[key], context)
+
+
+def iter_cases_2(
+    corpus: Corpus, ruleset: Dict[str, Any], graph: PrerequisiteGraph
+) -> Iterator[Dict[str, Any]]:
+    counters: Dict[str, int] = {}
+    flags = {key: stored_flag(spec) for key, spec in corpus.flags.items()}
+    entries = {entry["key"]: entry for entry in ruleset["flags"]}
+    for key, user_id, context in corpus.cases:
+        context = _roundtrip(context)
+        counters[key] = counters.get(key, 0) + 1
+        evaluation = server_evaluation(flags[key], user_id, context, graph)
+        case: Dict[str, Any] = {
+            "id": f"{key}#{counters[key]}",
+            "flag": key,
+            "user_id": user_id,
+            "context": context,
+            "expected": expected_answer(evaluation),
+        }
+        if "value_type" in corpus.flags[key]:
+            case["expected_value"] = server_value(flags[key], evaluation, user_id)
+        case["must_local"] = must_answer_locally_2(
+            corpus.flags, entries, flags, graph, key, user_id, context
+        )
+        yield case
+
+
+def build_vectors_2() -> Dict[str, Any]:
+    """The whole ``ruleset-vectors-2.json`` document."""
+    register_core_models()
+    corpus = build_corpus_2()
+    with _quiet_logs():
+        flags = {key: stored_flag(spec) for key, spec in corpus.flags.items()}
+        graph = prerequisite_graph(corpus.flags, flags)
+        ruleset = build_ruleset(
+            flags.values(), schema=RULESET_SCHEMA_2, prerequisites=graph
+        )
+        cases = list(iter_cases_2(corpus, ruleset, graph))
+    return {
+        "about": (
+            "Differential corpus for SDK-local flag evaluation of ruleset schema 2 "
+            "(GET /api/v1/sdk/ruleset?schema=2, beta). Generated by "
+            "backend/scripts/generate_ruleset_vectors.py --schema 2 from the server's "
+            "own ruleset builder and flag evaluator; do not edit by hand. For every "
+            "case an evaluator either defers to the server or returns exactly "
+            "`expected` (and `expected_value`, where there is one); for every case "
+            "with `must_local` it answers locally."
+        ),
+        "schema": RULESET_SCHEMA_2,
+        "bucketing": BUCKETING,
+        "split_bucketing": SPLIT_BUCKETING,
+        "local_operators": list(LOCAL_OPERATORS),
+        "max_safe_integer": MAX_SAFE_INTEGER,
+        "whitespace_code_points": list(WHITESPACE_CODE_POINTS),
+        "counts": {
+            "flags": len(corpus.flags),
+            "cases": len(cases),
+            "must_local": sum(1 for case in cases if case["must_local"]),
+        },
+        "ruleset": ruleset,
+        "stored_flags": [corpus.flags[key] for key in sorted(corpus.flags)],
+        "cases": cases,
+    }
+
+
+# ---------------------------------------------------------------------------
 # Serialisation: one flag or case per line, so a drift is a readable diff
 # ---------------------------------------------------------------------------
 
@@ -1365,7 +1749,10 @@ def render(vectors: Dict[str, Any]) -> str:
             items = value["flags"] if key == "ruleset" else value
             lines.append(f"{json.dumps(key)}: " + ("{" if key == "ruleset" else "["))
             if key == "ruleset":
-                for field in ("schema", "version", "bucketing"):
+                # split_bucketing is schema 2's: a schema 1 file has no line for it.
+                for field in ("schema", "version", "bucketing", "split_bucketing"):
+                    if field not in value:
+                        continue
                     lines.append(
                         f"  {json.dumps(field)}: {canonical_json(value[field])},"
                     )
@@ -1388,26 +1775,39 @@ def main(argv: Optional[List[str]] = None) -> int:
         action="store_true",
         help="compare with the committed file and exit 1 if it differs",
     )
-    parser.add_argument("--output", type=Path, default=VECTORS_PATH)
+    parser.add_argument(
+        "--schema",
+        type=int,
+        choices=(RULESET_SCHEMA, RULESET_SCHEMA_2),
+        default=RULESET_SCHEMA,
+        help="1: ruleset-vectors.json (the default); 2: ruleset-vectors-2.json",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=None,
+        help="the file to write or compare (default: the one --schema names)",
+    )
     args = parser.parse_args(argv)
 
-    text = render(build_vectors())
+    if args.schema == RULESET_SCHEMA_2:
+        output = args.output or VECTORS_2_PATH
+        text = render(build_vectors_2())
+        command = "`python -m backend.scripts.generate_ruleset_vectors --schema 2`"
+    else:
+        output = args.output or VECTORS_PATH
+        text = render(build_vectors())
+        command = "`python -m backend.scripts.generate_ruleset_vectors`"
     if args.check:
-        current = (
-            args.output.read_text(encoding="utf-8") if args.output.exists() else ""
-        )
+        current = output.read_text(encoding="utf-8") if output.exists() else ""
         if current != text:
-            print(
-                f"{args.output} is out of date: run "
-                "`python -m backend.scripts.generate_ruleset_vectors`",
-                file=sys.stderr,
-            )
+            print(f"{output} is out of date: run {command}", file=sys.stderr)
             return 1
-        print(f"{args.output} is current")
+        print(f"{output} is current")
         return 0
-    args.output.write_text(text, encoding="utf-8")
+    output.write_text(text, encoding="utf-8")
     counts = json.loads(text)["counts"]
-    print(f"wrote {args.output}: {counts}")
+    print(f"wrote {output}: {counts}")
     return 0
 
 

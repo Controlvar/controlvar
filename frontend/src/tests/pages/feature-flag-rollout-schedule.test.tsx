@@ -9,8 +9,10 @@ import {
   RolloutScheduleManager,
   SCHEDULE_NAME_REQUIRED,
   TARGET_RANGE,
+  completeConfirm,
   localInputToNaiveUtc,
   pausedNote,
+  resumeConfirm,
 } from '@/components/feature-flags/RolloutScheduleManager';
 import { UNREACHABLE } from '@/components/experiments/ExperimentManageSection';
 import { ApiError, ApiFetchOptions, apiFetch } from '@/services/api';
@@ -875,6 +877,37 @@ describe('a paused schedule and the other confirmations', () => {
     expect(note.textContent).toBe(pausedNote(5));
     expect(note).toHaveTextContent('until you resume it, and the flag stays at 5%');
     expect(note).toHaveTextContent('A safety rollback pauses a schedule this way too');
+    expect(note).toHaveTextContent('by safety monitoring, an alert hook or a guardrail');
+    expect(note).toHaveTextContent("the Slack alert and the flag's audit entry say which and why");
+  });
+
+  it('Resume and Complete say a metric-based stage waits for the schedule\'s guardrails, never for you', () => {
+    const paused = (stages: RolloutStage[]) => schedule({ status: 'paused', stages });
+    const metric = (id: string, order: number, extra: Partial<RolloutStage> = {}) =>
+      stage(id, order, { name: 'Half', target_percentage: 50, trigger_type: 'metric_based', ...extra });
+    const head = 'Resume “Gradual rollout”? Nothing changes at once.';
+    const noBreach = "at a check where the schedule's guardrails show no breach";
+
+    expect(resumeConfirm(paused([stage('s-1', 1, { status: 'completed' }), metric('s-2', 2, { status: 'in_progress' })]))).toBe(
+      `${head} “Half” completes ${noBreach}.`,
+    );
+    expect(resumeConfirm(paused([stage('s-1', 1, { status: 'completed' }), metric('s-2', 2)]))).toBe(
+      `${head} “Half” starts ${noBreach}.`,
+    );
+    expect(
+      resumeConfirm(
+        paused([
+          stage('s-1', 1, { name: 'Canary', trigger_type: 'time_based', status: 'in_progress' }),
+          metric('s-2', 2),
+        ]),
+      ),
+    ).toBe(
+      `${head} At the next check, if “Canary”'s time is up (time paused included), it completes, ` +
+        `and “Half” then starts ${noBreach}.`,
+    );
+    expect(completeConfirm({ name: 'Canary' }, { name: 'Half', target_percentage: 50, trigger_type: 'metric_based' }, 10)).toBe(
+      `Complete “Canary” now? “Half” is metric-based: it starts ${noBreach}, and the flag stays at 10% until then.`,
+    );
   });
 
   it('Resume states what happens at the next check, naming the next stage and its percentage', async () => {

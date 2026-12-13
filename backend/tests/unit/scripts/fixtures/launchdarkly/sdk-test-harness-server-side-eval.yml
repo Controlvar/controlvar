@@ -1,0 +1,4740 @@
+# LaunchDarkly SDK test harness: the server-side evaluation cases.
+# From https://github.com/launchdarkly/sdk-test-harness at commit
+# 5d9bd5a882c49455916e37840f9f71bd2137a21f, data/data-files/server-side-eval/.
+# Copyright 2021 Catamorphic, Co.
+# Licensed under the Apache License, Version 2.0; a copy is in
+# LICENSES/Apache-2.0.txt.
+#
+# The 43 files are joined into one file, comment lines added, otherwise
+# unchanged. Each one follows a line "# file: <path> bytes <n> sha256 <hex>"
+# that gives its path in that repository, its size and its sha256. A file that
+# does not end in a newline is followed by one, which is not part of it.
+# file: data/data-files/server-side-eval/attribute-references.yml bytes 4043 sha256 66eca833772a85eab49cf7b92980945cf22f16a1549671b4f28a8702333cb1e5
+---
+name: attribute references
+
+constants:
+  IS_MATCH:
+    value: true
+    variationIndex: 0
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "ruleid" }
+  IS_NOT_MATCH:
+    value: false
+    variationIndex: 1
+    reason: { kind: "FALLTHROUGH" }
+
+parameters:
+  - NAME: top-level attribute with no slash prefix
+    CONTEXT: { kind: "user", key: "x", attr1: "right"}
+    CLAUSE: { contextKind: "user", attribute: "attr1", op: "in", values: ["right"] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: top-level attribute with slash prefix
+    CONTEXT: { kind: "user", key: "x", attr1: "right"}
+    CLAUSE: { contextKind: "user", attribute: "/attr1", op: "in", values: ["right"] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: top-level attribute name containing unescaped slash
+    CONTEXT: { kind: "user", key: "x", "attr/a": "right"}
+    CLAUSE: { contextKind: "user", attribute: "attr/a", op: "in", values: ["right"] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: top-level attribute with slash prefix containing escaped slash
+    CONTEXT: { kind: "user", key: "x", "attr/a": "right"}
+    CLAUSE: { contextKind: "user", attribute: "/attr~1a", op: "in", values: ["right"] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: top-level attribute name containing unescaped tilde
+    CONTEXT: { kind: "user", key: "x", "attr~a": "right"}
+    CLAUSE: { contextKind: "user", attribute: "attr~a", op: "in", values: ["right"] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: top-level attribute with slash prefix containing escaped tilde
+    CONTEXT: { kind: "user", key: "x", "attr~a": "right"}
+    CLAUSE: { contextKind: "user", attribute: "/attr~0a", op: "in", values: ["right"] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: attribute is interpreted as unescaped name if there is no contextKind
+    CONTEXT: { kind: "user", key: "x", "/attr/a": "right"}
+    CLAUSE: { attribute: "/attr/a", op: "in", values: ["right"] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: property in object
+    CONTEXT: { kind: "user", key: "x", attr1: {prop1: "right", prop2: "wrong"}}
+    CLAUSE: { contextKind: "user", attribute: "/attr1/prop1", op: "in", values: ["right"] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: property with escape sequence in object
+    CONTEXT: { kind: "user", key: "x", attr1: {"prop/a": "right", prop2: "wrong"}}
+    CLAUSE: { contextKind: "user", attribute: "/attr1/prop~1a", op: "in", values: ["right"] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: property in nested object
+    CONTEXT: { kind: "user", key: "x", attr1: {prop1: {prop2: "right"}, prop2: "wrong"}}
+    CLAUSE: { contextKind: "user", attribute: "/attr1/prop1/prop2", op: "in", values: ["right"] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: property that is a numeric string
+    CONTEXT: { kind: "user", key: "x", attr1: {"2": "right"}}
+    CLAUSE: { contextKind: "user", attribute: "/attr1/2", op: "in", values: ["right"] }
+    EXPECT: <IS_MATCH>
+  
+  - NAME: nonexistent property automatically fails clause
+    CONTEXT: { kind: "user", key: "x", attr1: {prop1: "right", prop2: "wrong"}}
+    CLAUSE: { contextKind: "user", attribute: "/attr1/prop99", op: "in", values: ["x"], negate: true }
+    # note that "not in [x]" does *not* match if the context value does not exist
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: property reference in non-object automatically fails clause
+    CONTEXT: { kind: "user", key: "x", attr1: "right"}
+    CLAUSE: { contextKind: "user", attribute: "/attr1/prop1", op: "in", values: ["x"], negate: true }
+    # note that "not in [x]" does *not* match if the context value does not exist
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: array index is not supported
+    CONTEXT: { kind: "user", key: "x", attr1: ["wrong", "alas", "x"]}
+    CLAUSE: { contextKind: "user", attribute: "/attr1/2", op: "in", values: ["x"] }
+    EXPECT: <IS_NOT_MATCH>
+
+sdkData:
+  flags:
+    test-flag:
+      on: true
+      fallthrough: { variation: 1 }
+      variations: [ true, false ]
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses: [ <CLAUSE> ]
+
+evaluations:
+  - name: <NAME>
+    flagKey: test-flag
+    context: <CONTEXT>
+    default: false
+    expect: <EXPECT>
+# file: data/data-files/server-side-eval/builtin-attrs.yml bytes 1764 sha256 94af506ce1d927797e797ca7fbefe4410c92e217b7d442ca8cfbb3d41b1b4a5f
+---
+name: built-in attributes other than kind
+
+constants:
+  IS_MATCH:
+    value: true
+    variationIndex: 0
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "ruleid" }
+  IS_NOT_MATCH:
+    value: false
+    variationIndex: 1
+    reason: { kind: "FALLTHROUGH" }
+
+parameters:
+
+  - NAME: key match
+    CONTEXT: { kind: "user", key: "a" }
+    CLAUSE: { attribute: "key", op: "in", values: ["a"] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: key non-match
+    CONTEXT: { kind: "user", key: "a" }
+    CLAUSE: { attribute: "key", op: "in", values: ["b"] }
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: name match
+    CONTEXT: { kind: "user", key: "a", "name": "b" }
+    CLAUSE: { attribute: "name", op: "in", values: ["b"] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: name non-match
+    CONTEXT: { kind: "user", key: "a", "name": "b" }
+    CLAUSE: { attribute: "name", op: "in", values: ["c"] }
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: name not found is non-match regardless of op and values
+    CONTEXT: { kind: "user", key: "a", }
+    CLAUSE: { attribute: "name", op: "in", values: [""], negate: true }
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: anonymous match false
+    CONTEXT: { kind: "user", key: "a" }
+    CLAUSE: { attribute: "anonymous", op: "in", values: [false] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: anonymous match true
+    CONTEXT: { kind: "user", key: "a", anonymous: true }
+    CLAUSE: { attribute: "anonymous", op: "in", values: [true] }
+    EXPECT: <IS_MATCH>
+
+sdkData:
+  flags:
+    test-flag:
+      on: true
+      fallthrough: { variation: 1 }
+      variations: [ true, false ]
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses: [ <CLAUSE> ]
+
+evaluations:
+  - name: <NAME>
+    flagKey: test-flag
+    context: <CONTEXT>
+    default: false
+    expect: <EXPECT>
+# file: data/data-files/server-side-eval/clause-kind-matching.yml bytes 3586 sha256 ac1dc7e8855f24f6b695dba995fa3727b838a6364c1aca3be30f75ee1092093a
+---
+name: clause kind matching
+
+constants:
+  IS_MATCH:
+    value: true
+    variationIndex: 0
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "ruleid" }
+  IS_NOT_MATCH:
+    value: false
+    variationIndex: 1
+    reason: { kind: "FALLTHROUGH" }
+
+parameters:
+  - NAME: multi-kind context with user, clause has default kind, match
+    CONTEXT: { kind: "multi", user: { key: "a" }, other: { key: "b" } }
+    CLAUSE: { attribute: "key", op: "in", values: ["a"] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: multi-kind context with user, clause has default kind, no match
+    CONTEXT: { kind: "multi", user: { key: "a" }, other: { key: "b" } }
+    CLAUSE: { attribute: "key", op: "in", values: ["b"] }
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: multi-kind context, clause specifies existing kind, match
+    CONTEXT: { kind: "multi", user: { key: "a" }, other: { key: "b" } }
+    CLAUSE: { contextKind: "other", attribute: "key", op: "in", values: ["b"] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: multi-kind context, clause specifies existing kind, no match
+    CONTEXT: { kind: "multi", user: { key: "a" }, other: { key: "b" } }
+    CLAUSE: { contextKind: "other", attribute: "key", op: "in", values: ["a"] }
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: kind match for single-kind context
+    CONTEXT: { kind: "user", key: "a" }
+    CLAUSE: { attribute: "kind", op: "in", values: ["user"] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: kind match for single-kind context using matches operator
+    CONTEXT: { kind: "user", key: "a" }
+    CLAUSE: { attribute: "kind", op: "matches", values: ["^[uo]"] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: kind non-match for single-kind context using matches operator
+    CONTEXT: { kind: "company", key: "a" }
+    CLAUSE: { attribute: "kind", op: "matches", values: ["^[uo]"] }
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: kind match for multi-kind context using matches operator
+    CONTEXT: { kind: "multi", user: { key: "a" }, other: { key: "b" } }
+    CLAUSE: { attribute: "kind", op: "matches", values: ["^[uo]"] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: kind non-match for multi-kind context using matches operator
+    CONTEXT: { kind: "multi", company: { key: "a" }, individual: { key: "b" } }
+    CLAUSE: { attribute: "kind", op: "matches", values: ["^[uo]"] }
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: kind non-match for single-kind context
+    CONTEXT: { kind: "user", key: "a" }
+    CLAUSE: { attribute: "kind", op: "in", values: ["org"] }
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: kind match for multi-kind context
+    CONTEXT: { kind: "multi", user: { key: "a" }, cat: { key: "b" } }
+    CLAUSE: { attribute: "kind", op: "in", values: ["user"] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: kind non-match for multi-kind context
+    CONTEXT: { kind: "multi", user: { key: "a" }, cat: { key: "b" } }
+    CLAUSE: { attribute: "kind", op: "in", values: ["dog"] }
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: negated kind match for single-kind context
+    CONTEXT: { kind: "user", key: "a" }
+    CLAUSE: { attribute: "kind", op: "in", values: ["cat"], negate: true }
+    EXPECT: <IS_MATCH>
+
+  - NAME: negated kind non-match for multi-kind context
+    CONTEXT: { kind: "multi", dog: { key: "b" } }
+    CLAUSE: { attribute: "kind", op: "in", values: ["dog"], negate: true }
+    EXPECT: <IS_NOT_MATCH>
+
+sdkData:
+  flags:
+    test-flag:
+      on: true
+      fallthrough: { variation: 1 }
+      variations: [ true, false ]
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses: [ <CLAUSE> ]
+
+evaluations:
+  - name: <NAME>
+    flagKey: test-flag
+    context: <CONTEXT>
+    default: false
+    expect: <EXPECT>
+# file: data/data-files/server-side-eval/errors-bad-attribute-reference.yml bytes 2026 sha256 64fbe3b2c84f40aae307c3943b58a6f06baac72dc1f0b939dd1dcdb0904501d6
+---
+name: bad attribute reference errors - <NAME>
+
+parameters:
+  - NAME: clause with no attribute
+    CLAUSE: { "op": "in", "values": [""] }
+    CONTEXT: { kind: "user", key: "user-key" }
+  
+  - NAME: empty path component
+    CLAUSE: { contextKind: "user", "attribute": "///", "op": "in", "values": [""] }
+    CONTEXT: { kind: "user", key: "user-key" }
+  
+  - NAME: tilde followed by invalid escape character
+    # The SDK should reject this attribute reference as malformed. If it instead treats the tilde as a
+    # literal character and matches the attribute "a~b", that's wrong.
+    CLAUSE: { contextKind: "user", "attribute": "/a~b", "op": "in", "values": [true] }
+    CONTEXT: { kind: "user", key: "user-key", "a~b": true }
+  
+  - NAME: tilde followed by nothing
+    # The SDK should reject this attribute reference as malformed. If it instead treats the tilde as a
+    # literal character and matches the attribute "a~", that's wrong.
+    CLAUSE: { contextKind: "user", "attribute": "/a~", "op": "in", "values": [true] }
+    CONTEXT: { kind: "user", key: "user-key", "a~": true }
+
+sdkData:
+  flags:
+    test-flag:
+      variations:
+        - "WRONG! flag returned off variation, this definitely shouldn't be possible"
+        - "WRONG! flag returned fallthrough, this definitely shouldn't be possible"
+        - "WRONG! the malformed clause somehow matched"
+        - "WRONG! the malformed clause was treated as a regular non-match, so the next rule matched"
+      on: true
+      offVariation: 0
+      fallthrough: { variation: 1 }
+      rules:
+        - id: rule-with-malformed-clause
+          variation: 2
+          clauses:
+            - <CLAUSE>
+        - id: rule-that-always-matches
+          variation: 3
+          clauses:
+            - attribute: "key"
+              op: "in"
+              values: [""]
+              negate: true
+
+evaluations:
+  - flagKey: test-flag
+    context: <CONTEXT>
+    default: "default"
+    expect:
+      value: "default"
+      reason: { kind: "ERROR", errorKind: "MALFORMED_FLAG" }
+# file: data/data-files/server-side-eval/errors-malformed-variation-or-rollout.yml bytes 4853 sha256 e9463614bf7ddcdee3980847cb2fa39459d700e6a81ebae1173d58610de61cef
+---
+name: evaluation failures for a missing or unusable variation or rollout
+
+# A fallthrough or rule that has neither a variation nor a rollout, or a rollout that has no
+# buckets, cannot select a variation: when it is reached, the result is the default value with a
+# MALFORMED_FLAG error, not variation 0 or a null value. The same applies to a rollout bucket that
+# refers to a variation index that does not exist. These flags are sent exactly as written
+# (rawFlags), because the harness's own serialization drops an empty rollout; apart from the
+# variation or rollout, they have every property that the harness normally sends.
+
+constants:
+  MALFORMED_FLAG_RESULT:
+    value: "default"
+    reason: { kind: "ERROR", errorKind: "MALFORMED_FLAG" }
+
+sdkData:
+  rawFlags:
+    fallthrough-without-variation-or-rollout: |
+      {
+        "key": "fallthrough-without-variation-or-rollout",
+        "salt": "salt",
+        "version": 1,
+        "on": true,
+        "variations": ["a", "b"],
+        "offVariation": 0,
+        "fallthrough": {},
+        "prerequisites": [],
+        "targets": [],
+        "contextTargets": [],
+        "rules": [],
+        "trackEvents": false,
+        "trackEventsFallthrough": false,
+        "clientSide": false,
+        "deleted": false
+      }
+
+    fallthrough-with-empty-rollout: |
+      {
+        "key": "fallthrough-with-empty-rollout",
+        "salt": "salt",
+        "version": 1,
+        "on": true,
+        "variations": ["a", "b"],
+        "offVariation": 0,
+        "fallthrough": {"rollout": {"variations": []}},
+        "prerequisites": [],
+        "targets": [],
+        "contextTargets": [],
+        "rules": [],
+        "trackEvents": false,
+        "trackEventsFallthrough": false,
+        "clientSide": false,
+        "deleted": false
+      }
+
+    rule-without-variation-or-rollout: |
+      {
+        "key": "rule-without-variation-or-rollout",
+        "salt": "salt",
+        "version": 1,
+        "on": true,
+        "variations": ["a", "b"],
+        "offVariation": 0,
+        "fallthrough": {"variation": 1},
+        "rules": [{"id": "ruleid", "clauses": [{"attribute": "key", "op": "in", "values": ["rule-key"], "negate": false}], "trackEvents": false}],
+        "prerequisites": [],
+        "targets": [],
+        "contextTargets": [],
+        "trackEvents": false,
+        "trackEventsFallthrough": false,
+        "clientSide": false,
+        "deleted": false
+      }
+
+    rule-with-empty-rollout: |
+      {
+        "key": "rule-with-empty-rollout",
+        "salt": "salt",
+        "version": 1,
+        "on": true,
+        "variations": ["a", "b"],
+        "offVariation": 0,
+        "fallthrough": {"variation": 1},
+        "rules": [{"id": "ruleid", "rollout": {"variations": []}, "clauses": [{"attribute": "key", "op": "in", "values": ["rule-key"], "negate": false}], "trackEvents": false}],
+        "prerequisites": [],
+        "targets": [],
+        "contextTargets": [],
+        "trackEvents": false,
+        "trackEventsFallthrough": false,
+        "clientSide": false,
+        "deleted": false
+      }
+
+    rollout-bucket-with-nonexistent-variation: |
+      {
+        "key": "rollout-bucket-with-nonexistent-variation",
+        "salt": "salt",
+        "version": 1,
+        "on": true,
+        "variations": ["a", "b"],
+        "offVariation": 0,
+        "fallthrough": {"rollout": {"variations": [{"variation": 5, "weight": 100000}]}},
+        "prerequisites": [],
+        "targets": [],
+        "contextTargets": [],
+        "rules": [],
+        "trackEvents": false,
+        "trackEventsFallthrough": false,
+        "clientSide": false,
+        "deleted": false
+      }
+
+evaluations:
+  - name: fallthrough without variation or rollout
+    flagKey: fallthrough-without-variation-or-rollout
+    context: { key: "user-key" }
+    default: "default"
+    expect: <MALFORMED_FLAG_RESULT>
+
+  - name: fallthrough with empty rollout
+    flagKey: fallthrough-with-empty-rollout
+    context: { key: "user-key" }
+    default: "default"
+    expect: <MALFORMED_FLAG_RESULT>
+
+  - name: matched rule without variation or rollout
+    flagKey: rule-without-variation-or-rollout
+    context: { key: "rule-key" }
+    default: "default"
+    expect: <MALFORMED_FLAG_RESULT>
+
+  - name: rule without variation or rollout is harmless when it does not match
+    flagKey: rule-without-variation-or-rollout
+    context: { key: "user-key" }
+    default: "default"
+    expect: { value: "b", variationIndex: 1, reason: { kind: "FALLTHROUGH" } }
+
+  - name: matched rule with empty rollout
+    flagKey: rule-with-empty-rollout
+    context: { key: "rule-key" }
+    default: "default"
+    expect: <MALFORMED_FLAG_RESULT>
+
+  - name: rollout bucket with nonexistent variation
+    flagKey: rollout-bucket-with-nonexistent-variation
+    context: { key: "user-key" }
+    default: "default"
+    expect: <MALFORMED_FLAG_RESULT>
+# file: data/data-files/server-side-eval/errors-wrong-type.yml bytes 1855 sha256 aa070b074035db8033503806e105f5ae2f3b60ec6f1ff53e548ddcc6bd4bdf6e
+---
+name: wrong type errors
+
+# These test are only relevant for SDKs that have variation methods for specific types
+requireCapability: strongly-typed
+
+# There is no value type expectation when evaluating all flags
+skipEvaluateAllFlags: true
+
+constants:
+  CONTEXT: { key: "user-key" }
+  EXPECTED_ERROR_REASON: { "kind": "ERROR", "errorKind": "WRONG_TYPE" }
+
+sdkData:
+  flags:
+    flag-with-bool-value:
+      on: false
+      offVariation: 0
+      variations: [ true ]
+
+    flag-with-number-value:
+      on: false
+      offVariation: 0
+      variations: [ 1 ]
+
+    flag-with-string-value:
+      on: false
+      offVariation: 0
+      variations: [ "a" ]
+
+evaluations:
+  - name: want bool, got number
+    flagKey: flag-with-number-value
+    context: <CONTEXT>
+    valueType: bool
+    default: true
+    expect:
+      value: true
+      reason: <EXPECTED_ERROR_REASON>
+
+  - name: want bool, got string
+    flagKey: flag-with-string-value
+    context: <CONTEXT>
+    valueType: bool
+    default: true
+    expect:
+      value: true
+      reason: <EXPECTED_ERROR_REASON>
+
+  - name: want int, got bool
+    flagKey: flag-with-bool-value
+    context: <CONTEXT>
+    valueType: int
+    default: 1
+    expect:
+      value: 1
+      reason: <EXPECTED_ERROR_REASON>
+
+  - name: want int, got string
+    flagKey: flag-with-string-value
+    context: <CONTEXT>
+    valueType: int
+    default: 1
+    expect:
+      value: 1
+      reason: <EXPECTED_ERROR_REASON>
+
+  - name: want string, got bool
+    flagKey: flag-with-bool-value
+    context: <CONTEXT>
+    valueType: string
+    default: "default"
+    expect:
+      value: "default"
+      reason: <EXPECTED_ERROR_REASON>
+
+  - name: want string, got number
+    flagKey: flag-with-number-value
+    context: <CONTEXT>
+    valueType: string
+    default: "default"
+    expect:
+      value: "default"
+      reason: <EXPECTED_ERROR_REASON>
+# file: data/data-files/server-side-eval/errors.yml bytes 4344 sha256 f8f94156f6192765dc925da99809f0be8f0754f685baee4923a04217505dd65d
+---
+name: evaluation failures (<TYPE_NAME>)
+
+constants:
+  CONTEXT: { kind: "user", key: "user-key" }
+  MALFORMED_FLAG_RESULT:
+    value: <TYPE_DEFAULT>
+    reason: { "kind": "ERROR", "errorKind": "MALFORMED_FLAG" }
+
+# Here we iterate through several variation types to prove that the Variation methods correctly
+# handle returning the default value in an error condition regardless of the type.
+
+parameters:
+  - TYPE_NAME: bool
+    TYPE_VALUE: true
+    TYPE_DEFAULT: false
+
+  - TYPE_NAME: int
+    TYPE_VALUE: 1
+    TYPE_DEFAULT: -1
+
+  - TYPE_NAME: double
+    TYPE_VALUE: 1.5
+    TYPE_DEFAULT: 0.5
+
+  - TYPE_NAME: string
+    TYPE_VALUE: "a"
+    TYPE_DEFAULT: "x"
+
+  - TYPE_NAME: any
+    TYPE_VALUE: 3
+    TYPE_DEFAULT: false
+
+sdkData:
+  flags:
+    off-variation-too-low-<TYPE_NAME>:
+      on: false
+      offVariation: -1
+      variations: [ "<TYPE_VALUE>" ]
+
+    off-variation-too-high-<TYPE_NAME>:
+      on: false
+      offVariation: 1
+      variations: [ "<TYPE_VALUE>" ]
+
+    no-off-variation-<TYPE_NAME>:
+      on: false
+      variations: [ "<TYPE_VALUE>" ]
+
+    fallthrough-variation-too-low-<TYPE_NAME>:
+      on: true
+      fallthrough: { "variation": -1 }
+      variations: [ "<TYPE_VALUE>" ]
+
+    fallthrough-variation-too-high-<TYPE_NAME>:
+      on: true
+      fallthrough: { "variation": 1 }
+      variations: [ "<TYPE_VALUE>" ]
+
+    target-match-variation-too-low-<TYPE_NAME>:
+      on: true
+      targets:
+        - { "variation": -1, "values": [ "user-key" ] } 
+      variations: [ "<TYPE_VALUE>" ]
+
+    target-match-variation-too-high-<TYPE_NAME>:
+      on: true
+      targets:
+        - { "variation": 1, "values": [ "user-key" ] } 
+      variations: [ "<TYPE_VALUE>" ]
+
+    rule-match-variation-too-low-<TYPE_NAME>:
+      on: true
+      rules:
+        - { "variation": -1, "clauses": [ { "attribute": "key", "op": "in", "values": [""], "negate": true }] }
+      variations: [ "<TYPE_VALUE>" ]
+
+    rule-match-variation-too-high-<TYPE_NAME>:
+      on: true
+      rules:
+        - { "variation": 1, "clauses": [ { "attribute": "key", "op": "in", "values": [""], "negate": true }] }
+      variations: [ "<TYPE_VALUE>" ]
+
+evaluations:
+  - name: flag not found
+    flagKey: no-such-flag
+    context: <CONTEXT>
+    valueType: <TYPE_NAME>
+    default: <TYPE_DEFAULT>
+    expect:
+      value: <TYPE_DEFAULT>
+      reason: { "kind": "ERROR", "errorKind": "FLAG_NOT_FOUND" }
+
+  - name: off variation too low
+    flagKey: off-variation-too-low-<TYPE_NAME>
+    context: <CONTEXT>
+    valueType: <TYPE_NAME>
+    default: <TYPE_DEFAULT>
+    expect: <MALFORMED_FLAG_RESULT>
+
+  - name: off variation too high
+    flagKey: off-variation-too-high-<TYPE_NAME>
+    context: <CONTEXT>
+    valueType: <TYPE_NAME>
+    default: <TYPE_DEFAULT>
+    expect: <MALFORMED_FLAG_RESULT>
+
+  - name: flag is off but has no off variation
+    flagKey: no-off-variation-<TYPE_NAME>
+    context: <CONTEXT>
+    valueType: <TYPE_NAME>
+    default: <TYPE_DEFAULT>
+    expect:
+      value: <TYPE_DEFAULT>
+      reason: { kind: "OFF" }  # this is *not* considered a "malformed flag" condition even though it returns the default
+
+  - name: fallthrough variation too low
+    flagKey: fallthrough-variation-too-low-<TYPE_NAME>
+    context: <CONTEXT>
+    valueType: <TYPE_NAME>
+    default: <TYPE_DEFAULT>
+    expect: <MALFORMED_FLAG_RESULT>
+
+  - name: fallthrough variation too high
+    flagKey: fallthrough-variation-too-high-<TYPE_NAME>
+    context: <CONTEXT>
+    valueType: <TYPE_NAME>
+    default: <TYPE_DEFAULT>
+    expect: <MALFORMED_FLAG_RESULT>
+
+  - name: target variation too low
+    flagKey: target-match-variation-too-low-<TYPE_NAME>
+    context: <CONTEXT>
+    valueType: <TYPE_NAME>
+    default: <TYPE_DEFAULT>
+    expect: <MALFORMED_FLAG_RESULT>
+
+  - name: target variation too high
+    flagKey: target-match-variation-too-high-<TYPE_NAME>
+    context: <CONTEXT>
+    valueType: <TYPE_NAME>
+    default: <TYPE_DEFAULT>
+    expect: <MALFORMED_FLAG_RESULT>
+
+  - name: rule variation too low
+    flagKey: rule-match-variation-too-low-<TYPE_NAME>
+    context: <CONTEXT>
+    valueType: <TYPE_NAME>
+    default: <TYPE_DEFAULT>
+    expect: <MALFORMED_FLAG_RESULT>
+
+  - name: rule variation too high
+    flagKey: rule-match-variation-too-high-<TYPE_NAME>
+    context: <CONTEXT>
+    valueType: <TYPE_NAME>
+    default: <TYPE_DEFAULT>
+    expect: <MALFORMED_FLAG_RESULT>
+# file: data/data-files/server-side-eval/json-variations.yml bytes 1093 sha256 7a5cadeb49114d08f0c17f302af59613552ed7500533bb32b728e456b8abe86f
+---
+name: JSON variations
+
+constants:
+  CONTEXT: { kind: "user", key: "x"}
+
+parameters:
+- TYPE_NAME: any
+  TYPE_VALUE_1: ["a", true, null, 3.14, {str: "str", double: 0.5, 'null': null}]
+  TYPE_VALUE_2: {str: "str", double: 0.5, 'null': null, arr: ["a", true, null, 3.14, {str: "str", double: 0.5, 'null': null}]}
+  TYPE_DEFAULT: false
+
+sdkData:
+  flags:
+    off-flag-<TYPE_NAME>:
+      on: false
+      offVariation: 1
+      fallthrough: { variation: 0 }
+      variations: [ <TYPE_VALUE_1>, <TYPE_VALUE_2> ]
+
+    on-flag-<TYPE_NAME>:
+      on: true
+      offVariation: 1
+      fallthrough: { variation: 0 }
+      variations: [ <TYPE_VALUE_1>, <TYPE_VALUE_2> ]
+
+evaluations:
+  - flagKey: off-flag-<TYPE_NAME>
+    context: <CONTEXT>
+    valueType: <TYPE_NAME>
+    default: <TYPE_DEFAULT>
+    expect:
+      value: <TYPE_VALUE_2>
+      variationIndex: 1
+      reason: { kind: "OFF" }
+
+  - flagKey: on-flag-<TYPE_NAME>
+    context: <CONTEXT>
+    valueType: <TYPE_NAME>
+    default: <TYPE_DEFAULT>
+    expect:
+      value: <TYPE_VALUE_1>
+      variationIndex: 0
+      reason: { kind: "FALLTHROUGH" }
+# file: data/data-files/server-side-eval/keys-like-object-members-absent.yml bytes 2209 sha256 64dc64bd384e356582bc5fe1767f3734f03be0ba46453c022ab32af37e7a6d23
+---
+name: keys like built-in object members - absent
+
+# Flag and segment keys such as "constructor", "__proto__", "hasOwnProperty" or "toString" are
+# ordinary keys. When no flag or segment has such a key, looking it up must find nothing, rather
+# than a built-in member of the language's object or dictionary type: the flag is not found, a
+# prerequisite with that key is not met, and a segment with that key does not match.
+
+constants:
+  NOT_FOUND:
+    value: "default"
+    reason: { kind: "ERROR", errorKind: "FLAG_NOT_FOUND" }
+
+parameters:
+  - KEY: "constructor"
+  - KEY: "__proto__"
+  - KEY: "hasOwnProperty"
+  - KEY: "toString"
+  - KEY: "valueOf"
+  - KEY: "prototype"
+  - KEY: "__class__"
+  - KEY: "__index"
+
+sdkData:
+  flags:
+    ordinary-flag:
+      on: true
+      variations: [ "ordinary" ]
+      fallthrough: { variation: 0 }
+
+    flag-with-prerequisite:
+      on: true
+      variations: [ "off", "fallthrough" ]
+      offVariation: 0
+      fallthrough: { variation: 1 }
+      prerequisites:
+        - { key: "<KEY>", variation: 0 }
+
+    flag-with-segment-rule:
+      on: true
+      variations: [ "fallthrough", "rule" ]
+      offVariation: 0
+      fallthrough: { variation: 0 }
+      rules:
+        - id: ruleid
+          variation: 1
+          clauses:
+            - { attribute: "", op: "segmentMatch", values: [ "<KEY>" ] }
+
+evaluations:
+  - name: flag <KEY> is not found
+    flagKey: "<KEY>"
+    context: { key: "user-key" }
+    valueType: string
+    default: "default"
+    expect: <NOT_FOUND>
+
+  - name: prerequisite <KEY> is not met
+    flagKey: flag-with-prerequisite
+    context: { key: "user-key" }
+    default: "default"
+    expect:
+      value: "off"
+      variationIndex: 0
+      reason: { kind: "PREREQUISITE_FAILED", prerequisiteKey: "<KEY>" }
+
+  - name: segment <KEY> does not match
+    flagKey: flag-with-segment-rule
+    context: { key: "user-key" }
+    default: "default"
+    expect: { value: "fallthrough", variationIndex: 0, reason: { kind: "FALLTHROUGH" } }
+
+  - name: ordinary flag next to lookups of <KEY>
+    flagKey: ordinary-flag
+    context: { key: "user-key" }
+    default: "default"
+    expect: { value: "ordinary", variationIndex: 0, reason: { kind: "FALLTHROUGH" } }
+# file: data/data-files/server-side-eval/keys-like-object-members-present.yml bytes 2068 sha256 2a30228e5d34b855e2e07df6d3f4ccaf2101613302a4beefeaeecda9d9010241
+---
+name: keys like built-in object members - present
+
+# Flags and segments whose keys are names of built-in object members ("constructor", "__proto__",
+# "hasOwnProperty", "toString" and so on) are stored, evaluated and listed like any others.
+
+parameters:
+  - KEY: "constructor"
+  - KEY: "__proto__"
+  - KEY: "hasOwnProperty"
+  - KEY: "toString"
+  - KEY: "valueOf"
+  - KEY: "prototype"
+  - KEY: "__class__"
+  - KEY: "__index"
+
+sdkData:
+  flags:
+    "<KEY>":
+      on: true
+      variations: [ "off", "value of <KEY>" ]
+      offVariation: 0
+      fallthrough: { variation: 1 }
+
+    flag-with-prerequisite:
+      on: true
+      variations: [ "off", "fallthrough" ]
+      offVariation: 0
+      fallthrough: { variation: 1 }
+      prerequisites:
+        - { key: "<KEY>", variation: 1 }
+
+    flag-with-segment-rule:
+      on: true
+      variations: [ "fallthrough", "rule" ]
+      offVariation: 0
+      fallthrough: { variation: 0 }
+      rules:
+        - id: ruleid
+          variation: 1
+          clauses:
+            - { attribute: "", op: "segmentMatch", values: [ "<KEY>" ] }
+
+  segments:
+    "<KEY>":
+      included: [ "included-key" ]
+
+evaluations:
+  - name: flag <KEY> is evaluated
+    flagKey: "<KEY>"
+    context: { key: "user-key" }
+    default: "default"
+    expect: { value: "value of <KEY>", variationIndex: 1, reason: { kind: "FALLTHROUGH" } }
+
+  - name: prerequisite <KEY> is met
+    flagKey: flag-with-prerequisite
+    context: { key: "user-key" }
+    default: "default"
+    expect: { value: "fallthrough", variationIndex: 1, reason: { kind: "FALLTHROUGH" } }
+
+  - name: segment <KEY> matches an included key
+    flagKey: flag-with-segment-rule
+    context: { key: "included-key" }
+    default: "default"
+    expect: { value: "rule", variationIndex: 1, reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "ruleid" } }
+
+  - name: segment <KEY> does not match another key
+    flagKey: flag-with-segment-rule
+    context: { key: "user-key" }
+    default: "default"
+    expect: { value: "fallthrough", variationIndex: 0, reason: { kind: "FALLTHROUGH" } }
+# file: data/data-files/server-side-eval/keys-match-exactly.yml bytes 7238 sha256 89dee8d27fef278d9e6ea3e53406580044d92d4ffa28ccf86c8e62d40da63416
+---
+name: keys are compared as exact strings
+
+# Context keys in individual targets, context targets and segment include/exclude lists, and the
+# keys of flags and segments themselves, are strings that must be compared exactly. A key that
+# looks like a number must not match a different key that denotes the same number ("007" is not
+# "7", "1e1" is not "10"). Loosely-typed list membership checks are easy to get wrong here.
+
+constants:
+  IS_TARGET:
+    value: "target"
+    variationIndex: 2
+    reason: { kind: "TARGET_MATCH" }
+  IS_FALLTHROUGH:
+    value: "fallthrough"
+    variationIndex: 1
+    reason: { kind: "FALLTHROUGH" }
+  IS_RULE_MATCH:
+    value: "rule"
+    variationIndex: 3
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "ruleid" }
+  flag_base: &flag_base
+    on: true
+    variations: [ "off", "fallthrough", "target", "rule" ]
+    offVariation: 0
+    fallthrough: { variation: 1 }
+
+sdkData:
+  flags:
+    flag-with-user-targets:
+      <<: *flag_base
+      targets:
+        - { variation: 2, values: [ "7" ] }
+
+    flag-with-user-targets-referenced-by-context-targets:
+      <<: *flag_base
+      targets:
+        - { variation: 2, values: [ "7" ] }
+      contextTargets:
+        - { contextKind: "user", variation: 2, values: [] }
+
+    flag-with-context-targets:
+      <<: *flag_base
+      contextTargets:
+        - { contextKind: "org", variation: 2, values: [ "10" ] }
+
+    flag-using-including-segment:
+      <<: *flag_base
+      rules:
+        - id: ruleid
+          variation: 3
+          clauses:
+            - { attribute: "", op: "segmentMatch", values: [ "segment-that-includes" ] }
+
+    flag-using-excluding-segment:
+      <<: *flag_base
+      rules:
+        - id: ruleid
+          variation: 3
+          clauses:
+            - { attribute: "", op: "segmentMatch", values: [ "segment-that-excludes" ] }
+
+    flag-with-numeric-looking-prerequisite-keys:
+      <<: *flag_base
+      prerequisites:
+        - { key: "10", variation: 3 }
+      rules:
+        - id: ruleid
+          variation: 3
+          clauses:
+            - { attribute: "key", op: "in", values: [ "" ], negate: true }
+
+    "10":
+      <<: *flag_base
+      prerequisites:
+        - { key: "1e1", variation: 3 }
+      rules:
+        - id: ruleid
+          variation: 3
+          clauses:
+            - { attribute: "key", op: "in", values: [ "" ], negate: true }
+
+    "1e1":
+      <<: *flag_base
+      rules:
+        - id: ruleid
+          variation: 3
+          clauses:
+            - { attribute: "key", op: "in", values: [ "" ], negate: true }
+
+    flag-using-numeric-looking-segment-keys:
+      <<: *flag_base
+      rules:
+        - id: ruleid
+          variation: 3
+          clauses:
+            - { attribute: "", op: "segmentMatch", values: [ "100" ] }
+
+  segments:
+    segment-that-includes:
+      included: [ "10" ]
+      includedContexts:
+        - { contextKind: "org", values: [ "10" ] }
+
+    segment-that-excludes:
+      excluded: [ "7" ]
+      excludedContexts:
+        - { contextKind: "org", values: [ "7" ] }
+      rules:
+        - clauses:
+            - { contextKind: "user", attribute: "key", op: "in", values: [ "" ], negate: true }
+        - clauses:
+            - { contextKind: "org", attribute: "key", op: "in", values: [ "" ], negate: true }
+
+    "100":
+      rules:
+        - clauses:
+            - { op: "segmentMatch", values: [ "1e2" ] }
+
+    "1e2":
+      rules:
+        - clauses:
+            - { attribute: "key", op: "in", values: [ "" ], negate: true }
+
+evaluations:
+  - name: user target matches identical key
+    flagKey: flag-with-user-targets
+    context: { kind: "user", key: "7" }
+    expect: <IS_TARGET>
+
+  - name: user target does not match key with leading zeros
+    flagKey: flag-with-user-targets
+    context: { kind: "user", key: "007" }
+    expect: <IS_FALLTHROUGH>
+
+  - name: user target does not match key with decimal point
+    flagKey: flag-with-user-targets
+    context: { kind: "user", key: "7.0" }
+    expect: <IS_FALLTHROUGH>
+
+  - name: user target does not match key with leading space
+    flagKey: flag-with-user-targets
+    context: { kind: "user", key: " 7" }
+    expect: <IS_FALLTHROUGH>
+
+  - name: user target referenced by context targets matches identical key
+    flagKey: flag-with-user-targets-referenced-by-context-targets
+    context: { kind: "user", key: "7" }
+    expect: <IS_TARGET>
+
+  - name: user target referenced by context targets does not match key with leading zeros
+    flagKey: flag-with-user-targets-referenced-by-context-targets
+    context: { kind: "user", key: "007" }
+    expect: <IS_FALLTHROUGH>
+
+  - name: context target matches identical key
+    flagKey: flag-with-context-targets
+    context: { kind: "org", key: "10" }
+    expect: <IS_TARGET>
+
+  - name: context target does not match key in exponent notation
+    flagKey: flag-with-context-targets
+    context: { kind: "org", key: "1e1" }
+    expect: <IS_FALLTHROUGH>
+
+  - name: context target does not match key with decimal point
+    flagKey: flag-with-context-targets
+    context: { kind: "org", key: "10.0" }
+    expect: <IS_FALLTHROUGH>
+
+  - name: segment included list matches identical key
+    flagKey: flag-using-including-segment
+    context: { kind: "user", key: "10" }
+    expect: <IS_RULE_MATCH>
+
+  - name: segment included list does not match key in exponent notation
+    flagKey: flag-using-including-segment
+    context: { kind: "user", key: "1e1" }
+    expect: <IS_FALLTHROUGH>
+
+  - name: segment included list does not match key with leading zero
+    flagKey: flag-using-including-segment
+    context: { kind: "user", key: "010" }
+    expect: <IS_FALLTHROUGH>
+
+  - name: segment includedContexts matches identical key
+    flagKey: flag-using-including-segment
+    context: { kind: "org", key: "10" }
+    expect: <IS_RULE_MATCH>
+
+  - name: segment includedContexts does not match key with decimal point
+    flagKey: flag-using-including-segment
+    context: { kind: "org", key: "10.0" }
+    expect: <IS_FALLTHROUGH>
+
+  - name: segment excluded list excludes identical key
+    flagKey: flag-using-excluding-segment
+    context: { kind: "user", key: "7" }
+    expect: <IS_FALLTHROUGH>
+
+  - name: segment excluded list does not exclude key with leading zeros
+    flagKey: flag-using-excluding-segment
+    context: { kind: "user", key: "007" }
+    expect: <IS_RULE_MATCH>
+
+  - name: segment excludedContexts excludes identical key
+    flagKey: flag-using-excluding-segment
+    context: { kind: "org", key: "7" }
+    expect: <IS_FALLTHROUGH>
+
+  - name: segment excludedContexts does not exclude key with decimal point
+    flagKey: flag-using-excluding-segment
+    context: { kind: "org", key: "7.0" }
+    expect: <IS_RULE_MATCH>
+
+  - name: prerequisite keys that denote the same number are distinct flags
+    flagKey: flag-with-numeric-looking-prerequisite-keys
+    context: { kind: "user", key: "user-key" }
+    expect: <IS_RULE_MATCH>
+
+  - name: flag with numeric key can be evaluated directly
+    flagKey: "10"
+    context: { kind: "user", key: "user-key" }
+    expect: <IS_RULE_MATCH>
+
+  - name: segment keys that denote the same number are distinct segments
+    flagKey: flag-using-numeric-looking-segment-keys
+    context: { kind: "user", key: "user-key" }
+    expect: <IS_RULE_MATCH>
+# file: data/data-files/server-side-eval/negation-and-iteration.yml bytes 2268 sha256 b0ca95c04d32cc9fd5e0d1706831d74cb3562746379148cb881ccd5d2570ee6a
+---
+name: clause negation and value iteration
+
+constants:
+  IS_MATCH:
+    value: true
+    variationIndex: 0
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "ruleid" }
+  IS_NOT_MATCH:
+    value: false
+    variationIndex: 1
+    reason: { kind: "FALLTHROUGH" }
+
+parameters:
+  - NAME: negated, match if expression does not match single clause value
+    CONTEXT: { kind: "user", key: "a" }
+    CLAUSE: { attribute: "key", op: "in", values: ["b"], negate: true }
+    EXPECT: <IS_MATCH>
+
+  - NAME: negated, non-match if expression matches for single clause value
+    CONTEXT: { kind: "user", key: "a" }
+    CLAUSE: { attribute: "key", op: "in", values: ["a"], negate: true }
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: match if expression matches any of multiple clause values
+    CONTEXT: { kind: "user", key: "a" }
+    CLAUSE: { attribute: "key", op: "in", values: ["a", "b", "c"] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: match if expression matches any of multiple context values with single clause value
+    CONTEXT: { kind: "user", key: "a", attr1: ["b", "c"] }
+    CLAUSE: { attribute: "attr1", op: "in", values: ["c"] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: negated, non-match if expression matches any of multiple context values with single clause value
+    CONTEXT: { kind: "user", key: "a", attr1: ["b", "c"] }
+    CLAUSE: { attribute: "attr1", op: "in", values: ["c"], negate: true }
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: match if expression matches any of multiple context values with any of multiple clause values
+    CONTEXT: { kind: "user", key: "a", attr1: ["b", "c"] }
+    CLAUSE: { attribute: "attr1", op: "in", values: ["c", "d"] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: negated, non-match if expression matches any of multiple context values with any of multiple clause values
+    CONTEXT: { kind: "user", key: "a", attr1: ["b", "c"] }
+    CLAUSE: { attribute: "attr1", op: "in", values: ["c", "d"], negate: true }
+    EXPECT: <IS_NOT_MATCH>
+
+sdkData:
+  flags:
+    test-flag:
+      on: true
+      fallthrough: { variation: 1 }
+      variations: [ true, false ]
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses: [ <CLAUSE> ]
+
+evaluations:
+  - name: <NAME>
+    flagKey: test-flag
+    context: <CONTEXT>
+    default: false
+    expect: <EXPECT>
+# file: data/data-files/server-side-eval/numbers-equal-across-representations-variations.yml bytes 3226 sha256 339a7f2194261fafb512e3ff18df8ff8df2a912a853c33bbd436894f1fe55622
+---
+name: numbers are equal across JSON representations - variation values
+
+# Variation values written as 1.0, 1E3, 1e+2 or 3.0e2 are integers in JSON terms, so an integer
+# evaluation returns them as integers rather than failing with a type error; 2.50, 1e-5 and -0 are
+# returned as the numbers they denote. The flag JSON is sent to the SDK exactly as written here;
+# apart from the numbers, it has every property that the harness normally sends.
+
+sdkData:
+  rawFlags:
+    flag-with-number-variations: |
+      {
+        "key": "flag-with-number-variations",
+        "salt": "salt",
+        "version": 1,
+        "on": true,
+        "variations": [1.0, 1E3, 1e+2, 3.0e2, 2.50, 1e-5, -0],
+        "fallthrough": {"variation": 0},
+        "offVariation": 0,
+        "targets": [{"variation": 1, "values": ["key1"]}, {"variation": 2, "values": ["key2"]}, {"variation": 3, "values": ["key3"]}, {"variation": 4, "values": ["key4"]}, {"variation": 5, "values": ["key5"]}, {"variation": 6, "values": ["key6"]}],
+        "prerequisites": [],
+        "contextTargets": [],
+        "rules": [],
+        "trackEvents": false,
+        "trackEventsFallthrough": false,
+        "clientSide": false,
+        "deleted": false
+      }
+
+evaluations:
+  - name: variation 1.0 as int
+    flagKey: flag-with-number-variations
+    context: { key: "key0" }
+    valueType: int
+    default: 99
+    expect: { value: 1, variationIndex: 0, reason: { kind: "FALLTHROUGH" } }
+
+  - name: variation 1E3 as int
+    flagKey: flag-with-number-variations
+    context: { key: "key1" }
+    valueType: int
+    default: 99
+    expect: { value: 1000, variationIndex: 1, reason: { kind: "TARGET_MATCH" } }
+
+  - name: variation 1e+2 as int
+    flagKey: flag-with-number-variations
+    context: { key: "key2" }
+    valueType: int
+    default: 99
+    expect: { value: 100, variationIndex: 2, reason: { kind: "TARGET_MATCH" } }
+
+  - name: variation 3.0e2 as int
+    flagKey: flag-with-number-variations
+    context: { key: "key3" }
+    valueType: int
+    default: 99
+    expect: { value: 300, variationIndex: 3, reason: { kind: "TARGET_MATCH" } }
+
+  - name: variation 1E3 as double
+    flagKey: flag-with-number-variations
+    context: { key: "key1" }
+    valueType: double
+    default: 0.5
+    expect: { value: 1000, variationIndex: 1, reason: { kind: "TARGET_MATCH" } }
+
+  - name: variation 2.50 as double
+    flagKey: flag-with-number-variations
+    context: { key: "key4" }
+    valueType: double
+    default: 0.5
+    expect: { value: 2.5, variationIndex: 4, reason: { kind: "TARGET_MATCH" } }
+
+  - name: variation 1e-5 as double
+    flagKey: flag-with-number-variations
+    context: { key: "key5" }
+    valueType: double
+    default: 0.5
+    expect: { value: 0.00001, variationIndex: 5, reason: { kind: "TARGET_MATCH" } }
+
+  - name: variation -0 as double
+    flagKey: flag-with-number-variations
+    context: { key: "key6" }
+    valueType: double
+    default: 0.5
+    expect: { value: 0, variationIndex: 6, reason: { kind: "TARGET_MATCH" } }
+
+  - name: variation 1E3 as any
+    flagKey: flag-with-number-variations
+    context: { key: "key1" }
+    valueType: any
+    default: "default"
+    expect: { value: 1000, variationIndex: 1, reason: { kind: "TARGET_MATCH" } }
+# file: data/data-files/server-side-eval/numbers-in-exponent-notation-variations.yml bytes 1604 sha256 c014036d659b888580a0275f7289ae0f49b67a2d88790e38646d094496cb08b1
+---
+name: numbers in exponent notation - variation values
+
+# Variation values that the harness writes in exponent notation (see numbers-in-exponent-notation.yml)
+# must be returned as the numbers they denote. Very large values are not used here, because the
+# harness cannot reliably read back an integer literal beyond the 64-bit range in an SDK response.
+
+sdkData:
+  flags:
+    flag-with-exponent-variations:
+      on: true
+      fallthrough: { variation: 0 }
+      variations: [ 0.00001, 0.00000015, 1234567.5, -0.000025 ]
+      targets:
+        - { variation: 1, values: [ "key1" ] }
+        - { variation: 2, values: [ "key2" ] }
+        - { variation: 3, values: [ "key3" ] }
+
+evaluations:
+  - name: variation 0.00001
+    flagKey: flag-with-exponent-variations
+    context: { key: "key0" }
+    valueType: double
+    default: 0.5
+    expect: { value: 0.00001, variationIndex: 0, reason: { kind: "FALLTHROUGH" } }
+
+  - name: variation 0.00000015
+    flagKey: flag-with-exponent-variations
+    context: { key: "key1" }
+    valueType: double
+    default: 0.5
+    expect: { value: 0.00000015, variationIndex: 1, reason: { kind: "TARGET_MATCH" } }
+
+  - name: variation 1234567.5
+    flagKey: flag-with-exponent-variations
+    context: { key: "key2" }
+    valueType: double
+    default: 0.5
+    expect: { value: 1234567.5, variationIndex: 2, reason: { kind: "TARGET_MATCH" } }
+
+  - name: variation -0.000025
+    flagKey: flag-with-exponent-variations
+    context: { key: "key3" }
+    valueType: double
+    default: 0.5
+    expect: { value: -0.000025, variationIndex: 3, reason: { kind: "TARGET_MATCH" } }
+# file: data/data-files/server-side-eval/numbers-in-exponent-notation.yml bytes 2625 sha256 959dd439c9c24f9196986376b922718d032647d44b2d398ce10ed513e15a7ad1
+---
+name: numbers in exponent notation
+
+# JSON numbers may be written in exponent notation, with or without a decimal point. The harness
+# writes very small and very large non-integer numbers that way (for instance 0.00001 is sent as
+# 1e-05, 0.00000015 as 1.5e-07 and 2.5e21 as 2.5e+21), both in flag data and in evaluation contexts.
+# The SDK must parse them as the numbers they denote, as variation values, as clause values and as
+# context attribute values.
+
+constants:
+  IS_MATCH:
+    value: true
+    variationIndex: 0
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "ruleid" }
+  IS_NOT_MATCH:
+    value: false
+    variationIndex: 1
+    reason: { kind: "FALLTHROUGH" }
+
+parameters:
+  - NAME: small number as context value is less than small clause value
+    OP: lessThan
+    USER_VALUE: 0.000001
+    CLAUSE_VALUE: 0.00001
+    EXPECT: <IS_MATCH>
+
+  - NAME: small number as context value is not less than itself
+    OP: lessThan
+    USER_VALUE: 0.00001
+    CLAUSE_VALUE: 0.00001
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: small number as context value equals itself
+    OP: in
+    USER_VALUE: 0.00001
+    CLAUSE_VALUE: 0.00001
+    EXPECT: <IS_MATCH>
+
+  - NAME: small number is less than or equal to itself
+    OP: lessThanOrEqual
+    USER_VALUE: 0.00001
+    CLAUSE_VALUE: 0.00001
+    EXPECT: <IS_MATCH>
+
+  - NAME: small number is greater than smaller number
+    OP: greaterThan
+    USER_VALUE: 0.00002
+    CLAUSE_VALUE: 0.00001
+    EXPECT: <IS_MATCH>
+
+  - NAME: small negative number is less than zero
+    OP: lessThan
+    USER_VALUE: -0.000025
+    CLAUSE_VALUE: 0
+    EXPECT: <IS_MATCH>
+
+  - NAME: large number is greater than smaller large number
+    OP: greaterThan
+    USER_VALUE: 2.5e21
+    CLAUSE_VALUE: 1.5e21
+    EXPECT: <IS_MATCH>
+
+  - NAME: large number equals itself
+    OP: in
+    USER_VALUE: 2.5e21
+    CLAUSE_VALUE: 2.5e21
+    EXPECT: <IS_MATCH>
+
+  - NAME: large number is greater than ordinary number
+    OP: greaterThanOrEqual
+    USER_VALUE: 2.5e21
+    CLAUSE_VALUE: 1000
+    EXPECT: <IS_MATCH>
+
+  - NAME: number with six integer digits and a fraction compares correctly
+    OP: lessThan
+    USER_VALUE: 1234567.25
+    CLAUSE_VALUE: 1234567.5
+    EXPECT: <IS_MATCH>
+
+sdkData:
+  flags:
+    test-flag:
+      on: true
+      fallthrough: { variation: 1 }
+      variations: [ true, false ]
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses:
+            - { attribute: attrname, op: <OP>, values: [ <CLAUSE_VALUE> ] }
+
+evaluations:
+  - name: <NAME>
+    flagKey: test-flag
+    context: { key: "user-key", custom: { attrname: "<USER_VALUE>" } }
+    default: false
+    expect: <EXPECT>
+# file: data/data-files/server-side-eval/old-user-builtin-attrs.yml bytes 1564 sha256 6bb5402d0355f75bfc85824672717fdf26d36349f41b4641a2c0e2cc585f0e98
+---
+name: old user built-in attributes
+
+# The old user model had built-in string attributes firstName, lastName, email, avatar, country
+# and ip. In a context they are ordinary attributes, and a clause can refer to them by name. For
+# SDKs that accept old-style users, each case also runs with the equivalent old user, where these
+# attributes are top-level properties rather than custom attributes; the result must be the same.
+
+constants:
+  IS_MATCH:
+    value: true
+    variationIndex: 0
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "ruleid" }
+  IS_NOT_MATCH:
+    value: false
+    variationIndex: 1
+    reason: { kind: "FALLTHROUGH" }
+
+parameters:
+  - ATTR: firstName
+  - ATTR: lastName
+  - ATTR: email
+  - ATTR: avatar
+  - ATTR: country
+  - ATTR: ip
+
+sdkData:
+  flags:
+    test-flag:
+      on: true
+      fallthrough: { variation: 1 }
+      variations: [ true, false ]
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses:
+            - { attribute: "<ATTR>", op: in, values: [ "expected-value" ] }
+
+evaluations:
+  - name: <ATTR> matches
+    flagKey: test-flag
+    context: { kind: "user", key: "user-key", "<ATTR>": "expected-value" }
+    default: false
+    expect: <IS_MATCH>
+
+  - name: <ATTR> does not match a different value
+    flagKey: test-flag
+    context: { kind: "user", key: "user-key", "<ATTR>": "other-value" }
+    default: false
+    expect: <IS_NOT_MATCH>
+
+  - name: <ATTR> missing does not match
+    flagKey: test-flag
+    context: { kind: "user", key: "user-key" }
+    default: false
+    expect: <IS_NOT_MATCH>
+# file: data/data-files/server-side-eval/operators-date-bad-syntax.yml bytes 1733 sha256 73af7571b546957d99b753f82a1d08f8e31264fea3c4bbed154680b604a56611
+---
+name: operators - date - bad syntax
+
+constants:
+  IS_NOT_MATCH:
+    value: false
+    variationIndex: 1
+    reason: { kind: "FALLTHROUGH" }
+  base_flag: &base_flag
+    on: true
+    fallthrough: { variation: 1 }
+    variations: [ true, false ]
+  base_rule: &base_rule
+    id: ruleid
+    variation: 0
+
+parameters:
+  # do permutations of each BAD_VALUE with each OK_VALUE and each OPERATOR
+  -
+    - BAD_VALUE: "2017-12-06X00:00:00.000-07:00"
+    - BAD_VALUE: "2017-12-06"          # we specifically require RFC3339 format which must have a date *and* a time
+    - BAD_VALUE: "00:00:00.000-07.00"  # ditto
+    - BAD_VALUE: "badstring"
+    - BAD_VALUE: ""
+    - BAD_VALUE: "1512543600000"  # would be valid if it were a number and not a string
+  -
+    - OK_VALUE: "2017-12-06T00:00:00.000-07:00"
+    - OK_VALUE: "2017-12-06T07:00:00.000Z"
+    - OK_VALUE: 1512543600000
+  -
+    - OPERATOR: before
+    - OPERATOR: after
+
+sdkData:
+  flags:
+    test-compare-bad-value:
+      <<: *base_flag
+      rules:
+        - <<: *base_rule
+          clauses:
+            - { attribute: attrname, op: "<OPERATOR>", values: [ "<BAD_VALUE>" ] }
+    test-compare-ok-value:
+      <<: *base_flag
+      rules:
+        - <<: *base_rule
+          clauses:
+            - { attribute: attrname, op: "<OPERATOR>", values: [ "<OK_VALUE>" ] }
+
+evaluations:
+  - name: "<BAD_VALUE> <OPERATOR> <OK_VALUE> fails"
+    flagKey: test-compare-ok-value
+    context: { key: "user-key", custom: { attrname: "<BAD_VALUE>" } }
+    default: false
+    expect: <IS_NOT_MATCH>
+
+  - name: "<OK_VALUE> <OPERATOR> <BAD_VALUE> fails"
+    flagKey: test-compare-bad-value
+    context: { key: "user-key", custom: { attrname: "<OK_VALUE>" } }
+    default: false
+    expect: <IS_NOT_MATCH>
+# file: data/data-files/server-side-eval/operators-date-bad-type.yml bytes 1576 sha256 0e258d99a998e7c87709d3e95057df4aa197c4972c8e9b1397ece8cfe99ab242
+---
+name: operators - date - bad type
+
+constants:
+  IS_NOT_MATCH:
+    value: false
+    variationIndex: 1
+    reason: { kind: "FALLTHROUGH" }
+  base_flag: &base_flag
+    on: true
+    fallthrough: { variation: 1 }
+    variations: [ true, false ]
+  base_rule: &base_rule
+    id: ruleid
+    variation: 0
+
+parameters:
+  # do permutations of each BAD_VALUE with each OK_VALUE and each OPERATOR
+  -
+    - BAD_VALUE: null
+      BAD_VALUE_TYPE: "null"
+    - BAD_VALUE: true
+      BAD_VALUE_TYPE: "boolean"
+    - BAD_VALUE: {}
+      BAD_VALUE_TYPE: "object"
+  -
+    - OK_VALUE: "2017-12-06T00:00:00.000-07:00"
+    - OK_VALUE: "2017-12-06T07:00:00.000Z"
+    - OK_VALUE: 1512543600000
+  -
+    - OPERATOR: before
+    - OPERATOR: after
+
+sdkData:
+  flags:
+    test-compare-bad-value:
+      <<: *base_flag
+      rules:
+        - <<: *base_rule
+          clauses:
+            - { attribute: attrname, op: "<OPERATOR>", values: [ "<BAD_VALUE>" ] }
+    test-compare-ok-value:
+      <<: *base_flag
+      rules:
+        - <<: *base_rule
+          clauses:
+            - { attribute: attrname, op: "<OPERATOR>", values: [ "<OK_VALUE>" ] }
+
+evaluations:
+  - name: "<BAD_VALUE> (<BAD_VALUE_TYPE>) <OPERATOR> <OK_VALUE> fails"
+    flagKey: test-compare-ok-value
+    context: { key: "user-key", custom: { attrname: "<BAD_VALUE>" } }
+    default: false
+    expect: <IS_NOT_MATCH>
+
+  - name: "<OK_VALUE> <OPERATOR> <BAD_VALUE> (<BAD_VALUE_TYPE>) fails"
+    flagKey: test-compare-bad-value
+    context: { key: "user-key", custom: { attrname: "<OK_VALUE>" } }
+    default: false
+    expect: <IS_NOT_MATCH>
+# file: data/data-files/server-side-eval/operators-date-equal.yml bytes 1675 sha256 86a39f37b71badaf0dc659e8baba923735d5d17a34d33dbc8af09bf282424d91
+---
+name: operators - date - equal
+
+constants:
+  IS_NOT_MATCH:
+    value: false
+    variationIndex: 1
+    reason: { kind: "FALLTHROUGH" }
+  base_flag: &base_flag
+    on: true
+    fallthrough: { variation: 1 }
+    variations: [ true, false ]
+  base_rule: &base_rule
+    id: ruleid
+    variation: 0
+
+parameters:
+  # do permutations of each VALUE1 with each VALUE2 and each OPERATOR; these are values
+  # that are all logically equal to each other, so both "before" and "after" should fail
+  # (there is no "date equals" operator)
+  -
+    - VALUE1: "2017-12-06T00:00:00.000-07:00"
+    - VALUE1: "2017-12-06T07:00:00.000Z"
+    - VALUE1: "2017-12-06T07:00:00Z"
+    - VALUE1: 1512543600000
+  -
+    - VALUE2: "2017-12-06T00:00:00.000-07:00"
+    - VALUE2: "2017-12-06T07:00:00.000Z"
+    - VALUE2: "2017-12-06T07:00:00Z"
+    - VALUE2: 1512543600000
+  -
+    - OPERATOR: before
+    - OPERATOR: after
+
+sdkData:
+  flags:
+    test-compare-value1:
+      <<: *base_flag
+      rules:
+        - <<: *base_rule
+          clauses:
+            - { attribute: attrname, op: "<OPERATOR>", values: [ "<VALUE1>" ] }
+    test-compare-value2:
+      <<: *base_flag
+      rules:
+        - <<: *base_rule
+          clauses:
+            - { attribute: attrname, op: "<OPERATOR>", values: [ "<VALUE2>" ] }
+
+evaluations:
+  - name: "<VALUE1> <OPERATOR> <VALUE2> fails"
+    flagKey: test-compare-value2
+    context: { key: "user-key", custom: { attrname: "<VALUE1>" } }
+    default: false
+    expect: <IS_NOT_MATCH>
+
+  - name: "<VALUE2> <OPERATOR> <VALUE1> fails"
+    flagKey: test-compare-value1
+    context: { key: "user-key", custom: { attrname: "<VALUE2>" } }
+    default: false
+    expect: <IS_NOT_MATCH>
+# file: data/data-files/server-side-eval/operators-date-unequal.yml bytes 2593 sha256 78d30cf1be30dfcf2a5b52121951222095c8982ea3af15a836c98192a177aff0
+---
+name: operators - date - unequal
+
+constants:
+  IS_MATCH:
+    value: true
+    variationIndex: 0
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "ruleid" }
+  IS_NOT_MATCH:
+    value: false
+    variationIndex: 1
+    reason: { kind: "FALLTHROUGH" }
+  base_flag: &base_flag
+    on: true
+    fallthrough: { variation: 1 }
+    variations: [ true, false ]
+  base_rule: &base_rule
+    id: ruleid
+    variation: 0
+
+parameters:
+  # do permutations of each LOWER_VALUE with each HIGHER_VALUE; all of the values in
+  # each group represent the same timestamp
+  -
+    - LOWER_VALUE: "2017-12-06T00:00:00.000-07:00"
+    - LOWER_VALUE: "2017-12-06T07:00:00.000Z"  # same time but in UTC
+    - LOWER_VALUE: "2017-12-06T07:00:00Z"      # fractional seconds are optional in RFC3339
+    - LOWER_VALUE: 1512543600000  # same time as epoch milliseconds
+  -
+    - HIGHER_VALUE: "2017-12-06T00:01:01.000-07:00"
+    - HIGHER_VALUE: "2017-12-06T07:01:01.000Z"
+    - HIGHER_VALUE: "2017-12-06T07:01:01Z"
+    - HIGHER_VALUE: 1512543601000
+
+sdkData:
+  flags:
+    test-after-higher:
+      <<: *base_flag
+      rules:
+        - <<: *base_rule
+          clauses:
+            - { attribute: attrname, op: "after", values: [ "<HIGHER_VALUE>" ] }
+    test-after-lower:
+      <<: *base_flag
+      rules:
+        - <<: *base_rule
+          clauses:
+            - { attribute: attrname, op: "after", values: [ "<LOWER_VALUE>" ] }
+    test-before-higher:
+      <<: *base_flag
+      rules:
+        - <<: *base_rule
+          clauses:
+            - { attribute: attrname, op: "before", values: [ "<HIGHER_VALUE>" ] }
+    test-before-lower:
+      <<: *base_flag
+      rules:
+        - <<: *base_rule
+          clauses:
+            - { attribute: attrname, op: "before", values: [ "<LOWER_VALUE>" ] }
+
+evaluations:
+  - name: "<LOWER_VALUE> after <HIGHER_VALUE> fails"
+    flagKey: test-after-higher
+    context: { key: "user-key", custom: { attrname: "<LOWER_VALUE>" } }
+    default: false
+    expect: <IS_NOT_MATCH>
+
+  - name: "<HIGHER_VALUE> after <LOWER_VALUE> passes"
+    flagKey: test-after-lower
+    context: { key: "user-key", custom: { attrname: "<HIGHER_VALUE>" } }
+    default: false
+    expect: <IS_MATCH>
+
+  - name: "<LOWER_VALUE> before <HIGHER_VALUE> passes"
+    flagKey: test-before-higher
+    context: { key: "user-key", custom: { attrname: "<LOWER_VALUE>" } }
+    default: false
+    expect: <IS_MATCH>
+
+  - name: "<HIGHER_VALUE> before <LOWER_VALUE> fails"
+    flagKey: test-before-lower
+    context: { key: "user-key", custom: { attrname: "<HIGHER_VALUE>" } }
+    default: false
+    expect: <IS_NOT_MATCH>
+# file: data/data-files/server-side-eval/operators-equality-bool-number.yml bytes 4051 sha256 3fe9748331c9b449d1322bf7e736c38e27c4b500f8eb31012c76b38bc0380e3a
+---
+name: operators - equality does not conflate booleans and numbers
+
+# Booleans and numbers are distinct JSON types, so the "in" operator must never
+# treat them as equal. Some languages make this easy to get wrong: in Python a
+# bool is a subclass of int, so a naive equality check makes True == 1 and
+# False == 0. These cases assert that a boolean attribute never matches a numeric
+# clause value (and vice versa), while genuine same-type matches still succeed.
+
+constants:
+  IS_MATCH:
+    value: true
+    variationIndex: 0
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "ruleid" }
+  IS_NOT_MATCH:
+    value: false
+    variationIndex: 1
+    reason: { kind: "FALLTHROUGH" }
+
+parameters:
+  # boolean attribute against numeric clause values - never a match
+  - NAME: boolean true does not match integer clause value 1
+    CONTEXT: { key: "user-key", custom: { attrname: true } }
+    CLAUSE: { attribute: attrname, op: in, values: [ 1 ] }
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: boolean true does not match double clause value 1.0
+    CONTEXT: { key: "user-key", custom: { attrname: true } }
+    CLAUSE: { attribute: attrname, op: in, values: [ 1.0 ] }
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: boolean false does not match integer clause value 0
+    CONTEXT: { key: "user-key", custom: { attrname: false } }
+    CLAUSE: { attribute: attrname, op: in, values: [ 0 ] }
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: boolean false does not match double clause value 0.0
+    CONTEXT: { key: "user-key", custom: { attrname: false } }
+    CLAUSE: { attribute: attrname, op: in, values: [ 0.0 ] }
+    EXPECT: <IS_NOT_MATCH>
+
+  # numeric attribute against boolean clause values - never a match
+  - NAME: integer 1 does not match boolean clause value true
+    CONTEXT: { key: "user-key", custom: { attrname: 1 } }
+    CLAUSE: { attribute: attrname, op: in, values: [ true ] }
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: integer 0 does not match boolean clause value false
+    CONTEXT: { key: "user-key", custom: { attrname: 0 } }
+    CLAUSE: { attribute: attrname, op: in, values: [ false ] }
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: double 1.0 does not match boolean clause value true
+    CONTEXT: { key: "user-key", custom: { attrname: 1.0 } }
+    CLAUSE: { attribute: attrname, op: in, values: [ true ] }
+    EXPECT: <IS_NOT_MATCH>
+
+  # a boolean must not match a numeric value even when the clause also lists a boolean
+  - NAME: integer 1 does not match clause listing boolean and numeric values
+    CONTEXT: { key: "user-key", custom: { attrname: 1 } }
+    CLAUSE: { attribute: attrname, op: in, values: [ false, true ] }
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: boolean true does not match clause listing numeric values
+    CONTEXT: { key: "user-key", custom: { attrname: true } }
+    CLAUSE: { attribute: attrname, op: in, values: [ 0, 1 ] }
+    EXPECT: <IS_NOT_MATCH>
+
+  # same-type comparisons still match, confirming the fix does not over-reject
+  - NAME: boolean true matches boolean clause value true
+    CONTEXT: { key: "user-key", custom: { attrname: true } }
+    CLAUSE: { attribute: attrname, op: in, values: [ true ] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: boolean false matches boolean clause value false
+    CONTEXT: { key: "user-key", custom: { attrname: false } }
+    CLAUSE: { attribute: attrname, op: in, values: [ false ] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: integer 1 matches integer clause value 1
+    CONTEXT: { key: "user-key", custom: { attrname: 1 } }
+    CLAUSE: { attribute: attrname, op: in, values: [ 1 ] }
+    EXPECT: <IS_MATCH>
+
+  - NAME: integer 0 matches integer clause value 0
+    CONTEXT: { key: "user-key", custom: { attrname: 0 } }
+    CLAUSE: { attribute: attrname, op: in, values: [ 0 ] }
+    EXPECT: <IS_MATCH>
+
+sdkData:
+  flags:
+    test-flag:
+      on: true
+      fallthrough: { variation: 1 }
+      variations: [ true, false ]
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses: [ <CLAUSE> ]
+
+evaluations:
+  - name: <NAME>
+    flagKey: test-flag
+    context: <CONTEXT>
+    default: false
+    expect: <EXPECT>
+# file: data/data-files/server-side-eval/operators-equality-strict-strings-and-numbers.yml bytes 5336 sha256 c43d59a3dda0f5dec26b636204fa1c0f9fe55f780d9a35e48d36a623e3732b21
+---
+name: operators - equality does not coerce strings and numbers
+
+# The "in" operator requires both values to have the same JSON type, and compares strings as exact
+# case-sensitive character sequences. A string that looks like a number is still a string: it never
+# equals a number, and it never equals a different string that happens to denote the same number.
+# Loosely-typed languages make this easy to get wrong, for instance with an equality operator that
+# converts numeric strings to numbers before comparing them.
+
+constants:
+  IS_MATCH:
+    value: true
+    variationIndex: 0
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "ruleid" }
+  IS_NOT_MATCH:
+    value: false
+    variationIndex: 1
+    reason: { kind: "FALLTHROUGH" }
+
+parameters:
+  # strings never equal numbers
+  - NAME: string 1 does not match number 1
+    CONTEXT: { key: "user-key", custom: { attrname: "1" } }
+    CLAUSE_VALUES: [ 1 ]
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: number 1 does not match string 1
+    CONTEXT: { key: "user-key", custom: { attrname: 1 } }
+    CLAUSE_VALUES: [ "1" ]
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: string 1.5 does not match number 1.5
+    CONTEXT: { key: "user-key", custom: { attrname: "1.5" } }
+    CLAUSE_VALUES: [ 1.5 ]
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: number 0 does not match empty string
+    CONTEXT: { key: "user-key", custom: { attrname: 0 } }
+    CLAUSE_VALUES: [ "" ]
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: empty string does not match number 0
+    CONTEXT: { key: "user-key", custom: { attrname: "" } }
+    CLAUSE_VALUES: [ 0 ]
+    EXPECT: <IS_NOT_MATCH>
+
+  # strings never equal booleans
+  - NAME: string 0 does not match boolean false
+    CONTEXT: { key: "user-key", custom: { attrname: "0" } }
+    CLAUSE_VALUES: [ false ]
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: empty string does not match boolean false
+    CONTEXT: { key: "user-key", custom: { attrname: "" } }
+    CLAUSE_VALUES: [ false ]
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: boolean false does not match empty string
+    CONTEXT: { key: "user-key", custom: { attrname: false } }
+    CLAUSE_VALUES: [ "" ]
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: string true does not match boolean true
+    CONTEXT: { key: "user-key", custom: { attrname: "true" } }
+    CLAUSE_VALUES: [ true ]
+    EXPECT: <IS_NOT_MATCH>
+
+  # numeric-looking strings are compared as strings, not as numbers
+  - NAME: string 1.0 does not match string 1
+    CONTEXT: { key: "user-key", custom: { attrname: "1.0" } }
+    CLAUSE_VALUES: [ "1" ]
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: string 1 does not match string 1.0
+    CONTEXT: { key: "user-key", custom: { attrname: "1" } }
+    CLAUSE_VALUES: [ "1.0" ]
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: string 007 does not match string 7
+    CONTEXT: { key: "user-key", custom: { attrname: "007" } }
+    CLAUSE_VALUES: [ "7" ]
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: string 1e3 does not match string 1000
+    CONTEXT: { key: "user-key", custom: { attrname: "1e3" } }
+    CLAUSE_VALUES: [ "1000" ]
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: string 1000 does not match string 1e3
+    CONTEXT: { key: "user-key", custom: { attrname: "1000" } }
+    CLAUSE_VALUES: [ "1e3" ]
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: string with leading space does not match string without it
+    CONTEXT: { key: "user-key", custom: { attrname: " 1" } }
+    CLAUSE_VALUES: [ "1" ]
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: string with trailing space does not match string without it
+    CONTEXT: { key: "user-key", custom: { attrname: "1 " } }
+    CLAUSE_VALUES: [ "1" ]
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: string +1 does not match string 1
+    CONTEXT: { key: "user-key", custom: { attrname: "+1" } }
+    CLAUSE_VALUES: [ "1" ]
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: string 0x1A does not match string 26
+    CONTEXT: { key: "user-key", custom: { attrname: "0x1A" } }
+    CLAUSE_VALUES: [ "26" ]
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: string abc does not match string ABC
+    CONTEXT: { key: "user-key", custom: { attrname: "abc" } }
+    CLAUSE_VALUES: [ "ABC" ]
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: string 007 does not match any numerically equal value in a list
+    CONTEXT: { key: "user-key", custom: { attrname: "007" } }
+    CLAUSE_VALUES: [ "7", "07", "7.0", 7 ]
+    EXPECT: <IS_NOT_MATCH>
+
+  # identical values still match
+  - NAME: string 007 matches string 007
+    CONTEXT: { key: "user-key", custom: { attrname: "007" } }
+    CLAUSE_VALUES: [ "007" ]
+    EXPECT: <IS_MATCH>
+
+  - NAME: string 1e3 matches string 1e3 in a list
+    CONTEXT: { key: "user-key", custom: { attrname: "1e3" } }
+    CLAUSE_VALUES: [ "1000", "1e3" ]
+    EXPECT: <IS_MATCH>
+
+  - NAME: number 1000 matches number 1000
+    CONTEXT: { key: "user-key", custom: { attrname: 1000 } }
+    CLAUSE_VALUES: [ 1000 ]
+    EXPECT: <IS_MATCH>
+
+  - NAME: array attribute with a numeric string does not match the number
+    CONTEXT: { key: "user-key", custom: { attrname: [ "7" ] } }
+    CLAUSE_VALUES: [ 7 ]
+    EXPECT: <IS_NOT_MATCH>
+
+sdkData:
+  flags:
+    test-flag:
+      on: true
+      fallthrough: { variation: 1 }
+      variations: [ true, false ]
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses:
+            - { attribute: attrname, op: in, values: <CLAUSE_VALUES> }
+
+evaluations:
+  - name: <NAME>
+    flagKey: test-flag
+    context: <CONTEXT>
+    default: false
+    expect: <EXPECT>
+# file: data/data-files/server-side-eval/operators-equality.yml bytes 2666 sha256 690c398420e2bdbf389e516d56d30cff67096f776dd422d291f6e4f65791418d
+---
+name: operators - equality (<TYPE_NAME>)
+
+constants:
+  IS_MATCH:
+    value: true
+    variationIndex: 0
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "ruleid" }
+  IS_NOT_MATCH:
+    value: false
+    variationIndex: 1
+    reason: { kind: "FALLTHROUGH" }
+
+parameters:
+  - TYPE_NAME: bool
+    TYPE_VALUE_OFF: false
+    TYPE_VALUE_FALLTHROUGH: false
+    TYPE_VALUE_1: true
+    TYPE_VALUE_2: false
+    TYPE_DEFAULT: false
+
+  - TYPE_NAME: int
+    TYPE_VALUE_OFF: -100
+    TYPE_VALUE_FALLTHROUGH: -101
+    TYPE_VALUE_1: 1
+    TYPE_VALUE_2: 2
+    TYPE_DEFAULT: -1
+
+  - TYPE_NAME: double
+    TYPE_VALUE_OFF: -100
+    TYPE_VALUE_FALLTHROUGH: -101
+    TYPE_VALUE_1: 1.5
+    TYPE_VALUE_2: 2.5
+    TYPE_DEFAULT: 0.5
+
+  - TYPE_NAME: string
+    TYPE_VALUE_OFF: "off"
+    TYPE_VALUE_FALLTHROUGH: "fall"
+    TYPE_VALUE_1: "a"
+    TYPE_VALUE_2: "b"
+    TYPE_DEFAULT: "default"
+
+  - TYPE_NAME: any
+    TYPE_VALUE_OFF: "off"
+    TYPE_VALUE_FALLTHROUGH: "fall"
+    TYPE_VALUE_1: 3
+    TYPE_VALUE_2: "b"
+    TYPE_DEFAULT: false
+
+sdkData:
+  flags:
+    test-against-single-value:
+      on: true
+      fallthrough: { variation: 1 }
+      variations: [ true, false ]
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses:
+            - { attribute: attrname, op: in, values: [ <TYPE_VALUE_1> ] }
+
+    test-against-multiple-values:
+      on: true
+      fallthrough: { variation: 1 }
+      variations: [ true, false ]
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses:
+            - { attribute: attrname, op: in, values: [ <TYPE_VALUE_1>, <TYPE_VALUE_2> ] }
+
+evaluations:
+  - name: user matches clause with single value
+    flagKey: test-against-single-value
+    context: { key: "user-key", custom: { attrname: <TYPE_VALUE_1> } }
+    default: false
+    expect: <IS_MATCH>
+
+  - name: user does not match clause with single value
+    flagKey: test-against-single-value
+    context: { key: "user-key", custom: { attrname: <TYPE_VALUE_2> } }
+    default: false
+    expect: <IS_NOT_MATCH>
+
+  - name: user with single value matches clause with multiple values
+    flagKey: test-against-multiple-values
+    context: { key: "user-key", custom: { attrname: <TYPE_VALUE_2> } }
+    default: false
+    expect: <IS_MATCH>
+
+  - name: user with multiple values matches clause with single value
+    flagKey: test-against-single-value
+    context: { key: "user-key", custom: { attrname: [ <TYPE_VALUE_2>, <TYPE_VALUE_1> ] } }
+    default: false
+    expect: <IS_MATCH>
+
+  - name: user with no value for attribute does not match clause
+    flagKey: test-against-single-value
+    context: { key: "user-key" }
+    default: false
+    expect: <IS_NOT_MATCH>
+# file: data/data-files/server-side-eval/operators-numeric.yml bytes 2555 sha256 7f91592a755f8451094ddf9377f3e989ad283bf863cc18abf582b9b205941213
+---
+name: operators - numeric
+
+constants:
+  IS_MATCH:
+    value: true
+    variationIndex: 0
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "ruleid" }
+  IS_NOT_MATCH:
+    value: false
+    variationIndex: 1
+    reason: { kind: "FALLTHROUGH" }
+
+parameters:
+  - OP: lessThan
+    USER_VALUE: 99
+    CLAUSE_VALUE: 100
+    EXPECT: <IS_MATCH>
+  - OP: lessThan
+    USER_VALUE: 100
+    CLAUSE_VALUE: 100
+    EXPECT: <IS_NOT_MATCH>
+  - OP: lessThan
+    USER_VALUE: 100.1
+    CLAUSE_VALUE: 100
+    EXPECT: <IS_NOT_MATCH>
+  - OP: lessThan
+    USER_VALUE: 101
+    CLAUSE_VALUE: 100
+    EXPECT: <IS_NOT_MATCH>
+
+  - OP: lessThanOrEqual
+    USER_VALUE: 99
+    CLAUSE_VALUE: 100
+    EXPECT: <IS_MATCH>
+  - OP: lessThanOrEqual
+    USER_VALUE: 100
+    CLAUSE_VALUE: 100
+    EXPECT: <IS_MATCH>
+  - OP: lessThanOrEqual
+    USER_VALUE: 100.1
+    CLAUSE_VALUE: 100
+    EXPECT: <IS_NOT_MATCH>
+  - OP: lessThanOrEqual
+    USER_VALUE: 101
+    CLAUSE_VALUE: 100
+    EXPECT: <IS_NOT_MATCH>
+
+  - OP: greaterThan
+    USER_VALUE: 99
+    CLAUSE_VALUE: 100
+    EXPECT: <IS_NOT_MATCH>
+  - OP: greaterThan
+    USER_VALUE: 100
+    CLAUSE_VALUE: 100
+    EXPECT: <IS_NOT_MATCH>
+  - OP: greaterThan
+    USER_VALUE: 100.1
+    CLAUSE_VALUE: 100
+    EXPECT: <IS_MATCH>
+  - OP: greaterThan
+    USER_VALUE: 101
+    CLAUSE_VALUE: 100
+    EXPECT: <IS_MATCH>
+
+  - OP: greaterThanOrEqual
+    USER_VALUE: 99
+    CLAUSE_VALUE: 100
+    EXPECT: <IS_NOT_MATCH>
+  - OP: greaterThanOrEqual
+    USER_VALUE: 100
+    CLAUSE_VALUE: 100
+    EXPECT: <IS_MATCH>
+  - OP: greaterThanOrEqual
+    USER_VALUE: 100.1
+    CLAUSE_VALUE: 100
+    EXPECT: <IS_MATCH>
+  - OP: greaterThanOrEqual
+    USER_VALUE: 101
+    CLAUSE_VALUE: 100
+    EXPECT: <IS_MATCH>
+
+  # wrong types:
+  - OP: lessThan
+    USER_VALUE: "99"
+    CLAUSE_VALUE: 100
+    EXPECT: <IS_NOT_MATCH>
+  - OP: lessThanOrEqual
+    USER_VALUE: "100"
+    CLAUSE_VALUE: 100
+    EXPECT: <IS_NOT_MATCH>
+  - OP: greaterThan
+    USER_VALUE: "101"
+    CLAUSE_VALUE: 100
+    EXPECT: <IS_NOT_MATCH>
+  - OP: greaterThanOrEqual
+    USER_VALUE: "100"
+    CLAUSE_VALUE: 100
+    EXPECT: <IS_NOT_MATCH>
+
+sdkData:
+  flags:
+    test-numeric:
+      on: true
+      fallthrough: { variation: 1 }
+      variations: [ true, false ]
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses:
+            - { attribute: attrname, op: <OP>, values: [ "<CLAUSE_VALUE>" ] }
+
+evaluations:
+  - name: "<USER_VALUE> <OP> <CLAUSE_VALUE>"
+    flagKey: test-numeric
+    context: { key: "user-key", custom: { attrname: "<USER_VALUE>" } }
+    default: false
+    expect: <EXPECT>
+# file: data/data-files/server-side-eval/operators-regex.yml bytes 4165 sha256 584a1fbffba70632947612b9226bd126bf16d32bb1c2c9460fe172f01681bba9
+---
+name: operators - matches
+
+# The "matches" operator is true if the regular expression matches anywhere in the attribute value;
+# it is not implicitly anchored at the start or at both ends. Anchors in the pattern still apply.
+# A clause value that is not a valid regular expression never matches, and it must not cause an
+# evaluation error: the evaluation continues with the next clause value and the next rule.
+#
+# The flag's first rule has the "matches" clause, and its second rule always matches, so a match is
+# reported as rule 0 and a non-match as rule 1. An SDK that fails the evaluation instead of treating
+# the clause as a non-match returns an error reason instead of rule 1.
+#
+# Regular expression syntax differs between platforms, so these cases only use syntax that every
+# common regex dialect supports.
+
+constants:
+  IS_MATCH:
+    value: "regex-rule"
+    variationIndex: 1
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "regex-rule" }
+  IS_NOT_MATCH:
+    value: "always-rule"
+    variationIndex: 2
+    reason: { kind: "RULE_MATCH", ruleIndex: 1, ruleId: "always-rule" }
+
+parameters:
+  # partial matches
+  - NAME: pattern matches a substring in the middle of the value
+    USER_VALUE: "xxabcxx"
+    CLAUSE_VALUES: [ "abc" ]
+    EXPECT: <IS_MATCH>
+
+  - NAME: character class matches a substring in the middle of the value
+    USER_VALUE: "abc123def"
+    CLAUSE_VALUES: [ "[0-9]+" ]
+    EXPECT: <IS_MATCH>
+
+  - NAME: pattern matches at the end of the value
+    USER_VALUE: "abc"
+    CLAUSE_VALUES: [ "bc" ]
+    EXPECT: <IS_MATCH>
+
+  - NAME: wildcard pattern matches a substring
+    USER_VALUE: "xxabcxx"
+    CLAUSE_VALUES: [ "a.c" ]
+    EXPECT: <IS_MATCH>
+
+  - NAME: digit escape matches a substring
+    USER_VALUE: "order-123"
+    CLAUSE_VALUES: [ "\\d{3}" ]
+    EXPECT: <IS_MATCH>
+
+  - NAME: alternation matches a substring
+    USER_VALUE: "zzabczz"
+    CLAUSE_VALUES: [ "xyz|abc" ]
+    EXPECT: <IS_MATCH>
+
+  - NAME: wildcard pattern requires a character
+    USER_VALUE: "ac"
+    CLAUSE_VALUES: [ "a.c" ]
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: pattern is case-sensitive
+    USER_VALUE: "abc"
+    CLAUSE_VALUES: [ "ABC" ]
+    EXPECT: <IS_NOT_MATCH>
+
+  # anchors
+  - NAME: end anchor matches at the end
+    USER_VALUE: "xxabc"
+    CLAUSE_VALUES: [ "abc$" ]
+    EXPECT: <IS_MATCH>
+
+  - NAME: end anchor does not match before the end
+    USER_VALUE: "abcxx"
+    CLAUSE_VALUES: [ "abc$" ]
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: start anchor does not match after the start
+    USER_VALUE: "xabc"
+    CLAUSE_VALUES: [ "^abc" ]
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: both anchors match the whole value
+    USER_VALUE: "abc"
+    CLAUSE_VALUES: [ "^abc$" ]
+    EXPECT: <IS_MATCH>
+
+  - NAME: both anchors do not match a longer value
+    USER_VALUE: "abcx"
+    CLAUSE_VALUES: [ "^abc$" ]
+    EXPECT: <IS_NOT_MATCH>
+
+  # invalid regular expressions
+  - NAME: unclosed character class is a non-match
+    USER_VALUE: "["
+    CLAUSE_VALUES: [ "[" ]
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: unclosed group is a non-match
+    USER_VALUE: "(abc"
+    CLAUSE_VALUES: [ "(abc" ]
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: quantifier without operand is a non-match
+    USER_VALUE: "*abc"
+    CLAUSE_VALUES: [ "*abc" ]
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: invalid pattern does not prevent a later valid pattern from matching
+    USER_VALUE: "abc"
+    CLAUSE_VALUES: [ "[", "abc" ]
+    EXPECT: <IS_MATCH>
+
+  - NAME: invalid pattern after a non-matching pattern is a non-match
+    USER_VALUE: "abc"
+    CLAUSE_VALUES: [ "xyz", "(" ]
+    EXPECT: <IS_NOT_MATCH>
+
+sdkData:
+  flags:
+    test-flag:
+      on: true
+      variations: [ "fallthrough", "regex-rule", "always-rule" ]
+      fallthrough: { variation: 0 }
+      rules:
+        - id: regex-rule
+          variation: 1
+          clauses:
+            - { attribute: attrname, op: matches, values: <CLAUSE_VALUES> }
+        - id: always-rule
+          variation: 2
+          clauses:
+            - { attribute: key, op: in, values: [ "" ], negate: true }
+
+evaluations:
+  - name: <NAME>
+    flagKey: test-flag
+    context: { key: "user-key", custom: { attrname: "<USER_VALUE>" } }
+    default: "default"
+    expect: <EXPECT>
+# file: data/data-files/server-side-eval/operators-semver-bad-syntax.yml bytes 1328 sha256 3262baf363fff51844dc6c33e0f8d3f478edba5767ce4ae9423f0b4e5e339208
+---
+name: operators - semver - bad syntax
+
+constants:
+  IS_NOT_MATCH:
+    value: false
+    variationIndex: 1
+    reason: { kind: "FALLTHROUGH" }
+  base_flag: &base_flag
+    on: true
+    fallthrough: { variation: 1 }
+    variations: [ true, false ]
+  base_rule: &base_rule
+    id: ruleid
+    variation: 0
+
+parameters:
+  - VALUE1: "02.0.0"
+    VALUE2: "2.0.0"
+    EXPECT: <IS_NOT_MATCH>
+  - VALUE1: "v2.0.0"
+    VALUE2: "2.0.0"
+    EXPECT: <IS_NOT_MATCH>
+  - VALUE1: "2.0.0.0"
+    VALUE2: "2.0.0"
+    EXPECT: <IS_NOT_MATCH>
+
+sdkData:
+  flags:
+    test-semVerEqual-value1:
+      <<: *base_flag
+      rules:
+        - <<: *base_rule
+          clauses:
+            - { attribute: attrname, op: "semVerEqual", values: [ "<VALUE1>" ] }
+    test-semVerEqual-value2:
+      <<: *base_flag
+      rules:
+        - <<: *base_rule
+          clauses:
+            - { attribute: attrname, op: "semVerEqual", values: [ "<VALUE2>" ] }
+
+evaluations:
+  - name: "<VALUE1> semVerEqual <VALUE2> fails"
+    flagKey: test-semVerEqual-value2
+    context: { key: "user-key", custom: { attrname: "<VALUE1>" } }
+    default: false
+    expect: <IS_NOT_MATCH>
+
+  - name: "<VALUE2> semVerEqual <VALUE1> fails"
+    flagKey: test-semVerEqual-value1
+    context: { key: "user-key", custom: { attrname: "<VALUE2>" } }
+    default: false
+    expect: <IS_NOT_MATCH>
+# file: data/data-files/server-side-eval/operators-semver-bad-type.yml bytes 1676 sha256 f1a70823b60cba84c185d40f99f731733549404f8b99f1520f886a6916d85253
+---
+name: operators - semver - bad type
+
+constants:
+  IS_NOT_MATCH:
+    value: false
+    variationIndex: 1
+    reason: { kind: "FALLTHROUGH" }
+  base_flag: &base_flag
+    on: true
+    fallthrough: { variation: 1 }
+    variations: [ true, false ]
+  base_rule: &base_rule
+    id: ruleid
+    variation: 0
+
+parameters:
+  # do permutations of each BAD_VALUE with each OK_VALUE and each OPERATOR
+  -
+    - BAD_VALUE: null
+      BAD_VALUE_TYPE: "null"
+    - BAD_VALUE: true
+      BAD_VALUE_TYPE: "boolean"
+    - BAD_VALUE: 2  # would be valid if it were a string and not a number
+      BAD_VALUE_TYPE: "number"
+    - BAD_VALUE: {}
+      BAD_VALUE_TYPE: "object"
+  -
+    - OK_VALUE: "2.0.0"
+    - OK_VALUE: "2.0"
+    - OK_VALUE: "2"
+  -
+    - OPERATOR: semVerEqual
+    - OPERATOR: semVerLessThan
+    - OPERATOR: semVerGreaterThan
+
+sdkData:
+  flags:
+    test-compare-bad-value:
+      <<: *base_flag
+      rules:
+        - <<: *base_rule
+          clauses:
+            - { attribute: attrname, op: "<OPERATOR>", values: [ "<BAD_VALUE>" ] }
+    test-compare-ok-value:
+      <<: *base_flag
+      rules:
+        - <<: *base_rule
+          clauses:
+            - { attribute: attrname, op: "<OPERATOR>", values: [ "<OK_VALUE>" ] }
+
+evaluations:
+  - name: "<BAD_VALUE> (<BAD_VALUE_TYPE>) <OPERATOR> <OK_VALUE> fails"
+    flagKey: test-compare-ok-value
+    context: { key: "user-key", custom: { attrname: "<BAD_VALUE>" } }
+    default: false
+    expect: <IS_NOT_MATCH>
+
+  - name: "<OK_VALUE> <OPERATOR> <BAD_VALUE> (<BAD_VALUE_TYPE>) fails"
+    flagKey: test-compare-bad-value
+    context: { key: "user-key", custom: { attrname: "<OK_VALUE>" } }
+    default: false
+    expect: <IS_NOT_MATCH>
+# file: data/data-files/server-side-eval/operators-semver-equal.yml bytes 1482 sha256 4a2153333500a6212031244c3af69878ff58112afc4cd36b1964e46727e403bd
+---
+name: operators - semver - equal
+
+constants:
+  IS_MATCH:
+    value: true
+    variationIndex: 0
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "ruleid" }
+  base_flag: &base_flag
+    on: true
+    fallthrough: { variation: 1 }
+    variations: [ true, false ]
+  base_rule: &base_rule
+    id: ruleid
+    variation: 0
+
+parameters:
+  - VALUE1: "2.0.0"
+    VALUE2: "2.0.0"
+  - VALUE1: "2.0"
+    VALUE2: "2.0.0"
+  - VALUE1: "2"
+    VALUE2: "2.0.0"
+  - VALUE1: "2.0.0+build"
+    VALUE2: "2.0.0"
+  - VALUE1: "2.0.0-rc"
+    VALUE2: "2.0.0-rc"
+  - VALUE1: "2.0-rc"
+    VALUE2: "2.0.0-rc"
+  - VALUE1: "2-rc"
+    VALUE2: "2.0.0-rc"
+  - VALUE1: "2.0.0-rc+build"
+    VALUE2: "2.0.0-rc"
+
+sdkData:
+  flags:
+    test-semVerEqual-value1:
+      <<: *base_flag
+      rules:
+        - <<: *base_rule
+          clauses:
+            - { attribute: attrname, op: "semVerEqual", values: [ "<VALUE1>" ] }
+    test-semVerEqual-value2:
+      <<: *base_flag
+      rules:
+        - <<: *base_rule
+          clauses:
+            - { attribute: attrname, op: "semVerEqual", values: [ "<VALUE2>" ] }
+
+evaluations:
+  - name: "<VALUE1> semVerEqual <VALUE2> passes"
+    flagKey: test-semVerEqual-value2
+    context: { key: "user-key", custom: { attrname: "<VALUE1>" } }
+    default: false
+    expect: <IS_MATCH>
+
+  - name: "<VALUE2> semVerEqual <VALUE1> passes"
+    flagKey: test-semVerEqual-value1
+    context: { key: "user-key", custom: { attrname: "<VALUE2>" } }
+    default: false
+    expect: <IS_MATCH>
+# file: data/data-files/server-side-eval/operators-semver-unequal.yml bytes 3838 sha256 22d85890523f428d2859bc5d71449aa90e9202003431a0b569d46d016e633dd4
+---
+name: operators - semver - unequal
+
+constants:
+  IS_MATCH:
+    value: true
+    variationIndex: 0
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "ruleid" }
+  IS_NOT_MATCH:
+    value: false
+    variationIndex: 1
+    reason: { kind: "FALLTHROUGH" }
+  base_flag: &base_flag
+    on: true
+    fallthrough: { variation: 1 }
+    variations: [ true, false ]
+  base_rule: &base_rule
+    id: ruleid
+    variation: 0
+
+parameters:
+  - LOWER_VALUE: "1.0.0"
+    HIGHER_VALUE: "2.0.0"
+
+  - LOWER_VALUE: "1.0"
+    HIGHER_VALUE: "2.0"
+  
+  - LOWER_VALUE: "1"
+    HIGHER_VALUE: "2"
+
+  - LOWER_VALUE: "2.0.0"
+    HIGHER_VALUE: "2.1.0"
+
+  - LOWER_VALUE: "2.0"
+    HIGHER_VALUE: "2.1"
+
+  - LOWER_VALUE: "2.0.0"
+    HIGHER_VALUE: "2.0.1"
+
+  - LOWER_VALUE: "2.0.0-rc"
+    HIGHER_VALUE: "2.0.0"  # released version > prerelease version
+
+  - LOWER_VALUE: "2.0.0-rc"
+    HIGHER_VALUE: "2.0.0-rc.1"
+
+  - LOWER_VALUE: "2.0.0-rc.2.green"
+    HIGHER_VALUE: "2.0.0-rc.10.green"  # numeric comparison: 10 > 2
+    
+  - LOWER_VALUE: "2.0.0-rc.2.green"
+    HIGHER_VALUE: "2.0.0-rc.2.red"  # string comparison: red > green
+
+  - LOWER_VALUE: "2.0.0-rc.2.green"
+    HIGHER_VALUE: "2.0.0-rc.2.green.1"  # adding more version components makes it greater
+    
+  - LOWER_VALUE: "2.0.0-rc.2.green"
+    HIGHER_VALUE: "2.0.1-rc.2.green"
+
+sdkData:
+  flags:
+    test-semVerEqualHigher:
+      <<: *base_flag
+      rules:
+        - <<: *base_rule
+          clauses:
+            - { attribute: attrname, op: "semVerEqual", values: [ "<HIGHER_VALUE>" ] }
+    test-semVerEqualLower:
+      <<: *base_flag
+      rules:
+        - <<: *base_rule
+          clauses:
+            - { attribute: attrname, op: "semVerEqual", values: [ "<LOWER_VALUE>" ] }
+    test-semVerLessThanHigher:
+      <<: *base_flag
+      rules:
+        - <<: *base_rule
+          clauses:
+            - { attribute: attrname, op: "semVerLessThan", values: [ "<HIGHER_VALUE>" ] }
+    test-semVerLessThanLower:
+      <<: *base_flag
+      rules:
+        - <<: *base_rule
+          clauses:
+            - { attribute: attrname, op: "semVerLessThan", values: [ "<LOWER_VALUE>" ] }
+    test-semVerGreaterThanLower:
+      <<: *base_flag
+      rules:
+        - <<: *base_rule
+          clauses:
+            - { attribute: attrname, op: "semVerGreaterThan", values: [ "<LOWER_VALUE>" ] }
+    test-semVerGreaterThanHigher:
+      <<: *base_flag
+      rules:
+        - <<: *base_rule
+          clauses:
+            - { attribute: attrname, op: "semVerGreaterThan", values: [ "<HIGHER_VALUE>" ] }
+
+evaluations:
+  - name: "<LOWER_VALUE> semVerEqual <HIGHER_VALUE> fails"
+    flagKey: test-semVerEqualHigher
+    context: { key: "user-key", custom: { attrname: "<LOWER_VALUE>" } }
+    default: false
+    expect: <IS_NOT_MATCH>
+
+  - name: "<HIGHER_VALUE> semVerEqual <LOWER_VALUE> fails"
+    flagKey: test-semVerEqualLower
+    context: { key: "user-key", custom: { attrname: "<HIGHER_VALUE>" } }
+    default: false
+    expect: <IS_NOT_MATCH>
+
+  - name: "<LOWER_VALUE> semVerLessThan <HIGHER_VALUE> passes"
+    flagKey: test-semVerLessThanHigher
+    context: { key: "user-key", custom: { attrname: "<LOWER_VALUE>" } }
+    default: false
+    expect: <IS_MATCH>
+
+  - name: "<HIGHER_VALUE> semVerLessThan <LOWER_VALUE> fails"
+    flagKey: test-semVerLessThanLower
+    context: { key: "user-key", custom: { attrname: "<HIGHER_VALUE>" } }
+    default: false
+    expect: <IS_NOT_MATCH>
+
+  - name: "<HIGHER_VALUE> semVerGreaterThan <LOWER_VALUE> passes"
+    flagKey: test-semVerGreaterThanLower
+    context: { key: "user-key", custom: { attrname: "<HIGHER_VALUE>" } }
+    default: false
+    expect: <IS_MATCH>
+
+  - name: "<LOWER_VALUE> semVerGreaterThan <HIGHER_VALUE> fails"
+    flagKey: test-semVerGreaterThanHigher
+    context: { key: "user-key", custom: { attrname: "<LOWER_VALUE>" } }
+    default: false
+    expect: <IS_NOT_MATCH>
+# file: data/data-files/server-side-eval/operators-string.yml bytes 3418 sha256 e92129a29eaefac9e697aa101bbc9d22c1b33281a95135ffbec02acbcd929038
+---
+name: operators - string
+
+constants:
+  IS_MATCH:
+    value: true
+    variationIndex: 0
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "ruleid" }
+  IS_NOT_MATCH:
+    value: false
+    variationIndex: 1
+    reason: { kind: "FALLTHROUGH" }
+
+parameters:
+  - OP: startsWith
+    USER_VALUE: prefix
+    CLAUSE_VALUE: prefix
+    EXPECT: <IS_MATCH>
+  - OP: startsWith
+    USER_VALUE: prefixabc
+    CLAUSE_VALUE: prefix
+    EXPECT: <IS_MATCH>
+  - OP: startsWith
+    USER_VALUE: notprefix
+    CLAUSE_VALUE: prefix
+    EXPECT: <IS_NOT_MATCH>
+  - OP: startsWith
+    USER_VALUE: Prefixabc  # case-sensitive
+    CLAUSE_VALUE: prefix
+    EXPECT: <IS_NOT_MATCH>
+
+  - OP: endsWith
+    USER_VALUE: suffix
+    CLAUSE_VALUE: suffix
+    EXPECT: <IS_MATCH>
+  - OP: endsWith
+    USER_VALUE: abcsuffix
+    CLAUSE_VALUE: suffix
+    EXPECT: <IS_MATCH>
+  - OP: endsWith
+    USER_VALUE: suffixno
+    CLAUSE_VALUE: suffix
+    EXPECT: <IS_NOT_MATCH>
+  - OP: endsWith
+    USER_VALUE: abcSuffix  # case-sensitive
+    CLAUSE_VALUE: suffix
+    EXPECT: <IS_NOT_MATCH>
+
+  - OP: contains
+    USER_VALUE: substring
+    CLAUSE_VALUE: substring
+    EXPECT: <IS_MATCH>
+  - OP: contains
+    USER_VALUE: abcsubstringxyz
+    CLAUSE_VALUE: substring
+    EXPECT: <IS_MATCH>
+  - OP: contains
+    USER_VALUE: abcsubstxyz
+    CLAUSE_VALUE: substring
+    EXPECT: <IS_NOT_MATCH>
+  - OP: contains
+    USER_VALUE: abcSubstringxyz  # case-sensitive
+    CLAUSE_VALUE: substring
+    EXPECT: <IS_NOT_MATCH>
+
+  - OP: matches
+    USER_VALUE: matchThisName
+    CLAUSE_VALUE: "^[A-Za-z]+"
+    EXPECT: <IS_MATCH>
+  - OP: matches
+    USER_VALUE: "_Don't match This Name"
+    CLAUSE_VALUE: "^[A-Za-z]+"
+    EXPECT: <IS_NOT_MATCH>
+
+  # Wrong types:
+  - OP: startsWith
+    USER_VALUE: true
+    CLAUSE_VALUE: "true"
+    EXPECT: <IS_NOT_MATCH>
+  - OP: endsWith
+    USER_VALUE: true
+    CLAUSE_VALUE: "true"
+    EXPECT: <IS_NOT_MATCH>
+  - OP: contains
+    USER_VALUE: true
+    CLAUSE_VALUE: "true"
+    EXPECT: <IS_NOT_MATCH>
+  - OP: matches
+    USER_VALUE: true
+    CLAUSE_VALUE: "true"
+    EXPECT: <IS_NOT_MATCH>
+  - OP: startsWith
+    USER_VALUE: 99
+    CLAUSE_VALUE: "99"
+    EXPECT: <IS_NOT_MATCH>
+  - OP: endsWith
+    USER_VALUE: 99
+    CLAUSE_VALUE: "99"
+    EXPECT: <IS_NOT_MATCH>
+  - OP: contains
+    USER_VALUE: 99
+    CLAUSE_VALUE: "99"
+    EXPECT: <IS_NOT_MATCH>
+  - OP: matches
+    USER_VALUE: 99
+    CLAUSE_VALUE: "99"
+    EXPECT: <IS_NOT_MATCH>
+  - OP: startsWith
+    USER_VALUE: null
+    CLAUSE_VALUE: "null"
+    EXPECT: <IS_NOT_MATCH>
+  - OP: endsWith
+    USER_VALUE: null
+    CLAUSE_VALUE: "null"
+    EXPECT: <IS_NOT_MATCH>
+  - OP: contains
+    USER_VALUE: null
+    CLAUSE_VALUE: "null"
+    EXPECT: <IS_NOT_MATCH>
+  - OP: matches
+    USER_VALUE: null
+    CLAUSE_VALUE: "null"
+    EXPECT: <IS_NOT_MATCH>
+
+sdkData:
+  flags:
+    test-string:
+      on: true
+      fallthrough: { variation: 1 }
+      variations: [ true, false ]
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses:
+            - { attribute: attrname, op: <OP>, values: [ "<CLAUSE_VALUE>" ] }
+
+evaluations:
+  - name: "<USER_VALUE> <OP> <CLAUSE_VALUE>"
+    flagKey: test-string
+    context: { key: "user-key", custom: { attrname: "<USER_VALUE>" } }
+    default: false
+    expect: <EXPECT>
+
+  - name: "[<USER_VALUE>] <OP> <CLAUSE_VALUE>"
+    flagKey: test-string
+    context: { key: "user-key", custom: { attrname: ["<USER_VALUE>"] } }
+    default: false
+    expect: <EXPECT>
+# file: data/data-files/server-side-eval/operators-wrong-type-clause-values.yml bytes 3451 sha256 69305cfcf32427ef8fad134d1591889a871f85c4e4da2f8781831e11fdd773d0
+---
+name: operators - clause values of the wrong type
+
+# A clause value whose type does not suit the operator (a string, boolean, null, object or array
+# for a numeric operator; a number, boolean, null, object or array for a string operator) simply
+# does not match. It must not fail the evaluation: the remaining clause values are still checked,
+# and if the clause does not match, the next rule is evaluated. The flag's second rule always
+# matches, so a non-match is reported as rule 1 and an evaluation error as an error reason.
+
+constants:
+  IS_MATCH:
+    value: "first-rule"
+    variationIndex: 1
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "first-rule" }
+  IS_NOT_MATCH:
+    value: "always-rule"
+    variationIndex: 2
+    reason: { kind: "RULE_MATCH", ruleIndex: 1, ruleId: "always-rule" }
+
+parameters:
+  - { OP: lessThan, USER_VALUE: 5, CLAUSE_VALUES: [ "100" ], EXPECT: <IS_NOT_MATCH> }
+  - { OP: lessThan, USER_VALUE: 5, CLAUSE_VALUES: [ true ], EXPECT: <IS_NOT_MATCH> }
+  - { OP: lessThan, USER_VALUE: 5, CLAUSE_VALUES: [ null ], EXPECT: <IS_NOT_MATCH> }
+  - { OP: lessThan, USER_VALUE: 5, CLAUSE_VALUES: [ { a: 100 } ], EXPECT: <IS_NOT_MATCH> }
+  - { OP: lessThan, USER_VALUE: 5, CLAUSE_VALUES: [ [ 100 ] ], EXPECT: <IS_NOT_MATCH> }
+  - { OP: lessThan, USER_VALUE: 5, CLAUSE_VALUES: [ "100", null, true, 100 ], EXPECT: <IS_MATCH> }
+  - { OP: greaterThanOrEqual, USER_VALUE: 5, CLAUSE_VALUES: [ "1" ], EXPECT: <IS_NOT_MATCH> }
+  - { OP: greaterThanOrEqual, USER_VALUE: 5, CLAUSE_VALUES: [ {}, 1 ], EXPECT: <IS_MATCH> }
+  - { OP: startsWith, USER_VALUE: "99 bottles", CLAUSE_VALUES: [ 99 ], EXPECT: <IS_NOT_MATCH> }
+  - { OP: startsWith, USER_VALUE: "true story", CLAUSE_VALUES: [ true ], EXPECT: <IS_NOT_MATCH> }
+  - { OP: startsWith, USER_VALUE: "null value", CLAUSE_VALUES: [ null ], EXPECT: <IS_NOT_MATCH> }
+  - { OP: startsWith, USER_VALUE: "abc", CLAUSE_VALUES: [ [ "a" ] ], EXPECT: <IS_NOT_MATCH> }
+  - { OP: startsWith, USER_VALUE: "abc", CLAUSE_VALUES: [ 1, null, "a" ], EXPECT: <IS_MATCH> }
+  - { OP: endsWith, USER_VALUE: "bottles 99", CLAUSE_VALUES: [ 99 ], EXPECT: <IS_NOT_MATCH> }
+  - { OP: endsWith, USER_VALUE: "abc", CLAUSE_VALUES: [ { c: 1 } ], EXPECT: <IS_NOT_MATCH> }
+  - { OP: contains, USER_VALUE: "a99b", CLAUSE_VALUES: [ 99 ], EXPECT: <IS_NOT_MATCH> }
+  - { OP: contains, USER_VALUE: "a null b", CLAUSE_VALUES: [ null ], EXPECT: <IS_NOT_MATCH> }
+  - { OP: matches, USER_VALUE: "99", CLAUSE_VALUES: [ 99 ], EXPECT: <IS_NOT_MATCH> }
+  - { OP: matches, USER_VALUE: "abc", CLAUSE_VALUES: [ null, "b" ], EXPECT: <IS_MATCH> }
+  - { OP: in, USER_VALUE: "x", CLAUSE_VALUES: [ null, "x" ], EXPECT: <IS_MATCH> }
+  - { OP: in, USER_VALUE: "x", CLAUSE_VALUES: [ null ], EXPECT: <IS_NOT_MATCH> }
+  - { OP: in, USER_VALUE: 1, CLAUSE_VALUES: [ [ 1 ] ], EXPECT: <IS_NOT_MATCH> }
+
+sdkData:
+  flags:
+    test-flag:
+      on: true
+      variations: [ "fallthrough", "first-rule", "always-rule" ]
+      fallthrough: { variation: 0 }
+      rules:
+        - id: first-rule
+          variation: 1
+          clauses:
+            - { attribute: attrname, op: "<OP>", values: <CLAUSE_VALUES> }
+        - id: always-rule
+          variation: 2
+          clauses:
+            - { attribute: key, op: in, values: [ "" ], negate: true }
+
+evaluations:
+  - name: '<USER_VALUE> <OP> <CLAUSE_VALUES>'
+    flagKey: test-flag
+    context: { key: "user-key", custom: { attrname: "<USER_VALUE>" } }
+    default: "default"
+    expect: <EXPECT>
+# file: data/data-files/server-side-eval/prerequisites.yml bytes 9498 sha256 8919d987fd0415c3840bb75b9c9c2bdfd3ce9058a28369ae80cb150c3f93fc29
+---
+name: prerequisites
+
+constants:
+  CONTEXT: { key: "user-key" }
+  IS_MATCH:
+    value: true
+    variationIndex: 0
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "ruleid" }
+  IS_NOT_MATCH:
+    value: false
+    variationIndex: 1
+    reason: { kind: "FALLTHROUGH" }
+  FAILED_PREREQ1:
+    value: false
+    variationIndex: 1
+    reason: { "kind": "PREREQUISITE_FAILED", "prerequisiteKey": "prereq1" }
+  FAILED_PREREQ2:
+    value: false
+    variationIndex: 1
+    reason: { "kind": "PREREQUISITE_FAILED", "prerequisiteKey": "prereq2" }
+  FAILED_PREREQ3:
+    value: false
+    variationIndex: 1
+    reason: { "kind": "PREREQUISITE_FAILED", "prerequisiteKey": "prereq3" }
+  boolean_flag_base: &boolean_flag_base
+    variations: [ true, false ]
+    offVariation: 1
+    fallthrough: { variation: 1 }
+
+sdkData:
+  flags:
+    prereq1:
+      <<: *boolean_flag_base
+      on: true
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses:
+            - { attribute: "prereq1-should-match", op: "in", values: [ true ] }
+
+    prereq2:
+      <<: *boolean_flag_base
+      on: true
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses:
+            - { attribute: "prereq2-should-match", op: "in", values: [ true ] }
+
+    prereq3:
+      <<: *boolean_flag_base
+      on: true
+      prerequisites:
+        - { key: "prereq1", variation: 0 }
+        - { key: "prereq2", variation: 0 }
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses:
+            - { attribute: "prereq3-should-match", op: "in", values: [ true ] }
+
+    prereq-that-returns-true-but-is-off:
+      on: false
+      variations: [ true, false ]
+      offVariation: 0
+
+    flag-with-prereq1:
+      <<: *boolean_flag_base
+      on: true
+      prerequisites:
+        - { key: "prereq1", variation: 0 }
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses:
+            - { attribute: "flag-rule-should-match", op: "in", values: [ true ] }
+
+    flag-where-first-prereq-is-a-prereq-of-the-second-prereq:
+      <<: *boolean_flag_base
+      on: true
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses:
+            - { attribute: "flag-rule-should-match", op: "in", values: [ true ] }
+      prerequisites:
+        - { key: "prereq1", variation: 0 }
+        - { key: "flag-with-prereq1", variation: 0 }
+
+    flag-with-prereq1-and-prereq2:
+      <<: *boolean_flag_base
+      on: true
+      prerequisites:
+        - { key: "prereq1", variation: 0 }
+        - { key: "prereq2", variation: 0 }
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses:
+            - { attribute: "flag-rule-should-match", op: "in", values: [ true ] }
+
+    flag-with-prereq3:
+      <<: *boolean_flag_base
+      on: true
+      prerequisites:
+        - { key: "prereq3", variation: 0 }
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses:
+            - { attribute: "flag-rule-should-match", op: "in", values: [ true ] }
+
+    flag-with-unknown-prereq:
+      <<: *boolean_flag_base
+      on: true
+      prerequisites:
+        - { key: "prereq1", variation: 0 }
+        - { key: "prereq99", variation: 0 }
+
+    flag-with-prereq1-and-special-off-variation:
+      on: true
+      variations: [ "off", "fall", "match" ]
+      offVariation: 0
+      fallthrough: { variation: 1 }
+      prerequisites:
+        - { key: "prereq1", variation: 0 }
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses:
+            - { attribute: "flag-rule-should-match", op: "in", values: [ true ] }
+
+    flag-with-prereq-that-returns-true-but-is-off:
+      <<: *boolean_flag_base
+      on: true
+      prerequisites:
+        - { key: "prereq-that-returns-true-but-is-off", variation: 0 }
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses:
+            - { attribute: "flag-rule-should-match", op: "in", values: [ true ] }
+
+    flag-with-prereq-cycle-at-top-level-1:
+      <<: *boolean_flag_base
+      on: true
+      prerequisites:
+        - { key: "flag-with-prereq-cycle-at-top-level-2", variation: 0 }
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses:
+            - { attribute: "key", op: "in", values: [ "" ] } # always matches
+
+    flag-with-prereq-cycle-at-top-level-2:
+      <<: *boolean_flag_base
+      on: true
+      prerequisites:
+        - { key: "flag-with-prereq-cycle-at-top-level-3", variation: 0 }
+
+    flag-with-prereq-cycle-at-top-level-3:
+      <<: *boolean_flag_base
+      on: true
+      prerequisites:
+        - { key: "flag-with-prereq-cycle-at-top-level-1", variation: 0 }
+
+    flag-with-prereq-cycle-at-deeper-level-1:
+      <<: *boolean_flag_base
+      on: true
+      prerequisites:
+        - { key: "flag-with-prereq-cycle-at-deeper-level-2", variation: 0 }
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses:
+            - { attribute: "key", op: "in", values: [ "" ] } # always matches
+
+    flag-with-prereq-cycle-at-deeper-level-2:
+      <<: *boolean_flag_base
+      on: true
+      prerequisites:
+        - { key: "flag-with-prereq-cycle-at-deeper-level-3", variation: 0 }
+
+    flag-with-prereq-cycle-at-deeper-level-3:
+      <<: *boolean_flag_base
+      on: true
+      prerequisites:
+        - { key: "flag-with-prereq-cycle-at-deeper-level-2", variation: 0 }
+
+evaluations:
+  - name: prerequisite succeeds, flag rule matches
+    flagKey: flag-with-prereq1
+    context:
+      kind: user
+      key: user-key
+      prereq1-should-match: true
+      flag-rule-should-match: true
+    default: false
+    expect: <IS_MATCH>
+
+  - name: prerequisite succeeds, flag rule does not match
+    flagKey: flag-with-prereq1
+    context:
+      kind: user
+      key: user-key
+      prereq1-should-match: true
+      flag-rule-should-match: false
+    default: false
+    expect: <IS_NOT_MATCH>
+
+  - name: prerequisite fails
+    flagKey: flag-with-prereq1
+    context:
+      kind: user
+      key: user-key
+      prereq1-should-match: false
+      flag-rule-should-match: true
+    default: false
+    expect: <FAILED_PREREQ1>
+
+  - name: two prerequisites, both succeed, flag rule matches
+    flagKey: flag-with-prereq1-and-prereq2
+    context:
+      kind: user
+      key: user-key
+      prereq1-should-match: true
+      prereq2-should-match: true
+      flag-rule-should-match: true
+    default: false
+    expect: <IS_MATCH>
+
+  - name: two prerequisites, both valid, flag rule matches
+    flagKey: flag-with-prereq1-and-prereq2
+    context:
+      kind: user
+      key: user-key
+      prereq1-should-match: true
+      prereq2-should-match: true
+      flag-rule-should-match: true
+    default: false
+    expect: <IS_MATCH>
+
+  - name: two prerequisites, second fails
+    flagKey: flag-with-prereq1-and-prereq2
+    context:
+      kind: user
+      key: user-key
+      prereq1-should-match: true
+      prereq2-should-match: false
+      flag-rule-should-match: true
+    default: false
+    expect: <FAILED_PREREQ2>
+
+  - name: nested prerequisites, all succeed
+    flagKey: flag-with-prereq3
+    context:
+      kind: user
+      key: user-key
+      prereq1-should-match: true
+      prereq2-should-match: true
+      prereq3-should-match: true
+      flag-rule-should-match: true
+    default: false
+    expect: <IS_MATCH>
+
+  - name: nested prerequisites, transitive one fails
+    flagKey: flag-with-prereq3
+    context:
+      kind: user
+      key: user-key
+      prereq1-should-match: true
+      prereq2-should-match: false
+      prereq3-should-match: true
+      flag-rule-should-match: true
+    default: false
+    expect: <FAILED_PREREQ3>
+
+  - name: prerequisite flag not found
+    flagKey: flag-with-unknown-prereq
+    context:
+      kind: user
+      key: user-key
+      prereq1-should-match: true
+      flag-rule-should-match: true
+    default: false
+    expect:
+      value: false
+      variationIndex: 1
+      reason: { "kind": "PREREQUISITE_FAILED", "prerequisiteKey": "prereq99" }
+
+  - name: failed prerequisite always returns off variation
+    flagKey: flag-with-prereq1-and-special-off-variation
+    context:
+      kind: user
+      key: user-key
+      prereq1-should-match: false
+      flag-rule-should-match: true
+    expect:
+      value: "off"
+      variationIndex: 0
+      reason: { "kind": "PREREQUISITE_FAILED", "prerequisiteKey": "prereq1" }
+
+  - name: prerequisite fails regardless of variation if it is off
+    flagKey: flag-with-prereq-that-returns-true-but-is-off
+    context:
+      kind: user
+      key: user-key
+      flag-rule-should-match: true
+    expect:
+      value: false
+      variationIndex: 1
+      reason: { "kind": "PREREQUISITE_FAILED", "prerequisiteKey": "prereq-that-returns-true-but-is-off" }
+
+  - name: prerequisite cycle is detected at top level, recursion stops
+    flagKey: flag-with-prereq-cycle-at-top-level-1
+    context: { kind: "user", key: "user-key" }
+    expect:
+      value: false
+      reason: { "kind": "ERROR", "errorKind": "MALFORMED_FLAG" }
+
+  - name: prerequisite cycle is detected at deeper level, recursion stops
+    flagKey: flag-with-prereq-cycle-at-deeper-level-1
+    context: { kind: "user", key: "user-key" }
+    expect:
+      value: false
+      reason: { "kind": "ERROR", "errorKind": "MALFORMED_FLAG" }
+
+  - name: first prerequisite is a prerequisite of the second prerequisite
+    flagKey: flag-where-first-prereq-is-a-prereq-of-the-second-prereq
+    context:
+      kind: user
+      key: "user-key"
+      prereq1-should-match: true
+      flag-rule-should-match: true
+    default: false
+    expect: <IS_MATCH>
+# file: data/data-files/server-side-eval/rollout-bucket-boundary.yml bytes 3342 sha256 d2555e6403617ad1451ec3962a7af698a2efbeebdd5cdde559415b3c753b2bcd
+---
+name: rollout bucket values close to a weight boundary
+
+# A context whose bucket value is just below the cumulative weight of a rollout bucket is in that
+# bucket, and one just above it is in the next. The keys below were found by searching with the
+# bucketing algorithm from the evaluation spec: for the hash input
+# "precision-flag.precision-salt.<key>" (or "precision-segment.precision-salt.<key>" for the
+# segment) their bucket values differ from the boundary 0.61699 (weight 61699) by between 3e-9 and
+# 1e-7, but they are far enough from it that single-precision and double-precision arithmetic agree.
+#
+#   key            flag bucket - 0.61699     segment bucket - 0.61699
+#   user-41897751  -7.7e-08
+#   user-162147    +3.9e-08
+#   user-22191102  +3.3e-09
+#   user-3172252                             -6.5e-08
+#   user-1696198                             +7.2e-08
+#   user-19754381                            +2.9e-08
+
+constants:
+  IN_FIRST_BUCKET:
+    value: "first bucket"
+    variationIndex: 0
+    reason: { kind: "FALLTHROUGH" }
+  IN_SECOND_BUCKET:
+    value: "second bucket"
+    variationIndex: 1
+    reason: { kind: "FALLTHROUGH" }
+  IN_SEGMENT:
+    value: "in segment"
+    variationIndex: 1
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "ruleid" }
+  NOT_IN_SEGMENT:
+    value: "not in segment"
+    variationIndex: 0
+    reason: { kind: "FALLTHROUGH" }
+
+sdkData:
+  flags:
+    precision-flag:
+      on: true
+      salt: "precision-salt"
+      variations: [ "first bucket", "second bucket" ]
+      offVariation: 0
+      fallthrough:
+        rollout:
+          variations:
+            - { variation: 0, weight: 61699 }
+            - { variation: 1, weight: 38301 }
+
+    flag-using-precision-segment:
+      on: true
+      variations: [ "not in segment", "in segment" ]
+      offVariation: 0
+      fallthrough: { variation: 0 }
+      rules:
+        - id: ruleid
+          variation: 1
+          clauses:
+            - { attribute: "", op: "segmentMatch", values: [ "precision-segment" ] }
+
+  segments:
+    precision-segment:
+      salt: "precision-salt"
+      rules:
+        - clauses:
+            - { attribute: "key", op: "in", values: [ "" ], negate: true }
+          weight: 61699
+
+evaluations:
+  - name: flag rollout bucket value 7.7e-8 below the boundary
+    flagKey: precision-flag
+    context: { key: "user-41897751" }
+    default: "default"
+    expect: <IN_FIRST_BUCKET>
+
+  - name: flag rollout bucket value 3.9e-8 above the boundary
+    flagKey: precision-flag
+    context: { key: "user-162147" }
+    default: "default"
+    expect: <IN_SECOND_BUCKET>
+
+  - name: flag rollout bucket value 3.3e-9 above the boundary
+    flagKey: precision-flag
+    context: { key: "user-22191102" }
+    default: "default"
+    expect: <IN_SECOND_BUCKET>
+
+  - name: segment rule bucket value 6.5e-8 below the weight
+    flagKey: flag-using-precision-segment
+    context: { key: "user-3172252" }
+    default: "default"
+    expect: <IN_SEGMENT>
+
+  - name: segment rule bucket value 7.2e-8 above the weight
+    flagKey: flag-using-precision-segment
+    context: { key: "user-1696198" }
+    default: "default"
+    expect: <NOT_IN_SEGMENT>
+
+  - name: segment rule bucket value 2.9e-8 above the weight
+    flagKey: flag-using-precision-segment
+    context: { key: "user-19754381" }
+    default: "default"
+    expect: <NOT_IN_SEGMENT>
+# file: data/data-files/server-side-eval/rollout-or-experiment.yml bytes 4583 sha256 92043b3f097f736a4ec1af971be9aef10b7be374e3a0640bb6cf507137fe26a0
+---
+name: rollout or experiment - <NAME>
+
+constants:
+  MATCH_FALLTHROUGH_VARIATION_A:
+    value: "a"
+    variationIndex: 2
+    reason: { kind: "FALLTHROUGH" }
+  MATCH_FALLTHROUGH_VARIATION_B:
+    value: "b"
+    variationIndex: 3
+    reason: { kind: "FALLTHROUGH" }
+  MATCH_FALLTHROUGH_VARIATION_A_EXPERIMENT:
+    value: "a"
+    variationIndex: 2
+    reason: { kind: "FALLTHROUGH", inExperiment: true }
+  MATCH_FALLTHROUGH_VARIATION_B_EXPERIMENT:
+    value: "b"
+    variationIndex: 3
+    reason: { kind: "FALLTHROUGH", inExperiment: true }
+  MATCH_RULE_VARIATION_A:
+    value: "a"
+    variationIndex: 2
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "rule-id" }
+  MATCH_RULE_VARIATION_B:
+    value: "b"
+    variationIndex: 3
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "rule-id" }
+  MATCH_RULE_VARIATION_A_EXPERIMENT:
+    value: "a"
+    variationIndex: 2
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "rule-id", inExperiment: true }
+  MATCH_RULE_VARIATION_B_EXPERIMENT:
+    value: "b"
+    variationIndex: 3
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "rule-id", inExperiment: true }
+  MALFORMED_FLAG_ERROR_RESULT:
+    value: "default"
+    reason: { kind: "ERROR", errorKind: "MALFORMED_FLAG" }
+
+parameters:
+  - NAME: user matches first bucket in rollout
+    ROLLOUT:
+      variations:
+        - { variation: 2, weight: 99999 }
+        - { variation: 3, weight: 1 }
+    USER: { key: "user-key" }
+    EXPECT_FOR_FALLTHROUGH: <MATCH_FALLTHROUGH_VARIATION_A>
+    EXPECT_FOR_RULE: <MATCH_RULE_VARIATION_A>
+
+  - NAME: user matches second bucket in rollout
+    ROLLOUT:
+      variations:
+        - { variation: 2, weight: 1 }
+        - { variation: 3, weight: 99999 }
+    USER: { key: "user-key" }
+    EXPECT_FOR_FALLTHROUGH: <MATCH_FALLTHROUGH_VARIATION_B>
+    EXPECT_FOR_RULE: <MATCH_RULE_VARIATION_B>
+
+  - NAME: last rollout bucket is used if value is past the end
+    ROLLOUT:
+      variations:
+        - { variation: 2, weight: 1 }
+        - { variation: 3, weight: 1 }
+    USER: { key: "user-key" }
+    EXPECT_FOR_FALLTHROUGH: <MATCH_FALLTHROUGH_VARIATION_B>
+    EXPECT_FOR_RULE: <MATCH_RULE_VARIATION_B>
+
+  - NAME: user matches first bucket in experiment
+    ROLLOUT:
+      kind: experiment
+      variations:
+        - { variation: 2, weight: 99999 }
+        - { variation: 3, weight: 1 }
+    USER: { key: "user-key" }
+    EXPECT_FOR_FALLTHROUGH: <MATCH_FALLTHROUGH_VARIATION_A_EXPERIMENT>
+    EXPECT_FOR_RULE: <MATCH_RULE_VARIATION_A_EXPERIMENT>
+
+  - NAME: user matches second bucket in experiment
+    ROLLOUT:
+      kind: experiment
+      variations:
+        - { variation: 2, weight: 1 }
+        - { variation: 3, weight: 99999 }
+    USER: { key: "user-key" }
+    EXPECT_FOR_FALLTHROUGH: <MATCH_FALLTHROUGH_VARIATION_B_EXPERIMENT>
+    EXPECT_FOR_RULE: <MATCH_RULE_VARIATION_B_EXPERIMENT>
+
+  - NAME: user matches untracked bucket in experiment
+    ROLLOUT:
+      kind: experiment
+      variations:
+        - { variation: 2, weight: 99999, untracked: true }
+        - { variation: 3, weight: 1 }
+    USER: { key: "user-key" }
+    EXPECT_FOR_FALLTHROUGH: <MATCH_FALLTHROUGH_VARIATION_A>
+    EXPECT_FOR_RULE: <MATCH_RULE_VARIATION_A>
+
+  - NAME: last experiment bucket is used if value is past the end
+    ROLLOUT:
+      kind: experiment
+      variations:
+        - { variation: 2, weight: 1 }
+        - { variation: 3, weight: 1 }
+    USER: { key: "user-key" }
+    EXPECT_FOR_FALLTHROUGH: <MATCH_FALLTHROUGH_VARIATION_B_EXPERIMENT>
+    EXPECT_FOR_RULE: <MATCH_RULE_VARIATION_B_EXPERIMENT>
+
+  - NAME: error for empty variations list in rollout
+    ROLLOUT:
+      variations: []
+    USER: { key: "user-key" }
+    EXPECT_FOR_FALLTHROUGH: <MALFORMED_FLAG_ERROR_RESULT>
+    EXPECT_FOR_RULE: <MALFORMED_FLAG_ERROR_RESULT>
+
+sdkData:
+  flags:
+    flag-with-fallthrough-rollout:
+      on: true
+      variations: [ "off", "fallthrough", "a", "b" ]
+      offVariation: 0
+      fallthrough:
+        rollout: <ROLLOUT>
+
+    flag-with-rule-rollout:
+      on: true
+      variations: [ "off", "fallthrough", "a", "b" ]
+      offVariation: 0
+      fallthrough:
+        variation: 1
+      rules:
+        - id: "rule-id"
+          rollout: <ROLLOUT>
+          clauses:
+            - { attribute: "key", op: "in", values: [ "" ], negate: true } # always matches
+
+evaluations:
+  - name: fallthrough rollout
+    flagKey: flag-with-fallthrough-rollout
+    context: <USER>
+    default: "default"
+    expect: <EXPECT_FOR_FALLTHROUGH>
+
+  - name: rule rollout
+    flagKey: flag-with-rule-rollout
+    context: <USER>
+    default: "default"
+    expect: <EXPECT_FOR_RULE>
+# file: data/data-files/server-side-eval/rollout-seed-with-missing-attribute.yml bytes 2315 sha256 855db48deed9f9cd1a8ca8372ec49ee2eea935947d546a748ca9b23788657854
+---
+name: rollout with a seed and no bucketing value
+
+# When the bucketing attribute is missing, or the context has no context of the rollout's kind, the
+# bucket value is 0, so the first bucket is selected. This holds whether or not the rollout has a
+# seed; a seed only replaces the flag key and salt in the hash input.
+
+constants:
+  IN_FIRST_BUCKET:
+    value: "first bucket"
+    variationIndex: 0
+    reason: { kind: "FALLTHROUGH" }
+  IN_FIRST_BUCKET_NOT_IN_EXPERIMENT:
+    value: "first bucket"
+    variationIndex: 0
+    reason: { kind: "FALLTHROUGH" }
+
+sdkData:
+  flags:
+    seeded-rollout-by-missing-attribute:
+      on: true
+      variations: [ "first bucket", "second bucket" ]
+      offVariation: 0
+      fallthrough:
+        rollout:
+          kind: rollout
+          seed: 61
+          bucketBy: missingAttr
+          variations:
+            - { variation: 0, weight: 1 }
+            - { variation: 1, weight: 99999 }
+
+    seeded-rollout-for-missing-kind:
+      on: true
+      variations: [ "first bucket", "second bucket" ]
+      offVariation: 0
+      fallthrough:
+        rollout:
+          kind: rollout
+          seed: 61
+          contextKind: org
+          variations:
+            - { variation: 0, weight: 1 }
+            - { variation: 1, weight: 99999 }
+
+    seeded-experiment-for-missing-kind:
+      on: true
+      variations: [ "first bucket", "second bucket" ]
+      offVariation: 0
+      fallthrough:
+        rollout:
+          kind: experiment
+          seed: 61
+          contextKind: org
+          variations:
+            - { variation: 0, weight: 1 }
+            - { variation: 1, weight: 99999 }
+
+evaluations:
+  - name: seeded rollout with missing bucketBy attribute
+    flagKey: seeded-rollout-by-missing-attribute
+    context: { kind: "user", key: "user-key" }
+    default: "default"
+    expect: <IN_FIRST_BUCKET>
+
+  - name: seeded rollout for a context kind that is not present
+    flagKey: seeded-rollout-for-missing-kind
+    context: { kind: "user", key: "user-key" }
+    default: "default"
+    expect: <IN_FIRST_BUCKET>
+
+  - name: seeded experiment for a context kind that is not present is not in the experiment
+    flagKey: seeded-experiment-for-missing-kind
+    context: { kind: "user", key: "user-key" }
+    default: "default"
+    expect: <IN_FIRST_BUCKET_NOT_IN_EXPERIMENT>
+# file: data/data-files/server-side-eval/rule-match.yml bytes 4402 sha256 056e2f90a3ecb85ee5d8b985162678230e906fa6e242e58a4c5a615abb0cad0b
+---
+name: rule match
+
+constants:
+  VALUE_OFF: "off"
+  VALUE_A: "valueA"
+  VALUE_B: "valueB"
+  VALUE_FALLTHROUGH: "fallthrough"
+  VALUE_DEFAULT: "default"
+  IS_MATCH_RULE1:
+    value: "valueA"
+    variationIndex: 2
+    reason: { "kind": "RULE_MATCH", "ruleIndex": 0, "ruleId": "rule1" }
+  IS_MATCH_RULE2:
+    value: "valueB"
+    variationIndex: 3
+    reason: { "kind": "RULE_MATCH", "ruleIndex": 1, "ruleId": "rule2" }
+  IS_FALLTHROUGH:
+    value: "fallthrough"
+    variationIndex: 1
+    reason: { "kind": "FALLTHROUGH" }
+  IS_OFF:
+    value: "off"
+    variationIndex: 0
+    reason: { "kind": "OFF" }
+  EXPECTED_ERROR_RESULT:
+    value: "default"
+    reason: { "kind": "ERROR", "errorKind": "MALFORMED_FLAG" }
+
+sdkData:
+  flags:
+    flag-with-rules:
+      on: true
+      variations: [ <VALUE_OFF>, <VALUE_FALLTHROUGH>, <VALUE_A>, <VALUE_B> ]
+      offVariation: 0
+      fallthrough: { variation: 1 }
+      rules:
+        - id: rule1
+          variation: 2
+          clauses:
+            - { "attribute": "rule1Clause1ShouldMatch", "op": "in", "values": [ true ] }
+            - { "attribute": "rule1Clause2ShouldMatch", "op": "in", "values": [ true ] }
+        - id: rule2
+          variation: 3
+          clauses:
+            - { "attribute": "rule2ShouldMatch", "op": "in", "values": [ true ] }
+
+    off-flag-with-rule:
+      on: false
+      variations: [ <VALUE_OFF>, <VALUE_FALLTHROUGH>, <VALUE_A>, <VALUE_B> ]
+      offVariation: 0
+      fallthrough: { variation: 1 }
+      rules:
+        - id: rule1
+          variation: 2
+          clauses:
+            - { "attribute": "rule1ShouldMatch", "op": "in", "values": [ true ] }
+
+    flag-with-unknown-operator-in-first-rule:
+      on: true
+      variations: [ <VALUE_OFF>, <VALUE_FALLTHROUGH>, <VALUE_A>, <VALUE_B> ]
+      offVariation: 0
+      fallthrough: { variation: 1 }
+      rules:
+        - id: rule1
+          variation: 2
+          clauses:
+            - { "attribute": "key", "op": "unsupportedOperator", "values": [ true ] }
+        - id: rule2
+          variation: 3
+          clauses:
+            - { "attribute": "rule2ShouldMatch", "op": "in", "values": [ true ] }
+
+    flag-with-negated-clause:
+      on: true
+      variations: [ <VALUE_OFF>, <VALUE_FALLTHROUGH>, <VALUE_A>, <VALUE_B> ]
+      offVariation: 0
+      fallthrough: { variation: 1 }
+      rules:
+        - id: rule1
+          variation: 2
+          clauses:
+            - { "attribute": "attrname", "op": "in", "values": [ "undesirable-key" ], negate: true }
+
+evaluations:
+  - name: all clauses of rule1 match
+    flagKey: flag-with-rules
+    context:
+      key: user-key
+      custom:
+        rule1Clause1ShouldMatch: true
+        rule1Clause2ShouldMatch: true
+    default: <VALUE_DEFAULT>
+    expect: <IS_MATCH_RULE1>
+
+  - name: rule2 matches, after one clause of rule1 fails
+    flagKey: flag-with-rules
+    context:
+      key: user-key
+      custom:
+        rule1Clause1ShouldMatch: true
+        rule1Clause2ShouldMatch: false
+        rule2ShouldMatch: true
+    default: <VALUE_DEFAULT>
+    expect: <IS_MATCH_RULE2>
+
+  - name: unknown operator is treated as a non-match, can still match another rule
+    flagKey: flag-with-unknown-operator-in-first-rule
+    context:
+      key: user-key
+      custom:
+        rule2ShouldMatch: true
+    default: <VALUE_DEFAULT>
+    expect: <IS_MATCH_RULE2>
+
+  - name: no rules match, fallthrough
+    flagKey: flag-with-rules
+    context: { "key": "user-key" }
+    default: <VALUE_DEFAULT>
+    expect: <IS_FALLTHROUGH>
+
+  - name: rules are ignored when flag is off
+    flagKey: off-flag-with-rule
+    context:
+      key: user-key
+      custom:
+        rule1ShouldMatch: true
+    default: <VALUE_DEFAULT>
+    expect: <IS_OFF>
+
+  - name: negated clause, non-match becomes match
+    flagKey: flag-with-negated-clause
+    context:
+      key: user-key
+      custom:
+        attrname: undesirable-key
+    default: <VALUE_DEFAULT>
+    expect: <IS_FALLTHROUGH>
+
+  - name: negated clause, match becomes non-match
+    flagKey: flag-with-negated-clause
+    context:
+      key: user-key
+      custom:
+        attrname: any-other-value
+    default: <VALUE_DEFAULT>
+    expect: <IS_MATCH_RULE1>
+
+  - name: negated clause, null user attribute is always non-match regardless of negation
+    flagKey: flag-with-negated-clause
+    context:
+      key: user-key
+      custom:
+        attrname: null
+    default: <VALUE_DEFAULT>
+    expect: <IS_FALLTHROUGH>
+# file: data/data-files/server-side-eval/segment-match-reuse.yml bytes 4237 sha256 ce336d4f22d47e2b930d8e93e7fb1057563c1a71796d85b2d6ca00da53887f72
+---
+name: segment match - same segment referenced more than once
+
+# A segment can be referenced by several clauses and rules of the same flag, and from inside another
+# segment that the flag also references. Evaluating a segment a second time in one flag evaluation is
+# not a circular reference, so these evaluations must succeed rather than fail as malformed.
+
+constants:
+  boolean_flag_base: &flag_base
+    on: true
+    variations: [ "off", "fallthrough", "rule0", "rule1" ]
+    offVariation: 0
+    fallthrough: { variation: 1 }
+  IS_RULE0:
+    value: "rule0"
+    variationIndex: 2
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "rule0" }
+  IS_RULE1:
+    value: "rule1"
+    variationIndex: 3
+    reason: { kind: "RULE_MATCH", ruleIndex: 1, ruleId: "rule1" }
+  IS_FALLTHROUGH:
+    value: "fallthrough"
+    variationIndex: 1
+    reason: { kind: "FALLTHROUGH" }
+
+sdkData:
+  flags:
+    flag-with-two-rules-using-same-segment:
+      <<: *flag_base
+      rules:
+        - id: rule0
+          variation: 2
+          clauses:
+            - { attribute: "", op: "segmentMatch", values: [ "segment-with-rule" ] }
+            - { attribute: "attr", op: "in", values: [ "no-such-value" ] }
+        - id: rule1
+          variation: 3
+          clauses:
+            - { attribute: "", op: "segmentMatch", values: [ "segment-with-rule" ] }
+
+    flag-with-two-clauses-using-same-segment:
+      <<: *flag_base
+      rules:
+        - id: rule0
+          variation: 2
+          clauses:
+            - { attribute: "", op: "segmentMatch", values: [ "segment-with-rule" ] }
+            - { attribute: "", op: "segmentMatch", values: [ "segment-with-rule" ] }
+
+    flag-with-segment-used-directly-and-through-another-segment:
+      <<: *flag_base
+      rules:
+        - id: rule0
+          variation: 2
+          clauses:
+            - { attribute: "", op: "segmentMatch", values: [ "segment-with-rule" ] }
+            - { attribute: "", op: "segmentMatch", values: [ "segment-using-segment-with-rule" ] }
+
+    flag-with-segment-listed-twice-in-one-clause:
+      <<: *flag_base
+      rules:
+        - id: rule0
+          variation: 2
+          clauses:
+            - { attribute: "", op: "segmentMatch", values: [ "segment-with-rule", "segment-with-rule" ] }
+
+    flag-with-prerequisite-using-same-segment:
+      <<: *flag_base
+      prerequisites:
+        - { key: "prerequisite-using-segment", variation: 2 }
+      rules:
+        - id: rule0
+          variation: 2
+          clauses:
+            - { attribute: "", op: "segmentMatch", values: [ "segment-with-rule" ] }
+
+    prerequisite-using-segment:
+      <<: *flag_base
+      rules:
+        - id: rule0
+          variation: 2
+          clauses:
+            - { attribute: "", op: "segmentMatch", values: [ "segment-with-rule" ] }
+
+  segments:
+    segment-with-rule:
+      rules:
+        - clauses:
+            - { attribute: "key", op: "in", values: [ "user-key" ] }
+
+    segment-using-segment-with-rule:
+      rules:
+        - clauses:
+            - { op: "segmentMatch", values: [ "segment-with-rule" ] }
+
+evaluations:
+  - name: second rule matches the segment after the first rule matched it but failed another clause
+    flagKey: flag-with-two-rules-using-same-segment
+    context: { kind: "user", key: "user-key" }
+    expect: <IS_RULE1>
+
+  - name: neither rule matches when the context is not in the segment
+    flagKey: flag-with-two-rules-using-same-segment
+    context: { kind: "user", key: "other-key" }
+    expect: <IS_FALLTHROUGH>
+
+  - name: two clauses in one rule match the same segment
+    flagKey: flag-with-two-clauses-using-same-segment
+    context: { kind: "user", key: "user-key" }
+    expect: <IS_RULE0>
+
+  - name: segment matches directly and through another segment
+    flagKey: flag-with-segment-used-directly-and-through-another-segment
+    context: { kind: "user", key: "user-key" }
+    expect: <IS_RULE0>
+
+  - name: segment listed twice in one clause
+    flagKey: flag-with-segment-listed-twice-in-one-clause
+    context: { kind: "user", key: "user-key" }
+    expect: <IS_RULE0>
+
+  - name: prerequisite and flag both match the same segment
+    flagKey: flag-with-prerequisite-using-same-segment
+    context: { kind: "user", key: "user-key" }
+    expect: <IS_RULE0>
+# file: data/data-files/server-side-eval/segment-match.yml bytes 7525 sha256 eacd828fcf69a6748806fe6fdd09815c6bb18673eb8422862033722100693220
+---
+  name: segment match
+  
+  constants:
+    IS_MATCH:
+      value: true
+      variationIndex: 0
+      reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "ruleid" }
+    IS_NOT_MATCH:
+      value: false
+      variationIndex: 1
+      reason: { kind: "FALLTHROUGH" }
+    boolean_flag_base: &boolean_flag_base
+      on: true
+      variations: [ true, false ]
+      offVariation: 1
+      fallthrough: { variation: 1 }
+  
+  sdkData:
+    flags:
+      flag-using-segment1:
+        <<: *boolean_flag_base
+        rules:
+          - id: ruleid
+            variation: 0
+            clauses:
+              - { attribute: "", op: "segmentMatch", values: [ "segment1" ]}
+
+      negated-flag-using-segment1:
+        <<: *boolean_flag_base
+        rules:
+          - id: ruleid
+            variation: 0
+            clauses:
+              - { attribute: "", op: "segmentMatch", values: [ "segment1" ], negate: true}
+  
+      flag-using-segment1-and-segment2:
+        <<: *boolean_flag_base
+        rules:
+          - id: ruleid
+            variation: 0
+            clauses:
+              - { attribute: "", op: "segmentMatch", values: [ "segment1", "segment2" ]}
+  
+      flag-using-segment-with-context-kinds:
+        <<: *boolean_flag_base
+        rules:
+          - id: ruleid
+            variation: 0
+            clauses:
+              - { attribute: "", op: "segmentMatch", values: [ "segment-with-context-kinds" ]}
+  
+      flag-using-unknown-segment:
+        <<: *boolean_flag_base
+        rules:
+          - id: ruleid
+            variation: 0
+            clauses:
+              - { attribute: "", op: "segmentMatch", values: [ "segment99" ]}
+  
+      flag-using-segment3:
+        <<: *boolean_flag_base
+        rules:
+          - id: ruleid
+            variation: 0
+            clauses:
+              - { attribute: "", op: "segmentMatch", values: [ "segment3" ]}
+  
+    segments:
+      segment1:
+        included: [ "user-included-in-segment" ]
+        excluded: [ "user-excluded-from-segment" ]
+        rules:
+          - clauses:
+              - { attribute: "segment1RuleShouldMatch", op: "in", values: [ true ] }
+  
+      segment2:
+        rules:
+          - clauses:
+              - { attribute: "segment2RuleShouldMatch", op: "in", values: [ true ] }
+  
+      segment-with-context-kinds:
+        included: [ "included-user-key" ]
+        excluded: [ "excluded-user-key" ]
+        includedContexts:
+          - { contextKind: "kind1", values: [ "included-kind1-key" ] }
+          - { contextKind: "kind2", values: [ "included-kind2-key" ] }
+        excludedContexts:
+          - { contextKind: "kind1", values: [ "excluded-kind1-key" ] }
+          - { contextKind: "kind2", values: [ "excluded-kind2-key" ] }
+        rules:
+          - { clauses: [ { attribute: "match-user-rule", op: "in", values: [ true ] } ] }
+          - { clauses: [ { contextKind: "kind1", attribute: "match-kind1-rule", op: "in", values: [ true ] } ] }
+  
+      segment3:
+        salt: salty
+        rules:
+          - id: ruleid
+            clauses:
+              - { attribute: "segment3RuleShouldMatch", op: "in", values: [ true ] }
+            #Bucket value for segment3.salty.user-key + 5
+            #The value will be 36563 for segment3.salty.unmatching-key
+            weight: 14955
+  
+  evaluations:
+    - name: user matches via include
+      flagKey: flag-using-segment1
+      context: { key: "user-included-in-segment" }
+      expect: <IS_MATCH>
+
+    # User matches the segment and the flag rule negates it making it not a match.
+    - name: user matched via include can be negated
+      flagKey: negated-flag-using-segment1
+      context: { key: "user-included-in-segment" }
+      expect: <IS_NOT_MATCH>
+
+    - name: user matches via include in multi-kind user
+      flagKey: flag-using-segment1
+      context: { kind: "multi", user: {key: "user-included-in-segment"}, org: { key: "org-key"} }
+      expect: <IS_MATCH>
+  
+    - name: user matches via rule
+      flagKey: flag-using-segment1
+      context:
+        key: "some-user"
+        custom: { "segment1RuleShouldMatch": true }
+      expect: <IS_MATCH>
+  
+    - name: user matches via rule but is excluded
+      flagKey: flag-using-segment1
+      context:
+        key: "user-excluded-from-segment"
+        custom: { "segment1RuleShouldMatch": true }
+      expect: <IS_NOT_MATCH>
+  
+    - name: user does not match and is not included
+      flagKey: flag-using-segment1
+      context: { key: "some-user" }
+      expect: <IS_NOT_MATCH>
+
+    # User does not match, but it can be made into a match by negation.
+    - name: user does not match and can be negated
+      flagKey: negated-flag-using-segment1
+      context: { key: "some-key" }
+      expect: <IS_MATCH>
+  
+    - name: clause matches if any of the segments match
+      flagKey: flag-using-segment1-and-segment2
+      context:
+        key: "user-key"
+        custom: { "segment2RuleShouldMatch": true }
+      expect: <IS_MATCH>
+  
+    - name: unknown segment is non-match, not an error
+      flagKey: flag-using-unknown-segment
+      context: { key: "user-key" }
+      expect: <IS_NOT_MATCH>
+  
+    - name: included list is specific to user kind
+      flagKey: flag-using-segment-with-context-kinds
+      context: { kind: "kind1", key: "included-user-key" }
+      expect: <IS_NOT_MATCH>
+  
+    - name: includedContexts match for non-default context kind
+      flagKey: flag-using-segment-with-context-kinds
+      context: { kind: "kind1", key: "included-kind1-key" }
+      expect: <IS_MATCH>
+  
+    - name: includedContexts non-match for default context kind
+      flagKey: flag-using-segment-with-context-kinds
+      context: { kind: "user", key: "included-kind1-key" }
+      expect: <IS_NOT_MATCH>
+  
+    - name: includedContexts non-match for non-default context kind
+      flagKey: flag-using-segment-with-context-kinds
+      context: { kind: "kind2", key: "included-kind1-key" }
+      expect: <IS_NOT_MATCH>
+  
+    - name: excluded list is specific to user kind
+      flagKey: flag-using-segment-with-context-kinds
+      context: { kind: "kind1", key: "excluded-user-key", match-kind1-rule: true }
+      expect: <IS_MATCH>
+  
+    - name: rule match for non-default context kind
+      flagKey: flag-using-segment-with-context-kinds
+      context: { kind: "kind1", key: "some-other-key", match-kind1-rule: true }
+      expect: <IS_MATCH>
+  
+    - name: excludedContexts match for non-default context kind
+      flagKey: flag-using-segment-with-context-kinds
+      context: { kind: "kind1", key: "excluded-kind1-key", match-kind1-rule: true }
+      expect: <IS_NOT_MATCH>
+  
+    - name: excludedContexts non-match for default context kind
+      flagKey: flag-using-segment-with-context-kinds
+      context: { kind: "user", key: "excluded-kind1-key", match-user-rule: true }
+      expect: <IS_MATCH>
+  
+    - name: excludedContexts non-match for non-default context kind
+      # is matched by kind1 rule; is not matched by exclude for kind2 despite key
+      flagKey: flag-using-segment-with-context-kinds
+      context: { kind: "kind1", key: "excluded-kind2-key", match-kind1-rule: true }
+      expect: <IS_MATCH>
+  
+    - name: key does not bucket into segment
+      flagKey: flag-using-segment3
+      context:
+        key: unmatching-key
+        kind: user
+        segment3RuleShouldMatch: true
+      expect: <IS_NOT_MATCH>
+  
+    - name: key does bucket into segment
+      flagKey: flag-using-segment3
+      context:
+        kind: user
+        key: user-key
+        segment3RuleShouldMatch: true
+      expect: <IS_MATCH>
+  
+# file: data/data-files/server-side-eval/segment-recursion.yml bytes 3924 sha256 bd6c3817c8f25acc61b57bd1d0305d0c1bc984df02cb6afc78a5ff8d43c48a12
+---
+name: segment recursion
+
+constants:
+  IS_MATCH:
+    value: true
+    variationIndex: 0
+    reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "ruleid" }
+  IS_NOT_MATCH:
+    value: false
+    variationIndex: 1
+    reason: { kind: "FALLTHROUGH" }
+  boolean_flag_base: &boolean_flag_base
+    on: true
+    variations: [ true, false ]
+    offVariation: 1
+    fallthrough: { variation: 1 }
+
+parameters:
+  - NAME: simple single-level recursion
+    FLAG_USES_SEGMENT: recursive-segment-1
+    RECURSIVE_SEGMENT_1_USES: segment-that-always-matches
+    CONTEXT: { kind: "user", key: "user-key" }
+    EXPECT: <IS_MATCH>
+
+  - NAME: single level, two clauses in one rule, both match
+    FLAG_USES_SEGMENT: segment-requiring-both-of-two-segments
+    CONTEXT: { kind: "user", key: "user-key", "segment-with-rule-a-should-match": true, "segment-with-rule-b-should-match": true }
+    EXPECT: <IS_MATCH>
+
+  - NAME: single level, two clauses in one rule, one does not match
+    FLAG_USES_SEGMENT: segment-requiring-both-of-two-segments
+    CONTEXT: { kind: "user", key: "user-key", "segment-with-rule-a-should-match": false, "segment-with-rule-b-should-match": true }
+    EXPECT: <IS_NOT_MATCH>
+
+  - NAME: single level, two rules, one does not match
+    FLAG_USES_SEGMENT: segment-requiring-either-of-two-segments
+    CONTEXT: { kind: "user", key: "user-key", "segment-with-rule-a-should-match": false, "segment-with-rule-b-should-match": true }
+    EXPECT: <IS_MATCH>
+
+  - NAME: cycle is detected at top level, recursion stops
+    FLAG_USES_SEGMENT: recursive-segment-1
+    RECURSIVE_SEGMENT_1_USES: recursive-segment-2
+    RECURSIVE_SEGMENT_2_USES: recursive-segment-3
+    RECURSIVE_SEGMENT_3_USES: recursive-segment-1
+    CONTEXT: { kind: "user", key: "user-key" }
+    EXPECT:
+      value: false
+      reason: { kind: "ERROR", errorKind: "MALFORMED_FLAG" }
+
+  - NAME: cycle is detected below top level, recursion stops
+    FLAG_USES_SEGMENT: recursive-segment-1
+    RECURSIVE_SEGMENT_1_USES: recursive-segment-2
+    RECURSIVE_SEGMENT_2_USES: recursive-segment-3
+    RECURSIVE_SEGMENT_3_USES: recursive-segment-2
+    CONTEXT: { kind: "user", key: "user-key" }
+    EXPECT:
+      value: false
+      reason: { kind: "ERROR", errorKind: "MALFORMED_FLAG" }
+
+sdkData:
+  flags:
+    flag-using-segment:
+      <<: *boolean_flag_base
+      rules:
+        - id: ruleid
+          variation: 0
+          clauses:
+            - { attribute: "", op: "segmentMatch", values: [ "<FLAG_USES_SEGMENT>" ]}
+
+  segments:
+    recursive-segment-1:
+      rules:
+        - clauses:
+            - { op: "segmentMatch", values: [ "<RECURSIVE_SEGMENT_1_USES>" ] }
+
+    recursive-segment-2:
+      rules:
+        - clauses:
+            - { op: "segmentMatch", values: [ "<RECURSIVE_SEGMENT_2_USES>" ] }
+
+    recursive-segment-3:
+      rules:
+        - clauses:
+            - { op: "segmentMatch", values: [ "<RECURSIVE_SEGMENT_3_USES>" ] }
+
+    segment-that-always-matches:
+      rules:
+        - clauses:
+            - { attribute: "key", op: "in", values: [ "" ], negate: true }
+
+    segment-with-rule-a:
+      rules:
+        - clauses:
+            - { attribute: "segment-with-rule-a-should-match", op: "in", values: [ true ] }
+
+    segment-with-rule-b:
+      rules:
+        - clauses:
+            - { attribute: "segment-with-rule-b-should-match", op: "in", values: [ true ] }
+
+    segment-requiring-both-of-two-segments:
+      rules:
+        - clauses:
+            - { op: "segmentMatch", values: [ "segment-with-rule-a" ] }
+            - { op: "segmentMatch", values: [ "segment-with-rule-b" ] }
+
+    segment-requiring-either-of-two-segments:
+      rules:
+        - clauses:
+            - { op: "segmentMatch", values: [ "segment-with-rule-a" ] }
+        - clauses:
+            - { op: "segmentMatch", values: [ "segment-with-rule-b" ] }
+
+evaluations:
+  - name: <NAME>
+    flagKey: flag-using-segment
+    context: <CONTEXT>
+    default: false
+    expect: <EXPECT>
+# file: data/data-files/server-side-eval/target-match.yml bytes 7616 sha256 3c656f4d2307b9de5651b49db055bfa0351a9b2b4e7a40b9d6d737faeef70352
+---
+name: target match
+
+constants:
+  VALUE_OFF: "off"
+  VALUE_A: "valueA"
+  VALUE_B: "valueB"
+  VALUE_FALLTHROUGH: "fallthrough"
+  VALUE_DEFAULT: "default"
+  IS_MATCH_A:
+    value: "valueA"
+    variationIndex: 2
+    reason: { "kind": "TARGET_MATCH" }
+  IS_MATCH_B:
+    value: "valueB"
+    variationIndex: 3
+    reason: { "kind": "TARGET_MATCH" }
+  IS_FALLTHROUGH:
+    value: "fallthrough"
+    variationIndex: 1
+    reason: { "kind": "FALLTHROUGH" }
+  IS_OFF:
+    value: "off"
+    variationIndex: 0
+    reason: { "kind": "OFF" }
+  EXPECTED_ERROR_RESULT:
+    value: "default"
+    reason: { "kind": "ERROR", "errorKind": "MALFORMED_FLAG" }
+
+sdkData:
+  flags:
+    flag-with-targets:
+      on: true
+      variations: [ <VALUE_OFF>, <VALUE_FALLTHROUGH>, <VALUE_A>, <VALUE_B> ]
+      offVariation: 0
+      fallthrough: { variation: 1 }
+      targets:
+        - { variation: 2, values: [ "key1", "key2" ] }
+        - { variation: 3, values: [ "key3", "key4" ] }
+
+    flag-with-context-targets:
+      on: true
+      variations: [ <VALUE_OFF>, <VALUE_FALLTHROUGH>, <VALUE_A>, <VALUE_B> ]
+      offVariation: 0
+      fallthrough: { variation: 1 }
+      targets:
+        - { variation: 2, values: [ "key1", "key2" ] }
+        - { variation: 3, values: [ "key3", "key4" ] }
+      contextTargets:  # for the "other" kind, the result variations for same keys are deliberately the opposite of "user"
+        - { contextKind: "other", variation: 3, values: [ "key1", "key2" ] }
+        - { contextKind: "other", variation: 2, values: [ "key3", "key4" ] }
+        - { contextKind: "user", variation: 2 }
+        - { contextKind: "user", variation: 3 }
+
+    off-flag-with-targets:
+      on: false
+      variations: [ <VALUE_OFF>, <VALUE_FALLTHROUGH>, <VALUE_A>, <VALUE_B> ]
+      offVariation: 0
+      fallthrough: { variation: 1 }
+      targets:
+        - { variation: 2, values: [ "key1", "key2" ] }
+        - { variation: 3, values: [ "key3", "key4" ] }
+
+    off-flag-with-context-targets:
+      on: false
+      variations: [ <VALUE_OFF>, <VALUE_FALLTHROUGH>, <VALUE_A>, <VALUE_B> ]
+      offVariation: 0
+      fallthrough: { variation: 1 }
+      targets:
+        - { variation: 2, values: [ "key1", "key2" ] }
+        - { variation: 3, values: [ "key3", "key4" ] }
+      contextTargets:
+        - { contextKind: "other", variation: 3, values: [ "key1", "key2" ] }
+        - { contextKind: "other", variation: 2, values: [ "key3", "key4" ] }
+        - { contextKind: "user", variation: 2 }
+        - { contextKind: "user", variation: 3 }
+
+    flag-targets-match-before-rules:
+      on: true
+      variations: [ <VALUE_OFF>, <VALUE_FALLTHROUGH>, <VALUE_A>, <VALUE_B> ]
+      offVariation: 0
+      fallthrough: { variation: 1 }
+      targets:
+        - { variation: 2, values: [ "key1" ] }
+      rules:
+        - id: rule1
+          variation: 3
+          clauses:
+            - { "attribute": "key", "op": "in", "values": [ "key1" ] }
+
+evaluations:
+  - name: user targets only, match user 1
+    flagKey: flag-with-targets
+    context: { "kind": "user", "key": "key1" }
+    default: <VALUE_DEFAULT>
+    expect: <IS_MATCH_A>
+
+  - name: user targets only, match user 2
+    flagKey: flag-with-targets
+    context: { "kind": "user", "key": "key2" }
+    default: <VALUE_DEFAULT>
+    expect: <IS_MATCH_A>
+
+  - name: user targets only, match user 3
+    flagKey: flag-with-targets
+    context: { "kind": "user", "key": "key3" }
+    default: <VALUE_DEFAULT>
+    expect: <IS_MATCH_B>
+
+  - name: user targets only, match user 4
+    flagKey: flag-with-targets
+    context: { "kind": "user", "key": "key4" }
+    default: <VALUE_DEFAULT>
+    expect: <IS_MATCH_B>
+
+  - name: user targets only, non-match user key
+    flagKey: flag-with-targets
+    context: { "kind": "user", "key": "key99" }
+    default: <VALUE_DEFAULT>
+    expect: <IS_FALLTHROUGH>
+
+  - name: user targets only, match user key from multi-kind context
+    flagKey: flag-with-targets
+    context: { "kind": "multi", "user": { "key": "key1" }, "other": { "key": "key4" } }
+    default: <VALUE_DEFAULT>
+    expect: <IS_MATCH_A>
+
+  - name: user targets only, non-match user key from multi-kind context
+    flagKey: flag-with-targets
+    context: { "kind": "multi", "user": { "key": "key99" }, "other": { "key": "key4" } }
+    default: <VALUE_DEFAULT>
+    expect: <IS_FALLTHROUGH>
+
+  - name: context targets, match user 1
+    flagKey: flag-with-context-targets
+    context: { "kind": "user", "key": "key1" }
+    default: <VALUE_DEFAULT>
+    expect: <IS_MATCH_A>
+
+  - name: context targets, match user 2
+    flagKey: flag-with-context-targets
+    context: { "kind": "user", "key": "key2" }
+    default: <VALUE_DEFAULT>
+    expect: <IS_MATCH_A>
+
+  - name: context targets, match user 3
+    flagKey: flag-with-context-targets
+    context: { "kind": "user", "key": "key3" }
+    default: <VALUE_DEFAULT>
+    expect: <IS_MATCH_B>
+
+  - name: context targets, match user 4
+    flagKey: flag-with-context-targets
+    context: { "kind": "user", "key": "key4" }
+    default: <VALUE_DEFAULT>
+    expect: <IS_MATCH_B>
+
+  - name: context targets, match other 1
+    flagKey: flag-with-context-targets
+    context: { "kind": "other", "key": "key1" }
+    default: <VALUE_DEFAULT>
+    expect: <IS_MATCH_B>
+
+  - name: context targets, match other 2
+    flagKey: flag-with-context-targets
+    context: { "kind": "other", "key": "key2" }
+    default: <VALUE_DEFAULT>
+    expect: <IS_MATCH_B>
+
+  - name: context targets, match other 3
+    flagKey: flag-with-context-targets
+    context: { "kind": "other", "key": "key3" }
+    default: <VALUE_DEFAULT>
+    expect: <IS_MATCH_A>
+
+  - name: context targets, match other 4
+    flagKey: flag-with-context-targets
+    context: { "kind": "other", "key": "key4" }
+    default: <VALUE_DEFAULT>
+    expect: <IS_MATCH_A>
+
+  - name: context targets, non-match user key
+    flagKey: flag-with-context-targets
+    context: { "kind": "user", "key": "key99" }
+    default: <VALUE_DEFAULT>
+    expect: <IS_FALLTHROUGH>
+
+  - name: context targets, non-match other key
+    flagKey: flag-with-context-targets
+    context: { "kind": "other", "key": "key99" }
+    default: <VALUE_DEFAULT>
+    expect: <IS_FALLTHROUGH>
+
+  - name: context targets, match user key from multi-kind context
+    flagKey: flag-with-context-targets
+    context: { "kind": "multi", "user": { "key": "key1" }, "other": { "key": "key99" } }
+    default: <VALUE_DEFAULT>
+    expect: <IS_MATCH_A>
+
+  - name: context targets, match other key from multi-kind context
+    flagKey: flag-with-context-targets
+    context: { "kind": "multi", "user": { "key": "key1" }, "other": { "key": "key1" } }
+    # keys are deliberately the same to prove that we are matching the "other" target list first
+    # (because it appears first in contextTargets)
+    default: <VALUE_DEFAULT>
+    expect: <IS_MATCH_B>
+
+  - name: context targets, non-match multi-kind context
+    flagKey: flag-with-context-targets
+    context: { "kind": "multi", "user": { "key": "key98" }, "other": { "key": "key99" } }
+    default: <VALUE_DEFAULT>
+    expect: <IS_FALLTHROUGH>
+
+  - name: user targets ignored when flag is off
+    flagKey: off-flag-with-targets
+    context: { "kind": "user", "key": "key1" }
+    default: <VALUE_DEFAULT>
+    expect: <IS_OFF>
+
+  - name: context targets ignored when flag is off
+    flagKey: off-flag-with-context-targets
+    context: { "kind": "user", "key": "key1" }
+    default: <VALUE_DEFAULT>
+    expect: <IS_OFF>
+
+  - name: target matching takes precedence over rules
+    flagKey: flag-targets-match-before-rules
+    context: { "kind": "user", "key": "key1" }
+    default: <VALUE_DEFAULT>
+    expect: <IS_MATCH_A>
+# file: data/data-files/server-side-eval/variation-falsy-values.yml bytes 2875 sha256 8b35829f9a5a9805b7b4850d6541a0339ed5b5fb7c446f056a7168c5a86977d8
+---
+name: variation values that are falsy (<TYPE_NAME>)
+
+# A variation value of false, 0, "" or an empty array is a real result, not a missing one: the SDK
+# must return it (with its variation index), not the caller's default value.
+# The default is used only when no variation was selected. Each default here is deliberately a
+# truthy value of the same type, so returning the default instead of the variation is visible.
+
+parameters:
+  - TYPE_NAME: bool
+    VALUE_TYPE: bool
+    FALSY_VALUE: false
+    TYPE_DEFAULT: true
+
+  - TYPE_NAME: int
+    VALUE_TYPE: int
+    FALSY_VALUE: 0
+    TYPE_DEFAULT: 7
+
+  - TYPE_NAME: double
+    VALUE_TYPE: double
+    FALSY_VALUE: 0
+    TYPE_DEFAULT: 0.5
+
+  - TYPE_NAME: string
+    VALUE_TYPE: string
+    FALSY_VALUE: ""
+    TYPE_DEFAULT: "default"
+
+  - TYPE_NAME: any false
+    VALUE_TYPE: any
+    FALSY_VALUE: false
+    TYPE_DEFAULT: "default"
+
+  - TYPE_NAME: any zero
+    VALUE_TYPE: any
+    FALSY_VALUE: 0
+    TYPE_DEFAULT: "default"
+
+  - TYPE_NAME: any empty string
+    VALUE_TYPE: any
+    FALSY_VALUE: ""
+    TYPE_DEFAULT: "default"
+
+  - TYPE_NAME: any empty array
+    VALUE_TYPE: any
+    FALSY_VALUE: []
+    TYPE_DEFAULT: "default"
+
+sdkData:
+  flags:
+    off-flag-serving-falsy-value:
+      on: false
+      variations: [ "<FALSY_VALUE>", "<TYPE_DEFAULT>" ]
+      offVariation: 0
+      fallthrough: { variation: 1 }
+
+    on-flag-serving-falsy-value:
+      on: true
+      variations: [ "<TYPE_DEFAULT>", "<FALSY_VALUE>" ]
+      offVariation: 0
+      fallthrough: { variation: 1 }
+      targets:
+        - { variation: 1, values: [ "target-key" ] }
+      rules:
+        - id: ruleid
+          variation: 1
+          clauses:
+            - { attribute: "matchme", op: "in", values: [ true ] }
+
+evaluations:
+  - name: off variation
+    flagKey: off-flag-serving-falsy-value
+    context: { kind: "user", key: "user-key" }
+    valueType: <VALUE_TYPE>
+    default: "<TYPE_DEFAULT>"
+    expect:
+      value: "<FALSY_VALUE>"
+      variationIndex: 0
+      reason: { kind: "OFF" }
+
+  - name: fallthrough
+    flagKey: on-flag-serving-falsy-value
+    context: { kind: "user", key: "user-key" }
+    valueType: <VALUE_TYPE>
+    default: "<TYPE_DEFAULT>"
+    expect:
+      value: "<FALSY_VALUE>"
+      variationIndex: 1
+      reason: { kind: "FALLTHROUGH" }
+
+  - name: target match
+    flagKey: on-flag-serving-falsy-value
+    context: { kind: "user", key: "target-key" }
+    valueType: <VALUE_TYPE>
+    default: "<TYPE_DEFAULT>"
+    expect:
+      value: "<FALSY_VALUE>"
+      variationIndex: 1
+      reason: { kind: "TARGET_MATCH" }
+
+  - name: rule match
+    flagKey: on-flag-serving-falsy-value
+    context: { kind: "user", key: "user-key", matchme: true }
+    valueType: <VALUE_TYPE>
+    default: "<TYPE_DEFAULT>"
+    expect:
+      value: "<FALSY_VALUE>"
+      variationIndex: 1
+      reason: { kind: "RULE_MATCH", ruleIndex: 0, ruleId: "ruleid" }
+# file: data/data-files/server-side-eval/variation-value-types.yml bytes 2763 sha256 6b2974a7083e0b922a6216a8f13d464b8b1f22f263f4c76809928f56a92b4cda
+---
+  name: variation value types (<TYPE_NAME>)
+  
+  parameters:
+    - TYPE_NAME: bool
+      TYPE_VALUE_OFF: false
+      TYPE_VALUE_FALLTHROUGH: false
+      TYPE_VALUE_1: true
+      TYPE_VALUE_2: false
+      TYPE_DEFAULT: false
+  
+    - TYPE_NAME: int
+      TYPE_VALUE_OFF: -100
+      TYPE_VALUE_FALLTHROUGH: -101
+      TYPE_VALUE_1: 1
+      TYPE_VALUE_2: 2
+      TYPE_DEFAULT: -1
+  
+    - TYPE_NAME: double
+      TYPE_VALUE_OFF: -100
+      TYPE_VALUE_FALLTHROUGH: -101
+      TYPE_VALUE_1: 1.5
+      TYPE_VALUE_2: 2.5
+      TYPE_DEFAULT: 0.5
+  
+    - TYPE_NAME: string
+      TYPE_VALUE_OFF: "off"
+      TYPE_VALUE_FALLTHROUGH: "fall"
+      TYPE_VALUE_1: "a"
+      TYPE_VALUE_2: "b"
+      TYPE_DEFAULT: "default"
+  
+    - TYPE_NAME: any
+      TYPE_VALUE_OFF: "off"
+      TYPE_VALUE_FALLTHROUGH: "fall"
+      TYPE_VALUE_1: 3
+      TYPE_VALUE_2: "b"
+      TYPE_DEFAULT: false
+  
+  sdkData:
+    flags:
+      off-flag:
+        on: false
+        variations: [ <TYPE_VALUE_OFF>, <TYPE_VALUE_1>, <TYPE_VALUE_2>, <TYPE_VALUE_FALLTHROUGH> ]
+        offVariation: 0
+        fallthrough: { variation: 3 }
+  
+      on-flag:
+        on: true
+        variations: [ <TYPE_VALUE_OFF>, <TYPE_VALUE_1>, <TYPE_VALUE_2>, <TYPE_VALUE_FALLTHROUGH> ]
+        offVariation: 0
+        fallthrough: { variation: 3 }
+        targets:
+          - { variation: 1, values: [ "key1" ] }
+          - { variation: 2, values: [ "key2" ] }
+  
+  evaluations:
+    - name: off
+      flagKey: off-flag
+      context: { kind: "user", key: "key1" }
+      valueType: <TYPE_NAME>
+      default: <TYPE_DEFAULT>
+      expect:
+        value: <TYPE_VALUE_OFF>
+        variationIndex: 0
+        reason: { "kind": "OFF" }
+  
+    - name: fallthrough
+      flagKey: on-flag
+      context: { kind: "user", key: "key99" }
+      valueType: <TYPE_NAME>
+      default: <TYPE_DEFAULT>
+      expect:
+        value: <TYPE_VALUE_FALLTHROUGH>
+        variationIndex: 3
+        reason: { "kind": "FALLTHROUGH" }
+  
+    - name: match variation 1
+      flagKey: on-flag
+      context: { kind: "user", key: "key1" }
+      valueType: <TYPE_NAME>
+      default: <TYPE_DEFAULT>
+      expect:
+        value: <TYPE_VALUE_1>
+        variationIndex: 1
+        reason: { "kind": "TARGET_MATCH" }
+  
+    - name: match variation 2
+      flagKey: on-flag
+      context: { kind: "user", key: "key2" }
+      valueType: <TYPE_NAME>
+      default: <TYPE_DEFAULT>
+      expect:
+        value: <TYPE_VALUE_2>
+        variationIndex: 2
+        reason: { "kind": "TARGET_MATCH" }
+  
+    - name: default
+      flagKey: unknown-flag
+      context: { kind: "user", key: "key2" }
+      valueType: <TYPE_NAME>
+      default: <TYPE_DEFAULT>
+      expect:
+        value: <TYPE_DEFAULT>
+        reason: { "kind": "ERROR", "errorKind": "FLAG_NOT_FOUND" }
+  
+# file: data/data-files/server-side-eval/variation-values-that-resemble-other-types.yml bytes 1492 sha256 3fe181e9dc7a7b7a71d3bc4aa5ed385a586da09bcd93164faabf404fc2509064
+---
+name: variation values that resemble other types
+
+# A string variation value is a string even when its text looks like a date-time, a number, a
+# boolean, null or JSON. It must be returned unchanged, and a string evaluation must not report a
+# type error. Some JSON libraries convert such strings (for instance, date-time-like strings to
+# date objects) unless told not to.
+
+parameters:
+  - { NAME: date-time, VALUE: "1970-01-01T00:00:01.001Z" }
+  - { NAME: date-time with offset, VALUE: "2017-12-06T00:00:00.000-07:00" }
+  - { NAME: date, VALUE: "2017-12-06" }
+  - { NAME: integer, VALUE: "123" }
+  - { NAME: decimal, VALUE: "1.50" }
+  - { NAME: exponent, VALUE: "1e3" }
+  - { NAME: boolean, VALUE: "true" }
+  - { NAME: null, VALUE: "null" }
+  - { NAME: JSON object, VALUE: "{\"a\":1}" }
+  - { NAME: GUID, VALUE: "0f8fad5b-d9cb-469f-a165-70867728950e" }
+
+sdkData:
+  flags:
+    test-flag:
+      on: true
+      variations: [ "other", "<VALUE>" ]
+      offVariation: 0
+      fallthrough: { variation: 1 }
+
+evaluations:
+  - name: string that looks like a <NAME> as string
+    flagKey: test-flag
+    context: { key: "user-key" }
+    valueType: string
+    default: "default"
+    expect: { value: "<VALUE>", variationIndex: 1, reason: { kind: "FALLTHROUGH" } }
+
+  - name: string that looks like a <NAME> as any
+    flagKey: test-flag
+    context: { key: "user-key" }
+    valueType: any
+    default: "default"
+    expect: { value: "<VALUE>", variationIndex: 1, reason: { kind: "FALLTHROUGH" } }

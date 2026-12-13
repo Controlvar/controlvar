@@ -36,6 +36,7 @@ VALID = {
     "bigquery": (("acme-prod", "analytics", "orders"), "user_id"),
     "athena": (("analytics", "orders"), "user_id"),
     "redshift": (("analytics", "orders"), "user_id"),
+    "databricks": (("main", "analytics", "orders"), "user_id"),
 }
 
 
@@ -219,6 +220,143 @@ def test_a_source_on_a_redshift_connection_is_checked_by_redshifts_rules():
     assert "schema.table" in str(refused.value)
 
 
+def test_databricks_identifier_rules():
+    """Name parts: letters, digits and _, single hyphens between them, at most
+    255 characters.  Columns: a letter or _, then letters, digits and _."""
+    rules = IDENTIFIER_RULES["databricks"]
+    hyphens_255 = "a-" * 127 + "a"
+    assert len(hyphens_255) == 255
+    for good in ("a", "_x", "0abc", "main-prod", "a-b-c", "Orders_2026", "a" * 255):
+        for i in range(3):
+            parts = ["main", "analytics", "orders"]
+            parts[i] = good
+            assert gate.validate_table_parts(rules, parts) == tuple(parts)
+    assert gate.validate_table_parts(rules, ("main", "analytics", hyphens_255))
+    for bad in (
+        "-a",
+        "a-",
+        "a--b",
+        "a$b",
+        "${x}",
+        "a b",
+        "é",
+        "a.b",
+        "a/b",
+        "a:b",
+        "a`b",
+        'a"b',
+        "a\\b",
+        # Letters that a case-insensitive match would take for s and K.
+        "\u017fystem",
+        "\u212a",
+        "a" * 256,
+        "a-" * 127 + "aa",
+    ):
+        for i in range(3):
+            parts = ["main", "analytics", "orders"]
+            parts[i] = bad
+            with pytest.raises(WarehouseQueryRefused) as refused:
+                gate.validate_table_parts(rules, parts)
+            assert refused.value.code == "invalid_identifier"
+            assert refused.value.field == "table " + ("catalog", "schema", "table")[i]
+    for good in ("user_id", "_x", "User_Id", "A" * 255):
+        assert gate.validate_column(rules, good, "c") == good
+    for bad in ("1abc", "a-b", "a$b", "${x}", "a b", "é", "A" * 256):
+        with pytest.raises(WarehouseQueryRefused):
+            gate.validate_column(rules, bad, "c")
+
+
+def test_databricks_names_are_three_parts_in_backticks():
+    rules = IDENTIFIER_RULES["databricks"]
+    assert (
+        gate.render_table(rules, ("main", "analytics", "orders"))
+        == "`main`.`analytics`.`orders`"
+    )
+    assert gate.render_column(rules, "select", "c") == "`select`"
+    assert gate.parse_table_reference(rules, "main.analytics.orders") == (
+        "main",
+        "analytics",
+        "orders",
+    )
+    for bad in ("analytics.orders", "main.analytics.orders.extra"):
+        with pytest.raises(WarehouseQueryRefused) as refused:
+            gate.parse_table_reference(rules, bad)
+        assert (refused.value.code, refused.value.field) == (
+            "invalid_identifier",
+            "table",
+        )
+        assert str(refused.value) == (
+            "table must have exactly 3 dot-separated parts: catalog.schema.table"
+        )
+
+
+def test_these_databricks_catalogs_are_not_read():
+    """``hive_metastore``, ``system``, ``samples``, ``spark_catalog`` and
+    ``__databricks_internal`` are refused as the catalog, in any letter case,
+    on every path a table name takes; as a schema or a table name they are
+    ordinary names."""
+    from modules.backend.app.services import warehouse_source_service as sources
+
+    assert {
+        name: rules.refused_first_parts
+        for name, rules in IDENTIFIER_RULES.items()
+        if rules.refused_first_parts
+    } == {
+        "databricks": frozenset(
+            {
+                "hive_metastore",
+                "system",
+                "samples",
+                "spark_catalog",
+                "__databricks_internal",
+            }
+        )
+    }
+    rules = IDENTIFIER_RULES["databricks"]
+    source_rules = sources.rules_for("databricks")
+    columns = {"unit_id": "user_id", "event_at": "event_at", "value": None}
+    for catalog in (
+        "system",
+        "SYSTEM",
+        "System",
+        "hive_metastore",
+        "Hive_Metastore",
+        "samples",
+        "SAMPLES",
+        "spark_catalog",
+        "Spark_Catalog",
+        "__databricks_internal",
+        "__DATABRICKS_INTERNAL",
+    ):
+        parts = (catalog, "analytics", "orders")
+        text = f"{catalog}.analytics.orders"
+        with pytest.raises(WarehouseQueryRefused) as split:
+            gate.validate_table_parts(rules, parts)
+        with pytest.raises(WarehouseQueryRefused) as parsed:
+            gate.parse_table_reference(rules, text)
+        with pytest.raises(WarehouseQueryRefused) as rendered:
+            gate.render_table(rules, parts)
+        with pytest.raises(WarehouseQueryRefused) as checked:
+            sources.check_definition(source_rules, text, columns, [])
+        for refusal in (split.value, parsed.value, rendered.value, checked.value):
+            assert (refusal.code, refusal.field) == (
+                "invalid_identifier",
+                "table catalog",
+            )
+            assert str(refusal) == (
+                "table catalog is not a valid identifier for this warehouse"
+            )
+        assert gate.validate_table_parts(rules, ("main", catalog, "orders"))
+        assert gate.validate_table_parts(rules, ("main", "analytics", catalog))
+        assert sources.check_definition(
+            source_rules, f"main.{catalog}.{catalog}", columns, []
+        ) == ("main", catalog, catalog)
+    for catalog in ("systems", "samples_2026", "my_system", "hive-metastore"):
+        assert gate.render_table(rules, (catalog, "analytics", "orders")) == (
+            f"`{catalog}`.`analytics`.`orders`"
+        )
+
+
 LITERAL_TAMPERS = [
     ("apostrophe", "paid'"),
     ("double_quote", 'paid"'),
@@ -236,6 +374,8 @@ LITERAL_TAMPERS = [
     ("too_long", "a" * 257),
     ("empty", ""),
     ("non_ascii", "café"),
+    ("dollar", "pa$id"),
+    ("dollar_brace", "${x}"),
 ]
 
 
@@ -282,6 +422,7 @@ def test_literals_render_without_escaping():
         "a" * 101,
         "comment--",
         "\u2028x",
+        "${x}",
     ],
 )
 def test_experiment_key_revalidated(key):

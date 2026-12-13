@@ -449,3 +449,151 @@ def test_a_long_landing_path_is_not_stored_and_a_255_character_one_is_listed(
     ).items():
         assert rows == {kept: 1, UNKNOWN: 2}, route
         assert OTHER not in rows, route
+
+
+# --- Each visitor once, and every conversion in its visitor's row --------------------
+
+BATCH = "/api/v1/tracking/batch"
+
+
+def _page_view(client, key, host: str, visitor: str, context: Dict[str, str]):
+    """One page view, as the script sends it; the visitor's arm."""
+    response = client.post(
+        VISUAL,
+        json={
+            "user_id": visitor,
+            "host": host,
+            "path": "/",
+            "format_version": 1,
+            "context": context,
+        },
+        headers=key,
+    )
+    assert response.status_code == 200, response.text
+    (mine,) = response.json()["experiments"]
+    assert mine["assigned"] is True, mine
+    return mine["variant_name"]
+
+
+def _arms_with_conversions(client, user, experiment_id: str, dimension=None):
+    """The results route's rows as {row: {arm: (visitors, converting visitors)}},
+    and its p-values as {row: {arm: p}}; without a dimension, the headline."""
+    params = {"use_cache": "false"}
+    if dimension is not None:
+        params["breakdown"] = dimension
+    response = client.get(
+        f"/api/v1/results/{experiment_id}", params=params, headers=auth(user)
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    if dimension is None:
+        (metric,) = body["metrics"]
+        return {
+            v["variant_name"]: (v["sample_size"], v["conversions"])
+            for v in metric["variants"]
+        }, None
+    rows, p_values = {}, {}
+    for segment in body["breakdown"]["segments"]:
+        rows[segment["segment_value"]] = {
+            v["variant_name"]: (v["sample_size"], v["conversions"])
+            for v in segment["variants"]
+        }
+        p_values[segment["segment_value"]] = {
+            v["variant_name"]: v["p_value"] for v in segment["variants"]
+        }
+    return rows, p_values
+
+
+def _segmented_arms(client, user, experiment_id: str, dimension: str):
+    response = client.get(
+        f"{EXPERIMENTS}/{experiment_id}/segmented-results/{dimension}",
+        params={"skip_cache": "true"},
+        headers=auth(user),
+    )
+    assert response.status_code == 200, response.text
+    rows = {}
+    for segment in response.json()["segments"]:
+        (metric,) = segment["metrics"]
+        rows[segment["segment_value"]] = {
+            v["variant_name"]: (v["sample_size"], v["conversions"])
+            for v in metric["variants"]
+        }
+    return rows
+
+
+@pytest.mark.regression
+def test_a_device_breakdown_counts_each_visitor_once_with_their_conversions(
+    client, db_session, developer, viewer, key
+):
+    """Visitors sent through the tracking routes as the script sends them: two
+    page views each (the first without details, the second with the device),
+    and a goal event for some, one of them twice. Every visitor is in exactly
+    one row, the rows add up to the headline, and each row's conversions are
+    exactly its visitors' own. A row whose control has no visitor has no
+    p-value; one visitor in each arm has one."""
+    host = _host()
+    experiment = _running(client, developer, host)
+    expected: Dict[str, Dict[str, List[int]]] = {}
+    desktop_arms: set = set()
+    goals: List[Dict[str, Any]] = []
+    for index in range(32):
+        visitor = f"{VISITOR}{uuid.uuid4().hex[:12]}"
+        arm = _page_view(client, key, host, visitor, {})
+        if index % 4 in (0, 1):
+            device = "phone"
+        elif index % 4 == 2:
+            device = "tablet" if arm == "B" else None
+        else:
+            device = "desktop" if arm not in desktop_arms else None
+            desktop_arms.add(arm)
+        context = {"web_device": device} if device else {}
+        assert _page_view(client, key, host, visitor, context) == arm
+        row = device or UNKNOWN
+        if device == "desktop":
+            converts = arm == "B"
+        else:
+            converts = index % 3 == 0
+        counts = expected.setdefault(row, {}).setdefault(arm, [0, 0])
+        counts[0] += 1
+        counts[1] += int(converts)
+        for _ in range(2 if index == 0 else int(converts)):
+            goals.append(
+                {
+                    "event_type": METRIC_EVENT,
+                    "user_id": visitor,
+                    "experiment_key": experiment["key"],
+                    "event_id": f"{uuid.uuid4()}:{METRIC_EVENT}",
+                    "metadata": dict(context),
+                }
+            )
+    assert desktop_arms == {"Control", "B"}, desktop_arms
+    sent = client.post(BATCH, json={"events": goals}, headers=key)
+    assert sent.status_code == 200, sent.text
+    assert sent.json()["success_count"] == len(goals), sent.text
+
+    want = {
+        row: {arm: tuple(arms.get(arm, [0, 0])) for arm in ("Control", "B")}
+        for row, arms in expected.items()
+    }
+    headline, _ = _arms_with_conversions(client, viewer, experiment["id"])
+    rows, p_values = _arms_with_conversions(
+        client, viewer, experiment["id"], "web_device"
+    )
+    for route, got in (
+        ("/results", rows),
+        (
+            "/segmented-results",
+            _segmented_arms(client, viewer, experiment["id"], "web_device"),
+        ),
+    ):
+        total = sum(n for arms in got.values() for n, _ in arms.values())
+        overall = sum(n for n, _ in headline.values())
+        assert total == overall == 32, f"{route}: Σ {total:,} != {overall:,}"
+        for arm in ("Control", "B"):
+            assert sum(arms[arm][1] for arms in got.values()) == headline[arm][1], (
+                f"{route}: {arm} conversions"
+            )
+        assert got == want, route
+    assert p_values["tablet"]["B"] is None
+    assert want["desktop"] == {"Control": (1, 0), "B": (1, 1)}
+    assert isinstance(p_values["desktop"]["B"], float)

@@ -283,14 +283,16 @@ describe('the website key', () => {
     expect(document.activeElement).toBe(alert);
   });
 
-  it('shows no snippet and no install text: only the key', async () => {
+  it('shows the key and its site tag, and the tag only in its own place', async () => {
     render(<VisualPagesSection experiment={visualDraft()} />);
     fireEvent.click(within(screen.getByTestId('website-keys')).getByRole('button'));
     await settle();
-    const text = screen.getByTestId('website-keys').textContent ?? '';
+    const tag = screen.getByTestId('website-tag').textContent ?? '';
+    const text = (screen.getByTestId('website-keys').textContent ?? '').replace(tag, '');
     for (const word of ['<script', 'data-api-key', 'data-api-url', 'snippet']) {
       if (text.toLowerCase().includes(word)) throw new Error(`'${word}' shown`);
     }
+    expect(tag).toContain(KEY.key);
   });
 });
 

@@ -460,7 +460,21 @@ jobs:
             type=gha,scope=web
           cache-to: type=gha,scope=web-full,mode=max
 
-      # Two steps over the same four images, one per scanner. `--image-src
+      # The flag relay's image (relay/Dockerfile), which release.yml builds on
+      # every release. It reads pr-qa-gate.yml's `relay` cache and does not
+      # write it: this build passes different build-args.
+      - name: Build the flag relay image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: relay/Dockerfile
+          build-args: |
+            OS_PACKAGES_REFRESHED=${{ steps.os-packages.outputs.date }}
+          load: true
+          tags: controlvar-relay:scan
+          cache-from: type=gha,scope=relay
+
+      # Two steps over the same five images, one per scanner. `--image-src
       # docker` reads the tag from the local daemon only: a tag the builds
       # above did not produce fails deterministically, with no network
       # dependency, instead of being looked up in a registry.
@@ -475,7 +489,8 @@ jobs:
           failed=0
           n=0
           for image in experimently-api:scan-core experimently-api:scan-full \
-                       experimently-web:scan-core experimently-web:scan-full; do
+                       experimently-web:scan-core experimently-web:scan-full \
+                       controlvar-relay:scan; do
             n=$((n + 1))
             report="$RUNNER_TEMP/secrets-image-$n.json"
             rm -f "$report"
@@ -488,7 +503,7 @@ jobs:
           done
           exit "$failed"
 
-      # One policy for all four images, the API's: HIGH/CRITICAL with a fix
+      # One policy for all five images, the API's: HIGH/CRITICAL with a fix
       # available fails the job. The table names package names, versions and
       # paths only (measured with trivy 0.74.0).
       - name: Scan the built images for known advisories
@@ -496,7 +511,8 @@ jobs:
           set -euo pipefail
           failed=0
           for image in experimently-api:scan-core experimently-api:scan-full \
-                       experimently-web:scan-core experimently-web:scan-full; do
+                       experimently-web:scan-core experimently-web:scan-full \
+                       controlvar-relay:scan; do
             printf '::group::%s (advisories)\n' "$image"
             "$TRIVY" image --skip-version-check --image-src docker --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
               --format table "$image" || failed=1

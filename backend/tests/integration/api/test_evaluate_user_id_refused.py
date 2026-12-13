@@ -6,6 +6,10 @@ with a staging or development key or from ``/user`` when no flag is active. It
 now answers 422 at the parameter on every route and in every environment, and
 nothing is evaluated or recorded. A NUL in the id is refused the same way.
 
+An empty id answers 422 on GET evaluate as it always did on POST. GET used to
+answer 200 and, with a production key, record the evaluation under the empty
+id.
+
 Over the real routes and a real database, with real keys and
 ``deps.get_api_key`` not replaced.
 """
@@ -45,6 +49,19 @@ def _too_long(where: str) -> dict:
                 "loc": [where, "user_id"],
                 "msg": "String should have at most 255 characters",
                 "ctx": {"max_length": 255},
+            }
+        ]
+    }
+
+
+def _too_short(where: str) -> dict:
+    return {
+        "detail": [
+            {
+                "type": "string_too_short",
+                "loc": [where, "user_id"],
+                "msg": "String should have at least 1 character",
+                "ctx": {"min_length": 1},
             }
         ]
     }
@@ -184,3 +201,36 @@ def test_the_422_comes_before_an_unknown_flag_key(client, keys, route):
     unknown = f"nosuch-{uuid.uuid4().hex[:10]}"
     response = _call(client, keys, "production", route, unknown, LONG)
     assert response.json() == _too_long(WHERE[route])
+
+
+@pytest.mark.parametrize("route", ["get", "post"])
+@pytest.mark.parametrize("environment", ENVIRONMENTS)
+def test_an_empty_id_answers_422_and_nothing_is_recorded(
+    client, keys, db_session, flag, route, environment
+):
+    """GET answered 200 and, with a production key, recorded two rows."""
+    assert _recorded(db_session, flag) == 0
+    response = _call(client, keys, environment, route, flag.key, "")
+    assert response.status_code == 422, response.text
+    assert response.json() == _too_short(WHERE[route])
+    assert _recorded(db_session, flag) == 0
+
+
+@pytest.mark.parametrize("route", ["get", "post"])
+def test_an_empty_id_is_refused_before_an_unknown_flag_key(client, keys, route):
+    unknown = f"nosuch-{uuid.uuid4().hex[:10]}"
+    response = _call(client, keys, "production", route, unknown, "")
+    assert response.status_code == 422, response.text
+    assert response.json() == _too_short(WHERE[route])
+
+
+@pytest.mark.parametrize("route", ["get", "post"])
+def test_an_empty_id_without_a_key_answers_401(client, keys, flag, route):
+    assert _call(client, keys, "none", route, flag.key, "").status_code == 401
+
+
+@pytest.mark.parametrize("route", ["get", "post"])
+def test_a_whitespace_id_is_still_answered(client, keys, flag, route):
+    response = _call(client, keys, "production", route, flag.key, " ")
+    assert response.status_code == 200, response.text
+    assert response.json()["enabled"] is True

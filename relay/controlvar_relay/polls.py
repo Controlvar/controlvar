@@ -1,14 +1,20 @@
 """The relay's polls of the server: its key list and its ruleset.
 
 Every cycle asks ``GET /api/v1/sdk/relay/keys`` and then
-``GET /api/v1/sdk/ruleset``, each with the ``If-None-Match`` of the document
-the relay holds, with only the relay's own key (``CONTROLVAR_SERVER_KEY``),
-the ``Host`` of the settings and no query string: the server answers a request
-without ``?schema=`` with its first ruleset format, the one
-``controlvar.evaluator`` reads, and the relay acts on the ``schema`` of the
-body it gets, never on one it asked for. A cycle succeeds only when both
-answer 200 or 304. Polls never run on a request's path: a request is answered
-from what the relay holds at that moment.
+``GET /api/v1/sdk/ruleset?schema=2``, each with the ``If-None-Match`` of the
+document the relay holds, with only the relay's own key
+(``CONTROLVAR_SERVER_KEY``) and the ``Host`` of the settings; the key list's
+poll has no query string. A cycle succeeds only when both answer 200 or 304.
+Polls never run on a request's path: a request is answered from what the relay
+holds at that moment.
+
+The relay acts on the ``schema`` of the body it gets, never on the one it
+asked for. A server older than 0.51.0 ignores ``?schema=2`` and answers schema
+1, which ``controlvar.evaluator`` reads; a newer one answers schema 2, which
+:mod:`controlvar_relay.schema2` reads. A body of another schema than the one
+held replaces it, either way (a server upgraded, or rolled back), and the
+change is logged once, with the two schemas. The data directory then holds the
+new schema's file only.
 
 When the next cycle runs (the Python SDK's local evaluation does the same):
 
@@ -16,12 +22,21 @@ When the next cycle runs (the Python SDK's local evaluation does the same):
 What the cycle got                         What the relay holds               Next poll
 =========================================  =================================  ==========
 200 / 304 from both                        the documents, confirmed now       the interval, +/-10%
-5xx, no answer, invalid or too large       what it held                       backoff
+5xx, no answer, invalid, or a key list    what it held                       backoff
+too large
 429                                        what it held                       ``Retry-After``, at least the interval, at most 10 minutes
 400 ``Invalid host header``                what it held                       backoff
 401 / 403 / 404 on either                  nothing: both dropped, files too   10 minutes
-a ruleset in a format it does not read     the key list only                  10 minutes
+a ruleset in a format it does not read,    the key list only                  10 minutes
+422 to the ruleset's poll, or a ruleset
+too large
 =========================================  =================================  ==========
+
+The status picks the row for an answer whose body the relay could not read,
+too. Only on a 200 does the reason matter: a body longer than the relay reads
+(8 MiB) is "too large", one compressed in a way it does not read is
+"invalid", and one it could not read for any other reason (cut short, or
+compressed data that is not valid) is "no answer".
 
 The backoff after *n* failures in a row is ``min(interval * 2 ** (n - 1),
 300)`` seconds, exact; a success resets it. ``last_error`` is one of the fixed
@@ -43,7 +58,7 @@ import re
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 import httpx
 from controlvar.evaluator import (
@@ -53,7 +68,7 @@ from controlvar.evaluator import (
     is_supported_format,
 )
 
-from controlvar_relay import forward
+from controlvar_relay import forward, schema2
 from controlvar_relay.settings import POLL_HOST_REFUSED, Settings
 from controlvar_relay.store import FILE_IGNORED, KEYS, RULESET, Store
 
@@ -61,6 +76,13 @@ logger = logging.getLogger("controlvar_relay")
 
 KEYS_PATH = "/api/v1/sdk/relay/keys"
 RULESET_PATH = "/api/v1/sdk/ruleset"
+#: The ruleset poll's query: the newest format the relay reads.
+RULESET_QUERY = "schema=2"
+#: The ruleset formats the relay reads, by ``schema``.
+FORMATS_READ = (RULESET_SCHEMA, schema2.SCHEMA)
+#: The one line a change of the held ruleset's schema logs: the new schema,
+#: then the one held before (``none`` when none was).
+SCHEMA_CHANGED = "ruleset schema %d, was %s"
 
 #: Longest wait between polls while the server is failing.
 MAX_BACKOFF_SECONDS = 300.0
@@ -134,7 +156,8 @@ class Held:
 
     #: The document as the server sent it.
     document: Dict[str, Any]
-    #: What the relay reads from it: a :class:`KeyList` or an IndexedRuleset.
+    #: What the relay reads from it: a :class:`KeyList`, or a ruleset (an
+    #: IndexedRuleset for schema 1, a :class:`schema2.Ruleset2` for schema 2).
     value: Any
     etag: Optional[str]
     #: When the server last confirmed it, wall clock and monotonic.
@@ -189,10 +212,25 @@ def parse_keys(document: Any) -> Optional[KeyList]:
     return KeyList(environment, version, expires)
 
 
-def parse_ruleset(document: Any) -> Optional[IndexedRuleset]:
-    """The ruleset in *document*, or None when it is not one the evaluator
-    reads (call :func:`controlvar.evaluator.is_supported_format` first)."""
-    return index_ruleset(document)
+def ruleset_format(document: Any) -> Optional[int]:
+    """The ``schema`` of a ruleset body in a format the relay reads, or None."""
+    if is_supported_format(document):
+        return RULESET_SCHEMA
+    if schema2.is_supported_format(document):
+        return schema2.SCHEMA
+    return None
+
+
+def parse_ruleset(document: Any) -> Optional[Union[IndexedRuleset, schema2.Ruleset2]]:
+    """The ruleset in *document*, read by its own ``schema``, or None when it
+    is not a valid one (:func:`ruleset_format` tells a format the relay does
+    not read from a malformed document)."""
+    schema = ruleset_format(document)
+    if schema == RULESET_SCHEMA:
+        return index_ruleset(document)
+    if schema == schema2.SCHEMA:
+        return schema2.index_ruleset(document)
+    return None
 
 
 def _etag(value: Optional[str]) -> Optional[str]:
@@ -256,7 +294,9 @@ class Poller:
 
     # ------------------------------------------------------------------ state
 
-    def usable(self) -> Optional[Tuple[IndexedRuleset, KeyList]]:
+    def usable(
+        self,
+    ) -> Optional[Tuple[Union[IndexedRuleset, schema2.Ruleset2], KeyList]]:
         """The ruleset and key list to answer from, or None: one is not held,
         or one is older than ``RELAY_MAX_STALE_SECONDS``."""
         keys, ruleset = self.keys, self.ruleset
@@ -270,32 +310,63 @@ class Poller:
         return ruleset.value, keys.value
 
     def _load(self) -> None:
-        """The documents in the data directory, each with its stored age."""
+        """The documents in the data directory, each with its stored age.
+
+        The ruleset's file is named by its schema. When there are files of
+        both schemas, the one the server confirmed later is held and the
+        other removed; when either is not usable, neither is held (and the
+        next ruleset taken removes the other)."""
         assert self.store is not None
         now, now_monotonic = self.clock.wall(), self.clock.monotonic()
-        for kind, schema in ((KEYS, None), (RULESET, RULESET_SCHEMA)):
-            stored = self.store.read(kind, schema)
-            if stored is None:
-                continue
-            value = self._value(kind, stored.document)
-            # A time still to come would make the document never age.
-            if value is None or stored.confirmed_at > now:
-                logger.warning("%s (%s)", FILE_IGNORED, self.store.name(kind, schema))
-                continue
-            held = Held(
-                document=stored.document,
-                value=value,
-                etag=_etag(stored.etag),
-                confirmed_at=stored.confirmed_at,
-                confirmed_monotonic=now_monotonic - (now - stored.confirmed_at),
-            )
-            self._hold(kind, held)
+        keys = self._stored(KEYS, None, now, now_monotonic)
+        if keys is not None:
+            self._hold(KEYS, keys)
+        found = [
+            (schema, self._stored(RULESET, schema, now, now_monotonic))
+            for schema in FORMATS_READ
+            if self.store.present(RULESET, schema)
+        ]
+        if not found or any(held is None for _, held in found):
+            return
+        if len(found) == 2:
+            (_, first), (_, second) = found
+            if first.confirmed_at == second.confirmed_at:
+                return
+            found = [max(found, key=lambda pair: pair[1].confirmed_at)]
+        schema, held = found[0]
+        self._hold(RULESET, held)
+        self.store.delete(RULESET, except_schema=schema)
+
+    def _stored(
+        self, kind: str, schema: Optional[int], now: float, now_monotonic: float
+    ) -> Optional[Held]:
+        """The document in the file of *kind* (and *schema*), or None: no
+        file, or one the relay does not use (logged by name)."""
+        assert self.store is not None
+        stored = self.store.read(kind, schema)
+        if stored is None:
+            return None
+        value = self._value(kind, stored.document)
+        # A time still to come would make the document never age; a file
+        # holds the schema its name says.
+        if (
+            value is None
+            or stored.confirmed_at > now
+            or (kind == RULESET and value.schema != schema)
+        ):
+            logger.warning("%s (%s)", FILE_IGNORED, self.store.name(kind, schema))
+            return None
+        return Held(
+            document=stored.document,
+            value=value,
+            etag=_etag(stored.etag),
+            confirmed_at=stored.confirmed_at,
+            confirmed_monotonic=now_monotonic - (now - stored.confirmed_at),
+        )
 
     def _value(self, kind: str, document: Any) -> Any:
         if kind == KEYS:
             return parse_keys(document)
-        if not is_supported_format(document):
-            return None
         return parse_ruleset(document)
 
     def _held(self, kind: str) -> Optional[Held]:
@@ -308,10 +379,16 @@ class Poller:
             self.ruleset = held
 
     def _write(self, kind: str, held: Held) -> None:
+        """The file of *held*; for a ruleset, once it is written, the other
+        schema's file is removed."""
         if self.store is None:
             return
         schema = held.value.schema if kind == RULESET else None
-        self.store.write(kind, schema, held.document, held.etag, held.confirmed_at)
+        written = self.store.write(
+            kind, schema, held.document, held.etag, held.confirmed_at
+        )
+        if written and kind == RULESET:
+            self.store.delete(RULESET, except_schema=schema)
 
     def _drop(self, kinds: Tuple[str, ...]) -> None:
         for kind in kinds:
@@ -341,7 +418,9 @@ class Poller:
                 return delay
         return self._succeeded()
 
-    def _request(self, path: str, held: Optional[Held]) -> httpx.Request:
+    def _request(
+        self, path: str, held: Optional[Held], query: str = ""
+    ) -> httpx.Request:
         headers: List[forward.Header] = [
             (b"host", self.settings.server_host.encode("ascii")),
             (b"x-api-key", self.settings.server_key.encode("ascii")),
@@ -351,7 +430,7 @@ class Poller:
             headers.append((b"if-none-match", held.etag.encode("ascii")))
         return httpx.Request(
             "GET",
-            httpx.URL(self.settings.api_url + path),
+            httpx.URL(self.settings.api_url + path + (f"?{query}" if query else "")),
             headers=headers,
             extensions={
                 "timeout": httpx.Timeout(self.settings.timeout_seconds).as_dict()
@@ -363,24 +442,41 @@ class Poller:
         relay holds now, else the delay its failure asks for."""
         path = KEYS_PATH if kind == KEYS else RULESET_PATH
         held = self._held(kind)
-        request = self._request(path, held)
+        request = self._request(path, held, RULESET_QUERY if kind == RULESET else "")
+        too_large = False
+        # Why the body was not read, and the sentence for a 200.
+        unread: Optional[Tuple[str, str]] = None
         try:
             response = await self.transport.handle_async_request(request)
             response.request = request
+            # The status decides, as for any answer, whether its body was read
+            # or not; why it was not matters only on a 200, whose body is the
+            # document.
             try:
                 content = await forward.read_capped(response)
+            except forward.AnswerTooLarge:
+                content, too_large = b"", True
+            except forward.AnswerCoding:
+                content, unread = b"", ("compressed", POLL_INVALID)
+            except httpx.HTTPError as exc:
+                content, unread = b"", (type(exc).__name__, POLL_NO_ANSWER)
             finally:
                 await response.aclose()
-        except forward.AnswerTooLarge:
-            return self._failed(path, "too large", POLL_TOO_LARGE)
-        except forward.AnswerCoding:
-            return self._failed(path, "compressed", POLL_INVALID)
         except forward.NOTHING_SENT as exc:
             return self._failed(path, type(exc).__name__, POLL_UNREACHABLE)
         except httpx.HTTPError as exc:
             return self._failed(path, type(exc).__name__, POLL_NO_ANSWER)
 
         status = response.status_code
+        if status == 200 and unread is not None:
+            return self._failed(path, *unread)
+        if status == 200 and too_large:
+            if kind == RULESET:
+                # The server's ruleset now is not one the relay can read, so
+                # the one it holds is not the server's: hold none.
+                logger.warning("poll GET %s: too large", path)
+                return self._refused(POLL_TOO_LARGE, (RULESET,))
+            return self._failed(path, "too large", POLL_TOO_LARGE)
         if status == 200:
             return self._take(kind, path, response, content)
         if status == 304 and held is not None:
@@ -394,6 +490,12 @@ class Poller:
         if status == 404:
             logger.warning("poll GET %s: %d", path, status)
             return self._refused(SERVER_TOO_OLD, (KEYS, RULESET))
+        if status == 422 and kind == RULESET:
+            # No server refuses the query (0.51.0 takes it, older ones ignore
+            # it); one that did would never send another ruleset, so the
+            # relay holds none rather than its last one.
+            logger.warning("poll GET %s: %d", path, status)
+            return self._refused(RULESET_FORMAT, (RULESET,))
         if status == 429:
             logger.warning("poll GET %s: %d", path, status)
             self.last_error = POLL_RATE_LIMITED
@@ -415,7 +517,7 @@ class Poller:
             document = json.loads(content.decode("utf-8"))
         except (UnicodeDecodeError, ValueError, RecursionError):
             return self._failed(path, "invalid", POLL_INVALID)
-        if kind == RULESET and not is_supported_format(document):
+        if kind == RULESET and ruleset_format(document) is None:
             logger.warning(
                 "poll GET %s: a ruleset format the relay does not read", path
             )
@@ -431,6 +533,12 @@ class Poller:
             confirmed_at=self.clock.wall(),
             confirmed_monotonic=self.clock.monotonic(),
         )
+        if kind == RULESET:
+            before = self.ruleset.value.schema if self.ruleset is not None else None
+            if before != value.schema:
+                logger.warning(
+                    SCHEMA_CHANGED, value.schema, "none" if before is None else before
+                )
         self._hold(kind, held)
         self._write(kind, held)
         return None

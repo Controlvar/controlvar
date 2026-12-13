@@ -148,8 +148,11 @@ def test_every_section_that_names_t1934_says_this_revision_is_undone_before_it()
     for section in naming:
         assert FROM_THIS_RELEASE in section, section[:120]
         assert section.index(FROM_T1934) < section.index(FROM_THIS_RELEASE)
-    assert "it first runs that revision's downgrade, which drops `metrics." not in (
-        _flat(MIGRATIONS_PAGE.read_text(encoding="utf-8"))
+    # ``t2213_metric_library``'s downgrade (#2213), the first of the run now,
+    # drops another column of ``metrics``: the conversion window's is named.
+    assert (
+        "it first runs that revision's downgrade, which drops `metrics.conv"
+        not in _flat(MIGRATIONS_PAGE.read_text(encoding="utf-8"))
     )
     t1934 = _section(
         MIGRATIONS_PAGE, "`t1934_metric_window` adds a conversion window to each metric"

@@ -602,23 +602,39 @@ def _naive_utc(value: Any) -> datetime:
     return moment
 
 
-def covariate_user_ids(
+@dataclass(slots=True)
+class CovariateHistory:
+    """One user's history for CUPED (``covariate_history``): ``events`` is
+    how many of their events count as history, and ``value`` the total of
+    those events' values with ``abs(value) <= VALUE_BOUND`` (an event with no
+    such value adds nothing). One per user with history is held, so it has no
+    ``__dict__``."""
+
+    events: int = 0
+    value: float = 0.0
+
+
+def covariate_history(
     db: Session,
     assigned_at: Mapping[str, datetime],
     event_name: str,
     lookback_days: int,
-) -> Tuple[Set[str], int]:
+) -> Tuple[Dict[str, CovariateHistory], int]:
     """
-    The users with a pre-assignment event of ``event_name``, for CUPED (#217).
+    Each user's pre-assignment events of ``event_name``, for CUPED (#217).
 
-    A user counts when at least one of their events matching
-    ``conversion_event_filter(event_name)``, with any tag or none:
+    An event of a user counts as their history when it matches
+    ``conversion_event_filter(event_name)``, with any tag or none, and:
 
     * happened in ``[assigned_at - lookback_days, assigned_at)``: an event at
       the moment of assignment is not history;
     * and was stored by the server before ``assigned_at``
       (``events.updated_at < assigned_at``): history sent after the user was
       assigned is not read for that user.
+
+    Each stored row that counts is counted, and its value added: an event
+    stored under several tags (a key-less ``track()`` fanned out to each
+    experiment and flag) counts once per stored row.
 
     ``assigned_at`` maps each user id to their assignment's ``created_at``.
     Both it and ``events.updated_at`` are naive UTC (``timestamp without time
@@ -633,21 +649,24 @@ def covariate_user_ids(
     ``UTCTimestampString``, the format the column stores.
 
     Returns:
-        The user ids, and how many matching rows were skipped because their
-        stored ``created_at`` could not be read.
+        ``user id -> CovariateHistory`` for each user with history (a user
+        with none is absent), and how many matching rows were skipped because
+        their stored ``created_at`` could not be read.
     """
     if not assigned_at or not event_name:
-        return set(), 0
+        return {}, 0
+    from backend.app.schemas.tracking import VALUE_BOUND
+
     lookback = timedelta(days=lookback_days)
     lower = min(assigned_at.values()) - lookback
     upper = max(assigned_at.values())
     users = list(assigned_at)
-    found: Set[str] = set()
+    found: Dict[str, CovariateHistory] = {}
     skipped = 0
     for i in range(0, len(users), COVARIATE_LOOKUP_CHUNK):
         chunk = users[i : i + COVARIATE_LOOKUP_CHUNK]
         rows = (
-            db.query(Event.user_id, Event.created_at, Event.updated_at)
+            db.query(Event.user_id, Event.created_at, Event.updated_at, Event.value)
             .filter(
                 Event.user_id
                 == any_(bindparam("user_ids", chunk, type_=ARRAY(String))),
@@ -657,7 +676,7 @@ def covariate_user_ids(
             )
             .all()
         )
-        for user_id, created_at, received_at in rows:
+        for user_id, created_at, received_at, value in rows:
             try:
                 happened = _naive_utc(created_at)
             except (TypeError, ValueError):
@@ -666,8 +685,31 @@ def covariate_user_ids(
             user_id = str(user_id)
             assigned = assigned_at[user_id]
             if assigned - lookback <= happened < assigned and received_at < assigned:
-                found.add(user_id)
+                history = found.get(user_id)
+                if history is None:
+                    history = found[user_id] = CovariateHistory()
+                history.events += 1
+                if value is not None and abs(value) <= VALUE_BOUND:
+                    history.value += value
     return found, skipped
+
+
+def covariate_user_ids(
+    db: Session,
+    assigned_at: Mapping[str, datetime],
+    event_name: str,
+    lookback_days: int,
+) -> Tuple[Set[str], int]:
+    """
+    The users with a pre-assignment event of ``event_name``, for CUPED (#217):
+    the users ``covariate_history`` finds history for, by its rule.
+
+    Returns:
+        The user ids, and how many matching rows were skipped because their
+        stored ``created_at`` could not be read.
+    """
+    found, skipped = covariate_history(db, assigned_at, event_name, lookback_days)
+    return set(found), skipped
 
 
 def assignment_times(db: Session, experiment_id: Any) -> Dict[str, Dict[str, datetime]]:

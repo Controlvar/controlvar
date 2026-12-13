@@ -16,6 +16,12 @@ rollback to 0% turn it off in production. Production stays on when the flag is t
 staging, and staging stays as it was when it is turned off in production. Archiving a flag turns
 it off in every environment. The times below hold in every environment.
 
+Where production [requires approval](environments.md#approvals-beta), `"is_active": false` on the
+`PUT`, `POST …/deactivate` and the other on and off routes answer 403 to everyone, superusers
+included, and turn nothing off. The dashboard's switch then files a request instead. The way to
+turn the flag off at once is a superuser's safety rollback to 0%, or a superuser turning approval
+off.
+
 ## How long each client takes
 
 With the defaults, every client below serves the change within 5 minutes, the next time your code

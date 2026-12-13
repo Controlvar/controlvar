@@ -55,6 +55,7 @@ from backend.app.models.bandit_state import BanditState
 from backend.app.models.experiment import Experiment, ExperimentStatus, Variant
 from backend.app.models.feature_flag import FeatureFlag, FeatureFlagStatus
 from backend.app.models.global_holdout import GlobalHoldout
+from backend.app.models.library_metric import LibraryMetric
 from backend.app.models.mutual_exclusion_group import MutualExclusionGroup
 from backend.app.models.rollout_schedule import RolloutSchedule
 from backend.app.models.segment import Segment
@@ -191,7 +192,7 @@ def _cleanup(db_session):
     s.query(FeatureFlag).filter(FeatureFlag.id.in_(flag_ids)).delete(
         synchronize_session=False
     )
-    for model in (GlobalHoldout, MutualExclusionGroup, Segment):
+    for model in (GlobalHoldout, MutualExclusionGroup, Segment, LibraryMetric):
         s.query(model).filter(model.name.like(f"{P}%")).delete(
             synchronize_session=False
         )
@@ -407,6 +408,58 @@ def test_flag_update_records_only_what_changed(client, fresh, db_session, develo
     old, new = _values(row)
     assert old == {"name": f"{P} flag"}
     assert new == {"name": f"{P} renamed", "changed_fields": ["description"]}
+
+
+@pytest.mark.regression
+def test_a_change_of_a_flags_tags_alone_is_named(client, fresh, db_session, developer):
+    """A flag's tags decide which flags an alert hook covers (#2217): the
+    entry names them, and never holds their text."""
+    flag = _flag(db_session)
+    tag = f"ae221tag{uuid.uuid4().hex[:8]}"
+    w = Written(fresh)
+    response = client.put(
+        f"{V1}/feature-flags/{flag.id}", json={"tags": [tag]}, headers=_auth(developer)
+    )
+    assert response.status_code == 200, response.text
+    row = _one(w, "feature_flag_update", "feature_flag", flag.id, developer, v2_delta=1)
+    assert _values(row) == (None, {"changed_fields": ["tags"]})
+    for column in (row.entity_name, row.old_value, row.new_value, row.reason):
+        assert tag not in (column or "")
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("tagged", [True, False], ids=["with-tags", "without"])
+def test_a_flag_created_with_tags_names_them(client, fresh, developer, tagged):
+    """A flag created with tags is covered at once by every alert hook with
+    one of them (#2217): its create entry names them, never their text, as a
+    change of them does. A flag created without tags names nothing."""
+    tag = f"ae221tag{uuid.uuid4().hex[:8]}"
+    body = {"key": f"{P}-{uuid.uuid4().hex[:8]}", "name": f"{P} tagged"}
+    if tagged:
+        body["tags"] = [tag]
+    w = Written(fresh)
+    response = client.post(f"{V1}/feature-flags/", json=body, headers=_auth(developer))
+    assert response.status_code == 201, response.text
+    row = _one(
+        w,
+        "feature_flag_create",
+        "feature_flag",
+        response.json()["id"],
+        developer,
+        v2_delta=1,
+    )
+    old, new = _values(row)
+    assert old is None
+    assert new == {
+        "key": body["key"],
+        "name": body["name"],
+        "status": "INACTIVE",
+        "rollout_percentage": 0,
+        "value_type": "boolean",
+        **({"changed_fields": ["tags"]} if tagged else {}),
+    }
+    for column in (row.entity_name, row.old_value, row.new_value, row.reason):
+        assert tag not in (column or "")
 
 
 def test_flag_delete(client, fresh, db_session, developer):
@@ -1149,6 +1202,150 @@ def test_segment_create_update_archive(client, fresh, developer):
     assert response.status_code == 204, response.text
     row = _one(w, "segment_archive", "segment", sid, developer)
     assert _values(row)[1] == {"status": "archived"}
+
+
+# --- G3: the metric library (#2213) ---------------------------------------------
+
+
+def _library_metric(client, user, **fields):
+    response = client.post(
+        f"{V1}/metric-library",
+        json={
+            "name": f"{P} library {uuid.uuid4().hex[:8]}",
+            "description": "ae221 library description",
+            "event_name": "purchase",
+            "metric_type": "revenue",
+            **fields,
+        },
+        headers=_auth(user),
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_library_metric_create_update_archive_restore(client, fresh, developer):
+    """One entry per change: create, update with the event and the type before
+    and after and the description by name, archive, restore; a change that
+    changes nothing writes none."""
+    h = _auth(developer)
+    w = Written(fresh)
+    made = _library_metric(client, developer)
+    lid = made["id"]
+    row = _one(w, "library_metric_create", "library_metric", lid, developer)
+    assert row.entity_name == made["name"]
+    assert _values(row) == (
+        None,
+        {
+            "name": made["name"],
+            "event_name": "purchase",
+            "metric_type": "revenue",
+            "lower_is_better": False,
+            "conversion_window_hours": None,
+            "archived_at": None,
+        },
+    )
+
+    w = Written(fresh)
+    response = client.patch(
+        f"{V1}/metric-library/{lid}",
+        json={
+            "event_name": "order_completed",
+            "metric_type": "count",
+            "description": "ae221 changed",
+        },
+        headers=h,
+    )
+    assert response.status_code == 200, response.text
+    row = _one(w, "library_metric_update", "library_metric", lid, developer)
+    assert _values(row) == (
+        {"event_name": "purchase", "metric_type": "revenue"},
+        {
+            "event_name": "order_completed",
+            "metric_type": "count",
+            "changed_fields": ["description"],
+        },
+    )
+    assert "ae221 changed" not in (row.new_value or "")
+
+    for body in ({}, {"event_name": "order_completed"}):
+        w = Written(fresh)
+        response = client.patch(f"{V1}/metric-library/{lid}", json=body, headers=h)
+        assert response.status_code == 200, response.text
+        assert w.rows() == [], body
+
+    w = Written(fresh)
+    response = client.patch(
+        f"{V1}/metric-library/{lid}", json={"archived": True}, headers=h
+    )
+    assert response.status_code == 200, response.text
+    row = _one(w, "library_metric_archive", "library_metric", lid, developer)
+    old, new = _values(row)
+    assert old == {"archived_at": None}
+    assert set(new) == {"archived_at"} and new["archived_at"]
+
+    w = Written(fresh)
+    response = client.patch(
+        f"{V1}/metric-library/{lid}", json={"archived": False}, headers=h
+    )
+    assert response.status_code == 200, response.text
+    row = _one(w, "library_metric_restore", "library_metric", lid, developer)
+    assert _values(row)[1] == {"archived_at": None}
+
+
+@pytest.mark.regression
+def test_a_library_change_that_archives_too_writes_one_entry_with_every_field(
+    client, fresh, developer
+):
+    """Archiving and changing in one request: one ``library_metric_archive``
+    entry, carrying every changed field before and after."""
+    made = _library_metric(client, developer, conversion_window_hours=24)
+    w = Written(fresh)
+    response = client.patch(
+        f"{V1}/metric-library/{made['id']}",
+        json={
+            "archived": True,
+            "event_name": "refund",
+            "metric_type": "conversion",
+            "lower_is_better": True,
+            "conversion_window_hours": None,
+        },
+        headers=_auth(developer),
+    )
+    assert response.status_code == 200, response.text
+    row = _one(w, "library_metric_archive", "library_metric", made["id"], developer)
+    old, new = _values(row)
+    assert old == {
+        "archived_at": None,
+        "event_name": "purchase",
+        "metric_type": "revenue",
+        "lower_is_better": False,
+        "conversion_window_hours": 24,
+    }
+    assert {k: v for k, v in new.items() if k != "archived_at"} == {
+        "event_name": "refund",
+        "metric_type": "conversion",
+        "lower_is_better": True,
+        "conversion_window_hours": None,
+    }
+    assert new["archived_at"]
+
+
+def test_a_refused_library_change_writes_nothing(client, fresh, developer):
+    """A taken name (409) and a body the route refuses (422) write no entry."""
+    first = _library_metric(client, developer)
+    second = _library_metric(client, developer)
+    h = _auth(developer)
+    w = Written(fresh)
+    for body, status in (
+        ({"name": first["name"]}, 409),
+        ({"name": "a < b"}, 422),
+        ({"is_primary": True}, 422),
+    ):
+        response = client.patch(
+            f"{V1}/metric-library/{second['id']}", json=body, headers=h
+        )
+        assert response.status_code == status, response.text
+    assert w.rows() == []
 
 
 #: A user id that must never appear in an audit entry (#440, #221 EM C8).
@@ -2341,6 +2538,118 @@ def test_saving_the_global_safety_settings_writes_one_entry(
         if not had_row:
             db_session.execute(text(f"DELETE FROM {SCHEMA}.safety_settings"))
             db_session.commit()
+
+
+# --- #2217: alert hooks -----------------------------------------------------------
+
+
+def test_alert_hook_changes_and_alerts_write_their_entries(
+    client, fresh, db_session, superuser
+):
+    """Create, change and delete write one ``alert_hook_*`` entry each, by the
+    superuser, holding neither the token nor its digest; an alert writes the
+    rollback's entry by ``system:alert-hook``."""
+    from backend.app.models.alert_hook import AlertHook
+    from backend.app.models.safety import SafetyRollbackRecord, SafetySettings
+
+    flag = _flag(db_session, status=FeatureFlagStatus.ACTIVE)
+    flag.rollout_percentage = 50
+    db_session.commit()
+    settings_row = db_session.query(SafetySettings).first()
+    switch_before = (
+        None if settings_row is None else settings_row.enable_automatic_rollbacks
+    )
+    if settings_row is None:
+        db_session.add(SafetySettings(enable_automatic_rollbacks=True))
+    else:
+        settings_row.enable_automatic_rollbacks = True
+    db_session.commit()
+    h = _auth(superuser)
+    hooks = f"{V1}/safety/alert-hooks"
+    try:
+        w = Written(fresh)
+        response = client.post(
+            hooks,
+            json={
+                "name": f"{P} hook",
+                "flag_keys": [flag.key],
+                "rollback_percentage": 10,
+            },
+            headers=h,
+        )
+        assert response.status_code == 201, response.text
+        created = response.json()
+        hook_id = created["id"]
+        created_row = _one(w, "alert_hook_create", "alert_hook", hook_id, superuser)
+        assert created_row.entity_name == f"{P} hook"
+        assert _values(created_row) == (
+            None,
+            {
+                "name": f"{P} hook",
+                "environment": "production",
+                "flag_ids": [str(flag.id)],
+                "tags": [],
+                "rollback_percentage": 10,
+                "is_active": True,
+            },
+        )
+        session = fresh()
+        try:
+            digest = session.get(AlertHook, uuid.UUID(hook_id)).token_hash
+        finally:
+            session.close()
+
+        w = Written(fresh)
+        response = client.patch(
+            f"{hooks}/{hook_id}", json={"rollback_percentage": 20}, headers=h
+        )
+        assert response.status_code == 200, response.text
+        changed = _one(w, "alert_hook_update", "alert_hook", hook_id, superuser)
+        assert _values(changed) == (
+            {"rollback_percentage": 10},
+            {"rollback_percentage": 20},
+        )
+
+        w = Written(fresh)
+        response = client.post(
+            created["url_path"],
+            json={"alert_id": f"{P}-1", "status": "triggered", "title": f"{P} title"},
+            headers={"X-Controlvar-Alert-Token": created["token"]},
+        )
+        assert response.status_code == 200, response.text
+        rows = w.rows()
+        assert [(r.action_type, r.user_email, r.user_id) for r in rows] == [
+            ("safety_rollback", "system:alert-hook", None)
+        ]
+        assert rows[0].reason == f"Alert {P}-1 from alert hook '{P} hook'"
+        assert f"{P} title" not in json.dumps([r.to_dict() for r in rows])
+
+        w = Written(fresh)
+        response = client.delete(f"{hooks}/{hook_id}", headers=h)
+        assert response.status_code == 204, response.text
+        deleted = _one(w, "alert_hook_delete", "alert_hook", hook_id, superuser)
+
+        for entry in (created_row, changed, deleted):
+            for column in (entry.old_value, entry.new_value, entry.reason):
+                assert created["token"] not in (column or "")
+                assert digest not in (column or "")
+    finally:
+        db_session.rollback()
+        db_session.query(SafetyRollbackRecord).filter(
+            SafetyRollbackRecord.feature_flag_id == flag.id
+        ).delete(synchronize_session=False)
+        db_session.query(AuditLog).filter(
+            AuditLog.entity_name.like(f"{P}%") | AuditLog.entity_id.in_([flag.id])
+        ).delete(synchronize_session=False)
+        db_session.query(AlertHook).filter(AlertHook.name.like(f"{P}%")).delete(
+            synchronize_session=False
+        )
+        row = db_session.query(SafetySettings).first()
+        if switch_before is None:
+            db_session.query(SafetySettings).delete()
+        else:
+            row.enable_automatic_rollbacks = switch_before
+        db_session.commit()
 
 
 # --- G7: who reads the log (the role rules are in test_audit_log_reads.py) ----

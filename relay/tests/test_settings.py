@@ -384,6 +384,33 @@ def test_the_data_directory_must_be_the_relays_own_and_not_a_link(
     assert data_dir_refusal(kept) == s.DATA_DIR_INVALID
 
 
+@pytest.mark.regression
+def test_a_link_then_dot_dot_is_checked_where_the_relay_will_write(tmp_path):
+    """`a/link/../d` is `a/d` to the relay (it keeps the normalised path), but
+    `b/d` to the file system when `a/link` points at `b/c`. Every check reads
+    `a/d`: one that read the path as written would accept `a/d` when only
+    `b/d` can be written, and refuse a good `a/d` when `b/d` is missing."""
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b" / "c").mkdir(parents=True)
+    (tmp_path / "a" / "link").symlink_to(tmp_path / "b" / "c", target_is_directory=True)
+    used = tmp_path / "a" / "d"
+    used.mkdir(mode=0o700)
+    os.chmod(used, 0o700)
+    written = f"{tmp_path}/a/link/../d"
+    assert os.path.normpath(written) == str(used)
+
+    # b/d is missing: a/d, the directory the relay uses, is fine.
+    assert build(CONTROLVAR_API_URL=URL, RELAY_DATA_DIR=written).data_dir == str(used)
+
+    # b/d can be written and a/d cannot: refused.
+    (tmp_path / "b" / "d").mkdir(mode=0o700)
+    os.chmod(used, 0o500)
+    try:
+        assert data_dir_refusal(Path(written)) == s.DATA_DIR_INVALID
+    finally:
+        os.chmod(used, 0o700)
+
+
 @pytest.mark.parametrize(
     "name",
     [

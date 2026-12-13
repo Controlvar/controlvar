@@ -383,9 +383,9 @@ def test_nothing_is_answered_without_both_documents(
         == SERVER_ANSWER
     )
     served.ruleset = {
-        "schema": 2,
+        "schema": 3,
         "bucketing": "md5-mod100-v1",
-        "version": "v2",
+        "version": "v3",
         "flags": [],
     }
     tools.run(app.poller.poll_once)

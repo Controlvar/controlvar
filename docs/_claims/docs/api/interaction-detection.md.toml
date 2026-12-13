@@ -207,11 +207,11 @@ by = ["docex:docs/api/interaction-detection.md#\"shared_users\":40"]
 
 [[unit]]
 text = "This enrols 1,000 more visitors in both experiments, in one request per experiment (Assign a customer list to an experiment), and saves the two answers in $PRICING and $ONBOARDING:"
-by = ["docex:docs/api/interaction-detection.md#{\"assigned\":1000,\"holdout\":0,\"mutual_exclusion\":0,\"targeting\":0}"]
+by = ["docex:docs/api/interaction-detection.md#{\"assigned\":1000,\"holdout\":0,\"mutual_exclusion\":0,\"targeting\":0,\"coverage\":0}"]
 
 [[unit]]
 text = "It prints \"assigned\":1000 for each experiment."
-by = ["docex:docs/api/interaction-detection.md#{\"assigned\":1000,\"holdout\":0,\"mutual_exclusion\":0,\"targeting\":0}"]
+by = ["docex:docs/api/interaction-detection.md#{\"assigned\":1000,\"holdout\":0,\"mutual_exclusion\":0,\"targeting\":0,\"coverage\":0}"]
 
 [[unit]]
 text = "Now plant an interaction: annual-first pricing lifts signups only for visitors who did not get the checklist, and the checklist lifts signups whatever the pricing."

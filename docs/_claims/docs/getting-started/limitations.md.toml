@@ -130,12 +130,11 @@ by = [
 ]
 
 [[unit]]
-text = "A revenue, count, duration or custom metric's sample-size plan, daily series and Live tab by its values | Each is of the share of users who sent the metric's event, as for a conversion. CUPED does not analyse these metrics."
-by = ["test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_other_analyses_of_a_revenue_metric_stay_on_the_share_of_buyers"]
-
-[[unit]]
-text = "A breakdown by segment of a revenue, count, duration or custom metric by its values | The Breakdowns view of such a metric shows, in its column headed Mean, the share of users who sent the metric's event in each segment. The metric's headline row is its mean per user."
-by = ["test:backend/tests/integration/api/test_revenue_breakdown_share_of_buyers.py::test_a_revenue_metric_breakdown_is_the_share_of_buyers"]
+text = "An estimate over a balanced experiment's groups for a revenue, count, duration or custom metric | GET /api/v1/results/{experiment_id}/balanced-groups gives none: overall is null with reason mean_metric. Its groups are each group's mean per user, as in a breakdown."
+by = [
+    "test:backend/tests/integration/api/test_balanced_groups_results.py::test_a_mean_primary_metric_has_no_estimate",
+    "test:backend/tests/integration/api/test_balanced_groups_results.py::test_a_mean_primary_metrics_groups_are_its_mean_per_user",
+]
 
 [[unit]]
 text = "An experiment's results for the members of a rules segment | Not offered: GET /api/v1/results/{experiment_id}/segments/{segment_id} answers 422 for a rules segment, because the attributes its rules match are not stored for every assigned user. An ID-list segment's members can be read."
@@ -164,13 +163,6 @@ text = "The average time one event takes, such as page load time | A duration me
 by = [
     "test:backend/tests/unit/services/test_value_metrics_per_user.py::test_a_duration_is_time_per_assigned_user_not_per_event",
     "test:backend/tests/unit/services/test_revenue_per_user_routing.py::test_the_results_analyse_every_type_but_conversion_as_a_mean",
-]
-
-[[unit]]
-text = "Outlier control on a revenue, duration or custom metric (winsorization, trimming) | None is applied. A revenue, duration or custom metric is each user's total, averaged; one very large user moves the mean and widens the interval. variance_reduction_config.method = winsorization is stored and clips nothing. Only a value that is not a number or exceeds 10^12 in size is dropped, as the first row of this section says."
-by = [
-    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_values_that_are_not_finite_or_too_large_add_nothing",
-    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_winsorization_in_the_stored_config_changes_no_number",
 ]
 
 [[unit]]
@@ -343,13 +335,6 @@ by = [
 ]
 
 [[unit]]
-text = "SAML sign-in | Not available. OIDC sign-in is, with the sso module (full profile)."
-by = [
-    "test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py::test_a_saml_acs_token_is_still_not_a_session",
-    "test:modules/backend/tests/unit/services/test_sso_service.py::TestNonceInTheAuthorizationURL::test_an_oidc_provider_gets_the_nonce",
-]
-
-[[unit]]
 text = "A custom role that removes access, or that grants administration | Custom roles and direct permission grants (the rbac module) only add, and only to experiments, flags and reading the audit log; never administration or the compliance audit trail. Administration depends on the built-in role or the superuser flag; to restrict someone, give them a lower built-in role. See What a role or grant cannot give."
 by = [
     "test:modules/backend/tests/integration/rbac/test_rbac_no_escalation.py::test_all_forty_pairs_reach_no_administration",
@@ -371,14 +356,33 @@ text = "Data"
 by = ["exempt:label"]
 
 [[unit]]
-text = "A retention policy | None exists. Nothing deletes events, assignments or audit records by age. One setting purges the platform's own analysis history: ANALYSIS_HISTORY_RETENTION_DAYS (default 90) deletes analysis snapshots and bandit-state history older than that, each time the metrics scheduler runs."
+text = "Deleting old data by age unless you turn it on | Off by default. EVENT_AND_ASSIGNMENT_RETENTION_DAYS (beta) deletes an experiment's assignments and events once it has been completed or archived for that many days: Data Retention. Events that name no experiment are never deleted by age, and nothing is deleted while a measurable global holdout is active. An experiment whose rows were all deleted is INCONCLUSIVE, because no assignments are stored for it. The AWS CDK app and installer cannot set it. One more setting purges the platform's own analysis history: ANALYSIS_HISTORY_RETENTION_DAYS (default 90) deletes analysis snapshots and bandit-state history older than that, each time the metrics scheduler runs."
 by = [
+    "test:backend/tests/unit/core/test_documented_defaults.py::test_events_and_assignments_are_deleted_by_age_only_when_set",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_unset_three_ticks_change_no_row_and_no_answer",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_set_the_tick_deletes_the_due_rows_and_records_the_counts",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_events_that_name_no_experiment_are_kept",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_once_its_rows_are_gone_the_results_show_no_users",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_the_aws_cdk_app_and_installer_do_not_pass_it",
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_the_cutoff_is_midnight_utc_days_plus_one_before_today",
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_a_measurable_holdout_holds_the_run",
     "test:backend/tests/unit/api/test_documented_limits.py::test_one_route_erases_an_app_users_data_and_none_sets_retention",
-    "test:backend/tests/unit/api/test_documented_limits.py::test_nothing_calls_the_event_purge",
-    "test:backend/tests/unit/api/test_documented_limits.py::test_only_analysis_history_and_evaluation_counters_are_deleted_by_age",
+    "test:backend/tests/unit/api/test_documented_limits.py::test_only_analysis_history_evaluation_counters_and_ended_experiments_rows_are_deleted_by_age",
+    "test:backend/tests/unit/api/test_documented_limits.py::test_only_the_metrics_tick_calls_the_purge_of_ended_experiments",
+    "test:backend/tests/unit/api/test_documented_limits.py::test_every_delete_statement_and_call_is_in_the_inventory",
+    "test:backend/tests/unit/api/test_documented_limits.py::test_nothing_calls_the_event_and_assignment_delete_helpers",
+    "test:backend/tests/integration/database/test_nothing_deletes_by_age.py::test_only_analysis_history_and_evaluation_counters_go_when_every_tick_runs",
     "test:backend/tests/unit/core/test_documented_defaults.py::test_analysis_history_is_kept_90_days",
     "test:backend/tests/unit/core/test_documented_defaults.py::test_the_metrics_tick_purges_the_analysis_history",
     "test:backend/tests/integration/services/test_analysis_history_retention.py::TestPurgeExpiredHistory::test_deletes_rows_older_than_the_window_and_keeps_newer",
+]
+
+[[unit]]
+text = "Every record of a user deleted by age | Only an ended experiment's assignments and events. Events that name no experiment, flag evaluations, error reports, LLM evaluations, event ids, id links, holdout membership, segment members, flag overrides and audit records are kept."
+by = [
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_only_the_due_experiments_events_and_assignments_go",
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_events_that_name_no_experiment_are_kept",
+    "test:backend/tests/unit/api/test_documented_limits.py::test_only_analysis_history_evaluation_counters_and_ended_experiments_rows_are_deleted_by_age",
 ]
 
 [[unit]]
@@ -548,6 +552,30 @@ by = [
 ]
 
 [[unit]]
+text = "A guardrail (beta) on the dashboard, a metric's or a rollout schedule's, or a metric-based stage | The dashboard does not show guardrails yet, and offers no metric-based stage; use the API. See Guardrails and rollout guardrails."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_create_put_get_list_and_clone_carry_the_guardrail",
+    "test:frontend/src/tests/components/experiment-design-payload.test.ts::a save that changes only a name keeps the metric’s guardrail, its settings only (#2218)",
+    "test:frontend/src/tests/pages/feature-flag-rollout-schedule.test.tsx::never offers metric_based: the trigger select has exactly two options",
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_create_stores_the_guardrails_and_every_answer_carries_them",
+]
+
+[[unit]]
+text = "A rollout schedule's guardrail on a revenue, count, duration or custom metric | Not yet: a schedule's guardrail takes a conversion metric only, and any other type answers 422."
+by = [
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_each_refusal_answers_422_with_its_sentence",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_stored_revenue_guardrail_never_acts",
+]
+
+[[unit]]
+text = "Users a targeting rule matched, in a rollout schedule's guardrail | They are not compared: a rollout guardrail compares only the users whose answer the percentage rollout decided."
+by = ["test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_users_moved_by_an_advance_count_in_the_new_stage_and_rule_matches_do_not"]
+
+[[unit]]
+text = "A rollout schedule's guardrail on a flag evaluated in your app | Local evaluation or a relay, even for some of the users, reads not measured (evaluated_locally), and a metric-based stage holds."
+by = ["test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_locally_evaluated_flag_is_not_measured_and_holds_the_stage"]
+
+[[unit]]
 text = "A user who changes tier moving to their new group | A user keeps the variant and the group of their first assignment whatever a later call sends."
 by = ["test:backend/tests/integration/api/test_balanced_assignment.py::test_a_sticky_user_keeps_their_variant_and_group"]
 
@@ -557,6 +585,29 @@ by = [
     "test:backend/tests/integration/api/test_balanced_assignment.py::test_a_held_counter_row_holds_up_nothing_else",
     "test:backend/tests/integration/api/test_balanced_assignment.py::test_a_held_counter_row_is_answered_by_hash",
     "test:backend/tests/integration/database/test_balance_within_migration.py::test_the_previous_releases_statements_run_on_this_schema",
+]
+
+[[unit]]
+text = "A change to a library metric (beta) reaching the experiments that use it | Picking a library metric copies it: changing or archiving it later changes no experiment that already uses it. A draft removes the metric and picks it again; a started experiment keeps its metrics as they are. The experiment's page and the library metric's page say which of the event name, type, direction and window differ."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_copies.py::test_changing_and_archiving_a_library_metric_moves_no_byte_of_an_experiment",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_a_started_experiment_s_link_cannot_be_changed",
+    "test:frontend/src/tests/pages/experiment-detail-library.test.tsx::names each measuring field with both values, and what a draft does about it",
+    "test:frontend/src/tests/pages/metric-library-detail.test.tsx::lists each experiment with its status, and marks only a measuring field that differs",
+]
+
+[[unit]]
+text = "Picking a library metric through the API in one request | The API stores the fields it is sent, so send the library metric's fields together with its library_metric_id; an id sent alone does not fill them in."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_copies.py::test_a_picked_metric_answers_as_the_same_metric_typed",
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_create_takes_a_link_archived_ones_included_and_the_same_one_twice",
+]
+
+[[unit]]
+text = "A guardrail threshold, a planned effect or a minimum sample size on a library metric | A library metric has a name, description, event name, type, direction and window, and nothing else: none of those three is copied from it, and a field it does not have, such as is_primary, is refused with 422."
+by = [
+    "test:backend/tests/integration/api/test_metric_library_api.py::test_a_field_a_library_metric_does_not_have_answers_422",
+    "test:frontend/src/tests/components/experiment-design-payload.test.ts::copies the fields into a new, non-primary row and carries only the description and the link",
 ]
 
 [[unit]]
@@ -708,6 +759,25 @@ by = [
 ]
 
 [[unit]]
+text = "A guardrail that pauses an experiment on a revenue, count, duration or custom metric | Not yet: such a guardrail can only alert, and action pause on it answers 422."
+by = [
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_each_refusal_answers_its_one_sentence_at_the_field",
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_revenue_harm_alerts_and_changes_nothing",
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_revenue_guardrail_stored_with_pause_only_alerts",
+]
+
+[[unit]]
+text = "A guardrail that stops one variant | A guardrail's pause pauses the whole experiment, every variant."
+by = ["test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_conversion_harm_pauses_the_experiment_once_and_says_so"]
+
+[[unit]]
+text = "A guardrail from a template's or the AI design assistant's guardrail metrics | Their guardrail metrics are names only: they set no guardrail. Add one through the API."
+by = [
+    "test:backend/tests/unit/services/test_experiment_template_service.py::TestTemplateStructure::test_all_templates_have_guardrail_metrics",
+    "test:backend/tests/unit/db/test_guardrails_revision.py::test_only_these_files_read_or_write_the_table",
+]
+
+[[unit]]
 text = "Goals in a browser that refuses storage | The script keeps goals and their events in your site's localStorage; where the browser refuses it, no goal counts."
 by = [
     "test:sdk/visual/__tests__/goals.test.ts::a browser that refuses storage counts no goal",
@@ -716,3 +786,100 @@ by = [
 [[unit]]
 text = "A segment edit that changes only the flags whose rules use the segment | It also changes every flag that requires one of those flags."
 by = ["test:backend/tests/integration/api/test_segment_targeting_api.py::test_flag_agrees_with_segment_evaluate", "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_every_route_answers_every_user_alike"]
+
+[[unit]]
+text = "SAML sign-in started from the identity provider's portal | Refused: a SAML sign-in starts from the dashboard's Sign in with SSO (the sso module, full profile). See SSO."
+by = ["test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_response_started_from_the_identity_provider_is_refused"]
+
+[[unit]]
+text = "SAML single logout, or ending a session from the identity provider | Signing out ends the dashboard session only. Removing a user at the identity provider leaves their account active, and a session already issued lasts until it expires."
+by = [
+    "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_the_metadata_carries_what_an_idp_reads",
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_signed_response_becomes_a_session",
+]
+
+[[unit]]
+text = "An identity provider that encrypts assertions or requires signed authentication requests | A SAML sign-in through it fails with sso_failed: turn assertion encryption off, and accept unsigned requests."
+by = [
+    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_only_the_http_post_binding_and_only_the_sign_in_start_sends_a_request",
+    "test:modules/backend/tests/unit/sso/test_saml_library_validation.py::test_the_library_refuses",
+]
+
+[[unit]]
+text = "SAML sign-in for API or CLI callers | None: a SAML sign-in starts from the dashboard and ends in the dashboard's session."
+by = [
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_signed_response_becomes_a_session",
+    "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_only_the_http_post_binding_and_only_the_sign_in_start_sends_a_request",
+]
+
+[[unit]]
+text = "Outlier control on a revenue, count, duration or custom metric (winsorization, trimming) | Only winsorization, and only for an experiment whose variance_reduction_config.method is winsorization, set while it is a draft: every results view then caps each user's total at the stored winsorization_percentile of every assigned user's total, users with none counted as 0. It is not applied while that cap is below every user's positive total, and each view's winsorization says so. It cannot be combined with CUPED: method takes one value. No metric is trimmed. Otherwise one very large user moves the mean and widens the interval; only a value that is not a number or exceeds 10^12 in size is dropped, as the first row of this section says. See Winsorization."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_cap_below_every_buyer_is_not_applied",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_a_cap_below_every_buyer_leaves_every_view_as_it_was",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_a_cap_below_every_buyer_leaves_every_view_as_it_was",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_only_the_method_turns_it_on",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_without_the_method_every_view_gives_the_previous_engines_answer",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_without_the_method_no_view_is_capped",
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_winsorization_below_every_buyer_caps_nothing_and_says_why",
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_values_that_are_not_finite_or_too_large_add_nothing",
+]
+
+[[unit]]
+text = "Winsorization or CUPED in a warehouse analysis | A warehouse analysis does not read the experiment's variance_reduction_config: a mean there is neither capped nor adjusted. A metric source's cap_value caps each unit's total at a fixed value."
+by = [
+    "test:modules/backend/tests/unit/warehouse/test_mean_runs.py::test_a_run_says_neither_winsorization_nor_cuped_was_applied",
+    "test:modules/backend/tests/unit/warehouse/test_mean_runs.py::test_a_warehouse_analysis_never_reads_the_variance_reduction_config",
+]
+
+[[unit]]
+text = "Every flag and segment exported as one document, however many | The flag document export (GET /api/v1/export/flags, beta) holds at most 1,000 flags, 200 segments, 100,000 members of ID-list segments and 500 regex conditions in all its rules, in at most 5 MiB. Above any of these it answers 409 and sends no file; above the members or the size, the answer lists each ID-list segment's id and member count, unless there are more than 200 segments."
+by = [
+    "test:backend/tests/unit/services/test_flag_document.py::test_the_bounds",
+    "test:backend/tests/unit/services/test_flag_document_import.py::test_past_500_regex_conditions_no_entry_is_read_and_no_pattern_compiled",
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_too_many_members_names_each_list_and_its_count",
+    "test:backend/tests/integration/api/test_flag_document_export_api.py::test_the_size_bound_is_on_the_bytes_served",
+    "test:backend/tests/unit/services/test_flag_document_import.py::test_bounds_first_past_one_no_entry_is_read",
+]
+
+[[unit]]
+text = "Importing a flag over its active rollout schedule | The flag document import (POST /api/v1/feature-flags/import, beta) refuses to replace a flag whose rollout schedule is active (schedule_active): pause or cancel the schedule first."
+by = ["test:backend/tests/integration/api/test_flag_document_import_api.py::test_an_active_schedule_refuses_a_replace_and_a_safety_rollback_is_named"]
+
+[[unit]]
+text = "Exporting and importing flags in the dashboard | API only: GET /api/v1/export/flags and POST /api/v1/feature-flags/import."
+by = ["test:backend/tests/unit/services/test_flag_document_import.py::test_the_dashboard_neither_exports_nor_imports_a_flag_document"]
+
+[[unit]]
+text = "The same users in a percentage after moving flags | Between Controlvar installations, yes: the key and the hash are kept. A document whose bucketing names other functions places users differently, and the import warns (rebucketing)."
+by = [
+    "test:backend/tests/unit/services/test_flag_document_import.py::test_every_vector_case_survives_the_round_trip_or_its_flag_is_refused",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_rebucketing_is_warned_on_exactly_the_flags_that_place_users",
+]
+
+[[unit]]
+text = "Converting flags from another tool | LaunchDarkly and Unleash only (beta): LaunchDarkly from its SDK data, which holds no names, descriptions, tags or scheduled changes, and Unleash from its client API, which sends no descriptions or tags and gives boolean flags only. See Converting from LaunchDarkly and Converting from Unleash. Another tool has no converter; the flag document is documented on the same page."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_fixtures_convert_to_a_document_the_import_reads",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_fixed_warning_comes_first",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_an_option_missing_or_wrong_exits_2",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_fixtures_convert_to_a_document_the_import_reads",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_fixed_warning_comes_first",
+]
+
+[[unit]]
+text = "A converted LaunchDarkly rule answering as it did in LaunchDarkly | Four kinds of condition can answer differently: an attribute whose value is a list, a value of another type than the rule's, a version written with fewer than three parts or with a v before it, and an attribute that Controlvar also finds inside a nested object or under a user., device. or app. prefix. The converter's warning names them. A regular expression is not evaluated against a value longer than 256 characters: in a flag's rule the flag then evaluates disabled for that request unless a rule before it matches; in a segment's rule every flag using the segment does, whatever the order of the rules."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_the_named_differences",
+    "test:backend/tests/unit/scripts/test_convert_flags.py::test_a_pattern_is_not_evaluated_against_a_value_longer_than_256_characters",
+]
+
+[[unit]]
+text = "A converted Unleash rule answering as it did in Unleash | Four kinds of condition can answer differently: an attribute sent as a list, a number, or true or false; a version with a v before it; a number written in another way or left empty; and an attribute inside a nested object or with a user, device or app prefix. A version with fewer than three parts is read by neither. The converter's warning names them. A regular expression is not evaluated against a value longer than 256 characters; the flag then evaluates disabled for that request, unless a strategy before it matches."
+by = [
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_the_named_differences",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_version_with_fewer_than_three_parts_is_read_by_neither",
+    "test:backend/tests/unit/scripts/test_convert_unleash.py::test_a_pattern_is_not_evaluated_against_a_value_longer_than_256_characters",
+]

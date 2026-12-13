@@ -169,10 +169,12 @@ pins them.
 `backend/tests/unit/scripts/test_docs_journeys_report.py` and
 `test_docs_journeys_workflow.py` pin them.
 
-1. A run is healthy only when its report job succeeded and both the journeys
-   job and the demo job wrote verdicts. Anything else (the report job failed,
-   was cancelled or did not run, or a job wrote no verdicts) means the report
-   did not decide for every guide, so a failing guide may have no issue.
+1. A run is healthy only when its report job succeeded, both the journeys
+   job and the demo job wrote verdicts, and the quiet job's verdicts output is
+   `true` (it walked its journeys) or `none` (it walked none and its checks
+   passed). Anything else (the report job failed, was cancelled or did not
+   run, or a job wrote no verdicts) means the report did not decide for every
+   guide, so a failing guide may have no issue.
 2. One alarm issue, labelled `docs-journey-failure`, opened from
    `docs-journeys-alarm-issue.tmpl` by the first scheduled run that is not
    healthy. It is found by its exact title and the workflow's own author,

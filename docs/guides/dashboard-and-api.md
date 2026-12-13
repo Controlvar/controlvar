@@ -30,6 +30,8 @@ The list under the table says why some of these stay API only.
 | See on the experiment page its exclusion group | Dashboard | [Mutual exclusion groups and global holdout](../api/mutual-exclusion-groups.md) |
 | See on the experiment page whether a global holdout is active | Dashboard | [Mutual exclusion groups and global holdout](../api/mutual-exclusion-groups.md#global-holdout) |
 | Segments: list, create, and upload a list of user ids | Dashboard | [Segments](segments.md) |
+| Metric library (beta): list, create, change, archive and restore library metrics | Dashboard | [Metric library](user-guide.md#metric-library-beta) |
+| Add a metric from the metric library when creating an experiment or editing a draft | Dashboard | [Metric library](user-guide.md#metric-library-beta) |
 | The sample-ratio check on the results page | Dashboard | [Running experiments](user-guide.md) |
 | Bayesian results: chance to be best, expected loss and credible intervals | Dashboard | [Bayesian analysis](../api/bayesian.md) |
 | Sequential results (beta): whether to stop, and the confidence sequence | Dashboard | [Sequential testing](../api/sequential-testing.md) |
@@ -59,9 +61,10 @@ The list under the table says why some of these stay API only.
 | Each variant's confidence interval on the results page | Dashboard | [Running experiments](user-guide.md) |
 | Bayesian priors, loss threshold and credible level | Dashboard | [Bayesian analysis](../api/bayesian.md) |
 | Turn on sequential testing (beta) when creating an experiment | Dashboard | [Sequential testing](../api/sequential-testing.md#turning-it-on) |
-| Turn sequential testing (beta) on or off for an existing draft, and set its alpha | API only | [Sequential testing](../api/sequential-testing.md#turning-it-on) |
+| Turn sequential testing (beta) on or off for an existing draft, and set its alpha | Dashboard | [Sequential testing](../api/sequential-testing.md#turning-it-on) |
 | Set another user's password; change their name, email, username and superuser flag | Dashboard | [Authentication user guide](../auth/auth-user-guide.md#managing-users-in-the-dashboard) |
-| Turn CUPED on, and choose its covariate and lookback | API only | [CUPED](../api/cuped.md) |
+| Turn CUPED on, and choose its covariate and lookback | Dashboard | [CUPED](../api/cuped.md) |
+| Turn winsorization on, and choose its percentile | Dashboard | [Winsorization](../api/cuped.md#winsorization) |
 | Read the change history of one flag, experiment or person | Dashboard | [Audit logging](../api/audit-logging.md) |
 | Write notes and learnings on an experiment | Dashboard | [Running experiments](user-guide.md) |
 | See a feature flag's evaluations, latency and client error log | API only | [Safety monitoring](../feature-flags/safety.md) |
@@ -69,7 +72,7 @@ The list under the table says why some of these stay API only.
 | See every user's notification settings | Dashboard | [Slack & Email Alerting](../api/alerting.md) |
 | Send a test notification through the scheduler's webhook | Dashboard | [API endpoints](../api/endpoints.md) |
 | Add tags to feature flags and experiments | API only | [Creating feature flags](../feature-flags/create.md) |
-| Plan the sample size for a mean metric (revenue, count or duration) | API only | [Power analysis](../statistics/power-analysis.md) |
+| Plan the sample size for a mean metric (revenue, count or duration) | Dashboard | [Power analysis](../statistics/power-analysis.md) |
 | LLM experiments | API only | [LLM evaluation](../llm-evaluation/overview.md) |
 | AI design suggestions, results interpretation and templates | API only | [The MCP server and the AI endpoints](../mcp-server.md) |
 | Compliance reports | API only | [Compliance audit trail](../api/compliance.md) |

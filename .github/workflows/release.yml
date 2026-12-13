@@ -16,6 +16,12 @@
 # plus the floating `:core` / `:full` tags, which move only for a final
 # release -- a pre-release must never become what `docker pull ...:core` gets.
 #
+# The flag relay's image (relay/Dockerfile, named by verify's `relay_image`
+# output) is built, scanned and checked on every release and rehearsal by
+# `relay-image`, and pushed, signed and attested as `<relay_image>:X.Y.Z` by
+# `relay-publish` only while RELAY_PUBLISH below is 'true'. It has no
+# floating tag, and no API or dashboard job waits for it.
+#
 # The dashboard images are amd64 only, deliberately: their payload is a static
 # Next.js export, which is architecture-independent, but the Dockerfile builds
 # it inside the image, so an arm64 variant means running `next build` under
@@ -63,6 +69,15 @@ env:
   # enough on its own: see the header and #181 first.
   API_PLATFORMS: linux/amd64
   WEB_PLATFORMS: linux/amd64
+  RELAY_PLATFORMS: linux/amd64
+  # Whether a release publishes the flag relay's image. While it is 'false',
+  # `relay-image` builds, scans and checks the image and pushes nothing, and
+  # `relay-publish`, the one job that can push or sign it, is skipped.
+  # Turning publishing on is this one line. It is a literal on purpose --
+  # never an input, a repository variable or a secret -- so that only a
+  # commit can change it, and a run reads it from the workflow file of the
+  # commit it runs (backend/tests/unit/infrastructure/test_relay_image.py).
+  RELAY_PUBLISH: 'false'
   # The trivy release the image jobs scan with, installed from its release
   # tarball and checked against this sha256 (of trivy_<v>_Linux-64bit.tar.gz,
   # as the release's checksums file gives it). No action, no apt: what runs is
@@ -89,6 +104,7 @@ jobs:
       prerelease: ${{ steps.resolve.outputs.prerelease }}
       image: ${{ steps.resolve.outputs.image }}
       web_image: ${{ steps.resolve.outputs.web_image }}
+      relay_image: ${{ steps.resolve.outputs.relay_image }}
     steps:
       - name: Resolve the tag
         id: resolve
@@ -125,6 +141,8 @@ jobs:
             echo "prerelease=$prerelease"
             echo "image=$image"
             echo "web_image=${image}-web"
+            # The flag relay's image name: written here and nowhere else.
+            echo "relay_image=${image}-relay"
           } >> "$GITHUB_OUTPUT"
           echo "releasing $tag (version $version, prerelease=$prerelease) as $image"
 
@@ -707,6 +725,397 @@ jobs:
           if-no-files-found: error
 
   # ---------------------------------------------------------------------------
+  # The flag relay's image (relay/Dockerfile), built and checked on every
+  # release and rehearsal: the two credential scans the API images get, the
+  # labels, and what the image holds (tests/relay/smoke.sh). Nothing here can
+  # push or sign: the job holds no permission to, logs in nowhere and reads no
+  # secret. `relay-publish` below does that, only while RELAY_PUBLISH is
+  # 'true'.
+  #
+  # A tag whose tree has no relay/Dockerfile (a dispatch for a release from
+  # before the relay) skips every step after the first, and `relay-publish`.
+  #
+  # No job but `relay-notes` needs this one or `relay-publish`, and nothing
+  # needs `relay-notes`, so a failure in any of them leaves the API and
+  # dashboard images, the GitHub release and the floating tags as they would
+  # be without it. Re-run it with "Re-run failed jobs": a
+  # dispatch would build and push every image again.
+  # ---------------------------------------------------------------------------
+  relay-image:
+    name: flag relay image (built and checked)
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      present: ${{ steps.relay.outputs.present }}
+      publish: ${{ steps.relay.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+
+      # A job's `if` cannot read `env`, so RELAY_PUBLISH reaches
+      # `relay-publish` as this job's output.
+      - name: Whether the tree has the relay, and whether it is published
+        id: relay
+        run: |
+          set -euo pipefail
+          present=false
+          if [ -f relay/Dockerfile ]; then present=true; fi
+          publish=false
+          if [ "$RELAY_PUBLISH" = "true" ]; then publish=true; fi
+          {
+            echo "present=$present"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+          echo "relay/Dockerfile in this tree: $present; publishing: $publish"
+
+      - uses: docker/setup-buildx-action@v4
+        if: steps.relay.outputs.present == 'true'
+
+      - name: Build date
+        id: tags
+        if: steps.relay.outputs.present == 'true'
+        run: echo "build_date=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
+
+      - name: OS package refresh date
+        id: os-packages
+        if: steps.relay.outputs.present == 'true'
+        run: printf 'date=%s\n' "$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Install trivy (pinned, checksum-verified)
+        if: steps.relay.outputs.present == 'true'
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          curl -fsSL -o "$RUNNER_TEMP/trivy.tgz" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          printf '%s  %s\n' "$TRIVY_SHA256" "$RUNNER_TEMP/trivy.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/trivy.tgz" -C "$RUNNER_TEMP" trivy
+          install -m 0755 "$RUNNER_TEMP/trivy" "$bin/trivy"
+          "$bin/trivy" --version > "$RUNNER_TEMP/trivy-version.txt"
+          grep -Fx "Version: ${TRIVY_VERSION}" "$RUNNER_TEMP/trivy-version.txt"
+          printf 'TRIVY=%s\n' "$bin/trivy" >> "$GITHUB_ENV"
+
+      - name: Build for the scan
+        if: steps.relay.outputs.present == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: relay/Dockerfile
+          platforms: ${{ env.RELAY_PLATFORMS }}
+          load: true
+          push: false
+          tags: release-scan/relay:${{ needs.verify.outputs.version }}
+          build-args: |
+            VERSION=${{ needs.verify.outputs.version }}
+            BUILD_DATE=${{ steps.tags.outputs.build_date }}
+            OS_PACKAGES_REFRESHED=${{ steps.os-packages.outputs.date }}
+            GIT_COMMIT=${{ github.sha }}
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=relay-release
+
+      - name: Scan the image for stored credentials
+        if: steps.relay.outputs.present == 'true'
+        env:
+          SCAN_IMAGE: release-scan/relay:${{ needs.verify.outputs.version }}
+          LABEL: ${{ needs.verify.outputs.relay_image }}:${{ needs.verify.outputs.version }} (whole image)
+          TRIVY_CONF: ${{ github.workspace }}/.github/trivy
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/trivy-image.json"
+          rm -f "$report"
+          # An empty working directory, so no trivy.yaml, trivy-secret.yaml or
+          # .trivyignore from the tree can apply; the three are named below.
+          cd "$(mktemp -d "$RUNNER_TEMP/trivy-cwd.XXXXXX")"
+          status=0
+          "$TRIVY" image --image-src docker --scanners secret --skip-version-check \
+            --exit-code 1 --format json --output "$report" --timeout 15m \
+            --config "$TRIVY_CONF/trivy.yaml" \
+            --ignorefile "$TRIVY_CONF/trivyignore" \
+            --secret-config "$TRIVY_CONF/secret-default.yaml" \
+            "$SCAN_IMAGE" || status=$?
+          render=0
+          python3 "$GITHUB_WORKSPACE/scripts/render_secret_findings.py" "$report" --label "$LABEL" || render=$?
+          if [ "$status" -ne 0 ]; then exit "$status"; fi
+          exit "$render"
+
+      - name: Scan the payload with every allow rule off
+        if: steps.relay.outputs.present == 'true'
+        env:
+          SCAN_IMAGE: release-scan/relay:${{ needs.verify.outputs.version }}
+          LABEL: ${{ needs.verify.outputs.relay_image }}:${{ needs.verify.outputs.version }} (/app, every allow rule off)
+          TRIVY_CONF: ${{ github.workspace }}/.github/trivy
+        run: |
+          set -euo pipefail
+          payload="$RUNNER_TEMP/payload"
+          report="$RUNNER_TEMP/trivy-payload.json"
+          rm -rf "$payload" "$report"
+          mkdir -p "$payload"
+          # `docker create` makes a container without starting it: nothing in
+          # the image runs. `docker cp` fails on a path the image lacks.
+          cid="$(docker create "$SCAN_IMAGE")"
+          docker cp "$cid:/app" "$payload/app"
+          docker rm -f "$cid" > /dev/null
+          for dir in app; do
+            if [ -z "$(find "$payload/$dir" -type f -print -quit)" ]; then
+              printf '::error::/%s holds no files in the image; nothing to scan\n' "$dir"
+              exit 1
+            fi
+          done
+          cd "$(mktemp -d "$RUNNER_TEMP/trivy-cwd.XXXXXX")"
+          status=0
+          "$TRIVY" fs --scanners secret --skip-version-check \
+            --exit-code 1 --format json --output "$report" --timeout 15m \
+            --config "$TRIVY_CONF/trivy.yaml" \
+            --ignorefile "$TRIVY_CONF/trivyignore" \
+            --secret-config "$TRIVY_CONF/secret-payload.yaml" \
+            "$payload" || status=$?
+          render=0
+          python3 "$GITHUB_WORKSPACE/scripts/render_secret_findings.py" "$report" --label "$LABEL" || render=$?
+          if [ "$status" -ne 0 ]; then exit "$status"; fi
+          exit "$render"
+
+      - name: Image carries the version it claims
+        if: steps.relay.outputs.present == 'true'
+        env:
+          SCAN_IMAGE: release-scan/relay:${{ needs.verify.outputs.version }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          docker image inspect "$SCAN_IMAGE" > "$RUNNER_TEMP/relay-labels.json"
+          python3 scripts/check_image_labels.py \
+            --file "$RUNNER_TEMP/relay-labels.json" --version "$VERSION" --relay
+
+      # The relay and the SDK byte for byte as in the tag, the lock's packages
+      # and no others, its own user, and the vectors' local answers: what
+      # tests/relay/smoke.sh's header lists.
+      - name: The image holds the relay and nothing else
+        if: steps.relay.outputs.present == 'true'
+        env:
+          SCAN_IMAGE: release-scan/relay:${{ needs.verify.outputs.version }}
+        run: bash tests/relay/smoke.sh image "$SCAN_IMAGE"
+
+  # ---------------------------------------------------------------------------
+  # The flag relay's image, pushed, signed and attested: only while
+  # RELAY_PUBLISH is 'true' in this file and the tag's tree has
+  # relay/Dockerfile (both from `relay-image`). The API images' sequence
+  # exactly -- nothing reaches the registry before both scans pass on this
+  # build, and nothing is signed unless the pushed layers are the scanned
+  # ones -- with one tag, `<relay_image>:X.Y.Z`, and no floating tag.
+  #
+  # Its SBOM is attested on the image and is not uploaded: `publish`, which
+  # does not wait for this job, attaches every `sbom-*` artifact it finds to
+  # the GitHub release.
+  # ---------------------------------------------------------------------------
+  relay-publish:
+    name: flag relay image (pushed and signed)
+    needs: [verify, relay-image]
+    if: needs.relay-image.outputs.present == 'true' && needs.relay-image.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write   # cosign keyless signing (Fulcio/Rekor)
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image tags
+        id: tags
+        env:
+          IMAGE: ${{ needs.verify.outputs.relay_image }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          tags="${IMAGE}:${VERSION}"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          echo "build_date=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
+          echo "$tags"
+
+      - name: OS package refresh date
+        id: os-packages
+        run: printf 'date=%s\n' "$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Install trivy (pinned, checksum-verified)
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          curl -fsSL -o "$RUNNER_TEMP/trivy.tgz" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          printf '%s  %s\n' "$TRIVY_SHA256" "$RUNNER_TEMP/trivy.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/trivy.tgz" -C "$RUNNER_TEMP" trivy
+          install -m 0755 "$RUNNER_TEMP/trivy" "$bin/trivy"
+          "$bin/trivy" --version > "$RUNNER_TEMP/trivy-version.txt"
+          grep -Fx "Version: ${TRIVY_VERSION}" "$RUNNER_TEMP/trivy-version.txt"
+          printf 'TRIVY=%s\n' "$bin/trivy" >> "$GITHUB_ENV"
+
+      # Same file, build arguments and platforms as "Build and push"; no
+      # `id: build`; only the push writes the cache. See the API images.
+      - name: Build for the scan
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: relay/Dockerfile
+          platforms: ${{ env.RELAY_PLATFORMS }}
+          load: true
+          push: false
+          tags: release-scan/relay:${{ needs.verify.outputs.version }}
+          build-args: |
+            VERSION=${{ needs.verify.outputs.version }}
+            BUILD_DATE=${{ steps.tags.outputs.build_date }}
+            OS_PACKAGES_REFRESHED=${{ steps.os-packages.outputs.date }}
+            GIT_COMMIT=${{ github.sha }}
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=relay-release
+
+      - name: Scan the image for stored credentials
+        env:
+          SCAN_IMAGE: release-scan/relay:${{ needs.verify.outputs.version }}
+          LABEL: ${{ needs.verify.outputs.relay_image }}:${{ needs.verify.outputs.version }} (whole image)
+          TRIVY_CONF: ${{ github.workspace }}/.github/trivy
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/trivy-image.json"
+          rm -f "$report"
+          # An empty working directory, so no trivy.yaml, trivy-secret.yaml or
+          # .trivyignore from the tree can apply; the three are named below.
+          cd "$(mktemp -d "$RUNNER_TEMP/trivy-cwd.XXXXXX")"
+          status=0
+          "$TRIVY" image --image-src docker --scanners secret --skip-version-check \
+            --exit-code 1 --format json --output "$report" --timeout 15m \
+            --config "$TRIVY_CONF/trivy.yaml" \
+            --ignorefile "$TRIVY_CONF/trivyignore" \
+            --secret-config "$TRIVY_CONF/secret-default.yaml" \
+            "$SCAN_IMAGE" || status=$?
+          render=0
+          python3 "$GITHUB_WORKSPACE/scripts/render_secret_findings.py" "$report" --label "$LABEL" || render=$?
+          if [ "$status" -ne 0 ]; then exit "$status"; fi
+          exit "$render"
+
+      - name: Scan the payload with every allow rule off
+        env:
+          SCAN_IMAGE: release-scan/relay:${{ needs.verify.outputs.version }}
+          LABEL: ${{ needs.verify.outputs.relay_image }}:${{ needs.verify.outputs.version }} (/app, every allow rule off)
+          TRIVY_CONF: ${{ github.workspace }}/.github/trivy
+        run: |
+          set -euo pipefail
+          payload="$RUNNER_TEMP/payload"
+          report="$RUNNER_TEMP/trivy-payload.json"
+          rm -rf "$payload" "$report"
+          mkdir -p "$payload"
+          # `docker create` makes a container without starting it: nothing in
+          # the image runs. `docker cp` fails on a path the image lacks.
+          cid="$(docker create "$SCAN_IMAGE")"
+          docker cp "$cid:/app" "$payload/app"
+          docker rm -f "$cid" > /dev/null
+          for dir in app; do
+            if [ -z "$(find "$payload/$dir" -type f -print -quit)" ]; then
+              printf '::error::/%s holds no files in the image; nothing to scan\n' "$dir"
+              exit 1
+            fi
+          done
+          cd "$(mktemp -d "$RUNNER_TEMP/trivy-cwd.XXXXXX")"
+          status=0
+          "$TRIVY" fs --scanners secret --skip-version-check \
+            --exit-code 1 --format json --output "$report" --timeout 15m \
+            --config "$TRIVY_CONF/trivy.yaml" \
+            --ignorefile "$TRIVY_CONF/trivyignore" \
+            --secret-config "$TRIVY_CONF/secret-payload.yaml" \
+            "$payload" || status=$?
+          render=0
+          python3 "$GITHUB_WORKSPACE/scripts/render_secret_findings.py" "$report" --label "$LABEL" || render=$?
+          if [ "$status" -ne 0 ]; then exit "$status"; fi
+          exit "$render"
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: relay/Dockerfile
+          platforms: ${{ env.RELAY_PLATFORMS }}
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          build-args: |
+            VERSION=${{ needs.verify.outputs.version }}
+            BUILD_DATE=${{ steps.tags.outputs.build_date }}
+            OS_PACKAGES_REFRESHED=${{ steps.os-packages.outputs.date }}
+            GIT_COMMIT=${{ github.sha }}
+          provenance: mode=max
+          cache-from: type=gha,scope=relay-release
+          cache-to: type=gha,scope=relay-release,mode=max
+
+      - name: The pushed image is the scanned image
+        env:
+          IMAGE: ${{ needs.verify.outputs.relay_image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          SCAN_IMAGE: release-scan/relay:${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          docker image inspect "$SCAN_IMAGE" > "$RUNNER_TEMP/scanned-image.json"
+          docker buildx imagetools inspect "${IMAGE}@${DIGEST}" \
+            --format '{{ json .Image }}' > "$RUNNER_TEMP/pushed-image.json"
+          python3 scripts/check_scanned_layers.py \
+            --loaded "$RUNNER_TEMP/scanned-image.json" \
+            --pushed "$RUNNER_TEMP/pushed-image.json"
+
+      - name: Image carries the version it claims
+        env:
+          IMAGE: ${{ needs.verify.outputs.relay_image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools inspect "${IMAGE}@${DIGEST}" \
+            --format '{{ json .Image }}' > image.json
+          python3 scripts/check_image_labels.py \
+            --file image.json --version "$VERSION" --relay
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign the image
+        env:
+          IMAGE: ${{ needs.verify.outputs.relay_image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "${IMAGE}@${DIGEST}"
+
+      - name: Generate the SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          image: ${{ needs.verify.outputs.relay_image }}@${{ steps.build.outputs.digest }}
+          format: spdx-json
+          output-file: ${{ github.workspace }}/relay.spdx.json
+          upload-artifact: false
+
+      - name: Attest the SBOM
+        env:
+          IMAGE: ${{ needs.verify.outputs.relay_image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          cosign attest --yes --type spdxjson \
+            --predicate relay.spdx.json \
+            "${IMAGE}@${DIGEST}"
+
+  # ---------------------------------------------------------------------------
   # Move the floating `:core` / `:full` tags -- last, and all four together.
   #
   # These were pushed inside each matrix leg, which is wrong in a way that only
@@ -1018,3 +1427,68 @@ jobs:
           gh release upload "$TAG" "dist/controlvar-${VERSION}.tgz" --clobber
           gh release view "$TAG" --json assets --jq '.assets[].name' > assets.txt
           grep -Fx "controlvar-${VERSION}.tgz" assets.txt
+
+  # ---------------------------------------------------------------------------
+  # The flag relay's image in the GitHub release notes: added only once
+  # `relay-publish` has pushed, signed and attested it, for a tag whose tree
+  # has the relay, and after `publish` has written the notes. A job of its own
+  # that nothing needs, so the rest of the release never waits for the relay.
+  #
+  # Its section goes after a marker of its own, at the end. `publish`, re-run,
+  # rewrites everything after its marker, this section included, and this job
+  # then adds it again; re-run itself, it replaces its own section.
+  # ---------------------------------------------------------------------------
+  relay-notes:
+    name: flag relay image in the release notes
+    needs: [verify, publish, relay-image, relay-publish]
+    if: needs.relay-publish.result == 'success' && needs.relay-image.outputs.present == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Add the flag relay image to the release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          RELAY_IMAGE: ${{ needs.verify.outputs.relay_image }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          platforms=""
+          IFS=',' read -ra ps <<< "$RELAY_PLATFORMS"
+          for p in "${ps[@]}"; do
+            p="$(echo "$p" | tr -d '[:space:]')"
+            if [ -n "$p" ]; then platforms="${platforms:+$platforms, }\`$p\`"; fi
+          done
+          if [ -z "$platforms" ]; then
+            echo "::error::RELAY_PLATFORMS is empty"
+            exit 1
+          fi
+          cat > relay.md <<EOF
+          ## Flag relay image
+
+          \`\`\`
+          docker pull ${RELAY_IMAGE}:${VERSION}
+          \`\`\`
+
+          Built for ${platforms}. It is signed and carries its SPDX SBOM as an
+          attestation like the images above: verify it with the same two
+          commands, naming \`${RELAY_IMAGE}:${VERSION}\`. Its SBOM is not
+          attached below.
+          EOF
+          gh release view "$TAG" --json body --jq .body > existing.md
+          python3 - <<'PY'
+          import pathlib
+
+          MARKER = "<!-- controlvar:relay-image -->"
+          existing = pathlib.Path("existing.md").read_text(encoding="utf-8")
+          section = pathlib.Path("relay.md").read_text(encoding="utf-8")
+          kept = existing.split(MARKER)[0].rstrip()
+          pathlib.Path("combined.md").write_text(
+              f"{kept}\n\n{MARKER}\n{section}", encoding="utf-8"
+          )
+          PY
+          gh release edit "$TAG" --notes-file combined.md
+          cat relay.md

@@ -358,6 +358,70 @@ def test_checker_rejects_a_malformed_compose_image_line(
     assert COMPOSE in tampered.stderr
 
 
+RELAY_REPO = "ghcr.io/controlvar/controlvar-relay"
+
+
+@pytest.mark.parametrize(
+    ("description", "edit"),
+    [
+        (
+            "an old version",
+            lambda line, version, tag: line.replace(f":{version} ", ":0.0.1 "),
+        ),
+        (
+            "the release-please marker removed",
+            lambda line, version, tag: line.replace(" # x-release-please-version", ""),
+        ),
+        (
+            "the api's profile prefix, which the relay's image does not have",
+            lambda line, version, tag: line.replace(f":{version} ", f":{tag} "),
+        ),
+        (
+            "a floating tag",
+            lambda line, version, tag: line.replace(f":{version} ", ":latest "),
+        ),
+        (
+            "a v-prefixed version, equal under PEP 440 but not a tag",
+            lambda line, version, tag: line.replace(f":{version} ", f":v{version} "),
+        ),
+    ],
+)
+def test_checker_rejects_a_stale_or_malformed_relay_image_line(
+    tmp_path: Path, description: str, edit
+) -> None:
+    """The flag relay's line is the third compose image line release-please
+    moves; it has no profile, so it has a shape of its own."""
+    copy = _checkable_copy(tmp_path)
+    path = copy / COMPOSE
+    text = path.read_text(encoding="utf-8")
+    line = _image_line(text, RELAY_REPO)
+    version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    # The api line's whole tag, its profile variable and the version.
+    api_tag = _image_line(text, "ghcr.io/controlvar/controlvar").split()[1]
+    api_tag = api_tag.split(":", 1)[1]
+    assert api_tag.endswith(f"-{version}") and api_tag != version, api_tag
+    path.write_text(text.replace(line, edit(line, version, api_tag)), encoding="utf-8")
+    assert path.read_text(encoding="utf-8") != text, "the tamper did not apply"
+
+    tampered = run_checker(tree=copy)
+    assert tampered.returncode != 0, (
+        f"the gate passed with {description} on the relay line of {COMPOSE}:\n"
+        + tampered.stdout
+    )
+    assert COMPOSE in tampered.stderr
+
+
+def test_checker_reads_the_relay_line_as_a_version_source() -> None:
+    result = run_checker()
+    assert result.returncode == 0, result.stderr
+    version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    assert re.search(
+        rf"^\s+{re.escape(COMPOSE)} \(relay image\)\s+{re.escape(version)}$",
+        result.stdout,
+        re.M,
+    ), result.stdout
+
+
 def test_release_please_rewrites_the_compose_image_lines() -> None:
     """The markers do nothing unless release-please is told to read the file."""
     config = json.loads(

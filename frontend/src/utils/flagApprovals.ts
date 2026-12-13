@@ -9,7 +9,7 @@
  * nothing: the pages route as they did before approvals, and a held answer
  * (202) is still shown as waiting, because it is told apart by its body.
  */
-import type { ApprovalRequest, ApprovalSettings } from '@/services/approvalRequests';
+import type { ApprovalChangeSummary, ApprovalRequest } from '@/services/approvalRequests';
 import { parseApiTimestamp } from '@/utils/apiTimestamp';
 import {
   FLAG_ENVIRONMENTS,
@@ -230,68 +230,49 @@ export const OWN_REQUEST_REFUSED = 'You requested this change. Another approver 
 
 /** One setting a request changes: its name, and its value before and after, as short text. */
 export interface ChangeRow {
-  field: keyof ApprovalSettings;
+  field: keyof ApprovalChangeSummary;
   label: string;
   before: string;
   after: string;
 }
 
-const CHANGE_FIELDS: Array<{ field: keyof ApprovalSettings; label: string }> = [
-  { field: 'is_active', label: PROMOTED_FIELDS.status },
-  { field: 'rollout_percentage', label: PROMOTED_FIELDS.rollout },
-  { field: 'targeting_rules', label: PROMOTED_FIELDS.rules },
-  { field: 'split', label: PROMOTED_FIELDS.split },
-];
-
-function onOff(value: unknown): string {
+function onOff(value: boolean | null): string {
   return value === true ? 'On' : value === false ? 'Off' : '—';
 }
 
-function percent(value: unknown): string {
+function percent(value: number | null): string {
   return typeof value === 'number' && Number.isFinite(value) ? `${Math.round(value)}%` : '—';
 }
 
-function isNone(value: unknown): boolean {
-  if (value === null || value === undefined) return true;
-  if (Array.isArray(value)) return value.length === 0;
-  if (typeof value === 'object') {
-    const groups = (value as { groups?: unknown }).groups;
-    return Array.isArray(groups) && groups.length === 0;
-  }
-  return false;
-}
-
-function same(a: unknown, b: unknown): boolean {
-  try {
-    return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-  } catch {
-    return false;
-  }
-}
-
 /**
- * What a request changes, field by field, against the settings it was made
- * against: only the fields it sends that differ. Rules and splits are named,
- * never shown: "None", "Set" or "Changed".
+ * What a request changes, field by field, from the summary the API answers:
+ * only the settings it sends with a value other than the one it was made
+ * against. Rules and splits are named, never shown: "None", "Set" or "Changed".
  */
-export function changeRows(request: Pick<ApprovalRequest, 'changes' | 'base'>): ChangeRow[] {
-  const changes = (request.changes ?? {}) as Record<string, unknown>;
-  const base = (request.base ?? {}) as Record<string, unknown>;
+export function changeRows(request: Pick<ApprovalRequest, 'summary'>): ChangeRow[] {
+  const summary = request.summary;
+  if (!summary) return [];
   const rows: ChangeRow[] = [];
-  for (const { field, label: name } of CHANGE_FIELDS) {
-    if (!(field in changes) || same(changes[field], base[field])) continue;
-    if (field === 'is_active') {
-      rows.push({ field, label: name, before: onOff(base[field]), after: onOff(changes[field]) });
-    } else if (field === 'rollout_percentage') {
-      rows.push({ field, label: name, before: percent(base[field]), after: percent(changes[field]) });
-    } else {
-      rows.push({
-        field,
-        label: name,
-        before: isNone(base[field]) ? 'None' : 'Set',
-        after: isNone(changes[field]) ? 'None' : 'Changed',
-      });
-    }
+  if (summary.is_active) {
+    const { before, after } = summary.is_active;
+    rows.push({ field: 'is_active', label: PROMOTED_FIELDS.status, before: onOff(before), after: onOff(after) });
+  }
+  if (summary.rollout_percentage) {
+    const { before, after } = summary.rollout_percentage;
+    rows.push({ field: 'rollout_percentage', label: PROMOTED_FIELDS.rollout, before: percent(before), after: percent(after) });
+  }
+  for (const [field, label] of [
+    ['targeting_rules', PROMOTED_FIELDS.rules],
+    ['split', PROMOTED_FIELDS.split],
+  ] as const) {
+    const change = summary[field];
+    if (!change) continue;
+    rows.push({
+      field,
+      label,
+      before: change.before === 'set' ? 'Set' : 'None',
+      after: change.after === 'set' ? 'Changed' : 'None',
+    });
   }
   return rows;
 }

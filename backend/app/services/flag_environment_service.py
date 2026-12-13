@@ -6,15 +6,19 @@ flags and the ruleset read them through ``flag_environment_reads``.
 
 Production's settings are the flag row and go through ``FeatureFlagService``.
 Staging's and development's are side rows of ``flag_environment_settings``
-(``FlagEnvironmentSetting``), at most one per flag and environment. Nothing
-else in ``backend/app`` writes that table
-(``backend/tests/smoke/test_flag_environment_writers.py``), and its two
+(``FlagEnvironmentSetting``), at most one per flag and environment. Its two
 writers here are called only by routes, which write the audit entry in the
 same transaction:
 
 * :meth:`FlagEnvironmentService.save_environment_setting`: the environment
   PUT and promotion;
 * :func:`turn_off_environment_settings`: bulk archive.
+
+The one other writer is the flag document import
+(``flag_document_import._write_side_rows``), which checks a side row as the
+environment PUT does and writes it in the import's own transaction, with the
+route's entry. Nothing else in ``backend/app`` writes the table
+(``backend/tests/smoke/test_flag_environment_writers.py``).
 
 A write takes the flag row's lock first (:func:`lock_flag`), then its side
 row, and never a rollout schedule's, so two changes of one flag wait for each

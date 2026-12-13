@@ -3,12 +3,15 @@
 Three checks stand between a connector and the network, and each holds on its
 own:
 
-1. **The destination** (:class:`GuardedTransport`): ``https`` on port 443 to a
-   host that is one of the warehouses' published endpoints --
-   ``bigquery.googleapis.com``, ``oauth2.googleapis.com`` or an
-   ``<org>-<account>.snowflakecomputing.com`` name built from a well-formed
-   account identifier.  Anything else is ``destination_not_allowed`` before a
-   name is resolved.
+1. **The destination** (:class:`GuardedTransport`): ``https`` on port 443,
+   with no user information, to a host that is one of the warehouses'
+   published endpoints -- ``bigquery.googleapis.com``,
+   ``oauth2.googleapis.com`` or an ``<org>-<account>.snowflakecomputing.com``
+   name built from a well-formed account identifier.  A connector whose host
+   is the customer's own (a Databricks workspace) is given
+   :func:`exact_host_destination` instead: the same scheme, port and user
+   information check, and exactly that one host.  Anything else is
+   ``destination_not_allowed`` before a name is resolved.
 2. **The resolved address** (:class:`GuardedBackend`, the httpcore network
    backend): the name is resolved once, **every** address it resolves to must
    be public, and the connection is made to one of those checked addresses --
@@ -255,15 +258,40 @@ class GuardedBackend(httpcore.NetworkBackend):
         self._deadline.sleep(seconds)
 
 
-def _check_destination(url: httpx.URL) -> None:
+def _check_scheme_port_userinfo(url: httpx.URL) -> None:
+    """``https``, port 443 and no user information: every destination check's first half."""
     if url.scheme != "https":
         raise WarehouseError(WarehouseErrorCode.DESTINATION_NOT_ALLOWED)
     if url.port not in (None, 443):
         raise WarehouseError(WarehouseErrorCode.DESTINATION_NOT_ALLOWED)
     if url.userinfo:
         raise WarehouseError(WarehouseErrorCode.DESTINATION_NOT_ALLOWED)
+
+
+def _check_destination(url: httpx.URL) -> None:
+    _check_scheme_port_userinfo(url)
     if not is_published_endpoint(url.host):
         raise WarehouseError(WarehouseErrorCode.DESTINATION_NOT_ALLOWED)
+
+
+def exact_host_destination(host: str) -> Callable[[httpx.URL], None]:
+    """A destination check that admits exactly ``host``, over https on port 443.
+
+    For a connector whose host is the customer's own (a Databricks workspace):
+    the scheme, port and user information are checked as for every connector,
+    and the URL's host must equal ``host``.  :func:`is_published_endpoint` is
+    not consulted, so no other connector can reach that host, and this one
+    can reach no other.
+    """
+    if not isinstance(host, str) or not host:
+        raise WarehouseError(WarehouseErrorCode.DESTINATION_NOT_ALLOWED)
+
+    def check(url: httpx.URL) -> None:
+        _check_scheme_port_userinfo(url)
+        if url.host != host:
+            raise WarehouseError(WarehouseErrorCode.DESTINATION_NOT_ALLOWED)
+
+    return check
 
 
 class GuardedTransport(httpx.HTTPTransport):
@@ -471,6 +499,7 @@ __all__ = [
     "OutboundClient",
     "OutboundResponse",
     "Resolver",
+    "exact_host_destination",
     "http_client_timeout",
     "is_published_endpoint",
     "refused_address",

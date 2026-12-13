@@ -20,8 +20,9 @@ sort. The four values the dashboard sends (``frontend/src/services/experiments.t
 answer byte for byte what main answered: ``golden/experiment_list_sort_by.json``
 was captured on main from the rows ``_golden_rows`` writes. The fields added
 to the answer since, #448's ``balance_within`` and #1545's ``visual_config`` and
-``design_etag`` (null for those rows), are inserted where the response schema
-puts them; every other byte is main's.
+``design_etag`` (null for those rows), and #1932's ``coverage_percentage``
+(100 for them), are inserted where the response schema puts them; every other
+byte is main's.
 
 Each test reads only its own rows, by a ``search`` term that only they carry,
 because the test database is shared by the session.
@@ -421,14 +422,21 @@ def _golden_rows(db_session) -> None:
 #: ``split_url_config``. The golden file stays main's bytes.
 ADDED_AFTER = '"split_url_config":null,'
 ADDED_FIELD = '"balance_within":null,"visual_config":null,"design_etag":null,'
+#: #1932's ``coverage_percentage``, 100 for these rows (the column's default),
+#: which ``ExperimentResponse`` declares last, after ``confidence_level``.
+LAST_FIELD = '"confidence_level":0.95}'
+ADDED_LAST = '"confidence_level":0.95,"coverage_percentage":100}'
 
 
 def _main_answer_with_the_added_field(main_answer: str) -> str:
-    """Main's answer with :data:`ADDED_FIELD` inserted once per experiment,
-    where the response schema puts it; every other byte is main's."""
+    """Main's answer with :data:`ADDED_FIELD` and :data:`ADDED_LAST` put in
+    once per experiment, where the response schema puts them; every other
+    byte is main's."""
     assert ADDED_FIELD not in main_answer
     assert main_answer.count(ADDED_AFTER) == len(GOLDEN_ROWS)
-    return main_answer.replace(ADDED_AFTER, ADDED_AFTER + ADDED_FIELD)
+    assert main_answer.count(LAST_FIELD) == len(GOLDEN_ROWS)
+    answer = main_answer.replace(ADDED_AFTER, ADDED_AFTER + ADDED_FIELD)
+    return answer.replace(LAST_FIELD, ADDED_LAST)
 
 
 def _golden_requests() -> Dict[str, Dict[str, str]]:

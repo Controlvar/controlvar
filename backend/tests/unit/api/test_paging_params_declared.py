@@ -59,6 +59,7 @@ CORE_PARAMS: List[Tuple[str, str, str]] = [
     ("limit", "GET", "/api/v1/feature-flags/"),
     ("limit", "GET", "/api/v1/feature-flags/{flag_id}/history"),
     ("limit", "GET", "/api/v1/holdout/all"),
+    ("limit", "GET", "/api/v1/metric-library"),
     ("limit", "GET", "/api/v1/metrics/aggregated"),
     ("limit", "GET", "/api/v1/metrics/errors"),
     ("limit", "GET", "/api/v1/mutual-exclusion-groups"),
@@ -92,8 +93,8 @@ MODULE_PARAMS: List[Tuple[str, str, str]] = [
     ("page_size", "GET", "/api/v1/hipaa/audit-logs"),
 ]
 
-CORE_COUNT = 38
-FULL_COUNT = 40
+CORE_COUNT = 39
+FULL_COUNT = 41
 
 #: The routes not in the document: the flag list's slash-less twin, whose
 #: skip and limit are the list's own.
@@ -171,12 +172,13 @@ def test_the_lists_are_sorted_and_counted():
     for param, _, _ in CORE_PARAMS + MODULE_PARAMS:
         counts[param] += 1
     # The counts the plan measured: the twin adds one skip and one limit.
-    # The approval request list (#2013) adds one limit.
+    # The approval request list (#2013) adds one limit; the metric library's
+    # list (#2213) one limit.
     assert counts == {
         "skip": 10,
         "offset": 2,
         "page": 5,
-        "limit": 21,
+        "limit": 22,
         "page_size": 2,
         "per_page": 0,
     }

@@ -129,7 +129,7 @@ class TestRolloutScheduler:
         stage.trigger_type = TriggerType.MANUAL
         assert scheduler._is_stage_eligible_for_activation(stage, current_time) is False
 
-        # METRIC_BASED trigger (not implemented)
+        # METRIC_BASED trigger, its guardrails' gate closed (the default)
         stage = MagicMock()
         stage.status = RolloutStageStatus.PENDING
         stage.trigger_type = TriggerType.METRIC_BASED
@@ -172,7 +172,7 @@ class TestRolloutScheduler:
         stage.trigger_type = TriggerType.MANUAL
         assert scheduler._is_stage_eligible_for_completion(stage, current_time) is False
 
-        # METRIC_BASED trigger (not implemented)
+        # METRIC_BASED trigger, its guardrails' gate closed (the default)
         stage = MagicMock()
         stage.status = RolloutStageStatus.IN_PROGRESS
         stage.trigger_type = TriggerType.METRIC_BASED

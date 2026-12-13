@@ -7,6 +7,10 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.app.core.stats_engine import ENGINE_VERSION
+from backend.app.schemas.variance_reduction import (
+    WINSORIZATION_FIELD_DESCRIPTION,
+    WinsorizationResult,
+)
 
 
 class PriorFamily(str, enum.Enum):
@@ -232,6 +236,9 @@ class BayesianResultsResponse(BaseModel):
             "decision is null. Older servers compared every metric as a "
             "proportion and do not send this field."
         ),
+    )
+    winsorization: Optional[WinsorizationResult] = Field(
+        None, description=WINSORIZATION_FIELD_DESCRIPTION
     )
     decision: Optional[BayesianDecision] = None
     decision_reason: Optional[Literal["control_mean_zero"]] = Field(

@@ -1,0 +1,392 @@
+# A version-gated rollout rolls itself back (docs/use-cases/version-gated-rollout.md),
+# as its reader follows it (#2381): every step of the page, in the page's
+# order, on the stack demo/setup-local.sh starts (demo-local), with the
+# answer key tests/ground_truth/journeys/version-gated-rollout.toml checked by
+# tests/ground_truth/journey_check.py after each story step the key reads.
+#
+# It runs last in the demo job (file order: demo-guide, demo-shoplab,
+# demo-streampulse-simulator, demo-streampulse, guided-examples, then this),
+# so on a stack where demo-streampulse-simulator has already taken Player v2
+# to 100%. Its first step is the page's reset block: it stops the StreamPulse
+# traffic generator setup-local.sh started (the reset deletes the flag and the
+# app's key, and the generator exits on the first request the API refuses),
+# resets and reseeds StreamPulse without history and with the same app key,
+# which the open app and the generator read (the block refuses an empty key
+# before the reset and a different key after it), and starts the generator
+# again with setup-local.sh's command, its pid in the pid file teardown-local.sh
+# reads. The runner waits only for the block's bash, so the generator,
+# started with nohup and its output appended to its log, keeps running.
+#
+# What it holds:
+# - after the reseed, the rollout scheduler's first pass (every minute here)
+#   completes stage 1, which the seed started two days ago, and leaves stage 2
+#   (it starts tomorrow) pending, with the flag at 5%: polled every 10 s for
+#   up to 180 s before the first check;
+# - each of the key's six api moments, read by the checker the page gives,
+#   with the demo administrator's token and the app's key, ending "N of N
+#   assertions passed" with N the moment's rows (internal-5 9, quarter 8,
+#   rolled-back 9, fixed-build 9, half 9, complete 9);
+# - the rollout story's seven steps, one block each, as the page runs them;
+# - in the app, opened after the reset rewrote .env.local, the Galaxy S10
+#   preset (bucket 5 of the flag): off at 5%, on at 25% after Refresh now,
+#   off again after the rollback, and on by the targeting rule once its app
+#   version is 3.2.1.
+#
+# The waits: the story bounds its own steps; here step 3 has up to 5 rounds of
+# 90 s, step 4 up to two of the monitor's passes or 6 minutes without one
+# (which a pass restarts), and step 6 up to 16 minutes for the error rate to
+# fall back. The plan moment (the adoption curve) is not walked: a history
+# plan needs the stack's exclusion group, and the key's unit tests hold it.
+#
+# Expectations written on 2026-11-29 from the page, the key, the story
+# (demo/streampulse/simulator/rollout_story.py), the seed
+# (backend/scripts/seed_streampulse.py) and the app's source, before the
+# first run.
+guide: use-cases/version-gated-rollout.md
+stack: demo-local
+profile: full
+video: false
+written: 2026-11-29
+steps:
+  - id: reset
+    doc: before-you-start
+    do:
+      run:
+        command: |
+          pid="$(cat demo/.pids/streampulse-simulator.pid)"
+          if ps -o args= -p "$pid" | grep -qF demo/streampulse/simulator/traffic.py; then kill "$pid"; fi
+          while ps -o args= -p "$pid" | grep -qF demo/streampulse/simulator/traffic.py; do sleep 1; done
+          STREAMPULSE_API_KEY="$(cat demo/streampulse/.api_key)"
+          export STREAMPULSE_API_KEY
+          test -n "$STREAMPULSE_API_KEY" || exit 1
+          python backend/scripts/seed_streampulse.py --reset
+          python backend/scripts/seed_streampulse.py --no-history
+          test "$(cat demo/streampulse/.api_key)" = "$STREAMPULSE_API_KEY" || exit 1
+          nohup python demo/streampulse/simulator/traffic.py --rate 3 >> demo/.logs/streampulse-simulator.log 2>&1 &
+          printf '%s\n' "$!" > demo/.pids/streampulse-simulator.pid
+          kill -0 "$(cat demo/.pids/streampulse-simulator.pid)"
+        up_to_seconds: 300
+    expect:
+      exit: 0
+      output:
+        - Resetting StreamPulse data...
+        - StreamPulse Seeding Complete!
+    fail: StreamPulse is not reset and seeded again with the same app key, or its traffic generator is not running again afterwards
+  - id: flag
+    doc: start
+    do:
+      api:
+        method: GET
+        path: /api/v1/feature-flags/?search=streampulse_player_v2
+        as: admin
+    expect:
+      status: 200
+      json:
+        total: 1
+        items.0.key: streampulse_player_v2
+        items.0.status: active
+        items.0.rollout_percentage: 5
+    save:
+      flag-id:
+        path: items.0.id
+    fail: the reseeded Player v2 flag is not on at 5%
+  - id: stage-1-completed
+    doc: start
+    do:
+      api:
+        method: GET
+        path: /api/v1/rollout-schedules/?feature_flag_id={{flag-id}}
+        as: admin
+    poll:
+      up_to_seconds: 180
+      every_seconds: 10
+    expect:
+      status: 200
+      json:
+        total: 1
+        items.0.status: active
+        items.0.stages.0.target_percentage: 5
+        items.0.stages.0.status: completed
+        items.0.stages.1.target_percentage: 25
+        items.0.stages.1.status: pending
+    fail: the rollout scheduler does not complete the seeded stage 1 and leave stage 2 pending within 180 s of the reseed
+  - id: app
+    doc: open-the-app
+    do:
+      open: http://localhost:3300
+    expect:
+      status: 200
+      aria: |
+        - banner:
+          - heading "StreamPulse" [level=1]
+        - main:
+          - region "Device":
+            - heading "Device" [level=2]
+            - group "Presets"
+          - region "Powered by Controlvar":
+            - heading "Powered by Controlvar" [level=2]
+            - region "Feature flags"
+    fail: StreamPulse does not answer at the page's address with its Device and Powered by Controlvar panels
+  - id: check-internal-5
+    doc: employees-and-5
+    do:
+      run:
+        command: |
+          export CONTROLVAR_JOURNEY_TOKEN="$(curl -s -X POST localhost:8000/api/v1/auth/login -H 'content-type: application/json' -d '{"email":"admin@demo.com","password":"Demo1234!"}' | jq -r .access_token)"
+          export CONTROLVAR_JOURNEY_API_KEY="$(cat demo/streampulse/.api_key)"
+          python tests/ground_truth/journey_check.py tests/ground_truth/journeys/version-gated-rollout.toml --moment internal-5 --api-url http://localhost:8000 --profile full
+        up_to_seconds: 240
+    expect:
+      exit: 0
+      output:
+        - 9 of 9 assertions passed
+    fail: the stack is not at the answer key's internal-5 moment
+  - id: story-step-1
+    doc: employees-and-5
+    do:
+      run:
+        command: python demo/streampulse/simulator/rollout_story.py --step 1
+        up_to_seconds: 120
+    expect:
+      exit: 0
+      output:
+        - Step 1/7
+        - rollback to 5%; automatic rollbacks globally ON
+    fail: the story's step 1 does not sign in and print the flag, its schedule and its safety configuration
+  - id: android-12-off
+    doc: android-12-phone
+    do:
+      click:
+        role: radio
+        name: Galaxy S10 · Android 12 · US · premium · app 3.1.0
+    expect:
+      aria: |
+        - main:
+          - region "Device":
+            - group "Presets":
+              - radio "Galaxy S10 · Android 12 · US · premium · app 3.1.0" [checked]
+          - region "Powered by Controlvar":
+            - region "Feature flags":
+              - list:
+                - listitem:
+                  - text: Player v2 · gradual rollout + safety
+                  - code: streampulse_player_v2
+                  - text: "off: outside the rollout % off"
+    fail: the panel does not say the Galaxy S10 preset is outside Player v2's 5% rollout
+  - id: story-step-2
+    doc: quarter
+    do:
+      run:
+        command: python demo/streampulse/simulator/rollout_story.py --step 2
+        up_to_seconds: 120
+    expect:
+      exit: 0
+      output:
+        - Step 2/7
+        - Rollout 5% → 25%
+    fail: the story's step 2 does not advance the schedule to stage 2 and the flag from 5% to 25%
+  - id: check-quarter
+    doc: quarter
+    do:
+      run:
+        command: |
+          export CONTROLVAR_JOURNEY_TOKEN="$(curl -s -X POST localhost:8000/api/v1/auth/login -H 'content-type: application/json' -d '{"email":"admin@demo.com","password":"Demo1234!"}' | jq -r .access_token)"
+          export CONTROLVAR_JOURNEY_API_KEY="$(cat demo/streampulse/.api_key)"
+          python tests/ground_truth/journey_check.py tests/ground_truth/journeys/version-gated-rollout.toml --moment quarter --api-url http://localhost:8000 --profile full
+        up_to_seconds: 120
+    expect:
+      exit: 0
+      output:
+        - 8 of 8 assertions passed
+    fail: the stack is not at the answer key's quarter moment
+  - id: android-12-on
+    doc: android-12-phone-in
+    do:
+      click:
+        role: button
+        name: Refresh now
+    expect:
+      aria: |
+        - main:
+          - region "Device":
+            - group "Presets":
+              - radio "Galaxy S10 · Android 12 · US · premium · app 3.1.0" [checked]
+          - region "Powered by Controlvar":
+            - region "Feature flags":
+              - list:
+                - listitem:
+                  - text: Player v2 · gradual rollout + safety
+                  - code: streampulse_player_v2
+                  - text: "on: inside the rollout % on"
+    fail: after Refresh now the panel does not say the Galaxy S10 preset is inside Player v2's 25% rollout
+  - id: story-step-3
+    doc: incident
+    do:
+      run:
+        command: python demo/streampulse/simulator/rollout_story.py --step 3
+        up_to_seconds: 720
+    expect:
+      exit: 0
+      output:
+        - Step 3/7
+        - error_rate is above the 5% critical threshold — the flag is now CRITICAL.
+    fail: the story's crash incident does not make the flag's safety check critical within its 5 rounds
+  - id: story-step-4
+    doc: rolled-back
+    do:
+      run:
+        command: python demo/streampulse/simulator/rollout_story.py --step 4
+        up_to_seconds: 900
+    expect:
+      exit: 0
+      output:
+        - Step 4/7
+    fail: the story's step 4 does not end with the flag rolled back to 5%
+  - id: check-rolled-back
+    doc: rolled-back
+    do:
+      run:
+        command: |
+          export CONTROLVAR_JOURNEY_TOKEN="$(curl -s -X POST localhost:8000/api/v1/auth/login -H 'content-type: application/json' -d '{"email":"admin@demo.com","password":"Demo1234!"}' | jq -r .access_token)"
+          export CONTROLVAR_JOURNEY_API_KEY="$(cat demo/streampulse/.api_key)"
+          python tests/ground_truth/journey_check.py tests/ground_truth/journeys/version-gated-rollout.toml --moment rolled-back --api-url http://localhost:8000 --profile full
+        up_to_seconds: 120
+    expect:
+      exit: 0
+      output:
+        - 9 of 9 assertions passed
+    fail: the stack is not at the answer key's rolled-back moment
+  - id: android-12-off-again
+    doc: android-12-phone-out
+    do:
+      click:
+        role: button
+        name: Refresh now
+    expect:
+      aria: |
+        - main:
+          - region "Device":
+            - group "Presets":
+              - radio "Galaxy S10 · Android 12 · US · premium · app 3.1.0" [checked]
+          - region "Powered by Controlvar":
+            - region "Feature flags":
+              - list:
+                - listitem:
+                  - text: Player v2 · gradual rollout + safety
+                  - code: streampulse_player_v2
+                  - text: "off: outside the rollout % off"
+    fail: after the rollback to 5% the panel does not say the Galaxy S10 preset is outside Player v2's rollout again
+  - id: story-step-5
+    doc: fixed-build
+    do:
+      run:
+        command: python demo/streampulse/simulator/rollout_story.py --step 5
+        up_to_seconds: 120
+    expect:
+      exit: 0
+      output:
+        - Step 5/7
+        - "Added rule: app_version semver_gte 3.2.1 → 100% (kept: employee equals true)"
+    fail: the story's step 5 does not add the app_version semver_gte 3.2.1 rule beside the employee rule
+  - id: check-fixed-build
+    doc: fixed-build
+    do:
+      run:
+        command: |
+          export CONTROLVAR_JOURNEY_TOKEN="$(curl -s -X POST localhost:8000/api/v1/auth/login -H 'content-type: application/json' -d '{"email":"admin@demo.com","password":"Demo1234!"}' | jq -r .access_token)"
+          export CONTROLVAR_JOURNEY_API_KEY="$(cat demo/streampulse/.api_key)"
+          python tests/ground_truth/journey_check.py tests/ground_truth/journeys/version-gated-rollout.toml --moment fixed-build --api-url http://localhost:8000 --profile full
+        up_to_seconds: 120
+    expect:
+      exit: 0
+      output:
+        - 9 of 9 assertions passed
+    fail: the stack is not at the answer key's fixed-build moment
+  - id: app-version
+    doc: android-12-phone-fixed
+    do:
+      fill:
+        label: App version
+        value: 3.2.1
+    expect:
+      aria: |
+        - main:
+          - region "Device":
+            - form "Custom device":
+              - textbox "App version": 3.2.1
+              - button "Apply device"
+    fail: there is no App version field to change
+  - id: apply-device
+    doc: android-12-phone-fixed
+    do:
+      click:
+        role: button
+        name: Apply device
+    expect:
+      aria: |
+        - main:
+          - region "Device":
+            - form "Custom device":
+              - textbox "App version": 3.2.1
+          - region "Powered by Controlvar":
+            - region "Feature flags":
+              - list:
+                - listitem:
+                  - text: Player v2 · gradual rollout + safety
+                  - code: streampulse_player_v2
+                  - text: "on: matched a targeting rule on"
+    fail: the Galaxy S10 on app version 3.2.1 does not get Player v2 by the fixed-build rule in the app
+  - id: story-step-6
+    doc: half
+    do:
+      run:
+        command: python demo/streampulse/simulator/rollout_story.py --step 6
+        up_to_seconds: 1200
+    expect:
+      exit: 0
+      output:
+        - Step 6/7
+        - Resumed the rollout schedule (the rollback in step 4 paused it).
+        - "% → 50%"
+    fail: the story's step 6 does not resume the paused schedule and take the flag to 50% once it is healthy
+  - id: check-half
+    doc: half
+    do:
+      run:
+        command: |
+          export CONTROLVAR_JOURNEY_TOKEN="$(curl -s -X POST localhost:8000/api/v1/auth/login -H 'content-type: application/json' -d '{"email":"admin@demo.com","password":"Demo1234!"}' | jq -r .access_token)"
+          export CONTROLVAR_JOURNEY_API_KEY="$(cat demo/streampulse/.api_key)"
+          python tests/ground_truth/journey_check.py tests/ground_truth/journeys/version-gated-rollout.toml --moment half --api-url http://localhost:8000 --profile full
+        up_to_seconds: 120
+    expect:
+      exit: 0
+      output:
+        - 9 of 9 assertions passed
+    fail: the stack is not at the answer key's half moment
+  - id: story-step-7
+    doc: complete
+    do:
+      run:
+        command: python demo/streampulse/simulator/rollout_story.py --step 7
+        up_to_seconds: 120
+    expect:
+      exit: 0
+      output:
+        - Step 7/7
+        - Rollout is now 100%
+        - Removed the targeting rules
+    fail: the story's step 7 does not take the flag to 100%, complete the schedule and remove the rules
+  - id: check-complete
+    doc: complete
+    do:
+      run:
+        command: |
+          export CONTROLVAR_JOURNEY_TOKEN="$(curl -s -X POST localhost:8000/api/v1/auth/login -H 'content-type: application/json' -d '{"email":"admin@demo.com","password":"Demo1234!"}' | jq -r .access_token)"
+          export CONTROLVAR_JOURNEY_API_KEY="$(cat demo/streampulse/.api_key)"
+          python tests/ground_truth/journey_check.py tests/ground_truth/journeys/version-gated-rollout.toml --moment complete --api-url http://localhost:8000 --profile full
+        up_to_seconds: 120
+    expect:
+      exit: 0
+      output:
+        - 9 of 9 assertions passed
+    fail: the stack is not at the answer key's complete moment
