@@ -7,11 +7,22 @@ Computes live experiment result snapshots for broadcasting to WebSocket subscrib
 import functools
 import logging
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from backend.app.core.scheduler_tick import run_in_worker
+from backend.app.services.mean_arms import (
+    prepare_mean_arms,
+    reads_values,
+    welch_arms,
+    winsorization_dict,
+    winsorization_without_arms,
+)
 
 logger = logging.getLogger(__name__)
+
+#: The level of each arm's interval in a mean metric's live comparison; the
+#: snapshot reports no interval, and the p-values do not depend on it.
+LIVE_ALPHA = 0.05
 
 
 class ResultsStreamingService:
@@ -35,6 +46,9 @@ class ResultsStreamingService:
             "experiment_id": str,
             "timestamp": ISO string,
             "status": "active" | "paused" | "completed" | "draft",
+            "metric_name": str | null,
+            "analysis": "proportion" | "mean",
+            "winsorization": object | null,
             "variants": [
                 {
                     "key": str,
@@ -42,6 +56,7 @@ class ResultsStreamingService:
                     "participant_count": int,
                     "conversion_count": int,
                     "conversion_rate": float,
+                    "mean": float,             # only when analysis is "mean"
                     "relative_lift": float,
                     "p_value": float | null,
                     "is_control": bool
@@ -51,6 +66,21 @@ class ResultsStreamingService:
             "days_running": int | null,
             "is_significant": bool
         }
+
+        ``conversion_count`` and ``conversion_rate`` are always the users who
+        sent the metric's event and their share.  For a conversion metric
+        (``analysis`` ``"proportion"``) ``relative_lift`` and ``p_value`` are
+        on that share, by a pooled two-proportion z-test.  For a revenue,
+        count, duration or custom metric (``"mean"``) each variant's ``mean``
+        is its mean per assigned user, from the values ``/results`` reads
+        (``mean_arms.prepare_mean_arms``, the conversion window included), and
+        ``relative_lift`` and ``p_value`` are on those means, by Welch's
+        t-test (``mean_arms.welch_arms``).  Either test is unadjusted, and
+        ``is_significant`` is a treatment's p-value below 0.05.
+        ``winsorization`` is what winsorization did to those values, capped
+        at the cap of the snapshot's own arms
+        (``mean_arms.WinsorizationOutcome.as_dict``); null for a conversion
+        metric and when the experiment does not store the method.
 
         Returns a skeleton snapshot with 0 counts if the experiment is not found
         or if metrics data is unavailable.
@@ -120,7 +150,10 @@ class ResultsStreamingService:
             days_running = max(0, delta.days)
 
         # Build variant results
-        variants_data = self._compute_variant_results(experiment_id, experiment, db)
+        extras: Dict[str, Any] = {}
+        metric_name, analysis, variants_data = self._compute_variant_results(
+            experiment_id, experiment, db, extras
+        )
 
         total_participants = sum(v["participant_count"] for v in variants_data)
 
@@ -136,6 +169,9 @@ class ResultsStreamingService:
             "experiment_id": experiment_id,
             "timestamp": now_iso,
             "status": status_str,
+            "metric_name": metric_name,
+            "analysis": analysis,
+            "winsorization": extras.get("winsorization"),
             "variants": variants_data,
             "total_participants": total_participants,
             "days_running": days_running,
@@ -143,19 +179,28 @@ class ResultsStreamingService:
         }
 
     def _compute_variant_results(
-        self, experiment_id: str, experiment: Any, db: Any
-    ) -> List[dict]:
+        self,
+        experiment_id: str,
+        experiment: Any,
+        db: Any,
+        extras: Optional[Dict[str, Any]] = None,
+    ) -> Tuple[Optional[str], str, List[dict]]:
         """
         Query assignment and event counts per variant.
 
-        Returns a list of variant result dicts. Gracefully handles missing
-        assignments/events tables by returning 0 counts.
+        Returns the metric's name (None with no metric), how it is compared
+        (``"proportion"`` or ``"mean"``) and the variant result dicts.  When
+        the count queries fail, a conversion metric's rows read 0 counts; a
+        mean metric's values are still read, and a failure there makes the
+        caller answer the error snapshot.  For a mean metric, ``extras``
+        (when given) receives the snapshot's ``winsorization``.
         """
         from sqlalchemy import func
 
         variants = experiment.variants or []
         if not variants:
-            return []
+            return None, "proportion", []
+        primary_metric = None
 
         # Try to pull per-variant counts from DB
         try:
@@ -196,6 +241,107 @@ class ResultsStreamingService:
             assignment_map = {}
             conversion_map = {}
 
+        metric_name = getattr(primary_metric, "name", None)
+        if reads_values(primary_metric):
+            rows, winsorization = self._mean_variant_results(
+                experiment, primary_metric, db, assignment_map, conversion_map
+            )
+            if extras is not None:
+                extras["winsorization"] = winsorization
+            return metric_name, "mean", rows
+        return (
+            metric_name,
+            "proportion",
+            self._proportion_variant_results(variants, assignment_map, conversion_map),
+        )
+
+    @staticmethod
+    def _mean_variant_results(
+        experiment: Any,
+        metric: Any,
+        db: Any,
+        assignment_map: Dict[str, int],
+        conversion_map: Dict[str, int],
+    ) -> Tuple[List[dict], Optional[Dict[str, Any]]]:
+        """A revenue, count, duration or custom metric's variants: each one's
+        mean per assigned user, and each treatment's ``relative_lift`` and
+        ``p_value`` on the means by Welch's t-test (unadjusted); and the
+        ``winsorization`` object of the values read (with no control, none
+        is read and it says so; None when the experiment does not store the
+        method)."""
+        from backend.app.services.analysis_service import AnalysisService
+
+        variants = experiment.variants
+        counts = [
+            {
+                "variant_id": v.id,
+                "variant_name": v.name,
+                "is_control": bool(v.is_control),
+                "sample_size": assignment_map.get(str(v.id), 0),
+                "conversions": conversion_map.get(str(v.id), 0),
+            }
+            for v in variants
+        ]
+        if not any(row["is_control"] for row in counts):
+            return [
+                ResultsStreamingService._row(
+                    v, row["sample_size"], row["conversions"], 0.0, None, mean=None
+                )
+                for v, row in zip(variants, counts)
+            ], winsorization_dict(winsorization_without_arms(experiment))
+        prepared = prepare_mean_arms(AnalysisService(db), experiment, metric, counts)
+        arms = welch_arms(prepared, LIVE_ALPHA)
+        control = next(arm for arm in arms if arm.variant.is_control)
+        results: List[dict] = []
+        for v, row, arm in zip(variants, counts, arms):
+            if arm.variant.is_control or control.mean == 0:
+                relative_lift = 0.0
+            else:
+                relative_lift = arm.difference / abs(control.mean)
+            results.append(
+                ResultsStreamingService._row(
+                    v,
+                    row["sample_size"],
+                    row["conversions"],
+                    relative_lift,
+                    arm.p_value,
+                    mean=arm.mean,
+                )
+            )
+        return results, winsorization_dict(prepared.winsorization)
+
+    @staticmethod
+    def _row(
+        variant: Any,
+        participants: int,
+        conversions: int,
+        relative_lift: float,
+        p_value: Optional[float],
+        *,
+        mean: Optional[float],
+    ) -> dict:
+        """One variant's entry of a mean metric's snapshot."""
+        rate = conversions / participants if participants > 0 else 0.0
+        return {
+            "key": variant.name.lower().replace(" ", "_"),
+            "name": variant.name,
+            "participant_count": participants,
+            "conversion_count": conversions,
+            "conversion_rate": round(rate, 6),
+            "mean": mean if mean is not None else 0.0,
+            "relative_lift": round(relative_lift, 6),
+            "p_value": p_value,
+            "is_control": bool(variant.is_control),
+        }
+
+    def _proportion_variant_results(
+        self,
+        variants: List[Any],
+        assignment_map: Dict[str, int],
+        conversion_map: Dict[str, int],
+    ) -> List[dict]:
+        """A conversion metric's variants, on the share of users who sent the
+        metric's event, with a pooled two-proportion z-test."""
         # Identify control variant for lift calculation
         control_rate: Optional[float] = None
         control_participants = 0

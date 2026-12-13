@@ -94,6 +94,15 @@ by = [
 ]
 
 [[unit]]
+text = "For a revenue, count, duration or custom metric the differences are of the means per user, the test is Cochran's Q over them, each weighted by one over Welch's variance of it, and a segment is tested only when at least 20 of its users in each arm have a value."
+by = [
+    "test:backend/tests/unit/services/test_breakdown_of_a_mean.py::test_cochrans_q_on_the_segments_equals_the_reference",
+    "test:backend/tests/unit/services/test_breakdown_of_a_mean.py::test_the_flag_is_cochrans_q_on_the_means_not_a_test_of_the_shares",
+    "test:backend/tests/unit/services/test_breakdown_of_a_mean.py::test_a_segment_below_the_floor_is_not_tested",
+    "test:backend/tests/unit/stats_validation/test_mean_hte_false_positive_rate.py::test_a_null_is_flagged_at_most_alpha",
+]
+
+[[unit]]
 text = "With fewer than two such segments it never flags, so no flag means either that the segments' effects look alike or that there was too little data to tell."
 by = [
     "test:backend/tests/unit/services/test_hte_detection.py::test_too_little_to_test_is_false_without_a_warning",
@@ -188,8 +197,10 @@ text = "The events you track then need no properties."
 by = ["test:backend/tests/integration/api/test_breakdown_one_segment_per_user.py::test_the_sdk_path_puts_each_converter_in_its_assignment_context_segment"]
 
 [[unit]]
-text = "The dashboard's Breakdowns tab offers platform, country and user_tier; any other key works through the API."
+text = "The dashboard's Breakdowns tab offers platform, country and user_tier, and on a visual experiment the website details instead; any other key works through the API."
 by = [
+    "test:frontend/src/tests/components/WebsiteBreakdowns.test.tsx::a visual experiment offers exactly the website details, by their names, in the dashboard's order",
+    "test:frontend/src/tests/components/WebsiteBreakdowns.test.tsx::any other experiment offers what it always did, and no website detail",
     "test:frontend/src/tests/components/ResultsDashboard.test.tsx::fetches breakdown and renders SegmentComparisonTable when a dimension is selected",
     "test:frontend/src/tests/components/ResultsDashboard.test.tsx::calls getResults with breakdown param when a dimension is selected",
     "test:frontend/src/tests/components/BreakdownSelector.test.tsx::calls onChange with the dimension string when a dimension is selected",
@@ -354,10 +365,52 @@ text = "The control's p_value is null; every other variant's is Fisher's exact t
 by = ["test:backend/tests/integration/api/test_breakdown_one_segment_per_user.py::test_each_segment_is_tested_with_fishers_exact_test"]
 
 [[unit]]
-text = "The breakdown also carries has_heterogeneous_effects and hte_warning."
+text = "The breakdown also carries has_heterogeneous_effects and hte_warning, metric_id, the metric its rows read, and analysis, proportion here."
 by = [
     "test:backend/tests/unit/api/test_dimensional_analysis_api.py::TestBreakdownQueryParam::test_hte_detected_sets_flag_and_warning",
     "test:backend/tests/unit/api/test_dimensional_analysis_api.py::TestBreakdownQueryParam::test_no_hte_sets_flag_false_and_warning_none",
+    "test:backend/tests/integration/api/test_unfiltered_results_pinned.py::test_the_breakdown_names_are_all_that_moved_from_1_18_0",
+]
+
+[[unit]]
+text = "A revenue, count, duration or custom metric"
+by = ["exempt:label"]
+
+[[unit]]
+text = "For such a metric analysis is mean."
+by = ["test:backend/tests/integration/api/test_revenue_breakdown_mean_per_user.py::test_a_revenue_metric_breakdown_is_its_mean_per_user"]
+
+[[unit]]
+text = "Each variant's mean is its mean per assigned user in the segment, a user with no value counting 0, from the values the results read for the metric, the conversion window included."
+by = [
+    "test:backend/tests/integration/api/test_revenue_breakdown_mean_per_user.py::test_a_revenue_metric_breakdown_is_its_mean_per_user",
+    "test:backend/tests/unit/services/test_breakdown_of_a_mean.py::test_each_segment_reads_its_users_values",
+    "test:backend/tests/integration/api/test_metric_window_results.py::test_every_view_counts_the_window_for_a_revenue_primary",
+]
+
+[[unit]]
+text = "So for every variant the segments' sample_size times mean add up to the results' sample_size times mean."
+by = [
+    "test:backend/tests/unit/services/test_breakdown_of_a_mean.py::test_each_segment_reads_its_users_values",
+    "test:backend/tests/integration/api/test_metric_window_results.py::test_every_view_counts_the_window_for_a_revenue_primary",
+]
+
+[[unit]]
+text = "Its confidence_interval is the t interval of that mean at the adjusted threshold, and each treatment's p_value is Welch's t-test against the control in the same segment; both are null with fewer than 2 users or when no value differs."
+by = [
+    "test:backend/tests/unit/services/test_breakdown_of_a_mean.py::test_each_treatment_is_welchs_t_test_against_its_segment_control",
+    "test:backend/tests/unit/services/test_live_snapshot_of_a_mean.py::test_there_is_no_p_value_below_2_users_or_when_no_value_differs",
+]
+
+[[unit]]
+text = "conversions stays the users who sent the metric's event."
+by = ["test:backend/tests/integration/api/test_revenue_breakdown_mean_per_user.py::test_a_revenue_metric_breakdown_is_its_mean_per_user"]
+
+[[unit]]
+text = "The Breakdowns tab heads the column with the metric's value per user, such as Revenue per user."
+by = [
+    "test:frontend/src/tests/components/SegmentComparisonTable.mean.test.tsx::heads the column with the metric's per-user label and shows amounts (C1)",
+    "test:frontend/src/tests/components/WebsiteBreakdowns.test.tsx::heads the values with the metric's per-user label and shows amounts, over every group and one",
 ]
 
 [[unit]]
@@ -374,6 +427,13 @@ by = [
     "test:backend/tests/integration/api/test_breakdown_one_segment_per_user.py::test_users_without_a_value_are_counted_under_unknown",
     "test:backend/tests/integration/api/test_breakdown_one_segment_per_user.py::test_the_segmented_results_keep_their_keys",
     "test:backend/tests/unit/services/test_breakdown_reads.py::test_a_draft_experiment_has_no_segmented_results",
+]
+
+[[unit]]
+text = "A revenue, count, duration or custom metric also carries analysis mean, and its variants mean, their mean per assigned user in the segment, as in the breakdown; a conversion metric's entries are unchanged."
+by = [
+    "test:backend/tests/integration/api/test_revenue_breakdown_mean_per_user.py::test_segmented_results_give_the_same_mean_per_user",
+    "test:backend/tests/integration/api/test_metric_window_results.py::test_every_view_counts_the_window_for_a_revenue_primary",
 ]
 
 [[unit]]
@@ -707,4 +767,14 @@ text = "On the results page, the Breakdowns tab of such an experiment lists its 
 by = [
     "test:frontend/src/tests/pages/results-balanced-groups.test.tsx::lists Platform (balanced) first and chooses it, from the balanced-groups route",
     "test:frontend/src/tests/pages/results-balanced-groups.test.tsx::another dimension reads /results?breakdown= as before, and the balanced groups can be chosen again",
+]
+
+[[unit]]
+text = "When the experiment stores the method winsorization, every segment's values are capped at the experiment's cap, so the rows still add up to the capped results, and the breakdown's winsorization (and each mean metric's in /segmented-results) says how (see Winsorization); it is null otherwise."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_only_the_method_turns_it_on",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_without_the_method_every_view_gives_the_previous_engines_answer",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_without_the_method_no_view_is_capped",
 ]

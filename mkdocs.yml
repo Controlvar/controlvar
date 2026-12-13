@@ -126,6 +126,9 @@ nav:
   - Balance the Split Within Groups (beta): guides/balance-within-groups.md
   - Link Ids at Sign-In (beta): guides/identity.md
   - Live Results Streaming: websocket-streaming.md
+- Use cases:
+  - A Version-Gated Rollout Rolls Itself Back: use-cases/version-gated-rollout.md
+  - "One-Page Checkout: CUPED Narrows the Interval on a Small Sample": use-cases/one-page-checkout.md
 - LLM / AI Model Evaluation:
   - Overview: llm-evaluation/overview.md
   - Quick Start: llm-evaluation/quickstart.md
@@ -175,6 +178,7 @@ nav:
   - Environment Variables: getting-started/environment-setup.md
   - Users' Addresses Behind a Proxy: self-hosting/proxies.md
   - Database Migrations: self-hosting/migrations.md
+  - Data Retention (beta): self-hosting/data-retention.md
   - Releases & Image Verification: self-hosting/releases.md
   - Upgrading to Controlvar: self-hosting/upgrading-to-controlvar.md
   - Monitoring: self-hosting/monitoring.md

@@ -39,14 +39,14 @@ Superusers (`is_superuser=True`) pass every permission check.
 
 | Permission | What a custom role or direct grant of it allows |
 |---|---|
-| `experiment (create)` | Create and clone experiments, including through LLM experiments. Also: read the global holdout, and manage exclusion groups (list, create, view, change other than their status, add and remove experiments). Create segments. |
-| `experiment (read)` | Every built-in role already has it. |
-| `experiment (update)` | Change, schedule, start, pause, complete, archive and annotate any experiment; trigger a bandit update; change LLM experiments; change segments and their members; in the full profile, write the real-time counters. |
+| `experiment (create)` | Create and clone experiments, including through LLM experiments. Also: read the global holdout, and manage exclusion groups (list, create, view, change other than their status, add and remove experiments). Create segments and library metrics (beta), including the segments a flag document import creates (beta). |
+| `experiment (read)` | Every built-in role already has it. It reads a library metric and which experiments' metrics were copied from it (beta) too. |
+| `experiment (update)` | Change, schedule, start, pause, complete, archive and annotate any experiment; trigger a bandit update; change LLM experiments; change segments and their members, including the segments a flag document import replaces (beta); change, archive and restore library metrics (beta); with `feature_flag (update)`, export every flag and segment as one document (beta); in the full profile, write the real-time counters. |
 | `experiment (delete)` | Delete draft experiments, and archive segments. |
-| `experiment (list)` | Every built-in role already has it. |
-| `feature_flag (create)` | Create flags. |
+| `experiment (list)` | Every built-in role already has it. It lists the metric library (beta) too. |
+| `feature_flag (create)` | Create flags, including the flags a flag document import creates; it is enough to import a flag document (beta). |
 | `feature_flag (read)` | Every built-in role already has it. |
-| `feature_flag (update)` | Change any flag: on and off, targeting, values, rollout and rollout schedules, including bulk toggle, and its settings in each environment and promoting them (beta). Also: create and use server-side SDK keys (API keys with the `sdk:ruleset` scope); assigning users in a batch with such a key also needs `experiment (update)`. |
+| `feature_flag (update)` | Change any flag: on and off, targeting, values, rollout and rollout schedules, including bulk toggle, and its settings in each environment and promoting them (beta). It does not let anyone approve a change that an environment holds for approval. Also: create and use server-side SDK keys (API keys with the `sdk:ruleset` scope); assigning users in a batch with such a key also needs `experiment (update)`. With `experiment (update)`, export every flag and segment as one document (beta). Import a flag document and replace the flags it names (beta). |
 | `feature_flag (delete)` | Delete any flag. |
 | `feature_flag (list)` | Every built-in role already has it. |
 | `audit_log (read)` | Read the audit log, including other users' entries, its statistics and each item's history. Without it, Developer and Viewer users read only their own entries. It does not give the compliance audit events, reports or exports. |
@@ -56,6 +56,8 @@ Superusers (`is_superuser=True`) pass every permission check.
 A custom role or direct grant holds only the eleven permissions above and only adds to the built-in role. Whatever a user's roles and grants hold, these stay with the built-in role or the superuser flag:
 
 - **Administration:** managing users; defining custom roles, assigning them and making grants (ADMIN); other users' API keys; creating, activating and ending global holdouts, and archiving or unarchiving exclusion groups (ADMIN); erasing one app user's data (superuser); safety settings; and the optional modules' administration (ETL, HIPAA, integrations, SSO, resetting counters).
+- **Approving flag changes:** approving or rejecting an approval request follows the environment's approver role and the superuser flag, and nobody does it to their own request. Cancelling one is the requester's, or a superuser's. See [Approvals](../feature-flags/environments.md#approvals-beta).
+- **The approval setting:** whether an environment requires approval for flag changes, and who approves there, is changed by a superuser.
 - **The compliance audit trail:** the compliance audit events (`GET /api/v1/compliance/audit-events`) and reports (`GET /api/v1/compliance/reports/{standard}`) need ADMIN or ANALYST, and the compliance export (`GET /api/v1/compliance/export`) needs ADMIN; a superuser reads all three. `audit_log (read)` reads the audit log, not this trail.
 - **Other built-in-role decisions:** the split-URL preview, interaction analysis, notifications and the warehouse analysis roles.
 

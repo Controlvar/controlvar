@@ -710,15 +710,15 @@ def test_no_uses_step_passes_an_arn_or_an_image_in_its_with_block(path):
 @pytest.mark.parametrize(
     "with_block, leaks_expected",
     [
-        ({"slack-message": "to `${{ inputs.task_definition_arn }}`"}, True),
+        ({"payload": "to `${{ inputs.task_definition_arn }}`"}, True),
         (
-            {"slack-message": "`${{ inputs.dashboard_task_definition_arn || 'x' }}`"},
+            {"payload": "`${{ inputs.dashboard_task_definition_arn || 'x' }}`"},
             True,
         ),
-        ({"slack-message": "`${{ steps.target.outputs.arn }}`"}, True),
-        ({"slack-message": "`${{ steps.web-image.outputs.image }}`"}, True),
+        ({"payload": "`${{ steps.target.outputs.arn }}`"}, True),
+        ({"payload": "`${{ steps.web-image.outputs.image }}`"}, True),
         ({"image": "${{ env.DASHBOARD_IMAGE }}"}, True),
-        ({"slack-message": "`${{ steps.shown.outputs.target }}`"}, False),
+        ({"payload": "`${{ steps.shown.outputs.target }}`"}, False),
         ({"role-to-assume": "${{ secrets.AWS_ROLE_ARN }}"}, False),
         (
             {
@@ -757,7 +757,7 @@ def test_the_slack_steps_get_family_revision_from_a_full_arn(tmp_path):
     ]
     assert len(slack) == 2
     assert all(
-        "steps.shown.outputs.target" in step["with"]["slack-message"] for step in slack
+        "steps.shown.outputs.target" in step["with"]["payload"] for step in slack
     )
 
 

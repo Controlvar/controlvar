@@ -43,6 +43,7 @@ IMAGES = [
     "experimently-api:scan-full",
     "experimently-web:scan-core",
     "experimently-web:scan-full",
+    "controlvar-relay:scan",
 ]
 
 BACKEND_STEP = "Scan the backend tree for credentials"
@@ -426,13 +427,13 @@ def check_single(harness: Harness, script: str, target: str, label: str) -> List
 
 
 def check_image_loop(harness: Harness, script: str) -> List[str]:
-    """The credential loop over four images: one image with findings, or one
+    """The credential loop over five images: one image with findings, or one
     with no report, fails the step; every image is scanned either way."""
     problems = []
     clean = {"exit": 0, "report": "clean"}
     findings = {"exit": 1, "report": "secret"}
     cases = [
-        ("findings on image 2 of 4", {IMAGES[1]: findings}, True),
+        ("findings on image 2 of 5", {IMAGES[1]: findings}, True),
         (
             "no report from image 3, trivy exited 0",
             {IMAGES[2]: {"exit": 0, "report": "none"}},
@@ -443,7 +444,7 @@ def check_image_loop(harness: Harness, script: str) -> List[str]:
             {IMAGES[1]: {"exit": 0, "report": "secret"}},
             True,
         ),
-        ("all four clean", {}, False),
+        ("all five clean", {}, False),
     ]
     for what, scenario, fails in cases:
         run = harness.run(script, {**dict.fromkeys(IMAGES, clean), **scenario})
@@ -550,7 +551,7 @@ class TestAPlantedDefectTurnsTheHarnessRed:
 
     def test_a_pipe_fed_loop(self, harness):
         problems = check_image_loop(harness, _pipe_fed(_steps()[IMAGE_STEP]))
-        assert any("findings on image 2 of 4: exit 0" in p for p in problems), problems
+        assert any("findings on image 2 of 5: exit 0" in p for p in problems), problems
         assert any(
             "no report from image 3, trivy exited 0: exit 0" in p for p in problems
         )

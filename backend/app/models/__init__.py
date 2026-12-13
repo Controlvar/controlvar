@@ -95,6 +95,7 @@ from .user import (
 #: them so :func:`register_core_models` can state the requirement instead of
 #: relying on that side effect, and so the boundary is one list to audit.
 CORE_MODEL_MODULES = (
+    "alert_hook",
     "analysis_snapshot",
     "api_key",
     "assignment",
@@ -110,8 +111,10 @@ CORE_MODEL_MODULES = (
     "flag_approval",
     "flag_prerequisite",
     "global_holdout",
+    "guardrail",
     "holdout_population",
     "identity_alias",
+    "library_metric",
     "llm_experiment",
     "metrics.metric",
     "mutual_exclusion_group",

@@ -49,6 +49,7 @@ from backend.app.core.stats_engine import ENGINE_VERSION
 from backend.tests.unit.services import (
     test_binomial_metric_result_characterisation as characterisation,
 )
+from backend.tests.unit.services import test_ended_experiment_recommendation as ended
 from backend.tests.unit.services import test_engine_fingerprint as engine_fingerprint
 from backend.tests.unit.services import (
     test_lower_is_better_fingerprint as lower_is_better,
@@ -106,6 +107,14 @@ PIN_TABLES: Dict[Tuple[str, str], Dict[str, Any]] = {
         "services/test_mean_views_engine_bump.py",
         "MEAN_VIEW_PINS",
     ): mean_views.MEAN_VIEW_PINS,
+    (
+        "services/test_mean_views_engine_bump.py",
+        "CUPED_MEAN_PINS",
+    ): mean_views.CUPED_MEAN_PINS,
+    (
+        "services/test_ended_experiment_recommendation.py",
+        "ENDED_EXPERIMENT_PINS",
+    ): ended.ENDED_EXPERIMENT_PINS,
 }
 
 #: One digest per frozen version.  Append a line; never edit one.
@@ -159,6 +168,36 @@ FROZEN_DIGESTS: Dict[str, str] = {
     # metric, or several, is analysed on: its entries are 1.16.0's, so its
     # digest is too.
     "1.17.0": "34f5903b1141dd4e0744a71fc660a748aacc4e94a5de73d48b992ad7b4d5994d",
+    # 1.18.0 (#2214): a mean metric's sample-size plan and daily series read
+    # its values.  The eight tables before MEAN_VIEW_PINS carry 1.17.0's
+    # entries; its entry pins those two views' new answers, and the other
+    # four views' 1.17.0 answers.
+    "1.18.0": "e6d26db759ebf22ded22785b4716bc2893eeaefee6af17e0a604fcfef31bbd9e",
+    # 1.19.0 (#2214): a mean metric's live stream and breakdown read its
+    # values.  The eight tables before MEAN_VIEW_PINS carry 1.18.0's
+    # entries; its entry pins those two views' new answers, and the other
+    # four views' 1.18.0 answers.
+    "1.19.0": "7313944cb7f46dd1add158ca6daa3f2283d91cef62d80c0cc464b205a63c4cb4",
+    # 1.20.0 (#2214): an experiment that stores winsorization has each
+    # user's total of a mean metric capped.  No fixture stores it: the eight
+    # tables before MEAN_VIEW_PINS carry 1.19.0's entries, and its entry pins
+    # every view's answer moved only by the new ``winsorization`` field,
+    # null.
+    "1.20.0": "126e85dd2d956727ddfbcbf0bdfae033e9b4f52476a10efe525744202df84aec",
+    # 1.21.0 (#2214): CUPED compares a revenue, count, duration or custom
+    # metric.  The nine tables before it carry 1.20.0's entries; its own
+    # table, CUPED_MEAN_PINS, whose first entry it is, pins /cuped's answer
+    # under none, cuped and winsorization.
+    "1.21.0": "8876b018d346a4383c955e898e6c4c90774b0a8a5f59f94ce3ffbae5cb2db1cb",
+    # 1.22.0: 1.21.0's entries, plus ENDED_EXPERIMENT_PINS, a table whose
+    # first entry it is (a completed or archived experiment is INCONCLUSIVE
+    # where it was CONTINUE_TESTING).
+    "1.22.0": "b8ee1f942984876abfec7851db7d8c44a8c441cdf67e39fc9d9b16b939bd9094",
+    # 1.23.0 (#2513): a conversion metric's sequential analysis takes the
+    # larger of the Agresti-Caffo and the pooled variance.  ENGINE_FINGERPRINTS
+    # moves (its dataset gains an uneven-split case); the other tables carry
+    # 1.22.0's entries.
+    "1.23.0": "26e40be2e3d2de2b69e8d9fb0d4fcc4f954c1afae6404fdb417ac088b0a20165",
 }
 
 
@@ -184,6 +223,12 @@ FROZEN_VERSIONS: Tuple[str, ...] = (
     "1.15.0",
     "1.16.0",
     "1.17.0",
+    "1.18.0",
+    "1.19.0",
+    "1.20.0",
+    "1.21.0",
+    "1.22.0",
+    "1.23.0",
 )
 
 

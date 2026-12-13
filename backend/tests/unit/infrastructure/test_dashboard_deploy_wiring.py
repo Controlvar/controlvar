@@ -2053,7 +2053,7 @@ def test_the_result_line_keys_on_the_api_verify_step(
 @pytest.mark.regression
 def test_slack_says_what_the_summary_says():
     step = _step(ROLLBACK, "Notify rollback result")
-    message = step["with"]["slack-message"]
+    message = step["with"]["payload"]
     assert "steps.summary.outputs.slack" in message
     assert "is NOT rolled back" not in message
     assert "job.status == 'success' &&" not in message

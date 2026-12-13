@@ -107,37 +107,47 @@ describe('the policy read', () => {
 });
 
 describe("a request's change, as text", () => {
-  const RULES = {
-    logical_operator: 'AND',
-    groups: [{ logical_operator: 'AND', conditions: [{ attribute: 'email', operator: 'ends_with', value: '@corp.example' }] }],
-  };
+  /** The API's summary of a change to nothing. */
+  const UNCHANGED = { is_active: null, rollout_percentage: null, targeting_rules: null, split: null };
 
   it('lists only the settings sent that differ, and never shows rules or a split', () => {
     const rows = changeRows({
-      changes: { is_active: true, rollout_percentage: 25, targeting_rules: RULES, split: [{ value: 'a', weight: 100 }] },
-      base: { is_active: false, rollout_percentage: 25, targeting_rules: null, split: [{ value: 'b', weight: 100 }] },
+      summary: {
+        is_active: { before: false, after: true },
+        rollout_percentage: null,
+        targeting_rules: { before: 'none', after: 'set' },
+        split: { before: 'set', after: 'set' },
+      },
     });
     expect(rows).toEqual([
       { field: 'is_active', label: 'Status', before: 'Off', after: 'On' },
       { field: 'targeting_rules', label: 'Targeting rules', before: 'None', after: 'Changed' },
       { field: 'split', label: 'Split', before: 'Set', after: 'Changed' },
     ]);
-    expect(JSON.stringify(rows)).not.toContain('corp.example');
   });
 
   it('says a cleared rule set is none, and ignores a field it does not know', () => {
     expect(
       changeRows({
-        changes: { targeting_rules: null, rollout_percentage: 60, unknown: 'x' } as never,
-        base: { targeting_rules: RULES, rollout_percentage: 10 },
+        summary: {
+          ...UNCHANGED,
+          rollout_percentage: { before: 10, after: 60 },
+          targeting_rules: { before: 'set', after: 'none' },
+          unknown: 'x',
+        } as never,
       }),
     ).toEqual([
       { field: 'rollout_percentage', label: 'Rollout percentage', before: '10%', after: '60%' },
       { field: 'targeting_rules', label: 'Targeting rules', before: 'Set', after: 'None' },
     ]);
-    expect(changeRows({ changes: { rollout_percentage: 'lots' as never }, base: {} })).toEqual([
+    // The API answers null for a stored value that is not a whole number from 0 to 100.
+    expect(changeRows({ summary: { ...UNCHANGED, rollout_percentage: { before: null, after: null } } })).toEqual([
       { field: 'rollout_percentage', label: 'Rollout percentage', before: '—', after: '—' },
     ]);
+    expect(changeRows({ summary: { ...UNCHANGED, is_active: { before: true, after: null } } })).toEqual([
+      { field: 'is_active', label: 'Status', before: 'On', after: '—' },
+    ]);
+    expect(changeRows({ summary: UNCHANGED })).toEqual([]);
   });
 });
 

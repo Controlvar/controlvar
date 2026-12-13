@@ -193,7 +193,9 @@ def test_nginx_sets_exactly_two_csp_directives():
 
 
 def test_the_two_policies_are_set_at_server_level_and_in_the_panel_location():
-    # Every other location sets none, so it keeps the server-level policy.
+    # Every other location sets none: it keeps the server-level policy, or,
+    # when it sets other headers of its own (for example the API reference
+    # pages), it carries no policy.
     in_server_level = len(_CSP_DIRECTIVE.findall(_server_level()))
     in_panel = len(_CSP_DIRECTIVE.findall(_location_block(PANEL_PATH)))
     assert (in_server_level, in_panel) == (1, 1), (

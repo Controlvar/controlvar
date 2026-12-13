@@ -1604,17 +1604,18 @@ text = "Gradual Rollouts — set up a staged rollout schedule with automatic pro
 by = ["exempt:navigation"]
 
 [[unit]]
-text = "Multi-way Flags — serve one of several values, by weight or by targeting rule"
-by = ["exempt:navigation"]
-
-[[unit]]
-text = "Safety Monitoring — automatic rollback if error rates spike: off by default, and a superuser turns it on in Admin → Safety"
+text = "Safety Monitoring — automatic rollback if error rates spike: off on a fresh database (the demo seeds turn it on, and seed_streampulse.py turns it back on), and a superuser turns it on in Admin → Safety"
 by = [
     "test:backend/tests/unit/services/test_automatic_rollbacks_default_off.py::test_the_column_defaults_to_off",
     "test:backend/tests/unit/services/test_automatic_rollbacks_default_off.py::test_the_request_schema_defaults_to_off",
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_the_demo_seeds_turn_automatic_rollbacks_on_and_streampulse_back_on",
     "test:backend/tests/integration/api/test_safety_api.py::TestSafetySettings::test_non_superuser_cannot_update_settings",
     "test:frontend/src/tests/admin/SafetySettingsForm.test.tsx::save calls AdminService.updateSafetySettings with the backend shape",
 ]
+
+[[unit]]
+text = "Multi-way Flags — serve one of several values, by weight or by targeting rule"
+by = ["exempt:navigation"]
 
 [[unit]]
 text = "SDK Documentation — full SDK integration guide"

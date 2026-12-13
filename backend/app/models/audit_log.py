@@ -69,6 +69,9 @@ class ActionType(str, Enum):
     APPROVAL_REQUEST_REJECT = "approval_request_reject"
     APPROVAL_REQUEST_CANCEL = "approval_request_cancel"
     APPROVAL_REQUEST_FAIL = "approval_request_fail"
+    # Whether an environment requires approval for flag changes, and who
+    # approves there, changed by a superuser (#2013).
+    ENVIRONMENT_POLICY_UPDATE = "environment_policy_update"
 
     # Experiment Actions
     EXPERIMENT_CREATE = "experiment_create"
@@ -87,6 +90,11 @@ class ActionType(str, Enum):
     VISUAL_EDITOR_SESSION_OPENED = "visual_editor_session_opened"
     VISUAL_EDITOR_SESSION_CLOSED = "visual_editor_session_closed"
     VISUAL_EDITOR_TICKET_REUSED = "visual_editor_ticket_reused"
+    # A metric's guardrail (#2218), checked by the experiment scheduler: it
+    # was breached, or it could not be measured (the reason says why). One
+    # entry each time its state and reason change to one of these.
+    GUARDRAIL_BREACHED = "guardrail_breached"
+    GUARDRAIL_NOT_MEASURED = "guardrail_not_measured"
 
     # User Actions
     USER_CREATE = "user_create"
@@ -117,6 +125,10 @@ class ActionType(str, Enum):
     # Safety Actions
     SAFETY_ROLLBACK = "safety_rollback"
     SAFETY_CONFIG_UPDATE = "safety_config_update"
+    # Alert hooks (#2217): an outside monitor's way to roll flags back.
+    ALERT_HOOK_CREATE = "alert_hook_create"
+    ALERT_HOOK_UPDATE = "alert_hook_update"
+    ALERT_HOOK_DELETE = "alert_hook_delete"
 
     # API key Actions
     API_KEY_CREATE = "api_key_create"
@@ -139,10 +151,23 @@ class ActionType(str, Enum):
     SEGMENT_UPDATE = "segment_update"
     SEGMENT_ARCHIVE = "segment_archive"
 
+    # The metric library (#2213): a library metric created, changed, archived
+    # or restored.
+    LIBRARY_METRIC_CREATE = "library_metric_create"
+    LIBRARY_METRIC_UPDATE = "library_metric_update"
+    LIBRARY_METRIC_ARCHIVE = "library_metric_archive"
+    LIBRARY_METRIC_RESTORE = "library_metric_restore"
+
     # Erasing one app user's data (#2042): one entry when a call starts and
     # one when it finishes, with the same entity_id (the receipt), counts only.
     APP_USER_ERASE_STARTED = "app_user_erase_started"
     APP_USER_ERASED = "app_user_erased"
+
+    # Deleting ended experiments' assignments and events by age (#2042): one
+    # entry before a run deletes anything and one when it finishes, with the
+    # same entity_id (the run's id), counts only.
+    RETENTION_DELETE_STARTED = "retention_delete_started"
+    RETENTION_DELETED = "retention_deleted"
 
 
 class EntityType(str, Enum):
@@ -159,8 +184,17 @@ class EntityType(str, Enum):
     HOLDOUT = "holdout"
     MUTUAL_EXCLUSION_GROUP = "mutual_exclusion_group"
     SEGMENT = "segment"
+    # A metric of the metric library (#2213).
+    LIBRARY_METRIC = "library_metric"
     # An id your app tracks (#2042), not a dashboard account (USER).
     APP_USER = "app_user"
+    # A run deleting ended experiments' assignments and events by age (#2042).
+    DATA_RETENTION = "data_retention"
+    # A flag environment's approval setting (#2013); entity_name is the
+    # environment's key.
+    ENVIRONMENT = "environment"
+    # An alert hook (#2217).
+    ALERT_HOOK = "alert_hook"
 
 
 class AuditLog(Base, BaseModel):
@@ -255,6 +289,7 @@ class AuditLog(Base, BaseModel):
             ActionType.APPROVAL_REQUEST_REJECT: "rejected a change",
             ActionType.APPROVAL_REQUEST_CANCEL: "cancelled a change request",
             ActionType.APPROVAL_REQUEST_FAIL: "failed a change request",
+            ActionType.ENVIRONMENT_POLICY_UPDATE: "changed the approval setting",
             ActionType.EXPERIMENT_CREATE: "created",
             ActionType.EXPERIMENT_UPDATE: "updated",
             ActionType.EXPERIMENT_DELETE: "deleted",
@@ -266,6 +301,8 @@ class AuditLog(Base, BaseModel):
             ActionType.VISUAL_EDITOR_SESSION_OPENED: "opened the visual editor",
             ActionType.VISUAL_EDITOR_SESSION_CLOSED: "closed a visual editor session",
             ActionType.VISUAL_EDITOR_TICKET_REUSED: "used a visual editor link twice",
+            ActionType.GUARDRAIL_BREACHED: "found a guardrail breached",
+            ActionType.GUARDRAIL_NOT_MEASURED: "could not measure a guardrail",
             ActionType.USER_CREATE: "created",
             ActionType.USER_UPDATE: "updated",
             ActionType.USER_DELETE: "deleted",
@@ -287,6 +324,9 @@ class AuditLog(Base, BaseModel):
             ActionType.ROLE_DELETE: "deleted role",
             ActionType.SAFETY_ROLLBACK: "rolled back",
             ActionType.SAFETY_CONFIG_UPDATE: "updated safety config",
+            ActionType.ALERT_HOOK_CREATE: "created an alert hook",
+            ActionType.ALERT_HOOK_UPDATE: "changed an alert hook",
+            ActionType.ALERT_HOOK_DELETE: "deleted an alert hook",
             ActionType.API_KEY_CREATE: "created",
             ActionType.API_KEY_REVOKE: "revoked",
             ActionType.HOLDOUT_CREATE: "created",
@@ -299,8 +339,16 @@ class AuditLog(Base, BaseModel):
             ActionType.SEGMENT_CREATE: "created",
             ActionType.SEGMENT_UPDATE: "updated",
             ActionType.SEGMENT_ARCHIVE: "archived",
+            ActionType.LIBRARY_METRIC_CREATE: "created",
+            ActionType.LIBRARY_METRIC_UPDATE: "updated",
+            ActionType.LIBRARY_METRIC_ARCHIVE: "archived",
+            ActionType.LIBRARY_METRIC_RESTORE: "restored",
             ActionType.APP_USER_ERASE_STARTED: "started erasing an app user's data",
             ActionType.APP_USER_ERASED: "erased an app user's data",
+            ActionType.RETENTION_DELETE_STARTED: (
+                "started deleting ended experiments' data by age"
+            ),
+            ActionType.RETENTION_DELETED: "deleted ended experiments' data by age",
         }
         return action_descriptions.get(self.action_type, self.action_type)
 

@@ -35,6 +35,8 @@ CORE = REPO / "backend" / "app"
 MODEL = "backend/app/models/compliance_audit_event.py"
 FLAGS = "backend/app/api/v1/endpoints/feature_flags.py"
 EXPERIMENTS = "backend/app/api/v1/endpoints/experiments.py"
+#: Importing a flag document (#2216): what the flag routes write, per item.
+IMPORT = "backend/app/api/v1/endpoints/flag_import.py"
 
 
 def _files():
@@ -58,6 +60,8 @@ def test_only_these_actions_write_an_event():
         (FLAGS, "CREATE", "feature_flag"),
         (FLAGS, "UPDATE", "feature_flag"),
         (FLAGS, "DELETE", "feature_flag"),
+        (IMPORT, "CREATE", "feature_flag"),
+        (IMPORT, "UPDATE", "feature_flag"),
         (EXPERIMENTS, "CREATE", "experiment"),
         (EXPERIMENTS, "UPDATE", "experiment"),
         (EXPERIMENTS, "DELETE", "experiment"),
@@ -134,8 +138,11 @@ def test_flag_status_changes_and_experiment_lifecycle_write_no_event():
         "_apply_experiment_update",
         "delete_experiment",
     }
+    # An import writes a create's and an update's for each flag it creates
+    # or replaces, in the record callbacks _records builds.
+    assert {fn for path, fn in by_function if path == IMPORT} == {"_records"}
     # Sign-ins, role and API key changes write none either: no other file.
-    assert {path for path, _ in by_function} == {FLAGS, EXPERIMENTS}
+    assert {path for path, _ in by_function} == {FLAGS, EXPERIMENTS, IMPORT}
 
 
 def _keys(value, function):

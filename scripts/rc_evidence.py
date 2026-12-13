@@ -44,7 +44,10 @@ another commit is refused. A workflow passes when:
 Then:
 
 * E2 docs journeys. The counted docs-journeys run's ``docs-journeys-verdicts``
-  and ``docs-journeys-demo-verdicts`` are at the RC; the journeys job recorded
+  and ``docs-journeys-demo-verdicts``, and its ``docs-journeys-quiet-verdicts``
+  when the run lists that artifact (the quiet job uploads one only when it
+  walked a journey), are at the RC, each journey in one of them; the journeys
+  job recorded
   the published site as built from the tag and the RC (``published`` in its
   verdicts.json: docs.yml deployed the tag before the journeys read it); and
   every journey with a file under ``tests/acceptance/docs/journeys`` (a
@@ -844,15 +847,17 @@ REQUIRED_JOBS: Dict[str, Tuple[str, ...]] = {
     "infrastructure-tests.yml": ("CDK Stack Tests (Python)",),
     "chart-kind.yml": ("chart-kind (core)", "chart-kind (full)"),
     "compose-production.yml": ("Compose Production", "Compose Upgrade"),
-    "docs-journeys.yml": ("Docs journeys", "Demo journeys"),
+    "docs-journeys.yml": ("Docs journeys", "Demo journeys", "Quiet demo journeys"),
     # Every leg: each shard is a job, which must have run and succeeded.
     "rc-evidence.yml": tuple(suite_job(name) for name in LEGS) + (VERIFY_JOB,),
 }
 
 #: The docs-journeys verdicts: the journeys job's (which records the published
-#: site it read) and the demo job's.
+#: site it read), the demo job's, and the quiet job's, which a run has only
+#: when that job walked a journey.
 JOURNEY_VERDICTS = "docs-journeys-verdicts"
 DEMO_VERDICTS = "docs-journeys-demo-verdicts"
+QUIET_VERDICTS = "docs-journeys-quiet-verdicts"
 JOURNEYS = "tests/acceptance/docs/journeys"
 CLAIMS = "docs/_claims"
 LEDGER = "docs/_claims/_frozen.tsv"
@@ -2290,13 +2295,33 @@ class Verifier:
             self._row(earlier, role, attempt=attempt)
 
     # -- E2 --------------------------------------------------------------------
+    def _artifact_names(self, run: Run) -> Set[str]:
+        """The names of every artifact *run* lists, expired ones included."""
+        data = self.github.get(f"actions/runs/{run.id}/artifacts?per_page=100")
+        items = data.get("artifacts") if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            raise EvidenceError(f"run {run.id}: the artifacts list is malformed")
+        if int(data.get("total_count") or 0) > len(items):
+            raise EvidenceError(f"run {run.id}: more than {len(items)} artifacts")
+        return {str(item.get("name")) for item in items if isinstance(item, dict)}
+
     def judge_journeys(self) -> Check:
         run = self.counted.get("docs-journeys.yml")
         if run is None:
             return Check("E2", "docs journeys", ["no counted docs-journeys.yml run"])
         problems: List[str] = []
         verdicts: Dict[str, Tuple[str, int]] = {}
-        for artifact in (JOURNEY_VERDICTS, DEMO_VERDICTS):
+        artifacts = [JOURNEY_VERDICTS, DEMO_VERDICTS]
+        # The quiet job uploads verdicts only when it walked a journey, so its
+        # artifact is read when the run lists it; listed, it must be read.
+        try:
+            if QUIET_VERDICTS in self._artifact_names(run):
+                artifacts.append(QUIET_VERDICTS)
+        except (GhError, EvidenceError, ValueError, TypeError) as error:
+            problems.append(
+                f"the artifacts of run {run.id} cannot be listed ({type(error).__name__})"
+            )
+        for artifact in artifacts:
             dest = self.out / "verdicts" / artifact
             try:
                 self.github.download(run.id, artifact, dest)

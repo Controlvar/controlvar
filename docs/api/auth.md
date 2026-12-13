@@ -495,8 +495,10 @@ sign-in on:
 | `deploy/demo/probe.py` | The demo viewer; demo mode refuses turning two-step sign-in on |
 | `.github/workflows/_platform.yml` | Seeded accounts that never turn it on |
 | `.github/workflows/compose-production.yml` | Seeded accounts that never turn it on |
+| `.github/workflows/docs-journeys.yml` | Seeded accounts that never turn it on |
 | `.github/workflows/pr-qa-gate.yml` | Seeded accounts that never turn it on |
 | `scripts/compose_upgrade.sh` | Seeded accounts that never turn it on |
+| `scripts/chart_kind.sh` | Seeded accounts that never turn it on |
 | `scripts/fuzz_local.sh` | Seeded accounts that never turn it on |
 | `demo/streampulse/simulator/rollout_story.py` | Seeded accounts that never turn it on |
 | `tests/ground_truth/driver.py` | Seeded accounts that never turn it on |
@@ -505,6 +507,8 @@ sign-in on:
 | `tests/llm/smoke.sh` | Seeded accounts that never turn it on |
 | `tests/acceptance/showcase/capture/run.py` | Seeded accounts that never turn it on |
 | `tests/acceptance/docs/docs_runner/pacer.py` | Seeded accounts that never turn it on |
+| `tests/acceptance/docs/journeys/version-gated-rollout.yaml` | Seeded accounts that never turn it on |
+| `tests/acceptance/docs/journeys/one-page-checkout.yaml` | Seeded accounts that never turn it on |
 | `backend/tests/performance/locustfiles/common.py` | Seeded accounts that never turn it on |
 | `modules/backend/tests/realistic/scenarios/multi_tenant_isolation.py` | Seeded accounts that never turn it on |
 

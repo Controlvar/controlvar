@@ -327,10 +327,13 @@ jobs:
               python -m pytest sdk/openfeature-python/tests -q -o addopts=""
               ;;
             relay)
-              # The flag relay. Only its own pins and the Python SDK built
-              # from this tree are installed, so an import of anything else
-              # fails here.
-              pip install -r relay/requirements.txt ./sdk/python pytest
+              # The flag relay. Only its hashed lock (what its image
+              # installs) and the Python SDK built from this tree are
+              # installed, then pytest, so an import of anything else fails
+              # here and the suite runs on the versions the image ships.
+              pip install --require-hashes -r relay/requirements.lock
+              pip install --no-deps ./sdk/python
+              pip install pytest
               python -m pytest relay/tests -q -o addopts=""
               ;;
             go)

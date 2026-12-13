@@ -7,8 +7,8 @@
 * The key is the rule's id as the evaluator reads it, checked against
   ``targeting_adapter.normalise_targeting_rules`` on every shape it reads.
 * It is pure: it changes nothing it is given, and of ``backend/app`` and
-  ``modules/backend/app`` only the functions that serve a flag name it
-  (``_references``).
+  ``modules/backend/app`` only the functions that serve a flag, and the
+  schema 2 ruleset builder, name it (``_references``).
 
 ``backend/tests/integration/database/test_flag_split_migration.py`` holds
 ``t2012_flag_split``'s SQL to the same answers, over :data:`STORED_RULES`.
@@ -255,12 +255,17 @@ def _callers() -> dict:
 
 def test_only_serving_a_flag_calls_it():
     """What a flag serves and whether it can be served; whether its ruleset
-    entry is remote. All in ``flag_values``, which nothing imports it from."""
+    entry is remote, in ``flag_values``; and the value ruleset schema 2 puts
+    on each rule, by the id ``serve`` looks it up by (``sdk_ruleset``, which
+    imports it for that one function)."""
     values = "backend/app/core/flag_values.py"
+    ruleset = "backend/app/services/sdk_ruleset.py"
     assert _callers() == {
         (values, "_unservable"): 1,
         (values, "serve"): 1,
         (values, "has_split_or_rule_value"): 1,
+        (ruleset, "<module>"): 1,
+        (ruleset, "build_flag_entry_2"): 1,
     }
 
 

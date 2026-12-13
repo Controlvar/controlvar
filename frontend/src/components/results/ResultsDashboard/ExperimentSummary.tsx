@@ -19,10 +19,13 @@ import {
   ImpactLine,
   NOT_ENOUGH_DATA,
   carriesImpact,
+  formatAmount,
   impactLine,
+  isFiniteNumber,
   showsAdjusted,
 } from '@/components/results/shared/resultFormat';
 import { LeadWithInterval } from '@/components/results/shared/IntervalText';
+import { percentileOrdinal } from '@/components/results/MetricComparison/MetricComparisonTable';
 import { windowSummaryLine } from '@/utils/conversionWindow';
 
 interface ExperimentSummaryProps {
@@ -186,6 +189,30 @@ export function analysisSentence(experiment: ExperimentResultsResponse): string 
     : `${level} confidence · ${correctionName(method)} correction`;
 }
 
+/**
+ * The end of the Analysis line when the experiment stores the method
+ * `winsorization`: how the summary's metric (the one marked primary, else the
+ * first, as the impact picks it) had each user's total capped. A cap that
+ * applied: " · each user's total capped at 52.40 (95th percentile,
+ * winsorization)". One that did not: why is said in the note under the
+ * Overview's metric table. Null when the metric's `winsorization` is null (a
+ * conversion metric, or another method) or absent (a server older than the
+ * field): the line is then as it was.
+ */
+export function winsorizationLine(experiment: ExperimentResultsResponse): string | null {
+  const metric = experiment.metrics.find((m) => m.is_primary) ?? experiment.metrics[0];
+  const w = metric?.winsorization;
+  if (!w) return null;
+  if (!w.applied) {
+    return " · not capped (winsorization; the note under the Overview's metric table says why)";
+  }
+  const at = isFiniteNumber(w.cap) ? ` at ${formatAmount(w.cap)}` : '';
+  const percentile = isFiniteNumber(w.percentile)
+    ? `${percentileOrdinal(w.percentile)} percentile, `
+    : '';
+  return ` · each user's total capped${at} (${percentile}winsorization)`;
+}
+
 /** One treatment's line under "Impact on {metric}:". */
 export interface SummaryImpactRow {
   variantId: string;
@@ -246,6 +273,7 @@ export function ExperimentSummary({
   // The primary metric's conversion window (#1934), as the impact picks the metric.
   const primaryWindow = (experiment.metrics.find((m) => m.is_primary) ?? experiment.metrics[0])
     ?.conversion_window_hours;
+  const capLine = winsorizationLine(experiment);
 
   // Find the winning variant name if there is one
   let winnerName = '';
@@ -352,6 +380,9 @@ export function ExperimentSummary({
         <p>
           <span className="font-medium text-slate-900">Analysis:</span>{' '}
           <span data-testid="analysis-summary-text">{analysisSentence(experiment)}</span>
+          {capLine !== null && (
+            <span data-testid="analysis-summary-winsorization">{capLine}</span>
+          )}
         </p>
         {segment && (
           <p data-testid="analysis-summary-segment">{segmentCorrectionLine(segment.name)}</p>

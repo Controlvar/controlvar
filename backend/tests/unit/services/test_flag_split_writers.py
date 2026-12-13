@@ -207,6 +207,8 @@ GATE = "backend/app/api/flag_approval_gate.py"
 APPROVALS = "backend/app/api/v1/endpoints/flag_approvals.py"
 ENVIRONMENT_SCHEMAS = "backend/app/schemas/flag_environment.py"
 PREREQUISITE_WRITES = "backend/app/services/flag_prerequisite_writes.py"
+DOCUMENT = "backend/app/services/flag_document.py"
+IMPORT = "backend/app/services/flag_document_import.py"
 
 #: Every use there is. ``models/feature_flag.py`` declares the two columns;
 #: ``core/flag_environments.py`` names the field in the two lists and the
@@ -228,10 +230,19 @@ PREREQUISITE_WRITES = "backend/app/services/flag_prerequisite_writes.py"
 #: called that; the two vector generators build a transient row of their own
 #: corpus, never saved. Approvals (#2013) name it among the fields an entry
 #: names only, and compare it, never write it: an approval applies a request
-#: through ``_save``.
+#: through ``_save``. A request's summary names it as one of the settings the
+#: database summarises, and its schema has a field of that name; neither
+#: writes it. Ruleset schema 2 writes none either: its builder reads
+#: the flag's split into the document's ``split`` (``build_flag_entry_2``),
+#: and the route's documentation model declares that field.
 EXPECTED: Dict[str, Dict[str, List[str]]] = {
-    GATE: {MODULE: ["string"]},
+    GATE: {MODULE: ["string", "string"]},
+    "backend/app/schemas/flag_approval.py": {MODULE: ["name assigned"]},
     "backend/app/core/balanced_blocks.py": {"balance_problem": ["keyword argument"]},
+    RULESET_ROUTE: {MODULE: ["name assigned"]},
+    "backend/app/services/sdk_ruleset.py": {
+        "build_flag_entry_2": ["name assigned", "string", "string"]
+    },
     VALUES: {
         "_split_of": ["string"],
         "_unservable": ["name assigned"],
@@ -254,6 +265,7 @@ EXPECTED: Dict[str, Dict[str, List[str]]] = {
     "backend/scripts/generate_ruleset_vectors.py": {
         "Corpus.flag": ["parameter", "string"],
         "_multi_way_flags": ["keyword argument", "string"],
+        "_schema_2_flags": ["keyword argument", "keyword argument"],
         "stored_flag": ["keyword argument", "string"],
     },
     "backend/scripts/generate_value_vectors.py": {
@@ -269,6 +281,45 @@ EXPECTED: Dict[str, Dict[str, List[str]]] = {
         MODULE: ["string", "string"],
     },
     "backend/app/models/feature_flag.py": {MODULE: ["name assigned"] * 2},
+    # The flag document (#2216) declares the field and names the split's
+    # bucketing, reads an environment's split as its response does, checks a
+    # document's with ``serving_errors``, and builds a transient stand-in of
+    # each flag for the prerequisite check, never saved.
+    "backend/app/schemas/flag_document.py": {MODULE: ["name assigned"] * 2},
+    DOCUMENT: {
+        "_environment": ["string"],
+        "read_flag_document": ["string"],
+        "_environment_reasons": ["string", "string"],
+        "stand_in": ["keyword argument", "string"],
+        MODULE: ["string"],
+    },
+    # Importing a flag document (#2216) stores a flag's split as the document
+    # has it, after the checks a create and the environment route run
+    # (flag_document.check_flag): flag_columns names production's, and the
+    # side rows take SETTING_FIELDS'; it reads the split to warn of
+    # re-bucketing, and the document's bucketing names its split function.
+    IMPORT: {
+        "_is_rebucketed": ["string"],
+        "flag_columns": ["string", "string"],
+        "_in_one_transaction": ["string"],
+        MODULE: ["name assigned"],
+    },
+    # The LaunchDarkly converter (#2216) writes a flag document, never a row:
+    # each environment's split in the document's entry, and the document's
+    # bucketing names LaunchDarkly's split function.
+    "backend/scripts/convert_launchdarkly.py": {
+        "_environment": ["name assigned", "string"],
+        "_flag": ["string"],
+        MODULE: ["string"],
+    },
+    # The Unleash converter (#2216) writes a flag document, never a row: each
+    # environment's split in the document's entry (always none: its flags are
+    # boolean), and the document's bucketing names Unleash's split function.
+    "backend/scripts/convert_unleash.py": {
+        "_environment": ["string"],
+        "_flag": ["string"],
+        MODULE: ["string"],
+    },
     "backend/app/services/audit_service.py": {MODULE: ["string"]},
     SERVICE: {
         "_check_sent_values": ["parameter", "string"],
@@ -457,6 +508,8 @@ def test_a_split_reaches_a_writer_from_a_request_or_a_promotion_checked_first():
         (SCHEMAS, "FeatureFlagCreate.values_fit_the_type"),
         (SERVICE, "_check_sent_values"),
         (ROUTES, "_refuse_what_cannot_be_served"),
+        # A flag document's split, checked as an environment change's is.
+        (DOCUMENT, "_environment_reasons"),
     }
     assert callers("_save") == {
         (ROUTES, "promote_flag_environment"),
@@ -603,7 +656,9 @@ def test_the_readers_are_the_environment_view_a_promotion_a_response_and_serving
     read by name) is the rest. An environment's response reads the view's; a
     flag response and an update's check read it by name. A prerequisite's
     required value is checked against the values the flag can serve, its
-    split's included, in each environment (#2014): a read, nothing written."""
+    split's included, in each environment (#2014): a read, nothing written.
+    The flag document (#2216) reads each environment's split as an
+    environment's response does."""
     found = {name: by_function(tree, reads) for name, tree in _sources().items()}
     assert {name: places for name, places in found.items() if places} == {
         ENVIRONMENTS: {"FlagInEnvironment.__init__": ["read"]},
@@ -612,6 +667,7 @@ def test_the_readers_are_the_environment_view_a_promotion_a_response_and_serving
         STALE: {"_one_answer": ["read"]},
         ENVIRONMENT_SCHEMAS: {"FlagEnvironmentSettings.of": ["read"]},
         PREREQUISITE_WRITES: {"_servable_while_on": ["read"]},
+        DOCUMENT: {"_environment": ["read"]},
     }
     assert reads(ast.parse("value = flag.split\nwords = 'a b'.split(' ')\n")) == [
         "read"

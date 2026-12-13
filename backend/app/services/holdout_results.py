@@ -31,6 +31,9 @@ The counting rules, all in one SQL statement (``_count``):
   analysed held-out users with an assignment inside their window.  It is 0
   unless an image that does not consult the holdout served traffic (a
   rollback); those users stay in their arm and the notice says so.
+* **Deleted by age.**  An ended holdout activated before the cut-off of the
+  newest deletion by age (#2042) is not counted: it answers
+  ``deleted_by_age`` (:func:`deleted_by_age`).
 
 The comparison types matter, because ``events.created_at`` and
 ``first_seen_at`` are UTC ISO strings while ``events.updated_at`` and
@@ -55,6 +58,7 @@ coverage simulation behind that number is pinned by
 ``test_holdout_results_coverage.py``.
 """
 
+import json
 import math
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -66,6 +70,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.analysis_status import analysis_notice, analysis_status
 from backend.app.models.assignment import Assignment
+from backend.app.models.audit_log import ActionType, AuditLog
 from backend.app.models.event import Event
 from backend.app.models.global_holdout import LEGACY_HOLDOUT_SALT, GlobalHoldout
 from backend.app.models.holdout_population import HoldoutPopulation
@@ -123,6 +128,11 @@ NO_EVENTS_MESSAGE = (
     "No '{metric}' events were recorded for either group in this window. "
     "Check the event name."
 )
+DELETED_BY_AGE = "deleted_by_age"
+DELETED_BY_AGE_MESSAGE = (
+    "Some of the assignments and events this holdout compares were deleted by "
+    "age after it ended, so it can no longer be measured."
+)
 
 
 def assigned_while_held_out_sentence(count: int) -> str:
@@ -177,8 +187,9 @@ def always_valid_interval(
 
     Centred on the observed difference, with the normal-mixture half-width of
     ``SequentialTestingService`` at ``TAU_SQUARED`` and ``ALPHA`` on the
-    Agresti-Caffo variance.  The plug-in variance ``/sequential`` uses is not:
-    with a small, low-rate arm it is too small and the sequence undercovers.
+    Agresti-Caffo variance alone.  ``/sequential`` no longer uses that
+    variance alone: since #2513 it takes the larger of it and the pooled
+    variance (``SequentialTestingService.difference_variance``).
     """
     _, variance = agresti_caffo(n_h, x_h, n_r, x_r)
     d = x_r / n_r - x_h / n_h
@@ -389,6 +400,47 @@ def unmeasurable_reason(holdout: GlobalHoldout) -> Optional[str]:
     return None
 
 
+def _naive_utc(value: str) -> Optional[datetime]:
+    """An entry's ISO time as naive UTC, the form ``activated_at`` stores;
+    None when it cannot be read."""
+    try:
+        moment = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    if moment.tzinfo is not None:
+        moment = moment.astimezone(timezone.utc).replace(tzinfo=None)
+    return moment
+
+
+def deleted_by_age(db: Session, holdout: GlobalHoldout) -> bool:
+    """Whether a deletion by age (#2042) may have removed rows this ended,
+    measurable holdout compares: its ``activated_at`` is before the
+    ``cutoff`` of the newest ``retention_delete_started`` audit entry.
+
+    A run deletes nothing while a measurable holdout is active or was
+    deactivated at or after its cut-off, so a holdout activated before the
+    newest cut-off had ended before that run. The start entry is written
+    before the run deletes anything, so this reads it on every request: not
+    the finish entry, which a run that stopped never writes, and not the
+    setting, so the answer stays after the setting is unset. One read
+    through the index on ``action_type``. An entry whose cut-off cannot be
+    read counts as a deletion.
+    """
+    row = db.execute(
+        select(AuditLog.new_value)
+        .where(AuditLog.action_type == ActionType.RETENTION_DELETE_STARTED.value)
+        .order_by(AuditLog.timestamp.desc())
+        .limit(1)
+    ).first()
+    if row is None:
+        return False
+    try:
+        cutoff = _naive_utc(json.loads(row[0])["cutoff"])
+    except (TypeError, ValueError, KeyError):
+        cutoff = None
+    return cutoff is None or holdout.activated_at < cutoff
+
+
 def _group(name: str, arm: ArmCounts) -> Dict[str, Any]:
     return {
         "group": name,
@@ -436,6 +488,11 @@ def holdout_results(
             if reason == ACTIVATED_BEFORE_MEASUREMENT
             else NOT_ACTIVATED_MESSAGE
         )
+        return response
+
+    if holdout.deactivated_at is not None and deleted_by_age(db, holdout):
+        response["unavailable_reason"] = DELETED_BY_AGE
+        response["message"] = DELETED_BY_AGE_MESSAGE
         return response
 
     if holdout.deactivated_at is not None:

@@ -9,6 +9,11 @@ pinned rather than reviewed once:
   check's :17 and :47, and a manual dispatch whose one input is the string
   ``fuzz_seed`` (default empty: the lists' seed); nothing a pull request or a
   push can start;
+* the workflow is named ``API fuzzing`` and titles each run with its seed,
+  ``API fuzzing, seed <fuzz_seed, or the lists' seed>``: the title is all the
+  Fuzz Gate check (``scripts/fuzz_gate.py``) can read of a run's seed;
+* no pass carries an ``if:`` or a ``skip`` input: either would let a run
+  conclude success with that pass's suite never run;
 * ``permissions: {contents: read}`` at the top; only the report job adds
   ``issues: write``; no ``id-token``, no ``secrets``; one concurrency group
   per ref, never cancelled;
@@ -34,6 +39,7 @@ import copy
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -44,7 +50,17 @@ from backend.tests.unit.infrastructure.test_docs_only_gate import _load
 pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
+SCRIPTS = REPO_ROOT / "scripts"
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
+import fuzz_check
+
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "fuzz.yml"
+NAME = "API fuzzing"
+#: The run's title: the dispatch's seed, or the lists' seed when it gives none
+#: (and on a scheduled run, which has no inputs).
+RUN_NAME = f"{NAME}, seed ${{{{ inputs.fuzz_seed || '{fuzz_check.LISTS_SEED}' }}}}"
 AUTOMERGE = REPO_ROOT / ".github" / "workflows" / "dependabot-automerge.yml"
 DEPENDABOT = REPO_ROOT / ".github" / "dependabot.yml"
 
@@ -122,6 +138,10 @@ def _api_env(job: Dict[str, Any]) -> List[str]:
 
 def workflow_problems(doc: Dict[Any, Any], text: str) -> List[str]:
     found: List[str] = []
+    if doc.get("name") != NAME:
+        found.append(f"the workflow is named {doc.get('name')!r}, not {NAME!r}")
+    if doc.get("run-name") != RUN_NAME:
+        found.append(f"run-name is {doc.get('run-name')!r}, not {RUN_NAME!r}")
     on = triggers(doc)
     if set(on) != {"schedule", "workflow_dispatch"}:
         found.append(f"triggers are {sorted(on)}, not schedule and workflow_dispatch")
@@ -175,6 +195,8 @@ def workflow_problems(doc: Dict[Any, Any], text: str) -> List[str]:
             or job.get("needs") != "seed"
         ):
             found.append(f"the {name} pass does not call the fuzz arm as planned")
+        if "if" in job or "skip" in given:
+            found.append(f"the {name} pass can conclude without running its suite")
         envs.add(tuple(_api_env(job)))
     if len(envs) != 1:
         found.append("the passes' api_env differ")
@@ -289,6 +311,17 @@ def _set(path, value):
     return plant
 
 
+def _drop(path):
+    def plant(doc, text):
+        target = doc
+        for key in path[:-1]:
+            target = target[key]
+        del target[path[-1]]
+        return doc, text
+
+    return plant
+
+
 def _schedule(cron):
     def plant(doc, text):
         triggers(doc)["schedule"] = [{"cron": cron}]
@@ -365,6 +398,34 @@ def _with(job, key, value):
 
 SEED_INPUT = {"description": "x", "type": "string", "default": ""}
 PLANTS: List[tuple] = [
+    ("another-name", _set(["name"], "API fuzzing (nightly)"), "is named"),
+    ("no-run-name", _drop(["run-name"]), "run-name is None"),
+    ("run-name-without-the-seed", _set(["run-name"], "API fuzzing"), "run-name is"),
+    (
+        "run-name-with-a-fixed-seed",
+        _set(["run-name"], f"API fuzzing, seed {fuzz_check.LISTS_SEED}"),
+        "run-name is",
+    ),
+    (
+        "run-name-with-another-default",
+        _set(["run-name"], "API fuzzing, seed ${{ inputs.fuzz_seed || '1' }}"),
+        "run-name is",
+    ),
+    (
+        "run-name-from-another-input",
+        _set(
+            ["run-name"],
+            "API fuzzing, seed ${{ inputs.seed || '20261006' }}",
+        ),
+        "run-name is",
+    ),
+    ("a-pass-skipped", _with("viewer", "skip", True), "viewer pass can conclude"),
+    ("a-pass-skip-named", _with("sdk", "skip", False), "sdk pass can conclude"),
+    (
+        "a-pass-with-a-condition",
+        _set(["jobs", "superuser", "if"], "false"),
+        "superuser pass can conclude",
+    ),
     ("pull-request-trigger", _add_trigger("pull_request"), "triggers are"),
     ("push-trigger", _add_trigger("push"), "triggers are"),
     ("dispatch-only", _drop_trigger("schedule"), "triggers are"),

@@ -444,11 +444,21 @@ class TestRolloutSchedulerNotifications:
 
     async def _tick(self, notification_service, mock_db):
         from backend.app.core.rollout_scheduler import RolloutScheduler
+        from backend.app.services.rollout_guardrails import RolloutGuardrailPass
 
         scheduler = RolloutScheduler()
         scheduler._notification_service = notification_service
-        with patch(
-            "backend.app.core.rollout_scheduler.SessionLocal", return_value=mock_db
+        # The tick's guardrail pass reads PostgreSQL; it is tested there
+        # (test_rollout_guardrails_tick.py), and a mocked session has none.
+        with (
+            patch(
+                "backend.app.core.rollout_scheduler.SessionLocal",
+                return_value=mock_db,
+            ),
+            patch(
+                "backend.app.services.rollout_guardrails.run_rollout_guardrail_pass",
+                return_value=RolloutGuardrailPass(),
+            ),
         ):
             return await scheduler.process_rollout_schedules()
 

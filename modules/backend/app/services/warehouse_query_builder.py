@@ -43,18 +43,21 @@ Semantics (the DuckDB fixtures in the module tests pin each one):
 
 Wire format
 -----------
-Every floating-point result leaves the warehouse as a string our SQL asked
-for, with at least 17 significant digits, so nothing depends on how a driver
-or an HTTP API renders a FLOAT: Snowflake ``CAST(CAST(x AS DECFLOAT) AS
-VARCHAR)``, BigQuery ``FORMAT('%.17g', x)``, Athena ``format('%.17g', x)``.
-Amazon Redshift has no such format function: its statement is ``CAST(x AS
-VARCHAR)``, and the digits come from the session's ``extra_float_digits``,
-which the connector sets in the same batch, one transaction, before every
-statement (:mod:`modules.backend.app.warehouse.redshift`).  The probe in that
-batch checks the session's time zone and a constant's digits; it reads no
-table, so it is not the check of a table read's digits.  The live check's
+The intent: every floating-point result leaves the warehouse as a string our
+SQL asked for, with at least 17 significant digits, so that nothing depends on
+how a driver or an HTTP API renders a FLOAT.  Snowflake ``CAST(CAST(x AS
+DECFLOAT) AS VARCHAR)``, BigQuery ``FORMAT('%.17g', x)`` and Athena
+``format('%.17g', x)`` ask for the digits in the statement.  Amazon Redshift
+has no such format function: its statement is ``CAST(x AS VARCHAR)``, and the
+digits come from the session's ``extra_float_digits``, which the connector
+sets in the same batch, one transaction, before every statement
+(:mod:`modules.backend.app.warehouse.redshift`).  The probe in that batch
+checks the session's time zone and a constant's digits; it reads no table, so
+it is not the check of a table read's digits.  The live check's
 ``rs_load_fidelity`` is: with the SET, a table read round-trips exactly.
-Counts are integers.
+Databricks' statement is ``CAST(x AS STRING)``, and nothing in the statement
+sets the digits; a live check against a real warehouse (a later change) is
+what will show whether a table read round-trips.  Counts are integers.
 
 Dialects
 --------
@@ -82,6 +85,7 @@ from typing import Callable, Final, Literal, Optional, Sequence
 from modules.backend.app.core.warehouse_identifiers import (
     ATHENA,
     BIGQUERY,
+    DATABRICKS,
     REDSHIFT,
     SNOWFLAKE,
     IdentifierRules,
@@ -140,7 +144,8 @@ class SqlDialect:
     timestamp_literal: Callable[[str], str]
     #: (expression, hours) -> expression + hours.
     add_hours: Callable[[str, int], str]
-    #: A float expression -> a string with at least 17 significant digits.
+    #: A float expression -> its text, meant to carry at least 17 significant
+    #: digits (see "Wire format" above for what each dialect relies on).
     serialise: Callable[[str], str]
     #: A mapped time column -> the expression compared with our literals.
     time_column: Callable[[str], str]
@@ -243,9 +248,31 @@ REDSHIFT_SQL: Final = SqlDialect(
     first_chars=lambda e, n: f"SUBSTRING({e}, 1, {n})",
 )
 
+#: Databricks SQL.  Its statement API takes no session setting, so the
+#: statement cannot set the session's time zone: every statement reports the
+#: zone (``session_offset``), as ``+00:00`` when the zone is UTC, Etc/UTC, Z or
+#: +00:00; any other name is refused as ``timezone_not_utc``.  ``serialise``
+#: is a plain cast to text (see "Wire format").
+DATABRICKS_SQL: Final = SqlDialect(
+    name="databricks",
+    identifiers=DATABRICKS,
+    string_type="STRING",
+    double_type="DOUBLE",
+    timestamp_literal=lambda t: f"TIMESTAMP '{t}+00:00'",
+    add_hours=lambda e, h: f"timestampadd(HOUR, {h}, {e})",
+    serialise=lambda x: f"CAST({x} AS STRING)",
+    time_column=lambda c: f"CAST({c} AS TIMESTAMP)",
+    session_offset=(
+        "CASE WHEN current_timezone() IN ('UTC','Etc/UTC','Z','+00:00')"
+        " THEN '+00:00' ELSE current_timezone() END"
+    ),
+    epoch_seconds=lambda e: f"unix_seconds({e})",
+)
+
 #: The dialects a connection can have (the DuckDB set lives in the tests).
 SQL_DIALECTS: Final = {
-    d.name: d for d in (SNOWFLAKE_SQL, BIGQUERY_SQL, ATHENA_SQL, REDSHIFT_SQL)
+    d.name: d
+    for d in (SNOWFLAKE_SQL, BIGQUERY_SQL, ATHENA_SQL, REDSHIFT_SQL, DATABRICKS_SQL)
 }
 
 
@@ -562,10 +589,10 @@ def build_assignment_preview_query(
 
     One row per variant label (at most 51, the largest first), each carrying
     the same totals: rows in the window, rows with no unit or no variant, and
-    the earliest and latest exposure as whole epoch seconds (and, on
-    Snowflake, the session's UTC offset, which the connector checks).  With no
-    rows in the window there is exactly one row, whose label is NULL.  No
-    row-level value leaves the warehouse.
+    the earliest and latest exposure as whole epoch seconds (and, for a
+    dialect that reports one, the session's UTC offset, which the runner
+    checks).  With no rows in the window there is exactly one row, whose
+    label is NULL.  No row-level value leaves the warehouse.
     """
     if experiment_key is not None:
         validate_experiment_key(experiment_key)

@@ -12,7 +12,12 @@
  */
 import React from 'react';
 import { BalanceWithin } from '@/types/experiments';
-import { BalancedGroupsEstimate, BalancedGroupsResponse, SegmentVariantResult } from '@/types/results';
+import {
+  BalancedGroupsEstimate,
+  BalancedGroupsResponse,
+  MetricResult,
+  SegmentVariantResult,
+} from '@/types/results';
 import { docsUrl } from '@/services/docs';
 import { useSegmentList } from '@/hooks/useSegmentList';
 import {
@@ -27,9 +32,11 @@ import { LeadWithInterval } from '@/components/results/shared/IntervalText';
 import {
   ExploratoryNote,
   HteWarning,
+  MEAN_BREAKDOWN_CAPTION,
   NO_ASSIGNED_USERS,
   SegmentRows,
   SegmentTableHead,
+  breakdownMeanLabel,
 } from '@/components/results/Breakdowns/SegmentComparisonTable';
 import {
   DECISION_UNCHANGED,
@@ -50,6 +57,8 @@ export interface BalancedGroupsViewProps {
   /** The experiment's `balance_within`. */
   setting: BalanceWithin;
   data: BalancedGroupsResponse;
+  /** The results' metrics, to name the groups' values of a metric compared as a mean. */
+  metrics?: MetricResult[];
 }
 
 const NOTE = 'text-sm text-slate-700';
@@ -57,7 +66,7 @@ const LINK = 'text-blue-700 underline hover:text-blue-900';
 const HEAD = 'px-4 py-3 text-xs font-medium uppercase tracking-wide text-slate-500';
 const CAPTION = 'px-4 py-2 text-left text-sm font-medium text-slate-800';
 
-export function BalancedGroupsView({ setting, data }: BalancedGroupsViewProps) {
+export function BalancedGroupsView({ setting, data, metrics }: BalancedGroupsViewProps) {
   const segmentIds = Array.isArray(setting.segments) ? setting.segments : null;
   const segmentList = useSegmentList(Boolean(segmentIds && segmentIds.length > 0));
   const names =
@@ -67,6 +76,7 @@ export function BalancedGroupsView({ setting, data }: BalancedGroupsViewProps) {
   const label = (value: string) => groupLabel(value, setting, names);
 
   const { groups } = data;
+  const meanLabel = breakdownMeanLabel(groups, metrics);
   const users = usersIn(groups);
   const unknown = unknownNote(setting, data.unknown_share, groups, data.users_outside_blocks);
   const outside = outsideNote(data.users_outside_blocks, users);
@@ -109,12 +119,22 @@ export function BalancedGroupsView({ setting, data }: BalancedGroupsViewProps) {
         >
           <table className="min-w-full divide-y divide-slate-200">
             <caption className={CAPTION}>{caption}</caption>
-            <SegmentTableHead first="Group" />
+            <SegmentTableHead first="Group" meanLabel={meanLabel} />
             <tbody className="divide-y divide-slate-100 bg-white">
-              <SegmentRows segments={groups.segments} rowHeaders label={label} />
+              <SegmentRows
+                segments={groups.segments}
+                rowHeaders
+                label={label}
+                asMean={meanLabel !== null}
+              />
             </tbody>
           </table>
         </div>
+      )}
+      {meanLabel !== null && groups.segments.length > 0 && (
+        <p className="text-xs text-slate-500" data-testid="balanced-mean-caption">
+          {MEAN_BREAKDOWN_CAPTION}
+        </p>
       )}
 
       <Overall data={data} label={label} />

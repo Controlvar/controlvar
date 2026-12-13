@@ -71,8 +71,8 @@ HOLDOUT = {
     "is_active": True,
 }
 NOTE = (
-    "Set through the API, not on this page: turning sequential testing on or off"
-    " after creation."
+    "Once the experiment starts, nobody can change its analysis settings. Clone it"
+    " to use others."
 )
 #: What the product draws at the payoff for the planted answer, written out by
 #: hand (not rendered by the mirrors under test).

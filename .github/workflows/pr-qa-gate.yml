@@ -1804,6 +1804,22 @@ jobs:
       - name: Dashboard access log leaves query strings out
         run: bash tests/web/access_log.sh experimently-web:core
 
+      # The flag relay's image (relay/Dockerfile; its build context is the
+      # repository root, its ignore file relay/Dockerfile.dockerignore), with a
+      # cache scope of its own. tests/relay/smoke.sh checks it below.
+      - name: Build flag relay image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: relay/Dockerfile
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            OS_PACKAGES_REFRESHED=${{ steps.os-packages.outputs.date }}
+          load: true
+          tags: controlvar-relay:ci
+          cache-from: type=gha,scope=relay
+          cache-to: type=gha,scope=relay,mode=max
+
       # The check release.yml runs on every published image, run here on every
       # pull request so a label regression is caught before a tag. It includes
       # the source label: the dashboard's nginx base sets
@@ -1815,13 +1831,19 @@ jobs:
         run: |
           set -euo pipefail
           for pair in experimently-api:core=core experimently-api:full=full \
-                      experimently-web:core=core; do
+                      experimently-web:core=core controlvar-relay:ci=relay; do
             image="${pair%=*}"
             profile="${pair#*=}"
             docker image inspect "$image" > image.json
             echo "== $image"
+            # The flag relay's image has no profile: --relay.
+            if [ "$profile" = relay ]; then
+              which=(--relay)
+            else
+              which=(--profile "$profile")
+            fi
             python3 scripts/check_image_labels.py \
-              --file image.json --version "$VERSION" --profile "$profile"
+              --file image.json --version "$VERSION" "${which[@]}"
           done
           rm -f image.json
 
@@ -1922,6 +1944,34 @@ jobs:
       - name: Visual editor panel headers through nginx
         run: bash tests/web/panel_headers.sh http://localhost:3000
 
+      # The flag relay's image, once: what it holds (its user, its packages,
+      # the relay and SDK files, the vectors' local answers, where it can
+      # write), then the relay on the compose network
+      # (tests/relay/docker-compose.relay.yml) with two new keys, the relay's
+      # own (sdk:ruleset) and a client's, both masked before anything else
+      # runs: a flag through it equals the api's answer, and still does, with
+      # readiness 200, once the api is stopped. The script removes the relay
+      # and brings the api back up, healthy, before it exits, so the steps
+      # below find the stack as they would without it. tests/relay/smoke.sh
+      # says what a pass means.
+      - name: Flag relay image, and its answers with the server stopped
+        run: |
+          set -euo pipefail
+          TOKEN=$(curl -sf -X POST localhost:8000/api/v1/auth/login \
+            -H 'content-type: application/json' \
+            -d '{"email":"admin@demo.com","password":"Demo1234!"}' | jq -er .access_token)
+          new_key() {
+            curl -sf -X POST localhost:8000/api/v1/api-keys \
+              -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+              -d "$1" | jq -er .key
+          }
+          RELAY_SMOKE_SERVER_KEY="$(new_key '{"name":"docker-smoke-relay","scopes":["sdk:ruleset"]}')"
+          RELAY_SMOKE_CLIENT_KEY="$(new_key '{"name":"docker-smoke-relay-client"}')"
+          echo "::add-mask::$RELAY_SMOKE_SERVER_KEY"
+          echo "::add-mask::$RELAY_SMOKE_CLIENT_KEY"
+          export RELAY_SMOKE_SERVER_KEY RELAY_SMOKE_CLIENT_KEY
+          bash tests/relay/smoke.sh all controlvar-relay:ci
+
       # The step above proves the SDKs import; this proves they WORK in the
       # image: a POST /complete per provider goes through the real SDK -- client
       # construction from ANTHROPIC_* / OPENAI_*, request, response parsing --
@@ -1974,8 +2024,8 @@ jobs:
 
       - name: Container logs (on failure)
         if: failure()
-        run: docker compose -f docker-compose.yml -f tests/alb/docker-compose.alb.yml -f tests/llm/docker-compose.llm-stub.yml logs --no-color --tail=200
+        run: docker compose -f docker-compose.yml -f tests/alb/docker-compose.alb.yml -f tests/llm/docker-compose.llm-stub.yml -f tests/relay/docker-compose.relay.yml logs --no-color --tail=200
 
       - name: Tear down
         if: always()
-        run: docker compose -f docker-compose.yml -f tests/alb/docker-compose.alb.yml -f tests/llm/docker-compose.llm-stub.yml down -v --remove-orphans
+        run: docker compose -f docker-compose.yml -f tests/alb/docker-compose.alb.yml -f tests/llm/docker-compose.llm-stub.yml -f tests/relay/docker-compose.relay.yml down -v --remove-orphans

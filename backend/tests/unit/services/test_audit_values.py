@@ -17,6 +17,7 @@ from uuid import uuid4
 
 import pytest
 
+from backend.app.models.alert_hook import AlertHook
 from backend.app.models.api_key import APIKey
 from backend.app.models.audit_log import EntityType
 from backend.app.models.experiment import (
@@ -28,17 +29,20 @@ from backend.app.models.experiment import (
 )
 from backend.app.models.feature_flag import FeatureFlag
 from backend.app.models.global_holdout import GlobalHoldout
+from backend.app.models.library_metric import LibraryMetric
 from backend.app.models.mutual_exclusion_group import MutualExclusionGroup
 from backend.app.models.segment import Segment
 from backend.app.models.user import User, UserRole
 from backend.app.services.audit_service import (
     AUDIT_NAME_ONLY_FIELDS,
     AUDIT_NAME_ONLY_ROWS,
+    AUDIT_NAMED_ON_CREATE,
     AUDIT_REASON_MAX,
     AUDIT_VALUE_FIELDS,
     AUDIT_VALUE_MAX,
     AuditService,
     audit_changes,
+    audit_created,
     audit_identity,
     audit_snapshot,
     role_value,
@@ -54,12 +58,18 @@ MODELS = {
     EntityType.HOLDOUT: GlobalHoldout,
     EntityType.MUTUAL_EXCLUSION_GROUP: MutualExclusionGroup,
     EntityType.SEGMENT: Segment,
+    EntityType.ALERT_HOOK: AlertHook,
+    EntityType.LIBRARY_METRIC: LibraryMetric,
 }
 
 #: Columns no audit entry may hold. ``key`` is a public slug on flags and
-#: experiments, but on an API key it is the key's hash.
+#: experiments, but on an API key it is the key's hash; an alert hook's
+#: ``token_hash`` is its token's digest (#2217).
 NEVER_RECORDED = {"hashed_password", "password", "token", "secret"}
-NEVER_RECORDED_FOR = {EntityType.API_KEY: {"key"}}
+NEVER_RECORDED_FOR = {
+    EntityType.API_KEY: {"key"},
+    EntityType.ALERT_HOOK: {"token_hash"},
+}
 
 
 def test_every_entity_with_values_has_a_model():
@@ -78,6 +88,37 @@ def test_every_allow_listed_field_is_a_column(entity):
 def test_no_allow_list_names_a_secret(entity):
     listed = set(AUDIT_VALUE_FIELDS[entity]) | set(AUDIT_NAME_ONLY_FIELDS[entity])
     assert not (listed & (NEVER_RECORDED | NEVER_RECORDED_FOR.get(entity, set())))
+
+
+def test_a_library_metric_change_records_each_value_before_and_after():
+    """#2213: what repoints every later copy (the event and the type) is
+    recorded as values; the description by name only."""
+    row = SimpleNamespace(
+        name="Revenue",
+        description="what each user spends",
+        event_name="purchase",
+        metric_type="revenue",
+        lower_is_better=False,
+        conversion_window_hours=None,
+        archived_at=None,
+    )
+    before = audit_snapshot(EntityType.LIBRARY_METRIC, row)
+    row.event_name = "order_completed"
+    row.metric_type = "count"
+    row.conversion_window_hours = 24
+    row.description = "orders"
+    old, new = audit_changes(before, audit_snapshot(EntityType.LIBRARY_METRIC, row))
+    assert old == {
+        "event_name": "purchase",
+        "metric_type": "revenue",
+        "conversion_window_hours": None,
+    }
+    assert new == {
+        "event_name": "order_completed",
+        "metric_type": "count",
+        "conversion_window_hours": 24,
+        "changed_fields": ["description"],
+    }
 
 
 def test_an_update_records_changed_values_and_names_only_fields():
@@ -133,9 +174,40 @@ FLAG_COLUMNS_NOT_AUDITED = {
     "updated_at": "the entry's own timestamp records the change",
     "owner_id": "set once, to the creator, who is the entry's actor",
     "default_value": "always false (D40); deprecated, dropped after launch",
-    "tags": "labels, not behaviour",
     "workspace_id": "the workspaces module's column; nothing in the core reads it",
 }
+
+
+def test_tags_that_decide_an_alert_hooks_cover_are_recorded():
+    """A flag's tags decide which flags an alert hook covers (#2217): a change
+    to them is named, never stored (they have no size limit). The hook's own
+    tags are values, as its flag ids are."""
+    assert "tags" in AUDIT_NAME_ONLY_FIELDS[EntityType.FEATURE_FLAG]
+    assert "tags" not in AUDIT_VALUE_FIELDS[EntityType.FEATURE_FLAG]
+    assert "tags" in AUDIT_VALUE_FIELDS[EntityType.ALERT_HOOK]
+    row = SimpleNamespace(key="k", name="n", tags=["a"])
+    before = audit_snapshot(EntityType.FEATURE_FLAG, row)
+    row.tags = ["a", "<!channel> b"]
+    old, new = audit_changes(before, audit_snapshot(EntityType.FEATURE_FLAG, row))
+    assert (old, new) == (None, {"changed_fields": ["tags"]})
+
+
+def test_a_create_names_only_name_only_fields_that_hold_something():
+    for entity, fields in AUDIT_NAMED_ON_CREATE.items():
+        assert set(fields) <= set(AUDIT_NAME_ONLY_FIELDS[entity]), entity
+    flag = {"key": "k", "name": "n", "tags": ["<!channel> b"]}
+    assert audit_created(EntityType.FEATURE_FLAG, flag) == {
+        "key": "k",
+        "name": "n",
+        "status": None,
+        "rollout_percentage": None,
+        "value_type": None,
+        "changed_fields": ["tags"],
+    }
+    for empty in ([], None):
+        assert "changed_fields" not in audit_created(
+            EntityType.FEATURE_FLAG, {**flag, "tags": empty}
+        )
 
 
 @pytest.mark.regression
@@ -162,6 +234,12 @@ ROW_COLUMNS_NOT_COMPARED = {
     "updated_at": "every save re-creates the rows: a new time is no change",
     "experiment_id": "the entry's entity_id",
 }
+#: Columns of one of the two tables that no request can set yet, each with its
+#: reason: the change that lets a save set one compares it in
+#: ``AUDIT_NAME_ONLY_ROWS``, and the test then refuses it here. None today:
+#: the library metric a metric was copied from (#2213) is compared since a
+#: save sets it.
+NOT_COMPARED_YET: dict = {}
 
 
 def test_name_only_rows_read_relationships_of_the_entity():
@@ -191,7 +269,9 @@ def test_every_variant_and_metric_column_is_classified(model):
         for column in columns
     }
     columns = {c.name for c in model.__table__.columns}
-    unaudited = set(ROW_COLUMNS_NOT_COMPARED)
+    not_yet = set(NOT_COMPARED_YET.get(model, {}))
+    assert not (compared & not_yet), "a save compares it now: drop it here"
+    unaudited = set(ROW_COLUMNS_NOT_COMPARED) | not_yet
     assert not (compared & unaudited)
     assert columns == compared | unaudited, (
         f"unclassified {model.__tablename__} columns: "

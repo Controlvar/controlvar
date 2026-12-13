@@ -5,7 +5,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.17.0",
+    "engine_version": "1.23.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -39,7 +39,8 @@
       "probability_to_be_best": 0.94854,
       "variant_key": "treatment"
      }
-    ]
+    ],
+    "winsorization": null
    },
    "breakdown": null,
    "computed_at": "2026-11-16T12:00:00Z",
@@ -123,7 +124,8 @@
        "variant_name": "treatment"
       }
      ],
-     "winning_variant_id": null
+     "winning_variant_id": null,
+     "winsorization": null
     },
     {
      "analysis": "mean",
@@ -196,7 +198,8 @@
        "variant_name": "treatment"
       }
      ],
-     "winning_variant_id": null
+     "winning_variant_id": null,
+     "winsorization": null
     },
     {
      "analysis": "mean",
@@ -269,7 +272,8 @@
        "variant_name": "treatment"
       }
      ],
-     "winning_variant_id": null
+     "winning_variant_id": null,
+     "winsorization": null
     },
     {
      "analysis": "mean",
@@ -342,7 +346,8 @@
        "variant_name": "treatment"
       }
      ],
-     "winning_variant_id": null
+     "winning_variant_id": null,
+     "winsorization": null
     }
    ],
    "sample_size_adequate": false,
@@ -360,9 +365,9 @@
     },
     "evidence_trajectory": [
      {
-      "always_valid_p_value": 0.965875791,
+      "always_valid_p_value": 0.9833780677,
       "can_stop": false,
-      "lambda_ratio": 1.035329811,
+      "lambda_ratio": 1.016902891,
       "sample_size": 12
      }
     ],
@@ -376,13 +381,14 @@
     "method": "msprt",
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "msprt_result": {
-     "always_valid_p_value": 0.965875791,
+     "always_valid_p_value": 0.9833780677,
      "boundary": 20.0,
      "can_stop": false,
      "evidence_strength": "inconclusive",
-     "lambda_ratio": 1.035329811
+     "lambda_ratio": 1.016902891
     },
-    "recommended_action": "continue"
+    "recommended_action": "continue",
+    "winsorization": null
    },
    "srm": {
     "chi2": 0.0,
@@ -415,7 +421,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.17.0",
+    "engine_version": "1.23.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -449,14 +455,17 @@
       "probability_to_be_best": 0.94854,
       "variant_key": "treatment"
      }
-    ]
+    ],
+    "winsorization": null
    },
    "breakdown": {
     "adjusted_alpha": 0.025,
+    "analysis": "proportion",
     "dimension": "tier",
     "has_heterogeneous_effects": false,
     "hte_warning": null,
     "is_exploratory": true,
+    "metric_id": "19330000-0000-4000-8000-000000000021",
     "segments": [
      {
       "sample_size": 6,
@@ -526,7 +535,8 @@
        }
       ]
      }
-    ]
+    ],
+    "winsorization": null
    },
    "computed_at": "2026-11-16T12:00:00Z",
    "confidence_level": 0.95,
@@ -609,7 +619,8 @@
        "variant_name": "treatment"
       }
      ],
-     "winning_variant_id": null
+     "winning_variant_id": null,
+     "winsorization": null
     },
     {
      "analysis": "mean",
@@ -682,7 +693,8 @@
        "variant_name": "treatment"
       }
      ],
-     "winning_variant_id": null
+     "winning_variant_id": null,
+     "winsorization": null
     },
     {
      "analysis": "mean",
@@ -755,7 +767,8 @@
        "variant_name": "treatment"
       }
      ],
-     "winning_variant_id": null
+     "winning_variant_id": null,
+     "winsorization": null
     },
     {
      "analysis": "mean",
@@ -828,7 +841,8 @@
        "variant_name": "treatment"
       }
      ],
-     "winning_variant_id": null
+     "winning_variant_id": null,
+     "winsorization": null
     }
    ],
    "sample_size_adequate": false,
@@ -846,9 +860,9 @@
     },
     "evidence_trajectory": [
      {
-      "always_valid_p_value": 0.965875791,
+      "always_valid_p_value": 0.9833780677,
       "can_stop": false,
-      "lambda_ratio": 1.035329811,
+      "lambda_ratio": 1.016902891,
       "sample_size": 12
      }
     ],
@@ -862,13 +876,14 @@
     "method": "msprt",
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "msprt_result": {
-     "always_valid_p_value": 0.965875791,
+     "always_valid_p_value": 0.9833780677,
      "boundary": 20.0,
      "can_stop": false,
      "evidence_strength": "inconclusive",
-     "lambda_ratio": 1.035329811
+     "lambda_ratio": 1.016902891
     },
-    "recommended_action": "continue"
+    "recommended_action": "continue",
+    "winsorization": null
    },
    "srm": {
     "chi2": 0.0,
@@ -901,7 +916,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.17.0",
+    "engine_version": "1.23.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -935,7 +950,8 @@
       "probability_to_be_best": 0.94854,
       "variant_key": "treatment"
      }
-    ]
+    ],
+    "winsorization": null
    },
    "breakdown": null,
    "computed_at": "2026-11-16T12:00:00Z",
@@ -1019,7 +1035,8 @@
        "variant_name": "treatment"
       }
      ],
-     "winning_variant_id": null
+     "winning_variant_id": null,
+     "winsorization": null
     },
     {
      "analysis": "mean",
@@ -1092,7 +1109,8 @@
        "variant_name": "treatment"
       }
      ],
-     "winning_variant_id": null
+     "winning_variant_id": null,
+     "winsorization": null
     },
     {
      "analysis": "mean",
@@ -1165,7 +1183,8 @@
        "variant_name": "treatment"
       }
      ],
-     "winning_variant_id": null
+     "winning_variant_id": null,
+     "winsorization": null
     },
     {
      "analysis": "mean",
@@ -1238,7 +1257,8 @@
        "variant_name": "treatment"
       }
      ],
-     "winning_variant_id": null
+     "winning_variant_id": null,
+     "winsorization": null
     }
    ],
    "sample_size_adequate": false,
@@ -1256,9 +1276,9 @@
     },
     "evidence_trajectory": [
      {
-      "always_valid_p_value": 0.965875791,
+      "always_valid_p_value": 0.9833780677,
       "can_stop": false,
-      "lambda_ratio": 1.035329811,
+      "lambda_ratio": 1.016902891,
       "sample_size": 12
      }
     ],
@@ -1272,13 +1292,14 @@
     "method": "msprt",
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "msprt_result": {
-     "always_valid_p_value": 0.965875791,
+     "always_valid_p_value": 0.9833780677,
      "boundary": 20.0,
      "can_stop": false,
      "evidence_strength": "inconclusive",
-     "lambda_ratio": 1.035329811
+     "lambda_ratio": 1.016902891
     },
-    "recommended_action": "continue"
+    "recommended_action": "continue",
+    "winsorization": null
    },
    "srm": {
     "chi2": 0.0,
@@ -1311,7 +1332,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.17.0",
+    "engine_version": "1.23.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -1345,7 +1366,8 @@
       "probability_to_be_best": 0.94854,
       "variant_key": "treatment"
      }
-    ]
+    ],
+    "winsorization": null
    },
    "breakdown": null,
    "computed_at": "2026-11-16T12:00:00Z",
@@ -1429,7 +1451,8 @@
        "variant_name": "treatment"
       }
      ],
-     "winning_variant_id": null
+     "winning_variant_id": null,
+     "winsorization": null
     },
     {
      "analysis": "mean",
@@ -1502,7 +1525,8 @@
        "variant_name": "treatment"
       }
      ],
-     "winning_variant_id": null
+     "winning_variant_id": null,
+     "winsorization": null
     },
     {
      "analysis": "mean",
@@ -1575,7 +1599,8 @@
        "variant_name": "treatment"
       }
      ],
-     "winning_variant_id": null
+     "winning_variant_id": null,
+     "winsorization": null
     },
     {
      "analysis": "mean",
@@ -1648,7 +1673,8 @@
        "variant_name": "treatment"
       }
      ],
-     "winning_variant_id": null
+     "winning_variant_id": null,
+     "winsorization": null
     }
    ],
    "sample_size_adequate": false,
@@ -1666,9 +1692,9 @@
     },
     "evidence_trajectory": [
      {
-      "always_valid_p_value": 0.965875791,
+      "always_valid_p_value": 0.9833780677,
       "can_stop": false,
-      "lambda_ratio": 1.035329811,
+      "lambda_ratio": 1.016902891,
       "sample_size": 12
      }
     ],
@@ -1682,13 +1708,14 @@
     "method": "msprt",
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "msprt_result": {
-     "always_valid_p_value": 0.965875791,
+     "always_valid_p_value": 0.9833780677,
      "boundary": 20.0,
      "can_stop": false,
      "evidence_strength": "inconclusive",
-     "lambda_ratio": 1.035329811
+     "lambda_ratio": 1.016902891
     },
-    "recommended_action": "continue"
+    "recommended_action": "continue",
+    "winsorization": null
    },
    "srm": {
     "chi2": 0.0,
@@ -1720,7 +1747,7 @@
    "analysis": "proportion",
    "decision": "CONTINUE",
    "decision_reason": null,
-   "engine_version": "1.17.0",
+   "engine_version": "1.23.0",
    "is_enabled": true,
    "metric_id": "19330000-0000-4000-8000-000000000021",
    "n_samples": 100000,
@@ -1754,14 +1781,15 @@
      "probability_to_be_best": 0.94854,
      "variant_key": "treatment"
     }
-   ]
+   ],
+   "winsorization": null
   },
   "snapshot_frequentist": {
    "bayesian_results": {
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.17.0",
+    "engine_version": "1.23.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -1795,7 +1823,8 @@
       "probability_to_be_best": 0.94854,
       "variant_key": "treatment"
      }
-    ]
+    ],
+    "winsorization": null
    },
    "breakdown": null,
    "computed_at": "2026-11-16T12:00:00Z",
@@ -1879,7 +1908,8 @@
        "variant_name": "treatment"
       }
      ],
-     "winning_variant_id": null
+     "winning_variant_id": null,
+     "winsorization": null
     },
     {
      "analysis": "mean",
@@ -1952,7 +1982,8 @@
        "variant_name": "treatment"
       }
      ],
-     "winning_variant_id": null
+     "winning_variant_id": null,
+     "winsorization": null
     },
     {
      "analysis": "mean",
@@ -2025,7 +2056,8 @@
        "variant_name": "treatment"
       }
      ],
-     "winning_variant_id": null
+     "winning_variant_id": null,
+     "winsorization": null
     },
     {
      "analysis": "mean",
@@ -2098,7 +2130,8 @@
        "variant_name": "treatment"
       }
      ],
-     "winning_variant_id": null
+     "winning_variant_id": null,
+     "winsorization": null
     }
    ],
    "sample_size_adequate": false,
@@ -2116,9 +2149,9 @@
     },
     "evidence_trajectory": [
      {
-      "always_valid_p_value": 0.965875791,
+      "always_valid_p_value": 0.9833780677,
       "can_stop": false,
-      "lambda_ratio": 1.035329811,
+      "lambda_ratio": 1.016902891,
       "sample_size": 12
      }
     ],
@@ -2132,13 +2165,14 @@
     "method": "msprt",
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "msprt_result": {
-     "always_valid_p_value": 0.965875791,
+     "always_valid_p_value": 0.9833780677,
      "boundary": 20.0,
      "can_stop": false,
      "evidence_strength": "inconclusive",
-     "lambda_ratio": 1.035329811
+     "lambda_ratio": 1.016902891
     },
-    "recommended_action": "continue"
+    "recommended_action": "continue",
+    "winsorization": null
    },
    "srm": {
     "chi2": 0.0,
@@ -2180,9 +2214,9 @@
    },
    "evidence_trajectory": [
     {
-     "always_valid_p_value": 0.965875791,
+     "always_valid_p_value": 0.9833780677,
      "can_stop": false,
-     "lambda_ratio": 1.035329811,
+     "lambda_ratio": 1.016902891,
      "sample_size": 12
     }
    ],
@@ -2196,14 +2230,15 @@
    "method": "msprt",
    "metric_id": "19330000-0000-4000-8000-000000000021",
    "msprt_result": {
-    "always_valid_p_value": 0.965875791,
+    "always_valid_p_value": 0.9833780677,
     "boundary": 20.0,
     "can_stop": false,
     "evidence_strength": "inconclusive",
-    "lambda_ratio": 1.035329811
+    "lambda_ratio": 1.016902891
    },
-   "recommended_action": "continue"
+   "recommended_action": "continue",
+   "winsorization": null
   }
  },
- "engine_version": "1.17.0"
+ "engine_version": "1.23.0"
 }

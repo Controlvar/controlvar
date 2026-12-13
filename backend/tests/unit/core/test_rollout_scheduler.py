@@ -25,6 +25,19 @@ from backend.app.models.rollout_schedule import (
 class TestRolloutScheduler:
     """Tests for the rollout scheduler functionality."""
 
+    @pytest.fixture(autouse=True)
+    def _no_guardrail_pass(self):
+        """The tick's guardrail pass reads PostgreSQL and is tested there
+        (``test_rollout_guardrails_tick.py``); these mocked sessions have
+        none, so it is left out here."""
+        from backend.app.services.rollout_guardrails import RolloutGuardrailPass
+
+        with patch(
+            "backend.app.services.rollout_guardrails.run_rollout_guardrail_pass",
+            return_value=RolloutGuardrailPass(),
+        ):
+            yield
+
     @pytest.fixture
     def mock_db(self):
         """Create mock database session."""
@@ -412,7 +425,7 @@ class TestRolloutScheduler:
         stage.trigger_type = TriggerType.MANUAL
         assert scheduler._is_stage_eligible_for_activation(stage, current_time) is False
 
-        # METRIC_BASED trigger (not implemented)
+        # METRIC_BASED trigger, its guardrails' gate closed (the default)
         stage = MagicMock(spec=RolloutStage)
         stage.status = RolloutStageStatus.PENDING
         stage.trigger_type = TriggerType.METRIC_BASED
@@ -457,7 +470,7 @@ class TestRolloutScheduler:
         stage.trigger_type = TriggerType.MANUAL
         assert scheduler._is_stage_eligible_for_completion(stage, current_time) is False
 
-        # METRIC_BASED trigger (not implemented)
+        # METRIC_BASED trigger, its guardrails' gate closed (the default)
         stage = MagicMock(spec=RolloutStage)
         stage.status = RolloutStageStatus.IN_PROGRESS
         stage.trigger_type = TriggerType.METRIC_BASED

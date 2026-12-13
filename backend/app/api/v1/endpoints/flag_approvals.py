@@ -13,6 +13,9 @@ requester or a superuser cancels one.
   and ``can_approve_flag_change``: never the requester, superusers included.
 * A request is ``pending`` until it is ``applied``, ``failed``, ``rejected``
   or ``cancelled``; all four are final.
+* A list item carries a summary of its change, computed by the database, and
+  the list never loads the change's settings; every answer about one request
+  carries them as well (``flag_approval_gate.read_requests``).
 
 Approving locks the flag (``lock_flag``), then the request, and applies the
 change through ``flag_environments._save`` only while the environment still
@@ -29,7 +32,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query, status
 from fastapi.exceptions import RequestValidationError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from backend.app.api import deps
 from backend.app.api.flag_approval_gate import (
@@ -253,6 +256,9 @@ def list_approval_requests(
     entry, and (the requester) to whoever may approve in that environment, and
     is null for everyone else. `can_approve` and `can_cancel` say what the
     caller may do with each.
+
+    Each item carries a summary of its change (`summary`), not the settings
+    themselves: reading one request answers its `changes` and `base`.
     """
     query = db.query(FlagApprovalRequest).filter(
         FlagApprovalRequest.status == request_status
@@ -262,15 +268,21 @@ def list_approval_requests(
     if feature_flag_id is not None:
         query = query.filter(FlagApprovalRequest.feature_flag_id == feature_flag_id)
     total = query.count()
+    # The page never loads `changes` or `base`: each item's summary is
+    # computed by the database (`change_summaries`).
     page = (
-        query.order_by(
-            FlagApprovalRequest.created_at.desc(), FlagApprovalRequest.id.desc()
+        query.options(
+            defer(FlagApprovalRequest.changes, raiseload=True),
+            defer(FlagApprovalRequest.base, raiseload=True),
         )
+        .order_by(FlagApprovalRequest.created_at.desc(), FlagApprovalRequest.id.desc())
         .limit(limit)
         .all()
     )
     return FlagApprovalRequestList(
-        items=read_requests(db, page, current_user), total=total, limit=limit
+        items=read_requests(db, page, current_user, listed=True),
+        total=total,
+        limit=limit,
     )
 
 
@@ -288,7 +300,8 @@ def get_approval_request(
     current_user: User = Depends(deps.get_current_active_user),
 ) -> FlagApprovalRequestRead:
     """
-    Get one approval request (beta), as the list shows it.
+    Get one approval request (beta): what the list shows of it, and the
+    settings its change sets (`changes`) and was made against (`base`).
     """
     (read,) = read_requests(db, [_found(db, request_id)], current_user)
     return read

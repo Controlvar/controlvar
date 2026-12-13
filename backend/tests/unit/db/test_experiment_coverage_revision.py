@@ -1,8 +1,8 @@
 """``t1932_experiment_coverage``, read without a database (#1932).
 
 * Its id fits ``alembic_version.version_num`` (32 characters), its
-  ``down_revision`` is the literal ``t2014_flag_prerequisites``, and the heads are
-  exactly this revision and, in a full tree, the modules head.
+  ``down_revision`` is the literal ``t2014_flag_prerequisites``, and its only
+  child is ``t2218_guardrails`` (#2218).
 * The migration adds the model's column (``integer``, NOT NULL, server default
   ``100``) and the model's check, word for word: 1 to 100.
 * The bound: ``_LOCK_TIMEOUT`` is ``1s``, written once and never a zero form,
@@ -68,11 +68,18 @@ def test_it_extends_t2014_flag_prerequisites_and_fits_the_version_table():
     assert len(revision.revision) == 25 <= 32
 
 
-def test_the_heads_are_this_revision_and_in_a_full_tree_the_modules_head():
-    expected = {REVISION}
-    if (REPO_ROOT / "modules").is_dir():
-        expected.add("modules_0006_saml_requests")
-    assert set(_script().get_heads()) == expected
+def test_this_revision_is_extended_by_t2218_guardrails_and_nothing_else():
+    """``t2218_guardrails`` (#2218) is its only child, and the heads test
+    is the core head's now (``test_metric_library_revision.py``)."""
+    script = _script()
+    children = [
+        r.revision
+        for r in script.walk_revisions()
+        if r.down_revision == REVISION
+        or (isinstance(r.down_revision, tuple) and REVISION in r.down_revision)
+    ]
+    assert children == ["t2218_guardrails"]
+    assert REVISION not in script.get_heads()
 
 
 class _Recorder:

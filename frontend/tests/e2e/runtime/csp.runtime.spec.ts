@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./runtime.fixture";
-import { API_KEY, html, routeSite, SITE } from "./editor";
+import { API_KEY, EDITOR, html, routeSite, SITE } from "./editor";
 import { answering, calls, experiment, reports, shown, sitePage, VISUAL_PATH } from "./visual";
 
 /**
@@ -77,7 +77,8 @@ test("the documented snippet loads under a strict policy and, waiting for consen
   const tag = file
     .replace("https://controlvar.example.com/controlvar-visual.js", "/controlvar-visual.js")
     .replace("https://api.controlvar.example.com", SITE)
-    .replace("YOUR_WEBSITE_KEY", API_KEY);
+    .replace("YOUR_WEBSITE_KEY", API_KEY)
+    .replace('data-editor-origin="https://controlvar.example.com"', `data-editor-origin="${EDITOR}"`);
   expect(tag, "the snippet's placeholders").not.toContain("example.com");
   await recordViolations(page);
   const site = await routeSite(page, visualPackage, {

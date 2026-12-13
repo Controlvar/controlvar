@@ -30,6 +30,12 @@ What it refuses:
   connection open longer than the AWS load balancer in front (60 s).  It is
   checked even when the command passes its own ``--timeout-keep-alive``,
   which this check cannot see; read from the process environment only.
+  And an ``EVENT_AND_ASSIGNMENT_RETENTION_DAYS`` that is not off (unset,
+  empty, only spaces, ``0``) and not a whole number of days from 90 to 3650
+  in two to four digits 0-9 (``89``, ``3651``, ``" 90 "``, ``+90``, ``9_0``,
+  ``90.0``, ``0090``, other scripts' digits): the settings refuse it with
+  the same sentence (``settings_rules.parse_retention_days``). From the
+  process environment or the dotenv file, as the settings read it.
 * in staging and production -- ``TESTING`` set (the test runner's flag; one
   line, and nothing else is listed, as the settings refuse it outright);
   ``SECRET_KEY``, ``FIRST_SUPERUSER_PASSWORD``
@@ -69,12 +75,14 @@ from backend.app.core.settings_rules import (
     MIN_SECRET_KEY_LENGTH,
     MIN_SUPERUSER_PASSWORD_LENGTH,
     PUBLIC_BASE_URL_EXAMPLE,
+    RETENTION_DAYS_SETTING,
     TWO_FACTOR_ROLES_SETTING,
     allowed_host_pattern_error,
     canonical_environment_quiet,
     credential_keys_error,
     parse_allowed_hosts,
     public_base_url_error,
+    retention_days_error,
     secret_is_weak,
     superuser_password_is_weak,
     testing_refusal,
@@ -269,6 +277,12 @@ def check(
     keep_alive = keep_alive_problem(environ.get(KEEP_ALIVE_SETTING))
     if keep_alive:
         problems.append(keep_alive)
+
+    # EVENT_AND_ASSIGNMENT_RETENTION_DAYS, in every environment: a value the
+    # settings refuse too, with this sentence.
+    retention_error = retention_days_error(value(RETENTION_DAYS_SETTING))
+    if retention_error:
+        problems.append(retention_error)
 
     if environment not in HARDENED_ENVIRONMENTS:
         return problems

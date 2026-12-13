@@ -1,9 +1,9 @@
 """Authenticating an inbound integration webhook.
 
-``POST /api/v1/integrations/webhooks/{jira,salesforce,github}`` are the only
-routes in the platform an anonymous caller can reach with a body of its own
-choosing, so the *sender* is authenticated here before anything reads the
-payload.
+``POST /api/v1/integrations/webhooks/{jira,salesforce,github}`` take no
+sign-in and a body of the caller's own choosing (as core's alert receiver,
+``POST /api/v1/safety/alerts/{hook_id}``, does with its own token), so the
+*sender* is authenticated here before anything reads the payload.
 
 The shared secret is the ``webhook_secret`` key of
 :attr:`IntegrationConfig.encrypted_config` — the field GitHub's signature

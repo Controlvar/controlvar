@@ -124,8 +124,10 @@ modules/backend/app/api/v1/endpoints/sso.py
 modules/backend/app/services/sso_service.py
 modules/backend/app/models/sso_config.py
 modules/backend/app/models/sso_saml_request.py
+modules/backend/app/core/sso_secret.py
 modules/backend/tests/integration/api/test_sso_api.py
 modules/backend/tests/unit/services/test_sso_service.py
+modules/backend/tests/unit/core/test_sso_secret.py
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 5. Advanced RBAC — custom roles and direct grants  (P2-A)

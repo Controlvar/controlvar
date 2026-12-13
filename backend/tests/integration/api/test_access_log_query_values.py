@@ -5,7 +5,9 @@ included, to its access log, and each WebSocket handshake's to
 ``uvicorn.error``. Every value on the OIDC callback, and the value of a
 parameter named ``code``, ``state``, ``token`` (and the others in
 ``backend/app/core/query_redaction.py``) on any route, must be written as
-``[redacted]``, with the parameter's name kept.
+``[redacted]``, with the parameter's name kept. A pair holding an alert hook
+token, under any name, is written as ``[redacted]`` too: the value, or the
+whole pair when the name holds it.
 
 This drives the real server, as a separate process, and reads everything it
 wrote. The callback is a route in the full profile and a 404 in the core one;
@@ -27,6 +29,8 @@ import httpx
 import pytest
 from websockets.sync.client import connect as ws_connect
 
+from backend.app.core.alert_hook_tokens import generate_token
+
 pytestmark = [pytest.mark.integration, pytest.mark.regression]
 
 REPO = pathlib.Path(__file__).resolve().parents[4]
@@ -39,6 +43,12 @@ WS_TOKEN = f"ws-t0ken-{uuid.uuid4().hex}"
 # An attribute value inside the URL-encoded JSON an SDK sends as ``context``.
 CONTEXT_VALUE = f"c0ntext-{uuid.uuid4().hex}"
 CONTEXT = f"%7B%22plan%22%3A%22{CONTEXT_VALUE}%22%7D"
+# Alert hook tokens sent in the query by mistake (#2217): under the header's
+# name spelt with underscores, alone, and with the underscore encoded.
+ALERT = f"/api/v1/safety/alerts/{uuid.uuid4()}"
+UNDERSCORE_TOKEN = generate_token()
+BARE_TOKEN = generate_token()
+ENCODED_TOKEN = generate_token()
 
 
 def _free_port() -> int:
@@ -94,6 +104,13 @@ def test_the_running_api_logs_query_names_not_values(tmp_path):
             f"{base}/api/v1/feature-flags/evaluate/k?user_id=u&context={CONTEXT}",
             timeout=30,
         )
+        resolved = {"alert_id": "a1", "status": "resolved"}
+        for query in (
+            f"X_Controlvar_Alert_Token={UNDERSCORE_TOKEN}",
+            BARE_TOKEN,
+            "alert_token=" + ENCODED_TOKEN.replace("_", "%5F", 1),
+        ):
+            httpx.post(f"{base}{ALERT}?{query}", json=resolved, timeout=30)
         experiment = uuid.uuid4()
         try:
             with ws_connect(
@@ -123,3 +140,11 @@ def test_the_running_api_logs_query_names_not_values(tmp_path):
     assert f"/api/v1/ws/experiments/{experiment}/results?token={REDACTED}" in written, (
         written[-5000:]
     )
+    for token in (UNDERSCORE_TOKEN, BARE_TOKEN, ENCODED_TOKEN):
+        assert token[5:] not in written, "an alert hook token was logged"
+    for logged in (
+        f"X_Controlvar_Alert_Token={REDACTED}",
+        REDACTED,
+        f"alert_token={REDACTED}",
+    ):
+        assert f"{ALERT}?{logged} HTTP/1.1" in written, written[-5000:]

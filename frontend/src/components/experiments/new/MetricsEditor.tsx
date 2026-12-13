@@ -1,8 +1,11 @@
-import React, { useId } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { LibraryMetric } from '@/services/metricLibrary';
 import { MetricType, METRIC_TYPE_LABELS } from '@/types/experiments';
+import { changedHere } from '@/utils/metricLibrary';
 import { parseWindowHours, WINDOW_HELP_BLANK, WINDOW_LABEL, windowHelp } from '@/utils/conversionWindow';
 import { ExperimentFormAction, MetricField, MetricFormData } from './formState';
 import { smallInputClass, wizardInputClass } from './fieldStyles';
+import { LibraryMetricPicker } from './LibraryMetricPicker';
 
 const METRIC_TYPES: Array<{ value: MetricType; label: string }> = (
   Object.keys(METRIC_TYPE_LABELS) as MetricType[]
@@ -46,6 +49,31 @@ export function MetricsEditor({ metrics, dispatch, invalid = null, invalidDescri
   const hintId = (index: number) => `${hintBase}-metric-type-hint-${index}`;
   const windowId = (index: number) => `${hintBase}-metric-window-${index}`;
   const windowHelpId = (index: number) => `${hintBase}-metric-window-help-${index}`;
+  const nameInputs = useRef<Record<number, HTMLInputElement | null>>({});
+  // The row a pick just added: focus goes to its name once it is rendered.
+  const [focusRow, setFocusRow] = useState<number | null>(null);
+  useEffect(() => {
+    if (focusRow !== null && metrics.length > focusRow) {
+      nameInputs.current[focusRow]?.focus();
+      setFocusRow(null);
+    }
+  }, [focusRow, metrics.length]);
+  const pick = (metric: LibraryMetric) => {
+    dispatch({
+      type: 'pickLibraryMetric',
+      pick: {
+        library_metric_id: metric.id,
+        name: metric.name,
+        description: metric.description,
+        event_name: metric.event_name,
+        metric_type: metric.metric_type,
+        lower_is_better: metric.lower_is_better,
+        conversion_window_hours: metric.conversion_window_hours,
+      },
+    });
+    setFocusRow(metrics.length);
+  };
+  const libraryId = (index: number) => `${hintBase}-metric-library-${index}`;
   const refused = (index: number, field: MetricField) =>
     invalid !== null && invalidDescribedBy !== undefined && invalid.index === index && invalid.field === field;
   // A radio takes no aria-invalid; it is described by the refusal only.
@@ -66,14 +94,17 @@ export function MetricsEditor({ metrics, dispatch, invalid = null, invalidDescri
             <span className="font-mono">/tracking/track</span>. One metric is primary.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => dispatch({ type: 'addMetric' })}
-          className="text-sm text-blue-600 hover:text-blue-800 font-medium"
-          data-testid="add-metric"
-        >
-          + Add Metric
-        </button>
+        <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+          <LibraryMetricPicker rows={metrics} onPick={pick} />
+          <button
+            type="button"
+            onClick={() => dispatch({ type: 'addMetric' })}
+            className="text-sm text-blue-600 hover:text-blue-800 font-medium"
+            data-testid="add-metric"
+          >
+            + Add Metric
+          </button>
+        </div>
       </div>
 
       <div className="space-y-3">
@@ -86,6 +117,9 @@ export function MetricsEditor({ metrics, dispatch, invalid = null, invalidDescri
             <div className="flex-1 space-y-2">
               <div className="flex flex-col sm:flex-row gap-2">
                 <input
+                  ref={(el) => {
+                    nameInputs.current[index] = el;
+                  }}
                   type="text"
                   name={`metric_name_${index}`}
                   value={metric.name}
@@ -97,6 +131,11 @@ export function MetricsEditor({ metrics, dispatch, invalid = null, invalidDescri
                   className={`flex-1 ${smallInputClass}`}
                   data-testid={`metric-name-${index}`}
                   {...marks(index, 'name')}
+                  aria-describedby={
+                    [metric.fromLibrary ? libraryId(index) : undefined, refused(index, 'name') ? invalidDescribedBy : undefined]
+                      .filter(Boolean)
+                      .join(' ') || undefined
+                  }
                 />
                 <input
                   type="text"
@@ -129,6 +168,21 @@ export function MetricsEditor({ metrics, dispatch, invalid = null, invalidDescri
                   ))}
                 </select>
               </div>
+              {metric.fromLibrary && (
+                <p
+                  id={libraryId(index)}
+                  className="text-xs text-slate-600"
+                  data-testid={`metric-library-line-${index}`}
+                >
+                  From the library: {metric.fromLibrary.name}.
+                  {changedHere(metric).length > 0 && (
+                    <span data-testid={`metric-library-changed-${index}`}>
+                      {' '}
+                      Changed here: {changedHere(metric).join(', ')}.
+                    </span>
+                  )}
+                </p>
+              )}
               {METRIC_TYPE_HINTS[metric.metric_type] && (
                 <p
                   id={hintId(index)}

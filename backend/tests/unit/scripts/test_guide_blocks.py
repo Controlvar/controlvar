@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -270,6 +271,74 @@ def test_the_guide_matches_the_job(tmp_path: Path) -> None:
     blocks, problems = gb.extract(GUIDE.read_text(), str(GUIDE))
     assert problems == []
     assert [name for name, _ in blocks] == guide_blocks.group(1).split(",")
+
+
+def _logical(lines: list[str]) -> list[str]:
+    """Lines stripped, without comment or blank lines, continued lines joined."""
+    joined: list[str] = []
+    pending = ""
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.endswith("\\"):
+            pending += line[:-1].rstrip() + " "
+            continue
+        joined.append(pending + line)
+        pending = ""
+    return joined
+
+
+def _flags(command: str) -> list[str]:
+    """A command's `--` options, `--set` and `--timeout` with their values;
+    `--namespace` left out (the page names the reader's, the job its own)."""
+    words = shlex.split(command)
+    flags: list[str] = []
+    index = 0
+    while index < len(words):
+        word = words[index]
+        if word in ("--set", "--timeout", "--namespace"):
+            if word != "--namespace":
+                flags.append(f"{word} {words[index + 1]}")
+            index += 2
+            continue
+        if word.startswith("--"):
+            flags.append(word)
+        index += 1
+    return flags
+
+
+def _one(lines: list[str], start: str) -> str:
+    found = [line for line in lines if line.startswith(start)]
+    assert len(found) == 1, (start, found)
+    return found[0]
+
+
+def test_the_relay_section_gives_the_flags_the_job_runs() -> None:
+    """The page's "Flag relay (beta)" lines are a `text` block, which no job
+    runs: the job's `relay` phase runs the same Secret and upgrade, flag for
+    flag, so a change to either fails here."""
+    section = GUIDE.read_text().split("\n## Flag relay (beta)\n", 1)[1]
+    section = section.split("\n## ", 1)[0]
+    fences = re.findall(r"^```text\n(.*?)^```$", section, re.M | re.S)
+    assert len(fences) == 1, "the section has not exactly one text block"
+    assert "```bash" not in section, "a bash block would need a chart-kind marker"
+    page = _logical(fences[0].splitlines())
+    body = JOB.read_text().split("\ndo_relay() {\n", 1)[1].split("\n}\n", 1)[0]
+    job = _logical(body.splitlines())
+
+    page_upgrade = _flags(_one(page, "helm upgrade "))
+    job_upgrade = _flags(_one(job, "helm upgrade "))
+    assert page_upgrade == job_upgrade
+    assert "--set relay.enabled=true" in job_upgrade
+    assert "--set relay.existingSecret=relay-key" in job_upgrade
+    for line in (
+        _one(page, "kubectl create secret generic relay-key "),
+        _one(job, "kubectl create secret generic relay-key "),
+    ):
+        sources = [w for w in shlex.split(line) if w.startswith("--from-")]
+        assert len(sources) == 1, line
+        assert sources[0].startswith("--from-file=CONTROLVAR_SERVER_KEY="), line
 
 
 def test_the_workflow_runs_on_a_change_to_the_guide() -> None:

@@ -10,16 +10,22 @@ Before #231 the half-width was ``sqrt(V + tau^2) * sqrt(2 ln(1/alpha))``, which
 never falls below ``sqrt(tau^2 * 2 ln 20) = 0.0774`` and so stopped narrowing,
 and which disagreed with ``can_stop`` on 79 of 40,000 looks.
 
-Since #854, V is the Agresti-Caffo variance of the difference: one success and
-one failure are added to each arm, ``p~ = (x + 1) / (n + 2)``, and
-``V = p~_c (1 - p~_c) / (n_c + 2) + p~_t (1 - p~_t) / (n_t + 2)``.  The
-expected half-widths below are literals: each was computed once outside the
-service, with exact fractions for V and 50-digit ``decimal`` arithmetic for the
-logarithms and the square root, and the exact V is given beside it so the
-number can be re-derived by hand.  They are not recomputed from a formula
-typed into this file, so a test cannot agree with the service by sharing its
-mistake.  ``test_sequential_unequal_arms.py`` holds the coverage gates at
-unequal splits.
+Since #2513, V is the larger of two variances of the difference (#854 used
+the first alone):
+
+* Agresti-Caffo: one success and one failure are added to each arm,
+  ``p~ = (x + 1) / (n + 2)``, and
+  ``V_AC = p~_c (1 - p~_c) / (n_c + 2) + p~_t (1 - p~_t) / (n_t + 2)``;
+* pooled: ``V_pool = (SS_c + SS_t) / (n_c + n_t - 2) * (1 / n_c + 1 / n_t)``,
+  each arm's ``SS = x (n - x) / n``.
+
+The expected half-widths below are literals: each was computed once outside
+the service, with exact fractions for both variances and 50-digit ``decimal``
+arithmetic for the logarithms and the square root, and the exact V (the
+larger) is given beside it so the number can be re-derived by hand.  They are
+not recomputed from a formula typed into this file, so a test cannot agree
+with the service by sharing its mistake.  ``test_sequential_unequal_arms.py``
+and ``test_sequential_many_looks.py`` hold the gates at unequal splits.
 
 The gates come in pairs, because an infinitely wide interval passes every
 coverage and false-positive gate: 231a/231b pin the width (closed form, and
@@ -156,9 +162,10 @@ def test_cs_half_width_closed_form():
     """231a: at 10k per arm, p = 0.1, the half-width is the mixture closed form.
 
     1,000 of 10,000 in each arm: p~ = 1001/10002, so
-    V = 2 p~ (1 - p~) / 10002 = 9010001/500300060004 (about 1.8009e-5), and the
-    half-width is 0.013557851680358.  The pre-#231 formula gave 0.0781 here,
-    and the plug-in V = 2 (0.1)(0.9) / 10000 of #231 to #854 gave 0.0135547.
+    V = 2 p~ (1 - p~) / 10002 = 9010001/500300060004 (about 1.8009e-5; the
+    pooled 1/55550 is smaller), and the half-width is 0.013557851680358.  The
+    pre-#231 formula gave 0.0781 here, and the plug-in V = 2 (0.1)(0.9) / 10000
+    of #231 to #854 gave 0.0135547.
     """
     assert _half_width_at(10_000) == pytest.approx(0.013557851680358, rel=1e-9)
 
@@ -166,13 +173,16 @@ def test_cs_half_width_closed_form():
 @pytest.mark.parametrize(
     ("n_per_arm", "rate", "expected"),
     [
-        # x = 100 per arm:     V = 91001/503006004
+        # x = 100 per arm:     V = 91001/503006004 (Agresti-Caffo; pooled 1/5550)
         (1_000, 0.1, 0.040998093600704),
-        # x = 60 per arm:      V = 179401/13527018004
+        # x = 60 per arm:      V = 179401/13527018004 (Agresti-Caffo; pooled
+        #                      49/3748750)
         (3_000, 0.02, 0.011780646825829),
-        # x = 25,000 per arm:  V = 1/100004 (p~ = 1/2 exactly)
-        (50_000, 0.5, 0.010350003952168),
+        # x = 25,000 per arm:  V = 1/99998, the pooled variance (Agresti-Caffo,
+        #                      p~ = 1/2 exactly, gives the smaller 1/100004)
+        (50_000, 0.5, 0.010350288543172),
         # x = 1,000,000:       V = 9000010000001/500000300000060000004
+        #                      (Agresti-Caffo; pooled 1/55555550)
         (10_000_000, 0.1, 0.000551819546292),
     ],
 )
@@ -269,9 +279,29 @@ def test_no_finite_interval_without_data(counts):
     assert msprt.can_stop is False
 
 
+@pytest.mark.regression
+def test_one_user_per_arm_takes_the_agresti_caffo_variance():
+    """#2513: the pooled variance divides by n_c + n_t - 2, so with one user
+    per arm V is Agresti-Caffo's alone: 0 of 1 against 1 of 1 gives p~ = 1/3
+    and 2/3, V = 4/27, half-width 11.512435848235396 (literal; module
+    docstring), and the clipped interval [-1, 1]; nothing raises."""
+    service = SequentialTestingService()
+    assert service.difference_variance(0, 1, 1, 1) == pytest.approx(4 / 27, rel=1e-15)
+    msprt = service.compute_msprt(0, 1, 1, 1, tau_squared=TAU_SQUARED, alpha=ALPHA)
+    cs = service.compute_always_valid_ci(
+        0, 1, 1, 1, alpha=ALPHA, tau_squared=TAU_SQUARED
+    )
+    assert closed_form_half_width(4 / 27, TAU_SQUARED, ALPHA) == pytest.approx(
+        11.512435848235396, rel=1e-12
+    )
+    assert (cs.lower, cs.upper) == (-1.0, 1.0)
+    assert msprt.can_stop is False
+
+
 #: 0 or 500 of 500 in an arm: p~ = 1/502 or 501/502, so each arm contributes
 #: (501/502^2) / 502 and V = 501/63253004 (about 7.9206e-6) in all three
-#: cases below.  Half-width 0.009301626884454 (literal; module docstring).
+#: cases below; the pooled variance is 0 (no arm varies), so V is
+#: Agresti-Caffo's.  Half-width 0.009301626884454 (literal; module docstring).
 _ALL_OR_NOTHING_HALF_WIDTH = 0.009301626884454
 
 
@@ -303,7 +333,8 @@ def test_all_or_nothing_arms_get_a_finite_interval(counts, lower, upper, can_sto
 
     The plug-in variance used before #854 is 0 here, so the interval was
     [-1, 1] and the mSPRT could never stop, even at 0/500 against 500/500.
-    The Agresti-Caffo variance is positive for any counts.
+    The Agresti-Caffo variance is positive for any counts, and V is never
+    below it (#2513).
     """
     service = SequentialTestingService()
     cs = service.compute_always_valid_ci(*counts, alpha=ALPHA, tau_squared=TAU_SQUARED)
@@ -352,17 +383,19 @@ def test_overwhelming_difference_stays_finite_and_stops(counts):
 
 @pytest.mark.regression
 def test_small_sample_interval_is_clipped_to_the_proportion_range():
-    """At p = 0.5 with 10 per arm the half-width is about 3.27: the interval is [-1, 1].
+    """At p = 0.5 with 10 per arm the half-width is about 4.35: the interval is [-1, 1].
 
     A difference of proportions cannot leave [-1, 1]. Before the clip this
     look was reported as roughly [-3.92, 3.92] (plug-in variance), which the
     dashboard drew raw.  The clipped interval must still be the whole range (a
     wide interval must not look narrow) and must still contain 0, as
-    ``can_stop`` is false.  Agresti-Caffo: p~ = 6/12 in each arm, V = 1/24.
+    ``can_stop`` is false.  V = 1/18, the pooled variance: each arm's
+    SS = 5 * 5 / 10 = 5/2, so V = 5 / 18 * (2 / 10).  (Agresti-Caffo, p~ = 6/12
+    in each arm, gives the smaller 1/24 and about 3.27.)
     """
     service = SequentialTestingService()
-    raw_half_width = closed_form_half_width(1 / 24, TAU_SQUARED, ALPHA)
-    assert raw_half_width > 3.2  # not vacuous: the unclipped interval leaves [-1, 1]
+    raw_half_width = closed_form_half_width(1 / 18, TAU_SQUARED, ALPHA)
+    assert raw_half_width > 4.3  # not vacuous: the unclipped interval leaves [-1, 1]
     cs = service.compute_always_valid_ci(
         5, 10, 5, 10, alpha=ALPHA, tau_squared=TAU_SQUARED
     )
@@ -373,11 +406,26 @@ def test_small_sample_interval_is_clipped_to_the_proportion_range():
 
 
 @pytest.mark.regression
+def test_ten_users_per_arm_at_half_take_the_pooled_variance():
+    """#2513: 5 of 10 against 5 of 10 takes the pooled variance, 1/18, the
+    larger of it and Agresti-Caffo's 1/24, so the raw half-width is
+    4.345237191671413 (literal; module docstring), the page's "about
+    ±4.35"; on 1/24 alone it was 3.270115478416367, "about ±3.27"."""
+    service = SequentialTestingService()
+    variance = service.difference_variance(5, 10, 5, 10)
+    assert variance == pytest.approx(1 / 18, rel=1e-15)
+    half_width = service.confidence_sequence_half_width(variance, TAU_SQUARED, ALPHA)
+    assert half_width == pytest.approx(4.345237191671413, rel=1e-12)
+    assert round(half_width, 2) == 4.35
+
+
+@pytest.mark.regression
 def test_clip_is_one_sided_when_only_one_end_leaves_the_range():
     """2/20 against 18/20: the upper end is clipped to 1, the lower end is not.
 
-    p~_c = 3/22, p~_t = 19/22, V = 57/5324, half-width 0.872983362597160
-    (literal; module docstring), so the raw interval is 0.8 -/+ that:
+    p~_c = 3/22, p~_t = 19/22, V = 57/5324 (Agresti-Caffo; the pooled 9/950
+    is smaller), half-width 0.872983362597160 (literal; module docstring), so
+    the raw interval is 0.8 -/+ that:
     [-0.072983362597160, 1.672983362597160].
     """
     service = SequentialTestingService()

@@ -4,7 +4,7 @@ A route missing from a snapshot is only a warning in
 ``test_openapi_snapshot.py``, so this holds
 ``docs/api/openapi-v1.stable.json`` (core) and ``openapi-v1.full.json`` to
 what ``backend/tests/unit/api/test_flag_environment_operations.py`` holds the
-served document to: exactly the six operations, each beta, with its answers,
+served document to: exactly the seven operations, each beta, with its answers,
 parameters and schemas.
 """
 

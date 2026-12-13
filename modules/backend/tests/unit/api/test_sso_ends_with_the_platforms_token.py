@@ -1,8 +1,9 @@
 """Every SSO sign-in ends with a token the platform signs itself.
 
 The OIDC callback and the dashboard's code exchange answer with
-``create_local_access_token`` -- the token a password sign-in gets -- and the
-SAML assertion consumer with ``_issue_jwt``; all are HS256 tokens signed with
+``create_local_access_token`` -- the token a password sign-in gets. A SAML
+sign-in ends at the same exchange: the assertion consumer answers with a
+hand-off code, never a token. Both are HS256 tokens signed with
 ``SECRET_KEY``, not Cognito's. So an SSO sign-in can work only where the API
 accepts its own tokens (``AUTH_PROVIDER=local``):
 ``backend/tests/unit/services/test_cognito_mode_needs_no_iam.py`` shows such a
@@ -43,8 +44,9 @@ def test_the_sso_routes_answer_with_the_platforms_own_token():
         and isinstance(node.func, ast.Name)
         and node.func.id in ("create_local_access_token", "_issue_jwt")
     ]
+    # `_exchange_session` (the dashboard's exchange, OIDC and SAML alike) and
+    # `_oidc_sign_in` (the OIDC callback's JSON answer).
     assert sorted(issued) == [
-        "_issue_jwt",
         "create_local_access_token",
         "create_local_access_token",
     ], issued
@@ -60,10 +62,15 @@ def test_an_oidc_sign_ins_token_is_refused_once_the_jwt_secret_changes(monkeypat
 
 
 def test_a_saml_sign_ins_token_is_signed_with_the_jwt_secret(monkeypatch):
+    """A SAML sign-in's token is the exchange's: `_exchange_session` mints it."""
+    exchange = ast.unparse(ast.parse(inspect.getsource(sso._exchange_session)))
+    assert "create_local_access_token(user)" in exchange
+    acs = ast.unparse(ast.parse(inspect.getsource(sso.saml_acs)))
+    assert "issue_handoff_code(" in acs and "create_local_access_token" not in acs
     monkeypatch.setattr(settings, "SECRET_KEY", "a" * 64)
-    token = sso._issue_jwt(_user())
+    token = sso.create_local_access_token(_user())
     assert jwt.get_unverified_header(token)["alg"] == "HS256"
-    claims = jwt.decode(token, "a" * 64, algorithms=["HS256"])
-    assert claims["email"] == "sso@example.com"
-    with pytest.raises(jwt.InvalidSignatureError):
-        jwt.decode(token, "b" * 64, algorithms=["HS256"])
+    assert security.decode_local_token(token)["sub"]
+    monkeypatch.setattr(settings, "SECRET_KEY", "b" * 64)
+    with pytest.raises(security.InvalidTokenError):
+        security.decode_local_token(token)

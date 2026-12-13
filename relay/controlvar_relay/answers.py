@@ -1,7 +1,9 @@
 """Flag checks the relay answers itself, from the server's ruleset.
 
 The rule is the evaluator's: a local answer is the answer the server would
-give, or there is none and the request is forwarded exactly as any other.
+give, or there is none and the request is forwarded exactly as any other. The
+ruleset held decides how it is read: schema 1 by ``controlvar.evaluator``,
+schema 2 by :mod:`controlvar_relay.schema2`.
 The relay answers a check on an ``ANSWER`` row of controlvar_relay/paths.py
 only when all of these hold:
 
@@ -33,7 +35,9 @@ only when all of these hold:
 
 The answer is the server's body (``evaluation_answer``'s keys in its order,
 ``config`` null), or for the user route each active flag's ``enabled``. Each
-check answered is counted for the relay's reports (controlvar_relay/reports.py).
+check answered is counted for the relay's reports (controlvar_relay/reports.py):
+the flag asked for, or on the user route each active flag, never a flag
+evaluated on the way as another's prerequisite.
 
 The limits are the server's; backend/tests/integration/relay pins them equal
 by importing both.
@@ -44,16 +48,19 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from typing import Any, Dict, Optional, Sequence, Tuple
+from typing import Any, Dict, Optional, Sequence, Tuple, Union
 from urllib.parse import parse_qsl, unquote_to_bytes
 
-from controlvar.evaluator import DEFER, IndexedRuleset, evaluate_locally
+from controlvar.evaluator import DEFER, RULESET_SCHEMA, IndexedRuleset, evaluate_locally
 from starlette.datastructures import QueryParams
 
+from controlvar_relay import schema2
 from controlvar_relay.polls import Clock, KeyList, Poller
 from controlvar_relay.reports import Reporter
 
 Header = Tuple[bytes, bytes]
+#: A ruleset the relay holds, of either schema.
+Ruleset = Union[IndexedRuleset, schema2.Ruleset2]
 
 #: backend.app.api.v1.endpoints.feature_flags.USER_ID_MAX_LENGTH
 USER_ID_MAX_LENGTH = 255
@@ -279,13 +286,18 @@ def _body_inputs(
 
 
 def _one_flag(
-    ruleset: IndexedRuleset,
+    ruleset: Ruleset,
     flag_key: str,
     user_id: str,
     context: Optional[Dict[str, Any]],
 ) -> Optional[Dict[str, Any]]:
     """``evaluation_answer``'s body for one flag, or None."""
-    result = evaluate_locally(ruleset, flag_key, user_id, context)
+    if ruleset.schema == RULESET_SCHEMA:
+        result = evaluate_locally(ruleset, flag_key, user_id, context)
+    elif ruleset.schema == schema2.SCHEMA:
+        result = schema2.evaluate(ruleset, flag_key, user_id, context)
+    else:
+        return None
     if result is DEFER:
         return None
     return {
@@ -299,9 +311,13 @@ def _one_flag(
 
 
 def _all_flags(
-    ruleset: IndexedRuleset, user_id: str, context: Optional[Dict[str, Any]]
+    ruleset: Ruleset, user_id: str, context: Optional[Dict[str, Any]]
 ) -> Optional[Dict[str, bool]]:
     """Every active flag's ``enabled``, or None if any one defers."""
+    if ruleset.schema == schema2.SCHEMA:
+        return schema2.evaluate_all(ruleset, user_id, context)
+    if ruleset.schema != RULESET_SCHEMA:
+        return None
     flags: Dict[str, bool] = {}
     for key, entry in ruleset.flags.items():
         if not entry["active"]:

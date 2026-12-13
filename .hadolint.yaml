@@ -1,6 +1,6 @@
-# hadolint configuration for the four images (backend, frontend, demo/shoplab,
-# demo/streampulse). The `lint` workflow runs `hadolint` with this file; any
-# finding not listed here fails the job.
+# hadolint configuration for the five images (backend, frontend, demo/shoplab,
+# demo/streampulse, relay). The `lint` workflow runs `hadolint` with this file;
+# any finding not listed here fails the job.
 #
 # Each ignored rule is a deliberate choice, not a backlog item:
 ignored:

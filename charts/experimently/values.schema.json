@@ -3,7 +3,7 @@
   "title": "Controlvar chart values",
   "type": "object",
   "additionalProperties": false,
-  "required": ["publicBaseUrl", "profile", "auth", "image", "secrets", "api", "web", "ingress", "postgresql", "redis"],
+  "required": ["publicBaseUrl", "profile", "auth", "image", "secrets", "api", "web", "relay", "ingress", "postgresql", "redis"],
   "properties": {
     "publicBaseUrl": {
       "description": "Scheme and host, no path, no trailing slash, no wildcard.",
@@ -70,7 +70,8 @@
         },
         "pullPolicy": {"type": "string", "enum": ["IfNotPresent", "Always", "Never"]},
         "api": {"$ref": "#/definitions/imageRef"},
-        "web": {"$ref": "#/definitions/imageRef"}
+        "web": {"$ref": "#/definitions/imageRef"},
+        "relay": {"$ref": "#/definitions/imageRef"}
       }
     },
     "imagePullSecrets": {"type": "array", "items": {"type": "object"}},
@@ -120,6 +121,29 @@
       "additionalProperties": false,
       "properties": {
         "replicaCount": {"type": "integer", "minimum": 1},
+        "resources": {"type": "object"},
+        "podAnnotations": {"type": "object"},
+        "nodeSelector": {"type": "object"},
+        "tolerations": {"type": "array"},
+        "affinity": {"type": "object"}
+      }
+    },
+    "relay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "existingSecret": {
+          "description": "A Secret in the release's namespace holding CONTROLVAR_SERVER_KEY.",
+          "type": "string"
+        },
+        "replicaCount": {"type": "integer", "minimum": 1},
+        "maxStaleSeconds": {
+          "description": "Empty (no limit), or seconds no lower than the relay's 30-second refresh interval.",
+          "type": ["integer", "null"],
+          "minimum": 30
+        },
         "resources": {"type": "object"},
         "podAnnotations": {"type": "object"},
         "nodeSelector": {"type": "object"},
@@ -221,6 +245,16 @@
           "awsRegion": {"minLength": 1}
         },
         "required": ["awsRegion"]
+      }
+    },
+    {
+      "description": "The flag relay takes its key only from an existing Secret: with relay.enabled it must be named.",
+      "if": {
+        "properties": {"relay": {"properties": {"enabled": {"const": true}}, "required": ["enabled"]}},
+        "required": ["relay"]
+      },
+      "then": {
+        "properties": {"relay": {"properties": {"existingSecret": {"minLength": 1}}, "required": ["existingSecret"]}}
       }
     },
     {

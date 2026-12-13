@@ -12,6 +12,10 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.app.core.analysis_status import AnalysisStatusValue
+from backend.app.schemas.variance_reduction import (
+    WINSORIZATION_FIELD_DESCRIPTION,
+    WinsorizationResult,
+)
 
 # ---------------------------------------------------------------------------
 # Enumerations
@@ -225,6 +229,13 @@ class SequentialTestingResponse(BaseModel):
             "variance per user pooled over both arms; tau_squared is then a "
             "multiple of that variance. Older servers compared every metric "
             "as a proportion and do not send this field."
+        ),
+    )
+    winsorization: Optional[WinsorizationResult] = Field(
+        None,
+        description=(
+            WINSORIZATION_FIELD_DESCRIPTION + " The cap is that of the control's "
+            "and the treatment's users together."
         ),
     )
     msprt_result: Optional[MSPRTResultResponse] = Field(

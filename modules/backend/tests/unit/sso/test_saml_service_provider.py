@@ -38,6 +38,7 @@ from backend.app.core.config import settings as core_settings
 from backend.app.main import app
 from modules.backend.app.models.sso_config import SSOConfig, SSOProviderType
 from modules.backend.app.services import sso_service
+from modules.backend.tests.integration.sso import fake_saml_idp as idp
 from modules.backend.tests.unit.sso import test_saml_library_validation as saml
 
 pytestmark = [pytest.mark.unit]
@@ -60,9 +61,9 @@ def _acs_url(base: str, config_id: uuid.UUID) -> str:
 
 
 @pytest.fixture(scope="module")
-def idp_key() -> saml.SigningKey:
+def idp_key() -> idp.SigningKey:
     assert sso_service._SAML_AVAILABLE is True, "python3-saml is not importable"
-    return saml._new_signing_key("idp.example.com")
+    return idp.new_signing_key("idp.example.com")
 
 
 @pytest.fixture
@@ -85,7 +86,9 @@ def environment(monkeypatch):
 
 
 def _config(config_id: uuid.UUID, certificate: str = "") -> SSOConfig:
-    return saml._config(certificate, config_id=config_id)
+    config = saml._config(certificate)
+    config.id = config_id
+    return config
 
 
 #: The metadata's three ways of being built: by python3-saml; by the fallback
@@ -247,18 +250,18 @@ def test_without_public_base_url_the_metadata_answers_501(
 def test_without_public_base_url_the_acs_answers_501(
     unset, env, library, base_url, environment, idp_key, monkeypatch, caplog
 ):
-    """Before either parser: the development and test stand-in included."""
+    """Before anything reads the response, with python3-saml or without it."""
     base_url(unset)
     environment(env)
     monkeypatch.setattr(sso_service, "_SAML_AVAILABLE", library)
-    reached = MagicMock(side_effect=AssertionError("a parser ran"))
-    monkeypatch.setattr(sso_service, "_parse_saml_response_stub", reached)
-    monkeypatch.setattr(sso_service, "OneLogin_Saml2_Auth", reached)
+    reached = MagicMock(side_effect=AssertionError("the response was read"))
+    monkeypatch.setattr(sso_service, "saml_response_in_response_to", reached)
+    monkeypatch.setattr(sso_service, "OneLogin_Saml2_Response", reached)
     body = base64.b64encode(b"<samlp:Response/>").decode()
     with caplog.at_level(logging.ERROR, logger=sso_service.logger.name):
         with pytest.raises(HTTPException) as refused:
-            sso_service.parse_saml_response(
-                _config(FIRST, idp_key.certificate_pem), body
+            sso_service.verify_saml_response(
+                _config(FIRST, idp_key.certificate_pem), body, None
             )
     _assert_501(refused.value, caplog, str(FIRST), body)
     reached.assert_not_called()
@@ -304,24 +307,32 @@ def test_without_public_base_url_both_routes_answer_501(base_url, client, caplog
 # ---------------------------------------------------------------------------
 
 
-def _signed_response(key: saml.SigningKey, base: str, config_id: uuid.UUID) -> str:
+def _signed_response(key: idp.SigningKey, base: str, config_id: uuid.UUID) -> str:
     """A response the IdP addressed to *config_id* at *base*."""
-    assertion = saml._assertion(
-        saml.ALICE,
-        saml.GROUPS,
-        audience=_entity_id(base, config_id),
-        recipient=_acs_url(base, config_id),
+    assertion = idp.build_assertion(
+        email=saml.ALICE,
+        groups=saml.GROUPS,
+        entity_id=_entity_id(base, config_id),
+        acs_url=_acs_url(base, config_id),
+        in_response_to=saml.REQUEST_ID,
     )
-    return saml._response(
-        saml._signed(assertion, key), destination=_acs_url(base, config_id)
+    return idp.build_response(
+        idp.sign(assertion, key),
+        acs_url=_acs_url(base, config_id),
+        in_response_to=saml.REQUEST_ID,
     )
 
 
-def _parse_at(config_id: uuid.UUID, key: saml.SigningKey, xml: str) -> Dict:
-    encoded = base64.b64encode(xml.encode()).decode()
-    return sso_service._parse_saml_response_with_library(
-        _config(config_id, key.certificate_pem), encoded
+def _parse_at(config_id: uuid.UUID, key: idp.SigningKey, xml: str) -> Dict:
+    """The ACS's validation of *xml* at *config_id*'s ACS."""
+    config = _config(config_id, key.certificate_pem)
+    verified = sso_service.verify_saml_response(
+        config, idp.encode(xml), saml.REQUEST_ID
     )
+    sso_service.check_saml_assertion(
+        verified, sso_service.saml_service_provider(config_id), saml.REQUEST_ID
+    )
+    return sso_service.saml_user_info(verified)
 
 
 @pytest.mark.parametrize(
@@ -338,9 +349,12 @@ def test_a_response_for_one_configuration_is_accepted_at_its_acs_and_refused_at_
     assert str(SECOND) not in response
 
     assert _parse_at(FIRST, idp_key, response)["email"] == saml.ALICE
-    with pytest.raises(HTTPException) as refused:
+    with pytest.raises(sso_service.SSORefusal) as refused:
         _parse_at(SECOND, idp_key, response)
-    assert (refused.value.status_code, refused.value.detail) == saml.REFUSED
+    assert (refused.value.sso_error, refused.value.detail) == (
+        "sso_failed",
+        sso_service.SAML_REFUSED_DETAIL,
+    )
     # And the second configuration accepts the response addressed to it.
     other = _signed_response(idp_key, base, SECOND)
     assert _parse_at(SECOND, idp_key, other)["email"] == saml.ALICE
@@ -365,21 +379,33 @@ def test_the_values_come_from_public_base_url_whatever_host_the_request_names(
     )
 
     seen = []
+    settings_seen = []
 
-    class Auth:
-        def __init__(self, request, settings):
-            seen.append((request, settings))
+    class Response:
+        def __init__(self, settings, saml_response):
+            pass
 
-        def process_response(self):
+        def is_valid(self, request, request_id, raise_exceptions=False):
+            seen.append((request, settings_seen[-1]))
             raise RuntimeError("stop here")
 
-    with patch.object(sso_service, "OneLogin_Saml2_Auth", Auth):
+    with (
+        patch.object(
+            sso_service,
+            "OneLogin_Saml2_Settings",
+            lambda settings: settings_seen.append(settings) or settings,
+        ),
+        patch.object(sso_service, "OneLogin_Saml2_Response", Response),
+    ):
         acs_answer = client.post(
             f"/api/v1/auth/sso/saml/{FIRST}/acs",
             data={"SAMLResponse": base64.b64encode(b"<x/>").decode()},
             headers=elsewhere,
+            follow_redirects=False,
         )
-    assert acs_answer.status_code == 400, acs_answer.text
+    # Refused (the stand-in library stops it), and sent to the dashboard.
+    assert acs_answer.status_code == 303, acs_answer.text
+    assert "elsewhere" not in acs_answer.headers["location"]
     ((request, settings),) = seen
     assert (request["https"], request["http_host"], request["script_name"]) == (
         "on",

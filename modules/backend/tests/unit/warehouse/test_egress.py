@@ -15,10 +15,13 @@ from modules.backend.app.warehouse.deadlines import (
     Deadline,
 )
 from modules.backend.app.warehouse.egress import (
+    GOOGLE_HOSTS,
+    SNOWFLAKE_HOST,
     GuardedBackend,
     GuardedTransport,
     OutboundClient,
     _embedded_v4,
+    exact_host_destination,
     is_published_endpoint,
     refused_address,
     snowflake_host,
@@ -370,6 +373,160 @@ def test_resolution_failure_is_coded():
         with pytest.raises(WarehouseError) as err:
             client.request("GET", "https://bigquery.googleapis.com/x")
     assert err.value.code is WarehouseErrorCode.UNREACHABLE
+
+
+# --- A host that is the customer's own: that host and no other ---------------
+
+#: A Databricks workspace hosted on AWS.
+WORKSPACE_HOST = "dbc-0a1b2c3d-4e5f.cloud.databricks.com"
+
+
+def _exact_client(resolver=None, backend=None) -> OutboundClient:
+    deadline = Deadline(30)
+    return OutboundClient(
+        deadline,
+        transport=GuardedTransport(
+            deadline,
+            resolver=resolver or public_resolver(),
+            network_backend=backend,
+            destination_check=exact_host_destination(WORKSPACE_HOST),
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"https://{WORKSPACE_HOST}/api/2.0/sql/statements",
+        f"https://{WORKSPACE_HOST}:443/oidc/v1/token",
+    ],
+)
+def test_the_exact_host_check_admits_its_host_over_https_on_443(url):
+    inner = FakeBackend([http_answer(200, b"{}")])
+    with _exact_client(backend=inner) as client:
+        assert client.request("POST", url).status_code == 200
+    assert inner.connects == [("93.184.216.34", 443)]
+    assert inner.tls_hostnames == [WORKSPACE_HOST]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://evil.com/",
+        "https://x.cloud.databricks.com.evil.com/",
+        f"https://{WORKSPACE_HOST}.example.com/",
+        "https://cloud.databricks.com/",
+        "https://dbc-99887766-5544.cloud.databricks.com/",
+        f"https://a.{WORKSPACE_HOST}/",
+        f"https://{WORKSPACE_HOST}./",
+        f"https://{WORKSPACE_HOST}:8443/",
+        f"https://{WORKSPACE_HOST}:80/",
+        f"https://user:pw@{WORKSPACE_HOST}/",
+        f"https://user@{WORKSPACE_HOST}/",
+        "https://93.184.216.34/",
+        "https://[2606:4700:4700::1111]/",
+        f"http://{WORKSPACE_HOST}/",
+        "https://accounts.cloud.databricks.com/",
+        "https://adb-1234567890123456.7.azuredatabricks.net/",
+        "https://x.gcp.databricks.com/",
+        "https://dbc-1.cloud.databricks.us/",
+        "https://oauth2.googleapis.com/token",
+        "https://bigquery.googleapis.com/bigquery/v2/projects",
+        "https://myorg-acct.snowflakecomputing.com/",
+    ],
+)
+def test_the_exact_host_check_refuses_every_other_destination(url):
+    """Refused before any name is resolved or any connection made."""
+    resolved = []
+
+    def resolve(host, port):
+        resolved.append(host)
+        return [("93.184.216.34", port)]
+
+    inner = FakeBackend([http_answer(200)])
+    with _exact_client(resolver=resolve, backend=inner) as client:
+        with pytest.raises(WarehouseError) as err:
+            client.request("GET", url)
+    assert err.value.code is REFUSED
+    assert resolved == []
+    assert inner.connects == []
+
+
+@pytest.mark.parametrize(
+    "addresses",
+    [
+        ["169.254.169.254"],
+        ["93.184.216.34", "169.254.169.254"],
+        ["::ffff:169.254.169.254"],
+        ["10.0.0.7"],
+        ["127.0.0.1"],
+    ],
+    ids=["metadata", "public-and-metadata", "mapped-metadata", "private", "loopback"],
+)
+def test_the_exact_host_resolving_to_a_private_address_is_never_connected(addresses):
+    inner = FakeBackend([http_answer(200)])
+
+    def resolve(host, port):
+        return [(address, port) for address in addresses]
+
+    with _exact_client(resolver=resolve, backend=inner) as client:
+        with pytest.raises(WarehouseError) as err:
+            client.request("GET", f"https://{WORKSPACE_HOST}/api/2.0/sql/statements")
+    assert err.value.code is REFUSED
+    assert inner.connects == []
+
+
+def test_the_exact_host_check_refuses_a_redirect():
+    inner = FakeBackend(
+        [
+            http_answer(
+                302, headers=[("Location", f"https://{WORKSPACE_HOST}/oidc/v1/token")]
+            ),
+            http_answer(200, b"{}"),
+        ]
+    )
+    with _exact_client(backend=inner) as client:
+        client.http.follow_redirects = True
+        with pytest.raises(WarehouseError) as err:
+            client.request("GET", f"https://{WORKSPACE_HOST}/api/2.0/sql/statements")
+    assert err.value.code is WarehouseErrorCode.REDIRECT_REFUSED
+    assert len(inner.connects) == 1
+
+
+@pytest.mark.parametrize("host", ["", None, 12])
+def test_the_exact_host_check_needs_a_host(host):
+    with pytest.raises(WarehouseError) as err:
+        exact_host_destination(host)
+    assert err.value.code is REFUSED
+
+
+def test_the_published_endpoints_are_exactly_these():
+    """A workspace host is reached only through its own connection's check."""
+    assert GOOGLE_HOSTS == frozenset(
+        {"bigquery.googleapis.com", "oauth2.googleapis.com"}
+    )
+    assert SNOWFLAKE_HOST.pattern == (
+        r"[a-z][a-z0-9]*-[a-z0-9-]{1,255}\.snowflakecomputing\.com"
+    )
+    for host in (
+        WORKSPACE_HOST,
+        "cloud.databricks.com",
+        "accounts.cloud.databricks.com",
+        "x.gcp.databricks.com",
+        "adb-1234567890123456.7.azuredatabricks.net",
+    ):
+        assert not is_published_endpoint(host)
+
+
+def test_the_default_destination_check_refuses_a_workspace_host():
+    inner = FakeBackend([http_answer(200)])
+    with OutboundClient(
+        Deadline(30), resolver=public_resolver(), network_backend=inner
+    ) as client:
+        with pytest.raises(WarehouseError) as err:
+            client.request("GET", f"https://{WORKSPACE_HOST}/api/2.0/sql/statements")
+    assert err.value.code is REFUSED
+    assert inner.connects == []
 
 
 def test_httpx_timeout_type_is_what_the_client_passes():

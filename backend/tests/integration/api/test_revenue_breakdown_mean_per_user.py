@@ -1,15 +1,18 @@
 """
-The Breakdowns view of a revenue metric shows the share of users who sent the
-metric's event, not revenue per user.  So does the Breakdowns view of a count,
-duration or custom metric, which ``/results`` analyses as a mean too (#439):
-the test runs for each of ``MEAN_METRIC_TYPES``.
+The Breakdowns view of a revenue metric shows revenue per user in each
+segment, and so does the Breakdowns view of a count, duration or custom
+metric, which ``/results`` analyses as a mean too (#2214): the test runs for
+each of ``MEAN_METRIC_TYPES``.
 
-``GET /api/v1/results/{id}?breakdown=<dimension>`` counts, per segment and
-variant, the users with an event in the segment and the users among them who
-sent the primary metric's event; a segment's ``mean`` is the second over the
-first.  The event's value is not read.  The same experiment's headline metric
-is revenue per assigned user, so the two differ and the documentation says so
-(Limitations, "Experiments and results").
+``GET /api/v1/results/{id}?breakdown=<dimension>`` gives, per segment and
+variant, the users in the segment, the users among them who sent the primary
+metric's event (``conversions``), and their ``mean`` per assigned user of the
+metric's values, from the values the headline reads; each treatment is
+compared with the control by Welch's t-test.  So per variant the rows' users
+times their means add up to the headline's total, here with one segment the
+headline itself.  ``GET /api/v1/experiments/{id}/segmented-results/<dimension>``
+gives the same ``mean``.  The breakdown names its metric (``metric_id``) and
+says ``analysis: "mean"``.
 
 The dataset is one segment, ``country = US``, 4 users per arm, every event
 carrying the segment in its metadata:
@@ -18,7 +21,8 @@ carrying the segment in its metadata:
 * treatment: users 0, 1 and 2 buy (1000 each); user 3 only adds to cart.
 
 Share of buyers: control 2 of 4 = 0.5, treatment 3 of 4 = 0.75.  Revenue per
-user would be 100 and 750.
+user: 100 and 750 (a duration or custom metric the same; a count metric
+counts one event per buyer, 0.5 and 0.75).
 
 Rows created here are deleted in fixture teardown because the shared test
 database is not truncated between tests.
@@ -26,10 +30,12 @@ database is not truncated between tests.
 
 from __future__ import annotations
 
+import statistics
 import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from scipy import stats
 
 from backend.app.models.analysis_snapshot import AnalysisSnapshot
 from backend.app.models.assignment import Assignment
@@ -134,27 +140,78 @@ def experiment(request, db_session, make_experiment):
     db_session.commit()
 
 
-def test_a_revenue_metric_breakdown_is_the_share_of_buyers(admin_client, experiment):
+#: Each arm's per-user values (users with none as 0), by whether the metric
+#: counts events.
+PER_USER = {
+    False: {"control": [100.0, 300.0, 0.0, 0.0], "treatment": [1000.0] * 3 + [0.0]},
+    True: {"control": [1.0, 1.0, 0.0, 0.0], "treatment": [1.0] * 3 + [0.0]},
+}
+
+
+@pytest.mark.regression
+def test_a_revenue_metric_breakdown_is_its_mean_per_user(admin_client, experiment):
     response = admin_client.get(
         f"/api/v1/results/{experiment.id}",
         params={"use_cache": "false", "breakdown": "country"},
     )
     assert response.status_code == 200, response.text
     body = response.json()
-
-    # The headline metric is its mean per assigned user ...
     [metric] = body["metrics"]
-    assert metric["metric_type"] in MEAN_METRIC_TYPES
-    assert metric["analysis"] == "mean"
+    values = PER_USER[metric["metric_type"] == MetricType.COUNT.value]
 
-    # ... and the breakdown of the same experiment is the share of buyers.
-    [segment] = body["breakdown"]["segments"]
+    # The breakdown of the same experiment is its mean per assigned user ...
+    breakdown = body["breakdown"]
+    [segment] = breakdown["segments"]
     assert segment["segment_value"] == "US"
     arms = {v["variant_name"]: v for v in segment["variants"]}
+    assert arms["control"]["mean"] == pytest.approx(statistics.fmean(values["control"]))
+    assert arms["treatment"]["mean"] == pytest.approx(
+        statistics.fmean(values["treatment"])
+    )
+    assert (breakdown["analysis"], breakdown["metric_id"]) == (
+        "mean",
+        metric["metric_id"],
+    )
+
+    # ... the headline's, as one segment holds every user ...
+    assert metric["analysis"] == "mean"
+    headline = {v["variant_name"]: v for v in metric["variants"]}
+    for name in ("control", "treatment"):
+        assert arms[name]["sample_size"] == headline[name]["sample_size"]
+        assert arms[name]["mean"] == pytest.approx(headline[name]["mean"], rel=1e-12)
+
+    # ... compared by Welch's t-test, while conversions stay the buyers.
+    expected = stats.ttest_ind(
+        values["treatment"], values["control"], equal_var=False
+    ).pvalue
+    assert arms["treatment"]["p_value"] == pytest.approx(expected, rel=1e-9)
+    assert arms["control"]["p_value"] is None
     assert (arms["control"]["sample_size"], arms["control"]["conversions"]) == (4, 2)
     assert (arms["treatment"]["sample_size"], arms["treatment"]["conversions"]) == (
         4,
         3,
     )
-    assert arms["control"]["mean"] == pytest.approx(0.5)
-    assert arms["treatment"]["mean"] == pytest.approx(0.75)
+
+
+def test_segmented_results_give_the_same_mean_per_user(admin_client, experiment):
+    response = admin_client.get(
+        f"/api/v1/experiments/{experiment.id}/segmented-results/country"
+    )
+    assert response.status_code == 200, response.text
+    [segment] = response.json()["segments"]
+    [metric] = segment["metrics"]
+    assert metric["analysis"] == "mean"
+    arms = {v["variant_name"]: v for v in metric["variants"]}
+    values = PER_USER[experiment.metric_definitions[0].metric_type == MetricType.COUNT]
+    assert arms["control"]["mean"] == pytest.approx(statistics.fmean(values["control"]))
+    assert arms["treatment"]["mean"] == pytest.approx(
+        statistics.fmean(values["treatment"])
+    )
+    # The share stays a percentage of the segment's users, with no test.
+    assert (
+        arms["control"]["conversion_rate"],
+        arms["treatment"]["conversion_rate"],
+    ) == (
+        50.0,
+        75.0,
+    )

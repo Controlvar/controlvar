@@ -93,6 +93,20 @@ regenerates it in-process, with no database and no `.git`), pins the counts and 
 and runs a reference local evaluator over the file. A change to the rules engine, the targeting
 adapter or the flag service that moves any answer fails there until the file is regenerated.
 
+`ruleset-vectors-2.json` is the same for ruleset schema 2 (`GET /api/v1/sdk/ruleset?schema=2`,
+beta), written by the same script with `--schema 2` (and checked with `--schema 2 --check`). It
+holds the corpus above plus flags only schema 2 needs: split flags, rules' own values and
+prerequisites are local entries there, so their cases can be `must_local`, and a cycle, a chain of
+four links, 21 prerequisites, a missing or remote prerequisite and a boolean flag required by value
+are remote. `ruleset-vectors.json` does not change with it. No SDK reads it:
+`test_sdk_ruleset_vectors_2.py` runs a reference evaluator of schema 2 over it, and
+`test_published_ruleset_schema_2.py` checks that every published release refuses it by its format.
+The flag relay (`relay/`) is the one reader of schema 2: `relay/tests/test_schema_2.py` sends
+every case through the relay and requires each `must_local` case answered without the server,
+with the file's answer and value, and every other case forwarded once.
+`backend/tests/smoke/test_ruleset_vectors_readers.py` pins the files that name it and fails for
+any package under `sdk/` or `relay/` that declares schema 2 without a test that reads it.
+
 ## Value vectors (typed getters, #1810)
 
 `value-vectors.json` says what a typed getter (`getStringValue`, `getNumberValue`,

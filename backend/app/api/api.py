@@ -11,6 +11,7 @@ from backend.app.api.off_loop_route import OffLoopRoute
 from backend.app.api.v1.endpoints import (
     admin,
     ai_design,
+    alert_hooks,
     api_keys,
     assignments,
     audit_logs,
@@ -26,12 +27,14 @@ from backend.app.api.v1.endpoints import (
     flag_approvals,
     flag_environments,
     flag_evaluations,
+    flag_import,
     flag_prerequisites,
     global_holdout,
     interactions,
     llm_experiments,
     llm_proxy,
     mcp,
+    metric_library,
     metrics,
     modules,
     mutual_exclusion_groups,
@@ -118,6 +121,10 @@ def register_core_routers(router: APIRouter) -> APIRouter:
     router.include_router(
         flag_prerequisites.router, prefix="/feature-flags", tags=["Feature Flags"]
     )
+    # #2216: importing a flag document (beta), after the flag routes too.
+    router.include_router(
+        flag_import.router, prefix="/feature-flags", tags=["Feature Flags"]
+    )
     router.include_router(
         flag_environments.environments_router,
         prefix="/environments",
@@ -140,6 +147,8 @@ def register_core_routers(router: APIRouter) -> APIRouter:
     )
     router.include_router(metrics.router, prefix="/metrics", tags=["Metrics"])
     router.include_router(safety.router, prefix="/safety", tags=["Safety"])
+    # Alert hooks (#2217): the receiver and the routes that manage hooks.
+    router.include_router(alert_hooks.router, prefix="/safety", tags=["Safety"])
     router.include_router(audit_logs.router, prefix="/audit-logs", tags=["Audit Logs"])
     # Add new utility endpoints
     router.include_router(sample_size_router, prefix="/utils", tags=["Utilities"])
@@ -153,6 +162,10 @@ def register_core_routers(router: APIRouter) -> APIRouter:
     )
     # P3-C: Audience Segmentation API
     router.include_router(segments.router, prefix="/segments", tags=["Segments"])
+    # #2213: the metric library (beta)
+    router.include_router(
+        metric_library.router, prefix="/metric-library", tags=["Metric Library"]
+    )
     # EP-022: Mutual Exclusion Groups & Global Holdout
     router.include_router(
         mutual_exclusion_groups.router,
@@ -323,6 +336,10 @@ CORE_TAGS_METADATA = [
     {
         "name": "Segments",
         "description": "Operations for creating and managing audience segments and evaluating user membership",
+    },
+    {
+        "name": "Metric Library",
+        "description": "Beta. Metrics defined once and copied into experiments",
     },
     {
         "name": "Mutual Exclusion Groups",

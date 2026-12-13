@@ -479,3 +479,13 @@ by = ["test:backend/tests/integration/api/test_analysis_snapshots_api.py::TestBa
 [[unit]]
 text = "500 Internal Server Error | The computation failed; detail is Could not compute the Bayesian results (request ID: <id>)., where <id> is the response's X-Request-ID, and the full error is in the server log under that ID"
 by = ["test:backend/tests/integration/api/test_experiment_errors_fixed_message.py::test_unexpected_error_answers_fixed_message"]
+
+[[unit]]
+text = "When the experiment stores the method winsorization, each user's value is capped first, at the cap of every variant's users, and winsorization says how (see Winsorization); it is null otherwise."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_only_the_method_turns_it_on",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_without_the_method_every_view_gives_the_previous_engines_answer",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_without_the_method_no_view_is_capped",
+]

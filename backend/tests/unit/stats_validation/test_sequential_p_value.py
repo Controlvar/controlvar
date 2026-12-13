@@ -6,8 +6,10 @@ Lambda is the normal-mixture mSPRT ratio (Johari et al. 2017)
     Lambda = sqrt(V / (V + tau^2)) * exp(tau^2 * Z^2 / (2 (V + tau^2))),
     Z = delta_hat / sqrt(V),
 
-and V is the Agresti-Caffo variance of the difference in rates: one success
-and one failure added to each arm, ``p~ = (x + 1) / (n + 2)``,
+and V is the variance of the difference in rates: since #2513 the larger of
+the pooled variance and the Agresti-Caffo variance, which at every count
+below is the larger and is the one written out here: one success and one
+failure added to each arm, ``p~ = (x + 1) / (n + 2)``,
 ``V = p~_c (1 - p~_c) / (n_c + 2) + p~_t (1 - p~_t) / (n_t + 2)``.
 
 The reference values are computed here from that formula, with exact

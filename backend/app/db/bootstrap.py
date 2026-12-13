@@ -580,7 +580,8 @@ def may_run_alembic(cfg: Config, recorded: set[str], schema: str) -> bool:
 
     * a **full database opened by a core build** -- the reverse profile
       switch.  ``alembic_version`` then holds the modules head
-      (``modules_0006_saml_requests``, or an earlier modules revision --
+      (``modules_0007_sso_client_secret``, or an earlier modules
+      revision -- ``modules_0006_saml_requests``,
       ``modules_0005_redshift``, ``modules_0004_rbac_activation``,
       ``modules_0003_lower_is_better``,
       ``modules_0002_warehouse_analysis``, ``modules_0001_rbac`` -- on a

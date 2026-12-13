@@ -936,7 +936,7 @@ def test_the_refused_run_says_so_in_the_summary_and_slack(runner):
     ), headline
     notify = _step(ROLLBACK, "Notify rollback result")
     assert notify["if"] == "always() && env.SLACK_ON == 'true'"
-    assert "steps.summary.outputs.slack" in notify["with"]["slack-message"]
+    assert "steps.summary.outputs.slack" in notify["with"]["payload"]
 
 
 def test_the_check_then_stop_race_is_named():

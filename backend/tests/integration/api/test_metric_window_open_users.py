@@ -342,5 +342,5 @@ def test_an_answer_cached_by_the_engine_before_is_not_served(
     ]
     assert [v["conversions"] for v in day[0]["variants"]] == [4, 2]
     # The old answer is still there, beside the new one.
-    assert running == ENGINE_VERSION == "1.17.0"
+    assert running == ENGINE_VERSION == "1.23.0"
     assert old_key in store and len(store) == 2

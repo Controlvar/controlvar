@@ -3,7 +3,12 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { TargetingRuleBuilder } from '@/components/targeting';
 import { PageTitle } from '@/components/PageTitle';
-import { EXPERIMENT_TYPE_LABELS, METRIC_TYPE_LABELS, OPTIMIZATION_TYPE_LABELS } from '@/types/experiments';
+import {
+  CreateExperimentRequest,
+  EXPERIMENT_TYPE_LABELS,
+  METRIC_TYPE_LABELS,
+  OPTIMIZATION_TYPE_LABELS,
+} from '@/types/experiments';
 import {
   bayesianConfigProblem,
   buildCreatePayload,
@@ -16,8 +21,13 @@ import {
   FormStep,
   maxReachableStep,
   metricWindowProblem,
+  sequentialConfigOf,
+  sequentialConfigProblem,
   validateStep,
+  varianceReductionOf,
+  varianceReductionProblem,
 } from './formState';
+import { createVarianceReductionProblem, CUPED_ON, winsorizationClause } from '@/components/experiments/varianceReduction';
 import { parseWindowHours, windowEstimateLine, windowReviewText } from '@/utils/conversionWindow';
 import { BalanceUnavailable, BalanceWithinFields, focusBalanceField, splitProblemShown } from './BalanceWithinFields';
 import { BALANCE_BANDIT_LINE, BALANCE_SPLIT_URL_LINE, balanceSummary } from './balanceWithin';
@@ -39,7 +49,7 @@ import {
   SampleSizeEstimate,
 } from './SampleSizeEstimate';
 import { formatEffect, plannedEffectFraction } from './estimate';
-import { AnalysisSettingsFields } from './AnalysisSettingsFields';
+import { AnalysisSettingsFields, focusVarianceReductionField, VarianceReductionFields } from './AnalysisSettingsFields';
 import { describeSettings } from '@/components/results/shared/analysisSettings';
 import { CreateError, footMessage } from './createErrors';
 import { TargetingProblems } from './TargetingProblems';
@@ -238,8 +248,13 @@ export function Wizard({
       }
       // The split is the problem (its line is under the allocations): focus goes there.
       if (step === 'variants' && checkVariants(state.variants) === null) focusBalanceField('split');
-      // An Advanced Bayesian setting may sit in a closed section: open it and focus it.
-      if (step === 'estimate' && bayesianConfigProblem(state) !== null) setRevealBayesian((n) => n + 1);
+      // An Advanced Bayesian or sequential setting (#2282) may sit in a closed section: open it and focus it.
+      if (step === 'estimate' && (bayesianConfigProblem(state) !== null || sequentialConfigProblem(state) !== null)) {
+        setRevealBayesian((n) => n + 1);
+      }
+      // A variance reduction value the API would refuse (#2281): its field takes focus.
+      const varianceProblem = step === 'estimate' ? createVarianceReductionProblem(varianceReductionOf(state)) : null;
+      if (varianceProblem && varianceReductionProblem(state) === problem) focusVarianceReductionField(varianceProblem.field);
       // A conversion window that cannot be saved: its box takes focus.
       const windowProblem = step === 'details' ? metricWindowProblem(state.metrics) : null;
       if (windowProblem && windowProblem.message === problem) {
@@ -299,6 +314,8 @@ export function Wizard({
   // The estimate counts users, not their windows: said when the primary metric has one.
   const primaryWindow = parseWindowHours(state.metrics.find((m) => m.is_primary)?.conversion_window_text);
   const primaryWindowHours = primaryWindow.ok ? primaryWindow.hours : null;
+  // The metric the results page plans: the primary one, else the first.
+  const plannedMetricType = (state.metrics.find((m) => m.is_primary) ?? state.metrics[0])?.metric_type;
   // A targeting problem is shown beside the targeting summary; anything else the error says goes below.
   const foot = footMessage(error);
 
@@ -492,8 +509,10 @@ export function Wizard({
                 bayesianEnabled={state.bayesianEnabled}
                 bayesianConfig={state.bayesianConfig}
                 sequentialEnabled={state.sequentialEnabled}
+                sequentialConfig={sequentialConfigOf(state)}
                 revealProblems={revealBayesian}
               />
+              <VarianceReductionFields value={varianceReductionOf(state)} dispatch={dispatch} />
               {/* Saved settings above; the estimate below, whose effect is saved. */}
               <section
                 aria-labelledby="wizard-estimate-heading"
@@ -520,6 +539,7 @@ export function Wizard({
                   allocations={state.variants.map((v) => Number(v.traffic_allocation) || 0)}
                   confidenceLevel={state.confidenceLevel}
                   correctionMethod={state.correctionMethod}
+                  primaryMetricType={plannedMetricType}
                 />
               </section>
             </>
@@ -642,6 +662,7 @@ export function Wizard({
                   )}
                   {payload.bayesian_enabled ? ' · Bayesian analysis on' : ''}
                   {payload.sequential_testing_enabled ? ' · Sequential testing (beta) on' : ''}
+                  {reviewVarianceReduction(payload.variance_reduction_config)}
                 </p>
               </ReviewRow>
               <ReviewRow title="Sample size" onEdit={() => goTo(3)} editLabel="Edit sample size">
@@ -750,6 +771,18 @@ export function reviewSampleSize(plannedEffect: number | undefined, perVariant: 
     `${perVariant.toLocaleString('en-US')} users per variant to detect a ${effect} lift. ` +
     `The ${effect} is saved; the rest of the estimate is not.`
   );
+}
+
+/**
+ * The Analysis row's variance reduction clause (#2281), from the setting the
+ * create sends: nothing when none is sent.
+ */
+export function reviewVarianceReduction(config: CreateExperimentRequest['variance_reduction_config']): string {
+  if (config?.method === 'cuped') return ` · ${CUPED_ON}`;
+  if (config?.method === 'winsorization' && typeof config.winsorization_percentile === 'number') {
+    return ` · ${winsorizationClause(config.winsorization_percentile)}`;
+  }
+  return '';
 }
 
 function ReviewRow({

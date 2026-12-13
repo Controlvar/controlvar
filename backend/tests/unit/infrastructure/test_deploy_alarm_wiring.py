@@ -628,12 +628,9 @@ def test_4e_an_overridden_run_says_it_was_unwatched(runner):
         assert not re.search(pattern, flat, re.I), pattern
     slack = [s for s in _steps(DEPLOY) if s.get("name") == "Notify deployment result"][
         0
-    ]["with"]["slack-message"]
-    assert (
-        "${{ inputs.override_alarms && ' -- ALARMS OVERRIDDEN, unwatched' || '' }}"
-        in slack
-    )
-    assert "${{ steps.summary.outputs.api_slack" in slack
+    ]["with"]["payload"]
+    assert "inputs.override_alarms && ' -- ALARMS OVERRIDDEN, unwatched' || ''" in slack
+    assert "steps.summary.outputs.api_slack" in slack
 
 
 @pytest.mark.regression

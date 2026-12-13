@@ -15,8 +15,8 @@ have:
 What is pinned:
 
 1. a database the previous full release left at ``modules_0005_redshift``
-   (its own bootstrap: this tree without the revision, the model and the
-   model's registration) upgrades: the ``alembic_version`` rows are this release's, the revision
+   (its own bootstrap: this tree without the revision, the one added after
+   it, the model and the model's registration) upgrades: the ``alembic_version`` rows are this release's, the revision
    made the table (the COMMENT; ``upgrade heads`` that reaches the heads also
    creates a missing module table from the models, untagged), no other table
    appears or goes, and autogenerate is empty;
@@ -28,10 +28,11 @@ What is pinned:
    except ``alembic_version`` (the capture in ``lock_capture.py``);
 5. another session's uncommitted creation of the same table ends the upgrade
    with this revision's refusal, and nothing is applied;
-6. ``downgrade modules_0005_redshift`` drops the table on both origins and
-   changes no other table; an upgrade afterwards creates it again, empty;
-7. the previous release refuses the upgraded database and names this
-   revision; after ``downgrade modules_0005_redshift`` it starts, on both
+6. ``downgrade modules_0005_redshift`` (which first unapplies
+   ``modules_0007_sso_client_secret``) drops the table on both origins and
+   drops no other table; an upgrade afterwards creates it again, empty;
+7. the previous release refuses the upgraded database and names the
+   modules head it records; after ``downgrade modules_0005_redshift`` it starts, on both
    origins, and does not create the table again.
 """
 
@@ -53,15 +54,22 @@ pytestmark = [pytest.mark.integration, pytest.mark.modules]
 CORE_HEAD = tree_profiles.CORE_HEAD
 #: The modules head of the previous full release, and this revision's parent.
 PREVIOUS_MODULES_HEAD = "modules_0005_redshift"
-#: This revision: the modules branch's head.
-MODULES_HEAD = "modules_0006_saml_requests"
+#: This revision.
+MODULES_0006 = "modules_0006_saml_requests"
+#: The modules branch's head: not this revision since
+#: ``modules_0007_sso_client_secret`` was added on top of it.  ``upgrade
+#: heads`` runs on to that one, and a downgrade to
+#: :data:`PREVIOUS_MODULES_HEAD` unapplies both.
+MODULES_HEAD = "modules_0007_sso_client_secret"
 PREVIOUS_FULL_HEADS = {CORE_HEAD, PREVIOUS_MODULES_HEAD}
+#: A full database with this revision applied and nothing after it.
+AT_REVISION_HEADS = {CORE_HEAD, MODULES_0006}
 FULL_HEADS = {CORE_HEAD, MODULES_HEAD}
 
 TABLE = "sso_saml_requests"
 INDEX = "ix_sso_saml_requests_expires_at"
 #: The COMMENT the revision leaves on the primary key of the table it created.
-CREATED_BY = f"created by alembic revision {MODULES_HEAD}"
+CREATED_BY = f"created by alembic revision {MODULES_0006}"
 
 #: The table as PostgreSQL describes it after either path: each column's
 #: (``format_type``, NOT NULL, ``pg_get_expr`` of its default), in order.
@@ -106,7 +114,10 @@ ORIGINS = pytest.mark.parametrize("origin", [MIGRATED, BOOTSTRAPPED])
 #: a string literal naming a path or a module under the modules would be a
 #: core -> module crossing for ``test_core_boundary.py``.
 _MODULES_APP = ("modules", "backend", "app")
-_REVISION_FILE = (*_MODULES_APP, "db", "migrations", "versions", f"{MODULES_HEAD}.py")
+_VERSIONS = (*_MODULES_APP, "db", "migrations", "versions")
+_REVISION_FILE = (*_VERSIONS, f"{MODULES_0006}.py")
+#: The revision added after this one, whose ``down_revision`` names it.
+_LATER_REVISION_FILE = (*_VERSIONS, f"{MODULES_HEAD}.py")
 _MODEL = "sso_saml_request"
 _MODEL_FILE = (*_MODULES_APP, "models", f"{_MODEL}.py")
 _REGISTER_FILE = (*_MODULES_APP, "register.py")
@@ -258,10 +269,11 @@ def _insert_request(engine, schema: str) -> None:
 
 
 def _previous_full_release(tmp_path) -> Path:
-    """The previous full release: this tree without this revision, the model
-    and the model's registration, so its start-up has no model to create the
-    table from."""
+    """The previous full release: this tree without this revision, the one
+    added after it, the model and the model's registration, so its
+    start-up has no model to create the table from."""
     tree = tree_profiles.full_tree(tmp_path / "previous-full-release")
+    tree.joinpath(*_LATER_REVISION_FILE).unlink()
     tree.joinpath(*_REVISION_FILE).unlink()
     tree.joinpath(*_MODEL_FILE).unlink()
     register = tree.joinpath(*_REGISTER_FILE)
@@ -386,7 +398,7 @@ def _held_at_parent(test_db, schema: str, tmp_path):
 def _captured(test_db, tree, schema: str) -> lock_capture.Capture:
     """Run the revision alone, held before its commit. The target is named,
     never ``heads``: a later revision must not join the run."""
-    with lock_capture.held_before_commit(tree, schema, "upgrade", MODULES_HEAD) as held:
+    with lock_capture.held_before_commit(tree, schema, "upgrade", MODULES_0006) as held:
         found = lock_capture.capture(test_db, held, schema)
     print(f"captured: {found}")
     assert held.process.returncode == 0, held.output()[-3000:]
@@ -406,7 +418,7 @@ def test_the_upgrade_locks_no_table_that_existed_before_it(
     # The table the run created, its index and its key: invisible to every
     # other session until the commit, so locking them blocks nobody.
     assert found.unseen > 0
-    assert _rows(test_db, scratch_schema) == FULL_HEADS
+    assert _rows(test_db, scratch_schema) == AT_REVISION_HEADS
     assert _pk_comment(test_db, scratch_schema) == CREATED_BY
 
 
@@ -417,7 +429,7 @@ def test_a_foreign_key_to_sso_configs_would_be_caught(
     """The capture's own plant: the same revision with a foreign key to
     ``sso_configs`` locks that table, and the comparison fails naming it."""
     tree = _held_at_parent(test_db, scratch_schema, tmp_path)
-    lock_capture.plant_after_upgrade(tree, MODULES_HEAD, REFERENCES_SSO_CONFIGS)
+    lock_capture.plant_after_upgrade(tree, MODULES_0006, REFERENCES_SSO_CONFIGS)
 
     found = _captured(test_db, tree, scratch_schema)
 
@@ -448,7 +460,7 @@ def test_a_concurrent_creation_of_the_table_ends_the_upgrade_with_the_refusal(
             full_tree,
             scratch_schema,
             "upgrade",
-            MODULES_HEAD,
+            MODULES_0006,
             extra_env={"PGOPTIONS": LEG_STATEMENT_TIMEOUT},
         )
     finally:
@@ -502,7 +514,7 @@ def test_the_previous_release_refuses_the_database_until_it_is_downgraded(
     test_db, scratch_schema, core_tree, full_tree, tmp_path, origin
 ):
     """The previous image against the upgraded database refuses by both
-    documented paths and names this revision; ``downgrade
+    documented paths and names the modules head it records; ``downgrade
     modules_0005_redshift``, the documented way back, is enough for that image
     to start, and it does not create the table again."""
     _at_head(origin, test_db, scratch_schema, core_tree, full_tree)

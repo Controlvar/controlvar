@@ -9,6 +9,7 @@ Tests cover:
 - WINSORIZATION method lists a conversion metric with a reason (no view applies it)
 - Response includes variance_reduction_pct field
 - Validates schema structure (all fields present)
+- A busy computation of a mean metric answers 503 with Retry-After, no snapshot
 """
 
 import uuid
@@ -19,7 +20,12 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.app.api.v1.endpoints.results import ExperimentNotFound
+from backend.app.api.v1.endpoints.results import (
+    CUPED_MEAN_BUSY,
+    CUPED_MEAN_RETRY_AFTER_SECONDS,
+    CupedMeanBusy,
+    ExperimentNotFound,
+)
 from backend.app.main import app
 from backend.app.models.user import User, UserRole
 from backend.app.schemas.variance_reduction import (
@@ -136,6 +142,24 @@ class TestCupedApiEndpoint:
             response = client.get(f"/api/v1/results/{unknown_id}/cuped")
         assert response.status_code == 404
         assert response.json()["detail"] == "Experiment not found"
+
+    @pytest.mark.regression
+    def test_a_busy_computation_is_a_503_with_retry_after_and_no_snapshot(self, client):
+        """Another CUPED computation of a mean metric holds the slot: 503 with
+        Retry-After and the fixed detail, never the 500 of the failure
+        mapping, and no snapshot is recorded."""
+        with (
+            patch(
+                "backend.app.api.v1.endpoints.results.get_cuped_results_data",
+                side_effect=CupedMeanBusy(),
+            ),
+            patch("backend.app.api.v1.endpoints.results.record_snapshot") as recorded,
+        ):
+            response = client.get(f"/api/v1/results/{TEST_EXPERIMENT_ID}/cuped")
+        assert response.status_code == 503
+        assert response.headers["Retry-After"] == str(CUPED_MEAN_RETRY_AFTER_SECONDS)
+        assert response.json()["detail"] == CUPED_MEAN_BUSY
+        recorded.assert_not_called()
 
     def test_a_value_error_is_a_500_not_a_404(self, client):
         """#217: only the dedicated not-found exception answers 404; a

@@ -87,6 +87,8 @@ whole number from 1 to 8,760 is sent as the metric's `conversion_window_hours`, 
 the box says it in days too, so 168 reads *7 days (168 hours)*. Anything else is refused, naming the
 metric, and the box takes focus.
 
+Or add a metric from the [metric library](#metric-library-beta), which copies one you defined once.
+
 **Step 3: Variants**
 
 Every experiment needs a control; mark one variant as it:
@@ -169,8 +171,10 @@ worth detecting (the minimum detectable effect) is saved with the experiment, an
 page's **Planned sample** plans for it; leave it blank and the results page plans for 5%. An
 effect below 0.1%, or of 100% or more, cannot be saved, and **Next** says so. The rest of the
 estimate is a guide and is not saved: the results page plans from the control variant's own
-conversion rate, at 80% power. The estimate plans at 1 − the confidence level and uses the
-correction chosen above, as the results page's **Sample Size** tab does. With three or more
+conversion rate, at 80% power. For a revenue, count, duration or custom primary metric, the
+results page plans from the control's mean and standard deviation per assigned user instead,
+and the estimate says that it plans a conversion rate. The estimate plans at 1 − the confidence
+level and uses the correction chosen above, as the results page's **Sample Size** tab does. With three or more
 variants and Bonferroni or Benjamini-Hochberg, each comparison with the control is planned at
 that level ÷ (variants − 1): with three variants the example needs 56,961 users per variant.
 With None, each comparison is planned at the full level, the same as the results.
@@ -218,6 +222,18 @@ curl -s -X PUT "localhost:8000/api/v1/experiments/$EXPERIMENT_ID/schedule" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"start_date": "2026-11-02T09:00:00Z", "end_date": "2026-11-16T09:00:00Z"}'
 ```
+
+### Metric library (beta)
+
+The metric library holds metrics you define once and pick when you create an experiment. **Experiments → Metric library** lists them, each with the number of experiments that use it.
+
+**New library metric** asks for a name, an optional description, the event name, the type, whether lower is better, and an optional conversion window. In the metrics step of guided setup, in the single-page form, and in a draft's **Edit variants and metrics**, **Add a metric from the library** loads the library when you press it and adds the metric you choose as a new row. Picking copies it: the row holds the library metric's fields and a link to it, and every field stays editable. The row says **From the library** and, once you change its event name, type, direction or window, **Changed here**. A library metric with the same name as one of the experiment's metrics is shown as "(already added)".
+
+Changing or archiving a library metric changes no experiment that uses it. A draft that wants the new version removes the metric and picks it again; a started experiment keeps what it has. The experiment's page names the library metric each linked metric came from, and says which of its event name, type, direction and window now differ, with both values.
+
+A library metric's page shows when it was last changed, and by whom for users who can read everyone's audit log entries. It lists the experiments that use it, with their status. Saving a change asks first when an experiment uses it. **Archive** takes it out of the picker, and **Restore** puts it back. A name that another library metric that is not archived has is refused.
+
+Users with permission to create experiments create library metrics, and users with permission to change experiments change, archive and restore them: the ADMIN and DEVELOPER roles, and a custom role or grant that holds it. Every role that reads experiments reads the library.
 
 ---
 
@@ -279,6 +295,9 @@ To follow one result from a visitor's click to this page on the demo stack, see 
 
 Which events count, and which do not, is on [How events count](how-events-count.md).
 
+**Refresh results** computes the results on screen again from the data stored now, and the line
+beside it shows when they were computed.
+
 #### Experiment Summary Card
 
 Shows at a glance:
@@ -299,9 +318,12 @@ Shows at a glance:
   least the primary metric's minimum sample size (100 users unless the metric sets another):
   until then a significantly better variant is shown as *Leading*, and the recommendation is
   CONTINUE TESTING, with the reason "Not every variant has reached the minimum sample size
-  yet". *Planned sample* is the sample in the plan the Sample Size tab shows before you
-  change anything, while the recommendation uses its own minimum of 100 users per variant, so
-  SHIP VARIANT beside a *Planned sample* of *Not yet* is not a contradiction.
+  yet". Once the experiment is completed or archived, it is INCONCLUSIVE instead, with the
+  reason "This experiment ended before every variant reached the minimum sample size, so this
+  result is not enough to ship on. Clone it to test again." *Planned sample* is the sample in
+  the plan the Sample Size tab shows before you change anything, while the recommendation
+  uses its own minimum of 100 users per variant, so SHIP VARIANT beside a *Planned sample* of
+  *Not yet* is not a contradiction.
 - **Recommendation**: SHIP VARIANT / KEEP CONTROL / CONTINUE TESTING / INCONCLUSIVE
 - **Impact on the primary metric**: one line per treatment, its impact with its interval, for
   example "One page: +124 converting users (95% CI +40 to +208)", followed by ", not
@@ -310,7 +332,10 @@ Shows at a glance:
 - **Analysis**: the confidence level and correction the results use, which are the
   experiment's own settings. For example "95% confidence · Benjamini-Hochberg correction for
   the 2 comparisons with the control on each metric", or, with one treatment, "one comparison
-  with the control on each metric, so no correction is needed".
+  with the control on each metric, so no correction is needed". When the experiment stores the
+  method `winsorization` and its primary metric is a revenue, count, duration or custom metric,
+  the line ends with how the primary metric's totals were capped, for example "· each user's
+  total capped at 52.40 (95th percentile, winsorization)", or that they were not.
 
 To see the uncorrected numbers for an experiment with several variants and a correction, ask
 the API with `?correction_method=none` (`GET /api/v1/results/{experiment_id}`).
@@ -359,7 +384,7 @@ results carry none, a line says it could not be computed. The method is describe
 | **SHIP VARIANT** | Treatment is significantly better | Deploy the treatment to all users |
 | **KEEP CONTROL** | Control is significantly better | Do not ship the treatment |
 | **CONTINUE TESTING** | Not enough data yet | Wait for more data before deciding |
-| **INCONCLUSIVE** | The sample-ratio check failed: users were not split the way the traffic allocation says, so the numbers cannot be trusted | Do not ship on these results. Find and fix the cause of the uneven split, then run the experiment again |
+| **INCONCLUSIVE** | These results cannot support a decision, and more data will not change that: the sample-ratio check failed, or the experiment is completed or archived with no assignments stored, with no significant difference, or with a significantly better variant but not every variant at the minimum sample size. The reason says which | Do not ship on these results. After a failed check, find and fix the cause of the uneven split, then run the experiment again. For an ended experiment, clone it to test again, and if its assignments have been deleted, use the results you saved |
 
 #### Metric Comparison Table
 
@@ -393,9 +418,63 @@ value is 0, a note says so: send the amount, duration or number in the event's `
 in its properties.
 
 A metric marked lower is better (`lower_is_better`), such as a guardrail, is listed like any other
-metric, with its users and conversions. No guardrail verdict is produced: the recommendation follows
-the primary metric alone, so a significant rise in a lower-is-better secondary metric does not
-change it.
+metric, with its users and conversions. The results page gives no guardrail verdict: the
+recommendation follows the primary metric alone, so a significant rise in a lower-is-better
+secondary metric does not change it. A metric's guardrail (beta) is checked by the scheduler
+instead, as the next section says.
+
+#### Guardrails (beta)
+
+A metric's guardrail is a harm threshold that the experiment scheduler checks on each run while
+the experiment is active, every 15 minutes by default. It is set through the API only, on create
+or on a draft's `PUT` ([A metric's guardrail](../api/endpoints.md#a-metrics-guardrail-beta)); the
+dashboard does not show guardrails yet.
+
+- `max_harm_percent`, from 0 to 100: how much worse than the control a treatment may be, as a
+  percentage of the control's value per user. Worse is higher for a lower-is-better metric, and
+  lower otherwise.
+- `min_users`, from 100 to 1,000,000, 1000 by default: the users every variant needs before the
+  guardrail is measured.
+- `action`: `alert`, the default, or `pause`. A guardrail on a revenue, count, duration or custom
+  metric can only alert for now.
+
+A bandit experiment cannot have a guardrail. Each check reads the variants as the results do and
+gives the guardrail a `state`. It is `breached` when a treatment's always-valid interval of the
+difference from the control lies wholly beyond the threshold on the worse side, and `no_breach`
+otherwise. It is `not_measured` with one of these reasons:
+
+- `not_checked_yet`: the first check runs within 15 minutes.
+- `too_few_users`: a variant has fewer users than `min_users`.
+- `no_recent_events`: the server received no event of the metric in the 24 hours before the
+  check; the time an event says it happened is not read.
+- `no_comparison_group`: there is no control or no treatment with users to compare.
+- `control_is_zero`: the control's value is 0.
+- `no_variance`: every user in a group has the same value, so the groups cannot be compared yet.
+- `check_failed`: the last check could not be computed; it runs again at the next check.
+
+The threshold is a share of the control's value, so while that value is 0 the guardrail reads not
+measured whatever the treatments do. On a lower-is-better metric such as an error rate, a
+treatment's rise is therefore not compared until the control has some. The alert gives each
+treatment's users and value, so a rise shows there.
+
+Each time a guardrail's state and reason change to `breached` or to a not-measured reason, one
+audit entry is written and one alert is sent to the Slack channel and webhook that are set up
+([Alerting](../api/alerting.md)); a failed send is not sent again. `no_breach` sends
+nothing. A `pause` guardrail pauses the whole experiment, every variant, the first time it is
+breached, with an `experiment_pause` audit entry naming it. It acts once: after you start the
+experiment again it stays `breached` and does not pause it again. To measure again, clone the
+experiment: a clone copies the guardrail with a fresh state.
+
+Every event your production keys send counts, browser and mobile keys included.
+
+Detection was measured per guardrail and per treatment, on 2,000 generated experiments per case,
+checked every 15 minutes for 14 days. With no difference between the groups and
+`max_harm_percent` 0, at 20,000 users per group, 19 to 29 were breached in each direction. A 20%
+fall in revenue per user at 20,000 users per group, with `max_harm_percent` 2, was caught in
+1,104. A fall in a 5% conversion rate to 4.5%, with 20,000 users in the treatment and 180,000 in
+the control and `max_harm_percent` 0, was caught in 1,291.
+With several guardrails or treatments, the chance that one of them breaches with no harm is
+higher.
 
 #### Results for one saved segment
 
@@ -413,9 +492,16 @@ chosen. The Bayesian analysis is not computed for a segment. How the numbers are
 
 #### Trend Chart
 
-Shows conversion rate over time for each variant. Two modes:
+Shows the primary metric over time for each variant: its conversion rate, or for a revenue,
+count, duration or custom metric its mean per user, in the metric's own units and headed by what
+it is ("Daily Trends — revenue per user"). Two modes:
 - **Cumulative**: Running total from experiment start (recommended — smooths noise)
 - **Daily**: Day-by-day rate (useful for detecting novelty effects or day-of-week patterns)
+
+For a mean, the chart's caption says the same as this: Cumulative is the revenue per user (or
+events, duration or value per user) of the users assigned so far, from their events so far, users
+with none counted as 0; its last point is the mean on the Overview. Daily is the day's increase in
+their total, over the users assigned that day.
 
 #### Sample Size
 
@@ -427,6 +513,11 @@ detect the smallest lift you care about, and how far the experiment has got.
 - **Baseline conversion rate**: the rate observed in the control variant on the primary metric
   so far ("Observed in control so far: 11.8% (2,140 users)"), or the rate you typed ("Entered by
   you").
+- For a revenue, count, duration or custom metric, **Baseline revenue per user** (or events,
+  duration or value per user) and **Standard deviation per user** in its place: the control's mean
+  and standard deviation per user so far, users with none counted as 0 ("Observed in control so
+  far: 12.40 per user, standard deviation 58.20, over 4,812 users"), or the two you typed. Enter
+  both, or neither.
 - **Minimum detectable effect**: the effect saved with the experiment ("Set when this experiment
   was created"), or 5% relative when none was saved ("Default — no effect was saved with this
   experiment"), unless you change it. Relative means 12% → 12.6%, not 17%. The saved effect is
@@ -449,10 +540,10 @@ The tab also says when:
 
 - **no users have been assigned yet**, or there is no rate to plan from (no control conversions,
   or every control user converted): type the rate you expect;
-- **the metric is not a conversion**: the plan is for a conversion rate whatever the metric's
-  type, so a revenue, count, duration or custom metric's plan is for the share of users who send
-  its event. The Power Calculator plans conversion rates only too, and the
-  tab says so;
+- **the metric is not a conversion**: a revenue, count, duration or custom metric's plan is for
+  its mean per user, as its results are: "5% means 12.40 → 13.02". With no mean to plan from (the
+  control's mean so far is 0, or its values do not vary, or there is only one control user so far)
+  the tab says so: type the values you expect;
 - **a fixed sample size is a guide only**: a bandit, an uneven split, sequential testing or
   Bayesian analysis.
 
@@ -539,8 +630,9 @@ shows **Not serving**. Setting the rollout percentage to 0 is not the same: user
 targeting rule keep the flag.
 
 If you have safety monitoring configured, the platform can roll the flag back automatically when
-its error rate or latency breaches a threshold. Automatic rollback is off by default: a superuser
-turns it on with **Enable automatic rollbacks** in **Admin → Safety**. A rollback to 0% turns the
+its error rate or latency breaches a threshold. Automatic rollback is off on a fresh database; the
+demo seeds turn it on, and `seed_streampulse.py` turns it back on. A superuser turns it on with
+**Enable automatic rollbacks** in **Admin → Safety**. A rollback to 0% turns the
 flag off for every user and pauses its rollout schedule (see
 [Safety Monitoring](../feature-flags/safety.md#what-a-rollback-changes)).
 
@@ -604,7 +696,7 @@ CUPED reduces result noise by adjusting for each user's own events in the days b
 
 **When to use it:** When your users sent the metric's event before the experiment (returning customers who bought before, say). Send that history to the tracking API with no experiment key, before you start the experiment: history the server receives after a user was assigned is ignored for that user.
 
-For an experiment whose method is `cuped` or `cuped_plus`, the results page has a **CUPED (beta)** tab: each conversion metric's change with and without CUPED, how much the variance shrank, and the share of users with history. The method is set through the API when the experiment is created or while it is a draft. The same numbers are at:
+For an experiment whose method is `cuped` or `cuped_plus`, the results page has a **CUPED (beta)** tab: each metric's change with and without CUPED (a conversion rate in percentage points, a revenue, count, duration or custom metric in its own unit per user), how much the variance shrank, and the share of users with history. The method is chosen under **Variance reduction (beta)** when the experiment is created, or under **CUPED and winsorization** on its page while it is a draft, where its history is chosen too; the API sets it as well. The same numbers are at:
 ```text
 GET /api/v1/results/{experiment_id}/cuped
 ```
@@ -628,6 +720,10 @@ GET /api/v1/experiments/{experiment_id}/segmented-results/{segment_by}
 ```
 
 See the [Dimensional Analysis Guide](../api/dimensional-analysis.md).
+
+For a revenue, count, duration or custom metric, each segment's value is its mean per assigned
+user, a user with none counting 0, and the column is headed with it, such as **Revenue per
+user**; each treatment is compared with the control by Welch's t-test.
 
 For an experiment that balances its split within groups, the **Breakdowns** tab opens on its
 balanced groups, from `GET /api/v1/results/{experiment_id}/balanced-groups` (beta); see

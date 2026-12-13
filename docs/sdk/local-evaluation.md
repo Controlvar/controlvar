@@ -193,6 +193,11 @@ answer from the server has the fields any flag's has, and a `reason` of `targeti
   6000 requests a minute per IP address and path by default (`SDK_RATE_LIMIT_PER_MINUTE`), so
   above about 100 bulk calls a second for one user from one IP address the server answers `429`.
 
+The SDKs read schema 1 of the ruleset. Its second format, `GET /api/v1/sdk/ruleset?schema=2`
+(beta), lists such flags, and flags that require other flags, as local entries unless something
+else makes them remote; no SDK reads it
+([the ruleset's second format](../api/endpoints.md#the-flag-rulesets-second-format-beta)).
+
 Rollout percentages bucket users exactly as the server does (`md5-mod100-v1`: the whole MD5 digest
 of `"{userId}:{flagKey}"` read as a big-endian integer, mod 100). This is **not** the
 `consistentHash` / `consistent_hash` utility the SDKs export.
@@ -260,6 +265,11 @@ no rule:
 - the **rule-match rate** of a flag falls: locally answered evaluations are counted, but not
   attributed to a rule;
 - **unique users** are under-counted: only evaluations made on the server carry a user id.
+
+A [rollout schedule's guardrail](../feature-flags/rollouts.md#guardrails-beta) on a flag
+evaluated locally reads not measured (`evaluated_locally`) while any count is reported in its
+window, and a metric-based stage of that schedule holds. Unlike an error rate, which reads 0 with
+no counts, it never reads as no breach.
 
 ## The server side, step by step
 

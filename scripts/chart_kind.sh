@@ -17,6 +17,13 @@
 #                  images, a request through the Ingress answers 401 (400 is
 #                  the Host check refusing publicBaseUrl's host), first admin,
 #                  helm test, migrations ran once, upgrade, no restarts
+#   relay      the flag relay (beta), in a release of its own: installed with
+#              it off (no relay object, nothing names its image), then turned
+#              on with the guide's "Flag relay (beta)" flags and a key made
+#              through the API. Its answer equals the API's, also with the API
+#              scaled to 0 (stale, still Ready) and after its container
+#              restarts; a new pod starts with no ruleset and is not Ready
+#              until the API is back
 #   replicas   a fresh install with api.replicaCount=2: exactly one bootstrap
 #              says "(created)", the other "(upgraded)", no restarts
 #   upgrade-next
@@ -42,7 +49,8 @@
 # images to load; INGRESS_NGINX_MANIFEST_URL and INGRESS_NGINX_MANIFEST_SHA256;
 # KIND_NODE_IMAGE; optional KIND_CLUSTER, KIND_HOST (must resolve to
 # 127.0.0.1), CHART_KIND_WORK. For `previous`: optional PREVIOUS_VERSION. For
-# `upgrade-previous`: PREVIOUS_VERSION.
+# `upgrade-previous`: PREVIOUS_VERSION. For `relay`: RELAY_IMAGE, the local
+# flag relay image.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -63,6 +71,7 @@ ADMIN=admin@example.com
 DRY_RUN_NS=chart-kind-dry-run
 API_REPO=ghcr.io/controlvar/controlvar
 WEB_REPO=ghcr.io/controlvar/controlvar-web
+RELAY_REPO=ghcr.io/controlvar/controlvar-relay
 
 mkdir -p "$WORK"
 TIMINGS="$WORK/timings.tsv"
@@ -419,6 +428,303 @@ do_guide() {
     # Free the node for the next phase.
     helm uninstall "$RELEASE" -n "$NS" --wait
     kubectl delete namespace "$NS" --wait=true
+}
+
+# ---------------------------------------------------------------------------
+# The flag relay (beta), in a release and namespace of its own; its objects are
+# found by label. The first administrator's password, the sign-in token and
+# the two API keys are each masked on the line after the one that makes it, and
+# kept only in shell variables and in files under RELAY_KEYS (0700, files
+# 0600): request bodies, header files and the Secrets' sources. Nothing prints
+# them, a body holding them or a Secret.
+RELAY_NS=chart-kind-relay
+RELAY_RELEASE=relay
+RELAY_KEYS=
+RELAY_FORWARD=
+RELAY_API_PORT=18000
+RELAY_PORT=18081
+RELAY_CODE=
+
+# The three commands run inside the relay's container, and no others: the
+# owner and mode of a directory, one of its health paths (the image has no
+# curl), and SIGTERM to its process, so that the container restarts in place.
+relay_stat() {
+    kubectl exec -n "$RELAY_NS" "$1" -c relay -- python -c 'import os, sys; s = os.stat(sys.argv[1]); print("%d:%d %o" % (s.st_uid, s.st_gid, s.st_mode & 0o777))' "$2"
+}
+relay_health() {
+    kubectl exec -n "$RELAY_NS" "$1" -c relay -- python -c 'import http.client, sys; c = http.client.HTTPConnection("127.0.0.1", 8081, timeout=5); c.request("GET", sys.argv[1]); r = c.getresponse(); print(r.status); print(r.read().decode())' "$2"
+}
+relay_stop() {
+    kubectl exec -n "$RELAY_NS" "$1" -c relay -- python -c 'import os, signal; os.kill(1, signal.SIGTERM)'
+}
+
+# relay_read POD PATH: the relay's answer on PATH, read inside its pod (a pod
+# that is not Ready included): the status in RELAY_CODE (000 when nothing
+# answered), the body in $WORK/relay-health.json.
+relay_read() {
+    local out
+    out=$(relay_health "$1" "$2") || out=000
+    RELAY_CODE=${out%%$'\n'*}
+    printf '%s\n' "${out#*$'\n'}" >"$WORK/relay-health.json"
+}
+
+# relay_forward POD PORT TARGET: `kubectl port-forward` from 127.0.0.1:PORT to
+# POD's TARGET, in the background (its pid in RELAY_FORWARD), once it answers
+# /health/live. Made again for each pod and after a restart.
+relay_forward() {
+    local pod=$1 port=$2 target=$3 attempt code=
+    relay_unforward
+    kubectl port-forward -n "$RELAY_NS" "pod/$pod" "$port:$target" >"$WORK/relay-forward.log" 2>&1 &
+    RELAY_FORWARD=$!
+    for attempt in $(seq 1 30); do
+        code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/health/live" || true)
+        [ "$code" != 200 ] || return 0
+        sleep 1
+    done
+    cat "$WORK/relay-forward.log"
+    fail "port-forward to $pod:$target: /health/live answered '$code' after $attempt tries"
+}
+
+relay_unforward() {
+    if [ -n "$RELAY_FORWARD" ]; then
+        kill "$RELAY_FORWARD" 2>/dev/null || true
+        wait "$RELAY_FORWARD" 2>/dev/null || true
+        RELAY_FORWARD=
+    fi
+}
+
+# The trap: however the phase ends, no port-forward is left, the API is scaled
+# back, and the keys directory is gone. A failed run keeps the release for
+# diagnose.
+relay_restore() {
+    relay_unforward
+    kubectl scale deployment -n "$RELAY_NS" --replicas=1 \
+        -l "app.kubernetes.io/component=api,app.kubernetes.io/instance=$RELAY_RELEASE" || true
+    [ -z "$RELAY_KEYS" ] || rm -rf "$RELAY_KEYS"
+}
+
+relay_ready() {
+    kubectl get pod -n "$RELAY_NS" "$1" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'
+}
+
+do_relay() {
+    : "${RELAY_IMAGE:?}"
+    local ns=$RELAY_NS release=$RELAY_RELEASE public_host api relay ref relay_node
+    local relay_selector api_selector flag evaluate local_line attempt code n status
+    local admin_password token server_key client_key name pod uid ids data_dir mount
+    local mode version ready before after answered new deployment
+    public_host="relay.$HOST"
+    api="http://127.0.0.1:$RELAY_API_PORT"
+    relay="http://127.0.0.1:$RELAY_PORT"
+    relay_selector="app.kubernetes.io/component=relay,app.kubernetes.io/instance=$release"
+    api_selector="app.kubernetes.io/component=api,app.kubernetes.io/instance=$release"
+    flag=chart-kind-relay-flag
+    evaluate="/api/v1/feature-flags/evaluate/$flag?user_id=chart-kind-relay-user"
+    local_line="GET /api/v1/feature-flags/evaluate/{flag_key} 200 local"
+    umask 077
+
+    # This change's relay build, under the name the chart gives it.
+    ref="$RELAY_REPO:$(app_version)"
+    docker tag "$RELAY_IMAGE" "$ref"
+    kind load docker-image --name "$CLUSTER" "$ref"
+    relay_node=$(node_image_id "$ref")
+    : "${relay_node:?no image id on the kind node for $ref}"
+    say "relay image $ref: $relay_node on the node"
+
+    trap relay_restore EXIT
+    RELAY_KEYS="$WORK/relay-keys"
+    rm -rf "$RELAY_KEYS"
+    mkdir -m 0700 "$RELAY_KEYS" "$RELAY_KEYS/install"
+
+    # A release with the relay off, its secrets in a Secret of its own.
+    admin_password=$(openssl rand -hex 16)
+    echo "::add-mask::$admin_password"
+    printf '%s' "$admin_password" >"$RELAY_KEYS/install/FIRST_SUPERUSER_PASSWORD"
+    for name in SECRET_KEY POSTGRES_PASSWORD AUDIT_HMAC_KEY; do
+        openssl rand -hex 32 | tr -d '\n' >"$RELAY_KEYS/install/$name"
+    done
+    printf '%s' relay >"$RELAY_KEYS/install/POSTGRES_USER"
+    kubectl create namespace "$ns"
+    kubectl create secret generic relay-install --namespace "$ns" --from-file="$RELAY_KEYS/install"
+    helm install "$release" "$CHART_DIR" --namespace "$ns" \
+        --set profile="$PROFILE" \
+        --set publicBaseUrl="http://$public_host" \
+        --set firstSuperuser="$ADMIN" \
+        --set existingSecret=relay-install \
+        --set ingress.enabled=false \
+        --wait --timeout 10m
+    n=$(kubectl get deployments,services,pods -n "$ns" -l "$relay_selector" -o name | grep -c . || true)
+    [ "$n" = 0 ] || fail "with the relay off the release has $n relay object(s)"
+    n=$(helm get manifest "$release" --namespace "$ns" | grep -c 'kind: Deployment' || true)
+    [ "$n" -gt 0 ] || fail "the release's manifest could not be read"
+    n=$(helm get manifest "$release" --namespace "$ns" | grep -c "$RELAY_REPO" || true)
+    [ "$n" = 0 ] || fail "with the relay off the release's manifest names $RELAY_REPO $n time(s)"
+    say "relay off: the release has no relay object, and its manifest does not name $RELAY_REPO"
+
+    # The first administrator signs in through the API's pod; the relay's key
+    # (sdk:ruleset), an app's key, and one flag, on.
+    pod=$(kubectl get pods -n "$ns" -l "$api_selector" -o jsonpath='{.items[0].metadata.name}')
+    relay_forward "$pod" "$RELAY_API_PORT" 8000
+    jq -n --arg email "$ADMIN" --rawfile password "$RELAY_KEYS/install/FIRST_SUPERUSER_PASSWORD" '{email: $email, password: $password}' >"$RELAY_KEYS/sign-in.json"
+    code=$(curl -s -o "$RELAY_KEYS/token.json" -w '%{http_code}' -X POST -H "Host: $public_host" -H 'content-type: application/json' -d @"$RELAY_KEYS/sign-in.json" "$api/api/v1/auth/login")
+    [ "$code" = 200 ] || fail "the first administrator's sign-in answered $code"
+    token=$(jq -er .access_token "$RELAY_KEYS/token.json")
+    echo "::add-mask::$token"
+    printf 'Authorization: Bearer %s\n' "$token" >"$RELAY_KEYS/auth.h"
+    server_key=$(curl -sf -X POST -H "Host: $public_host" -H @"$RELAY_KEYS/auth.h" -H 'content-type: application/json' -d '{"name":"chart-kind-relay","scopes":["sdk:ruleset"]}' "$api/api/v1/api-keys" | jq -er .key)
+    echo "::add-mask::$server_key"
+    printf '%s' "$server_key" >"$RELAY_KEYS/server.key"
+    client_key=$(curl -sf -X POST -H "Host: $public_host" -H @"$RELAY_KEYS/auth.h" -H 'content-type: application/json' -d '{"name":"chart-kind-relay-client"}' "$api/api/v1/api-keys" | jq -er .key)
+    echo "::add-mask::$client_key"
+    printf 'X-API-Key: %s\n' "$client_key" >"$RELAY_KEYS/client.h"
+    jq -n --arg key "$flag" '{key: $key, name: $key, rollout_percentage: 100, is_active: true}' >"$WORK/relay-flag.json"
+    code=$(curl -s -o "$WORK/relay-flag-made.json" -w '%{http_code}' -X POST -H "Host: $public_host" -H @"$RELAY_KEYS/auth.h" -H 'content-type: application/json' -d @"$WORK/relay-flag.json" "$api/api/v1/feature-flags/")
+    [ "$code" = 201 ] || fail "creating the flag answered $code"
+    code=$(curl -s -o "$WORK/relay-direct.json" -w '%{http_code}' -H "Host: $public_host" -H @"$RELAY_KEYS/client.h" "$api$evaluate")
+    [ "$code" = 200 ] || fail "the flag from the API: HTTP $code"
+    jq -e '.enabled == true' "$WORK/relay-direct.json" >/dev/null || fail "the flag is not on at the API"
+    relay_unforward
+
+    # The relay on, as the guide's "Flag relay (beta)" turns it on.
+    kubectl create secret generic relay-key --namespace "$ns" --from-file=CONTROLVAR_SERVER_KEY="$RELAY_KEYS/server.key"
+    helm upgrade "$release" "$CHART_DIR" --namespace "$ns" \
+        --reset-then-reuse-values \
+        --set relay.enabled=true \
+        --set relay.existingSecret=relay-key \
+        --wait --timeout 10m
+    pod=$(kubectl get pods -n "$ns" -l "$relay_selector" -o jsonpath='{.items[*].metadata.name}')
+    [ "$(wc -w <<<"$pod" | tr -d ' ')" = 1 ] || fail "expected one relay pod, found: $pod"
+    uid=$(kubectl get pod -n "$ns" "$pod" -o jsonpath='{.metadata.uid}')
+    ids=$(kubectl get pod -n "$ns" "$pod" -o jsonpath='{range .status.initContainerStatuses[*]}{.imageID}{"\n"}{end}{range .status.containerStatuses[*]}{.imageID}{"\n"}{end}')
+    if [ "$(grep -c . <<<"$ids")" != 2 ] || [ "$(sort -u <<<"$ids")" != "$relay_node" ]; then
+        fail "the relay pod runs [$(tr '\n' ' ' <<<"$ids")], not the image this job built ($relay_node)"
+    fi
+    say "the relay pod $pod runs this job's image in both its containers"
+    data_dir=$(kubectl get pod -n "$ns" "$pod" -o jsonpath='{.spec.containers[?(@.name=="relay")].env[?(@.name=="RELAY_DATA_DIR")].value}')
+    mount=$(kubectl get pod -n "$ns" "$pod" -o jsonpath='{.spec.containers[?(@.name=="relay")].volumeMounts[?(@.name=="data")].mountPath}')
+    if [ -z "$data_dir" ] || [ -z "$mount" ] || [ "$data_dir" = "$mount" ]; then
+        fail "RELAY_DATA_DIR '$data_dir' is not a directory inside the volume at '$mount'"
+    fi
+    say "the volume is at $mount; RELAY_DATA_DIR is $data_dir, inside it, not its root"
+    mode=$(relay_stat "$pod" "$data_dir")
+    [ "$mode" = "10001:10001 700" ] || fail "the relay's data directory is $mode, expected 10001:10001 700"
+    say "inside the relay pod, $data_dir is $mode"
+    relay_read "$pod" /health
+    if [ "$RELAY_CODE" != 200 ] || ! jq -e '.status == "ok"' "$WORK/relay-health.json" >/dev/null; then
+        fail "the relay's /health: $RELAY_CODE $(jq -c '{status, last_error}' "$WORK/relay-health.json" 2>/dev/null || true)"
+    fi
+    version=$(jq -c .ruleset_version "$WORK/relay-health.json")
+    say "inside the relay pod, /health: ok"
+    relay_forward "$pod" "$RELAY_PORT" 8081
+    code=$(curl -s -o "$WORK/relay-relayed.json" -w '%{http_code}' -H @"$RELAY_KEYS/client.h" "$relay$evaluate")
+    [ "$code" = 200 ] || fail "the flag through the relay: HTTP $code"
+    cmp -s "$WORK/relay-direct.json" "$WORK/relay-relayed.json" || fail "the flag through the relay differs from the API's answer"
+    say "the flag through the relay = the API's answer"
+
+    # The API scaled to 0: the relay answers from what it holds, and stays
+    # Ready for three of its readiness periods.
+    kubectl scale deployment -n "$ns" -l "$api_selector" --replicas=0
+    for attempt in $(seq 1 90); do
+        n=$(kubectl get pods -n "$ns" -l "$api_selector" -o name | grep -c . || true)
+        [ "$n" != 0 ] || break
+        sleep 2
+    done
+    [ "$n" = 0 ] || fail "the API still has $n pod(s) after scaling to 0"
+    status=
+    for attempt in $(seq 1 90); do
+        relay_read "$pod" /health
+        status=$(jq -r '.status // empty' "$WORK/relay-health.json" 2>/dev/null || true)
+        [ "$status" != stale ] || break
+        sleep 2
+    done
+    [ "$status" = stale ] || fail "with the API at 0 the relay's health is '$status', expected stale"
+    relay_read "$pod" /health/ready
+    [ "$RELAY_CODE" = 200 ] || fail "with the API at 0 the relay's readiness answered $RELAY_CODE, expected 200"
+    code=$(curl -s -o "$WORK/relay-stopped.json" -w '%{http_code}' -H @"$RELAY_KEYS/client.h" "$relay$evaluate")
+    [ "$code" = 200 ] || fail "the flag through the relay with the API at 0: HTTP $code"
+    cmp -s "$WORK/relay-direct.json" "$WORK/relay-stopped.json" || fail "with the API at 0 the flag differs from the API's answer"
+    for attempt in $(seq 1 20); do
+        ready=$(relay_ready "$pod")
+        [ "$ready" = True ] || fail "with the API at 0 the relay pod left Ready ($ready)"
+        sleep 2
+    done
+    say "with the API at 0: health stale, ready 200, the pod Ready throughout, the same answer"
+
+    # Its container restarted in place, the API still at 0: from the emptyDir.
+    before=$(kubectl get pod -n "$ns" "$pod" -o jsonpath='{.status.containerStatuses[?(@.name=="relay")].restartCount}')
+    relay_unforward
+    relay_stop "$pod" || true
+    after=$before
+    for attempt in $(seq 1 90); do
+        after=$(kubectl get pod -n "$ns" "$pod" -o jsonpath='{.status.containerStatuses[?(@.name=="relay")].restartCount}' || true)
+        [ "$after" != "$((before + 1))" ] || break
+        sleep 2
+    done
+    [ "$after" = "$((before + 1))" ] || fail "the relay's container restart count is '$after', expected $((before + 1))"
+    [ "$(kubectl get pod -n "$ns" "$pod" -o jsonpath='{.metadata.uid}')" = "$uid" ] ||
+        fail "the relay pod was replaced: its container was to restart in place"
+    kubectl wait pod -n "$ns" "$pod" --for=condition=Ready --timeout=180s
+    relay_read "$pod" /health
+    jq -e --argjson version "$version" '.status == "stale" and .ruleset_version == $version' "$WORK/relay-health.json" >/dev/null ||
+        fail "after its container restarted the relay is not stale on the ruleset it held"
+    relay_forward "$pod" "$RELAY_PORT" 8081
+    code=$(curl -s -o "$WORK/relay-restarted.json" -w '%{http_code}' -H @"$RELAY_KEYS/client.h" "$relay$evaluate")
+    [ "$code" = 200 ] || fail "the flag through the restarted relay: HTTP $code"
+    cmp -s "$WORK/relay-direct.json" "$WORK/relay-restarted.json" || fail "after its container restarted the flag differs from the API's answer"
+    say "container restarted in place (restart count $after, the same pod): stale, the same ruleset, the same answer"
+    kubectl logs -n "$ns" "$pod" -c relay --previous >"$WORK/relay-previous.log"
+    kubectl logs -n "$ns" "$pod" -c relay >"$WORK/relay-current.log"
+    answered="$(grep -cF "$local_line" "$WORK/relay-previous.log" || true) $(grep -cF "$local_line" "$WORK/relay-current.log" || true)"
+    [ "$answered" = "2 1" ] || fail "'$local_line' lines before and after the restart: $answered, expected 2 1"
+    say "the three answers were the relay's own (local)"
+
+    # A new pod, the API still at 0: the emptyDir went with the old one.
+    relay_unforward
+    kubectl delete pod -n "$ns" "$pod" --wait=true
+    new=
+    for attempt in $(seq 1 90); do
+        new=$(kubectl get pods -n "$ns" -l "$relay_selector" --field-selector=status.phase=Running -o jsonpath='{.items[*].metadata.name}' || true)
+        [ -z "$new" ] || [ "$new" = "$pod" ] || break
+        sleep 2
+    done
+    if [ -z "$new" ] || [ "$new" = "$pod" ]; then
+        fail "no new relay pod is running"
+    fi
+    for attempt in $(seq 1 60); do
+        relay_read "$new" /health
+        [ "$RELAY_CODE" = 000 ] || break
+        sleep 2
+    done
+    if [ "$RELAY_CODE" != 503 ] || ! jq -e '.status == "no_ruleset"' "$WORK/relay-health.json" >/dev/null; then
+        fail "a new relay pod with the API at 0: /health $RELAY_CODE, expected 503 no_ruleset"
+    fi
+    ready=$(relay_ready "$new")
+    [ "$ready" = False ] || fail "a new relay pod with no ruleset is Ready ($ready)"
+    say "a new relay pod with the API at 0: /health 503 no_ruleset, not Ready"
+
+    # The API back: the new pod turns Ready. Its next poll can be up to 300 s
+    # away (its back-off), so the wait is longer than that.
+    kubectl scale deployment -n "$ns" -l "$api_selector" --replicas=1
+    deployment=$(kubectl get deployment -n "$ns" -l "$api_selector" -o jsonpath='{.items[0].metadata.name}')
+    kubectl rollout status -n "$ns" "deployment/$deployment" --timeout=600s
+    kubectl wait pod -n "$ns" "$new" --for=condition=Ready --timeout=600s
+    relay_forward "$new" "$RELAY_PORT" 8081
+    code=$(curl -s -o "$WORK/relay-new.json" -w '%{http_code}' -H @"$RELAY_KEYS/client.h" "$relay$evaluate")
+    [ "$code" = 200 ] || fail "the flag through the new relay pod: HTTP $code"
+    cmp -s "$WORK/relay-direct.json" "$WORK/relay-new.json" || fail "through the new relay pod the flag differs from the API's answer"
+    kubectl logs -n "$ns" "$new" -c relay >"$WORK/relay-new.log"
+    answered=$(grep -cF "$local_line" "$WORK/relay-new.log" || true)
+    [ "$answered" = 1 ] || fail "'$local_line' lines in the new pod: $answered, expected 1"
+    say "with the API back the new relay pod is Ready and answers as the API does (local)"
+
+    relay_unforward
+    trap - EXIT
+    helm uninstall "$release" --namespace "$ns" --wait
+    kubectl delete namespace "$ns" --wait=true
+    rm -rf "$RELAY_KEYS"
+    [ -z "$(kubectl get namespace "$ns" --ignore-not-found -o name)" ] || fail "namespace $ns remains"
+    [ ! -e "$RELAY_KEYS" ] || fail "$RELAY_KEYS remains"
+    say "nothing of the relay's release remains: no namespace $ns, no keys directory"
 }
 
 # ---------------------------------------------------------------------------
@@ -931,12 +1237,18 @@ do_diagnose() {
     kubectl get pods -A -o wide
     kubectl get events -A --sort-by=.lastTimestamp | tail -n 60
     local ns pod
-    for ns in "$NS" chart-kind-replicas chart-kind-previous; do
+    for ns in "$NS" chart-kind-replicas chart-kind-previous "$RELAY_NS"; do
         for pod in $(kubectl get pods -n "$ns" -l app.kubernetes.io/component=api -o jsonpath='{.items[*].metadata.name}' 2>/dev/null); do
             echo "=== $ns/$pod migrate"
             kubectl logs -n "$ns" "$pod" -c migrate --tail=100
             echo "=== $ns/$pod api"
             kubectl logs -n "$ns" "$pod" -c api --tail=100
+        done
+        for pod in $(kubectl get pods -n "$ns" -l app.kubernetes.io/component=relay -o jsonpath='{.items[*].metadata.name}' 2>/dev/null); do
+            echo "=== $ns/$pod data-dir"
+            kubectl logs -n "$ns" "$pod" -c data-dir --tail=100
+            echo "=== $ns/$pod relay"
+            kubectl logs -n "$ns" "$pod" -c relay --tail=100
         done
         kubectl describe pods -n "$ns" 2>/dev/null | tail -n 120
     done
@@ -958,6 +1270,7 @@ case "${1:-}" in
     load) phase load do_load ;;
     dry-run) phase dry-run do_dry_run ;;
     guide) phase guide do_guide ;;
+    relay) phase relay do_relay ;;
     replicas) phase replicas do_replicas ;;
     upgrade-next) phase upgrade-next do_upgrade_next ;;
     previous) do_previous ;;
@@ -967,7 +1280,7 @@ case "${1:-}" in
     teardown) do_teardown ;;
     time) do_time "$2" "$3" ;;
     *)
-        printf 'usage: %s cluster|load|dry-run|guide|replicas|upgrade-next|previous|upgrade-previous|summary|diagnose|teardown|time NAME START\n' "$0" >&2
+        printf 'usage: %s cluster|load|dry-run|guide|relay|replicas|upgrade-next|previous|upgrade-previous|summary|diagnose|teardown|time NAME START\n' "$0" >&2
         exit 2
         ;;
 esac

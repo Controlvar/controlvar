@@ -154,6 +154,9 @@ INVENTORY = {
             A.FEATURE_FLAG_PROMOTE, A.FEATURE_FLAG_UPDATE, A.APPROVAL_REQUEST_CREATE
         )
     ),
+    # A superuser's change of an environment's approval setting (#2013); an
+    # empty or same-value body writes none.
+    ("PUT", f"{V1}/environments/{{environment}}"): Audited(A.ENVIRONMENT_POLICY_UPDATE),
     # --- approval requests (#2013) --------------------------------------------
     # Approving applies the change: its own entries, as the environment PUT or
     # the promotion writes them, and the approval's; or the failure's.
@@ -174,6 +177,16 @@ INVENTORY = {
     ("PUT", f"{V1}/feature-flags/{{flag_id}}/prerequisites"): Audited(
         A.FEATURE_FLAG_UPDATE
     ),
+    # Importing a flag document (#2216): what the flag, environment,
+    # prerequisite and segment routes write, one entry per item it creates or
+    # replaces; a dry run keeps none.
+    ("POST", f"{V1}/feature-flags/import"): Audited(
+        A.FEATURE_FLAG_CREATE,
+        A.FEATURE_FLAG_UPDATE,
+        A.FEATURE_FLAG_ENVIRONMENT_UPDATE,
+        A.SEGMENT_CREATE,
+        A.SEGMENT_UPDATE,
+    ),
     # --- rollout schedules: an entry on the schedule's flag ------------------
     ("POST", f"{V1}/rollout-schedules/"): ROLLOUT,
     ("PUT", f"{V1}/rollout-schedules/{{schedule_id}}"): ROLLOUT,
@@ -190,6 +203,15 @@ INVENTORY = {
     ("POST", f"{V1}/safety/feature-flags/{{feature_flag_id}}/config"): NotAudited(
         "a flag's safety config is not on the audited event list"
     ),
+    # Alert hooks (#2217): the receiver writes a rollback entry for each flag
+    # it rolls back and a flag entry for each schedule it pauses, by
+    # system:alert-hook; the hooks' own changes are entries of their own.
+    ("POST", f"{V1}/safety/alerts/{{hook_id}}"): Audited(
+        A.SAFETY_ROLLBACK, A.FEATURE_FLAG_UPDATE
+    ),
+    ("POST", f"{V1}/safety/alert-hooks"): Audited(A.ALERT_HOOK_CREATE),
+    ("PATCH", f"{V1}/safety/alert-hooks/{{hook_id}}"): Audited(A.ALERT_HOOK_UPDATE),
+    ("DELETE", f"{V1}/safety/alert-hooks/{{hook_id}}"): Audited(A.ALERT_HOOK_DELETE),
     ("POST", f"{V1}/safety/feature-flags/{{feature_flag_id}}/rollback"): Audited(
         A.SAFETY_ROLLBACK
     ),
@@ -258,6 +280,13 @@ INVENTORY = {
     ("POST", f"{V1}/segments/bulk-evaluate"): READ_ONLY,
     ("POST", f"{V1}/segments/{{segment_id}}/evaluate"): READ_ONLY,
     ("POST", f"{V1}/segments/{{segment_id}}/preview"): READ_ONLY,
+    # --- the metric library (#2213, beta) ------------------------------------
+    ("POST", f"{V1}/metric-library"): Audited(A.LIBRARY_METRIC_CREATE),
+    # One entry per change: archive or restore when `archived` changes, else
+    # update.
+    ("PATCH", f"{V1}/metric-library/{{id}}"): Audited(
+        A.LIBRARY_METRIC_UPDATE, A.LIBRARY_METRIC_ARCHIVE, A.LIBRARY_METRIC_RESTORE
+    ),
     # --- users ---------------------------------------------------------------
     ("POST", f"{V1}/users/"): Audited(A.USER_CREATE),
     # A change answers a new access token for an account that signs in with
@@ -397,7 +426,7 @@ def test_the_inventory_is_exact():
         f"unclassified: {sorted(found - set(INVENTORY))}; "
         f"gone: {sorted(set(INVENTORY) - found)}"
     )
-    assert len(INVENTORY) == 130
+    assert len(INVENTORY) == 138
 
 
 #: Where a flag's settings per environment are changed (#2011).

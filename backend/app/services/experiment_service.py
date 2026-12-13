@@ -2,7 +2,7 @@
 import copy
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Set, Union
+from typing import Any, Dict, List, Optional, Set, Tuple, Union
 from uuid import UUID
 
 from fastapi.encoders import jsonable_encoder
@@ -33,7 +33,15 @@ from backend.app.schemas.experiment import (
 )
 from backend.app.schemas.split_url_config import split_url_config_problem
 from backend.app.schemas.variance_reduction import VarianceReductionConfig
+from backend.app.services import library_metric_service
 from backend.app.services.audit_service import AuditService
+from backend.app.services.experiment_guardrails import (
+    DEFINITION_FIELDS,
+    add_guardrails,
+    guardrail_response,
+    guardrails_of,
+    stored_guardrails,
+)
 from backend.app.services.visual import (
     STARTED,
     design_etag,
@@ -291,6 +299,22 @@ class AnalysisConfigError(ValueError):
         self.message = message
 
 
+class RequestFieldError(ValueError):
+    """A request field refused for what only the stored data can tell.
+
+    The API answers 422 at ``loc`` with ``msg`` and ``type``, in the shape of
+    a request-validation error. Raised before anything is written.
+    """
+
+    def __init__(
+        self, loc: Tuple[Any, ...], msg: str, error_type: str = "value_error"
+    ) -> None:
+        super().__init__(msg)
+        self.loc = tuple(loc)
+        self.msg = msg
+        self.type = error_type
+
+
 #: How each ``metric_type`` a request may send is stored. This is the one
 #: place the request schema's ``MetricType`` meets the model's; a value with
 #: no entry is refused, never stored as something else (#558).
@@ -342,6 +366,25 @@ def _with_stored_metric_types(
         {**metric, "metric_type": stored_metric_type(metric.get("metric_type"))}
         for metric in metrics_data
     ]
+
+
+def _with_known_library_metrics(
+    db: Session, metrics_data: Optional[List[Dict[str, Any]]]
+) -> Optional[List[Dict[str, Any]]]:
+    """*metrics_data* with each ``library_metric_id`` as a UUID (#2213).
+
+    Raises:
+        RequestFieldError: a metric's ``library_metric_id`` names no library
+            metric (an archived one names one): 422 at that field, raised
+            before anything is written.
+    """
+    checked, position = library_metric_service.checked_links(db, metrics_data)
+    if position is not None:
+        raise RequestFieldError(
+            ("body", "metrics", position, "library_metric_id"),
+            library_metric_service.UNKNOWN_LINK,
+        )
+    return checked
 
 
 BAYESIAN_CONFIG_CLEAR_MESSAGE = (
@@ -689,7 +732,7 @@ class ExperimentService:
                 query = query.order_by(sort_field.desc())
 
         experiments = query.offset(skip).limit(limit).all()
-        return [self._experiment_to_dict(exp) for exp in experiments]
+        return self._experiments_to_dicts(experiments)
 
     def get_experiments_by_owner(
         self,
@@ -754,7 +797,7 @@ class ExperimentService:
                 query = query.order_by(sort_field.desc())
 
         experiments = query.offset(skip).limit(limit).all()
-        return [self._experiment_to_dict(exp) for exp in experiments]
+        return self._experiments_to_dicts(experiments)
 
     def count_experiments_by_owner(
         self,
@@ -862,6 +905,8 @@ class ExperimentService:
         # Extract nested objects
         variants_data = obj_data.pop("variants", [])
         metrics_data = _with_stored_metric_types(obj_data.pop("metrics", None) or [])
+        # Each library metric a metric names exists, before anything is written.
+        metrics_data = _with_known_library_metrics(self.db, metrics_data)
 
         # Set default values and owner
         # Handle string status values by converting to enum ("draft" or "DRAFT")
@@ -911,10 +956,14 @@ class ExperimentService:
             variant = Variant(**variant_data, experiment_id=experiment.id)
             self.db.add(variant)
 
-        # Create metrics
+        # Create metrics, then each one's guardrail (#2218), by its id
+        added = []
         for metric_data in metrics_data:
+            guardrail = metric_data.pop("guardrail", None)
             metric = Metric(**metric_data, experiment_id=experiment.id)
             self.db.add(metric)
+            added.append((metric, guardrail))
+        add_guardrails(self.db, added)
 
         self.db.commit()
         self.db.refresh(experiment)
@@ -994,6 +1043,8 @@ class ExperimentService:
         if metrics_data is not None:
             # Resolved before any attribute or row below is changed.
             metrics_data = _with_stored_metric_types(metrics_data)
+            # Each library metric a metric names exists, before anything is written.
+            metrics_data = _with_known_library_metrics(self.db, metrics_data)
 
         # Update experiment attributes
         for field in update_data:
@@ -1021,12 +1072,17 @@ class ExperimentService:
             # The unit of work inserts before it deletes, so without this a
             # new metric keeping an old one's name meets the unique index on
             # (experiment, name) while the old row is still there (#557).
+            # The database deletes the old metrics' guardrails with them.
             self.db.flush()
 
-            # Create new metrics
+            # Create new metrics, then the guardrail each was sent with
+            added = []
             for metric_data in metrics_data:
+                guardrail = metric_data.pop("guardrail", None)
                 metric = Metric(**metric_data, experiment_id=experiment.id)
                 self.db.add(metric)
+                added.append((metric, guardrail))
+            add_guardrails(self.db, added)
 
         # Update timestamp
         experiment.updated_at = datetime.now(timezone.utc)
@@ -1462,7 +1518,12 @@ class ExperimentService:
             )
             self.db.add(new_variant)
 
-        # Clone metrics (copy every definition column; Metric has no event_type)
+        # Clone metrics (copy every definition column; Metric has no event_type),
+        # and each one's guardrail: its definition, with a fresh state (#2218)
+        stored = guardrails_of(
+            self.db, [metric.id for metric in experiment.metric_definitions]
+        )
+        added = []
         for metric in experiment.metric_definitions:
             new_metric = Metric(
                 name=metric.name,
@@ -1477,9 +1538,20 @@ class ExperimentService:
                 event_value_path=metric.event_value_path,
                 lower_is_better=metric.lower_is_better,
                 conversion_window_hours=metric.conversion_window_hours,
+                library_metric_id=metric.library_metric_id,
                 experiment_id=new_experiment.id,
             )
             self.db.add(new_metric)
+            source = stored.get(metric.id)
+            added.append(
+                (
+                    new_metric,
+                    None
+                    if source is None
+                    else {name: getattr(source, name) for name in DEFINITION_FIELDS},
+                )
+            )
+        add_guardrails(self.db, added)
 
         self.db.commit()
         self.db.refresh(new_experiment)
@@ -1541,7 +1613,7 @@ class ExperimentService:
 
         # Execute query with pagination
         experiments = query.offset(skip).limit(limit).all()
-        return [self._experiment_to_dict(exp) for exp in experiments]
+        return self._experiments_to_dicts(experiments)
 
     def count_search_results(
         self,
@@ -1694,16 +1766,35 @@ class ExperimentService:
         the metric_definitions relationship, not the JSONB `metrics` column)."""
         return self._experiment_to_dict(experiment)
 
-    def _experiment_to_dict(self, experiment: Experiment) -> Dict[str, Any]:
+    @staticmethod
+    def _guardrails_of(experiments: List[Experiment]) -> Dict[Any, Any]:
+        """The guardrails of every metric of *experiments*, by metric id, in
+        the session that holds them: one query for a whole page (#2218)."""
+        return stored_guardrails(experiments)
+
+    def _experiments_to_dicts(
+        self, experiments: List[Experiment]
+    ) -> List[Dict[str, Any]]:
+        """``_experiment_to_dict`` for a page, with one guardrail query."""
+        guardrails = self._guardrails_of(experiments)
+        return [self._experiment_to_dict(exp, guardrails) for exp in experiments]
+
+    def _experiment_to_dict(
+        self, experiment: Experiment, guardrails: Optional[Dict[Any, Any]] = None
+    ) -> Dict[str, Any]:
         """
         Convert an experiment model to a dictionary for API responses.
 
         Args:
             experiment: Experiment model object
+            guardrails: its metrics' guardrails by metric id, when the caller
+                has read them for a page; read here otherwise
 
         Returns:
             Dictionary representation of the experiment
         """
+        if guardrails is None:
+            guardrails = self._guardrails_of([experiment])
         # Convert the experiment to a dictionary
         result = {
             "id": str(experiment.id),
@@ -1740,7 +1831,7 @@ class ExperimentService:
             # #1545: the visual settings, and the etag of the design read here,
             # from the row (never from a cache).
             "visual_config": visual_config_of(experiment),
-            "design_etag": design_etag(experiment),
+            "design_etag": design_etag(experiment, guardrails),
             # Issue #197: every column ExperimentResponse declares with a
             # default must be copied here, or the response reports the
             # default instead of the stored value (a bandit read as "fixed").
@@ -1814,6 +1905,10 @@ class ExperimentService:
                     "event_value_path": m.event_value_path,
                     "lower_is_better": m.lower_is_better,
                     "conversion_window_hours": m.conversion_window_hours,
+                    "guardrail": guardrail_response(guardrails.get(m.id)),
+                    "library_metric_id": (
+                        str(m.library_metric_id) if m.library_metric_id else None
+                    ),
                     "experiment_id": str(m.experiment_id),
                     "created_at": (
                         m.created_at.isoformat()

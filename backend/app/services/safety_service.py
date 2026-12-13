@@ -132,6 +132,14 @@ def _no_rollback_message(flag: Any, target: int) -> str:
     )
 
 
+def _paused_sentence(count: int) -> str:
+    """The sentence a rollback with nothing to lower adds when it paused
+    *count* (one or more) rollout schedules."""
+    if count == 1:
+        return "Its active rollout schedule is now paused."
+    return f"Its {count} active rollout schedules are now paused."
+
+
 def _metric_to_trigger(metric_name: str) -> RollbackTriggerType:
     if metric_name in _ERROR_METRICS:
         return RollbackTriggerType.ERROR_RATE
@@ -813,32 +821,42 @@ class SafetyService:
         * ``"lower"`` (target 1-100): the global percentage drops to the
           target; users matched by a targeting rule keep their rule's
           percentage;
-        * ``None``: nothing is written and ``success`` is false, with a
-          message naming the reason (archived, already off, already at or
-          below the target).
+        * ``None``: the flag is not written, no record is kept and
+          ``success`` is false, with a message naming the reason (archived,
+          already off, already at or below the target).
 
-        Both changes pause every ACTIVE rollout schedule of the flag, so a
-        stage cannot raise the percentage again; the ids are in
-        ``details["paused_schedules"]``. The flag row is locked first and
-        nothing commits until the end, so the lock is held until the one
-        commit. The flag and its schedules are re-read under their locks, so
-        the decision follows the committed rows even when the caller's
-        session already holds them; changes the caller made to them and has
-        not flushed are discarded.
+        Whatever is decided, every ACTIVE rollout schedule of the flag is
+        paused, so a stage cannot raise the percentage again; the ids are in
+        ``details["paused_schedules"]``. With nothing to lower, that pause and
+        one ``feature_flag_update`` entry on the flag are all that is
+        written: the entry's ``after`` is ``{"paused_schedules": [...]}`` and
+        its ``reason`` is the rollback's, prefixed ``rollout schedule
+        paused:``. The message then gains a sentence saying the schedules are
+        now paused, and ``details`` holds only ``reason`` and
+        ``paused_schedules``. With nothing to lower and no ACTIVE schedule,
+        nothing is written and the answer has no ``details``. An unknown flag
+        writes nothing.
+
+        The flag row is locked first and nothing commits until the end, so
+        the lock is held until the one commit. The flag and its schedules are
+        re-read under their locks, so the decision follows the committed rows
+        even when the caller's session already holds them; changes the caller
+        made to them and has not flushed are discarded.
 
         The flag's safety configuration is read, never written: a flag with
         one keeps it, and a flag without one gets none, so it stays on the
         global defaults. The record's ``safety_config_id`` is the
         configuration's id, or NULL for a flag on the defaults (#1206).
 
-        The audit entry (``safety_rollback`` on the flag) is written in a
-        savepoint of that transaction, by ``actor`` (the calling user) or,
-        when there is none, by the safety monitor. A failed entry never
-        blocks the rollback: the savepoint is rolled back, an ERROR is logged
-        and the rollback still commits (#221).
+        The audit entry (``safety_rollback`` on the flag, or the
+        ``feature_flag_update`` above) is written in a savepoint of that
+        transaction, by ``actor`` (the calling user) or, when there is none,
+        by the safety monitor. A failed entry never blocks the rollback or
+        the pause: the savepoint is rolled back, an ERROR is logged and the
+        change still commits (#221).
 
         Never raises: failures are reported with ``success=False`` and the
-        transaction is rolled back.
+        transaction is rolled back, so nothing is written, a pause included.
         """
         trigger_name = str(getattr(trigger_type, "value", trigger_type))
         try:
@@ -870,18 +888,45 @@ class SafetyService:
             previous_percentage = feature_flag.rollout_percentage
             change = rollback_change(feature_flag, target_percentage)
             if change is None:
-                # Nothing to roll back. Without this guard the safety monitor
-                # writes a new rollback record every cycle while the error
-                # window is hot.
+                # Nothing to roll back: no record and no flag write. Without
+                # this guard the safety monitor writes a new rollback record
+                # every cycle while the error window is hot. A stage could
+                # still raise the flag, so its ACTIVE schedules are paused all
+                # the same.
                 message = _no_rollback_message(feature_flag, target_percentage)
-                db.rollback()
+                paused_schedules = self._pause_active_schedules(db, feature_flag_id)
+                if not paused_schedules:
+                    db.rollback()
+                    return RollbackResponse(
+                        success=False,
+                        feature_flag_id=feature_flag_id,
+                        message=message,
+                        trigger_type=trigger_name,
+                        previous_percentage=previous_percentage,
+                        new_percentage=previous_percentage,
+                    )
+                audit_actor = self._rollback_actor(db, actor, executed_by_user_id)
+                # In a savepoint, as the rollback's own entry: if it fails,
+                # only it is lost and the pause still commits (#221).
+                AuditService.record_in_savepoint(
+                    db,
+                    actor=audit_actor,
+                    action=ActionType.FEATURE_FLAG_UPDATE,
+                    entity_type=EntityType.FEATURE_FLAG,
+                    entity_id=feature_flag_id,
+                    entity_name=feature_flag.name or feature_flag.key,
+                    after={"paused_schedules": paused_schedules},
+                    reason=f"rollout schedule paused: {reason}",
+                )
+                db.commit()
                 return RollbackResponse(
                     success=False,
                     feature_flag_id=feature_flag_id,
-                    message=message,
+                    message=f"{message}. {_paused_sentence(len(paused_schedules))}",
                     trigger_type=trigger_name,
                     previous_percentage=previous_percentage,
                     new_percentage=previous_percentage,
+                    details={"reason": reason, "paused_schedules": paused_schedules},
                 )
 
             # The flag's own configuration, if it has one. None is created: a
@@ -902,26 +947,7 @@ class SafetyService:
             feature_flag.updated_at = datetime.utcnow()
             db.add(feature_flag)
 
-            # The flag row is locked above; the schedules are locked after it,
-            # the order every other writer takes them in. Re-read for the same
-            # reason as the flag: a schedule the session holds as PAUSED but
-            # someone has since resumed would otherwise be "paused" with no
-            # write.
-            schedules = (
-                db.query(RolloutSchedule)
-                .filter(
-                    RolloutSchedule.feature_flag_id == feature_flag_id,
-                    RolloutSchedule.status == RolloutScheduleStatus.ACTIVE,
-                )
-                .order_by(RolloutSchedule.id)
-                .with_for_update()
-                .populate_existing()
-                .all()
-            )
-            for schedule in schedules:
-                schedule.status = RolloutScheduleStatus.PAUSED
-                db.add(schedule)
-            paused_schedules = [str(schedule.id) for schedule in schedules]
+            paused_schedules = self._pause_active_schedules(db, feature_flag_id)
 
             record = SafetyRollbackRecord(
                 feature_flag_id=feature_flag_id,
@@ -1005,6 +1031,33 @@ class SafetyService:
                 timestamp=datetime.utcnow(),
                 details={"reason": reason},
             )
+
+    @staticmethod
+    def _pause_active_schedules(db: Session, flag_id: UUID) -> List[str]:
+        """Pause every ACTIVE rollout schedule of the flag in ``db``'s
+        transaction, without committing; the ids paused, in id order.
+
+        Called with the flag row locked: the schedules are locked after it,
+        the order every other writer takes them in. They are re-read under
+        their locks for the same reason as the flag: a schedule the session
+        holds as PAUSED but someone has since resumed would otherwise be
+        "paused" with no write.
+        """
+        schedules = (
+            db.query(RolloutSchedule)
+            .filter(
+                RolloutSchedule.feature_flag_id == flag_id,
+                RolloutSchedule.status == RolloutScheduleStatus.ACTIVE,
+            )
+            .order_by(RolloutSchedule.id)
+            .with_for_update()
+            .populate_existing()
+            .all()
+        )
+        for schedule in schedules:
+            schedule.status = RolloutScheduleStatus.PAUSED
+            db.add(schedule)
+        return [str(schedule.id) for schedule in schedules]
 
     @staticmethod
     def _rollback_actor(db: Session, actor: Any, executed_by_user_id: Any) -> Any:

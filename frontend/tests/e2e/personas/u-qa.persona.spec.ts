@@ -198,12 +198,22 @@ function decideRow(
 
 /** Every session the day opened, closed after it whatever happened. */
 const opened: AccountSession[] = [];
+/** While the approval rows have approval on for staging: what turns it off again. */
+let turnApprovalOff: (() => Promise<void>) | null = null;
 test.afterEach(async () => {
-  for (const session of opened.splice(0)) await session.close();
+  // Approval goes off before the sessions close, so a day that failed or ran
+  // out of time in the approval rows leaves nothing protected after it.
+  try {
+    if (turnApprovalOff) await turnApprovalOff();
+  } finally {
+    turnApprovalOff = null;
+    for (const session of opened.splice(0)) await session.close();
+  }
 });
 
 test("U-QA: the role matrix, in the dashboard and through the API, for all five accounts", async ({ browser }) => {
-  // Five sign-ins and ten rows of five pages each: 15 to 20 seconds on a local stack.
+  // Five sign-ins and fifteen rows of five pages each (ten rows took 15 to 20
+  // seconds on a local stack).
   test.setTimeout(3 * 60_000);
   const rows = loadMatrix();
   const stamp = Date.now();
@@ -556,6 +566,190 @@ test("U-QA: the role matrix, in the dashboard and through the API, for all five 
       },
     });
   });
+
+  // ------------------------------------------------ the approval request rows
+
+  // Approval is on for staging, approvers ADMIN, and dev@demo.com files every
+  // request, so each is the developer's own. A decision a 2xx cell makes uses
+  // up a request of its own, on a flag of its own: one change waits per flag
+  // and environment, and a decided request cannot be decided again. Every
+  // page, both reads and every 403 cell use one request that waits all day: a
+  // 403 is decided before whether the request is still pending.
+  interface Environment {
+    key: string;
+    requires_approval: boolean;
+    approver_role: "ADMIN" | "DEVELOPER";
+  }
+  interface ApprovalRequest {
+    id: string;
+    feature_flag_id: string;
+    status: string;
+  }
+  const APPROVALS_PAGE = "/feature-flags/approvals";
+  const STAGING_POLICY = "/api/v1/environments/staging";
+  const DECISIONS = ["approval-request-approve", "approval-request-reject", "approval-request-cancel"] as const;
+  type Decision = (typeof DECISIONS)[number];
+  const filed: ApprovalRequest[] = [];
+  let waiting: ApprovalRequest | null = null;
+  const usedUp = {} as Record<Decision, Partial<Record<MatrixRole, ApprovalRequest>>>;
+  /** The request `role` decides in a row: its own where its cell is 2xx, else the waiting one. */
+  const target = (id: Decision, role: MatrixRole): ApprovalRequest => usedUp[id][role] ?? (waiting as ApprovalRequest);
+
+  const stagingNow = async (): Promise<Environment> => {
+    const staging = (await owner().api.json<Environment[]>("/api/v1/environments")).find((e) => e.key === "staging");
+    if (!staging) throw new Error("GET /api/v1/environments lists no staging");
+    return staging;
+  };
+  const requestNow = (request: ApprovalRequest): Promise<ApprovalRequest> =>
+    owner().api.json<ApprovalRequest>(`/api/v1/approval-requests/${request.id}`);
+  /** A new flag of the day, which the developer asks to turn on in staging: the request that files. */
+  const fileRequest = async (name: string): Promise<ApprovalRequest> => {
+    const flag = await makeFlag(`persona-qa-${stamp}-${name}`, "waits for approval in staging");
+    const held = await sessions.DEVELOPER.api.send("PUT", `/api/v1/feature-flags/${flag.id}/environments/staging`, {
+      is_active: true,
+    });
+    expect(held.status(), `the day's approval request ${name}`).toBe(202);
+    const request = ((await held.json()) as { approval_request: ApprovalRequest }).approval_request;
+    filed.push(request);
+    return request;
+  };
+  /** Whether `request` reads back `status`; an applied one's flag must also read back on in staging. */
+  const decided = async (request: ApprovalRequest, status: string): Promise<boolean> => {
+    if ((await requestNow(request)).status !== status) return false;
+    if (status !== "applied") return true;
+    const served = await owner().api.json<{ is_active: boolean }>(
+      `/api/v1/feature-flags/${request.feature_flag_id}/environments/staging`,
+    );
+    return served.is_active;
+  };
+
+  /** Approval off for staging, with the approvers the day found; what the day left waiting is cancelled. */
+  const approvalOff = async (before: Environment): Promise<void> => {
+    const off = await owner().api.send("PUT", STAGING_POLICY, {
+      requires_approval: false,
+      approver_role: before.approver_role,
+    });
+    for (const request of filed) {
+      if ((await requestNow(request)).status !== "pending") continue;
+      const cancelled = await owner().api.send("POST", `/api/v1/approval-requests/${request.id}/cancel`);
+      expect(cancelled.status(), `the day's approval request ${request.id} cancelled`).toBe(200);
+    }
+    const now = await stagingNow();
+    expect(
+      { status: off.status(), requires_approval: now.requires_approval, approver_role: now.approver_role },
+      "approval is off for staging again",
+    ).toEqual({ status: 200, requires_approval: false, approver_role: before.approver_role });
+  };
+  /** Before row 12: approval on for staging, and every request of the five rows filed. */
+  const protectStaging = async (): Promise<void> => {
+    const before = await stagingNow();
+    turnApprovalOff = () => approvalOff(before);
+    const on = await owner().api.send("PUT", STAGING_POLICY, { requires_approval: true, approver_role: "ADMIN" });
+    expect(on.status(), "approval turned on for staging").toBe(200);
+    for (const id of DECISIONS) {
+      const row = rows.find((r) => r.id === id);
+      if (!row) throw new Error(`role-matrix.yaml has no row ${id}`);
+      usedUp[id] = {};
+      for (const role of MATRIX_ROLES.filter((r) => row.cells[r].api === "2xx")) {
+        usedUp[id][role] = await fileRequest(`${id.replace("approval-request-", "")}-${lower(role)}`);
+      }
+    }
+    // Filed last, so it heads the queue, which lists the newest first.
+    waiting = await fileRequest("waiting");
+  };
+
+  /**
+   * Each role's approvals page with the waiting request's row rendered. With
+   * `control`: whether the row offers it, once the row's actions have
+   * rendered (Approve, or the reason there is none, is always there).
+   */
+  const seeQueue =
+    (control?: string) =>
+    async ({ page }: AccountSession): Promise<Seen> => {
+      const row = page.locator(`tr[data-request-id="${(waiting as ApprovalRequest).id}"]`);
+      const state = await open(page, APPROVALS_PAGE, row);
+      if (state !== "data") return state;
+      if (!control) return "offered";
+      const actions = row.getByTestId("approval-approve").or(row.getByTestId("approval-no-decision"));
+      if (!(await shows(actions.first()))) return NOT_RENDERED;
+      return offered(page, row.getByTestId(control));
+    };
+
+  try {
+    await test.step("U-QA day 12: check the role matrix row approval-request-list", async () => {
+      await checkRow(12, "approval-request-list", {
+        page: APPROVALS_PAGE,
+        setup: protectStaging,
+        see: seeQueue(),
+        call: async (_role, { api }) => {
+          const request = waiting as ApprovalRequest;
+          const answer = await api.send("GET", `/api/v1/approval-requests?feature_flag_id=${request.feature_flag_id}`);
+          const found =
+            answer.ok() && ((await answer.json()) as Listed<ApprovalRequest>).items.some((r) => r.id === request.id);
+          return { status: answer.status(), found };
+        },
+      });
+    });
+
+    await test.step("U-QA day 13: check the role matrix row approval-request-read", async () => {
+      await checkRow(13, "approval-request-read", {
+        // The dashboard reads one request only as its row on this page.
+        page: APPROVALS_PAGE,
+        see: seeQueue(),
+        call: async (_role, { api }) => {
+          const request = waiting as ApprovalRequest;
+          const answer = await api.send("GET", `/api/v1/approval-requests/${request.id}`);
+          const found = answer.ok() && ((await answer.json()) as ApprovalRequest).id === request.id;
+          return { status: answer.status(), found };
+        },
+      });
+    });
+
+    await test.step("U-QA day 14: check the role matrix row approval-request-approve", async () => {
+      await checkRow(14, "approval-request-approve", {
+        page: APPROVALS_PAGE,
+        see: seeQueue("approval-approve"),
+        call: async (role, { api }) => {
+          const request = target("approval-request-approve", role);
+          const answer = await api.send("POST", `/api/v1/approval-requests/${request.id}/approve`, {});
+          return { status: answer.status(), found: await decided(request, "applied") };
+        },
+      });
+    });
+
+    await test.step("U-QA day 15: check the role matrix row approval-request-reject", async () => {
+      await checkRow(15, "approval-request-reject", {
+        page: APPROVALS_PAGE,
+        see: seeQueue("approval-reject"),
+        call: async (role, { api }) => {
+          const request = target("approval-request-reject", role);
+          const answer = await api.send("POST", `/api/v1/approval-requests/${request.id}/reject`, {
+            comment: `rejected by the role matrix as ${role}`,
+          });
+          return { status: answer.status(), found: await decided(request, "rejected") };
+        },
+      });
+    });
+
+    await test.step("U-QA day 16: check the role matrix row approval-request-cancel", async () => {
+      await checkRow(16, "approval-request-cancel", {
+        page: APPROVALS_PAGE,
+        see: seeQueue("approval-request-cancel"),
+        call: async (role, { api }) => {
+          const request = target("approval-request-cancel", role);
+          const answer = await api.send("POST", `/api/v1/approval-requests/${request.id}/cancel`);
+          return { status: answer.status(), found: await decided(request, "cancelled") };
+        },
+      });
+    });
+  } finally {
+    // Approval goes off whatever happened above, and reads back off; if this
+    // fails, the afterEach tries again before the sessions close.
+    if (turnApprovalOff) {
+      await turnApprovalOff();
+      turnApprovalOff = null;
+    }
+  }
 
   // Every row of the matrix was a step, in the file's order.
   expect(checked, "the rows this day checked").toEqual(rows.map((r) => r.id));

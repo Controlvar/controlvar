@@ -98,6 +98,7 @@ def test_missing_a_rendered_table_is_refused():
 _TABLES = {
     "athena": ("analytics", "e"),
     "bigquery": ("acme-prod", "a", "e"),
+    "databricks": ("main", "a", "e"),
     "redshift": ("analytics", "e"),
     "snowflake": ("A", "B", "E"),
 }

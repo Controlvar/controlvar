@@ -1291,7 +1291,9 @@ def per_user_mean_metric_result(
 
     Returns:
         A dict in the shape of ``schemas.results.MetricResult``, with
-        ``analysis`` ``"mean"``.
+        ``analysis`` ``"mean"``, and ``winsorization`` from ``prepared`` when
+        the experiment stores the method (its values are already capped);
+        without it the key is absent and the schema's field is null.
 
     Raises:
         TypeError: ``prepared`` is not a ``PreparedMeanArms``: per-user values
@@ -1304,7 +1306,7 @@ def per_user_mean_metric_result(
             not caught here: there is no fallback to Welch's p-value.
     """
     # Imported here: mean_arms imports this module.
-    from backend.app.services.mean_arms import PreparedMeanArms
+    from backend.app.services.mean_arms import PreparedMeanArms, winsorization_dict
 
     if not isinstance(prepared, PreparedMeanArms):
         raise TypeError(
@@ -1427,7 +1429,7 @@ def per_user_mean_metric_result(
             )
         entries.append(entry)
 
-    return {
+    out = {
         "metric_id": str(metric.id),
         "metric_name": metric.name,
         "metric_type": metric_type_name(metric),
@@ -1438,6 +1440,9 @@ def per_user_mean_metric_result(
         "has_significant_result": any(v["is_significant"] for v in entries),
         "winning_variant_id": result["winning_variant_id"] if result else None,
     }
+    if prepared.winsorization is not None:
+        out["winsorization"] = winsorization_dict(prepared.winsorization)
+    return out
 
 
 # ---------------------------------------------------------------------------

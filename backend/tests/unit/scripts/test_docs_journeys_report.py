@@ -31,7 +31,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import pytest
 import yaml
@@ -816,6 +816,87 @@ def test_a_history_that_reads_only_the_journeys_artifact_would_open_nothing(
     assert posts(tmp_path) == []
 
 
+class ThreeJobGh(TwoJobGh):
+    """A fake whose earlier runs also left the quiet job's verdicts."""
+
+    def __init__(self, *args: Any, quiet: Dict[int, Dict[str, Any]], **kwargs: Any):
+        super().__init__(*args, **kwargs)
+        self.quiet = quiet
+
+    def artifact_names(self, run_id: int) -> List[str]:
+        names = super().artifact_names(run_id)
+        return names + (
+            ["docs-journeys-quiet-verdicts"] if run_id in self.quiet else []
+        )
+
+    def journeys(self, name: str) -> Dict[int, Dict[str, Any]]:
+        if name == "docs-journeys-quiet-verdicts":
+            return self.quiet
+        return super().journeys(name)
+
+
+def _quiet_night(tmp_path: Path) -> Tuple[argparse.Namespace, ThreeJobGh]:
+    """The second red night of a journey the quiet job walks."""
+    verdicts_file(tmp_path / "verdicts", "journeys", docs_site=verdict("PASS"))
+    verdicts_file(tmp_path / "verdicts", "demo", demo_shoplab=demo_verdict("PASS"))
+    verdicts_file(tmp_path / "verdicts", "quiet", demo_guide=demo_verdict("FAIL"))
+    args = argparse.Namespace(
+        verdicts=[],
+        verdicts_dir=tmp_path / "verdicts",
+        event="schedule",
+        ref="refs/heads/main",
+        out=tmp_path / "out",
+    )
+    gh = ThreeJobGh(
+        runs=[run(1)],
+        artifacts={1: {"docs-site": verdict("PASS")}},
+        demo={1: {"demo-shoplab": demo_verdict("PASS")}},
+        quiet={1: {"demo-guide": demo_verdict("FAIL")}},
+    )
+    return args, gh
+
+
+def test_the_quiet_jobs_history_counts_toward_its_issue(tmp_path):
+    args, gh = _quiet_night(tmp_path)
+    assert djr.report(args, ENV, gh) == 0
+    opened = posts(tmp_path)
+    assert [post["action"] for post in opened] == ["open\n"]
+    assert "demo/DEMO_GUIDE.md" in opened[0]["title.txt"]
+    downloaded = [
+        call[call.index("--name") + 1]
+        for call in gh.calls
+        if call[:2] == ["run", "download"]
+    ]
+    assert downloaded == [
+        "docs-journeys-verdicts",
+        "docs-journeys-demo-verdicts",
+        "docs-journeys-quiet-verdicts",
+    ]
+
+
+def test_a_history_without_the_quiet_artifact_would_open_nothing(tmp_path, monkeypatch):
+    """The plant: ARTIFACTS without the quiet job's, and the same second red
+    night of a quiet journey opens nothing."""
+    monkeypatch.setattr(djr, "ARTIFACTS", djr.ARTIFACTS[:2])
+    args, gh = _quiet_night(tmp_path)
+    assert djr.report(args, ENV, gh) == 0
+    assert posts(tmp_path) == []
+
+
+def test_a_journey_in_the_demo_and_quiet_verdicts_is_refused(tmp_path):
+    verdicts_file(tmp_path / "verdicts", "demo", demo_guide=demo_verdict("PASS"))
+    verdicts_file(tmp_path / "verdicts", "quiet", demo_guide=demo_verdict("PASS"))
+    args = argparse.Namespace(
+        verdicts=[],
+        verdicts_dir=tmp_path / "verdicts",
+        event="schedule",
+        ref="refs/heads/main",
+        out=tmp_path / "out",
+    )
+    with pytest.raises(djr.VerdictsError, match="'demo-guide' is in two"):
+        djr.report(args, ENV, FakeGh())
+
+
 # ---------------------------------------------------------------------------
 # Reading the earlier runs: tried again, inside the job's time, each download
 # in a directory of its own, and an unreadable run refused by name. On
@@ -1468,19 +1549,30 @@ ALARM_ENV = {**ENV, "GITHUB_SHA": SHA}
 ALARM_LINK = "https://github.com/Controlvar/controlvar/actions/runs/9"
 TODAY = "2026-10-23"
 #: Each way a run can be unhealthy: the report job's result, the journeys
-#: job's and the demo job's ``verdicts`` outputs, as GitHub gives them.
+#: job's, the demo job's and the quiet job's ``verdicts`` outputs, as GitHub
+#: gives them.
 NOT_HEALTHY = {
-    "report-failed": ("failure", "true", "true"),
-    "report-cancelled": ("cancelled", "true", "true"),
-    "report-skipped": ("skipped", "", ""),
-    "report-result-empty": ("", "true", "true"),
-    "journeys-wrote-none": ("success", "", "true"),
-    "demo-wrote-none": ("success", "true", ""),
-    "demo-output-not-true": ("success", "true", "false"),
-    "a-capital-letter": ("Success", "true", "true"),
-    "a-capital-output": ("success", "True", "true"),
+    "report-failed": ("failure", "true", "true", "none"),
+    "report-cancelled": ("cancelled", "true", "true", "none"),
+    "report-skipped": ("skipped", "", "", ""),
+    "report-result-empty": ("", "true", "true", "none"),
+    "journeys-wrote-none": ("success", "", "true", "none"),
+    "demo-wrote-none": ("success", "true", "", "none"),
+    "demo-output-not-true": ("success", "true", "false", "none"),
+    "demo-output-none": ("success", "true", "none", "none"),
+    "quiet-wrote-nothing": ("success", "true", "true", ""),
+    "quiet-output-false": ("success", "true", "true", "false"),
+    "quiet-output-capital": ("success", "true", "true", "None"),
+    "a-capital-letter": ("Success", "true", "true", "none"),
+    "a-capital-output": ("success", "True", "true", "none"),
 }
-HEALTHY_NIGHT = ("success", "true", "true")
+#: Healthy: the quiet job walked its journeys, or walked none and passed its
+#: checks.
+HEALTHY_NIGHTS = {
+    "quiet-walked": ("success", "true", "true", "true"),
+    "quiet-checked": ("success", "true", "true", "none"),
+}
+HEALTHY_NIGHT = HEALTHY_NIGHTS["quiet-checked"]
 
 
 @pytest.fixture(autouse=True)
@@ -1497,7 +1589,7 @@ def alarm_main(
     env: Optional[Dict[str, str]] = None,
 ) -> int:
     """``alarm`` as the alarm job runs it."""
-    report_result, journeys, demo = night
+    report_result, journeys, demo, quiet = night
     return djr.main(
         [
             "alarm",
@@ -1507,6 +1599,8 @@ def alarm_main(
             journeys,
             "--demo-verdicts",
             demo,
+            "--quiet-verdicts",
+            quiet,
             "--event",
             event,
             "--ref",
@@ -1534,11 +1628,23 @@ def guide_issue() -> Dict[str, Any]:
 
 
 @pytest.mark.parametrize("night", list(NOT_HEALTHY.values()), ids=list(NOT_HEALTHY))
-def test_a_run_is_healthy_only_when_the_report_succeeded_with_both_verdicts(night):
-    """Fails closed: one exact triple is healthy, and an empty value (a
-    misspelt ``needs`` reference gives one, with no error) is not."""
-    assert djr.healthy(*HEALTHY_NIGHT) is True
+def test_a_run_is_healthy_only_when_the_report_succeeded_with_every_verdict(night):
+    """Fails closed: one exact triple and a quiet ``true`` or ``none`` are
+    healthy, and an empty value (a misspelt ``needs`` reference gives one, with
+    no error) is not."""
+    for healthy in HEALTHY_NIGHTS.values():
+        assert djr.healthy(*healthy) is True
     assert djr.healthy(*night) is False
+
+
+@pytest.mark.parametrize(
+    "night", list(HEALTHY_NIGHTS.values()), ids=list(HEALTHY_NIGHTS)
+)
+def test_a_healthy_night_with_the_quiet_jobs_verdicts_or_checks_closes_the_alarm(
+    tmp_path, night
+):
+    assert alarm_main(tmp_path, FakeGh(issues=[alarm_issue(90)]), night) == 0
+    assert posts(tmp_path) == [{"action": "close\n", "issue": "90\n"}]
 
 
 @pytest.mark.regression
@@ -1698,19 +1804,28 @@ def test_a_run_that_is_not_scheduled_on_main_never_posts_the_alarm(
     "night, line",
     [
         (
-            ("skipped", "", ""),
+            ("skipped", "", "", ""),
             "the report job: skipped; the journeys job's verdicts: not written;"
-            " the demo job's verdicts: not written",
+            " the demo job's verdicts: not written;"
+            " the quiet job's verdicts: not written",
         ),
         (
-            ("", "true", "x"),
+            ("", "true", "x", "none"),
             "the report job: none; the journeys job's verdicts: written;"
-            " the demo job's verdicts: not written",
+            " the demo job's verdicts: not written;"
+            " the quiet job's verdicts: none, its checks passed",
         ),
         (
-            ("success; rm -rf", "true", "true"),
+            ("success; rm -rf", "true", "true", "true"),
             "the report job: other; the journeys job's verdicts: written;"
-            " the demo job's verdicts: written",
+            " the demo job's verdicts: written;"
+            " the quiet job's verdicts: written",
+        ),
+        (
+            ("success", "true", "true", "none; rm -rf"),
+            "the report job: success; the journeys job's verdicts: written;"
+            " the demo job's verdicts: written;"
+            " the quiet job's verdicts: not written",
         ),
     ],
 )

@@ -261,15 +261,18 @@ def _data_dir(raw: str) -> Optional[str]:
     answers while the server is down."""
     if not raw:
         return None
+    # Every check reads the path the relay will use (abspath normalises it the
+    # same way): `a/link/../d` is `a/d` here, wherever the link points.
+    path = os.path.normpath(raw)
     try:
-        info = os.lstat(os.path.normpath(raw))
+        info = os.lstat(path)
     except (OSError, ValueError):
         raise SettingsError(DATA_DIR_INVALID) from None
     if (
         not stat.S_ISDIR(info.st_mode)
         or info.st_uid != os.geteuid()
         or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
-        or not os.access(raw, os.W_OK | os.X_OK)
+        or not os.access(path, os.W_OK | os.X_OK)
     ):
         raise SettingsError(DATA_DIR_INVALID)
     return os.path.abspath(raw)

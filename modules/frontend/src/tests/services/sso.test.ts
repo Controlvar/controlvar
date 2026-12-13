@@ -133,6 +133,24 @@ describe('readSsoErrorParams', () => {
     expect(readSsoErrorParams({ sso_error: '<script>' })).toEqual({ sso_error: 'unknown' });
     expect(readSsoErrorParams({})).toBeNull();
   });
+
+  it('keeps provider=saml, which names no provider', () => {
+    expect(readSsoErrorParams({ sso_error: 'sso_state', provider: 'saml' })).toEqual({
+      sso_error: 'sso_state',
+      provider: 'saml',
+    });
+  });
+
+  it('never reads "Your identity provider" in the middle of a sentence', () => {
+    const codes = ['sso_expired', 'sso_state', 'sso_unsolicited', 'sso_idp_error', 'sso_email',
+      'sso_unverified', 'sso_domain', 'sso_account', 'sso_inactive', 'sso_not_configured',
+      'sso_saml_only', 'sso_failed'];
+    for (const code of codes) {
+      const message = ssoErrorMessage(readSsoErrorParams({ sso_error: code, provider: 'saml' })!, COPY);
+      expect(message).not.toMatch(/\S Your identity provider/);
+      expect(message).not.toMatch(/undefined|saml/i);
+    }
+  });
 });
 
 describe('ssoErrorMessage: the copy for every code (spec-v3 §10)', () => {
@@ -176,8 +194,40 @@ describe('ssoErrorMessage: the copy for every code (spec-v3 §10)', () => {
     ],
     [
       { sso_error: 'sso_saml_only' },
-      "SAML sign-in isn't available yet. Ask your administrator to set up OIDC sign-in for acme.com.",
+      'Single sign-on for acme.com could not start. Start again, or ask your administrator.',
       'acme.com',
+    ],
+    [
+      { sso_error: 'sso_state', provider: 'saml' },
+      "We couldn't match this sign-in to one started from this page. Start again from this page.",
+    ],
+    [
+      { sso_error: 'sso_unsolicited', provider: 'saml' },
+      "This sign-in was started from your identity provider's portal. Start it here: choose Sign in with SSO and enter your work email.",
+    ],
+    [
+      { sso_error: 'sso_failed', provider: 'saml', request_id: 'req-8' },
+      'Sign-in with your identity provider failed. Your administrator can find the details in the API log (Request ID: req-8).',
+    ],
+    [
+      { sso_error: 'sso_idp_error', provider: 'saml', idp_error: 'authn_failed' },
+      'Your identity provider did not complete the sign-in (authn_failed). If you expected access, contact your administrator.',
+    ],
+    [
+      { sso_error: 'sso_email', provider: 'saml' },
+      'Your identity provider did not send a usable email address for your account. Ask your administrator.',
+    ],
+    [
+      { sso_error: 'sso_unverified', provider: 'saml' },
+      'Your identity provider has not verified the email address on your account. Verify it with your identity provider, or ask your administrator.',
+    ],
+    [
+      { sso_error: 'sso_domain', provider: 'saml' },
+      "Your identity provider signed you in with an account outside this organisation's domain. Use your work account, or ask your administrator.",
+    ],
+    [
+      { sso_error: 'sso_expired', provider: 'saml' },
+      'Your sign-in took too long and expired. Start again.',
     ],
     [
       { sso_error: 'sso_failed', provider: 'okta', request_id: 'req-7' },

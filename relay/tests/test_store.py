@@ -311,9 +311,9 @@ def test_a_dropped_ruleset_deletes_its_file_only(
     app = relay(RELAY_DATA_DIR=str(data_dir))
     tools.run(app.poller.poll_once)
     documents.ruleset = {
-        "schema": 2,
+        "schema": 3,
         "bucketing": "md5-mod100-v1",
-        "version": "v2",
+        "version": "v3",
         "flags": [],
     }
     tools.run(app.poller.poll_once)

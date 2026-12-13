@@ -932,12 +932,19 @@ class FeatureFlagService:
             try:
                 # Record metrics (in a separate try-except to avoid affecting the main flow)
                 if record_metrics:
+                    # The answer, when the percentage rollout decided it:
+                    # what a rollout schedule's guardrails compare (#2218).
                     MetricsService.record_flag_evaluation(
                         db=self.db,
                         feature_flag_id=flag.id,
                         user_id=user_id,
                         targeting_rule_id=targeting_rule_id,
                         latency_ms=latency_ms,
+                        value=(
+                            (1.0 if result else 0.0)
+                            if reason == REASON_ROLLOUT
+                            else None
+                        ),
                     )
 
                 # If there was an error, log it separately

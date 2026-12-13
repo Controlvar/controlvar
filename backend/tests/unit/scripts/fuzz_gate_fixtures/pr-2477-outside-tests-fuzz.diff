@@ -1,0 +1,65 @@
+diff --git a/.github/workflows/_platform.yml b/.github/workflows/_platform.yml
+index 85c6144c..7ed0d75d 100644
+--- a/.github/workflows/_platform.yml
++++ b/.github/workflows/_platform.yml
+@@ -448,0 +449,7 @@ jobs:
++              # --continue-on-failure: Schemathesis otherwise stops sending an
++              # operation's cases at its first failing check, and since 4.34.0
++              # the coverage phase sends the unmodified valid request first,
++              # so an operation whose valid request answers 5xx would get that
++              # one coverage request and none of the others. With it the rest
++              # are sent. fuzz_check.py counts which route answered which 5xx,
++              # not how many requests did.
+@@ -454 +461 @@ jobs:
+-                    --max-examples 5 --workers 1 --rate-limit 4/s \
++                    --max-examples 5 --workers 1 --rate-limit 4/s --continue-on-failure \
+diff --git a/.github/workflows/fuzz.yml b/.github/workflows/fuzz.yml
+index e4359bf6..479aed39 100644
+--- a/.github/workflows/fuzz.yml
++++ b/.github/workflows/fuzz.yml
+@@ -35,0 +36,8 @@ name: API fuzzing
++# PAST A FAILURE. Schemathesis runs with --continue-on-failure. Without the
++# flag it stops sending an operation's cases at the first failing check, and
++# since 4.34.0 the coverage phase sends the unmodified valid request first, so
++# an operation whose valid request answers 5xx got that one coverage request
++# and none of its other cases (#2419; tests/fuzz/unreached.toml says what that
++# cost). With it the rest are sent. The verdict counts which route answered
++# which 5xx and which operations were reached, never how many requests did.
++#
+diff --git a/backend/tests/unit/scripts/test_fuzz_check.py b/backend/tests/unit/scripts/test_fuzz_check.py
+index d2c82688..37e69465 100644
+--- a/backend/tests/unit/scripts/test_fuzz_check.py
++++ b/backend/tests/unit/scripts/test_fuzz_check.py
+@@ -1293 +1293,4 @@ def test_a_red_summary_without_a_run_link_is_refused(tmp_path):
+-#: The Schemathesis flags of a fuzz run (plan v1.2 section F [4]).
++#: The Schemathesis flags of a fuzz run (plan v1.2 section F [4]). Each is
++#: matched anywhere in the file, comments included, so a flag is pinned beside
++#: its neighbour on the command line: the comments that name
++#: --continue-on-failure cannot stand in for it.
+@@ -1296 +1299 @@ FLAGS = (
+-    "--max-examples 5 --workers 1 --rate-limit 4/s",
++    "--max-examples 5 --workers 1 --rate-limit 4/s --continue-on-failure",
+diff --git a/scripts/fuzz_check.py b/scripts/fuzz_check.py
+index b444f897..1b07537b 100755
+--- a/scripts/fuzz_check.py
++++ b/scripts/fuzz_check.py
+@@ -7 +7,5 @@ Schemathesis's own exit status is never the verdict: it is 1 on any server
+-error, known or not, and 0 on a run that reached nothing at all.
++error, known or not, and 0 on a run that reached nothing at all. Both run it
++with ``--continue-on-failure``, so an operation's cases go on being sent after
++one answers 5xx; without it Schemathesis stops the operation's cases at the
++first failing check. The verdict below counts which route answered which 5xx
++and which operations were reached, never how many requests did.
+diff --git a/scripts/fuzz_local.sh b/scripts/fuzz_local.sh
+index 9e0333f6..8cc7c406 100755
+--- a/scripts/fuzz_local.sh
++++ b/scripts/fuzz_local.sh
+@@ -155,0 +156,5 @@ echo "make fuzz: fuzzing the $pass pass (seed $fuzz_seed); this takes a while"
++# The workflow's command, flag for flag. --continue-on-failure: Schemathesis
++# otherwise stops sending an operation's cases at its first failing check, and
++# since 4.34.0 the coverage phase sends the unmodified valid request first, so
++# an operation whose valid request answers 5xx would get that one coverage
++# request and none of the others. With it the rest are sent.
+@@ -161 +166 @@ set +e
+-      --max-examples 5 --workers 1 --rate-limit 4/s \
++      --max-examples 5 --workers 1 --rate-limit 4/s --continue-on-failure \

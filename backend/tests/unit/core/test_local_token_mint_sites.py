@@ -8,10 +8,8 @@ tokens no password change could end. Two static sets pin that, read from the
 source with ``ast`` and keyed on the enclosing function, never on a line:
 
 * (i) the ``*.encode(...)`` calls one of whose arguments names
-  ``SECRET_KEY`` are exactly ``create_local_access_token`` in the core, and,
-  when the modules are present, one function of theirs, the SAML sign-in's
-  ``_issue_jwt`` (its tokens carry no ``iss``, so ``decode_local_token``
-  refuses them; a test of the modules' own pins that);
+  ``SECRET_KEY`` are exactly ``create_local_access_token``, in the core and,
+  when the modules are present, in theirs too: none of their functions does;
 * (ii) the dict literals (and ``dict(iss=...)`` calls and ``x["iss"] = ...``
   assignments) whose ``"iss"`` names ``LOCAL_TOKEN_ISSUER`` or spells out its
   value are exactly ``create_local_access_token``.
@@ -38,8 +36,6 @@ CORE = REPO_ROOT / "backend" / "app"
 MODULES = REPO_ROOT / "modules" / "backend" / "app"
 
 MINTER = ("backend/app/core/security.py", "create_local_access_token")
-#: The one function of the modules that signs with SECRET_KEY.
-MODULE_ENCODER = "_issue_jwt"
 
 SECRET_NAME = "SECRET_KEY"
 ISSUER_NAME = "LOCAL_TOKEN_ISSUER"
@@ -151,8 +147,7 @@ def test_only_create_local_access_token_signs_with_the_secret_key():
     encoders, _ = scan(_sources(_roots()))
     core = {site for site in encoders if site[0].startswith("backend/")}
     module_functions = sorted(name for path, name in encoders - core)
-    expected_modules = [MODULE_ENCODER] if MODULES.is_dir() else []
-    assert (core, module_functions) == ({MINTER}, expected_modules), (
+    assert (core, module_functions) == ({MINTER}, []), (
         "A function other than security.create_local_access_token encodes "
         "with SECRET_KEY: mint local access tokens through it, so they carry "
         f"the password stamp. Found: {sorted(encoders)}"

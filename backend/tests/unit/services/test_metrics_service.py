@@ -1,5 +1,6 @@
 """Unit tests for metrics service."""
 
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, call, patch
 from uuid import UUID, uuid4
@@ -224,6 +225,91 @@ def test_raw_metric_create_drops_an_unknown_meta_data_keyword():
     )
     assert data.metadata is None
     assert "meta_data" not in RawMetricCreate.model_fields
+
+
+# --- the evaluation's value (#2218) ---------------------------------------------------
+
+
+def test_a_flag_evaluation_stores_the_value_it_is_given_on_its_own_row(
+    mock_db_session, sample_feature_flag_id
+):
+    """The ``flag_evaluation`` row carries ``value``; the latency row keeps
+    its own value and the rule row none."""
+    with patch.object(MetricsService, "record_metric") as recorded:
+        MetricsService.record_flag_evaluation(
+            db=mock_db_session,
+            feature_flag_id=sample_feature_flag_id,
+            user_id="u-1",
+            targeting_rule_id="rule-1",
+            latency_ms=1.5,
+            value=1.0,
+        )
+    rows = [c.args[1] for c in recorded.call_args_list]
+    assert [(r.metric_type, r.value) for r in rows] == [
+        (MetricType.FLAG_EVALUATION, 1.0),
+        (MetricType.LATENCY, 1.5),
+        (MetricType.RULE_MATCH, None),
+    ]
+
+
+def _evaluated_value(flag, **patches):
+    """The ``value`` the evaluation hands ``record_flag_evaluation``."""
+    from backend.app.services.feature_flag_service import FeatureFlagService
+
+    service = FeatureFlagService(MagicMock())
+    with patch(
+        "backend.app.services.feature_flag_service.MetricsService.record_flag_evaluation"
+    ) as recorded:
+        with patch.multiple(service, **patches) if patches else nullcontext():
+            answer = service.evaluate_flag_detailed(flag, "u-1", {})
+    assert recorded.call_count == 1
+    return answer, recorded.call_args.kwargs["value"]
+
+
+def _flag(status=None, rollout=100):
+    from backend.app.models.feature_flag import FeatureFlag, FeatureFlagStatus
+
+    return FeatureFlag(
+        id=uuid4(),
+        key="valued",
+        name="Valued",
+        status=status or FeatureFlagStatus.ACTIVE,
+        rollout_percentage=rollout,
+        owner_id=uuid4(),
+    )
+
+
+@pytest.mark.parametrize("rollout, value", [(100, 1.0), (0, 0.0)])
+def test_an_answer_the_rollout_decided_is_stored_as_1_or_0(rollout, value):
+    answer, stored = _evaluated_value(_flag(rollout=rollout))
+    assert answer["reason"] == "rollout"
+    assert stored == value
+
+
+def test_an_answer_a_targeting_rule_decided_stores_no_value():
+    answer, stored = _evaluated_value(
+        _flag(rollout=0),
+        _match_targeting_rule=MagicMock(return_value=("rule-1", 100)),
+    )
+    assert (answer["reason"], answer["enabled"]) == ("targeting_rule", True)
+    assert stored is None
+
+
+def test_an_inactive_flag_s_answer_stores_no_value():
+    from backend.app.models.feature_flag import FeatureFlagStatus
+
+    answer, stored = _evaluated_value(_flag(status=FeatureFlagStatus.INACTIVE))
+    assert answer["reason"] == "inactive"
+    assert stored is None
+
+
+def test_an_answer_an_error_decided_stores_no_value():
+    answer, stored = _evaluated_value(
+        _flag(),
+        _evaluate_percentage_rollout=MagicMock(side_effect=RuntimeError("bad")),
+    )
+    assert answer["reason"] == "error"
+    assert stored is None
 
 
 def test_log_error(mock_db_session, sample_feature_flag_id):

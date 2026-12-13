@@ -800,6 +800,7 @@ What is stored for each report, on both endpoints:
 
 - [Multi-way Flags](multi-way.md) — serve one of several values, by weight or by targeting rule
 - [Gradual Rollouts](rollouts.md) — set up a staged rollout schedule with automatic progression
-- [Safety Monitoring](safety.md) — automatic rollback if error rates spike: off by default, and a
+- [Safety Monitoring](safety.md) — automatic rollback if error rates spike: off on a fresh
+  database (the demo seeds turn it on, and `seed_streampulse.py` turns it back on), and a
   superuser turns it on in **Admin → Safety**
 - [SDK Documentation](../sdk/javascript.md) — full SDK integration guide

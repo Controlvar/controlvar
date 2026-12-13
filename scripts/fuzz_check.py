@@ -4,7 +4,11 @@
 The fuzz arm of ``.github/workflows/_platform.yml`` and ``make fuzz`` both run
 Schemathesis against a running API and then ask this script for the verdict.
 Schemathesis's own exit status is never the verdict: it is 1 on any server
-error, known or not, and 0 on a run that reached nothing at all.
+error, known or not, and 0 on a run that reached nothing at all. Both run it
+with ``--continue-on-failure``, so an operation's cases go on being sent after
+one answers 5xx; without it Schemathesis stops the operation's cases at the
+first failing check. The verdict below counts which route answered which 5xx
+and which operations were reached, never how many requests did.
 
 Four subcommands, reading the served OpenAPI document and the lists under
 ``tests/fuzz/``:

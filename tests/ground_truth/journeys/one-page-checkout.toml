@@ -1,0 +1,85 @@
+# The one-page checkout: ShopLab's checkout test (standard, 3 steps, against
+# one_page) with CUPED on Purchase, read once its history is loaded and the
+# experiment is paused. The history plan is demo/shoplab/simulator/traffic.py's
+# `checkout-returning` scenario at seed 1 over 14 days, loaded with
+# backend/scripts/load_demo_history.py; no live traffic runs. At that state
+# CUPED's interval on Purchase excludes 0 and the plain one crosses it: the
+# rows hold both, against the plan.
+#
+# Every number is computed from the plan: Purchase's counts, difference and
+# Fisher's p with ground_truth.reference.compare and its interval with
+# reference.newcombe_interval; Order value's counts, difference and Welch
+# interval with reference.welch; CUPED's comparison with ground_truth.cuped.
+#
+# Not asserted here: the experiment's status and the recommendation (the
+# journey's api steps read those); Order value's permutation p-value, whose
+# draws change with the experiment's ids (the api steps assert only that
+# Order value is significant); and the Bayesian analysis, whose draws change
+# with every run.
+#
+# Read by tests/ground_truth/journey_check.py; the format is
+# tests/ground_truth/ground_truth/journey.py's.
+
+journey = "one-page-checkout"
+app = "shoplab"
+title = "One-page checkout"
+applies_to = ["core", "full"]
+features = [
+    "conversion results",
+    "revenue results",
+    "CUPED",
+]
+
+# The experiments list searches names and descriptions, never keys; the seed's
+# name is "ShopLab: Checkout flow — 3 steps vs one page".
+[experiment]
+key = "shoplab_checkout_flow"
+search = "3 steps vs one page"
+confidence_level = 0.95
+correction_method = "benjamini_hochberg"
+
+# demo/shoplab/simulator/scenarios.py's CHECKOUT_RETURNING, at the plan's seed
+# and length.
+[planted]
+scenario = "checkout-returning"
+seed = 1
+days = 14
+
+# After the load and the pause: nothing visits checkout after the plan.
+[[moment]]
+name = "frozen"
+source = "api"
+
+[[moment.row]]
+id = "frozen.purchase"
+kind = "results"
+feature = "conversion results"
+tolerance = 1e-9
+metric = "Purchase"
+event = "purchase"
+metric_type = "conversion"
+control = "standard"
+treatment = "one_page"
+
+[[moment.row]]
+id = "frozen.order-value"
+kind = "results"
+feature = "revenue results"
+tolerance = 1e-9
+metric = "Order value"
+event = "purchase"
+metric_type = "revenue"
+control = "standard"
+treatment = "one_page"
+
+[[moment.row]]
+id = "frozen.cuped"
+kind = "cuped"
+feature = "CUPED"
+tolerance = 1e-9
+metric = "Purchase"
+event = "purchase"
+covariate_event = "purchase"
+lookback_days = 7
+control = "standard"
+treatment = "one_page"
