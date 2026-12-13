@@ -34,10 +34,20 @@ async def read_items(
   calls `can_act_on_feature_flag(user, owner_id, action)` from
   `backend/app/core/permissions.py`, and creating one goes through the async
   `deps.can_create_feature_flag`. Build a new route on those two, not on the other
-  flag helpers in `deps.py`. The flag update and the environment update also take
-  the async route dependency `deps.require_feature_flag_update`, so a role that may
-  not change flags gets `403` before the path and the body are checked; the route
-  still calls `can_act_on_feature_flag` once the flag is loaded.
+  flag helpers in `deps.py`. Every flag change but five also takes an async route
+  dependency, so a role that may not make the change gets `403` before the path and
+  the body are validated; the route still calls `can_act_on_feature_flag` once the
+  flag is loaded. `deps.require_feature_flag_update` gates the flag update, the
+  environment update, the prerequisites update, `activate`, `deactivate`, `toggle`,
+  `enable`, `disable`, `unarchive`, `bulk-toggle`, `promote` and the ten
+  rollout-schedule and stage changes. `deps.require_feature_flag_delete` gates the
+  delete, because a custom role or grant can hold delete without update. Evaluate
+  has none, because it is an API-key call that changes nothing. Approve and reject
+  have none, because their `403` names the approver role of the request's
+  environment, which needs the loaded request. Cancel has none, because its rule is
+  the requester or a superuser, whatever the requester's role is now. The alert
+  receiver has none, because its caller is an alert hook's token, not a user with a
+  role, and it acts only on the hook's own flags.
 - **Reports.** The report checks in `deps.py`, `get_report_access`,
   `can_create_report`, `can_update_report` and `can_delete_report`, are async:
   await them.

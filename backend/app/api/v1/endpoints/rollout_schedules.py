@@ -138,6 +138,9 @@ def _require_update_on_flag(
     whichever id the route has: the flag itself (create), the schedule, or the
     stage (stage -> schedule -> flag).  Called before each route's ``try``, whose
     ``except Exception`` would otherwise turn these 404s and 403s into 500s.
+    Each route's ``deps.require_feature_flag_update`` has already refused a
+    caller without UPDATE on flags; this check is the one that reads the
+    flag's owner, for ``FEATURE_FLAG_SCOPE``.
 
     *protected* says when the change is refused while production requires
     approval for flag changes (#2013; schedules write production only):
@@ -222,6 +225,7 @@ def create_rollout_schedule(
     db: Session = Depends(deps.get_db),
     data: RolloutScheduleCreate,
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
 ) -> Any:
     """
     Create a new rollout schedule for a feature flag.
@@ -366,6 +370,7 @@ def update_rollout_schedule(
     schedule_id: UUID = Path(..., description="The ID of the rollout schedule"),
     data: RolloutScheduleUpdate,
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
 ) -> Any:
     """
     Update an existing rollout schedule.
@@ -436,6 +441,7 @@ def delete_rollout_schedule(
     db: Session = Depends(deps.get_db),
     schedule_id: UUID = Path(..., description="The ID of the rollout schedule"),
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
 ) -> None:
     """
     Delete a rollout schedule.
@@ -480,6 +486,7 @@ def activate_rollout_schedule(
     db: Session = Depends(deps.get_db),
     schedule_id: UUID = Path(..., description="The ID of the rollout schedule"),
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
 ) -> Any:
     """
     Activate a rollout schedule.
@@ -533,6 +540,7 @@ def pause_rollout_schedule(
     db: Session = Depends(deps.get_db),
     schedule_id: UUID = Path(..., description="The ID of the rollout schedule"),
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
 ) -> Any:
     """
     Pause an active rollout schedule.
@@ -576,6 +584,7 @@ def cancel_rollout_schedule(
     db: Session = Depends(deps.get_db),
     schedule_id: UUID = Path(..., description="The ID of the rollout schedule"),
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
 ) -> Any:
     """
     Cancel a rollout schedule.
@@ -623,6 +632,7 @@ def add_rollout_stage(
     schedule_id: UUID = Path(..., description="The ID of the rollout schedule"),
     data: RolloutStageCreate,
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
 ) -> Any:
     """
     Add a new stage to a rollout schedule.
@@ -676,6 +686,7 @@ def update_rollout_stage(
     stage_id: UUID = Path(..., description="The ID of the rollout stage"),
     data: RolloutStageUpdate,
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
 ) -> Any:
     """
     Update an existing rollout stage.
@@ -728,6 +739,7 @@ def delete_rollout_stage(
     db: Session = Depends(deps.get_db),
     stage_id: UUID = Path(..., description="The ID of the rollout stage"),
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
 ) -> None:
     """
     Delete a rollout stage.
@@ -772,6 +784,7 @@ def manually_advance_stage(
     db: Session = Depends(deps.get_db),
     stage_id: UUID = Path(..., description="The ID of the rollout stage"),
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
 ) -> Any:
     """
     Manually advance a stage with manual trigger type.

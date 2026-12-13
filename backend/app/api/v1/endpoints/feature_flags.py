@@ -803,6 +803,7 @@ async def delete_feature_flag(
     flag_id: UUID = Path(..., description="The ID of the feature flag to delete"),
     db: Session = Depends(deps.get_db),
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_delete),
     _skip_cache: None = Depends(_skip_cache_ignored),
 ) -> None:
     """
@@ -943,6 +944,7 @@ async def activate_feature_flag(
     flag_id: UUID = Path(..., description="The ID of the feature flag to activate"),
     db: Session = Depends(deps.get_db),
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
     _skip_cache: None = Depends(_skip_cache_ignored),
 ) -> FeatureFlagRead:
     """
@@ -1035,6 +1037,7 @@ async def deactivate_feature_flag(
     flag_id: UUID = Path(..., description="The ID of the feature flag to deactivate"),
     db: Session = Depends(deps.get_db),
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
     _skip_cache: None = Depends(_skip_cache_ignored),
 ) -> FeatureFlagRead:
     """
@@ -1121,6 +1124,7 @@ async def unarchive_feature_flag(
     flag_id: UUID = Path(..., description="The ID of the feature flag to unarchive"),
     db: Session = Depends(deps.get_db),
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
 ) -> FeatureFlagRead:
     """
     Unarchive a feature flag (beta).
@@ -1630,6 +1634,7 @@ async def toggle_feature_flag(
     ),
     db: Session = Depends(deps.get_db),
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
     _skip_cache: None = Depends(_skip_cache_ignored),
 ) -> ToggleResponse:
     """
@@ -1747,6 +1752,7 @@ async def enable_feature_flag(
     ),
     db: Session = Depends(deps.get_db),
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
     _skip_cache: None = Depends(_skip_cache_ignored),
 ) -> ToggleResponse:
     """
@@ -1851,6 +1857,7 @@ async def disable_feature_flag(
     ),
     db: Session = Depends(deps.get_db),
     current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
     _skip_cache: None = Depends(_skip_cache_ignored),
 ) -> ToggleResponse:
     """

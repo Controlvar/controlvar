@@ -131,13 +131,20 @@ DECIDER_CALLS = {
         "check_permission",
         "ResourceType.FEATURE_FLAG, Action.LIST",
     ),
-    # The role dependencies of the flag update and the experiment create; the
-    # experiment update's asks get_experiment_change_access.
+    # The role dependencies of the flag changes, the flag delete and the
+    # experiment create; the experiment update's asks
+    # get_experiment_change_access.
     (
         "api/deps.py",
         "require_experiment_create",
         "check_permission",
         "ResourceType.EXPERIMENT, Action.CREATE",
+    ),
+    (
+        "api/deps.py",
+        "require_feature_flag_delete",
+        "check_permission",
+        "ResourceType.FEATURE_FLAG, Action.DELETE",
     ),
     (
         "api/deps.py",

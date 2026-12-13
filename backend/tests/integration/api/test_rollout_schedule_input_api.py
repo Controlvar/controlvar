@@ -13,8 +13,9 @@
   ``TypeError`` comparing them); an unzoned date is now taken as UTC (#1534).
 * Any other constraint the database refuses keeps today's 500 and log line.
 
-The order of the answers is 401, the request model's 422, 403/404, the rule
-409s of #1460, and last the database's date refusal. Every request is a real
+The order of the answers is 401, the 403 of a role that may not change flags
+(#2453), the request model's 422, 404, the rule 409s of #1460, and last the
+database's date refusal. Every request is a real
 one (a local JWT; ``deps.get_db`` is the only override). The request models'
 own properties are pinned by
 ``backend/tests/unit/schemas/test_rollout_schedule_input.py``.
@@ -686,17 +687,21 @@ def test_a_forbidden_caller_gets_403_before_the_date_check(
     )
     assert response.status_code == 403, response.text
     assert response.json() == {
-        "detail": "Not enough permissions to change this feature flag's rollout"
+        "detail": "Not enough permissions to update this feature flag"
     }
     assert _row(fresh, dated["id"]) == before
 
 
 @pytest.mark.parametrize("role", [UserRole.ANALYST, UserRole.VIEWER])
-def test_a_forbidden_caller_with_an_invalid_body_gets_the_schema_422(
+def test_a_forbidden_caller_with_an_invalid_body_gets_403_first(
     client, make_user, dated, role
 ):
+    # The role dependency answers before the request model (#2453).
     response = _put(client, make_user(role), dated["id"], {"min_stage_duration": -5})
-    assert _items(response) == [_bound_refusal("greater_than_equal")]
+    assert (response.status_code, response.json()) == (
+        403,
+        {"detail": "Not enough permissions to update this feature flag"},
+    )
 
 
 def test_an_invalid_body_for_a_missing_schedule_is_the_schema_422(client, developer):

@@ -399,12 +399,30 @@ The `core/permissions.py` module implements a comprehensive RBAC system with fou
   changes a flag calls it -- the per-flag routes, bulk-toggle, and every rollout
   schedule and stage change (against the schedule's flag).
   `backend/tests/smoke/test_flag_change_routes_guarded.py` pins the exact set of
-  mutating routes; a new one fails until it is classified there.
-- `PUT /feature-flags/{flag_id}` and `PUT /feature-flags/{flag_id}/environments/{environment}`
-  also take the async route dependency `deps.require_feature_flag_update`
-  (`check_permission`, so a custom role or grant admits), which refuses a role that may
-  not change flags before the path and the body are checked; their
-  `can_act_on_feature_flag` call stays, because `FEATURE_FLAG_SCOPE` needs the flag's owner.
+  mutating routes and the gate of each; a new one fails until it is classified there.
+- Every flag change but five is role-gated first (#2453): an async route dependency
+  (`check_permission`, so a custom role or grant admits) refuses a role that may not
+  make the change before the path and the body are validated and the ids looked up
+  (a body sent as JSON that does not parse, or holds a number that is not finite,
+  is answered 422 before it), and the route's own `can_act_on_feature_flag` call
+  stays, because `FEATURE_FLAG_SCOPE` needs the flag's owner.
+  `deps.require_feature_flag_update` gates `PUT /feature-flags/{flag_id}`,
+  `PUT /feature-flags/{flag_id}/environments/{environment}`,
+  `PUT /feature-flags/{flag_id}/prerequisites`, `activate`, `deactivate`, `toggle`,
+  `enable`, `disable`, `unarchive`, `bulk-toggle`,
+  `POST /feature-flags/{flag_id}/environments/{target}/promote` and the ten
+  rollout-schedule and stage changes; `deps.require_feature_flag_delete` gates
+  `DELETE /feature-flags/{flag_id}` (DELETE, because a custom role or grant can hold
+  delete without update); `deps.can_create_feature_flag` the two create routes;
+  `deps.get_current_superuser` the three safety changes, the three alert-hook changes
+  and `PUT /environments/{environment}`; `flag_import.may_import` (CREATE or UPDATE)
+  `POST /feature-flags/import`. Exempt, each with its reason
+  in the smoke: evaluate (an API key, and it changes nothing); approve and reject
+  (their 403 names the approver role of the request's environment, so it needs the
+  loaded request, and UPDATE is asked first in `_refuse_unless_approver`); cancel (the
+  requester or a superuser, whatever the requester's role is now); the alert receiver
+  `POST /safety/alerts/{hook_id}` (an alert hook's token, not a user with a role, and
+  it acts only on the hook's own flags).
 - Create is gated by the routed, async `deps.can_create_feature_flag`. The other flag
   helpers in `deps.py` (`get_feature_flag_access`, `can_update_feature_flag`,
   `can_delete_feature_flag`) are **not used by any route**; do not build on them.

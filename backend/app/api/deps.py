@@ -17,6 +17,7 @@ from backend.app.core.permissions import (
     ResourceType,
     check_ownership,
     check_permission,
+    feature_flag_roles_for,
     get_permission_error_message,
 )
 from backend.app.core.security import (
@@ -522,12 +523,29 @@ async def require_feature_flag_update(
     Admit a caller who may change feature flags: a superuser, or a role,
     custom role or grant holding UPDATE on feature flags.
 
-    A route dependency of ``PUT /feature-flags/{flag_id}`` and
-    ``PUT /feature-flags/{flag_id}/environments/{environment}``, so a caller
-    it refuses gets 403 before the path, the body and the flag are checked.
-    It admits every caller ``can_act_on_feature_flag`` can admit; the routes
-    still call that once the flag is loaded, because ``FEATURE_FLAG_SCOPE``
-    needs the flag's owner. The 403's text is theirs.
+    A route dependency, so a caller it refuses gets 403 before the path, the
+    query and the body are validated and before any flag, schedule or stage
+    is looked up. On a route that takes a body, a body sent as JSON that does
+    not parse, or that holds a number that is not finite, is answered 422
+    before this runs. It gates these routes:
+
+    - ``PUT /feature-flags/{flag_id}``,
+      ``PUT /feature-flags/{flag_id}/environments/{environment}`` and
+      ``PUT /feature-flags/{flag_id}/prerequisites``;
+    - ``POST /feature-flags/{flag_id}/activate``, ``/deactivate``,
+      ``/toggle``, ``/enable``, ``/disable`` and ``/unarchive``;
+    - ``POST /feature-flags/bulk-toggle``;
+    - ``POST /feature-flags/{flag_id}/environments/{target}/promote``;
+    - the ten routes under ``/rollout-schedules`` that change a schedule or
+      a stage.
+
+    It admits every caller ``can_act_on_feature_flag`` can admit for UPDATE;
+    the routes still ask that once the flag is loaded, because
+    ``FEATURE_FLAG_SCOPE`` needs the flag's owner. Its 403 is the flag
+    update's sentence on each of them. Approve, reject and cancel of an
+    approval request have no gate and make their own checks.
+    ``backend/tests/smoke/test_flag_change_routes_guarded.py`` gives each
+    route it inventories its gate, or the reason it has none.
 
     Raises:
         HTTPException 403: If the caller does not hold UPDATE on feature flags
@@ -536,6 +554,34 @@ async def require_feature_flag_update(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not enough permissions to update this feature flag",
+        )
+    return current_user
+
+
+async def require_feature_flag_delete(
+    current_user: User = Depends(get_current_active_user),
+) -> User:
+    """
+    Admit a caller who may delete feature flags: a superuser, or a role,
+    custom role or grant holding DELETE on feature flags.
+
+    The route dependency of ``DELETE /feature-flags/{flag_id}``, so a caller
+    it refuses gets 403 before the path and the flag are checked. DELETE and
+    not UPDATE, because a custom role or grant can hold ``feature_flag
+    (delete)`` without ``feature_flag (update)``. The route still asks
+    ``can_act_on_feature_flag`` once the flag is loaded, and the 403 is its
+    sentence.
+
+    Raises:
+        HTTPException 403: If the caller does not hold DELETE on feature flags
+    """
+    if not check_permission(current_user, ResourceType.FEATURE_FLAG, Action.DELETE):
+        roles = " or ".join(
+            role.value.capitalize() for role in feature_flag_roles_for(Action.DELETE)
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Deleting a feature flag needs the {roles} role",
         )
     return current_user
 

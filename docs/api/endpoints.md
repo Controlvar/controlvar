@@ -2563,7 +2563,8 @@ GET  /api/v1/audit-logs/entity/{entity_type}/{entity_id}
 GET  /api/v1/audit-logs/user/{user_id}    — Entries for one actor
 GET  /api/v1/audit-logs/stats             — Aggregate stats (ADMIN, ANALYST)
 GET  /api/v1/audit-logs/stream            — SSE real-time stream
-POST /api/v1/feature-flags/bulk-toggle    — Bulk enable/disable/archive (DEVELOPER+);
+POST /api/v1/feature-flags/bulk-toggle    — Bulk enable/disable/archive (DEVELOPER+;
+                                            any other role: 403 for the whole request);
                                             enable refuses archived flags one by one
 GET  /api/v1/feature-flags/{id}/history   — Flag change history
 ```
