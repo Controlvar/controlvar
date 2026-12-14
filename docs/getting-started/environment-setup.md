@@ -114,6 +114,12 @@ and networks, separated by commas. The container's entrypoint reads it from the
 environment, not from `.env.prod`. See
 [Users' addresses behind a proxy](../self-hosting/proxies.md).
 
+`VISITOR_COUNTRY_HEADER` and `VISITOR_COUNTRY_SECRET` let the API record each visitor's
+country on visual experiments, from the CDN in front of it. With both unset (the
+default), it records none; setting only one, or a header other than
+`CloudFront-Viewer-Country` or `CF-IPCountry`, stops the API at start-up. See
+[Behind a CDN](../self-hosting/proxies.md#behind-a-cdn).
+
 A proxy in front of Controlvar that removes the `Origin` header turns every visual editor
 write into a 403: the editor's routes refuse a write that carries none.
 

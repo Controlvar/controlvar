@@ -22,7 +22,12 @@ visitor gets on a page:
   or goals.
 * The ``web_*`` website details in the context are cleaned first
   (``backend/app/schemas/visual_tracking.py``): a detail not in its documented
-  form is dropped, never refused.
+  form is dropped, never refused, and so is a ``web_country`` the page sends.
+  When the operator has turned on the visitor's country
+  (``backend/app/core/visitor_country.py``), the server then sets
+  ``web_country`` itself, from the CDN's header. It is read from the request's
+  raw headers before the answer leaves the API's event loop (pure header
+  work, no I/O) and passed in.
 * ``pages`` lists the page rules of every running visual experiment on the
   host, for the script to keep for 60 seconds.
 * One experiment that cannot be answered is left out and logged; the answer is
@@ -68,7 +73,7 @@ from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, status
 from pydantic import ValidationError
 from sqlalchemy import exc as sa_exc
 from sqlalchemy import func
@@ -79,6 +84,8 @@ from backend.app.api import deps
 from backend.app.api.off_loop_route import OffLoopRoute
 from backend.app.api.page_key import require_page_key
 from backend.app.api.v1.endpoints import tracking
+from backend.app.core import visitor_country
+from backend.app.core.config import settings
 from backend.app.core.context_limits import check_context
 from backend.app.core.log_once import OnceLog
 from backend.app.core.logger import failure_detail, unexpected_failure
@@ -338,6 +345,7 @@ async def _answer(
 )
 async def visual_changes_for_page(
     response: Response,
+    http: Request,
     request: VisualTrackingRequest = Body(..., description="The page and the visitor"),
     db: Session = Depends(deps.get_db),
     owner: User = Depends(require_page_key),
@@ -355,7 +363,10 @@ async def visual_changes_for_page(
     `assigned: false` with the reason, and no changes or goals.
 
     The context's `web_*` website details are kept only in their documented
-    form; any other `web_*` key, and `web_country`, is dropped, never refused.
+    form; any other `web_*` key is dropped, never refused, and so is a
+    `web_country` the page sends. When the API's operator has turned on the
+    visitor's country from the CDN in front of the API, the server sets
+    `web_country` itself, from the CDN's header.
     The host and the path are not stored.
 
     `pages` holds the page rules of every running visual experiment on this
@@ -366,27 +377,38 @@ async def visual_changes_for_page(
     any scope is refused with 403: it belongs on a server.
     """
     response.headers["Cache-Control"] = "no-store"
+    # The visitor's country, from the CDN's headers when the operator has
+    # turned it on: pure header work, done here and passed in.
+    country = visitor_country.country_from_headers(
+        http.scope["headers"],
+        settings.VISITOR_COUNTRY_HEADER,
+        settings.VISITOR_COUNTRY_SECRET,
+    )
     # The connection the key lookup holds goes back first; the answer checks
     # out its own in the worker thread (the module docstring says why).
     db.close()
-    return await run_in_threadpool(_answer_page_in_worker, request, db, owner)
+    return await run_in_threadpool(_answer_page_in_worker, request, db, owner, country)
 
 
 def _answer_page_in_worker(
-    request: VisualTrackingRequest, db: Session, owner: User
+    request: VisualTrackingRequest, db: Session, owner: User, country: Optional[str]
 ) -> VisualTrackingResponse:
     """:func:`_answer_page` on a private event loop in this worker thread;
     closes *db*. The coroutine is created here, inside the thread."""
     try:
-        return asyncio.run(_answer_page(request, db, owner))
+        return asyncio.run(_answer_page(request, db, owner, country))
     finally:
         db.close()
 
 
 async def _answer_page(
-    request: VisualTrackingRequest, db: Session, owner: User
+    request: VisualTrackingRequest,
+    db: Session,
+    owner: User,
+    country: Optional[str],
 ) -> VisualTrackingResponse:
-    """The page answer :func:`visual_changes_for_page` documents."""
+    """The page answer :func:`visual_changes_for_page` documents. *country*
+    is the visitor's country from the CDN's header, or ``None``."""
     check_context(request.context)
     context, dropped = clean_web_details(request.context)
     if dropped and _NOTES.first("tracking_visual", "details dropped"):
@@ -394,6 +416,9 @@ async def _answer_page(
             "Visual page answer dropped website details that are not in their "
             "documented form (logged once per process)"
         )
+    # After the cleaning, which drops a web_country the page sends.
+    if country is not None:
+        context = {**(context or {}), visitor_country.CONTEXT_KEY: country}
     host = normalize_host(request.host)
 
     try:

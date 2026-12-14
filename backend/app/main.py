@@ -21,6 +21,7 @@ from backend.app.api.v1.endpoints.visual_editor import (
     EditorSessionClosed,
     editor_session_closed_handler,
 )
+from backend.app.core import visitor_country
 from backend.app.core.bandit_scheduler import bandit_scheduler_runner
 from backend.app.core.config import cors_start_up_messages, settings
 from backend.app.core.finite_json import refuse_non_finite_json
@@ -237,6 +238,12 @@ app.add_exception_handler(EditorSessionClosed, editor_session_closed_handler)
 # header takes (#126).
 cors_origins = settings.cors_allowed_origins
 for _level, _message in cors_start_up_messages(settings):
+    logger.log(_level, _message)
+
+# One line naming the visitor's country header when that is on; none when off.
+for _level, _message in visitor_country.start_up_messages(
+    settings.VISITOR_COUNTRY_HEADER, settings.VISITOR_COUNTRY_SECRET
+):
     logger.log(_level, _message)
 
 # An unhandled route exception becomes a 500 the browser can read (#72).

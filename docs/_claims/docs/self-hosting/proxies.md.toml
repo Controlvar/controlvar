@@ -185,6 +185,150 @@ text = "Every access line shows the same address."
 by = ["exempt:advice"]
 
 [[unit]]
+text = "Behind a CDN"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A CDN in front of the API connects to it from the CDN's own addresses and adds each visitor's address to X-Forwarded-For."
+by = ["exempt:third-party"]
+
+[[unit]]
+text = "Add the address ranges your CDN connects from to the setting for your install above, so that the API resolves each visitor's own address."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Without them, every visitor resolves to an address of the CDN, and visitors share one rate-limit count."
+by = [
+    "test:backend/tests/unit/core/test_visitor_country.py::test_without_the_cdns_ranges_every_visitor_resolves_to_the_cdns_address",
+    "test:backend/tests/unit/middleware/test_rate_limiter.py::TestGetClientIp::test_it_uses_the_resolved_client_and_not_the_header",
+]
+
+[[unit]]
+text = "Visitors' country"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The API can record each visitor's country on the exposures of visual experiments, as web_country, from a header the CDN adds: CloudFront-Viewer-Country from Amazon CloudFront, or CF-IPCountry from Cloudflare."
+by = [
+    "test:backend/tests/integration/api/test_visual_visitor_country.py::test_a_request_through_the_cdn_records_its_country_and_one_without_does_not",
+    "test:backend/tests/integration/api/test_visual_visitor_country.py::test_the_cloudfront_header_is_read_when_it_is_the_one_named",
+    "test:backend/tests/unit/core/test_visitor_country.py::test_the_start_up_check_and_the_settings_accept_it",
+]
+
+[[unit]]
+text = "It is off unless both settings below are set."
+by = [
+    "test:backend/tests/integration/api/test_visual_visitor_country.py::test_off_or_without_a_secret_setting_nothing_is_recorded",
+    "test:backend/tests/unit/core/test_visitor_country.py::test_unset_is_off_and_has_no_problem",
+]
+
+[[unit]]
+text = "VISITOR_COUNTRY_HEADER names that header, CloudFront-Viewer-Country or CF-IPCountry, in any mix of capitals; any other value stops the API at start-up, with a line that names the setting."
+by = [
+    "test:backend/tests/unit/core/test_visitor_country.py::test_a_header_name_is_matched_in_any_capitals_and_never_stripped",
+    "test:backend/tests/unit/core/test_visitor_country.py::test_the_start_up_check_refuses_it",
+    "test:backend/tests/unit/core/test_visitor_country.py::test_the_settings_refuse_it",
+    "test:backend/tests/unit/core/test_visitor_country.py::test_the_start_up_check_and_the_settings_accept_it",
+]
+
+[[unit]]
+text = "VISITOR_COUNTRY_SECRET is a random value of at least 32 characters, each a letter, a digit or ASCII punctuation, with no spaces: openssl rand -hex 32 makes one."
+by = [
+    "test:backend/tests/unit/core/test_visitor_country.py::test_the_start_up_check_refuses_it",
+    "test:backend/tests/unit/core/test_visitor_country.py::test_the_settings_refuse_it",
+    "test:backend/tests/unit/core/test_visitor_country.py::test_the_start_up_check_and_the_settings_accept_it",
+]
+
+[[unit]]
+text = "Staging and production also refuse a placeholder."
+by = [
+    "test:backend/tests/unit/core/test_visitor_country.py::test_a_placeholder_secret_stops_production_only",
+    "test:backend/tests/unit/core/test_visitor_country.py::test_a_placeholder_secret_is_refused_in_staging_and_production_only",
+]
+
+[[unit]]
+text = "Setting only one of the two stops the API at start-up."
+by = [
+    "test:backend/tests/unit/core/test_visitor_country.py::test_the_start_up_check_refuses_it",
+    "test:backend/tests/unit/core/test_visitor_country.py::test_the_settings_refuse_it",
+]
+
+[[unit]]
+text = "Have the CDN add the header X-Controlvar-CDN-Secret, holding that value, to every request it sends to the API, and pass its country header on."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Use HTTPS between the CDN and the API: the value is in every request."
+by = ["exempt:advice"]
+
+[[unit]]
+text = "With the Helm chart, set both in api.extraEnv, or the secret from a Kubernetes Secret through api.extraEnvFrom."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Docker Compose (deploy/compose) and the AWS (CDK) stacks do not pass these settings to the API."
+by = [
+    "test:backend/tests/unit/core/test_visitor_country.py::test_compose_passes_neither_setting_to_the_api",
+    "test:backend/tests/unit/core/test_visitor_country.py::test_the_aws_stacks_pass_neither_setting_to_the_api",
+]
+
+[[unit]]
+text = "On POST /api/v1/tracking/visual, the call a page's visual script makes, the API then records the country only when the request carries X-Controlvar-CDN-Secret once, holding that value, and the country header once, holding two capital letters other than XX."
+by = [
+    "test:backend/tests/integration/api/test_visual_visitor_country.py::test_a_request_through_the_cdn_records_its_country_and_one_without_does_not",
+    "test:backend/tests/integration/api/test_visual_visitor_country.py::test_without_exactly_one_matching_secret_no_country_is_recorded",
+    "test:backend/tests/integration/api/test_visual_visitor_country.py::test_only_one_country_of_two_capital_letters_is_recorded",
+]
+
+[[unit]]
+text = "Any other request is answered as before, without a country."
+by = ["test:backend/tests/integration/api/test_visual_visitor_country.py::test_without_exactly_one_matching_secret_no_country_is_recorded"]
+
+[[unit]]
+text = "A web_country the page itself sends is dropped, as before."
+by = ["test:backend/tests/integration/api/test_visual_visitor_country.py::test_a_country_the_page_sends_is_dropped"]
+
+[[unit]]
+text = "The API looks up no address: the country is the one the CDN sent."
+by = ["test:backend/tests/integration/api/test_visual_visitor_country.py::test_the_route_makes_no_outbound_call"]
+
+[[unit]]
+text = "An experiment's audience can then use web_country, and GET /api/v1/results/{experiment_id}?breakdown=web_country breaks its results down by it."
+by = [
+    "test:backend/tests/integration/api/test_visual_visitor_country.py::test_an_audience_on_web_country_uses_the_cdns_country",
+    "test:backend/tests/integration/api/test_visual_visitor_country.py::test_a_request_through_the_cdn_records_its_country_and_one_without_does_not",
+]
+
+[[unit]]
+text = "When it is on, the API logs one line at start-up naming the header; when it is off, it logs nothing about it."
+by = ["test:backend/tests/unit/core/test_visitor_country.py::test_the_api_logs_one_line_when_it_is_on_and_none_when_it_is_off"]
+
+[[unit]]
+text = "It also logs, once per process, the first visual request that comes without the CDN's value, and the first that carries the value but no country header."
+by = ["test:backend/tests/integration/api/test_visual_visitor_country.py::test_each_once_per_process_line_is_logged_once_with_no_header_value"]
+
+[[unit]]
+text = "The X-Controlvar-CDN-Secret header shows that a request came through your CDN, not that the CDN wrote the country header."
+by = ["exempt:theory"]
+
+[[unit]]
+text = "Before you rely on the country, check it once with a test experiment: send one visual request through your CDN, as the page's script does, with your own country header holding ZZ (CF-IPCountry: ZZ, or CloudFront-Viewer-Country: ZZ), then read the experiment's results with breakdown=web_country."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "ZZ there means your CDN passes on the header a visitor sends: unset both settings."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "If no country is recorded, check that the CDN passes the header on: CloudFront sends CloudFront-Viewer-Country to the API only when the distribution's origin request policy includes it, and Cloudflare adds CF-IPCountry only while its IP geolocation is on."
+by = ["exempt:third-party"]
+
+[[unit]]
+text = "On 2026-12-01, this had been tested only with requests carrying the headers a CDN adds, never behind a real CloudFront or Cloudflare distribution."
+by = ["exempt:intent"]
+tag = "X"
+
+[[unit]]
 text = "Idle connections"
 by = ["exempt:label"]
 

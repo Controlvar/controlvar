@@ -36,6 +36,12 @@ What it refuses:
   ``90.0``, ``0090``, other scripts' digits): the settings refuse it with
   the same sentence (``settings_rules.parse_retention_days``). From the
   process environment or the dotenv file, as the settings read it.
+  And the visitor's country settings (``visitor_country.setting_problems``):
+  a ``VISITOR_COUNTRY_HEADER`` other than ``CloudFront-Viewer-Country`` or
+  ``CF-IPCountry``, either of it and ``VISITOR_COUNTRY_SECRET`` set without
+  the other, or a secret shorter than 32 characters or with a character
+  outside ``!`` to ``~``; in staging and production also a published
+  placeholder secret. The settings refuse the same in every environment.
 * in staging and production -- ``TESTING`` set (the test runner's flag; one
   line, and nothing else is listed, as the settings refuse it outright);
   ``SECRET_KEY``, ``FIRST_SUPERUSER_PASSWORD``
@@ -66,7 +72,7 @@ import sys
 from pathlib import Path
 from typing import Callable, Dict, List, Mapping, Optional
 
-from backend.app.core import proxy_trust
+from backend.app.core import proxy_trust, visitor_country
 from backend.app.core.settings_rules import (
     CANONICAL_ENVIRONMENTS,
     CREDENTIAL_KEYS_SETTING,
@@ -283,6 +289,16 @@ def check(
     retention_error = retention_days_error(value(RETENTION_DAYS_SETTING))
     if retention_error:
         problems.append(retention_error)
+
+    # The visitor's country settings, in every environment, as the settings
+    # read them; the placeholder rule in staging and production only.
+    problems.extend(
+        visitor_country.setting_problems(
+            value(visitor_country.HEADER_SETTING),
+            value(visitor_country.SECRET_SETTING),
+            hardened=environment in HARDENED_ENVIRONMENTS,
+        )
+    )
 
     if environment not in HARDENED_ENVIRONMENTS:
         return problems

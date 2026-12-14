@@ -333,6 +333,14 @@ by = [
 ]
 
 [[unit]]
+text = "The script never sends the visitor's country: Controlvar records it as web_country only when the operator of your Controlvar API turns that on, from the CDN in front of the API (Behind a CDN)."
+by = [
+    "test:sdk/visual/__tests__/contexts.test.ts::every vector: the script sends exactly its details, and no other context",
+    "test:backend/tests/integration/api/test_visual_visitor_country.py::test_a_request_through_the_cdn_records_its_country_and_one_without_does_not",
+    "test:backend/tests/integration/api/test_visual_visitor_country.py::test_off_or_without_a_secret_setting_nothing_is_recorded",
+]
+
+[[unit]]
 text = "A visit ends after 30 minutes without a page view, and every tab on the same origin shares it."
 by = [
     "test:sdk/visual/__tests__/visit.test.ts::ends exactly after 30 minutes: 30 is the same visit, 30 and 1 ms is not",
