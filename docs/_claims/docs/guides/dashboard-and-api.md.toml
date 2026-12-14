@@ -355,7 +355,7 @@ text = "Configure single sign-on | API only | SSO guide"
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
-text = "Edit a page with the visual editor | API only | Visual experiments"
+text = "Edit a page with the visual editor | Dashboard | Visual experiments"
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
@@ -389,7 +389,3 @@ by = [
   "test:backend/tests/unit/services/test_audit_service.py::TestAuditServiceQueries::test_get_audit_stats",
   "test:backend/tests/integration/api/test_bulk_toggle_api.py::TestAuditLogStream::test_stream_response_contains_event_data",
 ]
-
-[[unit]]
-text = "Edit a page with the visual editor (#1545): the editor is not available yet, and nothing in the dashboard loads its script."
-by = ["test:backend/tests/unit/sdk/test_dashboard_loads_no_visual_script.py::test_no_dashboard_source_loads_the_visual_script"]

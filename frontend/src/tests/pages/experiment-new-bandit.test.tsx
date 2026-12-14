@@ -155,10 +155,10 @@ beforeEach(() => {
 const VIEWS: View[] = ['guided', 'advanced'];
 
 describe('Bandit is offered last, in both views', () => {
-  it('guided setup has three radios in the order A/B Test, Multivariate, Bandit', () => {
+  it('guided setup has radios in the order A/B Test, Multivariate, Bandit, then Visual', () => {
     open('guided');
     const radios = screen.getAllByRole('radio') as HTMLInputElement[];
-    expect(radios.map((r) => r.value)).toEqual(['a_b', 'mv', 'bandit']);
+    expect(radios.map((r) => r.value)).toEqual(['a_b', 'mv', 'bandit', 'visual']);
     const card = screen.getByTestId('wizard-type-bandit').closest('label') as HTMLElement;
     expect(card).toHaveTextContent(`Bandit${CARD_DESCRIPTION}`);
     expect(screen.getByTestId('wizard-type-a_b')).toBeChecked();
@@ -223,9 +223,14 @@ describe('the Optimization algorithm', () => {
     expect(radio).toHaveFocus();
     const select = screen.getByTestId('optimization-type');
     expect(radio.compareDocumentPosition(select) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Core profile (no ModulesProvider): the radios are exactly these three, in this order, and the
+    // Core profile (no ModulesProvider): the radios are exactly these four, in this order, and the
     // note on split URL experiments is gone (#1961), so nothing about Split URL follows the select.
-    expect(screen.getAllByRole('radio').map((r) => (r as HTMLInputElement).value)).toEqual(['a_b', 'mv', 'bandit']);
+    expect(screen.getAllByRole('radio').map((r) => (r as HTMLInputElement).value)).toEqual([
+      'a_b',
+      'mv',
+      'bandit',
+      'visual',
+    ]);
     expect(screen.queryByTestId('wizard-type-note')).toBeNull();
   });
 

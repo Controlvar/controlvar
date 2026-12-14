@@ -64,8 +64,10 @@ your answers carry over.
 **Step 1: Type**
 
 Choose **A/B Test**, **Multivariate** or **Bandit**; a bandit also asks for its **Optimization
-algorithm**. In the full profile, **Split URL** is offered last, and asks for each variant's
-page on the Variants step.
+algorithm**. In the full profile, **Split URL** is offered after them, and asks for each
+variant's page on the Variants step. **Visual**, offered last, asks only for a name and a page
+of your site, then opens the visual editor on that page
+([Guided experiment builder](experiment-wizard.md)).
 
 **Step 2: Details**
 

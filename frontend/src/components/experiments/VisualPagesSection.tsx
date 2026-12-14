@@ -15,6 +15,7 @@ import { OffSiteWarnings } from '@/components/experiments/OffSiteWarnings';
 import { VisualPreviewControls } from '@/components/experiments/VisualPreviewControls';
 import { SiteOrigins } from '@/components/experiments/SiteOrigins';
 import { WebsiteKeys } from '@/components/experiments/WebsiteKeys';
+import { OpenVisualEditor } from '@/components/experiments/OpenVisualEditor';
 
 /** `loading` and `error`: the page is reading the experiment again (after Reload). */
 export type VisualSectionStatus = 'ready' | 'loading' | 'error';
@@ -23,9 +24,9 @@ interface VisualPagesSectionProps {
   experiment: Experiment;
   status?: VisualSectionStatus;
   /**
-   * Whether the user may change the experiment: the preview controls, which
-   * make a preview link, and the check of which sites the server accepts
-   * show only then.
+   * Whether the user may change the experiment: [Open the visual editor] on
+   * a draft, the preview controls, which make a preview link, and the check
+   * of which sites the server accepts show only then.
    */
   mayChange?: boolean;
 }
@@ -35,13 +36,15 @@ interface VisualPagesSectionProps {
  * variant's page changes in words. Rendered only for an experiment whose
  * `visual_config` is not null; nothing for any other.
  *
- * Read-only: there is no way to change a page from here. Every value renders
- * as text. While the experiment is active, paused or completed it says its
- * changes are fixed. A stored value this page cannot read shows the error
- * text rather than part of the list. A variant's off-site links and images
- * are warned about; a user who may change the experiment gets each variant's
- * preview controls and whether the server accepts each site; and each site
- * the pages are on offers a website key.
+ * The page changes are made in the visual editor, on the site's own page: on
+ * a draft, a user who may change the experiment gets [Open the visual
+ * editor]. Nothing here changes a page. Every value renders as text. While the
+ * experiment is active, paused or completed it says its changes are fixed. A
+ * stored value this page cannot read shows the error text rather than part of
+ * the list. A variant's off-site links and images are warned about; a user
+ * who may change the experiment gets each variant's preview controls and
+ * whether the server accepts each site; and each site the pages are on offers
+ * a website key.
  */
 export function VisualPagesSection({ experiment, status = 'ready', mayChange = false }: VisualPagesSectionProps) {
   if (!isVisualExperiment(experiment)) return null;
@@ -77,6 +80,7 @@ export function VisualPagesSection({ experiment, status = 'ready', mayChange = f
               {VISUAL_SECTION_COPY.readOnly}
             </p>
           )}
+          {mayChange && experiment.status === 'draft' && <OpenVisualEditor experiment={experiment} />}
           <h3 className="mt-4 text-sm font-semibold text-slate-700">{VISUAL_SECTION_COPY.pagesHeading}</h3>
           <ul className="mt-1 list-disc pl-5 text-sm text-slate-700 break-words" data-testid="visual-pages-list">
             {pages.map((page, index) => (

@@ -153,6 +153,7 @@ nav:
   - SDK contract & status: sdk-guide.md
   - Local evaluation (server-side, beta): sdk/local-evaluation.md
   - Exposures to analytics tools: sdk/exposure-hook.md
+  - Visual Experiments Browser Script: sdk/visual.md
 - API Reference:
   - Authentication: api/auth.md
   - Experiments: api/endpoints.md
@@ -187,6 +188,7 @@ nav:
 - Guides & Tutorials:
   - Bayesian Experimentation: api/bayesian.md
   - Guided Experiment Builder: guides/experiment-wizard.md
+  - Visual Experiments: guides/visual-experiments.md
   - Interaction Detection: api/interaction-detection.md
 - Statistics Reference:
   - Power Analysis & Sample Size: statistics/power-analysis.md

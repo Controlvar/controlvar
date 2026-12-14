@@ -1,8 +1,8 @@
 # @controlvar/visual
 
-The browser script for Controlvar's visual experiments. It is not published and not yet
-usable: it is being built in this directory, and only the page of a visual experiment
-(made through the API, or cloned from one) offers it.
+The browser script for Controlvar's visual experiments. It is not published: a visual
+experiment's page in the Controlvar dashboard offers it, as the tag for each of the
+experiment's sites.
 
 ## Development
 

@@ -333,12 +333,12 @@ describe('guided setup sends exactly the request the single-page form sends', ()
     expect((postedBody() as Record<string, unknown>).targeting_rules).toBeNull();
   });
 
-  it('offers exactly the types the single-page form offers', () => {
+  it('offers the types the single-page form offers, then Visual', () => {
     render(<NewExperimentPage />);
     const radios = screen.getAllByRole('radio') as HTMLInputElement[];
-    expect(radios.map((r) => r.value)).toEqual(FORM_EXPERIMENT_TYPES);
+    expect(radios.map((r) => r.value)).toEqual([...FORM_EXPERIMENT_TYPES, 'visual']);
     // No ModulesProvider: the core profile, whose order is exactly this (#1961).
-    expect(radios.map((r) => r.value)).toEqual(['a_b', 'mv', 'bandit']);
+    expect(radios.map((r) => r.value)).toEqual(['a_b', 'mv', 'bandit', 'visual']);
     expect(screen.getByTestId('wizard-type-a_b')).toBeChecked();
   });
 

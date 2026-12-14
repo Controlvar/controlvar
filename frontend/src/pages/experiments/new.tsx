@@ -11,6 +11,7 @@ import {
   balanceSplitProblem,
   bayesianConfigProblem,
   buildCreatePayload,
+  buildVisualCreatePayload,
   checkTargeting,
   configurationProblems,
   createInitialFormState,
@@ -22,7 +23,10 @@ import {
   validateForm,
   varianceReductionOf,
   varianceReductionProblem,
+  visualStepProblem,
 } from '@/components/experiments/new/formState';
+import { leaveEditorNotice, sendToEditor } from '@/components/experiments/OpenVisualEditor';
+import { openEmptyWindow } from '@/utils/newWindow';
 import { focusVarianceReductionField } from '@/components/experiments/new/AnalysisSettingsFields';
 import { createVarianceReductionProblem } from '@/components/experiments/varianceReduction';
 import { useModule } from '@/contexts/ModulesContext';
@@ -33,7 +37,7 @@ import { useDemoMode } from '@/contexts/AuthConfigContext';
 import { ForbiddenView } from '@/components/RequireAuth';
 import { DemoNote } from '@/components/DemoNote';
 import { DEMO_EXPERIMENTS_ACTION } from '@/utils/demoMode';
-import { canCreateExperiment } from '@/utils/experimentPermissions';
+import { canChangeExperiment, canCreateExperiment } from '@/utils/experimentPermissions';
 import {
   CreateError,
   CreateView,
@@ -193,6 +197,46 @@ export default function NewExperimentPage() {
     if (!moved) navigateHard(target);
   };
 
+  /**
+   * Guided setup's Visual card (#1545): create the visual experiment and open
+   * the visual editor on its page. Runs in the click: the editor's window
+   * opens first, then the create and the editor link, and the window goes to
+   * the link. A refused create closes the window and keeps the step; once the
+   * experiment exists, the page goes to it, which says how the opening went.
+   */
+  const submitVisual = async () => {
+    if (submittingRef.current) return;
+    setError(null);
+    if (visualStepProblem(state) !== null) return;
+    const win = openEmptyWindow();
+    submittingRef.current = true;
+    setIsSubmitting(true);
+    let createdId: string;
+    try {
+      const created = await ExperimentsService.create(buildVisualCreatePayload(state), { redirectOn401: false });
+      createdId = created.id;
+    } catch (err) {
+      win?.close();
+      setError(describeCreateError(err, undefined, 'guided'));
+      submittingRef.current = false;
+      setIsSubmitting(false);
+      return;
+    }
+
+    // Created: as after any create, nothing below reports a failure to create.
+    guardArmedRef.current = false;
+    const page = (state.visualPage ?? '').trim();
+    leaveEditorNotice(createdId, win === null ? { kind: 'blocked' } : await sendToEditor(win, createdId, page));
+    const target = `/experiments/${createdId}`;
+    let moved = false;
+    try {
+      moved = (await router.push(target)) !== false;
+    } catch {
+      moved = false;
+    }
+    if (!moved) navigateHard(target);
+  };
+
   const handleAdvancedSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     void submit('advanced');
@@ -301,6 +345,8 @@ export default function NewExperimentPage() {
               onClearError={() => setError(null)}
               freshLoad={freshLoad}
               splitUrl={splitUrl}
+              offerVisual={canChangeExperiment(auth?.user, effective)}
+              onCreateVisual={() => void submitVisual()}
             />
           </>
         )}

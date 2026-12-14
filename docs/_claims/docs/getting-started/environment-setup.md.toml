@@ -196,9 +196,9 @@ by = [
 ]
 
 [[unit]]
-text = "The visual editor, not yet available in the dashboard, opens only on sites listed here, and a draft is not opened in it while the list contains ."
+text = "The visual editor opens only on sites listed here, and a draft is not opened in it while the list contains ."
 by = [
-    "test:backend/tests/unit/api/test_visual_editor_not_in_dashboard.py::test_the_dashboard_does_not_open_the_visual_editor_yet",
+    "test:backend/tests/unit/api/test_visual_editor_not_in_dashboard.py::test_the_dashboard_opens_the_visual_editor_from_one_module",
     "test:backend/tests/integration/api/test_visual_editor_sign_in.py::test_what_else_is_refused_before_a_link_is_made",
     "test:backend/tests/integration/api/test_visual_editor_sign_in.py::test_a_claim_from_a_page_outside_the_experiments_sites_is_refused_and_spends_the_ticket",
     "test:backend/tests/integration/api/test_visual_editor_sign_in.py::test_an_exchange_naming_a_page_outside_the_experiments_sites_is_refused_and_spends_the_claim",

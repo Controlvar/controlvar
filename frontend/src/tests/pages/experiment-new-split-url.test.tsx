@@ -208,10 +208,10 @@ beforeEach(() => {
 
 // --- P1, P2: offered on the full profile only ---------------------------------
 
-describe('Split URL is offered last, on the full profile only', () => {
-  it('guided setup (full): four radios, Split URL last, with its description', () => {
+describe('Split URL is offered after Bandit, on the full profile only', () => {
+  it('guided setup (full): five radios, Split URL after Bandit and before Visual, with its description', () => {
     open('guided');
-    expect(radioValues()).toEqual(['a_b', 'mv', 'bandit', 'split_url']);
+    expect(radioValues()).toEqual(['a_b', 'mv', 'bandit', 'split_url', 'visual']);
     const card = screen.getByTestId('wizard-type-split_url').closest('label') as HTMLElement;
     expect(card).toHaveTextContent(`Split URL${CARD_DESCRIPTION}`);
     expect(screen.getByTestId('wizard-type-a_b')).toBeChecked();
@@ -230,7 +230,7 @@ describe('Split URL is offered last, on the full profile only', () => {
     ['a full profile without the split_url module', FULL_WITHOUT_SPLIT_URL],
   ] as Array<[string, ModulesInfo | null]>)('%s: nothing about Split URL, in either view', (_label, profile) => {
     open('guided', profile);
-    expect(radioValues()).toEqual(['a_b', 'mv', 'bandit']);
+    expect(radioValues()).toEqual(['a_b', 'mv', 'bandit', 'visual']);
     expect(screen.queryByTestId('wizard-type-note')).toBeNull();
     expect(screen.queryByTestId('split-url-config')).toBeNull();
     expect(screen.getByTestId('wizard-panel-type').textContent ?? '').not.toMatch(/split url/i);

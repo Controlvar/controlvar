@@ -116,6 +116,7 @@ universe = [
     "docs/guides/identity.md",
     "docs/guides/segments.md",
     "docs/guides/user-guide.md",
+    "docs/guides/visual-experiments.md",
     "docs/hipaa/overview.md",
     "docs/integrations/aws.md",
     "docs/integrations/github.md",

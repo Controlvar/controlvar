@@ -10,7 +10,7 @@ experiment in five steps:
 
 | Step | What you set |
 |------|--------------|
-| 1. Type | A/B Test or Multivariate |
+| 1. Type | A/B Test, Multivariate, Bandit, Split URL (full profile) or Visual; Visual replaces the steps below with one |
 | 2. Details | Name, key, description, hypothesis, and the metrics (each with its own name), one of them primary |
 | 3. Variants | The variants, their traffic split (it must add up to exactly 100%), which one is the control, whether to [balance the split within groups](balance-within-groups.md#in-the-dashboard), and optional targeting rules |
 | 4. Estimate | How results will be judged (the confidence level and the correction, saved with the experiment), then, optionally, the minimum detectable effect (saved with the experiment), how many users each variant needs and roughly how many days that takes |
@@ -91,7 +91,13 @@ experiment in five steps:
   change it. If your session has ended, sign in again in another tab, then press
   **Create Experiment** again.
 - Guided setup offers A/B Test, Multivariate and Bandit. In the full profile it offers
-  Split URL last, and asks for each variant's page.
+  Split URL after them, and asks for each variant's page.
+- **Visual** comes last. Its one step, **Name it and choose the page**, asks for a name and
+  the address of a page of your site. **Create and open the editor** creates an A/B
+  experiment with a control and Variant B at 50% each, on that page only, and opens the
+  visual editor on the page in a new tab, where you choose who can join, the split and what
+  to measure. If the Controlvar server does not accept the page's site, the step says so,
+  and the experiment can still be created.
 
 Guided setup sends the same `POST /api/v1/experiments` request as the single-page
 form.
