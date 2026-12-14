@@ -22,9 +22,9 @@ A valid ruleset may hold a flag entry this SDK cannot read (an unknown ``evaluat
 ``value_type``, or a mistyped value): that one flag goes to the server, and the rest of the
 ruleset is used as usual.
 
-Only the regular refresh interval is jittered (+/-10%). A backoff step, the 5-minute backoff cap,
-a ``Retry-After`` wait and the 10-minute retry are exact: ``Retry-After`` is a floor and the caps
-are ceilings.
+Only the regular refresh interval is jittered (+/-10%). Backoff steps, ``Retry-After`` waits and
+the 10-minute retry are exact. On 429, ignore non-finite delays and cap ``Retry-After`` at
+10 minutes. Always wait at least the configured refresh interval on 429.
 
 Threads and processes: one daemon thread per client refreshes the ruleset and sends the counts.
 All state is guarded by one lock. After ``os.fork()`` the child gets fresh locks, drops the
@@ -37,6 +37,7 @@ from __future__ import annotations
 import email.utils
 import json
 import logging
+import math
 import os
 import random
 import threading
@@ -135,7 +136,8 @@ def _retry_after(response: Response) -> Optional[float]:
     if not header:
         return None
     try:
-        return max(float(header.strip()), 0.0)
+        seconds = float(header.strip())
+        return max(seconds, 0.0) if math.isfinite(seconds) else None
     except ValueError:
         pass
     try:
@@ -438,8 +440,10 @@ class LocalEvaluation:
                 self._last_error = error
             self._report(error, "refresh")
             wait = _retry_after(response)
-            # Retry-After is a floor: never earlier than the server asked, nor than the interval.
-            return max(wait if wait is not None else self._interval, self._interval)
+            if wait is None:
+                return self._interval
+            # As in the relay, cap the server's delay without shortening the configured interval.
+            return max(self._interval, min(wait, REFUSED_RETRY_SECONDS))
         return self._transient(_http_error(response, RULESET_PATH))
 
     def _load(self, response: Response) -> float:

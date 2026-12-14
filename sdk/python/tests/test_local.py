@@ -589,6 +589,27 @@ def test_429_keeps_the_ruleset_and_waits_for_retry_after(no_thread):
     assert client.status().ready is True
 
 
+@pytest.mark.regression
+@pytest.mark.parametrize(
+    "header, interval, expected",
+    [
+        ("NaN", 45, 45),
+        ("inf", 45, 45),
+        ("1e309", 45, 45),
+        ("10", 45, 45),
+        ("599", 45, 599),
+        ("1e100", 45, 600),
+        ("Fri, 31 Dec 9999 23:59:59 GMT", 45, 600),
+        ("3600", 900, 900),
+    ],
+)
+def test_429_bounds_the_ruleset_refresh_delay(no_thread, header, interval, expected):
+    server = FakeServer(ok(), make_response(429, headers={"Retry-After": header}))
+    client, _ = loaded(server, refresh_interval_seconds=interval)
+    assert client._local.refresh_once() == expected
+    assert client.status().ruleset_version == "v1"
+
+
 @pytest.mark.parametrize(
     "response",
     [
