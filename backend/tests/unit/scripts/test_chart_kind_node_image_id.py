@@ -16,8 +16,16 @@ ID), as ``api_node=``/``web_node=``, and ``assert_images`` compares with those.
 The host IDs stay as ``api=``/``web=``: ``upgrade-previous`` reads this PR's
 revisions through ``api=`` with ``docker``, which accepts the host's ID.
 
-Run as shell, the script's own functions extracted, with ``docker``, ``kind``
-and ``kubectl`` stubbed: no cluster.  The cluster job is the real gate.
+``kind load`` returns once the node has imported the image, but crictl reads
+the runtime's own image list, which containerd updates a moment later: on
+2026-12-14 two attempts of one pull request's core job each found no image
+on the node straight after a load that had succeeded.  So the read waits up
+to ``NODE_IMAGE_WAIT`` seconds (30), loads the image once more if the node
+still has none, reads again, and prints what the node holds before giving up.
+
+Run as shell, the script's own functions extracted, with ``docker``, ``kind``,
+``kubectl`` and ``sleep`` stubbed: no cluster.  The cluster job is the real
+gate.
 """
 
 from __future__ import annotations
@@ -42,6 +50,12 @@ HOST_WEB = "sha256:" + "b" * 64
 NODE_API = "sha256:" + "c" * 64
 NODE_WEB = "sha256:" + "d" * 64
 OTHER = "sha256:" + "e" * 64
+
+#: The functions each harness extracts: the read, and the load that uses it.
+READ = ("node_image_id", "node_image_read")
+LOAD = ("app_version", *READ, "do_load")
+#: crictl's reads in one wait: at 0, 2, ..., 30 seconds.
+READS_PER_WAIT = 16
 
 
 def _function(name: str) -> str:
@@ -83,7 +97,10 @@ def sandbox(tmp_path: pathlib.Path) -> tuple[pathlib.Path, dict[str, str]]:
         'name: chart\nappVersion: "0.37.0"\n', encoding="utf-8"
     )
     # docker: `image inspect` answers the host's ID for the ref; `exec` is the
-    # node's crictl, answering $NODE_JSON_<api|web> (empty: no such image).
+    # node's crictl, answering $NODE_JSON_<API|WEB> (empty: no such image).
+    # Its first $NODE_LATE_<API|WEB> reads find nothing, and with
+    # $NODE_AFTER_RELOAD=<API|WEB> it finds nothing until `kind load` has
+    # named that image. Other execs in the node (ctr, journalctl) answer empty.
     _stub(
         bindir,
         "docker",
@@ -95,13 +112,35 @@ def sandbox(tmp_path: pathlib.Path) -> tuple[pathlib.Path, dict[str, str]]:
                 case "$ref" in {API}:*) echo {HOST_API} ;; {WEB}:*) echo {HOST_WEB} ;; esac ;;
             "exec chart-kind-control-plane")
                 case "$ref" in
-                    {API}:*) [ -n "$NODE_JSON_API" ] || exit 1; printf '%s\\n' "$NODE_JSON_API" ;;
-                    {WEB}:*) [ -n "$NODE_JSON_WEB" ] || exit 1; printf '%s\\n' "$NODE_JSON_WEB" ;;
-                esac ;;
+                    {API}:*) key=API; json="$NODE_JSON_API" ;;
+                    {WEB}:*) key=WEB; json="$NODE_JSON_WEB" ;;
+                    *) exit 0 ;;
+                esac
+                n=$(( $(cat "$TMPDIR/reads_$key" 2>/dev/null || echo 0) + 1 ))
+                echo "$n" >"$TMPDIR/reads_$key"
+                late="NODE_LATE_$key"
+                [ "$n" -gt "${{!late:-0}}" ] || exit 1
+                if [ "${{NODE_AFTER_RELOAD:-}}" = "$key" ] && [ ! -e "$TMPDIR/loaded_$key" ]; then
+                    exit 1
+                fi
+                [ -n "$json" ] || exit 1
+                printf '%s\\n' "$json" ;;
         esac
         """,
     )
-    _stub(bindir, "kind", 'printf \'kind %s\\n\' "$*" >>"$LOG"\n')
+    _stub(
+        bindir,
+        "kind",
+        f"""\
+        printf 'kind %s\\n' "$*" >>"$LOG"
+        # Real kind prints its progress on standard output.
+        echo "Image: \\"${{@: -1}}\\" not yet present on node, loading..."
+        for arg in "$@"; do
+            case "$arg" in {API}:*) : >"$TMPDIR/loaded_API" ;; {WEB}:*) : >"$TMPDIR/loaded_WEB" ;; esac
+        done
+        """,
+    )
+    _stub(bindir, "sleep", 'printf \'sleep %s\\n\' "$*" >>"$LOG"\n')
     # kubectl: the pods' "<image> <imageID>" lines, from $PODS.
     _stub(bindir, "kubectl", "printf '%s' \"$PODS\"\n")
     env = {
@@ -192,9 +231,7 @@ def test_images_without_node_ids_fail_closed(sandbox):
 
 def test_load_records_the_node_ids_after_loading(sandbox):
     tmp, env = sandbox
-    result, log = _run(
-        _harness("app_version", "node_image_id", "do_load", call="do_load"), tmp, env
-    )
+    result, log = _run(_harness(*LOAD, call="do_load"), tmp, env)
     assert result.returncode == 0, result.stdout + result.stderr
     lines = (tmp / "work" / "images.txt").read_text(encoding="utf-8").splitlines()
     assert lines == [
@@ -221,19 +258,79 @@ def test_the_node_id_is_the_first_repo_digest_when_there_is_one(sandbox):
     env["NODE_JSON_API"] = (
         f'{{"status": {{"id": "{NODE_API}", "repoDigests": ["{digest}", "x"]}}}}'
     )
-    result, _ = _run(
-        _harness("node_image_id", call=f"node_image_id {API}:core-0.37.0"), tmp, env
-    )
+    result, _ = _run(_harness(*READ, call=f"node_image_id {API}:core-0.37.0"), tmp, env)
     assert result.returncode == 0, result.stderr
     assert result.stdout == digest + "\n"
 
 
 def test_load_fails_closed_when_the_node_has_no_such_image(sandbox):
+    # A reference the node never holds still fails, after the waits and the
+    # one extra load, and the job's log says what the node does hold.
     tmp, env = sandbox
     env["NODE_JSON_WEB"] = ""
-    result, _ = _run(
-        _harness("app_version", "node_image_id", "do_load", call="do_load"), tmp, env
-    )
+    result, log = _run(_harness(*LOAD, call="do_load"), tmp, env)
     assert result.returncode != 0
     assert f"no image id on the kind node for {WEB}:core-0.37.0" in result.stderr
     assert not (tmp / "work" / "images.txt").exists()
+    calls = log.splitlines()
+    web_read = f"docker exec chart-kind-control-plane crictl inspecti -o json {WEB}:core-0.37.0"
+    assert calls.count(web_read) == 2 * READS_PER_WAIT, log
+    assert (
+        calls.count(f"kind load docker-image --name chart-kind {WEB}:core-0.37.0") == 1
+    )
+    assert "docker exec chart-kind-control-plane ctr -n k8s.io images ls -q" in calls
+    assert f"the kind node still has no image {WEB}:core-0.37.0" in result.stderr
+
+
+def test_an_image_the_node_lists_late_is_read_without_a_second_load(sandbox):
+    # The race of 2026-12-14: the load succeeded, the first reads found nothing.
+    tmp, env = sandbox
+    env["NODE_LATE_API"] = "3"
+    result, log = _run(
+        _harness(*READ, call=f"node_image_id {API}:core-0.37.0"), tmp, env
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == NODE_API + "\n"
+    calls = log.splitlines()
+    assert (
+        calls.count(
+            f"docker exec chart-kind-control-plane crictl inspecti -o json {API}:core-0.37.0"
+        )
+        == 4
+    )
+    assert calls.count("sleep 2") == 3
+    assert not any(c.startswith("kind load") for c in calls), log
+
+
+def test_an_image_still_missing_after_the_wait_is_loaded_once_more(sandbox):
+    tmp, env = sandbox
+    env["NODE_AFTER_RELOAD"] = "API"
+    result, log = _run(
+        _harness(*READ, call=f"node_image_id {API}:core-0.37.0"), tmp, env
+    )
+    assert result.returncode == 0, result.stderr
+    # Only the ID on standard output: the caller reads it as the ID.
+    assert result.stdout == NODE_API + "\n"
+    calls = log.splitlines()
+    reload = calls.index(f"kind load docker-image --name chart-kind {API}:core-0.37.0")
+    read = f"docker exec chart-kind-control-plane crictl inspecti -o json {API}:core-0.37.0"
+    assert calls[:reload].count(read) == READS_PER_WAIT, log
+    assert calls[reload + 1 :].count(read) == 1, log
+    assert (
+        f"the kind node has no image {API}:core-0.37.0 yet: loading it once more"
+        in result.stderr
+    )
+
+
+def test_the_wait_is_bounded_by_node_image_wait(sandbox):
+    tmp, env = sandbox
+    env["NODE_JSON_API"] = ""
+    env["NODE_IMAGE_WAIT"] = "4"
+    result, log = _run(
+        _harness(*READ, call=f"node_image_id {API}:core-0.37.0"), tmp, env
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == ""
+    read = f"docker exec chart-kind-control-plane crictl inspecti -o json {API}:core-0.37.0"
+    # Reads at 0, 2 and 4 seconds, twice: before and after the extra load.
+    assert log.splitlines().count(read) == 6, log

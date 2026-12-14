@@ -44,6 +44,7 @@ SCOPE = {
     "do_relay",
     "app_version",
     "node_image_id",
+    "node_image_read",
     "say",
     "fail",
     "relay_forward",
