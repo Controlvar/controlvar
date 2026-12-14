@@ -536,6 +536,18 @@
 # operations after them, which only a run can say. The lists are 141 for
 # superuser, 225 for viewer and 9 for sdk.
 
+# Then #2554 made a flag change check the caller's role before it validates
+# the path and body or looks up the flag. POST
+# /api/v1/feature-flags/bulk-toggle used to answer a caller without UPDATE
+# 200, with each flag's refusal in the body, so the viewer pass reached it.
+# Now that caller gets 403 for every request, and 422 for a body that does not
+# parse, so it is listed for the viewer pass. The superuser pass still reaches
+# it, and it is not an SDK route. #2554 changed no file the Fuzz Gate watches,
+# so the scheduled run was the first to see it. Read from fuzz_check's counts
+# for that run at this seed: the viewer pass reached 70 of 296 operations,
+# with one operation it did not reach that was not listed, and nothing else
+# moved. The lists are 141 for superuser, 226 for viewer and 9 for sdk.
+
 # --- superuser: the seeded demo administrator's bearer token ----------------
 
 [[unreached]]
@@ -1514,6 +1526,11 @@ reason = "An SDK route: it takes an API key, and this pass sends a bearer token 
 pass = "viewer"
 operation = "POST /api/v1/feature-flags/"
 reason = "The VIEWER role may not use it, so the role check answers 403, and a few 400."
+
+[[unreached]]
+pass = "viewer"
+operation = "POST /api/v1/feature-flags/bulk-toggle"
+reason = "The VIEWER role may not use it, so the role check answers 403 before the body is read, and a body that does not parse answers 422."
 
 [[unreached]]
 pass = "viewer"
