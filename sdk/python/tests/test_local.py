@@ -25,6 +25,7 @@ from controlvar.local import (
     EVALUATIONS_PATH,
     FLUSH_INTERVAL_SECONDS,
     MAX_BACKOFF_SECONDS,
+    MAX_RETRY_AFTER_SECONDS,
     MIN_SERVER_RELEASE,
     REFUSED_RETRY_SECONDS,
     RULESET_PATH,
@@ -589,6 +590,33 @@ def test_429_keeps_the_ruleset_and_waits_for_retry_after(no_thread):
     assert client.status().ready is True
 
 
+@pytest.mark.regression
+@pytest.mark.parametrize("value", ["nan", "NaN", "inf", "Infinity", "-inf", "1e400"])
+def test_a_429_whose_retry_after_is_not_a_finite_number_waits_the_refresh_interval(no_thread, value):
+    """#2414: ``float()`` reads these, and the wait was nan or inf, so the ruleset was never
+    fetched again. Ignored, as a value that cannot be read is."""
+    server = FakeServer(ok(), make_response(429, headers={"Retry-After": value}))
+    client, _ = loaded(server)
+    assert client._local.refresh_once() == DEFAULT_REFRESH_INTERVAL_SECONDS == 30.0
+    assert client.status().ready is True
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("value", ["1e12", "86400", "Fri, 31 Dec 9999 23:59:59 GMT"])
+def test_a_429_waits_at_most_ten_minutes_for_retry_after(no_thread, value):
+    server = FakeServer(ok(), make_response(429, headers={"Retry-After": value}))
+    client, _ = loaded(server)
+    assert client._local.refresh_once() == MAX_RETRY_AFTER_SECONDS == 600.0
+    assert client.status().ready is True
+
+
+@pytest.mark.regression
+def test_a_refresh_interval_longer_than_ten_minutes_still_applies_after_a_429(no_thread):
+    server = FakeServer(ok(), make_response(429, headers={"Retry-After": "86400"}))
+    client, _ = loaded(server, refresh_interval_seconds=900)
+    assert client._local.refresh_once() == 900.0
+
+
 @pytest.mark.parametrize(
     "response",
     [
@@ -761,11 +789,16 @@ def test_a_call_that_defers_after_a_local_answer_for_the_same_pair_goes_to_the_s
 # ----------------------------------------------------------------------- the background thread
 
 
-def run_loop(responses, uniform, polls_wanted):
-    """Drive the refresh thread's loop with a fake clock; return the times of each ruleset poll."""
+def run_loop(responses, uniform, polls_wanted, max_waits=1000):
+    """Drive the refresh thread's loop with a fake clock; return the times of each ruleset poll.
+
+    More than ``max_waits`` waits fails the test, so a loop that stops polling ends with a message
+    instead of running for ever.
+    """
     now = [0.0]
     times: List[float] = []
     queue = list(responses)
+    waits = [0]
 
     def send(method, path, headers, body):
         if path == RULESET_PATH:
@@ -787,6 +820,12 @@ def run_loop(responses, uniform, polls_wanted):
             runtime._stop_flag = True
 
         def wait(self, timeout):
+            waits[0] += 1
+            if waits[0] > max_waits:
+                raise AssertionError(
+                    f"the refresh thread stopped polling: {len(times)} of {polls_wanted} ruleset polls "
+                    f"after {max_waits} waits, clock at {now[0]} s, last wait {timeout} s"
+                )
             now[0] += timeout
 
     runtime._stop_flag = False
@@ -811,6 +850,15 @@ def test_only_the_regular_interval_is_jittered(pick):
     assert run_loop([make_response(500)], uniform, 8) == [30.0, 60.0, 120.0, 240.0, 300.0, 300.0, 300.0]
     # refused: exactly 10 minutes
     assert run_loop([make_response(403, {"detail": "no"})], uniform, 3) == [600.0, 600.0]
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("value", ["nan", "inf"])
+def test_after_a_429_whose_retry_after_is_not_a_finite_number_the_next_poll_is_one_interval_later(value):
+    """#2414: with nan the next refresh was due at nan, which no clock reaches, and every wait was
+    0 s; with inf it was never due. Either way run_loop's bound on waits ends the old code."""
+    responses = [ok(), make_response(429, headers={"Retry-After": value}), make_response(304)]
+    assert run_loop(responses, lambda a, b: 1.0, 3) == [30.0, 30.0]
 
 
 def test_the_minimum_interval_is_five_seconds(no_thread):
