@@ -151,10 +151,45 @@ EOF
 # reports, so every pod read as "not the image this job built" (#1434).
 # Prints nothing when the node has no such image, and returns 0 so that the
 # caller's own check names the image rather than set -e stopping it silently.
+#
+# `kind load` returns once the node's `ctr images import` has, but crictl
+# reads the runtime's own image list, which containerd updates a moment later:
+# twice on one pull request a read straight after the load found no image.
+# So it reads for up to NODE_IMAGE_WAIT seconds (default 30), loads REF once
+# more if the node still has no such image, reads again, and before giving up
+# prints what the node holds, to standard error.
 node_image_id() {
-    docker exec "$CLUSTER-control-plane" crictl inspecti -o json "$1" |
-        python3 -c 'import json, sys; s = json.load(sys.stdin)["status"]; print((s.get("repoDigests") or [s["id"]])[0])' ||
-        true
+    local ref=$1 id
+    id=$(node_image_read "$ref")
+    if [ -z "$id" ]; then
+        say "the kind node has no image $ref yet: loading it once more" >&2
+        kind load docker-image --name "$CLUSTER" "$ref" >&2 || true
+        id=$(node_image_read "$ref")
+    fi
+    if [ -z "$id" ]; then
+        say "the kind node still has no image $ref; the images it holds:" >&2
+        docker exec "$CLUSTER-control-plane" ctr -n k8s.io images ls -q >&2 || true
+        docker exec "$CLUSTER-control-plane" journalctl -u containerd --no-pager -n 40 >&2 || true
+        return 0
+    fi
+    printf '%s\n' "$id"
+}
+
+# node_image_read REF: node_image_id's read, repeated every 2 seconds for up to
+# NODE_IMAGE_WAIT seconds; prints the ID, or nothing.
+node_image_read() {
+    local waited=0 id
+    while :; do
+        id=$(docker exec "$CLUSTER-control-plane" crictl inspecti -o json "$1" 2>/dev/null |
+            python3 -c 'import json, sys; s = json.load(sys.stdin)["status"]; print((s.get("repoDigests") or [s["id"]])[0])' 2>/dev/null) || id=""
+        if [ -n "$id" ]; then
+            printf '%s\n' "$id"
+            return 0
+        fi
+        [ "$waited" -ge "${NODE_IMAGE_WAIT:-30}" ] && return 0
+        sleep 2
+        waited=$((waited + 2))
+    done
 }
 
 do_load() {

@@ -261,7 +261,11 @@ def test_upgrade_previous_pulls_loads_and_installs_under_the_tags_names(sandbox)
         """
     result, log = _run(
         _harness(
-            "pull_anonymously", "node_image_id", "do_upgrade_previous", extra=fakes
+            "pull_anonymously",
+            "node_image_id",
+            "node_image_read",
+            "do_upgrade_previous",
+            extra=fakes,
         ),
         tmp,
         env,
