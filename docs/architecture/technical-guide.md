@@ -110,8 +110,9 @@ The rules engine evaluates targeting rules to determine if a user should be incl
 
 Rules are stored in the shape the dashboard's rule builder writes: a top-level
 `logical_operator` combining groups, each group combining its conditions. An
-experiment's `targeting_rules` must use this shape; any other is refused with
-`422` on create and update.
+experiment's `targeting_rules` may also use the native shape (`rules`, with an
+optional `default_rule`), which the targeting adapter reads the same way; any
+other value is refused with `422` on create and update.
 
 ```json
 {
