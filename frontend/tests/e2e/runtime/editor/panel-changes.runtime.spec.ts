@@ -372,7 +372,8 @@ test.describe("accessibility", () => {
     await pickFromOutline(frame, "Link 'Help'");
     await frame.getByRole("button", { name: "Change link" }).click();
     await noAxeIssues(page, "Change link open");
-    await frame.getByLabel("Link address", { exact: true }).fill(`${SITE}/sale`);
+    // By role and name: getByLabel here, after the axe run above, fails in Playwright's Firefox build (159.0).
+    await frame.getByRole("textbox", { name: "Link address", exact: true }).fill(`${SITE}/sale`);
     await frame.getByRole("button", { name: "Save" }).click();
     // The panel page also has Next's route announcer, an empty alert.
     await expect(frame.getByRole("alert").filter({ hasText: NOT_A_DRAFT })).toHaveText(NOT_A_DRAFT);

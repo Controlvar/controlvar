@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fail unless the page-runtime project ran every one of its tests, and each passed first time.
 
-Usage: check_page_runtime_run.py LIST_JSON RUN_JSON SPEC_DIR
+Usage: check_page_runtime_run.py LIST_JSON RUN_JSON SPEC_DIR [--project NAME]
 
 LIST_JSON is Playwright's JSON report of ``--project=page-runtime --list``,
 RUN_JSON the JSON report of the run itself, SPEC_DIR the project's test
@@ -15,6 +15,14 @@ directory (frontend/tests/e2e). The run passes only when
 Playwright exits 0 when a test is skipped (``test.skip``, a conditional skip,
 a fixture that skips) or passes only on a retry (flaky), so its exit status
 alone would pass a run that checked less than it lists (#1545, Browser E2E).
+
+``--project NAME`` checks another project's listing and run the same way:
+one whose tests are the ``*.runtime.spec.ts`` files under SPEC_DIR, such as
+the visual editor's specs in frontend/tests/e2e/runtime/editor run in
+another browser. Its listing names each file from the configuration's test
+directory, which the report carries as ``config.rootDir``, so those files
+are compared with SPEC_DIR's by full path. The run report must hold that
+project's run alone.
 """
 
 from __future__ import annotations
@@ -27,28 +35,56 @@ PROJECT = "page-runtime"
 SPEC_SUFFIX = ".runtime.spec.ts"
 
 
-def _tests(suites: list[dict]) -> list[tuple[str, str]]:
-    """``(file, title)`` of each page-runtime test in a report's suite tree."""
+def _tests(suites: list[dict], project: str = PROJECT) -> list[tuple[str, str]]:
+    """``(file, title)`` of each test of *project* in a report's suite tree."""
     found: list[tuple[str, str]] = []
     for suite in suites:
         for spec in suite.get("specs", []):
             for test in spec.get("tests", []):
-                if test.get("projectName") == PROJECT:
+                if test.get("projectName") == project:
                     found.append((spec.get("file", ""), spec.get("title", "")))
-        found.extend(_tests(suite.get("suites", [])))
+        found.extend(_tests(suite.get("suites", []), project))
     return found
 
 
-def check(listing: dict, run: dict, spec_dir: Path) -> list[str]:
+def _by_full_path(listing: dict, listed: list[tuple[str, str]], spec_dir: Path):
+    """The listed files and SPEC_DIR's runtime specs, each as a path from
+    SPEC_DIR when it is under it and as a full path otherwise; the listed
+    files are resolved from the report's ``config.rootDir``."""
+    root = (listing.get("config") or {}).get("rootDir") or ""
+    base = spec_dir.resolve()
+
+    def shown(path: Path) -> str:
+        resolved = path.resolve()
+        return (
+            resolved.relative_to(base).as_posix()
+            if resolved.is_relative_to(base)
+            else resolved.as_posix()
+        )
+
+    on_disk = sorted(shown(p) for p in spec_dir.rglob(f"*{SPEC_SUFFIX}"))
+    in_listing = sorted({shown(Path(root) / file) for file, _ in listed})
+    return on_disk, in_listing, root
+
+
+def check(
+    listing: dict, run: dict, spec_dir: Path, project: str = PROJECT
+) -> list[str]:
     """One message per problem; empty when the run is complete and clean."""
     problems: list[str] = []
-    listed = _tests(listing.get("suites", []))
-    on_disk = sorted(
-        p.relative_to(spec_dir).as_posix() for p in spec_dir.rglob(f"*{SPEC_SUFFIX}")
-    )
-    in_listing = sorted({file for file, _ in listed})
+    listed = _tests(listing.get("suites", []), project)
+    if project == PROJECT:
+        on_disk = sorted(
+            p.relative_to(spec_dir).as_posix()
+            for p in spec_dir.rglob(f"*{SPEC_SUFFIX}")
+        )
+        in_listing = sorted({file for file, _ in listed})
+    else:
+        on_disk, in_listing, root = _by_full_path(listing, listed, spec_dir)
+        if not root:
+            problems.append(f"the {project} listing carries no config.rootDir")
     if not listed:
-        problems.append(f"the {PROJECT} listing holds no test")
+        problems.append(f"the {project} listing holds no test")
     if in_listing != on_disk:
         missing = sorted(set(on_disk) - set(in_listing))
         extra = sorted(set(in_listing) - set(on_disk))
@@ -67,6 +103,9 @@ def check(listing: dict, run: dict, spec_dir: Path) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
+    project = PROJECT
+    if len(argv) == 5 and argv[3] == "--project" and argv[4]:
+        project, argv = argv[4], argv[:3]
     if len(argv) != 3:
         print(__doc__.strip().splitlines()[2].strip(), file=sys.stderr)
         return 2
@@ -80,14 +119,14 @@ def main(argv: list[str]) -> int:
     if not spec_dir.is_dir():
         print(f"::error::{spec_dir} is not a directory")
         return 2
-    problems = check(listing, run, spec_dir)
+    problems = check(listing, run, spec_dir, project)
     if problems:
-        print(f"::error::{PROJECT}: {len(problems)} problem(s)")
+        print(f"::error::{project}: {len(problems)} problem(s)")
         for problem in problems:
             print(f"  {problem}")
         return 1
     print(
-        f"{PROJECT}: {len(_tests(listing.get('suites', [])))} test(s) listed, each ran and passed first time"
+        f"{project}: {len(_tests(listing.get('suites', []), project))} test(s) listed, each ran and passed first time"
     )
     return 0
 
