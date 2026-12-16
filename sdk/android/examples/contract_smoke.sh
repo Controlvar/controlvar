@@ -27,6 +27,14 @@ needs_build() {
 }
 
 if needs_build; then
+    # mvnw downloads Maven with one wget and no retry (#2438). Fetch it first, up to
+    # three times, so a brief Maven Central failure does not fail the leg.
+    for attempt in 1 2 3; do
+        ./mvnw -q -B --version 1>&2 && break
+        [ "$attempt" -lt 3 ] || exit 1
+        echo "Maven download failed (try $attempt of 3); retrying in 10 s" >&2
+        sleep 10
+    done
     ./mvnw -q -B package -DskipTests 1>&2
 fi
 
