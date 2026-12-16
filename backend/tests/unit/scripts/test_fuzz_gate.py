@@ -1638,6 +1638,18 @@ def test_the_check_name_has_one_producer_a_pull_request_job():
 
 
 @needs_workflows
+def test_the_check_is_required_once_under_the_name_the_job_reports(gate):
+    """Branch protection matches a required check by the name the job
+    reports, so the list configure-repo.sh writes carries the job's own
+    `name:`, once, and no other name twice."""
+    required = wg.required_checks()
+    name = gate["jobs"]["fuzz-gate"]["name"]
+    assert name == "Fuzz Gate"
+    assert required.count(name) == 1, required
+    assert len(required) == len(set(required)), required
+
+
+@needs_workflows
 def test_the_inputs_the_workflow_passes_are_the_ones_the_script_reads():
     passed = set(GATE_SHAPE["jobs"]["fuzz-gate"]["steps"][1]["env"])
     source = (SCRIPTS / "fuzz_gate.py").read_text(encoding="utf-8")

@@ -64,6 +64,7 @@ REQUIRED_CHECKS=(
     "CDK Stack Tests (Python)"
     "Leak Guard"
     "DCO"
+    "Fuzz Gate"
 )
 
 # The branch protection body this script PUTs. It is what main has today:

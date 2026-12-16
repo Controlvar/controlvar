@@ -1,7 +1,7 @@
 """configure-repo.sh writes the protection main has, and check_required_checks.sh shows drift.
 
 ``scripts/configure-repo.sh`` PUTs the whole branch protection body. Live
-protection on main is ``strict: false``, no review rule, and 20 checks each
+protection on main is ``strict: false``, no review rule, and every check
 pinned to GitHub Actions (app 15368); the script's body says the same
 (``strict: false``, ``required_pull_request_reviews: null``) and sends bare
 ``contexts``. It used to say ``strict: true`` and a code-owner review, so
@@ -267,7 +267,7 @@ def test_guard_notes_but_does_not_refuse_a_pin_the_script_does_not_send(
     live["required_status_checks"]["checks"][0]["app_id"] = 99999
     result, writes = _run_configure(tmp_path, live)
     assert "REFUSING" not in result.stderr, result.stdout + result.stderr
-    assert "note   app id   20 check(s) sent with no app id" in result.stdout
+    assert "note   app id   21 check(s) sent with no app id" in result.stdout
     assert "app 99999" in result.stdout
     assert len(_protection_put(writes)) == 1
 
@@ -325,7 +325,7 @@ def test_check_reports_no_drift_on_an_exact_match(tmp_path: Path) -> None:
     assert _drift_lines(result.stdout) == []
     assert "no drift" in result.stdout
     # The unsent app ids are a note, never drift.
-    assert "note   app id   20 check(s) sent with no app id" in result.stdout
+    assert "note   app id   21 check(s) sent with no app id" in result.stdout
     assert "Live today: app 15368." in result.stdout
 
 
@@ -415,13 +415,19 @@ def test_check_reports_name_drift_and_names_only_ok_accepts_it(tmp_path: Path) -
 
 
 def test_check_on_the_recorded_live_response(tmp_path: Path) -> None:
-    """The recorded live response: no drift in strict, reviews or flags; the pins are a note."""
+    """The recorded live response: no drift in strict, reviews or flags; the pins are a note.
+
+    It was recorded before ``Fuzz Gate`` was required, so that one name is its
+    only difference from configure-repo.sh, which ``--names-only-ok`` accepts.
+    """
     recorded = _recorded()
     assert recorded["required_status_checks"]["strict"] is False
     assert "required_pull_request_reviews" not in recorded
     result = _check(tmp_path, recorded, "--names-only-ok")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert _drift_lines(result.stdout) == []
+    assert _drift_lines(result.stdout) == [
+        'drift  names    in configure-repo.sh, not required live: "Fuzz Gate"'
+    ]
     pinned = [
         c["context"]
         for c in recorded["required_status_checks"]["checks"]
