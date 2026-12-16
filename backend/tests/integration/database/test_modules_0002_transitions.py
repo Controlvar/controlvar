@@ -59,11 +59,8 @@ MODULES_FIRST = "modules_0001_rbac"
 #: This revision: the branch's second.
 MODULES_0002 = "modules_0002_warehouse_analysis"
 #: The modules branch's head, which ``upgrade heads`` runs on to past this
-#: revision: ``modules_0007_sso_client_secret``, after
-#: ``modules_0006_saml_requests`` (#123), ``modules_0005_redshift`` (#826),
-#: ``modules_0004_rbac_activation`` (#891) and
-#: ``modules_0003_lower_is_better`` (#1386).
-MODULES_HEAD = "modules_0007_sso_client_secret"
+#: revision.
+MODULES_HEAD = tree_profiles.MODULES_HEAD
 PREVIOUS_FULL_HEADS = {CORE_HEAD, MODULES_FIRST}
 FULL_HEADS = {CORE_HEAD, MODULES_HEAD}
 

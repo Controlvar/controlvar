@@ -20,6 +20,8 @@ import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 
+from backend.tests.integration.database import tree_profiles
+
 pytestmark = [pytest.mark.unit]
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -30,7 +32,7 @@ ENV_PY = REPO_ROOT / "backend" / "app" / "db" / "migrations" / "env.py"
 #: The core chain's head (#2213).
 CORE_HEAD = "t2213_metric_library"
 #: The modules branch's head.
-MODULES_HEAD = "modules_0007_sso_client_secret"
+MODULES_HEAD = tree_profiles.MODULES_HEAD
 #: The revision 1ab99332f0ba's re-run recipe downgrades to, and what lies past it.
 EVENTS_UTC = "1ab99332f0ba"
 BEFORE_EVENTS_UTC = "a89544fb1075"
@@ -134,11 +136,8 @@ def test_history_marks_the_newest_revision_of_each_branch_and_labels_the_modules
     ), marked
     labelled = [line for line in lines if "(modules)" in line]
     if FULL:
-        # modules_0001_rbac, modules_0002_warehouse_analysis,
-        # modules_0003_lower_is_better, modules_0004_rbac_activation,
-        # modules_0005_redshift, modules_0006_saml_requests and
-        # modules_0007_sso_client_secret.
-        assert len(labelled) == 7, labelled
+        # Every revision of the modules branch, each labelled.
+        assert len(labelled) == len(tree_profiles.MODULES_CHAIN), labelled
         assert all(" -> modules_" in line for line in labelled), labelled
     else:
         assert labelled == []

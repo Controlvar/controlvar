@@ -31,6 +31,7 @@ import pytest
 
 from backend.app.core.version import get_version
 from backend.app.db import bootstrap
+from backend.tests.integration.database import tree_profiles
 
 pytestmark = pytest.mark.unit
 
@@ -55,7 +56,7 @@ MODULES_THIRD = "modules_0003_lower_is_better"
 MODULES_FOURTH = "modules_0004_rbac_activation"
 MODULES_FIFTH = "modules_0005_redshift"
 MODULES_SIXTH = "modules_0006_saml_requests"
-MODULES_HEAD = "modules_0007_sso_client_secret"
+MODULES_HEAD = tree_profiles.MODULES_HEAD
 MODULES_REVISIONS = pytest.mark.parametrize(
     "modules_revision",
     [

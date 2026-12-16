@@ -62,16 +62,10 @@ CORE_HEAD = tree_profiles.CORE_HEAD
 PREVIOUS_MODULES_HEAD = "modules_0003_lower_is_better"
 #: This revision.
 MODULES_0004 = "modules_0004_rbac_activation"
-#: The revision after it (#826).
-MODULES_0005 = "modules_0005_redshift"
-#: The one after that (#123).
-MODULES_0006 = "modules_0006_saml_requests"
-#: The modules branch's head: not this revision since ``modules_0005_redshift``
-#: (#826), ``modules_0006_saml_requests`` (#123) and then
-#: ``modules_0007_sso_client_secret`` were added on top of it.  ``upgrade
-#: heads`` runs on to the head, and a downgrade to
-#: :data:`PREVIOUS_MODULES_HEAD` unapplies all four.
-MODULES_HEAD = "modules_0007_sso_client_secret"
+#: The modules branch's head: not this revision, which later revisions
+#: extend.  ``upgrade heads`` runs on to the head, and a downgrade to
+#: :data:`PREVIOUS_MODULES_HEAD` unapplies this revision and every later one.
+MODULES_HEAD = tree_profiles.MODULES_HEAD
 PREVIOUS_FULL_HEADS = {CORE_HEAD, PREVIOUS_MODULES_HEAD}
 FULL_HEADS = {CORE_HEAD, MODULES_HEAD}
 
@@ -681,15 +675,16 @@ def test_an_activation_time_is_gone_after_a_downgrade_and_an_upgrade(
 # ---------------------------------------------------------------------------
 def _previous_full_release(tmp_path):
     """The previous full release's migrations: this tree without this revision
-    and the ones added after it, ``modules_0005_redshift``,
-    ``modules_0006_saml_requests`` and :data:`MODULES_HEAD` (each one's ``down_revision`` would otherwise name a
-    revision that is not there).
+    and every one added after it, read from ``tree_profiles.MODULES_CHAIN``
+    (each one's ``down_revision`` would otherwise name a revision that is not
+    there).
 
     Built from parts, as ``tree_profiles`` builds its paths: a string literal
     naming a path under the modules would be a core -> module crossing.
     """
     tree = tree_profiles.full_tree(tmp_path / "previous-full-release")
-    for revision in (MODULES_HEAD, MODULES_0006, MODULES_0005, MODULES_0004):
+    chain = tree_profiles.MODULES_CHAIN
+    for revision in chain[chain.index(MODULES_0004) :]:
         tree.joinpath(
             "modules",
             "backend",

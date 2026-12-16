@@ -56,11 +56,10 @@ CORE_HEAD = tree_profiles.CORE_HEAD
 PREVIOUS_MODULES_HEAD = "modules_0005_redshift"
 #: This revision.
 MODULES_0006 = "modules_0006_saml_requests"
-#: The modules branch's head: not this revision since
-#: ``modules_0007_sso_client_secret`` was added on top of it.  ``upgrade
-#: heads`` runs on to that one, and a downgrade to
-#: :data:`PREVIOUS_MODULES_HEAD` unapplies both.
-MODULES_HEAD = "modules_0007_sso_client_secret"
+#: The modules branch's head: not this revision, which later revisions
+#: extend.  ``upgrade heads`` runs on to the head, and a downgrade to
+#: :data:`PREVIOUS_MODULES_HEAD` unapplies this revision and every later one.
+MODULES_HEAD = tree_profiles.MODULES_HEAD
 PREVIOUS_FULL_HEADS = {CORE_HEAD, PREVIOUS_MODULES_HEAD}
 #: A full database with this revision applied and nothing after it.
 AT_REVISION_HEADS = {CORE_HEAD, MODULES_0006}
@@ -116,8 +115,6 @@ ORIGINS = pytest.mark.parametrize("origin", [MIGRATED, BOOTSTRAPPED])
 _MODULES_APP = ("modules", "backend", "app")
 _VERSIONS = (*_MODULES_APP, "db", "migrations", "versions")
 _REVISION_FILE = (*_VERSIONS, f"{MODULES_0006}.py")
-#: The revision added after this one, whose ``down_revision`` names it.
-_LATER_REVISION_FILE = (*_VERSIONS, f"{MODULES_HEAD}.py")
 _MODEL = "sso_saml_request"
 _MODEL_FILE = (*_MODULES_APP, "models", f"{_MODEL}.py")
 _REGISTER_FILE = (*_MODULES_APP, "register.py")
@@ -269,12 +266,14 @@ def _insert_request(engine, schema: str) -> None:
 
 
 def _previous_full_release(tmp_path) -> Path:
-    """The previous full release: this tree without this revision, the one
-    added after it, the model and the model's registration, so its
-    start-up has no model to create the table from."""
+    """The previous full release: this tree without this revision, every one
+    added after it (each one's ``down_revision`` names the one before it), the
+    model and the model's registration, so its start-up has no model to create
+    the table from."""
     tree = tree_profiles.full_tree(tmp_path / "previous-full-release")
-    tree.joinpath(*_LATER_REVISION_FILE).unlink()
-    tree.joinpath(*_REVISION_FILE).unlink()
+    chain = tree_profiles.MODULES_CHAIN
+    for revision in chain[chain.index(MODULES_0006) :]:
+        tree.joinpath(*_VERSIONS, f"{revision}.py").unlink()
     tree.joinpath(*_MODEL_FILE).unlink()
     register = tree.joinpath(*_REGISTER_FILE)
     source = register.read_text(encoding="utf-8")

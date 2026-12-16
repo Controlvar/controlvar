@@ -39,9 +39,9 @@ What is pinned:
 9. a value the previous release wrote after the upgrade survives the
    downgrade, whatever token lies beside it, and no configuration is named;
 10. ``--sql`` is refused in both directions and emits nothing;
-11. the previous release refuses the upgraded database and names this
-    revision; after the downgrade it starts, its own model matches the table
-    again, and the secret it reads is the original.
+11. the previous release refuses the upgraded database and names the modules
+    head it records; after the downgrade it starts, its own model matches the
+    table again, and the secret it reads is the original.
 """
 
 from __future__ import annotations
@@ -65,9 +65,15 @@ pytestmark = [pytest.mark.integration, pytest.mark.modules]
 CORE_HEAD = tree_profiles.CORE_HEAD
 #: The modules head of the previous full release, and this revision's parent.
 PREVIOUS_MODULES_HEAD = "modules_0006_saml_requests"
-#: This revision: the modules branch's head.
-MODULES_HEAD = "modules_0007_sso_client_secret"
+#: This revision.
+MODULES_0007 = "modules_0007_sso_client_secret"
+#: The modules branch's head: this revision until a later one extends it.
+#: ``upgrade heads`` runs on to the head, and a downgrade to
+#: :data:`PREVIOUS_MODULES_HEAD` unapplies this revision and every later one.
+MODULES_HEAD = tree_profiles.MODULES_HEAD
 PREVIOUS_FULL_HEADS = {CORE_HEAD, PREVIOUS_MODULES_HEAD}
+#: A full database with this revision applied and nothing after it.
+AT_REVISION_HEADS = {CORE_HEAD, MODULES_0007}
 FULL_HEADS = {CORE_HEAD, MODULES_HEAD}
 
 TABLE = "sso_configs"
@@ -113,7 +119,8 @@ ORIGINS = pytest.mark.parametrize("origin", [MIGRATED, BOOTSTRAPPED])
 #: literal naming one would be a core -> module crossing for
 #: ``test_core_boundary.py``.
 _MODULES_APP = ("modules", "backend", "app")
-_REVISION_FILE = (*_MODULES_APP, "db", "migrations", "versions", f"{MODULES_HEAD}.py")
+_VERSIONS = (*_MODULES_APP, "db", "migrations", "versions")
+_REVISION_FILE = (*_VERSIONS, f"{MODULES_0007}.py")
 _MODEL_FILE = (*_MODULES_APP, "models", "sso_config.py")
 _HELPER = ".".join((*_MODULES_APP, "core", "sso_secret"))
 _MODEL = ".".join((*_MODULES_APP, "models", "sso_config"))
@@ -303,11 +310,15 @@ def _set(engine, schema: str, config_id: str, **columns) -> None:
 
 
 def _previous_full_release(tmp_path) -> Path:
-    """The previous full release: this tree without this revision, and with
-    the model as that release declared it (one ``client_secret`` column, no
-    property), so its bootstrap builds the table without the new column."""
+    """The previous full release: this tree without this revision and every
+    one added after it (each one's ``down_revision`` names the one before
+    it), and with the model as that release declared it (one
+    ``client_secret`` column, no property), so its bootstrap builds the table
+    without the new column."""
     tree = tree_profiles.full_tree(tmp_path / "previous-full-release")
-    tree.joinpath(*_REVISION_FILE).unlink()
+    chain = tree_profiles.MODULES_CHAIN
+    for revision in chain[chain.index(MODULES_0007) :]:
+        tree.joinpath(*_VERSIONS, f"{revision}.py").unlink()
     model = tree.joinpath(*_MODEL_FILE)
     source = model.read_text(encoding="utf-8")
     for anchor in (
@@ -541,7 +552,7 @@ def _held_at_parent(test_db, schema: str, tmp_path, *, with_column: bool):
 def _captured(test_db, tree, schema: str) -> lock_capture.Capture:
     """Run the revision alone, held before its commit. The target is named,
     never ``heads``: a later revision must not join the run."""
-    with lock_capture.held_before_commit(tree, schema, "upgrade", MODULES_HEAD) as held:
+    with lock_capture.held_before_commit(tree, schema, "upgrade", MODULES_0007) as held:
         found = lock_capture.capture(test_db, held, schema)
     print(f"captured: {found}")
     assert held.process.returncode == 0, held.output()[-3000:]
@@ -559,7 +570,7 @@ def test_the_upgrade_locks_sso_configs_and_the_version_table_only(
 
     lock_capture.assert_locks(found, DECLARED_LOCKS)
     assert set(found.locks) == {TABLE, lock_capture.VERSION_TABLE}
-    assert _rows(test_db, scratch_schema) == FULL_HEADS
+    assert _rows(test_db, scratch_schema) == AT_REVISION_HEADS
     assert [row[EARLIER] for row in _stored(test_db, scratch_schema).values()] == [None]
 
 
@@ -568,7 +579,7 @@ def test_a_lock_on_another_table_would_be_caught(test_db, scratch_schema, tmp_pa
     """The capture's own plant: the same revision locking ``users`` too, and
     the comparison fails naming it."""
     tree = _held_at_parent(test_db, scratch_schema, tmp_path, with_column=False)
-    lock_capture.plant_after_upgrade(tree, MODULES_HEAD, LOCKS_ANOTHER_TABLE)
+    lock_capture.plant_after_upgrade(tree, MODULES_0007, LOCKS_ANOTHER_TABLE)
 
     found = _captured(test_db, tree, scratch_schema)
 
@@ -601,7 +612,7 @@ def test_a_session_holding_sso_configs_ends_the_upgrade_with_the_refusal(
             full_tree,
             scratch_schema,
             "upgrade",
-            MODULES_HEAD,
+            MODULES_0007,
             extra_env={"PGOPTIONS": LEG_STATEMENT_TIMEOUT},
         )
     finally:
@@ -836,8 +847,8 @@ def test_offline_mode_is_refused_in_both_directions_and_emits_nothing(
     _insert(test_db, scratch_schema, token=_helper().seal(_made_up(), KEY))
     revision = _load_revision(scratch_schema)
     for argv in (
-        ("downgrade", f"{MODULES_HEAD}:{PREVIOUS_MODULES_HEAD}", "--sql"),
-        ("upgrade", f"{PREVIOUS_MODULES_HEAD}:{MODULES_HEAD}", "--sql"),
+        ("downgrade", f"{MODULES_0007}:{PREVIOUS_MODULES_HEAD}", "--sql"),
+        ("upgrade", f"{PREVIOUS_MODULES_HEAD}:{MODULES_0007}", "--sql"),
     ):
         before = (
             _rows(test_db, scratch_schema),
@@ -868,7 +879,7 @@ def test_the_previous_release_refuses_the_database_until_it_is_downgraded(
     test_db, scratch_schema, full_tree, tmp_path, origin
 ):
     """The previous image against the upgraded database refuses by both
-    documented paths and names this revision; ``downgrade
+    documented paths and names the modules head it records; ``downgrade
     modules_0006_saml_requests``, the documented way back, is enough for that
     image to start, with its own model matching the table again and the
     client secret it reads the one that was stored before the upgrade."""

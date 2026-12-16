@@ -85,7 +85,7 @@ LATER_DOWNGRADE_TABLES = {
     "alert_hooks",
     "library_metrics",
 }
-MODULES_HEAD = "modules_0007_sso_client_secret"
+MODULES_HEAD = tree_profiles.MODULES_HEAD
 
 PREVIOUS_ROWS = {
     CORE: {PREVIOUS_CORE_HEAD},

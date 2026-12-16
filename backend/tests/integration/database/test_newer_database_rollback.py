@@ -56,11 +56,8 @@ pytestmark = [pytest.mark.integration]
 #: gives; ``backend/tests/unit/db/test_alembic_plan.py`` pins it to the files.
 CORE_HEAD = tree_profiles.CORE_HEAD
 #: The modules branch's HEAD -- what a modules revision of release N+1 would
-#: extend.  Not an earlier revision (``modules_0001_rbac``,
-#: ``modules_0002_warehouse_analysis``, ``modules_0003_lower_is_better``,
-#: ``modules_0004_rbac_activation``, ``modules_0005_redshift``,
-#: ``modules_0006_saml_requests``): the branch has seven.
-MODULES_HEAD = "modules_0007_sso_client_secret"
+#: extend.  Not an earlier revision of the branch: its newest.
+MODULES_HEAD = tree_profiles.MODULES_HEAD
 
 #: The revision release N+1 adds, and the table it creates.  On the core chain
 #: its id has no ``modules_`` prefix; on the modules branch it has, which is

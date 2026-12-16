@@ -110,7 +110,7 @@ RELEASED_CORE_HEAD = "t449_identity_aliases"
 #: The core head of this tree: ``t2213_metric_library`` (#2213), whose
 #: downgrade drops ``metrics.library_metric_id`` and ``library_metrics``.
 CORE_HEAD = "t2213_metric_library"
-MODULES_HEAD = "modules_0007_sso_client_secret"
+MODULES_HEAD = tree_profiles.MODULES_HEAD
 
 PREVIOUS_ROWS = {
     CORE: {PREVIOUS_CORE_HEAD},
