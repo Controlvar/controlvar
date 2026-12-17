@@ -63,7 +63,7 @@ REVISION = "t2217_alert_hooks"
 PREVIOUS_CORE_HEAD = "t2218_guardrails"
 #: The core head of this tree.
 CORE_HEAD = "t2213_metric_library"
-MODULES_HEAD = "modules_0007_sso_client_secret"
+MODULES_HEAD = tree_profiles.MODULES_HEAD
 
 PREVIOUS_ROWS = {
     CORE: {PREVIOUS_CORE_HEAD},

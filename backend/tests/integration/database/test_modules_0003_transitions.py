@@ -46,13 +46,10 @@ pytestmark = [pytest.mark.integration, pytest.mark.modules]
 CORE_HEAD = tree_profiles.CORE_HEAD
 #: The modules head of the previous full release, and this revision's parent.
 PREVIOUS_MODULES_HEAD = "modules_0002_warehouse_analysis"
-#: The modules branch's head: not this revision since
-#: ``modules_0004_rbac_activation`` (#891), ``modules_0005_redshift`` (#826),
-#: ``modules_0006_saml_requests`` (#123) and then
-#: ``modules_0007_sso_client_secret`` were added on top of it.
-#: ``upgrade heads`` runs on to the head, and a downgrade to
-#: :data:`PREVIOUS_MODULES_HEAD` unapplies all five.
-MODULES_HEAD = "modules_0007_sso_client_secret"
+#: The modules branch's head: not this revision, which later revisions
+#: extend.  ``upgrade heads`` runs on to the head, and a downgrade to
+#: :data:`PREVIOUS_MODULES_HEAD` unapplies this revision and every later one.
+MODULES_HEAD = tree_profiles.MODULES_HEAD
 PREVIOUS_FULL_HEADS = {CORE_HEAD, PREVIOUS_MODULES_HEAD}
 FULL_HEADS = {CORE_HEAD, MODULES_HEAD}
 

@@ -38,6 +38,7 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 
 from backend.app.db.bootstrap import MODULES_REVISION_PREFIX
+from backend.tests.integration.database import tree_profiles
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 ALEMBIC_INI = REPO_ROOT / "backend" / "app" / "db" / "alembic.ini"
@@ -130,14 +131,17 @@ MODULES_RBAC_ACTIVATION = "modules_0004_rbac_activation"
 #: was added.
 MODULES_REDSHIFT = "modules_0005_redshift"
 #: The table of SAML sign-ins in progress (#123): the branch's sixth
-#: revision, and its head until :data:`MODULES_HEAD` was added.
+#: revision, and its head until :data:`PLANNED_MODULES_HEAD` was added.
 MODULES_SAML_REQUESTS = "modules_0006_saml_requests"
 #: The modules branch's HEAD: what ``heads`` names and ``modules@-1`` unapplies.
 #: Not the same revision as :data:`MODULES_FIRST` since the branch grew a second
 #: one (#312); an assertion that means "first" and says "head" silently changes
 #: meaning the day the branch grows, which is why the two are separate names.
 #: The column that holds OIDC client secrets encrypted.
-MODULES_HEAD = "modules_0007_sso_client_secret"
+#: Named for this file's own answer, not ``MODULES_HEAD``: every other test
+#: reads the head from ``tree_profiles.MODULES_HEAD``, and
+#: ``test_head_pins.py`` refuses a ``MODULES_HEAD`` typed as a literal.
+PLANNED_MODULES_HEAD = "modules_0007_sso_client_secret"
 #: The modules branch, in apply order.
 MODULES_BRANCH_PLAN = [
     MODULES_FIRST,
@@ -146,7 +150,7 @@ MODULES_BRANCH_PLAN = [
     MODULES_RBAC_ACTIVATION,
     MODULES_REDSHIFT,
     MODULES_SAML_REQUESTS,
-    MODULES_HEAD,
+    PLANNED_MODULES_HEAD,
 ]
 #: The core revision the branch must run *after*: it drops the two
 #: ``workspace_id`` foreign keys that ``modules_0001_rbac`` puts back.
@@ -275,10 +279,14 @@ def test_a_core_checkout_has_one_head_and_this_plan():
 def test_a_full_checkout_has_two_heads_and_this_plan():
     script = _script()
 
-    assert sorted(script.revision_map.heads) == sorted([CORE_HEAD, MODULES_HEAD])
+    assert sorted(script.revision_map.heads) == sorted(
+        [CORE_HEAD, PLANNED_MODULES_HEAD]
+    )
     # `heads` resolves to _real_heads; a depends_on edge would drop one of them
     # and `stamp heads` would write a single row (review round 1).
-    assert sorted(script.revision_map._real_heads) == sorted([CORE_HEAD, MODULES_HEAD])
+    assert sorted(script.revision_map._real_heads) == sorted(
+        [CORE_HEAD, PLANNED_MODULES_HEAD]
+    )
     assert _plan(script) == FULL_PLAN
 
 
@@ -300,7 +308,7 @@ def test_the_branch_runs_after_the_revision_it_undoes():
         "`alembic upgrade heads` leaves them gone with nothing left to "
         "re-apply"
     )
-    assert plan.index(MODULES_HEAD) > plan.index(MODULES_FIRST)
+    assert plan.index(PLANNED_MODULES_HEAD) > plan.index(MODULES_FIRST)
 
 
 @pytest.mark.modules
@@ -320,6 +328,31 @@ def test_the_core_plan_is_the_full_plan_without_the_branch():
     branch = [rev for rev in full if rev.startswith(MODULES_REVISION_PREFIX)]
     assert branch == MODULES_BRANCH_PLAN
     assert [rev for rev in full if not rev.startswith(MODULES_REVISION_PREFIX)] == core
+
+
+# ---------------------------------------------------------------------------
+# The heads the other tests read
+# ---------------------------------------------------------------------------
+@pytest.mark.regression
+def test_tree_profiles_holds_this_plans_core_head_and_modules_branch():
+    """The tests that are not answers read the heads from ``tree_profiles``.
+
+    Those two constants are this file's answers again: the core head that
+    :func:`test_a_core_checkout_has_one_head_and_this_plan` pins to the files,
+    and the branch that
+    :func:`test_the_core_plan_is_the_full_plan_without_the_branch` pins to
+    them. In a core tree that second test is skipped, and this one compares
+    the two lists only.
+    """
+    assert tree_profiles.CORE_HEAD == CORE_HEAD, (
+        f"tree_profiles.CORE_HEAD is {tree_profiles.CORE_HEAD!r}, and this plan's "
+        f"core head is {CORE_HEAD!r}: set it to the core head"
+    )
+    assert tree_profiles.MODULES_CHAIN == tuple(MODULES_BRANCH_PLAN), (
+        f"tree_profiles.MODULES_CHAIN is {tree_profiles.MODULES_CHAIN!r}, and "
+        f"this plan's modules branch is {MODULES_BRANCH_PLAN!r}: "
+        "append the new id to tree_profiles.MODULES_CHAIN, oldest first"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -355,7 +388,7 @@ def test_unapplying_the_branch_is_one_revision_and_modules_at_base_is_all_of_the
     """
     script = _script()
 
-    assert _downgrade_plan(script, UNAPPLY_MODULES_BRANCH) == [MODULES_HEAD]
+    assert _downgrade_plan(script, UNAPPLY_MODULES_BRANCH) == [PLANNED_MODULES_HEAD]
     # The whole branch is its length back, newest first.
     assert _downgrade_plan(script, UNAPPLY_WHOLE_MODULES_BRANCH) == list(
         reversed(MODULES_BRANCH_PLAN)

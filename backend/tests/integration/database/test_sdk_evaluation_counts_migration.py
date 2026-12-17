@@ -87,16 +87,11 @@ LATER_DOWNGRADE_TABLES = {
     "library_metrics",
 }
 #: The modules revision the previous full release (0.10.0) recorded, and the
-#: branch's head in this tree.  This tree also carries
-#: ``modules_0002_warehouse_analysis`` (#312),
-#: ``modules_0003_lower_is_better`` (#1386),
-#: ``modules_0004_rbac_activation`` (#891),
-#: ``modules_0005_redshift`` (#826),
-#: ``modules_0006_saml_requests`` (#123) and
-#: ``modules_0007_sso_client_secret``, so a full database at the
-#: previous release has revisions to apply on each line.
+#: branch's head in this tree.  This tree also carries every later modules
+#: revision, so a full database at the previous release has revisions to
+#: apply on each line.
 PREVIOUS_MODULES_REVISION = "modules_0001_rbac"
-MODULES_HEAD = "modules_0007_sso_client_secret"
+MODULES_HEAD = tree_profiles.MODULES_HEAD
 #: Tables ``modules_0002_warehouse_analysis`` creates; the previous release has
 #: neither.
 WAREHOUSE_TABLES = {"warehouse_sources", "warehouse_analysis_runs"}

@@ -335,3 +335,23 @@ def autogenerate(
 #: real files, and a developer generating one does exactly that).
 #: ``backend/tests/unit/db/test_alembic_plan.py`` pins it against the files.
 CORE_HEAD = "t2213_metric_library"
+
+#: The modules branch's revision ids, oldest first.  A literal for the reason
+#: :data:`CORE_HEAD` is one.  A new modules revision appends its id here, and
+#: that one line moves every test that reads the branch's head or its length
+#: from this module.  ``backend/tests/unit/db/test_alembic_plan.py`` pins it
+#: against the plan it states, and ``backend/tests/unit/db/test_head_pins.py``
+#: refuses the head typed anywhere else.
+MODULES_CHAIN = (
+    "modules_0001_rbac",
+    "modules_0002_warehouse_analysis",
+    "modules_0003_lower_is_better",
+    "modules_0004_rbac_activation",
+    "modules_0005_redshift",
+    "modules_0006_saml_requests",
+    "modules_0007_sso_client_secret",
+)
+#: The modules branch's head: what ``upgrade heads`` runs the branch on to.  A
+#: test that means one revision ("this revision") names that revision's own id
+#: instead, so that it keeps meaning that revision once another is added.
+MODULES_HEAD = MODULES_CHAIN[-1]

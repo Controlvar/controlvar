@@ -60,17 +60,9 @@ BRANCH_POINT = "a7b8c9d0e1f2"
 #: against the files, with the whole apply order.
 CORE_HEAD = "t2213_metric_library"
 #: The modules branch's HEAD.  Every use below means "the modules revision a
-#: full database at head records" -- none means the branch's first revision,
-#: ``modules_0001_rbac``, which stopped being the head in #312, nor its
-#: second, ``modules_0002_warehouse_analysis``, which stopped being the head
-#: when ``modules_0003_lower_is_better`` was added (#1386), nor that third
-#: one, which stopped being the head when ``modules_0004_rbac_activation`` was
-#: added (#891), nor that fourth one, which stopped being the head when
-#: ``modules_0005_redshift`` was added (#826), nor that fifth one, which
-#: stopped being the head when ``modules_0006_saml_requests`` was added
-#: (#123), nor that sixth one, which stopped being the head when
-#: ``modules_0007_sso_client_secret`` was added.
-MODULES_HEAD = "modules_0007_sso_client_secret"
+#: full database at head records" -- none means an earlier revision of the
+#: branch, each of which stopped being the head when the next one was added.
+MODULES_HEAD = tree_profiles.MODULES_HEAD
 CORE_HEADS = {CORE_HEAD}
 FULL_HEADS = {CORE_HEAD, MODULES_HEAD}
 

@@ -132,7 +132,7 @@ RELEASED_0_49_0_CORE_HEAD = "t1934_metric_window"
 RELEASED_0_50_0_CORE_HEAD = "t1932_experiment_coverage"
 #: The core head of this tree.
 CORE_HEAD = "t2213_metric_library"
-MODULES_HEAD = "modules_0007_sso_client_secret"
+MODULES_HEAD = tree_profiles.MODULES_HEAD
 
 PREVIOUS_ROWS = {CORE: {PREVIOUS_CORE_HEAD}, FULL: {PREVIOUS_CORE_HEAD, MODULES_HEAD}}
 #: 0.49.0's heads, by name: its modules head is not this tree's.

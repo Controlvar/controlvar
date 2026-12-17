@@ -37,6 +37,7 @@ from sqlalchemy.dialects import postgresql
 
 from backend.app.models.experiment import Metric, MetricType
 from backend.app.models.library_metric import LibraryMetric
+from backend.tests.integration.database import tree_profiles
 from backend.tests.unit.db.test_upgrade_lock_budget import _script, release
 from backend.tests.unit.docs.test_documented_downgrade_targets import drops_a_column
 
@@ -88,7 +89,7 @@ def test_it_extends_its_parent_and_fits_the_version_table():
 def test_the_heads_are_this_revision_and_in_a_full_tree_the_modules_head():
     expected = {REVISION}
     if (REPO_ROOT / "modules").is_dir():
-        expected.add("modules_0007_sso_client_secret")
+        expected.add(tree_profiles.MODULES_HEAD)
     assert set(_script().get_heads()) == expected
 
 
