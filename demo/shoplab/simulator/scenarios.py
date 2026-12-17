@@ -349,7 +349,136 @@ CHECKOUT_RETURNING = replace(
     history_orders=(0.7, 0.2, 0.1),
 )
 
+
+#: Events that are exposures, never a landing scenario's metric: a loader writes
+#: each assignment's exposure itself.
+EXPOSURE_EVENTS = ("exposure", "experiment_exposure")
+
+
+@dataclass(frozen=True)
+class LandingScenario:
+    """A test outside the storefront: one experiment on a landing page, which the page's
+    server assigns as each visitor arrives (with no attributes), and one event, the
+    metric, which a visitor sends with their arm's chance as their visit ends. It has
+    none of the storefront's experiments, and a ``Scenario`` keeps its four.
+
+    Refused when it is made, so at import (``ValueError``): no experiment key, or a
+    storefront experiment's; fewer than two variants, or one named twice; allocations
+    that are not whole or do not add up to 100; a rate for a variant the experiment does
+    not have, a variant with no rate, or a rate outside [0, 1]; no metric, or an
+    exposure; no visitors or no days; a holdout with no salt or a percentage outside
+    0-100; and a visit length that is not whole seconds with 1 <= shortest <= longest.
+    """
+
+    name: str
+    summary: str
+    experiment: str
+    #: ((variant, allocation in percent), ...), the control first.
+    allocations: tuple[tuple[str, int], ...]
+    metric: str
+    #: Variant -> the chance a visitor in it sends ``metric``.
+    arm_rates: Mapping[str, float]
+    rhythm: Rhythm
+    history_visitors: int
+    history_days: int
+    holdout_salt: str
+    holdout_percentage: float
+    #: A visit lasts this many whole seconds, shortest and longest.
+    visit_seconds: tuple[int, int] = (5, 300)
+
+    def __post_init__(self) -> None:
+        name = self.name
+        allocations = tuple((str(v), a) for v, a in self.allocations)
+        rates = dict(self.arm_rates)
+        object.__setattr__(self, "allocations", allocations)
+        object.__setattr__(self, "arm_rates", MappingProxyType(rates))
+        object.__setattr__(self, "visit_seconds", tuple(self.visit_seconds))
+
+        if not isinstance(self.experiment, str) or not self.experiment:
+            raise ValueError(f"scenario {name!r}: the experiment has a key")
+        if self.experiment in ARM_METRICS:
+            raise ValueError(
+                f"scenario {name!r}: {self.experiment} is a storefront experiment,"
+                " which only a storefront scenario plants"
+            )
+        names = [variant for variant, _ in allocations]
+        if len(names) < 2:
+            raise ValueError(f"scenario {name!r}: the experiment has two variants or more")
+        if len(set(names)) != len(names):
+            raise ValueError(f"scenario {name!r}: the experiment names a variant twice")
+        if any(isinstance(a, bool) or not isinstance(a, int) for _, a in allocations):
+            raise ValueError(f"scenario {name!r}: the allocations are whole")
+        total = sum(a for _, a in allocations)
+        if total != 100:
+            raise ValueError(
+                f"scenario {name!r}: the allocations add up to {total}, not 100"
+            )
+        unknown = sorted(set(rates) - set(names))
+        missing = sorted(set(names) - set(rates))
+        if unknown or missing:
+            raise ValueError(
+                f"scenario {name!r}: the experiment has no arm {unknown} or no rate"
+                f" for {missing}"
+            )
+        for variant, rate in rates.items():
+            _share(name, f"{variant}'s rate", rate)
+        if not isinstance(self.metric, str) or not self.metric:
+            raise ValueError(f"scenario {name!r}: the metric has an event name")
+        if self.metric in EXPOSURE_EVENTS:
+            raise ValueError(
+                f"scenario {name!r}: the metric {self.metric!r} is an exposure, which a"
+                " loader writes itself"
+            )
+        if not isinstance(self.rhythm, Rhythm):
+            raise ValueError(f"scenario {name!r}: rhythm is a rhythm.Rhythm")
+        if not (self.history_visitors > 0 and self.history_days > 0):
+            raise ValueError(
+                f"scenario {name!r}: the history volume is above 0 visitors over"
+                " above 0 days"
+            )
+        if not self.holdout_salt or not 0 <= self.holdout_percentage <= 100:
+            raise ValueError(
+                f"scenario {name!r}: the holdout has a salt and a percentage in 0-100"
+            )
+        seconds = self.visit_seconds
+        if (
+            len(seconds) != 2
+            or any(isinstance(s, bool) or not isinstance(s, int) for s in seconds)
+            or not 1 <= seconds[0] <= seconds[1]
+        ):
+            raise ValueError(
+                f"scenario {name!r}: a visit lasts whole seconds, 1 <= shortest <="
+                f" longest, not {seconds!r}"
+            )
+
+
+#: A landing page and its redesign, split 50/50 by a split URL test on ShopLab's
+#: server: the redesign's signup box brings newsletter signups from 8% to 14% of
+#: visitors. A volume of 4,400 visitors over 14 days: at seed 1, 4,363 arrive, 77 of
+#: them held out, so 4,286 are assigned; each arm has at least 2,000 at every seed
+#: 1-200. A visit lasts 5-300 s, and a visitor who signs up does so as it ends.
+LANDING_NEWSLETTER = LandingScenario(
+    name="landing-newsletter",
+    summary=(
+        "A landing page and its redesign, 50/50, with newsletter signups at 8% and"
+        " 14% of visitors."
+    ),
+    experiment="shoplab_landing_page",
+    allocations=(("control", 50), ("redesign", 50)),
+    metric="newsletter_signup",
+    arm_rates={"control": 0.08, "redesign": 0.14},
+    rhythm=Rhythm(),
+    history_visitors=4400,
+    history_days=14,
+    holdout_salt=BASELINE.holdout_salt,
+    holdout_percentage=BASELINE.holdout_percentage,
+)
+
 #: Every scenario, by name.
-SCENARIOS: Mapping[str, Scenario] = MappingProxyType(
-    {BASELINE.name: BASELINE, CHECKOUT_RETURNING.name: CHECKOUT_RETURNING}
+SCENARIOS: Mapping[str, Scenario | LandingScenario] = MappingProxyType(
+    {
+        BASELINE.name: BASELINE,
+        CHECKOUT_RETURNING.name: CHECKOUT_RETURNING,
+        LANDING_NEWSLETTER.name: LANDING_NEWSLETTER,
+    }
 )

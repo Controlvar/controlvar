@@ -46,6 +46,12 @@ what it has always been.
     whale orders in live runs and history plans alike; its history plan also gives
     returning shoppers who begin checkout purchases in the days before (``exp: null``
     lines), which live traffic, sending no ``timestamp``, never does.
+  * ``--scenario landing-newsletter`` (``scenarios.py``) is a landing page test, not the
+    storefront: its history plan holds only that experiment's lines. Visitors
+    ``shoplab-p<seed>-<n:06d>`` are each assigned on arrival, with no context, as the
+    landing page's server assigns them, and send the metric's one event with their arm's
+    chance as the visit ends; a held-out visitor, or one whose visit would end after the
+    plan, writes nothing. It has no live mode: its visitors come through the landing page.
 """
 from __future__ import annotations
 
@@ -816,7 +822,8 @@ class Dropped(Exception):
 
 
 def journey_user_id(kind: str, seed: int, n: int) -> str:
-    """Visitor *n* (from 1) of a journey run: *kind* ``l`` live, ``h`` a history plan."""
+    """Visitor *n* (from 1) of a journey run: *kind* ``l`` live, ``h`` a history plan,
+    ``p`` a landing page scenario's history plan."""
     return f"shoplab-{kind}{seed}-{n:06d}"
 
 
@@ -1067,6 +1074,30 @@ def history_visit(scenario: Any, funnel: Funnel, seed: int, n: int, arrival: int
     return records
 
 
+def landing_visit(scenario: Any, seed: int, n: int, arrival: int, end: int, lib: Any) -> list[dict[str, Any]]:
+    """The plan's lines for landing page visitor *n* of a ``LandingScenario``, who arrives
+    at second *arrival*: none when the holdout keeps them out or the visit would end at
+    or after *end*, whatever their arm. Otherwise their assign at the arrival, with no
+    context (the page's server sends none), and, with their arm's chance, one event of
+    the scenario's metric as the visit ends. The visit's length and the event each draw
+    from a stream of the visitor's own."""
+    user_id = journey_user_id("p", seed, n)
+    if lib.holdout.held_out(user_id, scenario.holdout_salt, scenario.holdout_percentage):
+        return []
+    visit = random.Random(f"{seed}:{user_id}:clock").randint(*scenario.visit_seconds)
+    if arrival + visit >= end:
+        return []
+    variant = lib.hashing.variant_for(user_id, scenario.experiment, scenario.allocations)
+    records: list[dict[str, Any]] = [
+        {"v": 1, "kind": "assign", "user": user_id, "exp": scenario.experiment, "variant": variant, "at": _plan_time(arrival), "context": {}}
+    ]
+    if random.Random(f"{seed}:{user_id}").random() < scenario.arm_rates[variant]:
+        records.append(
+            {"v": 1, "kind": "event", "user": user_id, "exp": scenario.experiment, "name": scenario.metric, "value": None, "at": _plan_time(arrival + visit)}
+        )
+    return records
+
+
 def plan_records(
     scenario: Any,
     seed: int,
@@ -1078,14 +1109,19 @@ def plan_records(
     """The history plan's records in order (``write_plan``). *order* changes only the
     order the visitors are computed in, never the output."""
     lib = _ground_truth()
-    funnel = Funnel.from_scenario(scenario)
+    # A landing scenario has none of the storefront's experiments, so no funnel.
+    landing = isinstance(scenario, _scenarios.LandingScenario)
+    funnel = None if landing else Funnel.from_scenario(scenario)
     end = int(PLAN_DAY0.timestamp()) + days * _rhythm.DAY
     arrivals = history_arrivals(scenario, seed, days)
     numbers = list(range(1, len(arrivals) + 1))
     visiting = numbers if order is None else list(order(list(numbers)))
     if sorted(visiting) != numbers:
         raise ValueError("order visits every visitor once")
-    visits = {n: history_visit(scenario, funnel, seed, n, arrivals[n - 1], end, lib) for n in visiting}
+    if landing:
+        visits = {n: landing_visit(scenario, seed, n, arrivals[n - 1], end, lib) for n in visiting}
+    else:
+        visits = {n: history_visit(scenario, funnel, seed, n, arrivals[n - 1], end, lib) for n in visiting}
     yield {
         "v": 1,
         "kind": "start",
@@ -1204,6 +1240,11 @@ def run_live(
     clock: Callable[[], float],
     utcnow: Callable[[], datetime],
 ) -> int:
+    if isinstance(scenario, _scenarios.LandingScenario):
+        return _refuse(
+            f"scenario {scenario.name} has no live mode: its visitors come through ShopLab's landing page;"
+            " write a history plan with --backfill-days and --plan-out"
+        )
     if "api_url" not in given:
         return _refuse("--scenario needs --api-url: journey mode has no default URL")
     if args.max_visitors <= 0:
