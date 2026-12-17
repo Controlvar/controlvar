@@ -54,7 +54,10 @@ class RawMetric(Base, BaseModel):
     Raw, unaggregated metrics collected during system operation.
 
     Used for high-resolution data that will later be aggregated.
-    Rows in this table can be deleted after aggregation to save space.
+    Keep these rows after aggregation: an aggregate bucket is rebuilt from its
+    raw rows (``MetricsService.aggregate_metrics``) each time the metrics
+    scheduler or ``POST /api/v1/metrics/aggregate`` covers it, and repairing
+    stored aggregates (#2294) reads them.
     """
 
     __tablename__ = "raw_metrics"
