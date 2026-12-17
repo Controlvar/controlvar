@@ -21,8 +21,9 @@
  * ruleset is used as usual.
  *
  * Only the regular refresh interval is jittered (±10%). A backoff step, the 5-minute backoff cap,
- * a `Retry-After` wait and the 10-minute retry are exact: `Retry-After` is a floor and the caps are
- * ceilings.
+ * a `Retry-After` wait and the 10-minute retry are exact: `Retry-After` is a floor up to 10 minutes
+ * (`MAX_RETRY_AFTER_MS`), and the caps are ceilings. A `Retry-After` that is not a finite number
+ * or a date is ignored: the refresh interval applies.
  */
 import { ExperimentationError, asExperimentationError } from './errors';
 import {
@@ -48,6 +49,8 @@ export const MIN_REFRESH_INTERVAL_MS = 5_000;
 export const MAX_BACKOFF_MS = 300_000;
 /** Wait between refreshes after 401, 403, 404 or an unknown ruleset format. */
 export const REFUSED_RETRY_MS = 600_000;
+/** Longest wait a 429's `Retry-After` sets; a longer refresh interval still applies. */
+export const MAX_RETRY_AFTER_MS = 600_000;
 /** How often evaluation counts are sent. */
 export const FLUSH_INTERVAL_MS = 60_000;
 
@@ -121,13 +124,18 @@ function jittered(next: NextRefresh): number {
   return next.jitter ? Math.round(next.ms * (0.9 + Math.random() * 0.2)) : next.ms;
 }
 
+/**
+ * The wait `Retry-After` asks for, at most `MAX_RETRY_AFTER_MS`, or `null` when it is absent or is
+ * neither a finite number of seconds nor a date. The cap also keeps the delay within what
+ * `setTimeout` takes: Node runs a timer set past 2,147,483,647 ms after 1 ms.
+ */
 function retryAfterMs(response: Response): number | null {
   const header = typeof response.headers?.get === 'function' ? response.headers.get('Retry-After') : null;
   if (!header) return null;
   const seconds = Number(header);
-  if (Number.isFinite(seconds)) return Math.max(seconds * 1000, 0);
+  if (Number.isFinite(seconds)) return Math.min(Math.max(seconds * 1000, 0), MAX_RETRY_AFTER_MS);
   const date = Date.parse(header);
-  return Number.isNaN(date) ? null : Math.max(date - Date.now(), 0);
+  return Number.isNaN(date) ? null : Math.min(Math.max(date - Date.now(), 0), MAX_RETRY_AFTER_MS);
 }
 
 function unref(timer: ReturnType<typeof setTimeout>): void {
@@ -352,7 +360,8 @@ export class LocalEvaluation {
         const error = await this.transport.httpError(response, RULESET_PATH, method);
         this.lastError = error;
         this.transport.report(error, 'refresh');
-        // Retry-After is a floor: never earlier than the server asked, nor than the interval.
+        // Retry-After is a floor: never earlier than the server asked (up to 10 minutes), nor than
+        // the interval. The cap comes first, so an interval longer than it still wins.
         return { ms: Math.max(retryAfterMs(response) ?? this.interval, this.interval), jitter: false };
       }
       return this.transient(await this.transport.httpError(response, RULESET_PATH, method));

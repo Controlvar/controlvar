@@ -12,6 +12,7 @@ import {
   EVALUATIONS_PATH,
   FLUSH_INTERVAL_MS,
   MAX_BACKOFF_MS,
+  MAX_RETRY_AFTER_MS,
   MIN_SERVER_RELEASE,
   REFUSED_RETRY_MS,
   RULESET_PATH,
@@ -667,6 +668,51 @@ describe('refresh failures', () => {
     await jest.advanceTimersByTimeAsync(1_000);
     expect(server.requests(RULESET_PATH)).toHaveLength(3);
   });
+
+  /**
+   * Ruleset requests so far after a load and then a 429 with this Retry-After, counted one refresh
+   * interval in (the 429 is the second), then `wait` - 1 ms and `wait` ms after it.
+   */
+  async function requestsAround429(
+    retryAfter: string,
+    wait: number,
+    extra: Partial<ClientConfig> = {}
+  ): Promise<number[]> {
+    const server = new FakeServer(ok(), { status: 429, headers: { 'Retry-After': retryAfter } }, { status: 304 });
+    const { client } = localClient(server, extra);
+    track(client);
+    await client.ready();
+    const counts: number[] = [];
+    await jest.advanceTimersByTimeAsync(extra.refreshIntervalMs ?? DEFAULT_REFRESH_INTERVAL_MS);
+    counts.push(server.requests(RULESET_PATH).length);
+    await jest.advanceTimersByTimeAsync(wait - 1);
+    counts.push(server.requests(RULESET_PATH).length);
+    await jest.advanceTimersByTimeAsync(1);
+    counts.push(server.requests(RULESET_PATH).length);
+    return counts;
+  }
+
+  // #2414: a Retry-After past setTimeout's limit, 2,147,483,647 ms (about 24.8 days), ran the next
+  // refresh after 1 ms, and a long one under it held the next refresh for its whole length. Both
+  // wait 10 minutes now.
+  test.each(['86400', '1e7', 'Fri, 31 Dec 9999 23:59:59 GMT'])(
+    'a 429 waits at most 10 minutes for Retry-After %s',
+    async retryAfter => {
+      expect(MAX_RETRY_AFTER_MS).toBe(600_000);
+      expect(await requestsAround429(retryAfter, MAX_RETRY_AFTER_MS)).toEqual([2, 2, 3]);
+    }
+  );
+
+  test('a refresh interval longer than 10 minutes still applies after a 429', async () => {
+    expect(await requestsAround429('86400', 900_000, { refreshIntervalMs: 900_000 })).toEqual([2, 2, 3]);
+  });
+
+  test.each(['nan', 'Infinity', '1e400'])(
+    'a 429 whose Retry-After %s is not a finite number waits the refresh interval',
+    async retryAfter => {
+      expect(await requestsAround429(retryAfter, DEFAULT_REFRESH_INTERVAL_MS)).toEqual([2, 2, 3]);
+    }
+  );
 
   test.each([
     ['an HTML page', { text: '<html>' }],

@@ -669,10 +669,17 @@ by = [
 ]
 
 [[unit]]
-text = "429 | wait Retry-After (never less, and never less than the refresh interval) | keep serving it; the same wait"
+text = "429 | wait Retry-After, capped at 10 minutes but never less than the refresh interval; one that is not a finite number of seconds or a date is ignored | keep serving it; the same wait"
 by = [
     "test:sdk/js/__tests__/local.test.ts::429 keeps the ruleset and waits for Retry-After",
+    "test:sdk/js/__tests__/local.test.ts::a 429 waits at most 10 minutes for Retry-After %s",
+    "test:sdk/js/__tests__/local.test.ts::a refresh interval longer than 10 minutes still applies after a 429",
+    "test:sdk/js/__tests__/local.test.ts::a 429 whose Retry-After %s is not a finite number waits the refresh interval",
     "test:sdk/python/tests/test_local.py::test_429_keeps_the_ruleset_and_waits_for_retry_after",
+    "test:sdk/python/tests/test_local.py::test_a_429_whose_retry_after_is_not_a_finite_number_waits_the_refresh_interval",
+    "test:sdk/python/tests/test_local.py::test_a_429_waits_at_most_ten_minutes_for_retry_after",
+    "test:sdk/python/tests/test_local.py::test_a_refresh_interval_longer_than_ten_minutes_still_applies_after_a_429",
+    "test:sdk/python/tests/test_local.py::test_after_a_429_whose_retry_after_is_not_a_finite_number_the_next_poll_is_one_interval_later",
 ]
 
 [[unit]]

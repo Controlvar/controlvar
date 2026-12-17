@@ -223,7 +223,7 @@ evaluations go to the server, as in server mode.
 |---|---|---|
 | 200, or 304 (unchanged) | load it | replace it, or keep it |
 | 5xx, network error, timeout, or a 200 that is not a valid ruleset | evaluate on the server; retry with backoff up to 5 minutes | **keep serving it**; report `refresh`; retry with backoff |
-| 429 | wait `Retry-After` (never less, and never less than the refresh interval) | keep serving it; the same wait |
+| 429 | wait `Retry-After`, capped at 10 minutes but never less than the refresh interval; one that is not a finite number of seconds or a date is ignored | keep serving it; the same wait |
 | 401 / 403 (key revoked, scope removed, owner no longer allowed) | evaluate on the server | **discard it**: every flag is evaluated by the server |
 | 404 (a server without the ruleset), or a ruleset format this SDK does not know | evaluate on the server | discard it |
 

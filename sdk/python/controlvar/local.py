@@ -23,8 +23,10 @@ A valid ruleset may hold a flag entry this SDK cannot read (an unknown ``evaluat
 ruleset is used as usual.
 
 Only the regular refresh interval is jittered (+/-10%). A backoff step, the 5-minute backoff cap,
-a ``Retry-After`` wait and the 10-minute retry are exact: ``Retry-After`` is a floor and the caps
-are ceilings.
+a ``Retry-After`` wait and the 10-minute retry are exact: ``Retry-After`` is a floor up to 10
+minutes (``MAX_RETRY_AFTER_SECONDS``), and the caps are ceilings. A ``Retry-After`` that is not a
+finite number (``nan``, ``inf``) is ignored, as one that cannot be read is: the refresh interval
+applies.
 
 Threads and processes: one daemon thread per client refreshes the ruleset and sends the counts.
 All state is guarded by one lock. After ``os.fork()`` the child gets fresh locks, drops the
@@ -37,6 +39,7 @@ from __future__ import annotations
 import email.utils
 import json
 import logging
+import math
 import os
 import random
 import threading
@@ -65,6 +68,7 @@ __all__ = [
     "LocalEvaluation",
     "LocalEvaluationStatus",
     "MAX_BACKOFF_SECONDS",
+    "MAX_RETRY_AFTER_SECONDS",
     "MIN_REFRESH_INTERVAL_SECONDS",
     "MIN_SERVER_RELEASE",
     "REFUSED_RETRY_SECONDS",
@@ -85,6 +89,8 @@ MIN_REFRESH_INTERVAL_SECONDS = 5.0
 MAX_BACKOFF_SECONDS = 300.0
 #: Wait between refreshes after 401, 403, 404 or an unknown ruleset format.
 REFUSED_RETRY_SECONDS = 600.0
+#: Longest wait a 429's ``Retry-After`` sets; a longer refresh interval still applies.
+MAX_RETRY_AFTER_SECONDS = 600.0
 #: How often evaluation counts are sent.
 FLUSH_INTERVAL_SECONDS = 60.0
 
@@ -131,13 +137,17 @@ class LocalEvaluationStatus:
 
 
 def _retry_after(response: Response) -> Optional[float]:
+    """The seconds ``Retry-After`` asks for, or ``None`` when it is absent, cannot be read, or is
+    not a finite number (``float()`` reads ``nan`` and ``inf``)."""
     header = response.header("Retry-After")
     if not header:
         return None
     try:
-        return max(float(header.strip()), 0.0)
+        seconds = float(header.strip())
     except ValueError:
         pass
+    else:
+        return max(seconds, 0.0) if math.isfinite(seconds) else None
     try:
         when = email.utils.parsedate_to_datetime(header)
     except (TypeError, ValueError):
@@ -438,8 +448,11 @@ class LocalEvaluation:
                 self._last_error = error
             self._report(error, "refresh")
             wait = _retry_after(response)
-            # Retry-After is a floor: never earlier than the server asked, nor than the interval.
-            return max(wait if wait is not None else self._interval, self._interval)
+            if wait is None:
+                return self._interval
+            # Retry-After is a floor: never earlier than the server asked (up to 10 minutes), nor
+            # than the interval. The cap comes first, so an interval longer than it still wins.
+            return max(min(wait, MAX_RETRY_AFTER_SECONDS), self._interval)
         return self._transient(_http_error(response, RULESET_PATH))
 
     def _load(self, response: Response) -> float:
