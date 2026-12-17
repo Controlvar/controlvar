@@ -43,12 +43,9 @@ PATHS = (
 #: ``(method, path template, names)``: names a row's ``{name}`` segment may
 #: not take, compared after percent-decoding. The server's router takes such a
 #: path as another of its routes, one of the same shape registered first, so
-#: the relay answers it 404. backend/tests/smoke/test_relay_path_inventory.py
-#: finds these, and fails when one is missing or no longer needed.
-NOT_NAMES = (
-    (
-        "POST",
-        "/api/v1/feature-flags/evaluate/{flag_key}",
-        ("activate", "deactivate", "unarchive"),
-    ),
-)
+#: the relay answers it 404. Server 0.52.0 and later needs no entry. A new
+#: overlap is fixed in the server's route order, not here: an entry is only for
+#: a server that is already released.
+#: backend/tests/smoke/test_relay_path_inventory.py finds these, and fails when
+#: one is missing or no longer needed.
+NOT_NAMES = ()

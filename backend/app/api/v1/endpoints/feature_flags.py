@@ -933,270 +933,6 @@ async def delete_feature_flag(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.post(
-    "/{flag_id}/activate",
-    response_model=FeatureFlagRead,
-    summary="Activate feature flag",
-    response_description="Returns the activated feature flag",
-    responses=_ARCHIVED_400,
-)
-async def activate_feature_flag(
-    flag_id: UUID = Path(..., description="The ID of the feature flag to activate"),
-    db: Session = Depends(deps.get_db),
-    current_user: User = Depends(deps.get_current_active_user),
-    _: User = Depends(deps.require_feature_flag_update),
-    _skip_cache: None = Depends(_skip_cache_ignored),
-) -> FeatureFlagRead:
-    """
-    Activate a feature flag.
-
-    This endpoint activates a feature flag, changing its status to ACTIVE.
-    Activating a feature flag makes it available for use in applications.
-    An archived flag is refused with 400 and left archived: unarchive it
-    first (`POST /feature-flags/{id}/unarchive`).
-
-    Returns:
-        FeatureFlagRead: The feature flag, now ACTIVE
-
-    Raises:
-        HTTPException 400: The flag is archived
-        HTTPException 403: If the user doesn't have permission to activate this feature flag
-    """
-    # Get feature flag
-    flag = db.query(FeatureFlag).filter(FeatureFlag.id == flag_id).first()
-    if not flag:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Feature flag not found"
-        )
-
-    # Check access permission
-    if not can_act_on_feature_flag(current_user, flag.owner_id, Action.UPDATE):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not enough permissions to activate this feature flag",
-        )
-    # Refused while production requires approval, whatever the status (#2013).
-    refuse_status_change(db, flag.id)
-
-    try:
-        new_status = transition(flag.status, FlagVerb.ON)
-    except ArchivedFlagError:
-        raise _archived_refusal() from None
-
-    # Check if feature flag is already active
-    if flag_status_name(flag.status) == new_status.value:
-        return FeatureFlagRead.model_validate(flag)
-
-    before_audit = audit_snapshot(EntityType.FEATURE_FLAG, flag)
-
-    # Create feature flag service
-    feature_flag_service = FeatureFlagService(db)
-
-    def record(changed: FeatureFlag) -> None:
-        # The entry, in the change's own transaction (#1042).
-        with AuditService.audit_with_change(
-            db,
-            action=ActionType.FEATURE_FLAG_ACTIVATE,
-            entity_type=EntityType.FEATURE_FLAG,
-            entity_id=flag_id,
-        ):
-            old_value, new_value = audit_changes(
-                before_audit, audit_snapshot(EntityType.FEATURE_FLAG, changed)
-            )
-            AuditService.record(
-                db,
-                actor=current_user,
-                action=ActionType.FEATURE_FLAG_ACTIVATE,
-                entity_type=EntityType.FEATURE_FLAG,
-                entity_id=flag_id,
-                entity_name=before_audit["name"],
-                before=old_value,
-                after=new_value,
-            )
-
-    # Activate feature flag
-    try:
-        return feature_flag_service.activate_feature_flag(flag, record=record)
-    except AuditWriteFailed as e:
-        raise unexpected_failure(
-            e,
-            "Feature flag activate",
-            "Could not activate the feature flag",
-            db=db,
-            logger=logger,
-        )
-
-
-@router.post(
-    "/{flag_id}/deactivate",
-    response_model=FeatureFlagRead,
-    summary="Deactivate feature flag",
-    response_description="Returns the deactivated feature flag",
-)
-async def deactivate_feature_flag(
-    flag_id: UUID = Path(..., description="The ID of the feature flag to deactivate"),
-    db: Session = Depends(deps.get_db),
-    current_user: User = Depends(deps.get_current_active_user),
-    _: User = Depends(deps.require_feature_flag_update),
-    _skip_cache: None = Depends(_skip_cache_ignored),
-) -> FeatureFlagRead:
-    """
-    Deactivate a feature flag.
-
-    This endpoint deactivates a feature flag, changing its status to INACTIVE.
-    Deactivating a feature flag makes it unavailable for use in applications.
-    An archived flag is already off: it answers 200 and stays archived.
-
-    Returns:
-        FeatureFlagRead: The feature flag, now INACTIVE (or still ARCHIVED)
-
-    Raises:
-        HTTPException 403: If the user doesn't have permission to deactivate this feature flag
-    """
-    # Get feature flag
-    flag = db.query(FeatureFlag).filter(FeatureFlag.id == flag_id).first()
-    if not flag:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Feature flag not found"
-        )
-
-    # Check access permission
-    if not can_act_on_feature_flag(current_user, flag.owner_id, Action.UPDATE):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not enough permissions to deactivate this feature flag",
-        )
-    # Refused while production requires approval, whatever the status (#2013).
-    refuse_status_change(db, flag.id)
-
-    # Already inactive, or archived (which stays archived): nothing to change.
-    if flag_status_name(flag.status) == transition(flag.status, FlagVerb.OFF).value:
-        return FeatureFlagRead.model_validate(flag)
-
-    before_audit = audit_snapshot(EntityType.FEATURE_FLAG, flag)
-
-    # Create feature flag service
-    feature_flag_service = FeatureFlagService(db)
-
-    def record(changed: FeatureFlag) -> None:
-        # The entry, in the change's own transaction (#1042).
-        with AuditService.audit_with_change(
-            db,
-            action=ActionType.FEATURE_FLAG_DEACTIVATE,
-            entity_type=EntityType.FEATURE_FLAG,
-            entity_id=flag_id,
-        ):
-            old_value, new_value = audit_changes(
-                before_audit, audit_snapshot(EntityType.FEATURE_FLAG, changed)
-            )
-            AuditService.record(
-                db,
-                actor=current_user,
-                action=ActionType.FEATURE_FLAG_DEACTIVATE,
-                entity_type=EntityType.FEATURE_FLAG,
-                entity_id=flag_id,
-                entity_name=before_audit["name"],
-                before=old_value,
-                after=new_value,
-            )
-
-    # Deactivate feature flag
-    try:
-        return feature_flag_service.deactivate_feature_flag(flag, record=record)
-    except AuditWriteFailed as e:
-        raise unexpected_failure(
-            e,
-            "Feature flag deactivate",
-            "Could not deactivate the feature flag",
-            db=db,
-            logger=logger,
-        )
-
-
-@router.post(
-    "/{flag_id}/unarchive",
-    response_model=FeatureFlagRead,
-    summary="Unarchive feature flag (beta)",
-    response_description="Returns the feature flag, now INACTIVE",
-    openapi_extra={"x-stability": "beta"},
-)
-async def unarchive_feature_flag(
-    flag_id: UUID = Path(..., description="The ID of the feature flag to unarchive"),
-    db: Session = Depends(deps.get_db),
-    current_user: User = Depends(deps.get_current_active_user),
-    _: User = Depends(deps.require_feature_flag_update),
-) -> FeatureFlagRead:
-    """
-    Unarchive a feature flag (beta).
-
-    An archived flag is retired: it is never served, and every request that
-    would turn it on answers 400. This is the way back. The flag becomes
-    INACTIVE, never ACTIVE, so turning it on is a separate, deliberate step.
-
-    A flag that is not archived is returned unchanged.
-
-    **Permissions**: ADMIN and DEVELOPER may unarchive any flag, and in the full
-    profile so may anyone whose custom role or direct grant gives
-    feature_flag (update); anyone else gets 403.
-
-    Returns:
-        FeatureFlagRead: The feature flag
-
-    Raises:
-        HTTPException 403: If the user doesn't have permission to change this feature flag
-        HTTPException 404: If the feature flag doesn't exist
-    """
-    flag = db.query(FeatureFlag).filter(FeatureFlag.id == flag_id).first()
-    if not flag:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Feature flag not found"
-        )
-
-    if not can_act_on_feature_flag(current_user, flag.owner_id, Action.UPDATE):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not enough permissions to unarchive this feature flag",
-        )
-
-    old_status = flag_status_name(flag.status)
-    new_status = transition(old_status, FlagVerb.UNARCHIVE).value
-    if new_status == old_status:
-        return FeatureFlagRead.model_validate(flag)
-
-    # The change and its entry are committed together, or neither (#1042).
-    try:
-        flag.status = new_status
-        with AuditService.audit_with_change(
-            db,
-            action=ActionType.FEATURE_FLAG_UPDATE,
-            entity_type=EntityType.FEATURE_FLAG,
-            entity_id=flag.id,
-        ):
-            AuditService.record(
-                db,
-                actor=current_user,
-                action=ActionType.FEATURE_FLAG_UPDATE,
-                entity_type=EntityType.FEATURE_FLAG,
-                entity_id=flag.id,
-                entity_name=flag.name,
-                before=_as_audit_text(old_status),
-                after=_as_audit_text(new_status),
-                reason="unarchive",
-            )
-        db.commit()
-        db.refresh(flag)
-    except Exception as e:
-        raise unexpected_failure(
-            e,
-            "Feature flag unarchive",
-            "Could not unarchive the feature flag",
-            db=db,
-            logger=logger,
-        )
-
-    return FeatureFlagRead.model_validate(flag)
-
-
 CONTEXT_QUERY_DESCRIPTION = (
     "Optional targeting context as a URL-encoded JSON object, e.g. "
     '`{"country":"US","os_version":"17.4.0","employee":true}`. Nested objects are '
@@ -1618,6 +1354,275 @@ def user_flags_one(
     flags = feature_flag_service.get_user_flags(user_id, parsed_context, environment)
 
     return flags
+
+
+# The six status routes below come after both evaluate routes on purpose: the
+# router takes the first route that matches, so POST /{flag_id}/activate
+# registered first took POST /evaluate/activate, the evaluation of a flag keyed
+# "activate" (#2413). backend/tests/smoke/test_relay_path_inventory.py fails if
+# one of them is placed above the evaluate routes.
+@router.post(
+    "/{flag_id}/activate",
+    response_model=FeatureFlagRead,
+    summary="Activate feature flag",
+    response_description="Returns the activated feature flag",
+    responses=_ARCHIVED_400,
+)
+async def activate_feature_flag(
+    flag_id: UUID = Path(..., description="The ID of the feature flag to activate"),
+    db: Session = Depends(deps.get_db),
+    current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
+    _skip_cache: None = Depends(_skip_cache_ignored),
+) -> FeatureFlagRead:
+    """
+    Activate a feature flag.
+
+    This endpoint activates a feature flag, changing its status to ACTIVE.
+    Activating a feature flag makes it available for use in applications.
+    An archived flag is refused with 400 and left archived: unarchive it
+    first (`POST /feature-flags/{id}/unarchive`).
+
+    Returns:
+        FeatureFlagRead: The feature flag, now ACTIVE
+
+    Raises:
+        HTTPException 400: The flag is archived
+        HTTPException 403: If the user doesn't have permission to activate this feature flag
+    """
+    # Get feature flag
+    flag = db.query(FeatureFlag).filter(FeatureFlag.id == flag_id).first()
+    if not flag:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Feature flag not found"
+        )
+
+    # Check access permission
+    if not can_act_on_feature_flag(current_user, flag.owner_id, Action.UPDATE):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not enough permissions to activate this feature flag",
+        )
+    # Refused while production requires approval, whatever the status (#2013).
+    refuse_status_change(db, flag.id)
+
+    try:
+        new_status = transition(flag.status, FlagVerb.ON)
+    except ArchivedFlagError:
+        raise _archived_refusal() from None
+
+    # Check if feature flag is already active
+    if flag_status_name(flag.status) == new_status.value:
+        return FeatureFlagRead.model_validate(flag)
+
+    before_audit = audit_snapshot(EntityType.FEATURE_FLAG, flag)
+
+    # Create feature flag service
+    feature_flag_service = FeatureFlagService(db)
+
+    def record(changed: FeatureFlag) -> None:
+        # The entry, in the change's own transaction (#1042).
+        with AuditService.audit_with_change(
+            db,
+            action=ActionType.FEATURE_FLAG_ACTIVATE,
+            entity_type=EntityType.FEATURE_FLAG,
+            entity_id=flag_id,
+        ):
+            old_value, new_value = audit_changes(
+                before_audit, audit_snapshot(EntityType.FEATURE_FLAG, changed)
+            )
+            AuditService.record(
+                db,
+                actor=current_user,
+                action=ActionType.FEATURE_FLAG_ACTIVATE,
+                entity_type=EntityType.FEATURE_FLAG,
+                entity_id=flag_id,
+                entity_name=before_audit["name"],
+                before=old_value,
+                after=new_value,
+            )
+
+    # Activate feature flag
+    try:
+        return feature_flag_service.activate_feature_flag(flag, record=record)
+    except AuditWriteFailed as e:
+        raise unexpected_failure(
+            e,
+            "Feature flag activate",
+            "Could not activate the feature flag",
+            db=db,
+            logger=logger,
+        )
+
+
+@router.post(
+    "/{flag_id}/deactivate",
+    response_model=FeatureFlagRead,
+    summary="Deactivate feature flag",
+    response_description="Returns the deactivated feature flag",
+)
+async def deactivate_feature_flag(
+    flag_id: UUID = Path(..., description="The ID of the feature flag to deactivate"),
+    db: Session = Depends(deps.get_db),
+    current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
+    _skip_cache: None = Depends(_skip_cache_ignored),
+) -> FeatureFlagRead:
+    """
+    Deactivate a feature flag.
+
+    This endpoint deactivates a feature flag, changing its status to INACTIVE.
+    Deactivating a feature flag makes it unavailable for use in applications.
+    An archived flag is already off: it answers 200 and stays archived.
+
+    Returns:
+        FeatureFlagRead: The feature flag, now INACTIVE (or still ARCHIVED)
+
+    Raises:
+        HTTPException 403: If the user doesn't have permission to deactivate this feature flag
+    """
+    # Get feature flag
+    flag = db.query(FeatureFlag).filter(FeatureFlag.id == flag_id).first()
+    if not flag:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Feature flag not found"
+        )
+
+    # Check access permission
+    if not can_act_on_feature_flag(current_user, flag.owner_id, Action.UPDATE):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not enough permissions to deactivate this feature flag",
+        )
+    # Refused while production requires approval, whatever the status (#2013).
+    refuse_status_change(db, flag.id)
+
+    # Already inactive, or archived (which stays archived): nothing to change.
+    if flag_status_name(flag.status) == transition(flag.status, FlagVerb.OFF).value:
+        return FeatureFlagRead.model_validate(flag)
+
+    before_audit = audit_snapshot(EntityType.FEATURE_FLAG, flag)
+
+    # Create feature flag service
+    feature_flag_service = FeatureFlagService(db)
+
+    def record(changed: FeatureFlag) -> None:
+        # The entry, in the change's own transaction (#1042).
+        with AuditService.audit_with_change(
+            db,
+            action=ActionType.FEATURE_FLAG_DEACTIVATE,
+            entity_type=EntityType.FEATURE_FLAG,
+            entity_id=flag_id,
+        ):
+            old_value, new_value = audit_changes(
+                before_audit, audit_snapshot(EntityType.FEATURE_FLAG, changed)
+            )
+            AuditService.record(
+                db,
+                actor=current_user,
+                action=ActionType.FEATURE_FLAG_DEACTIVATE,
+                entity_type=EntityType.FEATURE_FLAG,
+                entity_id=flag_id,
+                entity_name=before_audit["name"],
+                before=old_value,
+                after=new_value,
+            )
+
+    # Deactivate feature flag
+    try:
+        return feature_flag_service.deactivate_feature_flag(flag, record=record)
+    except AuditWriteFailed as e:
+        raise unexpected_failure(
+            e,
+            "Feature flag deactivate",
+            "Could not deactivate the feature flag",
+            db=db,
+            logger=logger,
+        )
+
+
+@router.post(
+    "/{flag_id}/unarchive",
+    response_model=FeatureFlagRead,
+    summary="Unarchive feature flag (beta)",
+    response_description="Returns the feature flag, now INACTIVE",
+    openapi_extra={"x-stability": "beta"},
+)
+async def unarchive_feature_flag(
+    flag_id: UUID = Path(..., description="The ID of the feature flag to unarchive"),
+    db: Session = Depends(deps.get_db),
+    current_user: User = Depends(deps.get_current_active_user),
+    _: User = Depends(deps.require_feature_flag_update),
+) -> FeatureFlagRead:
+    """
+    Unarchive a feature flag (beta).
+
+    An archived flag is retired: it is never served, and every request that
+    would turn it on answers 400. This is the way back. The flag becomes
+    INACTIVE, never ACTIVE, so turning it on is a separate, deliberate step.
+
+    A flag that is not archived is returned unchanged.
+
+    **Permissions**: ADMIN and DEVELOPER may unarchive any flag, and in the full
+    profile so may anyone whose custom role or direct grant gives
+    feature_flag (update); anyone else gets 403.
+
+    Returns:
+        FeatureFlagRead: The feature flag
+
+    Raises:
+        HTTPException 403: If the user doesn't have permission to change this feature flag
+        HTTPException 404: If the feature flag doesn't exist
+    """
+    flag = db.query(FeatureFlag).filter(FeatureFlag.id == flag_id).first()
+    if not flag:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Feature flag not found"
+        )
+
+    if not can_act_on_feature_flag(current_user, flag.owner_id, Action.UPDATE):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not enough permissions to unarchive this feature flag",
+        )
+
+    old_status = flag_status_name(flag.status)
+    new_status = transition(old_status, FlagVerb.UNARCHIVE).value
+    if new_status == old_status:
+        return FeatureFlagRead.model_validate(flag)
+
+    # The change and its entry are committed together, or neither (#1042).
+    try:
+        flag.status = new_status
+        with AuditService.audit_with_change(
+            db,
+            action=ActionType.FEATURE_FLAG_UPDATE,
+            entity_type=EntityType.FEATURE_FLAG,
+            entity_id=flag.id,
+        ):
+            AuditService.record(
+                db,
+                actor=current_user,
+                action=ActionType.FEATURE_FLAG_UPDATE,
+                entity_type=EntityType.FEATURE_FLAG,
+                entity_id=flag.id,
+                entity_name=flag.name,
+                before=_as_audit_text(old_status),
+                after=_as_audit_text(new_status),
+                reason="unarchive",
+            )
+        db.commit()
+        db.refresh(flag)
+    except Exception as e:
+        raise unexpected_failure(
+            e,
+            "Feature flag unarchive",
+            "Could not unarchive the feature flag",
+            db=db,
+            logger=logger,
+        )
+
+    return FeatureFlagRead.model_validate(flag)
 
 
 @router.post(

@@ -433,12 +433,13 @@ def test_the_ruleset_itself_is_always_the_servers_answer(
     assert upstream.requests[0].headers.get_list("x-api-key") == [tools.CLIENT_KEY]
 
 
-def test_a_name_another_route_takes_is_refused_before_any_answer(
+def test_a_flag_keyed_activate_is_answered_from_the_ruleset_on_post_as_on_get(
     relay, upstream, documents, call, tools
 ):
-    """``POST .../evaluate/activate`` is a route of the server's own: even with
-    a flag of that key in the ruleset and a listed key, the relay answers 404
-    and sends nothing."""
+    """A flag keyed ``activate`` is checked like any other key: the server's
+    POST evaluate route takes ``POST .../evaluate/activate`` (#2413), so with
+    the flag in the ruleset and a listed key, the relay answers it itself and
+    sends nothing, as it answers GET."""
     documents.ruleset = {
         "schema": 1,
         "bucketing": "md5-mod100-v1",
@@ -463,9 +464,10 @@ def test_a_name_another_route_takes_is_refused_before_any_answer(
         headers=[("X-API-Key", tools.CLIENT_KEY), ("Content-Type", "application/json")],
         body=b'{"user_id":"u-1"}',
     )
-    assert answer.status == 404
+    assert answer.status == 200, (answer.status, answer.body)
+    assert json.loads(answer.body)["key"] == "activate"
     assert upstream.requests == []
-    assert app.answers.counters.answered_locally == 0
+    assert app.answers.counters.answered_locally == 1
     get = call(
         app,
         "GET",
