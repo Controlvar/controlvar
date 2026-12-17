@@ -20,7 +20,8 @@ against the history plan the journey loaded (#2381).
   ``/safety/feature-flags/{id}/config``,
   ``/audit-logs/entity/feature_flag/{id}``,
   ``/feature-flags/evaluate/{key}``, ``/experiments/?search=``,
-  ``/results/{id}?use_cache=false`` and ``/results/{id}/cuped``. Each
+  ``/results/{id}?use_cache=false``, ``/results/{id}/cuped``,
+  ``/segments?limit=200`` and ``/results/{id}/segments/{segment_id}``. Each
   evaluation is recorded by the server as a flag evaluation (with its
   latency, and a rule match when one matched), as an app's are.
 * **The experiment is found by name, then by key**: the experiments list
@@ -28,12 +29,19 @@ against the history plan the journey loaded (#2381).
   fragment is sent and exactly one listed item must have the key's ``key``.
   None, two or more, or a search that matched more than the page holds,
   exits 2 naming the count; the search alone is never trusted.
+* **A segment is found by name, then by kind**: in one page of the segments
+  list (``SEGMENT_PAGE``, the route's largest), exactly one item must have the
+  row's name, and it must be an ``id_list`` segment. None, two or more, a
+  rules segment, or a full page (the name may be on the next) exits 2 naming
+  the count; an answer that is not a list exits 2 saying so.
 * **Results are read uncached**: ``use_cache=false``, because the server
   keeps a computed answer for 5 minutes while the experiment runs and a day
-  once it is paused, so a cached answer can predate the data. The CUPED route
-  keeps none.
-* **Expected numbers come from the plan**: a moment with a ``results`` or
-  ``cuped`` row needs ``--plan``, the history plan the journey loaded; what
+  once it is paused, so a cached answer can predate the data. The sample
+  ratio check is read from that answer. The CUPED and segment routes keep
+  none.
+* **Expected numbers come from the plan**: a moment with a ``results``,
+  ``cuped``, ``srm`` or ``segment`` row needs ``--plan``, the history plan
+  the journey loaded; what
   the server must answer is computed from it (``journey.expected``) before
   any connection, so a refused plan exits 2 having read nothing.
 * **Paced** under 200 requests a minute (``MIN_INTERVAL``): the checker shares
@@ -49,8 +57,8 @@ against the history plan the journey loaded (#2381).
 
 Exit status: 0 every row passed (or the journey is not applicable on the
 profile, for a stated reason), 1 a row failed, 2 refused (the key, the
-arguments, the ledger, the plan, or no single experiment with the key), 4
-unreachable.
+arguments, the ledger, the plan, no single experiment with the key, or no
+single ID-list segment with a row's name), 4 unreachable.
 
 Imports the library, httpx and the standard library; nothing from ``backend``.
 It puts its own directory on ``sys.path``, so ``python -I`` runs it.
@@ -98,6 +106,10 @@ EVALUATE = "/api/v1/feature-flags/evaluate/{key}"
 EXPERIMENTS = "/api/v1/experiments/"
 RESULTS = "/api/v1/results/{id}"
 CUPED = "/api/v1/results/{id}/cuped"
+SEGMENTS = "/api/v1/segments"
+SEGMENT_RESULTS = "/api/v1/results/{id}/segments/{segment_id}"
+#: The segments one page of the list holds: the route's largest ``limit``.
+SEGMENT_PAGE = 200
 #: An id the checker puts in a path: what the server's UUIDs look like.
 _ID = re.compile(r"[0-9A-Fa-f-]{1,64}")
 #: What a credential may hold: a header value httpx can send as it is.
@@ -109,7 +121,8 @@ class Unreachable(Exception):
 
 
 class NotFound(Exception):
-    """No single experiment has the key's key; the message gives the count."""
+    """No single experiment has the key's key, or no single ID-list segment a
+    row's name; the message gives the count."""
 
 
 class Reader:
@@ -306,6 +319,59 @@ class Reader:
             return experiment_id
         return self._admin(CUPED, CUPED.format(id=experiment_id))
 
+    def segment_id(self, name: str) -> str | journey.Unread:
+        """The id of the one ID-list segment named *name*; ``NotFound`` when
+        the list answers something other than a list, its page holds none or
+        two with that name, the one it holds is a rules segment, or the page
+        is full."""
+        return self._once(f"segment {name}", lambda: self._read_segment(name))
+
+    def _read_segment(self, name: str) -> str | journey.Unread:
+        page = self._admin(SEGMENTS, SEGMENTS, {"limit": str(SEGMENT_PAGE)})
+        if isinstance(page, journey.Unread):
+            return page
+        if not isinstance(page, list):
+            raise NotFound(f"GET {SEGMENTS} answered no list")
+        items = page
+        if len(items) >= SEGMENT_PAGE:
+            raise NotFound(
+                f"GET {SEGMENTS} lists {len(items)} segments, a full page: the one"
+                f" named {name!r} may be on the next"
+            )
+        named = [i for i in items if isinstance(i, dict) and i.get("name") == name]
+        if len(named) != 1:
+            raise NotFound(
+                f"GET {SEGMENTS} lists {len(named)} segments named {name!r};"
+                " exactly one is needed"
+            )
+        (found,) = named
+        if found.get("kind") != "id_list":
+            raise NotFound(
+                f"GET {SEGMENTS} lists 1 segment named {name!r}, of kind"
+                f" {found.get('kind')!r}: results are read for an id_list segment"
+            )
+        segment_id = found.get("id")
+        if not isinstance(segment_id, str) or not _ID.fullmatch(segment_id):
+            return journey.Unread(f"GET {SEGMENTS} answered no segment id")
+        return segment_id
+
+    def segment_results(self, name: str) -> Any:
+        return self._once(
+            f"segment results {name}", lambda: self._read_segment_results(name)
+        )
+
+    def _read_segment_results(self, name: str) -> Any:
+        experiment_id = self.experiment_id()
+        if isinstance(experiment_id, journey.Unread):
+            return experiment_id
+        segment_id = self.segment_id(name)
+        if isinstance(segment_id, journey.Unread):
+            return segment_id
+        return self._admin(
+            SEGMENT_RESULTS,
+            SEGMENT_RESULTS.format(id=experiment_id, segment_id=segment_id),
+        )
+
     def evaluate(self, user: str, context: Mapping[str, Any]) -> Any:
         params = {
             "user_id": user,
@@ -375,6 +441,20 @@ class Reader:
                     body
                     if isinstance(body, journey.Unread)
                     else journey.observe_cuped(body, row)
+                )
+            elif row.kind == "srm":
+                body = self.results()
+                observations[row.id] = (
+                    body
+                    if isinstance(body, journey.Unread)
+                    else journey.observe_srm(body, row)
+                )
+            elif row.kind == "segment":
+                body = self.segment_results(row.fields["segment"])
+                observations[row.id] = (
+                    body
+                    if isinstance(body, journey.Unread)
+                    else journey.observe_segment(body, row)
                 )
             else:
                 observations[row.id] = journey.Unread(
