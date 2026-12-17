@@ -18,6 +18,17 @@ The checker finds the experiment by its name and then its key, reads the
 results uncached, and passes; each product defect (conversions matched by
 ``event_type == "conversion"``, history ignored, a cached answer, a held-out
 user counted) fails a row, and every computed row fails under one.
+
+A third answers a two-arm test's sample ratio check, the segments list and
+one ID-list segment's results, from a plan written here, with its own reading
+of the plan and scipy's chi-square distribution. The checker finds the
+segment by its name, then its kind, in one page of the list, and passes;
+each product defect (the list's check over every assigned user, the whole
+check against 70/30, a held-out user counted, a cached answer, a
+recommendation that ignores a warning, a list counted without its members
+nobody assigned) fails a row, and every one of these rows fails under one.
+None, two, a rules segment, a full page or an answer that is not a list exits
+2 before the segment's results are read.
 """
 
 from __future__ import annotations
@@ -1384,3 +1395,430 @@ def test_the_token_is_still_required_and_goes_only_in_its_header(
     for _, request in server.sent:
         assert TOKEN not in str(request.url)
     assert TOKEN not in out + err
+
+
+# ---------------------------------------------------------------------------
+# A sample ratio check and a saved segment: the list's lookup and its results
+# ---------------------------------------------------------------------------
+
+LANDING = "landing"
+SEGMENT_NAME = "Subscribers"
+SEGMENT_ID = str(uuid.uuid5(uuid.NAMESPACE_URL, "journey-check:segment"))
+DECOY_SEGMENT_ID = str(uuid.uuid5(uuid.NAMESPACE_URL, "journey-check:old-segment"))
+RULES_SEGMENT_ID = str(uuid.uuid5(uuid.NAMESPACE_URL, "journey-check:rules-segment"))
+VARIANT_IDS = {
+    arm: str(uuid.uuid5(uuid.NAMESPACE_URL, f"journey-check:{arm}"))
+    for arm in ("control", "redesign")
+}
+SPLIT_KEY_TEXT = f"""
+journey = "landing-split"
+app = "shoplab"
+title = "A landing page, as the checker reads its split"
+applies_to = ["core", "full"]
+features = ["sample ratio", "segment results"]
+
+[experiment]
+key = "{LANDING}"
+search = "Landing"
+confidence_level = 0.95
+correction_method = "none"
+
+[planted]
+scenario = "landing"
+seed = 1
+days = 2
+
+[[moment]]
+name = "frozen"
+source = "api"
+
+[[moment.row]]
+id = "frozen.srm"
+kind = "srm"
+feature = "sample ratio"
+tolerance = 1e-12
+control = "control"
+treatment = "redesign"
+allocation = [50, 50]
+
+[[moment.row]]
+id = "frozen.list"
+kind = "segment"
+feature = "segment results"
+tolerance = 1e-12
+segment = "{SEGMENT_NAME}"
+members_event = "signup"
+control = "control"
+treatment = "redesign"
+allocation = [50, 50]
+recommendation = "INCONCLUSIVE"
+"""
+SPLIT_ROWS = {"frozen.srm", "frozen.list"}
+#: Defects in what the server computes, each fails a row of the split key.
+SPLIT_DEFECTS = (
+    "the list's check over every assigned user",
+    "the whole check against 70/30",
+    "a held-out user counted",
+    "a cached answer",
+    "a recommendation that ignores a warning",
+    "a list counted without its members nobody assigned",
+)
+
+
+def _landing_plan() -> str:
+    """1,010 users in control and 990 in redesign; 80 and 140 of them sign up
+    after their assignment, and 5 users the experiment never assigned sign
+    up too (an untagged event): a list of 225."""
+    at, later = "2026-01-05T10:00:00+00:00", "2026-01-05T10:05:00+00:00"
+    records: list[dict[str, Any]] = []
+    for variant, count, signers in (("control", 1010, 80), ("redesign", 990, 140)):
+        for n in range(count):
+            user = f"{variant}-{n:04d}"
+            records.append(
+                {
+                    "v": 1,
+                    "kind": "assign",
+                    "user": user,
+                    "exp": LANDING,
+                    "variant": variant,
+                    "at": at,
+                    "context": {},
+                }
+            )
+            if n < signers:
+                records.append(
+                    {
+                        "v": 1,
+                        "kind": "event",
+                        "user": user,
+                        "exp": LANDING,
+                        "name": "signup",
+                        "value": None,
+                        "at": later,
+                    }
+                )
+    records += [
+        {
+            "v": 1,
+            "kind": "event",
+            "user": f"outside-{n}",
+            "exp": None,
+            "name": "signup",
+            "value": None,
+            "at": later,
+        }
+        for n in range(5)
+    ]
+    head = {
+        "v": 1,
+        "kind": "start",
+        "app": "shoplab",
+        "scenario": "landing",
+        "seed": 1,
+        "generated_at": "2026-12-12T00:00:00+00:00",
+        "day0": "2026-01-05",
+        "days": 2,
+    }
+    counts = {k: sum(r["kind"] == k for r in records) for k in ("assign", "event")}
+    end = {"v": 1, "kind": "end", "counts": {**counts, "history_only": 0}}
+    return "".join(json.dumps(r) + "\n" for r in (head, *records, end))
+
+
+def _landing_reading(text: str) -> tuple[dict[str, str], set[str]]:
+    """Each assigned user's variant, and the list (everyone with a signup),
+    read here on their own."""
+    records = [json.loads(line) for line in text.splitlines() if line.strip()]
+    assigned = {
+        r["user"]: r["variant"]
+        for r in records
+        if r["kind"] == "assign" and r["exp"] == LANDING
+    }
+    members = {
+        r["user"] for r in records if r["kind"] == "event" and r["name"] == "signup"
+    }
+    return assigned, members
+
+
+def _chi_square(counts: dict[str, int], shares: dict[str, float]) -> dict[str, Any]:
+    """The server's sample ratio check, with scipy's chi-square
+    distribution: counts and expectations keyed by variant id."""
+    total = sum(counts.values())
+    expected = {v: total * s / sum(shares.values()) for v, s in shares.items()}
+    statistic = sum((counts[v] - e) ** 2 / e for v, e in expected.items())
+    p = float(stats.chi2.sf(statistic, len(shares) - 1))
+    return {
+        "chi2": statistic,
+        "p_value": p,
+        "warning": p < 0.001,
+        "expected": {VARIANT_IDS[v]: e for v, e in expected.items()},
+        "observed": {VARIANT_IDS[v]: c for v, c in counts.items()},
+    }
+
+
+def _per_arm(assigned: dict[str, str]) -> dict[str, int]:
+    return {arm: sum(v == arm for v in assigned.values()) for arm in VARIANT_IDS}
+
+
+def _metrics(counts: dict[str, int]) -> list[dict[str, Any]]:
+    return [
+        {
+            "metric_name": "Signup",
+            "variants": [
+                {
+                    "variant_id": VARIANT_IDS[arm],
+                    "variant_name": arm,
+                    "sample_size": counts[arm],
+                }
+                for arm in VARIANT_IDS
+            ],
+        }
+    ]
+
+
+@dataclass
+class SplitServer:
+    """The experiments list, ``/results`` (its ``srm``), the segments list
+    and one ID-list segment's results for the landing plan. ``segments`` is
+    what the list answers; a ``/results`` read without ``use_cache=false``
+    gets the cached answer."""
+
+    clock: Clock
+    assigned: dict[str, str]
+    members: set[str]
+    defect: str | None = None
+    segments: Any = field(
+        default_factory=lambda: [
+            {"id": DECOY_SEGMENT_ID, "name": "Subscribers (old)", "kind": "id_list"},
+            {"id": RULES_SEGMENT_ID, "name": "Subscribers by rule", "kind": "rules"},
+            {"id": SEGMENT_ID, "name": SEGMENT_NAME, "kind": "id_list"},
+        ]
+    )
+    sent: list[tuple[float, httpx.Request]] = field(default_factory=list)
+
+    def _assigned(self, *, cached: bool) -> dict[str, str]:
+        assigned = dict(self.assigned)
+        if cached or self.defect == "a cached answer":
+            # Computed before the last users' rows were in.
+            assigned = {u: assigned[u] for u in sorted(assigned)[:-25]}
+        if self.defect == "a held-out user counted":
+            assigned["held-out-1"] = "control"
+        return assigned
+
+    def _whole(self, assigned: dict[str, str]) -> dict[str, Any]:
+        shares = (
+            {"control": 70, "redesign": 30}
+            if self.defect == "the whole check against 70/30"
+            else {"control": 50, "redesign": 50}
+        )
+        return _chi_square(_per_arm(assigned), shares)
+
+    def results(self, *, cached: bool) -> dict[str, Any]:
+        assigned = self._assigned(cached=cached)
+        return {
+            "experiment_id": EXPERIMENT_ID,
+            "metrics": _metrics(_per_arm(assigned)),
+            "srm": self._whole(assigned),
+        }
+
+    def segment(self) -> dict[str, Any]:
+        assigned = self._assigned(cached=False)
+        whole = self._whole(assigned)
+        inside = {u: v for u, v in assigned.items() if u in self.members}
+        if self.defect == "the list's check over every assigned user":
+            inside = assigned
+        srm = _chi_square(_per_arm(inside), {"control": 50, "redesign": 50})
+        member_count = len(self.members)
+        if self.defect == "a list counted without its members nobody assigned":
+            member_count = len(self.members & set(assigned))
+        warned = srm["warning"] or whole["warning"]
+        recommendation = "INCONCLUSIVE" if warned else "CONTINUE_TESTING"
+        if self.defect == "a recommendation that ignores a warning":
+            recommendation = "CONTINUE_TESTING"
+        return {
+            "experiment_id": EXPERIMENT_ID,
+            "status": "paused",
+            "metrics": _metrics(_per_arm(inside)),
+            "summary": {"recommendation": recommendation},
+            "srm": srm,
+            "segment": {
+                "id": SEGMENT_ID,
+                "name": SEGMENT_NAME,
+                "kind": "id_list",
+                "status": "active",
+                "membership": "current",
+                "member_count": member_count,
+                "experiment_users": len(assigned),
+                "experiment_srm_warning": whole["warning"],
+            },
+            "is_exploratory": True,
+        }
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.sent.append((self.clock.now, request))
+        if request.headers.get("Authorization") != f"Bearer {TOKEN}":
+            return httpx.Response(401, json={"detail": "Not authenticated"})
+        path, params = request.url.path, request.url.params
+        if path == journey_check.EXPERIMENTS:
+            listed = [{"id": EXPERIMENT_ID, "key": LANDING, "name": "Landing page"}]
+            return httpx.Response(200, json={"items": listed, "total": 1})
+        if path == journey_check.RESULTS.format(id=EXPERIMENT_ID):
+            cached = params.get("use_cache") != "false"
+            return httpx.Response(200, json=self.results(cached=cached))
+        if path == journey_check.SEGMENTS:
+            return httpx.Response(200, json=self.segments)
+        if path == journey_check.SEGMENT_RESULTS.format(
+            id=EXPERIMENT_ID, segment_id=SEGMENT_ID
+        ):
+            return httpx.Response(200, json=self.segment())
+        return httpx.Response(404, json={"detail": "Segment not found"})
+
+    def paths(self) -> list[str]:
+        return [request.url.path for _, request in self.sent]
+
+
+@pytest.fixture(scope="module")
+def landing_plan() -> str:
+    return _landing_plan()
+
+
+@pytest.fixture
+def split_files(tmp_path, landing_plan) -> tuple[str, str]:
+    key = tmp_path / "landing.toml"
+    key.write_text(SPLIT_KEY_TEXT, encoding="utf-8")
+    plan = tmp_path / "landing.jsonl"
+    plan.write_text(landing_plan, encoding="utf-8")
+    return str(key), str(plan)
+
+
+def _split_server(clock: Clock, plan: str, **changes: Any) -> SplitServer:
+    assigned, members = _landing_reading(plan)
+    return SplitServer(clock, assigned, members, **changes)
+
+
+READS = [
+    journey_check.EXPERIMENTS,
+    journey_check.RESULTS.format(id=EXPERIMENT_ID),
+    journey_check.SEGMENTS,
+    journey_check.SEGMENT_RESULTS.format(id=EXPERIMENT_ID, segment_id=SEGMENT_ID),
+]
+
+
+def test_the_split_key_passes_an_honest_server_finding_the_list_by_name_then_kind(
+    clock, landing_plan, split_files
+):
+    """The list's first item has another name and its second is a rules
+    segment; its 225 members include 5 nobody assigned, whom the check does
+    not count, and its 220 assigned members are not all 2,000 users."""
+    server = _split_server(clock, landing_plan)
+    code, out, err = run_experiment(server, split_files)
+    assert (code, err) == (0, ""), out + err
+    assert out.splitlines()[-2:] == ["2 of 2 assertions passed", "PASS"]
+    assert server.paths() == READS
+    params = {r.url.path: dict(r.url.params) for _, r in server.sent}
+    assert params[READS[1]] == {"use_cache": "false"}
+    assert params[READS[2]] == {"limit": "200"}
+    assert params[READS[3]] == {}
+    assert {request.method for _, request in server.sent} == {"GET"}
+    assert all("X-API-Key" not in request.headers for _, request in server.sent)
+    times = [at for at, _ in server.sent]
+    gaps = [later - earlier for earlier, later in zip(times, times[1:])]
+    assert min(gaps) >= journey_check.MIN_INTERVAL - 1e-9
+
+
+def _split_failures(plan: str, defect: str | None, clock: Clock) -> set[str]:
+    key = journey.loads(SPLIT_KEY_TEXT)
+    moment = key.moment("frozen")
+    want = journey.expected(key, moment, plan.splitlines())
+    server = _split_server(clock, plan, defect=defect)
+    with httpx.Client(base_url=DEAD_URL, transport=httpx.MockTransport(server)) as c:
+        reader = journey_check.Reader(
+            c,
+            None,
+            token=TOKEN,
+            api_key="",
+            experiment=key.experiment,
+            clock=clock.time,
+            sleep=clock.sleep,
+        )
+        observations = reader.observe(moment)
+    report = journey.judge(
+        key, moment, observations, profile="core", expected_values=want
+    )
+    return {v.row_id for v in report.verdicts if not v.passed}
+
+
+def test_each_split_defect_fails_a_row_and_every_split_row_fails_once(
+    clock, landing_plan
+):
+    assert _split_failures(landing_plan, None, clock) == set()
+    moved = {
+        defect: _split_failures(landing_plan, defect, clock) for defect in SPLIT_DEFECTS
+    }
+    assert all(moved.values()), moved
+    assert set().union(*moved.values()) == SPLIT_ROWS, moved
+    assert moved["the list's check over every assigned user"] == {"frozen.list"}
+    assert moved["the whole check against 70/30"] == SPLIT_ROWS
+    assert moved["a recommendation that ignores a warning"] == {"frozen.list"}
+
+
+@pytest.mark.parametrize("defect", SPLIT_DEFECTS)
+def test_the_checker_fails_on_each_split_defect(
+    clock, landing_plan, split_files, defect
+):
+    server = _split_server(clock, landing_plan, defect=defect)
+    code, out, _ = run_experiment(server, split_files)
+    assert code == 1, out
+    assert out.splitlines()[-1] == "FAIL"
+
+
+def _segment(name: str, kind: str = "id_list", sid: str = SEGMENT_ID) -> dict:
+    return {"id": sid, "name": name, "kind": kind}
+
+
+@pytest.mark.parametrize(
+    "segments,message",
+    [
+        (
+            [_segment("Subscribers (old)", sid=DECOY_SEGMENT_ID)],
+            "lists 0 segments named 'Subscribers'; exactly one is needed",
+        ),
+        ([], "lists 0 segments named 'Subscribers'"),
+        (
+            [_segment(SEGMENT_NAME, sid=DECOY_SEGMENT_ID), _segment(SEGMENT_NAME)],
+            "lists 2 segments named 'Subscribers'",
+        ),
+        (
+            [_segment(SEGMENT_NAME, kind="rules")],
+            "lists 1 segment named 'Subscribers', of kind 'rules'",
+        ),
+        (
+            [_segment(SEGMENT_NAME)]
+            + [
+                _segment(f"List {n}", sid=str(uuid.uuid5(uuid.NAMESPACE_URL, str(n))))
+                for n in range(journey_check.SEGMENT_PAGE - 1)
+            ],
+            "lists 200 segments, a full page",
+        ),
+        (
+            {"items": [_segment(SEGMENT_NAME)]},
+            "GET /api/v1/segments answered no list",
+        ),
+    ],
+    ids=[
+        "only another name",
+        "nothing",
+        "the name twice",
+        "a rules segment",
+        "a full page",
+        "not a list",
+    ],
+)
+def test_no_single_id_list_segment_with_the_name_exits_2_naming_the_count(
+    clock, landing_plan, split_files, segments, message
+):
+    server = _split_server(clock, landing_plan, segments=segments)
+    code, out, err = run_experiment(server, split_files)
+    assert (code, out) == (2, "")
+    assert message in err
+    # The segment's results are never read.
+    assert server.paths() == READS[:3]

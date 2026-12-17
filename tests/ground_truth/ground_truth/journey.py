@@ -22,11 +22,11 @@ its rows (``[[moment.row]]``).
 
 Every row has an ``id``, a ``kind``, the ``feature`` it asserts, a
 ``tolerance`` and its kind's fields. The tolerance is ``"exact"``; a
-``results`` or ``cuped`` row may instead give a number above 0 and at most
-``MAX_TOLERANCE`` (1e-6), within which each computed number must lie,
-relative to the larger of 1 and the expected value (counts, flags and names
-stay exact). Below 1 it is therefore absolute, and cannot tell apart values
-smaller than itself (``near``). The kinds:
+``results``, ``cuped``, ``srm`` or ``segment`` row may instead give a number
+above 0 and at most ``MAX_TOLERANCE`` (1e-6), within which each computed
+number must lie, relative to the larger of 1 and the expected value (counts,
+flags and names stay exact). Below 1 it is therefore absolute, and cannot
+tell apart values smaller than itself (``near``). The kinds:
 
 * ``flag``: ``status``, ``rollout_percentage`` and ``rules``, the targeting
   rules as groups of ``[attribute, operator, value]`` conditions (groups joined
@@ -56,24 +56,41 @@ smaller than itself (``near``). The kinds:
   ``treatment`` against ``control``, with ``event`` the outcome's event and
   ``covariate_event`` the history's, read over ``lookback_days``: every
   number of the comparison, its ``unavailable_reason``, the two sample sizes,
-  and the response's confidence level, correction and lookback.
+  and the response's confidence level, correction and lookback;
+* ``srm``: the sample ratio check of ``GET /results/{id}?use_cache=false``
+  (its ``srm``), ``treatment`` against ``control`` under ``allocation`` (the
+  two variants' traffic allocations, control first): each arm's ``observed``
+  assignments, the check's ``p_value`` and its ``warning`` (p below 0.001,
+  ``SRM_THRESHOLD``);
+* ``segment``: what ``GET /results/{id}/segments/{segment_id}`` answers for
+  the ID-list segment named ``segment``, whose members are the users of the
+  plan with a ``members_event`` event: the list's ``member_count``, the
+  experiment's users, the whole experiment's warning, ``is_exploratory``, the
+  sample ratio check of the members assigned (each arm's ``observed``, the
+  ``p_value`` and the ``warning``) and the summary's ``recommendation``, the
+  key's literal: under a warning of either check it must be ``INCONCLUSIVE``,
+  as the product makes it, or the row fails.
 
-A ``results`` or ``cuped`` row holds no numbers: what the server must answer
-is computed from the history plan the journey loaded (``expected``), with
-``reference`` (the difference and Fisher's p by ``reference.compare``, a
-proportion's interval by ``reference.newcombe_interval``, a mean's by
-``reference.welch``) and ``cuped``. The plan is read as the loader writes it:
-each ``assign`` line is one user's assignment, each ``event`` line with an
-``exp`` is tagged with that experiment, and a line with ``exp`` null is
-untagged history. A metric's conversion window is not modelled.
+A computed row (``results``, ``cuped``, ``srm`` or ``segment``) holds no
+numbers: what the server must answer is computed from the history plan the
+journey loaded (``expected``), with ``reference`` (the difference and Fisher's
+p by ``reference.compare``, a proportion's interval by
+``reference.newcombe_interval``, a mean's by ``reference.welch``, a sample
+ratio check's p by ``reference.srm_p``) and ``cuped``. The plan is read as the
+loader writes it: each ``assign`` line is one user's assignment, each
+``event`` line with an ``exp`` is tagged with that experiment, and a line with
+``exp`` null is untagged history. A metric's conversion window is not
+modelled. A sample ratio check reads two variants: a plan that assigns a
+third is refused.
 
 ``load`` refuses a key that could pass while asserting nothing: an unknown
 field at any level, no moments or a moment with no rows, a declared feature no
 row asserts or a row asserting an undeclared one, a row with no tolerance or
 one outside its bound, duplicate ids, an unknown kind, a reason outside the
-three, a key that reads both a flag and an experiment or neither, and a row
+three, a key that reads both a flag and an experiment or neither, a row
 of a kind the key cannot read (a flag row in an experiment's key, a
-``results`` row in a flag's). ``judge`` prints
+``results`` row in a flag's), an allocation that is not two numbers above 0,
+and a recommendation the product never answers. ``judge`` prints
 PASS or FAIL per row with the field that differs and "N of N assertions"; a
 moment with nothing judged fails, and so does a profile the journey does not
 apply to, unless ``not_applicable`` gives the reason (then it is counted apart,
@@ -105,7 +122,14 @@ SOURCES = ("api", "plan")
 TOLERANCES = ("exact",)
 #: The kinds whose expected values are computed from the plan, and so may
 #: take a numeric tolerance.
-COMPUTED_KINDS = ("results", "cuped")
+COMPUTED_KINDS = ("results", "cuped", "srm", "segment")
+#: A sample ratio check warns below this p-value (docs/guides/user-guide.md,
+#: "Sample Ratio Check", :332).
+SRM_THRESHOLD = 0.001
+#: The recommendations the results answer (docs/guides/user-guide.md:313),
+#: and the one a sample ratio warning makes (:333).
+RECOMMENDATIONS = ("SHIP_VARIANT", "KEEP_CONTROL", "CONTINUE_TESTING", "INCONCLUSIVE")
+SRM_RECOMMENDATION = "INCONCLUSIVE"
 #: The widest numeric tolerance a computed row may give.
 MAX_TOLERANCE = 1e-6
 #: The metric types a ``results`` row reads, and how each is analysed.
@@ -157,6 +181,15 @@ def _is_table(value: Any) -> bool:
 
 def _is_scalar(value: Any) -> bool:
     return isinstance(value, (str, bool)) or _is_number(value)
+
+
+def _is_allocation(value: Any) -> bool:
+    """Two traffic allocations above 0, the control's first."""
+    return (
+        isinstance(value, list)
+        and len(value) == 2
+        and all(_is_number(v) and v > 0 for v in value)
+    )
 
 
 def _is_rules(value: Any) -> bool:
@@ -215,6 +248,15 @@ KINDS: Mapping[str, Mapping[str, Any]] = {
         "control": _is_text,
         "treatment": _is_text,
     },
+    "srm": {"control": _is_text, "treatment": _is_text, "allocation": _is_allocation},
+    "segment": {
+        "segment": _is_text,
+        "members_event": _is_text,
+        "control": _is_text,
+        "treatment": _is_text,
+        "allocation": _is_allocation,
+        "recommendation": _is_text,
+    },
 }
 #: The kinds a moment of each source may hold.
 SOURCE_KINDS = {
@@ -226,6 +268,8 @@ SOURCE_KINDS = {
         "evaluate",
         "results",
         "cuped",
+        "srm",
+        "segment",
     ),
     "plan": ("plan_share",),
 }
@@ -297,6 +341,18 @@ JUDGED: Mapping[str, tuple[str, ...]] = {
         *CUPED_NUMBERS,
         "is_significant",
         "unavailable_reason",
+    ),
+    "srm": ("control_observed", "treatment_observed", "p_value", "warning"),
+    "segment": (
+        "member_count",
+        "experiment_users",
+        "experiment_srm_warning",
+        "is_exploratory",
+        "control_observed",
+        "treatment_observed",
+        "p_value",
+        "warning",
+        "recommendation",
     ),
 }
 ROW_FIELDS = ("id", "kind", "feature", "tolerance")
@@ -574,6 +630,11 @@ def _row(moment: str, source: str, data: Any, planted: Planted | None) -> Row:
         )
     if kind == "cuped" and not 1 <= fields["lookback_days"] <= 90:
         raise JourneyRefused(f"{where}: 'lookback_days' is from 1 to 90")
+    if kind == "segment" and fields["recommendation"] not in RECOMMENDATIONS:
+        raise JourneyRefused(
+            f"{where}: recommendation {fields['recommendation']!r} is not one of"
+            f" {', '.join(RECOMMENDATIONS)}"
+        )
     if kind in COMPUTED_KINDS and fields["control"] == fields["treatment"]:
         raise JourneyRefused(f"{where}: the treatment is the control")
     return Row(row_id, kind, feature, tolerance, fields)
@@ -851,6 +912,15 @@ class PlanExperiment:
             )
         return sorted(self.assigned[variant])
 
+    def members(self, event: str) -> set[str]:
+        """The users of the plan with an *event* event, tagged or not and
+        assigned or not: an ID list made from the plan's signers."""
+        return {
+            user
+            for user, events in self.events.items()
+            if any(name == event for name, _ in events)
+        }
+
     def per_user(self, variant: str, event: str, metric_type: str) -> list[float]:
         """Each assigned user's value: for a ``conversion`` metric 1 if they
         have an *event* tagged with the experiment, else 0; for ``count`` the
@@ -1064,20 +1134,102 @@ def expected_cuped(
     return found
 
 
+def _two_arms(plan: PlanExperiment, row: Row) -> tuple[list[str], list[str]]:
+    """The users of the row's control and treatment; refused when the plan
+    assigns nobody to either, or assigns a third variant (the check would
+    count it)."""
+    f = row.fields
+    others = [v for v in plan.variants(f["control"]) if v != f["treatment"]][1:]
+    treatment = plan._users(f["treatment"])
+    if others:
+        raise JourneyRefused(
+            f"row {row.id!r} checks the split of {f['control']!r} and"
+            f" {f['treatment']!r}, but the plan also assigns"
+            f" {', '.join(repr(v) for v in others)}"
+        )
+    return plan._users(f["control"]), treatment
+
+
+def _split(control: int, treatment: int, allocation: Sequence[float]) -> dict[str, Any]:
+    """A sample ratio check of *control* and *treatment* users against
+    *allocation*: Pearson's chi-square (``reference.srm_p``), warning below
+    ``SRM_THRESHOLD``."""
+    p_value = reference.srm_p([control, treatment], allocation)
+    return {
+        "control_observed": control,
+        "treatment_observed": treatment,
+        "p_value": p_value,
+        "warning": None if p_value is None else p_value < SRM_THRESHOLD,
+    }
+
+
+def expected_srm(
+    plan: PlanExperiment, row: Row, experiment: Experiment
+) -> dict[str, Any]:
+    """What ``GET /results/{id}``'s ``srm`` must answer for an ``srm`` row:
+    the plan's assignments per arm against the row's allocation."""
+    control, treatment = _two_arms(plan, row)
+    return _split(len(control), len(treatment), row.fields["allocation"])
+
+
+def expected_segment(
+    plan: PlanExperiment, row: Row, experiment: Experiment
+) -> dict[str, Any]:
+    """What ``GET /results/{id}/segments/{segment_id}`` must answer for a
+    ``segment`` row. The list holds the plan's users with a
+    ``members_event`` event; its check counts the members assigned to each
+    arm, never the members who are not and never the assigned users who are
+    not members. Refused when the list would be empty or none of it is
+    assigned: the check is then not defined."""
+    f = row.fields
+    control, treatment = _two_arms(plan, row)
+    members = plan.members(f["members_event"])
+    if not members:
+        raise JourneyRefused(
+            f"row {row.id!r}: no user of the plan has a {f['members_event']!r}"
+            " event, so the list would be empty"
+        )
+    inside = _split(
+        len(members.intersection(control)),
+        len(members.intersection(treatment)),
+        f["allocation"],
+    )
+    if inside["p_value"] is None:
+        raise JourneyRefused(
+            f"row {row.id!r}: no member of the list is assigned to"
+            f" {f['control']!r} or {f['treatment']!r}"
+        )
+    whole = _split(len(control), len(treatment), f["allocation"])
+    return {
+        "member_count": len(members),
+        "experiment_users": len(control) + len(treatment),
+        "experiment_srm_warning": whole["warning"],
+        "is_exploratory": True,
+        **inside,
+        "recommendation": f["recommendation"],
+    }
+
+
+#: How each computed kind's expected answer is computed.
+EXPECTED = {
+    "results": expected_results,
+    "cuped": expected_cuped,
+    "srm": expected_srm,
+    "segment": expected_segment,
+}
+
+
 def expected(key: Key, moment: Moment, lines: Iterable[str]) -> dict[str, Any]:
-    """Row id -> what the server must answer, for each ``results`` and
-    ``cuped`` row of *moment*, computed from the history plan *lines*."""
+    """Row id -> what the server must answer, for each computed row
+    (``COMPUTED_KINDS``) of *moment*, computed from the history plan
+    *lines*."""
     rows = [r for r in moment.rows if r.kind in COMPUTED_KINDS]
     if not rows:
         return {}
     if key.experiment is None:
         raise JourneyRefused("the key reads no experiment")
     plan = plan_experiment(lines, key.experiment.key, expect=key.plan_start())
-    found = {}
-    for row in rows:
-        compute = expected_results if row.kind == "results" else expected_cuped
-        found[row.id] = compute(plan, row, key.experiment)
-    return found
+    return {row.id: EXPECTED[row.kind](plan, row, key.experiment) for row in rows}
 
 
 # -- what the server answered -------------------------------------------------
@@ -1296,6 +1448,68 @@ def observe_cuped(body: Any, row: Row) -> Mapping[str, Any] | Unread:
     }
 
 
+def _observed_split(body: Mapping[str, Any], row: Row) -> Mapping[str, Any] | Unread:
+    """The ``srm`` block of a results answer, for the row's two arms: its
+    ``observed`` counts are keyed by variant id, so each arm's id is read
+    from the answer's metrics, where each variant has its name and id. A
+    null block reads as nulls, which no expected check equals."""
+    ids: dict[str, set[str]] = {}
+    for metric in _named(body.get("metrics")):
+        for variant in _named(metric.get("variants")):
+            name = variant.get("variant_name")
+            if _is_text(name):
+                ids.setdefault(name, set()).add(str(variant.get("variant_id")))
+    found = {}
+    for arm in ("control", "treatment"):
+        name = row.fields[arm]
+        known = ids.get(name, set())
+        if len(known) != 1:
+            return Unread(f"the results give {len(known)} ids for variant {name!r}")
+        (found[arm],) = known
+    srm = body.get("srm") if isinstance(body.get("srm"), dict) else {}
+    observed = srm.get("observed") if isinstance(srm.get("observed"), dict) else {}
+    return {
+        "control_observed": observed.get(found["control"]),
+        "treatment_observed": observed.get(found["treatment"]),
+        "p_value": srm.get("p_value"),
+        "warning": srm.get("warning"),
+    }
+
+
+def observe_srm(body: Any, row: Row) -> Mapping[str, Any] | Unread:
+    """An ``srm`` row's fields from ``GET /results/{id}``: its sample ratio
+    check."""
+    if not isinstance(body, dict):
+        return Unread("the results answered no object")
+    return _observed_split(body, row)
+
+
+def observe_segment(body: Any, row: Row) -> Mapping[str, Any] | Unread:
+    """A ``segment`` row's fields from ``GET /results/{id}/segments/{id}``:
+    the list's counts, the whole experiment's warning, the members' sample
+    ratio check and the summary's recommendation."""
+    if not isinstance(body, dict):
+        return Unread("the segment's results answered no object")
+    segment = body.get("segment") if isinstance(body.get("segment"), dict) else {}
+    if segment.get("name") != row.fields["segment"]:
+        return Unread(
+            f"the segment's results are for {segment.get('name')!r}, not"
+            f" {row.fields['segment']!r}"
+        )
+    split = _observed_split(body, row)
+    if isinstance(split, Unread):
+        return split
+    summary = body.get("summary") if isinstance(body.get("summary"), dict) else {}
+    return {
+        "member_count": segment.get("member_count"),
+        "experiment_users": segment.get("experiment_users"),
+        "experiment_srm_warning": segment.get("experiment_srm_warning"),
+        "is_exploratory": body.get("is_exploratory"),
+        **split,
+        "recommendation": summary.get("recommendation"),
+    }
+
+
 def observe_plan(
     moment: Moment, shares: Sequence[tuple[int, int, int]]
 ) -> dict[str, Mapping[str, Any]]:
@@ -1389,9 +1603,9 @@ def judge_row(
     observation: Mapping[str, Any] | Unread,
     expected: Mapping[str, Any] | None = None,
 ) -> Verdict:
-    """*row* against what the server answered. A ``results`` or ``cuped``
-    row is judged against *expected* (``expected``'s answer for it), every
-    other row against its own fields."""
+    """*row* against what the server answered. A computed row
+    (``COMPUTED_KINDS``) is judged against *expected* (``expected``'s answer
+    for it), every other row against its own fields."""
     if isinstance(observation, Unread):
         return Verdict(row.id, (observation.reason,))
     if row.kind in COMPUTED_KINDS:
@@ -1409,6 +1623,15 @@ def judge_row(
         for name in judged_fields(row)
         if not near(want.get(name), observation.get(name), row.tolerance)
     )
+    literal = row.fields.get("recommendation")
+    warned = want.get("warning") is True or want.get("experiment_srm_warning") is True
+    if row.kind == "segment" and warned and literal != SRM_RECOMMENDATION:
+        # Whatever the server says: under a warning the product's rule
+        # makes it INCONCLUSIVE, so a key saying otherwise is wrong.
+        problems += (
+            f"recommendation {literal!r} under a sample ratio warning: the key"
+            f" must say {SRM_RECOMMENDATION}",
+        )
     return Verdict(row.id, problems)
 
 

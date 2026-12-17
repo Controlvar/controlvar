@@ -9,6 +9,13 @@ and then it is counted apart; a daily moment whose live tail spans two UTC
 dates fails every row rather than judge it. ``flag_answer`` and
 ``plan_adoption`` are held to small cases here, and to the version-gated
 rollout's key in ``test_journey_rollout_key.py``. No product code, no network.
+
+A sample ratio check (``srm``) and a saved segment's results (``segment``) are
+computed from the plan: the whole check counts every assigned user, the list's
+counts its members who are assigned and nobody else, a warning is a p-value
+below 0.001, and a key that says anything but INCONCLUSIVE under a warning
+fails whatever the server says. The p-values are held to a chi-square written
+here from ``erfc``.
 """
 
 from __future__ import annotations
@@ -16,6 +23,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import json
+import math
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
@@ -1053,3 +1061,392 @@ def test_a_control_the_plan_assigns_nobody_to_is_refused(kind):
     lines = _shop_plan(_shop_assign("u1", "a", T0), _shop_assign("u2", "b", T0))
     with pytest.raises(journey.JourneyRefused, match="assigns nobody to variant 'A'"):
         journey.expected(key, key.moment("frozen"), lines)
+
+
+# ---------------------------------------------------------------------------
+# The sample ratio check and a saved segment's results
+# ---------------------------------------------------------------------------
+
+
+def split_key() -> dict[str, Any]:
+    """An experiment's key with one moment holding an srm row and a segment
+    row."""
+    key = experiment_key()
+    key["features"] = ["sample ratio", "segment results"]
+    key["moment"][0]["row"] = [
+        {
+            "id": "frozen.srm",
+            "kind": "srm",
+            "feature": "sample ratio",
+            "tolerance": 1e-12,
+            "control": "a",
+            "treatment": "b",
+            "allocation": [50, 50],
+        },
+        {
+            "id": "frozen.list",
+            "kind": "segment",
+            "feature": "segment results",
+            "tolerance": 1e-12,
+            "segment": "Subscribers",
+            "members_event": "signup",
+            "control": "a",
+            "treatment": "b",
+            "allocation": [50, 50],
+            "recommendation": "INCONCLUSIVE",
+        },
+    ]
+    return key
+
+
+def _srm_row(key: dict) -> dict:
+    return key["moment"][0]["row"][0]
+
+
+def _segment_row(key: dict) -> dict:
+    return key["moment"][0]["row"][1]
+
+
+def _from_the_plan(key: dict) -> None:
+    key["moment"][0]["source"] = "plan"
+
+
+SPLIT_REFUSALS = [
+    (
+        "one allocation",
+        _set(_srm_row, "allocation", [100]),
+        "row 'frozen.srm': 'allocation' is not what it must be",
+    ),
+    (
+        "three allocations",
+        _set(_srm_row, "allocation", [30, 30, 40]),
+        "'allocation' is not what it must be",
+    ),
+    (
+        "an allocation of 0",
+        _set(_segment_row, "allocation", [0, 100]),
+        "row 'frozen.list': 'allocation' is not what it must be",
+    ),
+    (
+        "an allocation in words",
+        _set(_srm_row, "allocation", "50/50"),
+        "'allocation' is not what it must be",
+    ),
+    (
+        "an allocation that is true",
+        _set(_srm_row, "allocation", [True, 1]),
+        "'allocation' is not what it must be",
+    ),
+    (
+        "a recommendation the product never answers",
+        _set(_segment_row, "recommendation", "SHIP"),
+        "recommendation 'SHIP' is not one of SHIP_VARIANT, KEEP_CONTROL,",
+    ),
+    ("an srm row with no tolerance", _drop(_srm_row, "tolerance"), "no tolerance"),
+    (
+        "a p-value tolerance above 1e-6",
+        _set(_segment_row, "tolerance", 1e-5),
+        "tolerance 1e-05 is 'exact' or a number above 0 and at most 1e-06",
+    ),
+    (
+        "a segment row with no list event",
+        _drop(_segment_row, "members_event"),
+        "row 'frozen.list' lacks 'members_event'",
+    ),
+    (
+        "an unknown field in an srm row",
+        _set(_srm_row, "expected", 0.5),
+        "row 'frozen.srm' has unknown field 'expected'",
+    ),
+    (
+        "the treatment is the control",
+        _set(_segment_row, "treatment", "a"),
+        "the treatment is the control",
+    ),
+    (
+        "a split row and nothing planted",
+        _drop(_top, "planted"),
+        "computed from the history plan, but the key plants nothing",
+    ),
+    (
+        "a split row read from the plan",
+        _from_the_plan,
+        "a 'srm' row cannot be read from a 'plan' moment",
+    ),
+]
+
+
+def test_the_split_key_loads():
+    key = journey.parse(split_key())
+    rows = key.moment("frozen").rows
+    assert [(r.kind, r.tolerance) for r in rows] == [
+        ("srm", 1e-12),
+        ("segment", 1e-12),
+    ]
+    assert rows[1].fields["allocation"] == [50, 50]
+    assert key.moment("frozen").computed
+
+
+@pytest.mark.parametrize(
+    "change,message",
+    [r[1:] for r in SPLIT_REFUSALS],
+    ids=[r[0] for r in SPLIT_REFUSALS],
+)
+def test_a_split_key_that_could_assert_nothing_is_refused(change, message):
+    key = split_key()
+    change(key)
+    with pytest.raises(journey.JourneyRefused) as refused:
+        journey.parse(key)
+    assert message in str(refused.value)
+
+
+@pytest.mark.parametrize("kind", ["srm", "segment"])
+def test_a_split_row_in_a_flag_s_key_is_refused(kind):
+    key = small_key()
+    (row,) = [r for r in split_key()["moment"][0]["row"] if r["kind"] == kind]
+    key["moment"][0]["row"].append(copy.deepcopy(row) | {"feature": "rules"})
+    with pytest.raises(journey.JourneyRefused, match=r"needs the key's \[experiment\]"):
+        journey.parse(key)
+
+
+T1 = "2026-01-05T11:00:00+00:00"
+
+
+def _signup(user: str, exp: str | None = "checkout") -> dict[str, Any]:
+    return {
+        "v": 1,
+        "kind": "event",
+        "user": user,
+        "exp": exp,
+        "name": "signup",
+        "value": None,
+        "at": T1,
+    }
+
+
+def _split_plan(
+    control: int,
+    treatment: int,
+    *,
+    members: tuple[int, int] = (0, 0),
+    outsiders: int = 0,
+    third: int = 0,
+) -> list[str]:
+    """*control* users assigned to a, *treatment* to b and *third* to c;
+    the first ``members[0]`` of a and ``members[1]`` of b sign up after their
+    assignment, and *outsiders* users nobody assigned sign up, untagged."""
+    records = [
+        _shop_assign(f"{variant}{n}", variant, T0)
+        for variant, count in (("a", control), ("b", treatment), ("c", third))
+        for n in range(count)
+    ]
+    records += [
+        _signup(f"{variant}{n}")
+        for variant, count in zip("ab", members, strict=True)
+        for n in range(count)
+    ]
+    records += [_signup(f"outside{n}", exp=None) for n in range(outsiders)]
+    return _shop_plan(*records)
+
+
+def _chi_square_p(observed: list[int], shares: list[float]) -> float:
+    """Pearson's chi-square p-value of two counts, one degree of freedom:
+    ``erfc(sqrt(statistic / 2))``, written here, not scipy's."""
+    total = sum(observed)
+    expected = [total * s / math.fsum(shares) for s in shares]
+    statistic = math.fsum((o - e) ** 2 / e for o, e in zip(observed, expected))
+    return math.erfc(math.sqrt(statistic / 2))
+
+
+def test_the_split_is_counted_from_the_assignments_and_the_list_s_members():
+    """The whole check counts every assigned user. The list holds everyone
+    with a signup (225: 80 of a, 140 of b, 5 the experiment never assigned);
+    its check counts the 220 members who are assigned, never the 5 who are
+    not and never the 1,780 assigned users who are not members."""
+    key = journey.parse(split_key())
+    lines = _split_plan(1010, 990, members=(80, 140), outsiders=5)
+    found = journey.expected(key, key.moment("frozen"), lines)
+    assert found["frozen.srm"] == {
+        "control_observed": 1010,
+        "treatment_observed": 990,
+        "p_value": pytest.approx(_chi_square_p([1010, 990], [50, 50]), rel=1e-12),
+        "warning": False,
+    }
+    assert found["frozen.list"] == {
+        "member_count": 225,
+        "experiment_users": 2000,
+        "experiment_srm_warning": False,
+        "is_exploratory": True,
+        "control_observed": 80,
+        "treatment_observed": 140,
+        "p_value": pytest.approx(_chi_square_p([80, 140], [50, 50]), rel=1e-12),
+        "warning": True,
+        "recommendation": "INCONCLUSIVE",
+    }
+
+
+def test_the_split_is_checked_against_the_row_s_allocation():
+    data = split_key()
+    lines = _split_plan(700, 300)
+    _srm_row(data)["allocation"] = [70, 30]
+    data["moment"][0]["row"] = [_srm_row(data)]
+    data["features"] = ["sample ratio"]
+    found = journey.expected(journey.parse(data), journey.parse(data).moments[0], lines)
+    assert found["frozen.srm"]["p_value"] == pytest.approx(1.0)
+    assert found["frozen.srm"]["warning"] is False
+    _srm_row(data)["allocation"] = [50, 50]
+    key = journey.parse(data)
+    assert journey.expected(key, key.moments[0], lines)["frozen.srm"]["warning"]
+
+
+def test_a_warning_is_a_p_value_below_0_001_not_0_01():
+    key = journey.parse(split_key())
+    lines = _split_plan(100, 140, members=(100, 140))
+    found = journey.expected(key, key.moment("frozen"), lines)
+    for row in ("frozen.srm", "frozen.list"):
+        assert 0.001 < found[row]["p_value"] < 0.01
+        assert found[row]["warning"] is False
+
+
+def test_a_plan_with_a_third_variant_is_refused():
+    key = journey.parse(split_key())
+    lines = _split_plan(10, 10, members=(1, 1), third=3)
+    with pytest.raises(journey.JourneyRefused, match="but the plan also assigns 'c'"):
+        journey.expected(key, key.moment("frozen"), lines)
+
+
+@pytest.mark.parametrize(
+    "members,outsiders,message",
+    [
+        ((0, 0), 0, "no user of the plan has a 'signup' event"),
+        ((0, 0), 3, "no member of the list is assigned to 'a' or 'b'"),
+    ],
+    ids=["no list", "nobody on it assigned"],
+)
+def test_a_list_that_is_empty_or_has_no_member_assigned_is_refused(
+    members, outsiders, message
+):
+    key = journey.parse(split_key())
+    lines = _split_plan(10, 10, members=members, outsiders=outsiders)
+    with pytest.raises(journey.JourneyRefused, match=message):
+        journey.expected(key, key.moment("frozen"), lines)
+
+
+def _segment_alone(recommendation: str) -> journey.Key:
+    data = split_key()
+    _segment_row(data)["recommendation"] = recommendation
+    data["moment"][0]["row"] = [_segment_row(data)]
+    data["features"] = ["segment results"]
+    return journey.parse(data)
+
+
+@pytest.mark.parametrize(
+    "whole,members",
+    [((1010, 990), (80, 140)), ((1200, 800), (100, 100))],
+    ids=["the list warns", "the whole test warns"],
+)
+def test_a_recommendation_other_than_inconclusive_under_a_warning_fails(whole, members):
+    """It loads (no plan is read then), and fails when judged, even against
+    a server that answers the key's word: under either warning the product
+    makes the recommendation INCONCLUSIVE."""
+    key = _segment_alone("CONTINUE_TESTING")
+    moment = key.moment("frozen")
+    want = journey.expected(key, moment, _split_plan(*whole, members=members))
+    agrees = {"frozen.list": dict(want["frozen.list"])}
+    report = journey.judge(key, moment, agrees, profile="core", expected_values=want)
+    assert report.exit_code == 1
+    assert report.lines[1] == (
+        "FAIL frozen.list: recommendation 'CONTINUE_TESTING' under a sample ratio"
+        " warning: the key must say INCONCLUSIVE"
+    )
+
+
+def test_with_no_warning_the_key_s_recommendation_is_judged_as_written():
+    key = _segment_alone("CONTINUE_TESTING")
+    moment = key.moment("frozen")
+    want = journey.expected(key, moment, _split_plan(1010, 990, members=(100, 100)))
+    assert not want["frozen.list"]["warning"]
+    assert not want["frozen.list"]["experiment_srm_warning"]
+    agrees = {"frozen.list": dict(want["frozen.list"])}
+    report = journey.judge(key, moment, agrees, profile="core", expected_values=want)
+    assert report.exit_code == 0, report.lines
+    other = {"frozen.list": {**want["frozen.list"], "recommendation": "SHIP_VARIANT"}}
+    report = journey.judge(key, moment, other, profile="core", expected_values=want)
+    assert report.lines[1] == (
+        'FAIL frozen.list: recommendation expected "CONTINUE_TESTING", got'
+        ' "SHIP_VARIANT" (within 1e-12)'
+    )
+
+
+def _results(srm: Any, variants=(("a", "id-a"), ("b", "id-b"))) -> dict[str, Any]:
+    return {
+        "metrics": [
+            {
+                "metric_name": "Signup",
+                "variants": [
+                    {"variant_name": name, "variant_id": vid} for name, vid in variants
+                ],
+            }
+        ],
+        "srm": srm,
+    }
+
+
+CHECK = {
+    "chi2": 0.2,
+    "p_value": 0.6547,
+    "warning": False,
+    "expected": {"id-a": 1000.0, "id-b": 1000.0},
+    "observed": {"id-b": 990, "id-a": 1010},
+}
+
+
+def test_the_check_s_counts_are_read_by_each_variant_s_id():
+    row = journey.parse(split_key()).moment("frozen").rows[0]
+    assert journey.observe_srm(_results(CHECK), row) == {
+        "control_observed": 1010,
+        "treatment_observed": 990,
+        "p_value": 0.6547,
+        "warning": False,
+    }
+
+
+@pytest.mark.parametrize(
+    "variants,message",
+    [
+        ((("a", "id-a"),), "the results give 0 ids for variant 'b'"),
+        (
+            (("a", "id-a"), ("b", "id-b"), ("b", "id-c")),
+            "the results give 2 ids for variant 'b'",
+        ),
+    ],
+    ids=["no id", "two ids"],
+)
+def test_a_variant_with_no_id_or_two_is_not_read(variants, message):
+    row = journey.parse(split_key()).moment("frozen").rows[0]
+    assert journey.observe_srm(_results(CHECK, variants), row) == journey.Unread(
+        message
+    )
+
+
+def test_no_check_in_the_answer_reads_as_nulls_and_fails():
+    key = journey.parse(split_key())
+    moment = key.moment("frozen")
+    lines = _split_plan(1010, 990, members=(80, 140))
+    want = journey.expected(key, moment, lines)
+    observed = {"frozen.srm": journey.observe_srm(_results(None), moment.rows[0])}
+    assert set(observed["frozen.srm"].values()) == {None}
+    verdict = journey.judge_row(
+        moment.rows[0], observed["frozen.srm"], want["frozen.srm"]
+    )
+    assert (
+        verdict.problems[0] == "control_observed expected 1010, got null (within 1e-12)"
+    )
+
+
+def test_a_segment_answer_for_another_list_is_not_read():
+    row = journey.parse(split_key()).moment("frozen").rows[1]
+    body = {**_results(CHECK), "segment": {"name": "Subscribers (old)"}}
+    assert journey.observe_segment(body, row) == journey.Unread(
+        "the segment's results are for 'Subscribers (old)', not 'Subscribers'"
+    )
