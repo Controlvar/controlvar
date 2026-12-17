@@ -120,11 +120,14 @@ public class ExperimentationClient: ExperimentationClientProtocol {
     ///
     /// - Returns: The server's decision (`enabled`) plus the flag's `config`.
     /// - Throws: `ExperimentationError.flagNotFound` when the flag key is unknown;
+    ///   `.invalidConfig("user.id must not be empty")` when `user.id` is empty, before anything
+    ///   is read or sent, so an answer stored earlier for that id is not used;
     ///   `.invalidConfig("user.attributes cannot be sent as JSON")` when an attribute value
     ///   cannot be written as JSON (a `Date`, a NaN), before anything is sent;
     ///   `.networkError` / `.serverError` / `.decodingError` when the request failed and no
     ///   cached value exists.
     public func evaluateFlag(_ flagKey: String, user: User) async throws -> EvalResult {
+        try Self.requireUserId(user)
         let context = try Self.flagContext(user.attributes)
         if let cached = flagCache.get(userId: user.id, key: flagKey, context: context) {
             return cached
@@ -172,10 +175,13 @@ public class ExperimentationClient: ExperimentationClientProtocol {
     /// are sent as `context` for targeting.
     ///
     /// - Throws: `ExperimentationError.experimentNotFound` when no experiment has the key or a
-    ///   draft has no control variant (HTTP 404); `.networkError` / `.serverError` /
-    ///   `.decodingError` when the request failed and no cached value exists. An experiment that
-    ///   is not ACTIVE answers its control variant.
+    ///   draft has no control variant (HTTP 404); `.invalidConfig("user.id must not be empty")`
+    ///   when `user.id` is empty, before anything is read or sent, so an assignment stored
+    ///   earlier for that id is not used; `.networkError` / `.serverError` / `.decodingError`
+    ///   when the request failed and no cached value exists. An experiment that is not ACTIVE
+    ///   answers its control variant.
     public func getAssignment(_ experimentKey: String, user: User) async throws -> Assignment {
+        try Self.requireUserId(user)
         if let cached = assignmentCache.get(userId: user.id, key: experimentKey) {
             return cached
         }
@@ -295,6 +301,15 @@ public class ExperimentationClient: ExperimentationClientProtocol {
     }
 
     // MARK: - Private helpers
+
+    /// Refuses an empty `user.id` before anything is read or sent, as the Android SDK does. The
+    /// server refuses one with 422, and an answer stored earlier for the empty id must not be
+    /// served in its place. Only exactly `""` is refused: the server accepts `" "`.
+    private static func requireUserId(_ user: User) throws {
+        if user.id.isEmpty {
+            throw ExperimentationError.invalidConfig("user.id must not be empty")
+        }
+    }
 
     /// The `context` a flag evaluation sends: `attributes` as compact JSON with sorted keys, so
     /// the same attributes always give the same string (the cache compares it), or `""` when

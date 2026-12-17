@@ -918,3 +918,42 @@ describe('useFlagValue', () => {
     errorSpy.mockRestore();
   });
 });
+
+// ---------------------------------------------------------------------------
+// #2426: a provider with an empty userId sends nothing
+// ---------------------------------------------------------------------------
+
+describe('regression #2426 — a provider with an empty userId', () => {
+  test('useFlagValue answers the default with REQUEST_FAILED, useFlag and useExperiment answer off, nothing is sent, one onError per hook', async () => {
+    global.fetch = jest.fn();
+    const onError = jest.fn();
+    const client = new ExperimentationClient({
+      apiKey: 'k',
+      baseUrl: 'https://api.example.com',
+      offlineFallback: false,
+      onError,
+    });
+    const { latest } = renderHookInProvider(
+      () => ({ read: useFlagValue('f', 'string', 'fb'), flag: useFlag('f'), experiment: useExperiment('exp') }),
+      { client, userId: '' }
+    );
+
+    await waitFor(() => {
+      const { read, flag, experiment } = latest();
+      expect([read.loading, flag.loading, experiment.loading]).toEqual([false, false, false]);
+    });
+    const { read, flag, experiment } = latest();
+    expect(read.value).toBe('fb');
+    expect(read.error?.code).toBe('REQUEST_FAILED');
+    expect((read.error?.cause as Error).message).toBe('userId must not be empty');
+    // useFlag and useExperiment answer as for any failure the client swallows: off, with no `error`.
+    expect(flag).toMatchObject({ enabled: false, error: null });
+    expect(experiment).toMatchObject({ variant: null, error: null });
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(onError.mock.calls.map(([err, operation]) => [err.message, operation]).sort()).toEqual([
+      ['userId must not be empty', 'evaluateFlag'],
+      ['userId must not be empty', 'getAssignment'],
+      ['userId must not be empty', 'value'],
+    ]);
+  });
+});

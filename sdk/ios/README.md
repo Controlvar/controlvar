@@ -128,6 +128,8 @@ evaluation); `EvalResult` → `key: String`,
   Wrap calls with `try?` to degrade to "off" / control.
 - If the attributes cannot be written as JSON (a `Date`, say, or a NaN), `evaluateFlag` throws
   `invalidConfig` ("user.attributes cannot be sent as JSON") and sends nothing.
+- An empty `user.id` throws `invalidConfig` ("user.id must not be empty") from `evaluateFlag` and
+  `getAssignment` and sends nothing; an answer stored earlier for it is not used.
 - `track`, `trackWithStatus` and `trackBatch` never throw.
 
 ## Tracking fan-out

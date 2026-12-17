@@ -127,6 +127,10 @@ removes the stored answer, and the call returns the disabled answer.
 If the attributes cannot be written as JSON (a `DateTime`, say, or a NaN), `evaluateFlag` returns
 the disabled answer and sends nothing, and logs nothing, so the disabled answer is the only sign.
 
+An empty `userId` returns the disabled answer from `evaluateFlag` and `null` from `getAssignment`,
+sends nothing, and logs nothing, so that answer is the only sign; an answer stored earlier for it
+is not used.
+
 **Fan-out rule.** With `experimentKey` and/or `featureFlagKey`, `track` sends one
 `POST /api/v1/tracking/track`. Without a key it sends one `POST /api/v1/tracking/batch`
 containing one entry per experiment the user was assigned to through this client plus one per

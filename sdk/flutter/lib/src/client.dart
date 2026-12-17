@@ -123,9 +123,10 @@ class ExperimentationClient {
   /// With none, or an empty map, no `context` is sent.
   ///
   /// Never throws: on failure returns the cached/offline value when present,
-  /// otherwise [EvalResult.disabled]. Attributes that cannot be written as
-  /// JSON (a `DateTime`, say, or a NaN) also give [EvalResult.disabled], and
-  /// nothing is sent, cached or read from the offline store.
+  /// otherwise [EvalResult.disabled]. An empty [userId], and attributes that
+  /// cannot be written as JSON (a `DateTime`, say, or a NaN), also give
+  /// [EvalResult.disabled], and nothing is sent, cached or read from the
+  /// offline store.
   ///
   /// There is one cached answer per user + flag, kept with the attributes it
   /// was asked with: a call with other attributes asks the server again and
@@ -136,6 +137,10 @@ class ExperimentationClient {
     Map<String, dynamic>? attributes,
   }) async {
     _assertInitialised();
+    // The server refuses an empty user id with 422, and an answer stored
+    // earlier for it must not be served in its place. Only '' is refused:
+    // the server accepts ' '.
+    if (userId.isEmpty) return EvalResult.disabled(flagKey);
 
     final context = _contextOf(attributes);
     if (context == null) return EvalResult.disabled(flagKey);
@@ -208,12 +213,16 @@ class ExperimentationClient {
   /// Never throws. Returns `null` when no experiment has the key or a draft has
   /// no control variant (404), or when the request failed and no cached/offline
   /// value exists. An experiment that is not ACTIVE answers its control variant.
+  /// An empty [userId] also returns `null`, and nothing is sent, cached or read
+  /// from the offline store.
   Future<Assignment?> getAssignment(
     String experimentKey,
     String userId, {
     Map<String, dynamic>? attributes,
   }) async {
     _assertInitialised();
+    // Refused before anything is read or sent, as in evaluateFlag.
+    if (userId.isEmpty) return null;
 
     final cached = _assignmentCache.get(userId, experimentKey);
     if (cached != null) return cached;

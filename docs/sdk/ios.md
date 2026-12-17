@@ -163,6 +163,8 @@ let client = ExperimentationClient(config: config, session: .shared, offlineStor
   `.networkError`, `.serverError(status, body)`, `.decodingError` or `.cancelled`.
 - If the attributes cannot be written as JSON (a `Date`, say, or a NaN), `evaluateFlag` throws
   `invalidConfig` ("user.attributes cannot be sent as JSON") and sends nothing.
+- An empty `user.id` throws `invalidConfig` ("user.id must not be empty") from `evaluateFlag` and
+  `getAssignment` and sends nothing; an answer stored earlier for it is not used.
 - `track`, `trackWithStatus`, `trackBatch` never throw.
 - The client is safe to use from any thread or task: caches and the in-flight table are
   `NSLock`-protected and the lock is never held across a suspension point.

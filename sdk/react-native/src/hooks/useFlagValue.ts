@@ -77,7 +77,8 @@ interface Answered {
  * at render. Until the answer for the current client, user, flag and type
  * arrives it returns the loading state, never another user's or flag's value.
  * Never throws: it answers `defaultValue` and sets `error` when the request
- * fails (`REQUEST_FAILED`, with the request's error as `cause`), the flag
+ * fails or is refused before sending (an empty userId) (`REQUEST_FAILED`,
+ * with the request's error, or the refusal, as `cause`), the flag
  * serves another type (`TYPE_MISMATCH`) or the server sends no value of it
  * (`INVALID_RESPONSE`), and calls the client's `onError` once with `'value'`.
  * When the request fails and the offline fallback holds a value of this type,

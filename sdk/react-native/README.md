@@ -86,6 +86,11 @@ there is no value of that type to read (a failed request with no stored answer o
 server from before flag values, a flag of another type), each returns your default and calls
 `onError` once with the operation `'value'`.
 
+An empty `userId` sends nothing: `evaluateFlag` answers disabled, `getAssignment` answers `null`, a
+typed getter or `useFlagValue` answers your default, and `onError` gets `userId must not be empty`
+with the operation; an answer stored earlier for it is not used. Wait for the id before calling, or
+ignore this error.
+
 Full details: [Flag values](https://github.com/Controlvar/controlvar/blob/main/docs/sdk/react-native.md#flag-values).
 
 ## Event ids
