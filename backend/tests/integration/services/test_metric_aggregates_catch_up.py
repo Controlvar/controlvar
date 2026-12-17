@@ -10,7 +10,8 @@ itself (G); this file holds the edges of the catch-up:
 * the limit: a gap longer than 7 days is caught up 7 days back and no further;
 * the log line: raw rows the limit leaves in no stored bucket are logged once
   per period, naming the period, the limit and the repair of all four
-  windowed periods, and an idle gap (no rows in it) logs nothing;
+  windowed periods, and an idle gap (no rows in it) logs nothing, nor do rows
+  dated after the tick or rows the catch-up or a window still covers;
 * an aggregate call during the gap with a later ``start_time``, a
   ``feature_flag_id`` or a ``metric_type`` stores a later bucket, so the
   catch-up stops there and the buckets before it (or the other flags' and
@@ -20,7 +21,11 @@ itself (G); this file holds the edges of the catch-up:
 Every tick is the scheduler's own (``MetricsScheduler._aggregate_sync``) on
 PostgreSQL, with its clock frozen in 2090: far from the dates other tests
 write, so the newest stored bucket at or before ``now`` is one written here
-(each test that depends on it asserts that it is).
+(each test that depends on it asserts that it is). The catch-up and its
+warning read every stored bucket and raw row, so a test's first tick also
+sees what other tests left in a shared database: the log tests store a
+bucket of each windowed period before their first tick, and run with such
+rows in place (``other_tests_rows``).
 """
 
 import logging
@@ -72,17 +77,49 @@ def _hour(value: datetime) -> datetime:
     return value.replace(minute=0, second=0, microsecond=0)
 
 
-@pytest.fixture
-def tag(db_session):
-    """A targeting_rule_id unique to the test: every row it writes carries it."""
-    value = f"m2294c-{uuid.uuid4().hex[:12]}"
-    yield value
+def _delete_tagged(db_session, value: str) -> None:
     db_session.rollback()
     for model in (AggregatedMetric, RawMetric):
         db_session.query(model).filter(model.targeting_rule_id == value).delete(
             synchronize_session=False
         )
     db_session.commit()
+
+
+@pytest.fixture
+def tag(db_session):
+    """A targeting_rule_id unique to the test: every row it writes carries it."""
+    value = f"m2294c-{uuid.uuid4().hex[:12]}"
+    yield value
+    _delete_tagged(db_session, value)
+
+
+@pytest.fixture
+def other_tests_rows(db_session):
+    """What another test can leave in a shared database: a minute and an hour
+    stored by a repair (which rebuilds every row's buckets), and a raw row
+    after them in no stored aggregate. They are older than any window here, so
+    a tick that catches up from them warns about that row."""
+    value = f"m2294c-other-{uuid.uuid4().hex[:12]}"
+    stored = datetime(2089, 1, 1, 10, 30)
+    for period, start in (
+        (AggregationPeriod.MINUTE, stored),
+        (AggregationPeriod.HOUR, _hour(stored)),
+    ):
+        db_session.add(
+            AggregatedMetric(
+                metric_type=MetricType.FLAG_EVALUATION.value,
+                period=period.value,
+                period_start=start,
+                targeting_rule_id=value,
+                count=1,
+                distinct_users=1,
+            )
+        )
+    _write(db_session, value, [stored, stored + timedelta(minutes=45)], prefix="o")
+    assert _newest_stored(db_session, AggregationPeriod.MINUTE, NAIVE_NOW) == stored
+    yield value
+    _delete_tagged(db_session, value)
 
 
 @pytest.fixture
@@ -236,8 +273,26 @@ def test_a_gap_longer_than_the_limit_is_caught_up_seven_days_back(
 
 def _a_running_install(db_session, tag, tick, at: datetime) -> None:
     """Traffic in the hour before ``at``, and a tick at ``at`` that stores it:
-    the state a running install was in when its scheduler stopped."""
+    the state a running install was in when its scheduler stopped.
+
+    Before that tick, each windowed period holds a bucket of this install
+    from the Monday on or before the day before ``at`` (a start in all four),
+    so the tick catches up from this install's buckets, not another test's."""
     naive = at.replace(tzinfo=None)
+    monday = (naive - timedelta(days=1)).replace(hour=0, minute=0, second=0)
+    monday -= timedelta(days=monday.weekday())
+    for period in PERIODS[:4]:
+        db_session.add(
+            AggregatedMetric(
+                metric_type=MetricType.FLAG_EVALUATION.value,
+                period=period.value,
+                period_start=monday,
+                targeting_rule_id=tag,
+                count=1,
+                distinct_users=1,
+            )
+        )
+    db_session.commit()
     _write(
         db_session,
         tag,
@@ -250,7 +305,7 @@ def _a_running_install(db_session, tag, tick, at: datetime) -> None:
         assert newest is not None and newest in _buckets(db_session, tag, period)
 
 
-def test_ten_idle_days_log_nothing(db_session, tag, tick, caplog):
+def test_ten_idle_days_log_nothing(db_session, tag, tick, caplog, other_tests_rows):
     """The scheduler was stopped for 10 days with no traffic: beyond the
     limit, but nothing is missing, so the tick logs nothing."""
     _a_running_install(db_session, tag, tick, NOW - timedelta(days=10))
@@ -262,7 +317,9 @@ def test_ten_idle_days_log_nothing(db_session, tag, tick, caplog):
     assert _left_behind(caplog) == []
 
 
-def test_a_ten_day_gap_with_traffic_logs_once_per_period(db_session, tag, tick, caplog):
+def test_a_ten_day_gap_with_traffic_logs_once_per_period(
+    db_session, tag, tick, caplog, other_tests_rows
+):
     """The scheduler was stopped for 10 days while rows arrived. The tick
     logs one line each for minute and hour, whose catch-up stops 7 days back;
     a day's and a week's window covers the gap. The next tick logs nothing."""
@@ -288,6 +345,44 @@ def test_a_ten_day_gap_with_traffic_logs_once_per_period(db_session, tag, tick, 
         assert f"reaches back at most 7 days; {REPAIR}" in line
         assert line.endswith(REPAIR)
     assert _left_behind(caplog) == []
+
+
+@pytest.mark.parametrize("case", ["after-now", "inside", "left-behind"])
+def test_the_warning_counts_only_rows_the_catch_up_leaves_behind(
+    db_session, tag, tick, caplog, other_tests_rows, case
+):
+    """The warning counts raw rows from the end of the newest stored bucket to
+    the start the limit allows. A row dated after the tick, and rows the
+    catch-up or a window still covers, log nothing. A row after the newest
+    stored minute, inside the newest stored hour, logs one line, for minute."""
+    start = NOW - timedelta(days=10)
+    _a_running_install(db_session, tag, tick, start)
+    naive_start = start.replace(tzinfo=None)
+    limit = NAIVE_NOW - CATCH_UP_LIMIT
+    rows = {
+        "after-now": [NAIVE_NOW + timedelta(days=1)],
+        # In the catch-up (minute and hour), and in the minute's window.
+        "inside": [limit + timedelta(hours=1), NAIVE_NOW - timedelta(minutes=10)],
+        "left-behind": [naive_start - timedelta(minutes=5)],
+    }[case]
+    _write(db_session, tag, rows, prefix=case)
+    # The install's last row is 10 minutes before its tick.
+    newest = naive_start - timedelta(minutes=10)
+    assert _newest_stored(db_session, AggregationPeriod.MINUTE, NAIVE_NOW) == newest
+
+    with caplog.at_level(logging.WARNING, logger=SERVICE_LOGGER):
+        result = tick(NOW)
+
+    assert result["items_failed"] == 0, result
+    expected = []
+    if case == "left-behind":
+        expected = [
+            f"metrics aggregation: raw rows from "
+            f"{(newest + timedelta(minutes=1)).isoformat()} to {limit.isoformat()} "
+            f"are in no stored minute aggregate, and the catch-up reaches back at "
+            f"most 7 days; {REPAIR}"
+        ]
+    assert _left_behind(caplog) == expected
 
 
 @pytest.mark.parametrize(
