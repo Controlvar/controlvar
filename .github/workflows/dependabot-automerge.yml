@@ -14,9 +14,9 @@ name: Dependabot auto-merge
 # between clean-ups by construction.
 #
 # So this closes the loop: a bump that passes the whole gate merges itself.
-# `--auto` does not bypass anything. Branch protection still requires all 20
-# checks and the merge happens only once they are green; a failing bump stays
-# open with a red tick, which is the state you actually want to see.
+# `--auto` does not bypass anything. Branch protection still requires every
+# required check, and the merge happens only once they are green; a failing
+# bump stays open with a red tick, which is the state you actually want to see.
 #
 # WHAT MERGES ITSELF
 #

@@ -19,7 +19,7 @@ jobs:
   # the reason a typo fix took as long as a schema migration.
   #
   # The jobs are SKIPPED rather than not triggered: branch protection requires
-  # 20 checks to report, so a workflow that simply does not run on docs/**
+  # their checks to report, so a workflow that simply does not run on docs/**
   # leaves every one of them missing and the pull request blocked for ever.
   #
   # A job-level `if:` is enough ONLY for a plain job, whose skipped check keeps

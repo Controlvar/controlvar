@@ -646,7 +646,7 @@ The platform includes a comprehensive enhanced rules evaluation engine with adva
 ### Operator Reference
 
 See `/docs/Enhanced_Rules_Engine_Reference.md` for complete operator documentation including:
-- Usage examples for all 20+ operators
+- Usage examples for every operator
 - Performance characteristics
 - Best practices and anti-patterns
 - Real-world scenario examples
@@ -1252,10 +1252,10 @@ Enabled, `.github/workflows/dependabot-automerge.yml` would close the loop:
 - **majors everywhere else** -- left alone; they are migrations, and
   `dependabot.yml` ignores them anyway
 
-`gh pr merge --auto` bypasses nothing. Branch protection still requires all 20
-checks; a failing bump stays open and red, which is the signal you want. Until
-the workflow is enabled again, none of this happens: a green bump waits for a
-human merge.
+`gh pr merge --auto` bypasses nothing. Branch protection still requires every
+required check; a failing bump stays open and red, which is the signal you
+want. Until the workflow is enabled again, none of this happens: a green bump
+waits for a human merge.
 
 So before reaching for the limits again: **if the queue is growing, ask what
 is supposed to drain it.** A rate limit on an undrained queue only changes how
