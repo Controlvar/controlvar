@@ -61,6 +61,74 @@ def _naive_utc(value: Optional[datetime]) -> Optional[datetime]:
     return value
 
 
+#: The length of one bucket of each period whose buckets have a fixed length.
+#: A month's is calendar arithmetic (``_next_bucket``); TOTAL has no buckets.
+_FIXED_BUCKET_LENGTH = {
+    AggregationPeriod.MINUTE: timedelta(minutes=1),
+    AggregationPeriod.HOUR: timedelta(hours=1),
+    AggregationPeriod.DAY: timedelta(days=1),
+    AggregationPeriod.WEEK: timedelta(weeks=1),
+}
+
+
+def _bucket_start(period: AggregationPeriod, value: datetime) -> datetime:
+    """The start of the ``period`` bucket that holds ``value``, a naive UTC time.
+
+    The same value as PostgreSQL's ``date_trunc(period, value)`` on a
+    ``timestamp without time zone``, which is how ``aggregate_metrics`` keys a
+    bucket: a week starts on Monday, a month on day 1. 1 January of year 1 is
+    a Monday, so no start falls before year 1.
+    """
+    if period == AggregationPeriod.MINUTE:
+        return value.replace(second=0, microsecond=0)
+    if period == AggregationPeriod.HOUR:
+        return value.replace(minute=0, second=0, microsecond=0)
+    day = value.replace(hour=0, minute=0, second=0, microsecond=0)
+    if period == AggregationPeriod.DAY:
+        return day
+    if period == AggregationPeriod.WEEK:
+        return day - timedelta(days=day.weekday())
+    if period == AggregationPeriod.MONTH:
+        return day.replace(day=1)
+    raise ValueError(f"{period} has no buckets")
+
+
+def _next_bucket(period: AggregationPeriod, start: datetime) -> Optional[datetime]:
+    """The start of the bucket after the one starting at ``start``, or None when
+    it is past year 9999 (outside Python's dates)."""
+    try:
+        if period == AggregationPeriod.MONTH:
+            if start.month == 12:
+                return start.replace(year=start.year + 1, month=1)
+            return start.replace(month=start.month + 1)
+        return start + _FIXED_BUCKET_LENGTH[period]
+    except (OverflowError, ValueError):
+        return None
+
+
+def _whole_buckets(
+    period: AggregationPeriod,
+    start: Optional[datetime],
+    end: Optional[datetime],
+) -> tuple[Optional[datetime], Optional[datetime]]:
+    """``[start, end)`` widened to whole ``period`` buckets: naive UTC in and out.
+
+    The start moves back to the start of its bucket and the end forward to the
+    end of its bucket (an end already on a bucket's start stays), so a bucket
+    the bounds cut is counted from all of its rows. None is no bound, and an
+    end whose bucket ends after year 9999 becomes None. TOTAL is one bucket
+    over every row, so it takes no bounds: ``(None, None)``.
+    """
+    if period == AggregationPeriod.TOTAL:
+        return None, None
+    if start is not None:
+        start = _bucket_start(period, start)
+    if end is not None:
+        end_bucket = _bucket_start(period, end)
+        end = end if end_bucket == end else _next_bucket(period, end_bucket)
+    return start, end
+
+
 class MetricsService:
     """
     Service for managing metrics collection and querying.
@@ -229,18 +297,31 @@ class MetricsService:
         """
         Aggregate raw metrics into summary data.
 
+        Every ``period`` bucket that overlaps ``[start_time, end_time)`` is
+        rebuilt from all of its raw rows, and its stored row is created or
+        overwritten with the result: the bounds are taken as naive UTC
+        (``_naive_utc``, so the session's time zone does not move them) and
+        widened to whole buckets (``_whole_buckets``). A bound that fell inside
+        a bucket used to overwrite that bucket with only the rows on its side
+        of the bound (#2294). TOTAL takes no bounds.
+
         Args:
             db: Database session
             period: Aggregation period (minute, hour, day, etc.)
-            start_time: Start of time range to aggregate
-            end_time: End of time range to aggregate
+            start_time: Start of time range to aggregate; None is no start
+            end_time: End of time range to aggregate; None is now
             feature_flag_id: Optional filter by feature flag ID
             metric_type: Optional filter by metric type
 
         Returns:
-            Number of aggregation records created
+            Number of aggregation records created (an existing record that is
+            overwritten is not counted)
         """
-        end_time = end_time or datetime.utcnow()
+        start_time, end_time = _whole_buckets(
+            period,
+            _naive_utc(start_time),
+            _naive_utc(end_time) if end_time is not None else datetime.utcnow(),
+        )
 
         # Define the SQL truncation function based on the period
         trunc_func = None
@@ -279,10 +360,11 @@ class MetricsService:
         )
 
         # Apply filters
-        if start_time:
+        if start_time is not None:
             query = query.filter(RawMetric.timestamp >= start_time)
 
-        query = query.filter(RawMetric.timestamp < end_time)
+        if end_time is not None:
+            query = query.filter(RawMetric.timestamp < end_time)
 
         if feature_flag_id:
             query = query.filter(RawMetric.feature_flag_id == feature_flag_id)
