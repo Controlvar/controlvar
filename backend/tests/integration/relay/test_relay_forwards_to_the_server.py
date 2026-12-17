@@ -195,6 +195,55 @@ def test_evaluate_and_user_through_the_relay_equal_the_servers_own(
     assert (through.status_code, through.json()) == (direct.status_code, direct.json())
 
 
+#: Flag keys that are also the verbs of the server's status routes.
+STATUS_ROUTE_NAMES = ("activate", "deactivate", "unarchive")
+
+
+@pytest.fixture
+def flags_named_like_status_routes(db_session, developer):
+    """A flag keyed with each verb, on for everyone; removed afterwards,
+    because flag keys are unique."""
+    db_session.add_all(
+        FeatureFlag(
+            key=name,
+            name=f"Relay flag {name}",
+            status=FeatureFlagStatus.ACTIVE,
+            owner_id=developer.id,
+            rollout_percentage=100,
+        )
+        for name in STATUS_ROUTE_NAMES
+    )
+    db_session.commit()
+    try:
+        yield STATUS_ROUTE_NAMES
+    finally:
+        db_session.rollback()
+        db_session.query(FeatureFlag).filter(
+            FeatureFlag.key.in_(STATUS_ROUTE_NAMES)
+        ).delete(synchronize_session=False)
+        db_session.commit()
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("name", STATUS_ROUTE_NAMES)
+def test_post_evaluate_of_a_flag_keyed_like_a_status_route_is_answered_through_the_relay(
+    client, plain_key, flags_named_like_status_routes, name
+):
+    """The relay forwards ``POST .../evaluate/activate`` and the other two, and
+    the server evaluates them (#2413): 200 with the flag's key. Checked against
+    the answer itself, not the server's own: when the server's status routes
+    took these paths, both answered 401."""
+    through = relayed(
+        "POST",
+        f"/api/v1/feature-flags/evaluate/{name}",
+        {"X-API-Key": plain_key, "Content-Type": "application/json"},
+        json.dumps({"user_id": "u-2"}).encode(),
+    )
+    assert through.status_code == 200, through.text
+    assert through.json()["key"] == name
+    assert through.json()["enabled"] is True
+
+
 def test_one_tracked_event_through_the_relay_is_stored_once(
     client, db_session, plain_key, flag
 ):

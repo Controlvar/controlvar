@@ -2384,3 +2384,11 @@ by = [
     "test:backend/tests/unit/services/test_holdout_results_estimator.py::test_the_difference_keeps_its_eight_fields",
     "test:backend/tests/integration/api/test_holdout_results.py::TestAlwaysValidInterval::test_the_route_answers_on_the_larger_variance",
 ]
+
+[[unit]]
+text = "POST /api/v1/feature-flags/evaluate/{flag_key} | #2413 | A flag whose key is activate, deactivate or unarchive is evaluated like any other flag. Before, these three keys answered 401 Not authenticated with a valid API key. Every other key answers as before. The OpenAPI document does not change."
+by = [
+    "test:backend/tests/unit/api/test_post_evaluate_reserved_keys.py::test_post_evaluate_takes_every_flag_key",
+    "test:backend/tests/integration/api/test_post_evaluate_reserved_keys_api.py::test_post_evaluate_answers_for_a_flag_keyed_like_a_status_route",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+]

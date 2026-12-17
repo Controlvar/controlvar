@@ -79,36 +79,34 @@ def test_a_path_not_in_the_table_is_answered_404(relay, upstream, call, method, 
     assert_not_forwarded(call(relay(), method, target), upstream)
 
 
-@pytest.mark.parametrize(
-    "name",
-    [
-        b"activate",
-        b"deactivate",
-        b"unarchive",
-        b"%61ctivate",
-        b"de%61ctivate",
-        b"%75n%61rchive",
-        b"%2561ctivate",
-    ],
-)
-def test_a_name_another_route_of_the_server_takes_is_not_forwarded(
-    relay, upstream, call, name
-):
-    """``NOT_NAMES``: the server takes ``POST .../evaluate/activate`` (and
-    the other two) as a route of the same shape registered first."""
+def check(relay, call, method: str, name: bytes):
+    """A flag check of *name* through a new relay, as the SDKs send it: GET
+    with the user id in the query, POST with it in the body. Returns the
+    answer and the request target."""
+    target = b"/api/v1/feature-flags/evaluate/" + name
+    if method == "GET":
+        target += b"?user_id=u-1"
+        return call(relay(), method, target), target
     answer = call(
         relay(),
-        "POST",
-        b"/api/v1/feature-flags/evaluate/" + name,
+        method,
+        target,
         headers=[("Content-Type", "application/json")],
         body=b'{"user_id":"u-1"}',
     )
-    assert_not_forwarded(answer, upstream)
+    return answer, target
 
 
 @pytest.mark.parametrize(
     "method, name",
     [
+        ("POST", b"activate"),
+        ("POST", b"deactivate"),
+        ("POST", b"unarchive"),
+        ("POST", b"%61ctivate"),
+        ("POST", b"de%61ctivate"),
+        ("POST", b"%75n%61rchive"),
+        ("POST", b"%2561ctivate"),
         ("GET", b"activate"),
         ("GET", b"unarchive"),
         ("POST", b"activated"),
@@ -116,16 +114,57 @@ def test_a_name_another_route_of_the_server_takes_is_not_forwarded(
         ("POST", b"Activate"),
     ],
 )
-def test_the_names_are_refused_only_where_they_reach_another_route(
+def test_a_flag_key_named_like_a_flag_route_is_forwarded_as_sent(
     relay, upstream, call, method, name
 ):
-    answer = call(
-        relay(), method, b"/api/v1/feature-flags/evaluate/" + name + b"?user_id=u-1"
+    """A flag keyed ``activate``, ``deactivate`` or ``unarchive``, in any
+    percent-encoding, is checked like any other key: the server's evaluate
+    routes take ``.../evaluate/activate`` on POST as on GET (#2413), so the
+    relay forwards it byte for byte."""
+    answer, target = check(relay, call, method, name)
+    assert answer.status == 200, (answer.status, answer.body)
+    assert upstream.only.url.raw_path == target
+
+
+@pytest.mark.parametrize(
+    "method, name, refused",
+    [
+        ("POST", b"planted", True),
+        ("POST", b"%70lanted", True),
+        ("POST", b"%2570lanted", True),
+        ("POST", b"planted-2", False),
+        ("GET", b"planted", False),
+    ],
+)
+def test_a_name_in_not_names_is_answered_404_on_its_row_only(
+    relay, upstream, call, monkeypatch, method, name, refused
+):
+    """``NOT_NAMES`` is empty, and the refusal still works: a name planted on
+    the POST evaluate row is answered 404 in any percent-encoding and never
+    forwarded, and another name, or the same name on GET, is forwarded.
+    ``ROWS`` is built from ``NOT_NAMES`` when the app is imported, so the name
+    is planted on the row."""
+    from dataclasses import replace
+
+    from controlvar_relay import app
+
+    row = ("POST", "/api/v1/feature-flags/evaluate/{flag_key}")
+    monkeypatch.setattr(
+        app,
+        "ROWS",
+        tuple(
+            replace(r, not_names=frozenset({b"planted"}))
+            if (r.method, r.template) == row
+            else r
+            for r in ROWS
+        ),
     )
-    assert answer.status == 200
-    assert upstream.only.url.raw_path.startswith(
-        b"/api/v1/feature-flags/evaluate/" + name
-    )
+    answer, target = check(relay, call, method, name)
+    if refused:
+        assert_not_forwarded(answer, upstream)
+    else:
+        assert answer.status == 200, (answer.status, answer.body)
+        assert upstream.only.url.raw_path == target
 
 
 @pytest.mark.parametrize(
