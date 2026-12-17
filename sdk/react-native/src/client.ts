@@ -97,6 +97,17 @@ function disabled(flagKey: string): FlagEvaluation {
   return { key: flagKey, enabled: false, config: null };
 }
 
+/**
+ * The refusal of a `userId` that is empty (or, from JavaScript, not a string at all: `undefined`
+ * or `null`), or `null` for one that may be sent. Checked before anything is read or sent, as the
+ * JavaScript SDK's `requireUser` does: the server refuses an empty id with 422, and an answer
+ * stored earlier for it must not be served in its place. Only an empty id is refused: `' '` is
+ * sent, as the server accepts it.
+ */
+function userIdRefusal(userId: unknown): Error | null {
+  return typeof userId !== 'string' || userId.length === 0 ? new Error('userId must not be empty') : null;
+}
+
 /** The value types the typed getters and `useFlagValue` read. A boolean flag is read with `evaluateFlag`. */
 export type FlagValueType = 'string' | 'number' | 'json';
 
@@ -108,8 +119,9 @@ export type FlagValueType = 'string' | 'number' | 'json';
  *   that cannot serve the flag's stored value, a value that is not of the type the answer names,
  *   or an answer stored by 0.1 of this SDK.
  * - `REQUEST_FAILED`: `useFlagValue`'s `error` when the request failed (a network error, a
- *   timeout, or a non-2xx status: a flag key the server does not know is a 404); `cause` is the
- *   request's error. The typed getters pass that error itself to `onError`.
+ *   timeout, or a non-2xx status: a flag key the server does not know is a 404), or was refused
+ *   before sending (an empty userId); `cause` is the request's error, or the refusal. The typed
+ *   getters pass that error itself to `onError`.
  */
 export type FlagValueErrorCode = 'TYPE_MISMATCH' | 'INVALID_RESPONSE' | 'REQUEST_FAILED';
 
@@ -319,6 +331,9 @@ export class ExperimentationClient {
    * and nothing is cached.
    *
    * Evaluation order:
+   *   0. An empty `userId` (or one that is not a string) is refused before anything is read or
+   *      sent: the answer is disabled and `onError` gets `userId must not be empty` once, with
+   *      `'evaluateFlag'`. An answer stored earlier for that id is not used.
    *   1. In-memory cache (fast path).
    *   2. AsyncStorage entry that has not expired (if `offlineFallback`).
    *   3. Server; the result is cached in memory and AsyncStorage.
@@ -349,6 +364,9 @@ export class ExperimentationClient {
     userId: string,
     attributes: Record<string, unknown> | undefined
   ): Promise<FlagAnswer> {
+    const refused = userIdRefusal(userId);
+    if (refused !== null) return { evaluation: disabled(flagKey), error: refused, reported: false };
+
     const cached = this.flagCache.get(userId, flagKey);
     if (cached) return { evaluation: cached, error: null, reported: false };
 
@@ -404,7 +422,8 @@ export class ExperimentationClient {
    * exposure.
    *
    * Never rejects. Returns `defaultValue`, and calls `onError` once with `'value'`, when the
-   * request fails (with the request's own error; a 404 for an unknown flag included), the server
+   * request fails (with the request's own error; a 404 for an unknown flag included), `userId` is
+   * empty (with `userId must not be empty`; nothing is read or sent), the server
    * sends no value (a server without flag values, or an answer stored by 0.1:
    * `FlagValueError` code `'INVALID_RESPONSE'`), or the flag serves another type (code
    * `'TYPE_MISMATCH'`). When the request fails and the offline fallback holds an answer with a
@@ -524,7 +543,9 @@ export class ExperimentationClient {
    * Same order as `evaluateFlag`; returns `null` when no experiment has the key
    * or a draft has no control variant (404), or the server cannot be reached and
    * nothing is persisted. An experiment that is not ACTIVE answers its control
-   * variant.
+   * variant. An empty `userId` (or one that is not a string) is refused before
+   * anything is read or sent: `null`, and `onError` gets `userId must not be
+   * empty` with `'getAssignment'`; an assignment stored earlier for it is not used.
    *
    * When the server answers `assigned: true` and no answer was cached for the
    * user and experiment, `onExposure` is called before this resolves. An answer
@@ -536,6 +557,12 @@ export class ExperimentationClient {
     userId: string,
     attributes?: Record<string, unknown>
   ): Promise<Assignment | null> {
+    const refused = userIdRefusal(userId);
+    if (refused !== null) {
+      this.report(refused, 'getAssignment');
+      return null;
+    }
+
     const cached = this.assignmentCache.get(userId, experimentKey);
     if (cached) return cached;
 

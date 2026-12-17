@@ -1111,6 +1111,113 @@ final class ExperimentationClientTests: XCTestCase {
         XCTAssertEqual(MockURLProtocol.requests.count, 1)
     }
 
+    // MARK: - An empty user id is refused before sending (#2426)
+
+    /// The server refuses an empty user id with 422. The first two cases hold an answer stored
+    /// for the empty id, with the offline fallback on, so a refusal that comes after the stored
+    /// answer is read shows up as that answer. The store is the harness's own (`makeClient`),
+    /// which tearDown clears.
+    private static let emptyIdRefusalJSON = #"{"detail":"invalid"}"#
+
+    /// A server from before the refusal: it answers 200 for any user id.
+    private func answer200ForAnyUserId() {
+        MockURLProtocol.handler = { request in
+            request.httpMethod == "POST"
+                ? (200, Self.assignJSON.data(using: .utf8)!)
+                : (200, #"{"key":"f","enabled":true,"config":null}"#.data(using: .utf8)!)
+        }
+    }
+
+    func testRegression2426_evaluateFlag_anEmptyUserIdThrowsAndSendsNothing() async throws {
+        MockURLProtocol.respond(status: 422, json: Self.emptyIdRefusalJSON)
+        let (client, store) = makeClient(offlineFallback: true)
+        store.saveEvaluation(EvalResult(key: "f", enabled: true), userId: "")
+
+        do {
+            let result = try await client.evaluateFlag("f", user: makeUser(""))
+            XCTFail("Expected invalidConfig, got the answer enabled=\(result.enabled)")
+        } catch ExperimentationError.invalidConfig(let message) {
+            XCTAssertEqual(message, "user.id must not be empty")
+        } catch {
+            XCTFail("Expected invalidConfig, got \(error)")
+        }
+        XCTAssertEqual(MockURLProtocol.requests.count, 0, "nothing is sent for an empty user id")
+        XCTAssertEqual(client.getEvaluatedFlags(for: ""), [])
+    }
+
+    func testRegression2426_getAssignment_anEmptyUserIdThrowsAndSendsNothing() async throws {
+        MockURLProtocol.respond(status: 422, json: Self.emptyIdRefusalJSON)
+        let (client, store) = makeClient(offlineFallback: true)
+        store.saveAssignment(
+            Assignment(experimentKey: "exp-1", userId: "", variantId: nil, variantName: "treatment", isControl: false),
+            userId: ""
+        )
+
+        do {
+            let assignment = try await client.getAssignment("exp-1", user: makeUser(""))
+            XCTFail("Expected invalidConfig, got \(assignment.variantName)")
+        } catch ExperimentationError.invalidConfig(let message) {
+            XCTAssertEqual(message, "user.id must not be empty")
+        } catch {
+            XCTFail("Expected invalidConfig, got \(error)")
+        }
+        XCTAssertEqual(MockURLProtocol.requests.count, 0, "nothing is sent for an empty user id")
+        XCTAssertEqual(client.getAssignments(for: "").count, 0)
+    }
+
+    func testRegression2426_evaluateFlag_aServerThatAnswers200ForAnEmptyUserIdIsNotAsked() async throws {
+        answer200ForAnyUserId()
+        let (client, store) = makeClient(offlineFallback: true)
+
+        do {
+            let result = try await client.evaluateFlag("f", user: makeUser(""))
+            XCTFail("Expected invalidConfig, got the answer enabled=\(result.enabled)")
+        } catch ExperimentationError.invalidConfig(let message) {
+            XCTAssertEqual(message, "user.id must not be empty")
+        } catch {
+            XCTFail("Expected invalidConfig, got \(error)")
+        }
+        XCTAssertEqual(MockURLProtocol.requests.count, 0, "nothing is sent for an empty user id")
+        XCTAssertEqual(client.getEvaluatedFlags(for: ""), [], "nothing is cached")
+        XCTAssertNil(store.loadEvaluation(flagKey: "f", userId: ""), "nothing is stored")
+    }
+
+    func testRegression2426_getAssignment_aServerThatAnswers200ForAnEmptyUserIdIsNotAsked() async throws {
+        answer200ForAnyUserId()
+        let (client, store) = makeClient(offlineFallback: true)
+
+        do {
+            let assignment = try await client.getAssignment("exp-1", user: makeUser(""))
+            XCTFail("Expected invalidConfig, got \(assignment.variantName)")
+        } catch ExperimentationError.invalidConfig(let message) {
+            XCTAssertEqual(message, "user.id must not be empty")
+        } catch {
+            XCTFail("Expected invalidConfig, got \(error)")
+        }
+        XCTAssertEqual(MockURLProtocol.requests.count, 0, "nothing is sent for an empty user id")
+        XCTAssertEqual(client.getAssignments(for: "").count, 0, "nothing is cached")
+        XCTAssertNil(store.loadAssignment(experimentKey: "exp-1", userId: ""), "nothing is stored")
+    }
+
+    func testRegression2426_aUserIdOfOneSpaceAndANormalOneAreStillSent() async throws {
+        answer200ForAnyUserId()
+        let (client, _) = makeClient()
+
+        _ = try await client.evaluateFlag("f", user: makeUser(" "))
+        XCTAssertEqual(MockURLProtocol.requests.count, 1)
+        XCTAssertEqual(MockURLProtocol.requests.last?.query, "user_id=%20")
+        _ = try await client.evaluateFlag("f", user: makeUser("u1"))
+        XCTAssertEqual(MockURLProtocol.requests.count, 2)
+        XCTAssertEqual(MockURLProtocol.requests.last?.query, "user_id=u1")
+
+        _ = try await client.getAssignment("exp-1", user: makeUser(" "))
+        XCTAssertEqual(MockURLProtocol.requests.count, 3)
+        XCTAssertEqual(MockURLProtocol.requests.last?.json["user_id"] as? String, " ")
+        _ = try await client.getAssignment("exp-1", user: makeUser("u1"))
+        XCTAssertEqual(MockURLProtocol.requests.count, 4)
+        XCTAssertEqual(MockURLProtocol.requests.last?.json["user_id"] as? String, "u1")
+    }
+
     // MARK: - track with a key
 
     func testTrack_withExperimentKey_postsToTrackingTrack() async throws {

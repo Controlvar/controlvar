@@ -152,6 +152,9 @@ definitive answer: the flag is reported disabled and any persisted offline value
 Concurrent calls for the same user + key and the same attributes share a single request.
 If the attributes cannot be written as JSON (a `DateTime`, say, or a NaN), `evaluateFlag` returns
 the disabled answer and sends nothing, and logs nothing, so the disabled answer is the only sign.
+An empty `userId` returns the disabled answer from `evaluateFlag` and `null` from `getAssignment`,
+sends nothing, and logs nothing, so that answer is the only sign; an answer stored earlier for it
+is not used.
 
 ### `isEnabled(String flagKey, String userId, {Map<String, dynamic>? attributes}): Future<bool>`
 

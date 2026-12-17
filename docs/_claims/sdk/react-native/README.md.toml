@@ -204,6 +204,19 @@ by = [
 ]
 
 [[unit]]
+text = "An empty userId sends nothing: evaluateFlag answers disabled, getAssignment answers null, a typed getter or useFlagValue answers your default, and onError gets userId must not be empty with the operation; an answer stored earlier for it is not used."
+by = [
+    "test:sdk/react-native/__tests__/client.test.ts::evaluateFlag with %s: disabled, nothing sent, one onError",
+    "test:sdk/react-native/__tests__/client.test.ts::getAssignment with %s: null, nothing sent, one onError per call",
+    "test:sdk/react-native/__tests__/client.test.ts::the typed getters with an expired stored value: the default, nothing sent, one onError each with \"value\"",
+    "test:sdk/react-native/__tests__/hooks.test.tsx::useFlagValue answers the default with REQUEST_FAILED, useFlag and useExperiment answer off, nothing is sent, one onError per hook",
+]
+
+[[unit]]
+text = "Wait for the id before calling, or ignore this error."
+by = ["exempt:advice"]
+
+[[unit]]
 text = "Full details: Flag values."
 by = ["exempt:navigation"]
 

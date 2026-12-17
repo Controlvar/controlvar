@@ -894,6 +894,101 @@ void main() {
   });
 
   // -------------------------------------------------------------------------
+  // An empty user id is refused before sending (#2426)
+  // -------------------------------------------------------------------------
+  group('regression #2426: an empty user id is refused before sending', () {
+    // The server refuses an empty user id with 422. The first two cases hold
+    // an answer stored earlier for the empty id, with the offline fallback on,
+    // so a refusal that comes after the stored answer is read shows up as that
+    // answer.
+    test('evaluateFlag sends nothing and does not serve the answer stored for the empty id', () async {
+      final store = InMemoryOfflineStore();
+      await store.setFlag('', const EvalResult(key: 'f', enabled: true));
+      server.reply(422, {'detail': 'invalid'});
+      final client = await _client(server, offlineFallback: true, store: store);
+
+      final result = await client.evaluateFlag('f', '');
+
+      expect(result.enabled, isFalse, reason: 'the answer stored for the empty id must not be served');
+      expect(result.key, 'f');
+      expect(server.requests, isEmpty);
+      expect(await client.isEnabled('f', ''), isFalse);
+      expect(server.requests, isEmpty);
+      expect(client.getEvaluatedFlags(''), isEmpty);
+    });
+
+    test('getAssignment sends nothing and does not serve the assignment stored for the empty id', () async {
+      final store = InMemoryOfflineStore();
+      await store.setAssignment(
+        '',
+        const Assignment(experimentKey: 'exp-1', userId: '', variantName: 'treatment'),
+      );
+      server.reply(422, {'detail': 'invalid'});
+      final client = await _client(server, offlineFallback: true, store: store);
+
+      final assignment = await client.getAssignment('exp-1', '');
+
+      expect(assignment, isNull, reason: 'the assignment stored for the empty id must not be served');
+      expect(server.requests, isEmpty);
+      expect(await client.getVariant('exp-1', ''), isNull);
+      expect(server.requests, isEmpty);
+      expect(client.getAssignments(''), isEmpty);
+    });
+
+    test('evaluateFlag does not ask a server that answers 200 for the empty id, and keeps nothing', () async {
+      final store = InMemoryOfflineStore();
+      server.reply(200, {'key': 'f', 'enabled': true, 'config': null});
+      final client = await _client(server, offlineFallback: true, store: store);
+
+      final result = await client.evaluateFlag('f', '');
+
+      expect(result.enabled, isFalse, reason: 'an older server answers 200 for the empty id; it must not be asked');
+      expect(server.requests, isEmpty);
+      expect(client.getEvaluatedFlags(''), isEmpty);
+      expect(store.getFlag('', 'f'), isNull);
+    });
+
+    test('getAssignment does not ask a server that answers 200 for the empty id, and keeps nothing', () async {
+      final store = InMemoryOfflineStore();
+      server.reply(200, _assignJson);
+      final client = await _client(server, offlineFallback: true, store: store);
+
+      final assignment = await client.getAssignment('exp-1', '');
+
+      expect(assignment, isNull, reason: 'an older server answers 200 for the empty id; it must not be asked');
+      expect(server.requests, isEmpty);
+      expect(client.getAssignments(''), isEmpty);
+      expect(store.getAssignment('', 'exp-1'), isNull);
+    });
+
+    test('evaluateFlag still sends a user id of one space, and a normal one, once each', () async {
+      server.reply(200, {'key': 'f', 'enabled': true, 'config': null});
+      final client = await _client(server);
+
+      await client.evaluateFlag('f', ' ');
+      expect(server.requests, hasLength(1));
+      expect(server.last.url.queryParameters['user_id'], ' ');
+
+      await client.evaluateFlag('f', 'u1');
+      expect(server.requests, hasLength(2));
+      expect(server.last.url.queryParameters['user_id'], 'u1');
+    });
+
+    test('getAssignment still sends a user id of one space, and a normal one, once each', () async {
+      server.reply(200, _assignJson);
+      final client = await _client(server);
+
+      await client.getAssignment('exp-1', ' ');
+      expect(server.requests, hasLength(1));
+      expect(server.lastBody['user_id'], ' ');
+
+      await client.getAssignment('exp-1', 'u1');
+      expect(server.requests, hasLength(2));
+      expect(server.lastBody['user_id'], 'u1');
+    });
+  });
+
+  // -------------------------------------------------------------------------
   // track with a key
   // -------------------------------------------------------------------------
   group('track with a key', () {

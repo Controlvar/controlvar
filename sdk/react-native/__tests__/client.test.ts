@@ -1425,3 +1425,145 @@ describe('regression #1520 — flag evaluation sends the user attributes', () =>
     expect(onError.mock.calls[0][0].message).toBe('API error 500 (/api/v1/feature-flags/user/user-1)');
   });
 });
+
+// ---------------------------------------------------------------------------
+// #2426 — an empty userId is refused before anything is read or sent
+// ---------------------------------------------------------------------------
+
+describe('regression #2426 — an empty userId is refused before sending', () => {
+  // The server refuses an empty user id with 422. The refusal cases hold an answer stored for the
+  // empty id (expired, unexpired, or none) with the offline fallback on, so a refusal that comes
+  // after the stored answer is read shows up as that answer.
+  const REFUSAL = 'userId must not be empty';
+  const STORED: Array<[string, number | null]> = [
+    ['an expired stored answer', -1],
+    ['an unexpired stored answer', 60_000],
+    ['no stored answer', null],
+  ];
+
+  /** The server's reply to anything: 422, as for an empty user id. */
+  function refuseEverything(): void {
+    mockFetchAlways({ detail: 'invalid' }, 422);
+  }
+
+  /** A server from before the refusal: it answers 200 for any user id. */
+  function answer200ForAnyUserId(): void {
+    fetchMock().mockImplementation(async (url: string) =>
+      jsonResponse(url.endsWith('/api/v1/tracking/assign') ? assignBody({ experiment_key: 'exp' }) : flagBody('f', true, null))
+    );
+  }
+
+  test.each(STORED)('evaluateFlag with %s: disabled, nothing sent, one onError', async (_label, ttl) => {
+    const onError = jest.fn();
+    const storage = new OfflineStorage();
+    if (ttl !== null) await storage.setFlag('', 'f', { key: 'f', enabled: true, config: null }, ttl);
+    refuseEverything();
+    const client = makeClient({ offlineFallback: true, onError }, storage);
+
+    expect(await client.evaluateFlag('f', '')).toEqual({ key: 'f', enabled: false, config: null });
+    expect(fetchMock()).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError.mock.calls[0]).toEqual([expect.objectContaining({ message: REFUSAL }), 'evaluateFlag']);
+    expect(client.getEvaluatedFlags('')).toEqual([]);
+  });
+
+  test('the typed getters with an expired stored value: the default, nothing sent, one onError each with "value"', async () => {
+    const onError = jest.fn();
+    const storage = new OfflineStorage();
+    await storage.setFlag('', 's', { key: 's', enabled: true, config: null, value: 'stale', valueType: 'string' }, -1);
+    await storage.setFlag('', 'n', { key: 'n', enabled: true, config: null, value: 7, valueType: 'number' }, -1);
+    await storage.setFlag('', 'j', { key: 'j', enabled: true, config: null, value: { stale: true }, valueType: 'json' }, -1);
+    refuseEverything();
+    const client = makeClient({ offlineFallback: true, onError }, storage);
+
+    expect(await client.getStringValue('s', '', 'fb')).toBe('fb');
+    expect(await client.getNumberValue('n', '', -1)).toBe(-1);
+    expect(await client.getJsonValue('j', '', null)).toBeNull();
+    expect(fetchMock()).not.toHaveBeenCalled();
+    expect(onError.mock.calls).toEqual([
+      [expect.objectContaining({ message: REFUSAL }), 'value'],
+      [expect.objectContaining({ message: REFUSAL }), 'value'],
+      [expect.objectContaining({ message: REFUSAL }), 'value'],
+    ]);
+  });
+
+  test.each(STORED)('getAssignment with %s: null, nothing sent, one onError per call', async (_label, ttl) => {
+    const onError = jest.fn();
+    const storage = new OfflineStorage();
+    const stored: Assignment = {
+      experimentKey: 'exp',
+      userId: '',
+      variantId: 'v-stale',
+      variantName: 'treatment',
+      isControl: false,
+      configuration: null,
+    };
+    if (ttl !== null) await storage.setAssignment('', 'exp', stored, ttl);
+    refuseEverything();
+    const client = makeClient({ offlineFallback: true, onError }, storage);
+
+    expect(await client.getAssignment('exp', '')).toBeNull();
+    expect(await client.getVariant('exp', '')).toBeNull();
+    expect(fetchMock()).not.toHaveBeenCalled();
+    expect(onError.mock.calls).toEqual([
+      [expect.objectContaining({ message: REFUSAL }), 'getAssignment'],
+      [expect.objectContaining({ message: REFUSAL }), 'getAssignment'],
+    ]);
+    expect(client.getAssignments('')).toEqual([]);
+  });
+
+  test.each([
+    ['undefined', undefined],
+    ['null', null],
+  ])('a userId of %s from JavaScript is refused too: nothing is sent', async (_label, userId) => {
+    const onError = jest.fn();
+    answer200ForAnyUserId();
+    const client = makeClient({ onError });
+    const id = userId as unknown as string;
+
+    expect(await client.evaluateFlag('f', id)).toEqual({ key: 'f', enabled: false, config: null });
+    expect(await client.getStringValue('f', id, 'fb')).toBe('fb');
+    expect(await client.getAssignment('exp', id)).toBeNull();
+    expect(fetchMock()).not.toHaveBeenCalled();
+    expect(onError.mock.calls.map(([err, operation]) => [err.message, operation])).toEqual([
+      [REFUSAL, 'evaluateFlag'],
+      [REFUSAL, 'value'],
+      [REFUSAL, 'getAssignment'],
+    ]);
+  });
+
+  test('a server that answers 200 for an empty userId is not asked, and nothing is cached or stored', async () => {
+    const onError = jest.fn();
+    const storage = new OfflineStorage();
+    answer200ForAnyUserId();
+    const client = makeClient({ offlineFallback: true, onError }, storage);
+
+    expect(await client.evaluateFlag('f', '')).toEqual({ key: 'f', enabled: false, config: null });
+    expect(await client.getAssignment('exp', '')).toBeNull();
+    expect(fetchMock()).not.toHaveBeenCalled();
+    expect(client.getEvaluatedFlags('')).toEqual([]);
+    expect(client.getAssignments('')).toEqual([]);
+    expect(await storage.getFlag('', 'f')).toBeNull();
+    expect(await storage.getAssignment('', 'exp')).toBeNull();
+    expect(onError.mock.calls.map(([, operation]) => operation)).toEqual(['evaluateFlag', 'getAssignment']);
+  });
+
+  test('only an empty userId is refused: " " and "u1" are each sent once, by both calls', async () => {
+    const onError = jest.fn();
+    answer200ForAnyUserId();
+    const client = makeClient({ onError });
+
+    await client.evaluateFlag('f', ' ');
+    await client.evaluateFlag('f', 'u1');
+    await client.getAssignment('exp', ' ');
+    await client.getAssignment('exp', 'u1');
+
+    expect(calls().map((c) => [c.method, c.url, c.body])).toEqual([
+      ['GET', `${BASE_URL}/api/v1/feature-flags/evaluate/f?user_id=%20`, undefined],
+      ['GET', `${BASE_URL}/api/v1/feature-flags/evaluate/f?user_id=u1`, undefined],
+      ['POST', `${BASE_URL}/api/v1/tracking/assign`, { experiment_key: 'exp', user_id: ' ' }],
+      ['POST', `${BASE_URL}/api/v1/tracking/assign`, { experiment_key: 'exp', user_id: 'u1' }],
+    ]);
+    expect(onError).not.toHaveBeenCalled();
+  });
+});
