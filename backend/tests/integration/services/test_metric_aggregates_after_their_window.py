@@ -9,7 +9,10 @@ start fell inside was overwritten with the part of it after that start, and the
 last tick before the bucket left the window left that part stored for good. Its
 bounds were also aware datetimes compared with a naive-UTC column (#1795), so
 the windows moved with the database session's time zone. The service now takes
-the bounds as naive UTC and widens them to whole buckets.
+the bounds as naive UTC and widens them to whole buckets, and the scheduler's
+four windowed periods catch up (``catch_up=True``): each starts no later than
+the newest bucket of its period stored at or before ``now``, within the
+service's ``CATCH_UP_LIMIT``.
 
 Every case drives the scheduler's own tick (``MetricsScheduler._aggregate_sync``)
 on PostgreSQL with its clock frozen, and reads one bucket ``B`` back after every
@@ -20,17 +23,20 @@ tick. The whole series is asserted, tick by tick, under UTC,
   window starts inside ``B``, then a tick after ``B`` has left the window.
 * ``W0-WEEK``: ticks whose week window starts in the week after ``B``, so a
   week rounded down to anything but Monday would reach back into ``B``.
-* ``G-HOUR`` (the gap): ``B`` is aggregated while still filling, the rest of
-  its rows arrive, and the next tick comes after ``B`` has left the window.
-  Rounding the bounds does not fix it, so it is a strict expected failure,
-  and only ``PartialBucket`` is expected: any other assertion fails it.
+* ``G-HOUR`` and ``G-MINUTE`` (the gap): ``B`` is aggregated while still
+  filling, the rest of its rows arrive, and the next tick comes after ``B`` has
+  left the window. Rounding the bounds alone does not fix it; the catch-up
+  does, because ``B`` is still the newest bucket of its period stored at or
+  before that tick's ``now``. A bucket stored after that ``now`` (as a clock
+  that ran ahead leaves one) is written before the tick, and must not stop
+  the catch-up.
 
 Before every tick one row of current traffic is written outside ``B``, as a
 running server always has: a second before the tick, so a later bucket than
 ``B`` is stored from then on. Only G's first tick is inside ``B``, which is
 still filling, so that row goes a second before ``B``. G asserts its own
-precondition before its last tick: the newest stored hour at or before the
-frozen ``now``, of any row, is ``B``.
+precondition before its last tick: the newest stored bucket of its period at
+or before the frozen ``now``, of any row, is ``B``, and a later one is stored.
 
 Each tick prints ``M2294 <case> <zone> <tick> <count> <distinct_users>``.
 """
@@ -176,27 +182,22 @@ CASES = {
             ("after-gap", timedelta(days=1, minutes=90), 60),
         ),
     ),
+    "G-MINUTE": Case(
+        period=AggregationPeriod.MINUTE,
+        bucket=MINUTE_B,
+        batches=(
+            _every(MINUTE_B, timedelta(seconds=1), 30),
+            _every(MINUTE_B + timedelta(seconds=30), timedelta(seconds=1), 30),
+        ),
+        ticks=(
+            ("filling", timedelta(seconds=30), 30),
+            ("after-gap", timedelta(hours=1, minutes=5), 60),
+        ),
+    ),
 }
 
-_GAP = pytest.mark.xfail(
-    strict=True,
-    raises=PartialBucket,
-    reason=(
-        "#2294 G: a bucket aggregated while still filling, and not covered "
-        "again before it leaves its window, keeps the partial count; rounding "
-        "the bounds does not reach it"
-    ),
-)
-
 RUNS = [
-    pytest.param(
-        name,
-        zone,
-        id=f"{name}-{zone}",
-        marks=[_GAP] if name.startswith("G-") else [],
-    )
-    for name in CASES
-    for zone in ZONES
+    pytest.param(name, zone, id=f"{name}-{zone}") for name in CASES for zone in ZONES
 ]
 
 
@@ -265,6 +266,22 @@ def _bucket_row(db_session, tag: str, case: Case) -> list[tuple]:
             AggregatedMetric.period_start == case.bucket,
         )
         .all()
+    )
+
+
+def _a_later_bucket(tag: str, case: Case, now: datetime) -> AggregatedMetric:
+    """A stored row of ``case.period`` two buckets after the one ``now`` is in
+    (a G case's period: minute or hour)."""
+    start = now.replace(second=0, microsecond=0)
+    if case.period == AggregationPeriod.HOUR:
+        start = start.replace(minute=0)
+    return AggregatedMetric(
+        metric_type=MetricType.FLAG_EVALUATION.value,
+        period=case.period.value,
+        period_start=start + 2 * BUCKET_LENGTH[case.period],
+        targeting_rule_id=tag,
+        count=1,
+        distinct_users=1,
     )
 
 
@@ -338,9 +355,13 @@ def test_an_aggregate_older_than_its_window_holds_its_whole_bucket(
         db_session.commit()
 
         if index > 0 and case_name.startswith("G-"):
-            # The newest stored hour at or before now is still B, so a tick
-            # that started from it would cover B again.
+            # A bucket stored after now, as a clock that ran ahead leaves one.
+            db_session.add(_a_later_bucket(tag, case, naive_now))
+            db_session.commit()
+            # The newest stored bucket at or before now is still B, so a tick
+            # that started from it would cover B again; a later one is stored.
             assert _newest_stored(db_session, case.period, naive_now) == case.bucket
+            assert _newest_stored(db_session, case.period, datetime.max) > naive_now
 
         now_box.append(now)
         del calls[:]
