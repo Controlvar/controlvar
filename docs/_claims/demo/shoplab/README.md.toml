@@ -8,10 +8,11 @@ text = "ShopLab — demo storefront for Controlvar"
 by = ["exempt:label"]
 
 [[unit]]
-text = "ShopLab is a small e-commerce storefront (Next.js 16, pages router, Tailwind) whose every page runs a real experiment or feature flag through the Controlvar platform via the React SDK."
+text = "ShopLab is a small e-commerce storefront (Next.js 16, pages router, Tailwind) whose every page runs a real experiment or feature flag through the Controlvar platform: through the React SDK, and on the landing page through a split URL test on ShopLab's server."
 by = [
     "test:backend/tests/unit/scripts/test_demo_apps_catalogues.py::test_each_app_is_next_16_on_the_pages_router_with_tailwind",
     "journey:demo-shoplab#panel",
+    "test:demo/shoplab/src/__tests__/split-url.test.ts::sends a visitor the API puts in the redesign to /promo-b with a 302, no-store and the visitor-id cookie",
 ]
 
 [[unit]]
@@ -91,12 +92,46 @@ by = [
 ]
 
 [[unit]]
+text = "Landing page /promo, its redesign /promo-b | shoplab_landing_page (not seeded) — the offer first vs. the newsletter signup first | Split URL test, split on ShopLab's server by src/proxy.ts; the signup box counts newsletter_signup"
+by = [
+    "test:demo/shoplab/src/__tests__/promo.test.tsx::the landing page shows the offer, then the signup box",
+    "test:demo/shoplab/src/__tests__/promo.test.tsx::the redesign shows the signup box first",
+    "test:demo/shoplab/src/__tests__/split-url.test.ts::sends a visitor the API puts in the redesign to /promo-b with a 302, no-store and the visitor-id cookie",
+    "test:demo/shoplab/src/__tests__/promo.test.tsx::counts the signup for the landing page test with the cookie's id, the key only in X-API-Key",
+    "test:backend/tests/unit/scripts/test_shoplab_split_url_source.py::test_the_landing_page_split_keeps_the_server_key_on_the_server",
+    "test:backend/tests/unit/scripts/test_demo_apps_catalogues.py::test_shoplab_seeds_four_experiments_of_the_kinds_its_pages_show",
+]
+
+[[unit]]
 text = "Header (every page) | shoplab_free_shipping_banner flag | Kill switch: turn the banner off in the dashboard, reload the storefront"
 by = [
     "journey:demo-shoplab#storefront",
     "journey:demo-shoplab#banner-off",
     "journey:demo-shoplab#banner-off-evaluated",
     "journey:demo-shoplab#banner-back",
+]
+
+[[unit]]
+text = "The landing page test is not seeded: create shoplab_landing_page as a split URL test whose control page is /promo and whose redesign is /promo-b, both on ShopLab's own origin (http://localhost:3200/promo and http://localhost:3200/promo-b), with newsletter_signup as its primary metric, and set CONTROLVAR_SERVER_API_KEY (step 2)."
+by = [
+    "test:backend/tests/unit/scripts/test_demo_apps_catalogues.py::test_shoplab_seeds_four_experiments_of_the_kinds_its_pages_show",
+    "test:demo/shoplab/src/__tests__/split-url.test.ts::builds the Location from the request's own origin",
+    "test:backend/tests/unit/scripts/test_shoplab_split_url_source.py::test_the_landing_page_split_keeps_the_server_key_on_the_server",
+]
+
+[[unit]]
+text = "Open it as http://localhost:3200/promo; at 127.0.0.1 it is not split."
+by = ["test:demo/shoplab/src/__tests__/split-url.test.ts::serves a request on another host or path as it is"]
+
+[[unit]]
+text = "The proxy redirects only within ShopLab's own origin: a redesign URL on another host or port is not followed, its visitors are served /promo while the test counts them in the redesign, and ShopLab's log says split_url_failed status=cross-origin."
+by = ["test:demo/shoplab/src/__tests__/split-url.test.ts::does not follow a location on another origin"]
+
+[[unit]]
+text = "On the landing pages the test's visitor id is the controlvar_uid cookie the proxy sets, not the id the panel shows."
+by = [
+    "test:demo/shoplab/src/__tests__/split-url.test.ts::makes up an id for a visitor without the cookie and sets it on every answer",
+    "test:demo/shoplab/src/__tests__/promo.test.tsx::counts the signup for the landing page test with the cookie's id, the key only in X-API-Key",
 ]
 
 [[unit]]
@@ -216,7 +251,16 @@ text = "NEXT_PUBLIC_CONTROLVAR_DASHBOARD_URL | defaults to http://localhost:3100
 by = ["test:backend/tests/unit/scripts/test_demo_apps_catalogues.py::test_each_app_defaults_to_the_local_api_and_dashboard"]
 
 [[unit]]
-text = "Each is still read under its name before the project was renamed (NEXT_PUBLIC_EXPERIMENTLY_API_URL and so on) when the new name is not set."
+text = "CONTROLVAR_SERVER_API_KEY | a production API key for the landing page test (POST /api/v1/api-keys), read on ShopLab's server only; unset, /promo is not split"
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_split_url_source.py::test_the_landing_page_split_keeps_the_server_key_on_the_server",
+    "test:demo/shoplab/src/__tests__/split-url.test.ts::asks nothing without the server key, serves the page failed and says so once",
+    "test:demo/shoplab/src/__tests__/split-url.test.ts::serves /promo unsplit without the server key",
+    "test:demo/shoplab/src/__tests__/promo.test.tsx::answers 503 without the server key and sends nothing",
+]
+
+[[unit]]
+text = "Each NEXT_PUBLIC_ setting is still read under its name before the project was renamed (NEXT_PUBLIC_EXPERIMENTLY_API_URL and so on) when the new name is not set."
 by = [
     "test:backend/tests/unit/scripts/test_demo_apps_catalogues.py::test_each_app_defaults_to_the_local_api_and_dashboard",
     "test:demo/shoplab/src/__tests__/env.test.ts::reads the name before the rename when the new one is not set",

@@ -1,10 +1,11 @@
 # ShopLab — demo storefront for Controlvar
 
 ShopLab is a small e-commerce storefront (Next.js 16, pages router, Tailwind) whose every
-page runs a real experiment or feature flag through the Controlvar platform via the React
-SDK. It exists to *show* the platform: open the storefront, click around, watch the
-"Powered by Controlvar" panel, then open the dashboard and see the same visitor, the
-same variants and the same events turn into statistics.
+page runs a real experiment or feature flag through the Controlvar platform: through the
+React SDK, and on the landing page through a split URL test on ShopLab's server. It exists
+to *show* the platform: open the storefront, click around, watch the "Powered by
+Controlvar" panel, then open the dashboard and see the same visitor, the same variants and
+the same events turn into statistics.
 
 [Guided examples](https://docs.controlvar.com/guides/guided-examples/) walks the hero banner test, a pause and the free-shipping flag one step at a time, with what you will see at each step.
 
@@ -20,7 +21,18 @@ made-up products with gradient artwork.
 | **Product detail** `/products/[id]` | `shoplab_pdp_buy_button` — button colour × CTA text (4 cells) | **Multivariate** test, sequential testing, `value` on `add_to_cart` |
 | **Checkout** `/checkout` | `shoplab_checkout_flow` — 3-step stepper vs. one-page form | **CUPED** (the results page's CUPED tab; the simulator's visitors are new, so they have no history), revenue metric from `purchase` value |
 | **Search** `/search` | `shoplab_new_search` flag — exact name match vs. fuzzy engine with highlights | **Feature-flag gradual rollout** (10% → 50% → 100%), safety config, flag-attributed events |
+| **Landing page** `/promo`, its redesign `/promo-b` | `shoplab_landing_page` (not seeded) — the offer first vs. the newsletter signup first | **Split URL test**, split on ShopLab's server by `src/proxy.ts`; the signup box counts `newsletter_signup` |
 | Header (every page) | `shoplab_free_shipping_banner` flag | **Kill switch**: turn the banner off in the dashboard, reload the storefront |
+
+The landing page test is not seeded: create `shoplab_landing_page` as a split URL test whose
+control page is `/promo` and whose redesign is `/promo-b`, both on ShopLab's own origin
+(`http://localhost:3200/promo` and `http://localhost:3200/promo-b`), with `newsletter_signup`
+as its primary metric, and set `CONTROLVAR_SERVER_API_KEY` (step 2). Open it as
+`http://localhost:3200/promo`; at `127.0.0.1` it is not split. The proxy redirects only
+within ShopLab's own origin: a redesign URL on another host or port is not followed, its
+visitors are served `/promo` while the test counts them in the redesign, and ShopLab's log
+says `split_url_failed status=cross-origin`. On the landing pages the test's visitor id is the
+`controlvar_uid` cookie the proxy sets, not the id the panel shows.
 
 The bottom-right **Powered by Controlvar** panel shows the visitor id, each experiment's variant
 once a page has assigned it, both flags, the last 8 tracked events, a "New visitor" button
@@ -71,8 +83,9 @@ cp -n .env.example .env.local
 | `NEXT_PUBLIC_CONTROLVAR_API_URL` | defaults to `http://localhost:8000` |
 | `NEXT_PUBLIC_CONTROLVAR_API_KEY` | the plaintext key for `shoplab-storefront`, written by the seed |
 | `NEXT_PUBLIC_CONTROLVAR_DASHBOARD_URL` | defaults to `http://localhost:3100` |
+| `CONTROLVAR_SERVER_API_KEY` | a production API key for the landing page test (`POST /api/v1/api-keys`), read on ShopLab's server only; unset, `/promo` is not split |
 
-Each is still read under its name before the project was renamed
+Each `NEXT_PUBLIC_` setting is still read under its name before the project was renamed
 (`NEXT_PUBLIC_EXPERIMENTLY_API_URL` and so on) when the new name is not set.
 
 **3. Run** it, still in `demo/shoplab`. The storefront is at http://localhost:3200.
