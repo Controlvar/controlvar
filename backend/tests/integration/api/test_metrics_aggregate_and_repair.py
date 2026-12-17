@@ -14,7 +14,10 @@ compare an aware bound in the session's zone.
   summary read from them. The answer's ``aggregated_records`` counts the
   buckets the call created, and a second pass creates none and leaves the rows
   as they were. The same holds for a repair split in two at an instant inside
-  a bucket of every period, run in either order.
+  a bucket of every period, run in either order, and ``GET
+  /api/v1/metrics/aggregated`` then returns those stored, complete rows.
+* ``period=total`` takes no bounds: a mid-history ``start_time`` still gives
+  one row over all of the flag's rows.
 
 Every database session the route uses runs in the zone under test (set on each
 transaction), and each call to the service is checked to have run in it.
@@ -45,6 +48,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.regression]
 
 SCHEMA = "test_experimentation"
 AGGREGATE_URL = "/api/v1/metrics/aggregate"
+AGGREGATED_URL = "/api/v1/metrics/aggregated"
 SUMMARY_URL = "/api/v1/metrics/summary"
 ZONES = ("UTC", "America/Los_Angeles", "Asia/Kolkata")
 
@@ -376,3 +380,75 @@ def test_a_repair_split_inside_a_bucket_restores_every_bucket(
         stored = _values(_stored(db_session, tag, period))
         assert stored == _fresh(db_session, tag, period), period
     assert service_zones == [zone] * (2 * len(REPAIRED))
+
+
+def test_aggregated_returns_the_stored_complete_rows(
+    client, db_session, superuser, make_feature_flag, tag, zone, service_zones
+):
+    flag = make_feature_flag()
+    _seed_history(db_session, tag, flag)
+    _damage(db_session, tag, flag)
+    for period in REPAIRED:
+        for bounds in ({"end_time": SPLIT}, {"start_time": SPLIT}):
+            _aggregate(client, superuser, period.value, **bounds)
+
+    for period in REPAIRED:
+        params = {"targeting_rule_id": tag, "period": period.value, "limit": 1000}
+        resp = client.get(AGGREGATED_URL, params=params, headers=_headers(superuser))
+        assert resp.status_code == 200, resp.text
+        returned = sorted(
+            (
+                row["id"],
+                row["metric_type"],
+                datetime.fromisoformat(row["period_start"]),
+                row["count"],
+                row["sum_value"],
+                row["min_value"],
+                row["max_value"],
+                row["distinct_users"],
+            )
+            for row in resp.json()
+        )
+        stored = sorted((str(r[0]), *r[1:]) for r in _stored(db_session, tag, period))
+        assert returned == stored, period
+        assert sorted(r[1:] for r in returned) == _fresh(db_session, tag, period)
+    assert service_zones == [zone] * (2 * len(REPAIRED))
+
+
+def test_period_total_ignores_a_mid_history_start_time(
+    client, db_session, superuser, make_feature_flag, tag, zone, service_zones
+):
+    flag = make_feature_flag()
+    _seed_history(db_session, tag, flag)
+
+    params = {
+        "period": "total",
+        "start_time": _z(SPLIT),
+        "feature_flag_id": str(flag.id),
+    }
+    resp = client.post(AGGREGATE_URL, params=params, headers=_headers(superuser))
+    assert resp.status_code == 200, resp.text
+
+    stored = _values(_stored(db_session, tag, AggregationPeriod.TOTAL))
+    every_row = db_session.execute(
+        text(
+            """
+            SELECT metric_type, sum(count), sum(value * count), min(value),
+                   max(value), count(DISTINCT user_id)
+            FROM raw_metrics
+            WHERE targeting_rule_id = :tag
+            GROUP BY metric_type
+            ORDER BY metric_type
+            """
+        ),
+        {"tag": tag},
+    ).all()
+    # One row per metric over every row of the flag, before SPLIT too. Its
+    # key (to_timestamp(0) in the session's zone) is not compared.
+    assert [(r[0], *r[2:]) for r in stored] == [tuple(r) for r in every_row]
+    assert [r[0] for r in stored] == [
+        MetricType.FLAG_EVALUATION.value,
+        MetricType.LATENCY.value,
+    ]
+    assert stored[0][2] == EVALUATIONS
+    assert service_zones == [zone]

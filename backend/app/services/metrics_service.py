@@ -129,6 +129,77 @@ def _whole_buckets(
     return start, end
 
 
+#: How far before its ``now`` a catching-up aggregation reaches at most
+#: (``aggregate_metrics(..., catch_up=True)``, #2294). Stored aggregates older
+#: than a longer gap are the repair's job: ``POST /api/v1/metrics/aggregate``
+#: with no ``start_time``.
+CATCH_UP_LIMIT = timedelta(days=7)
+
+
+def _catch_up_start(
+    db: Session, period: AggregationPeriod, window_start: datetime, now: datetime
+) -> tuple[datetime, Optional[datetime]]:
+    """Where a catching-up aggregation of ``period`` starts, before rounding.
+
+    ``min(window_start, max(newest, now - CATCH_UP_LIMIT))``, where ``newest``
+    is the newest stored ``period`` bucket at or before ``now``, of any flag,
+    metric or rule. The scheduler's tick then covers again every bucket since
+    the newest one stored, so a bucket stored while it was still filling is
+    rebuilt even when the scheduler was stopped until it had left the window.
+    A bucket stored after ``now`` (a clock that ran ahead) is not read, or it
+    would hide the gap. With nothing stored, the start is ``window_start``; it
+    is never later than ``window_start``.
+
+    Returns the start and ``newest`` (None when nothing is stored), naive UTC.
+    """
+    newest = (
+        db.query(func.max(AggregatedMetric.period_start))
+        .filter(
+            AggregatedMetric.period == period,
+            AggregatedMetric.period_start <= now,
+        )
+        .scalar()
+    )
+    if newest is None:
+        return window_start, None
+    return min(window_start, max(newest, now - CATCH_UP_LIMIT)), newest
+
+
+def _log_rows_left_behind(
+    db: Session, period: AggregationPeriod, newest: datetime, start: datetime
+) -> None:
+    """One warning when raw rows lie between the end of the newest stored
+    ``period`` bucket and ``start``, where a catching-up aggregation started
+    after rounding: rows in no stored ``period`` aggregate that it did not
+    reach, because the gap was longer than ``CATCH_UP_LIMIT`` (or, for a day or
+    a week, than the window). A gap with no rows in it logs nothing.
+
+    The warning names the repair for all four windowed periods, not only this
+    one: after such a stop, the newest stored bucket of any of them can be
+    partial with no rows after it, which this check does not see."""
+    newest_end = _next_bucket(period, newest)
+    if newest_end is None or newest_end >= start:
+        return
+    left_behind = (
+        db.query(RawMetric.id)
+        .filter(RawMetric.timestamp >= newest_end, RawMetric.timestamp < start)
+        .first()
+    )
+    if left_behind is None:
+        return
+    logger.warning(
+        "metrics aggregation: raw rows from %s to %s are in no stored %s "
+        "aggregate, and the catch-up reaches back at most %d days; to repair "
+        "the stored aggregates, a superuser calls POST /api/v1/metrics/aggregate"
+        "?period=<period> with no start_time, once each for minute, hour, day "
+        "and week (the #2294 row of docs/api/stability.md)",
+        newest_end.isoformat(),
+        start.isoformat(),
+        period.value,
+        CATCH_UP_LIMIT.days,
+    )
+
+
 class MetricsService:
     """
     Service for managing metrics collection and querying.
@@ -293,6 +364,8 @@ class MetricsService:
         end_time: Optional[datetime] = None,
         feature_flag_id: Optional[UUID] = None,
         metric_type: Optional[MetricType] = None,
+        *,
+        catch_up: bool = False,
     ) -> int:
         """
         Aggregate raw metrics into summary data.
@@ -305,6 +378,15 @@ class MetricsService:
         a bucket used to overwrite that bucket with only the rows on its side
         of the bound (#2294). TOTAL takes no bounds.
 
+        With ``catch_up`` (the metrics scheduler's windowed periods), a
+        ``start_time`` later than the newest ``period`` bucket stored at or
+        before ``end_time`` moves back to that bucket, though to no more than
+        ``CATCH_UP_LIMIT`` before ``end_time`` (``_catch_up_start``). So after
+        the scheduler was stopped for longer than the window, a bucket it had
+        stored while that bucket was still filling is rebuilt. A window longer
+        than the limit (a day's, a week's) does not move. Raw rows the limit
+        leaves in no stored bucket are logged (``_log_rows_left_behind``).
+
         Args:
             db: Database session
             period: Aggregation period (minute, hour, day, etc.)
@@ -312,16 +394,20 @@ class MetricsService:
             end_time: End of time range to aggregate; None is now
             feature_flag_id: Optional filter by feature flag ID
             metric_type: Optional filter by metric type
+            catch_up: Reach back to the newest stored bucket, as above
 
         Returns:
             Number of aggregation records created (an existing record that is
             overwritten is not counted)
         """
-        start_time, end_time = _whole_buckets(
-            period,
-            _naive_utc(start_time),
-            _naive_utc(end_time) if end_time is not None else datetime.utcnow(),
-        )
+        now = _naive_utc(end_time) if end_time is not None else datetime.utcnow()
+        start = _naive_utc(start_time)
+        newest = None
+        if catch_up and start is not None and period != AggregationPeriod.TOTAL:
+            start, newest = _catch_up_start(db, period, start, now)
+        start_time, end_time = _whole_buckets(period, start, now)
+        if newest is not None and start_time is not None:
+            _log_rows_left_behind(db, period, newest, start_time)
 
         # Define the SQL truncation function based on the period
         trunc_func = None

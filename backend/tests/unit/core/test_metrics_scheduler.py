@@ -150,6 +150,7 @@ async def test_scheduler_aggregate_metrics(scheduler, mock_db_session):
                         period=AggregationPeriod.MINUTE,
                         start_time=current_time - timedelta(hours=1),
                         end_time=current_time,
+                        catch_up=True,
                     ),
                     # Hourly aggregation for the last day
                     call(
@@ -157,6 +158,7 @@ async def test_scheduler_aggregate_metrics(scheduler, mock_db_session):
                         period=AggregationPeriod.HOUR,
                         start_time=current_time - timedelta(days=1),
                         end_time=current_time,
+                        catch_up=True,
                     ),
                     # Daily aggregation for the last month
                     call(
@@ -164,6 +166,7 @@ async def test_scheduler_aggregate_metrics(scheduler, mock_db_session):
                         period=AggregationPeriod.DAY,
                         start_time=current_time - timedelta(days=30),
                         end_time=current_time,
+                        catch_up=True,
                     ),
                     # Weekly aggregation for the last year
                     call(
@@ -171,6 +174,7 @@ async def test_scheduler_aggregate_metrics(scheduler, mock_db_session):
                         period=AggregationPeriod.WEEK,
                         start_time=current_time - timedelta(days=365),
                         end_time=current_time,
+                        catch_up=True,
                     ),
                     # Monthly aggregation for all time
                     call(
@@ -178,6 +182,7 @@ async def test_scheduler_aggregate_metrics(scheduler, mock_db_session):
                         period=AggregationPeriod.MONTH,
                         start_time=None,
                         end_time=current_time,
+                        catch_up=False,
                     ),
                     # Total aggregation (single record for all time)
                     call(
@@ -185,9 +190,24 @@ async def test_scheduler_aggregate_metrics(scheduler, mock_db_session):
                         period=AggregationPeriod.TOTAL,
                         start_time=None,
                         end_time=current_time,
+                        catch_up=False,
                     ),
                 ]
-                mock_service.aggregate_metrics.assert_has_calls(expected_calls)
+                # Exactly these calls, in this order: the bounds unrounded and
+                # aware (the service rounds them), and catch_up=True on the four
+                # windowed periods only, never on MONTH or TOTAL (#2294).
+                assert mock_service.aggregate_metrics.call_args_list == expected_calls
+                assert [
+                    (c.kwargs["period"], c.kwargs["catch_up"])
+                    for c in mock_service.aggregate_metrics.call_args_list
+                ] == [
+                    (AggregationPeriod.MINUTE, True),
+                    (AggregationPeriod.HOUR, True),
+                    (AggregationPeriod.DAY, True),
+                    (AggregationPeriod.WEEK, True),
+                    (AggregationPeriod.MONTH, False),
+                    (AggregationPeriod.TOTAL, False),
+                ]
 
                 # Verify the session was closed
                 assert mock_db_session.close.called
@@ -238,6 +258,10 @@ async def test_scheduler_aggregate_metrics_partial_failure(scheduler, mock_db_se
 
             # Verify all periods were attempted despite some failures
             assert mock_service.aggregate_metrics.call_count == 6
+            # Each failed period's transaction is rolled back, so the next
+            # period does not run on it (#2294; on PostgreSQL in
+            # test_metric_aggregates_catch_up.py).
+            assert mock_db_session.rollback.call_count == 2
 
             # Verify the session was closed
             assert mock_db_session.close.called

@@ -265,7 +265,14 @@ class MetricsScheduler:
         1. Last hour at minute granularity
         2. Last day at hour granularity
         3. Last month at day granularity
-        4. All-time totals
+        4. Last year at week granularity
+        5. All-time months and totals
+
+        The four windowed periods catch up (``catch_up=True``): each starts no
+        later than its newest stored bucket, within the service's
+        ``CATCH_UP_LIMIT``, so after the scheduler was stopped a bucket it had
+        stored while that bucket was still filling is rebuilt (#2294). A period
+        that fails is rolled back, and the later periods still run.
         """
         logger.info("Aggregating metrics")
 
@@ -313,12 +320,18 @@ class MetricsScheduler:
                         period=period,
                         start_time=start_time,
                         end_time=current_time,
+                        # A windowed period also reaches back to its newest
+                        # stored bucket, within CATCH_UP_LIMIT (#2294).
+                        catch_up=start_time is not None,
                     )
                     total_records += records
                     logger.info(f"Aggregated {records} records for {period} period")
                 except Exception as e:
                     failed_periods += 1
                     logger.error(f"Error aggregating {period} metrics: {e!s}")
+                    # The session's transaction failed with the period: without
+                    # a rollback every later period fails on it too (#2294).
+                    db.rollback()
 
             if total_records > 0:
                 logger.info(
