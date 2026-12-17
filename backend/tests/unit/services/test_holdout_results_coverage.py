@@ -9,8 +9,13 @@ and deterministic; nothing is timed.
   datasets.  Agresti-Caffo gives about 0.997; a Wald interval about 0.64.
 * The confidence sequence covers it at every one of 20 looks (100 more
   holdout users and 1,000 more others per look) in at least 95% of 20,000
-  runs.  On the Agresti-Caffo variance that is about 0.97; on the plug-in
-  variance ``/sequential`` uses, about 0.75.
+  runs.  On the variance it uses since #2515, the larger of the
+  Agresti-Caffo and the pooled variance, that is about 0.9998; on the
+  Agresti-Caffo variance alone, about 0.97; on the plug-in variance
+  ``/sequential`` used before #854, about 0.75 (each measured once).  This
+  is two-sided and read 20 times, so Agresti-Caffo alone passes it:
+  ``stats_validation/test_holdout_interval_many_reads.py`` holds each
+  direction at uneven splits read 1,344 times.
 """
 
 import numpy as np

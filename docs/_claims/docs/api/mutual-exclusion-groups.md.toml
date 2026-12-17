@@ -595,7 +595,10 @@ by = ["test:backend/tests/integration/api/test_holdout_does_not_hold_back_flags.
 
 [[unit]]
 text = "always_valid_ci_lower and always_valid_ci_upper stay valid however often you check."
-by = ["test:backend/tests/unit/services/test_holdout_results_coverage.py::test_the_confidence_sequence_covers_at_every_look"]
+by = [
+    "test:backend/tests/unit/services/test_holdout_results_coverage.py::test_the_confidence_sequence_covers_at_every_look",
+    "test:backend/tests/unit/stats_validation/test_holdout_interval_many_reads.py::test_null_holdouts_exclude_0_within_alpha_in_each_direction",
+]
 
 [[unit]]
 text = "See #445."
@@ -667,10 +670,11 @@ text = "difference is \"not in holdout\" minus \"in holdout\": a positive value 
 by = ["test:backend/tests/unit/services/test_holdout_results_estimator.py::test_a1_planted_lift_is_fisher_and_agresti_caffo"]
 
 [[unit]]
-text = "ci_lower and ci_upper are a 95% interval for it (Agresti-Caffo) to read once; always_valid_ci_lower and always_valid_ci_upper are a confidence sequence (mSPRT)."
+text = "ci_lower and ci_upper are a 95% interval for it (Agresti-Caffo) to read once; always_valid_ci_lower and always_valid_ci_upper are a confidence sequence (mSPRT) on the same variance as the sequential analysis of a conversion metric."
 by = [
     "test:backend/tests/unit/services/test_holdout_results_estimator.py::test_a1_planted_lift_is_fisher_and_agresti_caffo",
-    "test:backend/tests/unit/services/test_holdout_results_estimator.py::test_a12_confidence_sequence_uses_the_agresti_caffo_variance",
+    "test:backend/tests/unit/services/test_holdout_results_estimator.py::test_a12_confidence_sequence_uses_the_larger_of_the_two_variances",
+    "test:backend/tests/unit/stats_validation/test_holdout_interval_many_reads.py::test_the_interval_is_the_sequential_analysis_confidence_sequence",
 ]
 
 [[unit]]

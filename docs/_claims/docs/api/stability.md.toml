@@ -2373,3 +2373,14 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "GET /api/v1/holdout/{holdout_id}/results (beta) | #2515 | always_valid_ci_lower and always_valid_ci_upper use the variance the sequential analysis of a conversion metric uses since #2513, the larger of the Agresti-Caffo variance of the difference in rates and the pooled variance, where they used the Agresti-Caffo variance alone, which is too small when the holdout, the smaller group, runs low. Read often, the interval left out 0 with the holdout lower far more often than alpha allows; with the larger variance it keeps its error rate in each direction. Only these two fields change, and the interval only widens: one that left out 0 can include it after the upgrade, with no new data. The response carries no engine version, and the change takes effect on the next request. Every other field is unchanged, ci_lower, ci_upper, p_value and is_significant among them, and the response has the same fields. See Sequential Testing."
+by = [
+    "test:backend/tests/unit/stats_validation/test_holdout_interval_many_reads.py::test_null_holdouts_exclude_0_within_alpha_in_each_direction",
+    "test:backend/tests/unit/stats_validation/test_holdout_interval_many_reads.py::test_the_interval_holds_the_one_before_it",
+    "test:backend/tests/unit/stats_validation/test_holdout_interval_many_reads.py::test_the_interval_is_the_sequential_analysis_confidence_sequence",
+    "test:backend/tests/unit/services/test_holdout_results_estimator.py::test_a1_planted_lift_is_fisher_and_agresti_caffo",
+    "test:backend/tests/unit/services/test_holdout_results_estimator.py::test_the_difference_keeps_its_eight_fields",
+    "test:backend/tests/integration/api/test_holdout_results.py::TestAlwaysValidInterval::test_the_route_answers_on_the_larger_variance",
+]

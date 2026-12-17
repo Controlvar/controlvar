@@ -395,6 +395,10 @@ class SequentialTestingService:
         scaled: the mixing variance stays the stored absolute value.
         ``compute_msprt`` and ``compute_always_valid_ci`` both use this V,
         so 0 lies outside the interval exactly when ``can_stop`` is true.
+        The global holdout's confidence sequence
+        (``holdout_results.always_valid_interval``, #2515) uses it as well and
+        reports no engine version, so a change to V moves the holdout's
+        ``always_valid_ci_lower`` and ``always_valid_ci_upper`` too.
         """
         p_c = (control_successes + 1) / (control_total + 2)
         p_t = (treatment_successes + 1) / (treatment_total + 2)
