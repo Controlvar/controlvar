@@ -3,8 +3,11 @@
 * A1: on a planted lift, ``p_value`` is Fisher's exact test and the interval
   is the closed-form Agresti-Caffo interval, both to 1e-12.
 * A12: the confidence sequence is the observed difference plus or minus the
-  normal-mixture half-width on the Agresti-Caffo variance, on a fixture
-  where the holdout has no converters (the plug-in variance differs there).
+  normal-mixture half-width on the larger of the Agresti-Caffo and the pooled
+  variance (#2515), all written out here, on one fixture where the pooled
+  variance is the larger (the holdout has no converters) and one where
+  Agresti-Caffo's is; ``compare()`` serves the same interval.
+* The response's ``difference`` keeps its eight fields.
 * A4: 400 seeded A/A datasets at 100 against 1,000 users and a 1% rate give
   at most 36 significant results.  Fisher is conservative here (5-14 in the
   PE's runs); a Wald-z p-value gives 123-160.
@@ -21,6 +24,7 @@ import pytest
 from scipy import stats
 
 from backend.app.models.global_holdout import LEGACY_HOLDOUT_SALT
+from backend.app.schemas.global_holdout import HoldoutDifference
 from backend.app.services import holdout_results
 from backend.app.services.holdout_results import (
     ACTIVATED_BEFORE_MEASUREMENT,
@@ -29,7 +33,6 @@ from backend.app.services.holdout_results import (
     compare,
     unmeasurable_reason,
 )
-from backend.app.services.sequential_testing_service import SequentialTestingService
 
 pytestmark = pytest.mark.unit
 
@@ -63,11 +66,38 @@ def test_a1_planted_lift_is_fisher_and_agresti_caffo():
     assert result["relative_pct"] == pytest.approx(30.0, abs=1e-9)
 
 
-def test_a12_confidence_sequence_uses_the_agresti_caffo_variance():
-    n_h, x_h, n_r, x_r = 100, 0, 1000, 20
-    _, var = _ac(n_h, x_h, n_r, x_r)
+def _pooled(n_h, x_h, n_r, x_r):
+    """The pooled variance of the difference, written out independently."""
+    squares = x_h * (n_h - x_h) / n_h + x_r * (n_r - x_r) / n_r
+    return squares / (n_h + n_r - 2) * (1 / n_h + 1 / n_r)
+
+
+def _half_width(var, tau_squared=0.001, alpha=0.05):
+    """The normal-mixture half-width, written out independently."""
+    return math.sqrt(
+        var
+        * (var + tau_squared)
+        / tau_squared
+        * (2 * math.log(1 / alpha) + math.log((var + tau_squared) / var))
+    )
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize(
+    "counts, larger",
+    [
+        ((100, 0, 1000, 20), "pooled"),  # (-0.0228..., 0.0628...)
+        ((100, 5, 1000, 10), "agresti-caffo"),  # (-0.1177..., 0.0377...)
+    ],
+)
+def test_a12_confidence_sequence_uses_the_larger_of_the_two_variances(counts, larger):
+    n_h, x_h, n_r, x_r = counts
+    _, plus_four = _ac(n_h, x_h, n_r, x_r)
+    pooled = _pooled(n_h, x_h, n_r, x_r)
+    # Each fixture holds one variance to account.
+    assert (pooled > plus_four) == (larger == "pooled")
     d = x_r / n_r - x_h / n_h
-    half = SequentialTestingService.confidence_sequence_half_width(var, 0.001, 0.05)
+    half = _half_width(max(plus_four, pooled))
 
     lower, upper = always_valid_interval(n_h, x_h, n_r, x_r)
 
@@ -78,6 +108,21 @@ def test_a12_confidence_sequence_uses_the_agresti_caffo_variance():
         lower,
         upper,
     )
+
+
+def test_the_difference_keeps_its_eight_fields():
+    """The fix moved two numbers and no field; the OpenAPI snapshot only warns
+    on this beta route, so the shape is held here."""
+    assert set(HoldoutDifference.model_fields) == {
+        "absolute",
+        "relative_pct",
+        "ci_lower",
+        "ci_upper",
+        "p_value",
+        "is_significant",
+        "always_valid_ci_lower",
+        "always_valid_ci_upper",
+    }
 
 
 def test_the_relative_difference_is_null_when_the_holdout_rate_is_0():

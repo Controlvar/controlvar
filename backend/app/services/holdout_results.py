@@ -49,7 +49,9 @@ The comparison types matter, because ``events.created_at`` and
 No raw SQL text is built here (``test_holdout_results_sql_is_typed.py``).
 
 The estimator: a 95% Agresti-Caffo interval for the difference, and a
-normal-mixture confidence sequence on the same Agresti-Caffo variance.
+normal-mixture confidence sequence on the variance the sequential analysis of
+a conversion metric uses (``SequentialTestingService.difference_variance``:
+the larger of the Agresti-Caffo and the pooled variance, #2515).
 ``p_value`` and ``is_significant`` are Fisher's exact test from
 ``binomial_metric_result``, the statistics ``/results`` reports; the interval
 is computed separately and can disagree with ``is_significant`` near the
@@ -84,7 +86,11 @@ from backend.app.services.sufficient_stats_analysis import (
 
 #: Analysed users each arm needs before a difference is reported.  At 100
 #: against 1,000 and a 1% rate the Agresti-Caffo interval and the confidence
-#: sequence keep their coverage (``test_holdout_results_coverage.py``).
+#: sequence keep their coverage (``test_holdout_results_coverage.py``).  The
+#: minimum alone does not keep the confidence sequence's error rate in each
+#: direction when it is read often at an uneven split; the variance it uses
+#: since #2515 does (``stats_validation/test_holdout_interval_many_reads.py``,
+#: which applies this minimum to every read).
 MIN_USERS_PER_GROUP = 100
 
 #: Significance level of ``is_significant``, and 1 - the interval's level.
@@ -186,12 +192,27 @@ def always_valid_interval(
     """The confidence sequence for ``rate_r - rate_h``, clipped to [-1, 1].
 
     Centred on the observed difference, with the normal-mixture half-width of
-    ``SequentialTestingService`` at ``TAU_SQUARED`` and ``ALPHA`` on the
-    Agresti-Caffo variance alone.  ``/sequential`` no longer uses that
-    variance alone: since #2513 it takes the larger of it and the pooled
-    variance (``SequentialTestingService.difference_variance``).
+    ``SequentialTestingService`` at ``TAU_SQUARED`` and ``ALPHA`` on
+    ``SequentialTestingService.difference_variance``: the larger of the
+    Agresti-Caffo and the pooled variance, as ``/sequential`` uses since
+    #2513, so the interval is ``compute_always_valid_ci``'s with the holdout
+    as the control.  Until #2515 it used the Agresti-Caffo variance alone,
+    which falls with the holdout's rate: read often, a null holdout's
+    interval left out 0 with the holdout lower far more often than ``ALPHA``
+    allows (``stats_validation/test_holdout_interval_many_reads.py``).  The
+    larger variance only widens the interval.
+
+    ``difference_variance`` takes conversions before users, the functions
+    here users first, so its arguments are passed by keyword.  The response
+    carries no engine version: a change to that variance moves this interval
+    with nothing in the response to say so.
     """
-    _, variance = agresti_caffo(n_h, x_h, n_r, x_r)
+    variance = SequentialTestingService.difference_variance(
+        control_successes=x_h,
+        control_total=n_h,
+        treatment_successes=x_r,
+        treatment_total=n_r,
+    )
     d = x_r / n_r - x_h / n_h
     half = SequentialTestingService.confidence_sequence_half_width(
         variance, TAU_SQUARED, ALPHA

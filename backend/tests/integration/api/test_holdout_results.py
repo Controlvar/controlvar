@@ -16,6 +16,9 @@ What each test pins, and the change that turns it red:
   named in the notice; an assignment after ``window_end`` is not, and an
   excluded held-out user is not (count every held-out user and they are).
 * Untagged events count like tagged ones.
+* The confidence sequence the route answers at 50 of 100 against 60 of 100,
+  where the pooled variance is the larger (#2515): the Agresti-Caffo
+  variance alone gives a narrower one.
 * The reasons, the minimum of 100 per group, access for all four roles, the
   route order against ``/check/{user_id}``, the notice copy, 404 and 422s.
 * Deleted by age: an ended holdout activated before the newest deletion's
@@ -598,6 +601,28 @@ class TestReasons:
             "window. Check the event name."
         )
         assert [g["conversions"] for g in body["groups"]] == [0, 0]
+
+
+class TestAlwaysValidInterval:
+    @pytest.mark.regression
+    def test_the_route_answers_on_the_larger_variance(self, world, admin_client):
+        """50 of 100 in the holdout against 60 of 100.  The pooled variance is
+        the larger here, so the confidence sequence is wider than the
+        Agresti-Caffo variance alone gives, (-0.3154..., 0.5154...); the
+        read-once interval is unchanged (#2515)."""
+        holdout = world.holdout(activated_at=_recent())
+        _populate(world, holdout, 100, 100, 50, 60)
+
+        difference = _results(admin_client, holdout)["difference"]
+
+        assert difference["always_valid_ci_lower"] == pytest.approx(
+            -0.3264381399250259, abs=1e-12
+        )
+        assert difference["always_valid_ci_upper"] == pytest.approx(
+            0.526438139925026, abs=1e-12
+        )
+        assert difference["ci_lower"] == pytest.approx(-0.037860347407947276, abs=1e-12)
+        assert difference["ci_upper"] == pytest.approx(0.23393877878049626, abs=1e-12)
 
 
 # ---------------------------------------------------------------------------
