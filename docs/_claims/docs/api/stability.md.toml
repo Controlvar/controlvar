@@ -2412,3 +2412,23 @@ by = [
     "test:backend/tests/integration/api/test_post_evaluate_reserved_keys_api.py::test_post_evaluate_answers_for_a_flag_keyed_like_a_status_route",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
 ]
+
+[[unit]]
+text = "GET /api/v1/results/{experiment_id}/daily, GET /api/v1/experiments/{experiment_id}/daily-results | #2382 | A day is the UTC day: it counts the assignments whose created_at is from its 00:00:00 UTC up to, but not including, the next day's, whatever the database session's time zone, and the days run from the UTC day of the experiment's start to the UTC day of its end, or of today while it has none. Not additive: a day's numbers can change, and the series can gain a last day. An assignment in the last second of a day was counted on no day. Under a session time zone other than UTC, every day was moved by the zone's offset, so an assignment could be counted on the day before or after its own, or on no day. When the end's time of day, or the time of day now for an experiment with no end, was earlier than the start's, the end's day was not listed: its assignments were counted on no day and its first conversions on the day before. A revenue, count, duration or custom metric's days were already counted by UTC day; its series now lists the end's day too, where what happened on that day was counted on the day before. The OpenAPI document does not change."
+by = [
+    "test:backend/tests/integration/api/test_daily_series_utc_days.py::test_each_assignment_counts_on_its_utc_day_in_every_session_zone",
+    "test:backend/tests/integration/api/test_daily_series_utc_days.py::test_the_days_run_to_the_ends_utc_day_when_it_ends_earlier_in_the_day",
+    "test:backend/tests/integration/api/test_daily_series_utc_days.py::test_a_naive_start_is_a_utc_time",
+    "test:backend/tests/integration/api/test_daily_series_utc_days.py::test_an_aware_start_is_converted_to_utc",
+    "test:backend/tests/integration/api/test_daily_series_utc_days.py::test_a_naive_start_with_no_end_runs_to_today_in_utc",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
+
+[[unit]]
+text = "GET /api/v1/experiments/{experiment_id}/daily-results | #2382 | This change does not move the engine version: with CACHE_ENABLED on, a /daily-results answer cached under the same engine version before the upgrade can be served for up to an hour."
+by = [
+    "test:backend/tests/integration/api/test_daily_series_utc_days.py::test_an_answer_cached_under_the_same_engine_version_is_served_for_an_hour",
+    "test:backend/tests/unit/api/test_experiment_cache_scope.py::test_an_entry_is_kept_for_an_hour",
+    "test:backend/tests/integration/api/test_experiment_cache_redis.py::test_results_are_cached_and_served_from_the_cache",
+]

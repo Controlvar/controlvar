@@ -297,7 +297,7 @@ class _Query:
             if (
                 key is None
                 or on != table
-                or op not in (operator.eq, operator.ge, operator.le)
+                or op not in (operator.eq, operator.ge, operator.le, operator.lt)
             ):
                 self._session.record(f"filter {clause}")
                 continue
@@ -318,7 +318,8 @@ class _Query:
             row = {
                 "experiment_id": EXPERIMENT_ID,
                 "variant_id": user.variant_id,
-                "created_at": user.assigned_at,
+                # Naive UTC, as assignments.created_at stores it.
+                "created_at": user.assigned_at.replace(tzinfo=None),
             }
             if all(
                 key in row and all(op(row[key], value) for op, value in tests)
