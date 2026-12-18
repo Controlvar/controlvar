@@ -835,7 +835,7 @@ def test_dbx_create_refused(dbx, recorder):
     assert not describe_problems, describe_problems
     assert harness.is_refusal_status(all_apis_status), (
         "a token for all-apis was issued for this secret: delete the secret and "
-        "make one scoped to sql:read:restricted-query only"
+        "make one scoped to sql:restricted-query only"
     )
 
 
