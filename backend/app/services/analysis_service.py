@@ -113,6 +113,25 @@ def _naive(moment: Optional[datetime]) -> Optional[datetime]:
     return moment
 
 
+def utc_days(start: datetime, end: datetime) -> List[str]:
+    """Every UTC day (``YYYY-MM-DD``) from ``start``'s to ``end``'s, both
+    included, or ``[]`` when ``end`` is before ``start``: the days of the
+    daily series (#2382).
+
+    A naive value is taken to be UTC and an aware one is converted to UTC
+    (``_naive``), so neither the process's local zone nor the time of day
+    decides which days are listed: the end's day is listed even when the
+    end's time of day is earlier than the start's.
+    """
+    first, last = _naive(start), _naive(end)
+    if last < first:
+        return []
+    return [
+        (first.date() + timedelta(days=n)).isoformat()
+        for n in range((last.date() - first.date()).days + 1)
+    ]
+
+
 def open_window_time(experiment: Any, computed_at: datetime) -> Optional[datetime]:
     """When an experiment's open conversion windows are counted at (#1934).
 
@@ -907,9 +926,11 @@ class AnalysisService:
         """
         Get daily results for an experiment or specific metric.
 
-        One entry per day from the start date to the end date (or today), each
-        with one entry per metric, in the order the results list them, and in
-        it one per variant: ``assignments`` (users assigned that day),
+        One entry per UTC day from the start date's to the end date's (or
+        today's; ``utc_days``), each with one entry per metric, in the order
+        the results list them, and in it one per variant: ``assignments``
+        (users assigned that day, from its 00:00 UTC up to the next day's,
+        whatever the session's time zone),
         ``conversions`` (users whose first conversion falls on it) and
         ``conversion_rate`` (the one over the other, in percent; 0 with no
         assignments).  Each metric carries ``analysis``, as ``/results``
@@ -970,12 +991,7 @@ class AnalysisService:
             else datetime.now(timezone.utc)
         )
 
-        # Generate list of dates
-        dates = []
-        current_dt = start_dt
-        while current_dt <= end_dt:
-            dates.append(current_dt.strftime("%Y-%m-%d"))
-            current_dt += timedelta(days=1)
+        dates = utc_days(start_dt, end_dt)
 
         # In the order the results list them (the primary first, then by
         # name), filtered to metric_id when one is given.
@@ -1022,9 +1038,12 @@ class AnalysisService:
 
             # Get counts by variant for this date
             for variant in experiment.variants:
-                # Convert date string to datetime range
-                date_start = datetime.fromisoformat(f"{date}T00:00:00+00:00")
-                date_end = datetime.fromisoformat(f"{date}T23:59:59+00:00")
+                # The UTC day [D 00:00, D+1 00:00), as naive datetimes (#2382).
+                # assignments.created_at is naive UTC: a naive bound is
+                # compared with it as it is, where an aware one would be
+                # converted to the session's time zone first.
+                date_start = datetime.fromisoformat(date)
+                date_end = date_start + timedelta(days=1)
 
                 # Query assignments for this variant on this date
                 count = (
@@ -1033,7 +1052,7 @@ class AnalysisService:
                         Assignment.experiment_id == experiment.id,
                         Assignment.variant_id == variant.id,
                         Assignment.created_at >= date_start,
-                        Assignment.created_at <= date_end,
+                        Assignment.created_at < date_end,
                     )
                     .scalar()
                     or 0
