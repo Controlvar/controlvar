@@ -164,20 +164,38 @@ export function HoldoutResultsPanel({ holdoutId, holdoutName }: { holdoutId: str
       )}
 
       {results && !results.unavailable_reason && difference && (
-        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-sm" data-testid="holdout-results-difference">
-          <dt className="text-slate-700">Difference (not in holdout minus in holdout)</dt>
-          <dd className="tabular-nums text-slate-900">{points(difference.absolute)} percentage points</dd>
-          <dt className="text-slate-700">95% interval</dt>
-          <dd className="tabular-nums text-slate-900">
-            {points(difference.ci_lower)} to {points(difference.ci_upper)} percentage points
-          </dd>
-          <dt className="text-slate-700">p-value</dt>
-          <dd className="tabular-nums text-slate-900">{pValueText(difference.p_value)}</dd>
-          <dt className="text-slate-700">Result</dt>
-          <dd className="text-slate-900" data-testid="holdout-results-significance">
-            {difference.is_significant ? 'Significant' : 'Not significant'}
-          </dd>
-        </dl>
+        <div className="space-y-4" data-testid="holdout-results-difference">
+          <div data-testid="holdout-results-read-any-time">
+            <h3 className="text-sm font-semibold text-slate-900">{HOLDOUT_COPY.readAnyTimeHeading}</h3>
+            <p className="text-sm text-slate-700">{HOLDOUT_COPY.readAnyTimeHelp}</p>
+            <p className="text-sm text-slate-700">{HOLDOUT_COPY.readAnyTimeRule}</p>
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-sm">
+              <dt className="text-slate-700">Difference (not in holdout minus in holdout)</dt>
+              <dd className="tabular-nums text-slate-900">{points(difference.absolute)} percentage points</dd>
+              <dt className="text-slate-700">{HOLDOUT_COPY.alwaysValidLabel}</dt>
+              <dd className="tabular-nums text-slate-900">
+                {points(difference.always_valid_ci_lower)} to {points(difference.always_valid_ci_upper)} percentage
+                points
+              </dd>
+            </dl>
+          </div>
+          <div data-testid="holdout-results-one-look">
+            <h3 className="text-sm font-semibold text-slate-900">{HOLDOUT_COPY.oneLookHeading}</h3>
+            <p className="text-sm text-slate-700">{HOLDOUT_COPY.oneLookHelp}</p>
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-sm">
+              <dt className="text-slate-700">{HOLDOUT_COPY.oneLookIntervalLabel}</dt>
+              <dd className="tabular-nums text-slate-900">
+                {points(difference.ci_lower)} to {points(difference.ci_upper)} percentage points
+              </dd>
+              <dt className="text-slate-700">{HOLDOUT_COPY.oneLookPLabel}</dt>
+              <dd className="tabular-nums text-slate-900">{pValueText(difference.p_value)}</dd>
+              <dt className="text-slate-700">{HOLDOUT_COPY.oneLookResultLabel}</dt>
+              <dd className="text-slate-900" data-testid="holdout-results-significance">
+                {difference.is_significant ? 'Significant' : 'Not significant'}
+              </dd>
+            </dl>
+          </div>
+        </div>
       )}
     </section>
   );

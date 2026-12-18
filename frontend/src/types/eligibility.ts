@@ -127,6 +127,9 @@ export interface HoldoutResultsDifference {
   relative_pct?: number | null;
   ci_lower: number;
   ci_upper: number;
+  /** The always-valid interval (a confidence sequence); the API has required both since #866. */
+  always_valid_ci_lower: number;
+  always_valid_ci_upper: number;
   p_value: number | null;
   is_significant: boolean;
 }
