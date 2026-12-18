@@ -853,14 +853,110 @@ describe('results (beta)', () => {
     ]);
     const difference = screen.getByTestId('holdout-results-difference');
     expect(difference).toHaveTextContent('Difference (not in holdout minus in holdout)+2.0 percentage points');
-    expect(difference).toHaveTextContent('95% interval−1.1 to +5.1 percentage points');
-    expect(difference).toHaveTextContent('p-value0.031');
+    expect(difference).toHaveTextContent('95% interval (one look)−1.1 to +5.1 percentage points');
+    expect(difference).toHaveTextContent('p-value (one look)0.031');
     expect(screen.getByTestId('holdout-results-significance')).toHaveTextContent(/^Significant$/);
     expect(screen.getByTestId('holdout-results')).toHaveTextContent('Results (beta): Q4 holdout');
     expect(mockedApiFetch.mock.calls.filter(([p]) => String(p).endsWith('/results'))).toEqual([
       ['/api/v1/holdout/h-q4/results', { query: { metric: 'purchase' } }],
     ]);
     expect(document.body.textContent).not.toContain('PLANTED');
+  });
+
+  describe('the always-valid interval leads; the one-look numbers are labelled (#2530)', () => {
+    const READ_ANY_TIME = 'holdout-results-read-any-time';
+    const ONE_LOOK = 'holdout-results-one-look';
+    // Literals on purpose: a test against HOLDOUT_COPY would compare the copy with itself.
+    const HELPER_1 = 'The always-valid interval stays valid however often you check, so read it as often as you like.';
+    const RULE = 'If it includes 0, the data do not yet show a difference.';
+    const HELPER_2 =
+      'These hold for one reading at a time chosen in advance, such as when the holdout ends. ' +
+      'Checked on each visit, they show a difference that is not there more often than 1 time in 20. ' +
+      'The result comes from the p-value, not the interval, so near the threshold the two can disagree.';
+
+    async function shown(results: object = RESULTS) {
+      serve({ results: () => results });
+      await showFor('purchase');
+      await screen.findByTestId('holdout-results-difference');
+      return { main: screen.getByTestId(READ_ANY_TIME), once: screen.getByTestId(ONE_LOOK) };
+    }
+
+    it('says each group in its own words, and the reading rule only under "Read any time"', async () => {
+      const { main, once } = await shown();
+      expect(main.compareDocumentPosition(once) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(within(main).getByRole('heading', { level: 3 })).toHaveTextContent(/^Read any time$/);
+      expect(within(once).getByRole('heading', { level: 3 })).toHaveTextContent(/^For one planned reading$/);
+      expect(within(main).getByText(HELPER_1)).toBeInTheDocument();
+      expect(within(main).getByText(RULE)).toBeInTheDocument();
+      expect(within(once).getByText(HELPER_2)).toBeInTheDocument();
+      expect(within(once).queryByText(RULE)).toBeNull();
+      expect(within(once).queryByText(HELPER_1)).toBeNull();
+      expect(within(main).queryByText(HELPER_2)).toBeNull();
+    });
+
+    it('pairs each interval with its own label, and the two never swap', async () => {
+      const { main, once } = await shown();
+      const pair = (group: HTMLElement, label: string) =>
+        within(group).getByText(label).nextElementSibling?.textContent;
+      expect(pair(main, 'Always-valid 95% interval')).toBe('−5.0 to +9.0 percentage points');
+      expect(pair(once, '95% interval (one look)')).toBe('−1.1 to +5.1 percentage points');
+      expect(within(main).queryByText('95% interval (one look)')).toBeNull();
+      expect(within(once).queryByText('Always-valid 95% interval')).toBeNull();
+      expect(main).not.toHaveTextContent('−1.1');
+      expect(once).not.toHaveTextContent('−5.0');
+    });
+
+    it('keeps the p-value and the result inside the one-look group, and no verdict word in the main one', async () => {
+      const { main, once } = await shown();
+      expect(within(once).getByText('p-value (one look)').nextElementSibling).toHaveTextContent(/^0\.031$/);
+      expect(within(once).getByText('Result (one look)').nextElementSibling).toBe(
+        screen.getByTestId('holdout-results-significance'),
+      );
+      expect(within(once).getByTestId('holdout-results-significance')).toHaveTextContent(/^Significant$/);
+      expect(within(main).queryByText(/significant/i)).toBeNull();
+      expect(main.textContent).not.toMatch(/significant/i);
+      expect(main).not.toHaveTextContent('p-value');
+    });
+
+    it('keeps "Not significant" out of the main group as well', async () => {
+      const { main, once } = await shown({
+        ...RESULTS,
+        difference: { ...RESULTS.difference, p_value: 0.4, is_significant: false },
+      });
+      expect(within(once).getByTestId('holdout-results-significance')).toHaveTextContent(/^Not significant$/);
+      expect(main.textContent).not.toMatch(/significant/i);
+    });
+
+    it('shows the labels as visible text, not only to a screen reader', async () => {
+      await shown();
+      for (const label of ['95% interval (one look)', 'p-value (one look)', 'Result (one look)']) {
+        expect(screen.getByText(label).tagName).toBe('DT');
+        expect(screen.getByText(label)).not.toHaveClass('sr-only');
+      }
+      expect(screen.getByText('Always-valid 95% interval').tagName).toBe('DT');
+    });
+
+    it.each(['activated_before_measurement', 'not_activated', 'too_few_users', 'no_events', 'deleted_by_age'])(
+      '%s shows neither group',
+      async (reason) => {
+        serve({
+          results: () => ({ ...RESULTS, unavailable_reason: reason, difference: null, groups: [] }),
+        });
+        await showFor('purchase');
+        await screen.findByTestId('holdout-results-unavailable');
+        expect(screen.queryByTestId(READ_ANY_TIME)).toBeNull();
+        expect(screen.queryByTestId(ONE_LOOK)).toBeNull();
+        expect(screen.queryByText('Read any time')).toBeNull();
+      },
+    );
+
+    it('shows neither group when the server sends no difference and no reason', async () => {
+      serve({ results: () => ({ ...RESULTS, difference: null }) });
+      await showFor('purchase');
+      await screen.findByTestId('holdout-results-table');
+      expect(screen.queryByTestId(READ_ANY_TIME)).toBeNull();
+      expect(screen.queryByTestId(ONE_LOOK)).toBeNull();
+    });
   });
 
   it('says "Not significant" as a word', async () => {

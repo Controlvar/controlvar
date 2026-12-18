@@ -39,6 +39,19 @@ export const HOLDOUT_COPY = {
   checkNotFound: 'That user id could not be checked.',
   checkInvalid: 'That user id was not accepted.',
   checkFailed: 'Could not check that user id. Try again.',
+  readAnyTimeHeading: 'Read any time',
+  readAnyTimeHelp:
+    'The always-valid interval stays valid however often you check, so read it as often as you like.',
+  readAnyTimeRule: 'If it includes 0, the data do not yet show a difference.',
+  alwaysValidLabel: 'Always-valid 95% interval',
+  oneLookIntervalLabel: '95% interval (one look)',
+  oneLookPLabel: 'p-value (one look)',
+  oneLookResultLabel: 'Result (one look)',
+  oneLookHeading: 'For one planned reading',
+  oneLookHelp:
+    'These hold for one reading at a time chosen in advance, such as when the holdout ends. ' +
+    'Checked on each visit, they show a difference that is not there more often than 1 time in 20. ' +
+    'The result comes from the p-value, not the interval, so near the threshold the two can disagree.',
 } as const;
 
 /** The form's default size (PLAN C6): the API's own default of 10 is unchanged. */
