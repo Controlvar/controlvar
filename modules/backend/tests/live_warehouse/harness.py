@@ -875,7 +875,7 @@ NOT_VERIFIED_ROWS: Dict[str, Dict[str, Any]] = {
         "checks": ["rs_preview"],
     },
     "databricks_scope": {
-        "item": "A token for a secret scoped to sql:read:restricted-query can read "
+        "item": "A token for a secret scoped to sql:restricted-query can read "
         "a statement's status and cancel it",
         "warehouse": "databricks",
         "checks": ["dbx_scope_status_and_cancel"],

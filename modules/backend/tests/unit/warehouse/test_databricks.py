@@ -551,7 +551,7 @@ def test_the_databricks_parameter_fields():
 
 def test_the_one_scope_is_sql_read_restricted_query():
     """Pinned before any request is made: there is no other scope to ask for."""
-    assert dbx.SCOPE == "sql:read:restricted-query"
+    assert dbx.SCOPE == "sql:restricted-query"
     assert dbx.TOKEN_PATH == "/oidc/v1/token"
 
 
@@ -566,7 +566,7 @@ def test_the_token_request():
     )
     assert request.form() == {
         "grant_type": ["client_credentials"],
-        "scope": ["sql:read:restricted-query"],
+        "scope": ["sql:restricted-query"],
     }
     scheme, _, value = request.headers["authorization"].partition(" ")
     assert scheme == "Basic"

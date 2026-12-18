@@ -178,7 +178,7 @@ BLOB_KEYS: Final = ("v", "auth", "host", "client_id", "client_secret")
 TOKEN_PATH: Final = "/oidc/v1/token"
 GRANT_TYPE: Final = "client_credentials"
 #: The one scope the token is asked for.
-SCOPE: Final = "sql:read:restricted-query"
+SCOPE: Final = "sql:restricted-query"
 #: A held access token is not used within this many seconds of its expiry.
 TOKEN_REFRESH_MARGIN_SECONDS: Final = 300
 #: The longest lifetime a token answer may give (Databricks documents an
