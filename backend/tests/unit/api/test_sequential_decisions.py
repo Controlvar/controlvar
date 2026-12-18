@@ -13,6 +13,8 @@ those counts:
   ``strong_for_null`` included;
 * an A/A experiment at a 9:1 split, at the look where the Agresti-Caffo
   variance alone told it to stop, answers ``continue`` (#2513);
+* a stored ``tau_squared`` above 0.01 is analysed at 0.01, and at or below
+  it as stored (#2514);
 * the analysis's own alpha, and not the experiment's confidence level or
   correction method, sets the boundary;
 * the configuration's range for ``tau_squared`` and ``planned_looks``, and
@@ -36,6 +38,7 @@ from backend.app.api.deps import get_current_user, get_db
 from backend.app.main import app
 from backend.app.models.user import User
 from backend.app.schemas.experiment import SequentialTestingConfigInput
+from backend.tests.unit.stats_validation import test_sequential_large_tau as large_tau
 
 pytestmark = pytest.mark.unit
 
@@ -219,6 +222,56 @@ def test_an_aa_path_at_a_nine_to_one_split_continues_where_it_used_to_stop(clien
     assert msprt["lambda_ratio"] == pytest.approx(1.5826586610854991, rel=1e-9)
     interval = body["confidence_sequence"]
     assert interval["lower"] <= 0.0 <= interval["upper"]
+
+
+# ---------------------------------------------------------------------------
+# A stored tau^2 above the limit (#2514)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.regression
+def test_a_stored_0_03_is_analysed_at_0_01_through_the_route(client):
+    """0 of 4 against 4 of 4: the stored 0.03 gives Lambda 54.42 and a stop;
+    the route answers the limit's, 6.18, and ``continue`` (Lambda written out
+    with exact fractions and 50-digit decimals, outside the product)."""
+    counts = large_tau.EVERY_TREATMENT_USER
+    assert large_tau.conversion_lambda(counts, "0.03") >= 20  # not vacuous
+    body = _get(client, counts, experiment=_experiment({"tau_squared": 0.03}))
+    assert body["recommended_action"] == "continue"
+    assert body["msprt_result"]["can_stop"] is False
+    assert body["msprt_result"]["lambda_ratio"] == pytest.approx(
+        float(large_tau.conversion_lambda(counts, "0.01")), rel=1e-12
+    )
+
+
+@pytest.mark.regression
+def test_at_the_limit_the_route_uses_the_stored_value_and_above_it_the_limit(client):
+    counts = large_tau.EVERY_TREATMENT_USER
+    exact = float(large_tau.conversion_lambda(counts, "0.01"))
+    for stored in (0.01, 0.0100001):
+        body = _get(client, counts, experiment=_experiment({"tau_squared": stored}))
+        assert body["msprt_result"]["lambda_ratio"] == pytest.approx(
+            exact, rel=1e-12
+        ), stored
+    # Not vacuous: 0.0100001 itself gives another Lambda.
+    assert not math.isclose(
+        float(large_tau.conversion_lambda(counts, "0.0100001")), exact, rel_tol=1e-12
+    )
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("counts, stored, written", large_tau.STOPPING_STATES)
+def test_the_stopping_states_of_a_large_tau_squared_continue_through_the_route(
+    client, counts, stored, written
+):
+    """States where A/A paths read after every user or two stopped with the
+    stored value (Lambda 21.96, 22.98 and 20.49) answer ``continue``."""
+    assert large_tau.conversion_lambda(counts, written) >= 20  # not vacuous
+    body = _get(client, counts, experiment=_experiment({"tau_squared": stored}))
+    assert body["recommended_action"] == "continue"
+    assert body["msprt_result"]["lambda_ratio"] == pytest.approx(
+        float(large_tau.conversion_lambda(counts, "0.01")), rel=1e-12
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -203,6 +203,15 @@ by = [
 ]
 
 [[unit]]
+text = "As tau²'s help says, a conversion metric is analysed at no more than 0.01 of it and any other metric at no more than 0.001; a larger value is kept as typed."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-sequential.test.tsx::the button, the two fields, their help and their refusals, word for word",
+    "test:backend/tests/unit/stats_validation/test_sequential_large_tau.py::test_at_the_conversion_limit_the_stored_value_is_used_and_above_it_the_limit",
+    "test:backend/tests/unit/stats_validation/test_sequential_large_tau.py::test_at_the_mean_limit_the_stored_value_is_used_and_above_it_the_limit",
+    "test:backend/tests/integration/api/test_sequential_results_routes.py::test_the_configuration_is_stored_with_its_defaults_and_ranges",
+]
+
+[[unit]]
 text = "The experiment's page changes the box and both values while it is a draft."
 by = [
     "test:frontend/src/tests/pages/experiment-detail-sequential.test.tsx::%s sees the form on a draft, with the box and, while it is ticked, the two values",

@@ -9,7 +9,10 @@ by = ["exempt:label"]
 
 [[unit]]
 text = "Sequential testing lets you continuously monitor experiment results and stop as soon as you have enough evidence — without inflating your false positive rate."
-by = ["test:backend/tests/unit/stats_validation/test_sequential_confidence_sequence.py::test_aa_false_rejections_under_peeking"]
+by = [
+    "test:backend/tests/unit/stats_validation/test_sequential_confidence_sequence.py::test_aa_false_rejections_under_peeking",
+    "test:backend/tests/unit/stats_validation/test_sequential_large_tau.py::test_aa_experiments_at_a_large_tau_squared_stop_within_alpha",
+]
 
 [[unit]]
 text = "Methods"
@@ -63,6 +66,7 @@ by = [
     "test:backend/tests/unit/stats_validation/test_sequential_p_value.py::test_the_always_valid_p_value_is_one_over_the_mixture_ratio",
     "test:backend/tests/unit/stats_validation/test_sequential_p_value.py::test_the_p_value_is_below_alpha_exactly_when_the_analysis_can_stop",
     "test:backend/tests/unit/stats_validation/test_sequential_p_value.py::test_aa_paths_read_through_the_p_value_reject_at_most_alpha",
+    "test:backend/tests/unit/stats_validation/test_sequential_large_tau.py::test_aa_experiments_at_a_large_tau_squared_stop_within_alpha",
 ]
 
 [[unit]]
@@ -81,6 +85,7 @@ text = "A confidence sequence is a confidence interval that is valid at every sa
 by = [
     "test:backend/tests/unit/stats_validation/test_sequential_confidence_sequence.py::test_cs_anytime_coverage",
     "test:backend/tests/unit/stats_validation/test_sequential_confidence_sequence.py::test_cs_narrows_below_a_tenth_of_a_point_at_ten_million",
+    "test:backend/tests/unit/stats_validation/test_sequential_large_tau.py::test_aa_experiments_at_a_large_tau_squared_stop_within_alpha",
 ]
 
 [[unit]]
@@ -229,6 +234,49 @@ text = "With the pooled variance, 2,000 generated A/A experiments on such revenu
 by = ["test:backend/tests/unit/stats_validation/test_sequential_means_battery.py::test_aa_experiments_stop_within_alpha_in_each_direction"]
 
 [[unit]]
+text = "The limit on tau_squared"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The analysis applies at most 0.01 of a conversion metric's stored tau_squared, and at most 0.001, the default, of a revenue, count, duration or custom metric's."
+by = [
+    "test:backend/tests/unit/stats_validation/test_sequential_large_tau.py::test_the_limits_and_the_bands",
+    "test:backend/tests/unit/stats_validation/test_sequential_large_tau.py::test_at_the_conversion_limit_the_stored_value_is_used_and_above_it_the_limit",
+    "test:backend/tests/unit/stats_validation/test_sequential_large_tau.py::test_at_the_mean_limit_the_stored_value_is_used_and_above_it_the_limit",
+    "test:backend/tests/unit/api/test_sequential_decisions.py::test_at_the_limit_the_route_uses_the_stored_value_and_above_it_the_limit",
+]
+
+[[unit]]
+text = "A larger stored value is kept as it is and analysed at the limit, and while analysis_status is \"beta\" analysis_notice names both values: \"The stored mixing parameter (tau²) is 1.0; the analysis used 0.01, the most it applies to this metric.\""
+by = [
+    "test:backend/tests/integration/api/test_sequential_results_routes.py::test_the_configuration_is_stored_with_its_defaults_and_ranges",
+    "test:backend/tests/unit/api/test_sequential_decisions.py::test_a_stored_0_03_is_analysed_at_0_01_through_the_route",
+    "test:backend/tests/unit/api/test_sequential_contract.py::test_a_stored_tau_squared_above_the_limit_is_named_in_the_notice",
+    "test:backend/tests/unit/api/test_sequential_contract.py::test_at_or_below_the_limit_the_notice_has_no_tau_squared_sentence",
+    "test:backend/tests/unit/api/test_sequential_contract.py::test_route_reads_the_table_when_it_answers",
+    "test:backend/tests/unit/stats_validation/test_sequential_large_tau.py::test_a_mean_metrics_notice_names_the_stored_and_the_analysed_value",
+]
+
+[[unit]]
+text = "The stop decision is most permissive where V is about 0.12 times τ²."
+by = ["exempt:theory"]
+
+[[unit]]
+text = "At the default that is thousands of users per arm; at τ² = 1 it is an arm's first few users, where the normal approximation behind the mSPRT does not hold, and A/A experiments read that often were told to stop far more often than α."
+by = ["exempt:theory"]
+
+[[unit]]
+text = "With the limit, A/A experiments with τ² stored at 0.1 or 1, at 1:1, 9:1 and 99:1, stay within the 99.9% band for chance in each direction, 2,000 simulated per case."
+by = ["test:backend/tests/unit/stats_validation/test_sequential_large_tau.py::test_aa_experiments_at_a_large_tau_squared_stop_within_alpha"]
+
+[[unit]]
+text = "Above the limit a larger τ² no longer speeds up a very large effect in a small experiment."
+by = [
+    "test:backend/tests/unit/stats_validation/test_sequential_large_tau.py::test_at_the_conversion_limit_the_stored_value_is_used_and_above_it_the_limit",
+    "test:backend/tests/unit/stats_validation/test_sequential_large_tau.py::test_power_at_a_large_tau_squared_is_not_bought_by_never_stopping",
+]
+
+[[unit]]
 text = "Alpha Spending (not computed yet)"
 by = ["exempt:label"]
 
@@ -245,7 +293,10 @@ by = ["docex:docs/api/sequential-testing.md#\"planned_looks\": 5"]
 
 [[unit]]
 text = "The mSPRT above stays valid however often you read the results, so no planned-looks table is needed to use it."
-by = ["test:backend/tests/unit/stats_validation/test_sequential_confidence_sequence.py::test_aa_false_rejections_under_peeking"]
+by = [
+    "test:backend/tests/unit/stats_validation/test_sequential_confidence_sequence.py::test_aa_false_rejections_under_peeking",
+    "test:backend/tests/unit/stats_validation/test_sequential_large_tau.py::test_aa_experiments_at_a_large_tau_squared_stop_within_alpha",
+]
 
 [[unit]]
 text = "Turning it on"
@@ -283,13 +334,15 @@ text = "sequential_testing_config.alpha | float | 0.05 | The significance level,
 by = ["docex:docs/api/sequential-testing.md#\"method\": \"msprt\""]
 
 [[unit]]
-text = "sequential_testing_config.tau_squared | float | 0.001 | The mSPRT mixing parameter, above 0 and at most 1. For a revenue, count, duration or custom metric, a multiple of the per-user variance"
+text = "sequential_testing_config.tau_squared | float | 0.001 | The mSPRT mixing parameter, above 0 and at most 1. For a revenue, count, duration or custom metric, a multiple of the per-user variance. The analysis uses at most 0.01 of it for a conversion metric and at most 0.001 for any other metric (The limit on tau_squared)"
 by = [
     "test:backend/tests/unit/services/test_sequential_means.py::test_the_answer_is_the_same_in_any_unit",
     "test:backend/tests/unit/api/test_sequential_decisions.py::test_tau_squared_outside_above_zero_and_at_most_one_is_refused",
     "test:backend/tests/unit/api/test_sequential_decisions.py::test_tau_squared_up_to_one_is_accepted",
     "test:backend/tests/unit/api/test_sequential_decisions.py::test_with_no_tau_squared_stored_the_analysis_uses_0001",
     "test:backend/tests/integration/api/test_sequential_results_routes.py::test_the_configuration_is_stored_with_its_defaults_and_ranges",
+    "test:backend/tests/unit/stats_validation/test_sequential_large_tau.py::test_at_the_conversion_limit_the_stored_value_is_used_and_above_it_the_limit",
+    "test:backend/tests/unit/stats_validation/test_sequential_large_tau.py::test_at_the_mean_limit_the_stored_value_is_used_and_above_it_the_limit",
 ]
 
 [[unit]]
@@ -349,8 +402,9 @@ by = [
 ]
 
 [[unit]]
-text = "Of the five fields the API stores, only alpha and tau_squared change the analysis: method has one value (always_valid is an alias of msprt), and spending_function and planned_looks change nothing yet."
+text = "Of the five fields the API stores, only alpha and tau_squared change the analysis, tau_squared up to its limit: method has one value (always_valid is an alias of msprt), and spending_function and planned_looks change nothing yet."
 by = [
+    "test:backend/tests/unit/stats_validation/test_sequential_large_tau.py::test_at_the_conversion_limit_the_stored_value_is_used_and_above_it_the_limit",
     "test:backend/tests/integration/api/test_sequential_results_routes.py::test_the_configuration_is_stored_with_its_defaults_and_ranges",
     "test:backend/tests/unit/api/test_sequential_decisions.py::test_the_boundary_is_one_over_alpha_in_either_direction",
     "test:backend/tests/unit/api/test_sequential_decisions.py::test_with_no_tau_squared_stored_the_analysis_uses_0001",
@@ -711,10 +765,11 @@ text = "Choose alpha and tau_squared while it is a draft."
 by = ["exempt:advice"]
 
 [[unit]]
-text = "Once it is running, the PUT that would change sequential_testing_enabled or sequential_testing_config answers 400 for anyone who may change experiments, a superuser included, so the analysis keeps the settings it started with."
+text = "Once it is running, the PUT that would change sequential_testing_enabled or sequential_testing_config answers 400 for anyone who may change experiments, a superuser included, so the analysis keeps the settings it started with, a tau_squared above its limit analysed at the limit."
 by = [
     "test:backend/tests/integration/api/test_sequential_results_routes.py::test_once_running_nobody_changes_the_sequential_settings",
     "test:backend/tests/integration/api/test_experiment_access_by_role.py::test_status_by_route_and_caller",
+    "test:backend/tests/unit/stats_validation/test_sequential_large_tau.py::test_at_the_conversion_limit_the_stored_value_is_used_and_above_it_the_limit",
 ]
 
 [[unit]]

@@ -82,6 +82,22 @@ more often than α. With the pooled variance, 2,000 generated A/A experiments on
 revenue, read 20 times, stop within α at 600 against 5,400 users, 5,400 against 600,
 6,000 against 54,000, 3,000 against 3,000 and 20,000 against 20,000.
 
+### The limit on `tau_squared`
+
+The analysis applies at most 0.01 of a conversion metric's stored `tau_squared`, and at
+most 0.001, the default, of a revenue, count, duration or custom metric's. A larger stored
+value is kept as it is and analysed at the limit, and while `analysis_status` is `"beta"`
+`analysis_notice` names both values: "The stored mixing parameter (tau²) is 1.0; the analysis
+used 0.01, the most it applies to this metric."
+
+The stop decision is most permissive where V is about 0.12 times τ². At the default that is
+thousands of users per arm; at τ² = 1 it is an arm's first few users, where the normal
+approximation behind the mSPRT does not hold, and A/A experiments read that often were told
+to stop far more often than α. With the limit, A/A experiments with τ² stored at 0.1 or 1,
+at 1:1, 9:1 and 99:1, stay within the 99.9% band for chance in each direction, 2,000
+simulated per case. Above the limit a larger τ² no longer speeds up a very large effect in a
+small experiment.
+
 ### Alpha Spending (not computed yet)
 
 A group-sequential design with planned interim analyses (O'Brien-Fleming or Pocock
@@ -103,7 +119,7 @@ once it has left draft neither field can be changed (see [Permissions](#permissi
 | `sequential_testing_enabled` | bool | `false` | Turns the analysis on |
 | `sequential_testing_config.method` | `msprt` \| `always_valid` | `msprt` | `always_valid` is an alias of `msprt`: the analysis is mSPRT with a confidence sequence, reports `"method": "msprt"`, and says so in `analysis_notice` |
 | `sequential_testing_config.alpha` | float | `0.05` | The significance level, above 0 and at most 0.2. The stopping boundary is 1/alpha. A value outside the range is refused with `422` |
-| `sequential_testing_config.tau_squared` | float | `0.001` | The mSPRT mixing parameter, above 0 and at most 1. For a revenue, count, duration or custom metric, a multiple of the per-user variance |
+| `sequential_testing_config.tau_squared` | float | `0.001` | The mSPRT mixing parameter, above 0 and at most 1. For a revenue, count, duration or custom metric, a multiple of the per-user variance. The analysis uses at most 0.01 of it for a conversion metric and at most 0.001 for any other metric ([The limit on `tau_squared`](#the-limit-on-tau_squared)) |
 | `sequential_testing_config.spending_function` | `obrien_fleming` \| `pocock` | `obrien_fleming` | Accepted and stored; no alpha-spending table is computed yet |
 | `sequential_testing_config.planned_looks` | int | `10` | Accepted and stored (1–100); no alpha-spending table is computed yet |
 
@@ -125,10 +141,10 @@ changes alpha and tau², for anyone who may change the experiment (see
 with no configuration. A change of alpha or tau² sends `sequential_testing_config` with all
 five fields: the two typed, and the stored `method`, `spending_function` and `planned_looks`.
 
-Of the five fields the API stores, only `alpha` and `tau_squared` change the analysis:
-`method` has one value (`always_valid` is an alias of `msprt`), and `spending_function` and
-`planned_looks` change nothing yet. So the dashboard offers those two, and keeps the other
-three as they are stored.
+Of the five fields the API stores, only `alpha` and `tau_squared` change the analysis,
+`tau_squared` up to its [limit](#the-limit-on-tau_squared): `method` has one value
+(`always_valid` is an alias of `msprt`), and `spending_function` and `planned_looks` change
+nothing yet. So the dashboard offers those two, and keeps the other three as they are stored.
 
 Run the commands on this page in one terminal, in order, against the stack from the
 [Quick Start](../getting-started/quick-start.md). Each uses the shell variables set by the
@@ -364,4 +380,5 @@ experiment; everyone else, and everyone once it has left draft, sees them read-o
 **Choose the configuration before the experiment starts.** Choose `alpha` and `tau_squared`
 while it is a draft. Once it is running, the `PUT` that would change
 `sequential_testing_enabled` or `sequential_testing_config` answers `400` for anyone who may
-change experiments, a superuser included, so the analysis keeps the settings it started with.
+change experiments, a superuser included, so the analysis keeps the settings it started with,
+a `tau_squared` above its limit analysed at the limit.

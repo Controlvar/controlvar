@@ -9,6 +9,8 @@ The sequential analysis contract after #232/#222 (PR-E1).
 * returns ``alpha_spending == []``, with ``analysis_status`` and an
   ``analysis_notice`` that says the planned-looks table is not computed;
 * echoes a stored ``always_valid`` method as ``msprt``, with a notice;
+* names a stored ``tau_squared`` above its limit, and the value analysed, in
+  the notice (#2514);
 * reports a long-running experiment as the advisory ``at_risk`` and keeps
   ``recommended_action`` to the mSPRT's own decision, whose value set stays
   exactly the dashboard's ``RecommendedAction``.
@@ -32,7 +34,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from backend.app.api.deps import get_current_user, get_db
-from backend.app.core.analysis_status import GA, AnalysisLabel, analysis_label
+from backend.app.core.analysis_status import BETA, GA, AnalysisLabel, analysis_label
 from backend.app.main import app
 from backend.app.models.user import User
 from backend.app.schemas.experiment import SequentialTestingConfigInput
@@ -316,9 +318,10 @@ def test_sequential_response_carries_the_table_label(client):
 
 
 def test_route_reads_the_table_when_it_answers(client):
-    """Flip the table entry to ga: the response follows, and the alias and
-    bad-alpha sentences do not invent a notice on a ga label."""
-    config = {"method": "always_valid", "alpha": 0.5}
+    """Flip the table entry to ga: the response follows, and the alias,
+    bad-alpha and stored tau² sentences do not invent a notice on a ga
+    label."""
+    config = {"method": "always_valid", "alpha": 0.5, "tau_squared": 1}
     with patch.dict(
         "backend.app.core.analysis_status.ANALYSIS_STATUS",
         {"sequential": AnalysisLabel(GA)},
@@ -334,6 +337,69 @@ def test_appended_sentences_follow_the_base_notice(client):
     assert body["analysis_notice"].startswith(base + " ")
     assert "The stored alpha 0.5" in body["analysis_notice"]
     assert "'always_valid' is an alias of 'msprt'" in body["analysis_notice"]
+
+
+# ---------------------------------------------------------------------------
+# A stored tau² above the limit (#2514)
+# ---------------------------------------------------------------------------
+
+
+def _tau_sentence(stored: str, analysed: str) -> str:
+    return (
+        f"The stored mixing parameter (tau²) is {stored}; the analysis used "
+        f"{analysed}, the most it applies to this metric."
+    )
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize(
+    "stored, written",
+    [(1, "1"), (1.0, "1.0"), (0.03, "0.03"), (0.0100001, "0.0100001")],
+)
+def test_a_stored_tau_squared_above_the_limit_is_named_in_the_notice(
+    client, stored, written
+):
+    body = _get(client, _experiment({"tau_squared": stored})).json()
+    assert _tau_sentence(written, "0.01") in body["analysis_notice"]
+
+
+@pytest.mark.parametrize("config", [{}, {"tau_squared": 0.001}, {"tau_squared": 0.01}])
+def test_at_or_below_the_limit_the_notice_has_no_tau_squared_sentence(client, config):
+    body = _get(client, _experiment(config)).json()
+    assert body["analysis_notice"] == analysis_label("sequential").notice
+
+
+def test_the_tau_squared_sentence_does_not_depend_on_the_beta_notice(client):
+    """Whatever the beta label's own sentence says, the stored tau² sentence
+    follows it."""
+    with patch.dict(
+        "backend.app.core.analysis_status.ANALYSIS_STATUS",
+        {"sequential": AnalysisLabel(BETA, "Another sentence.")},
+    ):
+        body = _get(client, _experiment({"tau_squared": 0.5})).json()
+    assert body["analysis_notice"] == (
+        "Another sentence. " + _tau_sentence("0.5", "0.01")
+    )
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("stored", [None, "0.01"])
+def test_a_stored_tau_squared_that_is_not_a_number_answers_as_before(client, stored):
+    """The experiments API refuses such a value, so only a config written some
+    other way holds one.  With no users the analysis never reads it and
+    answers as it always did: Lambda 1, the interval [-1, 1], ``continue``
+    and no tau² sentence.  With users the mSPRT raises on it, as it always
+    did: the limit neither refuses it earlier nor turns it into a number."""
+    response = _get(client, _experiment({"tau_squared": stored}), counts=(0, 0, 0, 0))
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["recommended_action"] == "continue"
+    assert body["msprt_result"]["lambda_ratio"] == 1.0
+    interval = body["confidence_sequence"]
+    assert (interval["lower"], interval["upper"]) == (-1.0, 1.0)
+    assert body["analysis_notice"] == analysis_label("sequential").notice
+    with pytest.raises(TypeError):
+        _get(client, _experiment({"tau_squared": stored}), counts=EQUAL_ARMS)
 
 
 # ---------------------------------------------------------------------------

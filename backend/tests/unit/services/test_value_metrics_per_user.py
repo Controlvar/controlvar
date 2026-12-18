@@ -552,6 +552,10 @@ VALUE_RESULTS_FINGERPRINTS: Dict[str, str] = {
     # the Agresti-Caffo and the pooled variance (#2513); no fixture here
     # runs it, so 1.22.0's entries.
     "1.23.0": "91e20f3464393510a306f69a8dc1df666e5a49a7124005f376559a71e00da685",
+    # 1.24.0: the sequential analysis applies at most 0.01 of a conversion
+    # metric's stored tau^2 and 0.001 of a mean's (#2514); no fixture here
+    # runs it, so 1.23.0's entries.
+    "1.24.0": "91e20f3464393510a306f69a8dc1df666e5a49a7124005f376559a71e00da685",
 }
 
 

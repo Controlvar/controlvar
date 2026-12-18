@@ -48,7 +48,9 @@ from backend.app.services.cuped_service import CupedService
 from backend.app.services.dimensional_analysis_service import (
     DimensionalAnalysisService,
 )
+from backend.app.services.mean_arms import prepared_for_tests
 from backend.app.services.sequential_testing_service import SequentialTestingService
+from backend.app.services.sufficient_stats_analysis import BinomialVariant
 
 pytestmark = pytest.mark.unit
 
@@ -141,6 +143,12 @@ ENGINE_FINGERPRINTS: Dict[str, str] = {
     # an uneven-split case (``msprt_uneven``, ``cs_uneven``) that this moves;
     # without it the dataset still gives 1.22.0's 99d7a3cc.
     "1.23.0": "4b2e2353c7cdecf8045e248015c451888b64e8089b62b105cc9f6a3486db9a64",
+    # 1.24.0 (#2514): the sequential analysis applies at most 0.01 of a
+    # conversion metric's stored tau^2 and 0.001 of a mean's.  The dataset
+    # gains a stored tau^2 of 1 through each entry point
+    # (``analysis_stored_tau_1``, ``mean_analysis_stored_tau_1``), which this
+    # moves; without them the dataset still gives 1.23.0's 4b2e2353.
+    "1.24.0": "08e8bc2a1249b5e148ac1e266ab440909df2afa39c7bcd7ac400c35fcaee178e",
 }
 
 # Two ids where the control sorts AFTER the treatment, so an engine that
@@ -314,6 +322,26 @@ def _engine_outputs() -> Dict[str, Any]:
                 "expected_days": 14,
                 "required_sample_size": 10000,
             },
+        ),
+        # A stored tau^2 of 1, through both entry points (1.24.0, #2514):
+        # each analyses it at its limit, 0.01 for a conversion and 0.001 for
+        # a mean.  0 of 3 against 1 of 1 stopped at 1 (Lambda 21.96).
+        "analysis_stored_tau_1": seq.run_sequential_analysis(
+            0, 3, 1, 1, {"tau_squared": 1.0}
+        ),
+        "mean_analysis_stored_tau_1": seq.run_mean_sequential_analysis(
+            prepared_for_tests(
+                [
+                    (BinomialVariant(_CONTROL, "control", True), 8, 2, [4.0, 6.0]),
+                    (
+                        BinomialVariant(_TREATMENT, "treatment", False),
+                        8,
+                        5,
+                        [5.0, 7.0, 9.0, 3.0, 8.0],
+                    ),
+                ]
+            ),
+            {"tau_squared": 1.0},
         ),
     }
 

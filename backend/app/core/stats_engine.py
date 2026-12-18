@@ -165,6 +165,12 @@ import numpy as np
 #: and the confidence sequence move where the pooled one is the larger, and
 #: some ``can_stop: true`` answers become ``false``, never the reverse.  A mean
 #: metric's numbers, and every other answer, are 1.22.0's.
+#: 1.24.0 (#2514): the sequential analysis (``/sequential`` and the results'
+#: ``sequential_testing``) applies at most 0.01 of a conversion metric's
+#: stored ``tau_squared`` and at most 0.001 of any other metric's, where it
+#: applied the stored value up to 1: above the limit every number of the
+#: analysis is the limit's, and ``can_stop`` can move either way.  At or
+#: below it, and every other answer, are 1.23.0's.
 #:
 #: The rule: an engine-changing PR bumps ``ENGINE_VERSION`` to the next minor
 #: and appends it to ``RELEASED_ENGINE_VERSIONS`` ("frozen on main", in
@@ -176,7 +182,7 @@ import numpy as np
 #: path stamping ``engine_version`` returns, caches or persists: results and
 #: its snapshots, Bayesian, CUPED, sequential, and the bandit's state, history
 #: and status.  A revert of an engine-changing PR bumps again.
-ENGINE_VERSION: str = "1.23.0"
+ENGINE_VERSION: str = "1.24.0"
 
 #: Mask that keeps the derived seed inside the signed 64-bit range.
 _SEED_MASK = (1 << 63) - 1

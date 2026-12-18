@@ -742,7 +742,9 @@ class SequentialTestingConfigInput(BaseModel):
             "the mixing distribution of the difference in proportions; for a "
             "revenue, count, duration or custom metric, a multiple of the "
             "per-user variance (the mixing variance is tau_squared times the "
-            "variance per user pooled over both arms)."
+            "variance per user pooled over both arms). The analysis uses at "
+            "most 0.01 of it for a conversion metric and at most 0.001 for any "
+            "other metric; a larger value is stored as it is."
         ),
     )
     spending_function: str = Field(
