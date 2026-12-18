@@ -17,7 +17,8 @@ compare an aware bound in the session's zone.
   a bucket of every period, run in either order, and ``GET
   /api/v1/metrics/aggregated`` then returns those stored, complete rows.
 * ``period=total`` takes no bounds: a mid-history ``start_time`` still gives
-  one row over all of the flag's rows.
+  one row over all of the flag's rows, keyed ``1970-01-01 00:00`` in every
+  zone (#2533).
 
 Every database session the route uses runs in the zone under test (set on each
 transaction), and each call to the service is checked to have run in it.
@@ -42,7 +43,7 @@ from backend.app.models.metrics.metric import (
     MetricType,
     RawMetric,
 )
-from backend.app.services.metrics_service import MetricsService
+from backend.app.services.metrics_service import TOTAL_PERIOD_START, MetricsService
 
 pytestmark = [pytest.mark.integration, pytest.mark.regression]
 
@@ -443,12 +444,14 @@ def test_period_total_ignores_a_mid_history_start_time(
         ),
         {"tag": tag},
     ).all()
-    # One row per metric over every row of the flag, before SPLIT too. Its
-    # key (to_timestamp(0) in the session's zone) is not compared.
+    # One row per metric over every row of the flag, before SPLIT too, keyed
+    # 1970-01-01 00:00 in every zone (#2533).
     assert [(r[0], *r[2:]) for r in stored] == [tuple(r) for r in every_row]
     assert [r[0] for r in stored] == [
         MetricType.FLAG_EVALUATION.value,
         MetricType.LATENCY.value,
     ]
+    assert [r[1] for r in stored] == [TOTAL_PERIOD_START] * 2
+    assert TOTAL_PERIOD_START == datetime(1970, 1, 1)
     assert stored[0][2] == EVALUATIONS
     assert service_zones == [zone]

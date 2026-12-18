@@ -2255,6 +2255,23 @@ by = [
 ]
 
 [[unit]]
+text = "GET /api/v1/metrics/aggregated, POST /api/v1/metrics/aggregate | #2533 | A total aggregate is stored with one period_start, 1970-01-01T00:00:00, whatever the database session's time zone. It was the start of 1970 in the session's zone (1969-12-31T16:00:00 under America/Los_Angeles, 1970-01-01T05:30:00 under Asia/Kolkata), so a database whose time zone changed kept one total row per zone, each with the counts of its last aggregation, and /aggregated?period=total returned them all. Each total aggregation, the metrics scheduler's or POST /api/v1/metrics/aggregate?period=total, now also deletes in the same transaction the total rows stored with any other period_start (of the call's feature_flag_id and metric_type, when it names them), and logs one INFO line with the number it deleted; it logs nothing when it deletes nothing. So the first one after the upgrade removes the rows other zones left by itself, and on a database whose time zone has always been UTC it deletes nothing. Rows of the other periods are not touched. The OpenAPI document does not change."
+by = [
+    "test:backend/tests/integration/services/test_metric_total_key.py::test_a_tick_stores_one_total_row_keyed_1970_in_every_zone",
+    "test:backend/tests/integration/services/test_metric_total_key.py::test_runs_in_three_zones_rewrite_one_total_row",
+    "test:backend/tests/integration/services/test_metric_total_key.py::test_the_total_key_is_a_naive_constant",
+    "test:backend/tests/integration/services/test_metric_total_key.py::test_aggregated_returns_one_total_row_after_runs_in_three_zones",
+    "test:backend/tests/integration/api/test_metrics_aggregate_and_repair.py::test_period_total_ignores_a_mid_history_start_time",
+    "test:backend/tests/integration/services/test_metric_total_key.py::test_the_clean_up_keeps_the_1970_row_in_every_zone",
+    "test:backend/tests/integration/services/test_metric_total_key.py::test_the_clean_up_and_the_rebuilt_rows_commit_together",
+    "test:backend/tests/integration/services/test_metric_total_key.py::test_the_clean_up_deletes_total_rows_only",
+    "test:backend/tests/integration/services/test_metric_total_key.py::test_the_clean_up_logs_its_count_once_and_then_nothing",
+    "test:backend/tests/integration/services/test_metric_total_key.py::test_a_filtered_run_deletes_only_its_scope",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
+
+[[unit]]
 text = "POST /api/v1/rollout-schedules/, PUT /api/v1/rollout-schedules/{schedule_id}, DELETE /api/v1/rollout-schedules/{schedule_id}, POST /api/v1/rollout-schedules/{schedule_id}/activate, POST /api/v1/rollout-schedules/{schedule_id}/pause, POST /api/v1/rollout-schedules/{schedule_id}/cancel, POST /api/v1/rollout-schedules/{schedule_id}/stages, PUT /api/v1/rollout-schedules/stages/{stage_id}, DELETE /api/v1/rollout-schedules/stages/{stage_id}, POST /api/v1/rollout-schedules/stages/{stage_id}/advance | #2013 | These ten operations document only 2xx and 422 responses, and still do. While production requires approval, POST /api/v1/rollout-schedules/{schedule_id}/activate (which resumes a paused schedule too) and POST /api/v1/rollout-schedules/stages/{stage_id}/advance answer 403, and so do PUT /api/v1/rollout-schedules/{schedule_id}, POST /api/v1/rollout-schedules/{schedule_id}/stages and PUT /api/v1/rollout-schedules/stages/{stage_id} while the schedule is active; nothing is changed. The create, the two deletes, pause and cancel answer as before, and so does an active schedule's automatic stage. Nothing requires approval until a superuser turns it on. The OpenAPI document does not change."
 by = [
     "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_each_route_behaves_as_classified_in_a_protected_production",

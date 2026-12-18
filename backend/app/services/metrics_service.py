@@ -36,6 +36,55 @@ logger = get_logger(__name__)
 #: itself, to refuse an ``end_date`` whose default start falls before year 1.
 SUMMARY_DEFAULT_PERIOD = timedelta(days=30)
 
+#: The ``period_start`` of every all-time (``TOTAL``) aggregate row, in every
+#: database session time zone (#2533). Naive, like the column
+#: (``timestamp without time zone``): psycopg2 sends a naive value as
+#: ``timestamp``, which PostgreSQL compares with the column as it is. An aware
+#: value is sent as ``timestamptz`` and compared after converting the column
+#: through the session's zone, so under ``America/Los_Angeles`` it would match
+#: the row keyed ``1969-12-31 16:00`` instead.
+TOTAL_PERIOD_START = datetime(1970, 1, 1)
+
+
+def _total_period_start():
+    """``TOTAL_PERIOD_START`` written in SQL: the epoch as a UTC wall-clock
+    time. ``to_timestamp(0)`` alone is a ``timestamptz``, and storing it in the
+    naive column turned it into the session zone's wall-clock time: one key
+    per zone (``1969-12-31 16:00`` under Los Angeles, ``1970-01-01 05:30``
+    under Kolkata), so a database whose sessions changed zone held one
+    ``TOTAL`` row per zone, each with the counts of its last run."""
+    return func.timezone("UTC", func.to_timestamp(0))
+
+
+def _delete_other_total_keys(
+    db: Session,
+    feature_flag_id: Optional[UUID],
+    metric_type: Optional[MetricType],
+) -> int:
+    """Delete the ``TOTAL`` rows stored under any key but ``TOTAL_PERIOD_START``,
+    in the scope of the run that called it (its ``feature_flag_id`` and
+    ``metric_type``, when given), and return how many it deleted.
+
+    Those rows were written under another session time zone's key, before
+    #2533. They hold the counts of their last run, and ``GET
+    /api/v1/metrics/aggregated`` returned them beside the current row. The
+    caller has just rebuilt, in the same transaction and from every raw row,
+    the current row of each group of the scope that has raw rows. A group with
+    none left (its users' rows erased) loses its stale row with nothing in its
+    place. The key is compared with the naive constant, never with
+    ``to_timestamp(0)`` or an aware value: either of those is converted
+    through the session's zone and would keep that zone's row and delete the
+    current one."""
+    query = db.query(AggregatedMetric).filter(
+        AggregatedMetric.period == AggregationPeriod.TOTAL.value,
+        AggregatedMetric.period_start != TOTAL_PERIOD_START,
+    )
+    if feature_flag_id:
+        query = query.filter(AggregatedMetric.feature_flag_id == feature_flag_id)
+    if metric_type:
+        query = query.filter(AggregatedMetric.metric_type == metric_type)
+    return query.delete(synchronize_session=False)
+
 
 def _naive_utc(value: Optional[datetime]) -> Optional[datetime]:
     """A bound for a naive-UTC column: an aware datetime as naive UTC.
@@ -378,6 +427,12 @@ class MetricsService:
         a bucket used to overwrite that bucket with only the rows on its side
         of the bound (#2294). TOTAL takes no bounds.
 
+        TOTAL's one bucket is keyed ``TOTAL_PERIOD_START`` in every session
+        time zone. In the same transaction, a TOTAL run deletes the TOTAL rows
+        of its scope (``feature_flag_id`` and ``metric_type``, when given)
+        stored under any other key, as runs in other zones wrote them before
+        #2533, and logs one INFO line with the count when it deletes any.
+
         With ``catch_up`` (the metrics scheduler's windowed periods), a
         ``start_time`` later than the newest ``period`` bucket stored at or
         before ``end_time`` moves back to that bucket, though to no more than
@@ -422,8 +477,8 @@ class MetricsService:
         elif period == AggregationPeriod.MONTH:
             trunc_func = func.date_trunc("month", RawMetric.timestamp)
         elif period == AggregationPeriod.TOTAL:
-            # For total, we use a fixed date as the period start
-            trunc_func = func.to_timestamp(0)
+            # One key in every session time zone: TOTAL_PERIOD_START (#2533)
+            trunc_func = _total_period_start()
 
         # Build the base query
         query = db.query(
@@ -504,6 +559,23 @@ class MetricsService:
                 )
                 db.add(agg_metric)
                 metrics_created += 1
+
+        if period == AggregationPeriod.TOTAL:
+            # In the same transaction as the rows just rebuilt (#2533), and
+            # after they are written: the delete is one SQL statement, and the
+            # application's sessions do not flush on their own (autoflush is
+            # off), so a pending update of the current row would otherwise
+            # reach the database after it.
+            db.flush()
+            deleted = _delete_other_total_keys(db, feature_flag_id, metric_type)
+            if deleted:
+                logger.info(
+                    "metrics aggregation: deleted %d total aggregate row(s) "
+                    "stored under another time zone's key; the total row is "
+                    "now keyed %s in every time zone",
+                    deleted,
+                    TOTAL_PERIOD_START.isoformat(sep=" "),
+                )
 
         db.commit()
 
