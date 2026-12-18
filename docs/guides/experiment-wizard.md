@@ -38,7 +38,9 @@ experiment in five steps:
   its default) sets **Significance level (alpha)** (above 0 and at most 0.2; 0.05 by
   default) and **Mixing parameter (tau²)** (above 0 and at most 1; 0.001 by default).
   **Next** refuses a value outside those, at its field, and only a value that has left its
-  default is sent. The experiment's page changes the box and both values while it is a
+  default is sent. As tau²'s help says, a conversion metric is analysed at no more than
+  0.01 of it and any other metric at no more than 0.001; a larger value is kept as typed.
+  The experiment's page changes the box and both values while it is a
   draft. The Review step's **Analysis** row then ends **Sequential testing
   (beta) on**, as does the single-page form's **Analysis settings** summary.
 - After them, **Variance reduction (beta)** is **None** by default. **CUPED (beta)** asks for

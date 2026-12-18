@@ -44,6 +44,7 @@ EXPECTED = {
     "test_multiple_comparison_reference.py": 21,
     "test_permutation_test.py": 46,
     "test_sequential_confidence_sequence.py": 22,
+    "test_sequential_large_tau.py": 17,
     "test_sequential_many_looks.py": 20,
     "test_sequential_means_battery.py": 22,
     "test_sequential_p_value.py": 18,

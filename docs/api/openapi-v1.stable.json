@@ -1942,7 +1942,7 @@
             "type": "string"
           },
           "engine_version": {
-            "default": "1.23.0",
+            "default": "1.24.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -2068,7 +2068,7 @@
             "type": "array"
           },
           "engine_version": {
-            "default": "1.23.0",
+            "default": "1.24.0",
             "description": "Statistics engine version that computed the current weights",
             "title": "Engine Version",
             "type": "string"
@@ -2509,7 +2509,7 @@
             "title": "Decision Reason"
           },
           "engine_version": {
-            "default": "1.23.0",
+            "default": "1.24.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -4031,7 +4031,7 @@
             "title": "Covariate Lookback Days"
           },
           "engine_version": {
-            "default": "1.23.0",
+            "default": "1.24.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -17291,7 +17291,7 @@
           },
           "tau_squared": {
             "default": 0.001,
-            "description": "mSPRT mixing parameter. For a conversion metric, the variance of the mixing distribution of the difference in proportions; for a revenue, count, duration or custom metric, a multiple of the per-user variance (the mixing variance is tau_squared times the variance per user pooled over both arms).",
+            "description": "mSPRT mixing parameter. For a conversion metric, the variance of the mixing distribution of the difference in proportions; for a revenue, count, duration or custom metric, a multiple of the per-user variance (the mixing variance is tau_squared times the variance per user pooled over both arms). The analysis uses at most 0.01 of it for a conversion metric and at most 0.001 for any other metric; a larger value is stored as it is.",
             "exclusiveMinimum": 0,
             "maximum": 1,
             "title": "Tau Squared",

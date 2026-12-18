@@ -39,7 +39,9 @@ export const TAU_HELP =
   'How large a difference the test is tuned to find: for a conversion metric, how widely the true ' +
   'difference in conversion rates may vary between experiments (the variance of the mixing ' +
   'distribution); for a revenue, count, duration or custom metric, a multiple of the per-user ' +
-  'variance. Above 0 and at most 1.';
+  'variance. Above 0 and at most 1.' +
+  ' A conversion metric is analysed at no more than 0.01, and any other metric at no more ' +
+  'than 0.001; a larger value is kept as you typed it but analysed at that limit.';
 export const TAU_PROBLEM = 'Enter a value above 0 and at most 1.';
 
 /** The draft page's section. */

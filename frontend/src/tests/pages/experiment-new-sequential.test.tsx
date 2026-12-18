@@ -537,7 +537,9 @@ describe('Advanced sequential settings: what it says', () => {
       'How large a difference the test is tuned to find: for a conversion metric, how widely the true ' +
         'difference in conversion rates may vary between experiments (the variance of the mixing ' +
         'distribution); for a revenue, count, duration or custom metric, a multiple of the per-user ' +
-        'variance. Above 0 and at most 1.',
+        'variance. Above 0 and at most 1. A conversion metric is analysed at no more than 0.01, and ' +
+        'any other metric at no more than 0.001; a larger value is kept as you typed it but analysed ' +
+        'at that limit.',
     );
     expect(ALPHA_PROBLEM).toBe('Enter a significance level above 0 and at most 0.2.');
     expect(TAU_PROBLEM).toBe('Enter a value above 0 and at most 1.');

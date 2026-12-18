@@ -24,6 +24,11 @@ read: see ``_mean_msprt`` for the variance and the mixing variance.
 ``compare_mean_arms`` and ``compare_conversion_arms`` compare every treatment
 arm with the control by the same statistic, a conversion's users read as 0 or
 1 (``guardrail_check`` reads them).
+
+The two ``run_*`` analyses apply a stored ``tau_squared`` of at most
+``CONVERSION_TAU_SQUARED_LIMIT`` for a conversion metric and
+``MEAN_TAU_SQUARED_LIMIT`` for any other metric (``analysed_tau_squared``,
+#2514); the functions below them use the value they are given.
 """
 
 import logging
@@ -47,6 +52,40 @@ logger = logging.getLogger(__name__)
 # log of the largest finite double: the mSPRT evidence ratio is capped here so
 # it always serialises as a finite JSON number.
 _LOG_FLOAT_MAX = math.log(sys.float_info.max)
+
+#: The most ``tau_squared`` the sequential analysis of a conversion metric
+#: applies (#2514).  The stopping boundary on ``|Z|`` is lowest where the
+#: variance of the difference is about 0.12 times ``tau_squared``; at a large
+#: ``tau_squared`` that is the first few users of an arm, where the normal
+#: approximation does not hold, and A/A experiments read often were told to
+#: stop far more often than alpha allows.  The cells of
+#: ``test_sequential_large_tau.py`` stay within the band at this limit.
+CONVERSION_TAU_SQUARED_LIMIT = 0.01
+
+#: The most ``tau_squared`` the sequential analysis of a revenue, count,
+#: duration or custom metric applies (#2514): the default.  In the cells
+#: measured for #2514, A/A experiments at an uneven split stopped more often
+#: than alpha allows from 0.01 up on skewed revenue, and at 1 on users' 0s and
+#: 1s; at the default they stayed within it.
+MEAN_TAU_SQUARED_LIMIT = 0.001
+
+
+def analysed_tau_squared(stored: Any, *, mean: bool) -> Any:
+    """The ``tau_squared`` the sequential analysis uses for a *stored* one:
+    the stored value, or the limit when it is above it
+    (``MEAN_TAU_SQUARED_LIMIT`` for a mean, else
+    ``CONVERSION_TAU_SQUARED_LIMIT``).  At or below the limit the analysis is
+    the one the stored value always gave.  The stored value is not changed.
+
+    A stored value that is not a number (a config written some other way:
+    the experiments API refuses one) is returned as it is, so the analysis
+    fails on it where it always did, once both arms have users, and not
+    before.
+    """
+    limit = MEAN_TAU_SQUARED_LIMIT if mean else CONVERSION_TAU_SQUARED_LIMIT
+    if isinstance(stored, numbers.Real) and stored > limit:
+        return limit
+    return stored
 
 
 # ---------------------------------------------------------------------------
@@ -386,8 +425,10 @@ class SequentialTestingService:
         read 1,344 times).  The pooled variance is too small when a small arm
         at a low base rate runs high.  With the larger of the two, the A/A
         cells of ``test_sequential_many_looks.py`` (``tau_squared`` 0.001)
-        stay within alpha in each direction, as every cell measured for
-        #2513 did up to ``tau_squared`` 0.03; above that, see #2514.
+        stay within alpha in each direction.  At a large ``tau_squared``,
+        with a small arm or few users between reads, neither keeps the error
+        rate, so the analysis applies at most ``CONVERSION_TAU_SQUARED_LIMIT``
+        (#2514, ``test_sequential_large_tau.py``).
 
         V is never below ``V_AC`` and the half-width rises with V, so the
         interval is never narrower than ``V_AC`` alone gives, and every stop
@@ -559,7 +600,9 @@ class SequentialTestingService:
             treatment_successes: Number of successes in treatment group.
             treatment_total: Total observations in treatment group.
             config: Dictionary with:
-                - tau_squared (float): Mixing distribution variance
+                - tau_squared (float): Mixing distribution variance, as
+                  stored; the analysis uses at most
+                  ``CONVERSION_TAU_SQUARED_LIMIT`` (``analysed_tau_squared``)
                 - alpha (float): Significance level; the mSPRT boundary is 1/alpha
                 - actual_days (int): Days the experiment has been running
                 - expected_days (int): Expected experiment duration in days
@@ -570,7 +613,7 @@ class SequentialTestingService:
         Returns:
             SequentialAnalysis with all component results and recommendation.
         """
-        tau_squared = config.get("tau_squared", 0.001)
+        tau_squared = analysed_tau_squared(config.get("tau_squared", 0.001), mean=False)
         alpha = config.get("alpha", 0.05)
         actual_days = config.get("actual_days", 0)
         expected_days = config.get("expected_days", 14)
@@ -626,7 +669,8 @@ class SequentialTestingService:
 
         ``config`` is ``run_sequential_analysis``'s.  For a mean,
         ``tau_squared`` is a multiple of the pooled per-user variance (see
-        ``_mean_msprt``), with the same default, 0.001.
+        ``_mean_msprt``), with the same default, 0.001, and the analysis uses
+        at most ``MEAN_TAU_SQUARED_LIMIT`` (``analysed_tau_squared``).
 
         Raises:
             TypeError: ``prepared`` is neither a ``PreparedMeanArms`` nor None:
@@ -657,7 +701,9 @@ class SequentialTestingService:
         msprt_result, confidence_sequence = _mean_msprt(
             control_sums,
             treatment_sums,
-            tau_squared=config.get("tau_squared", 0.001),
+            tau_squared=analysed_tau_squared(
+                config.get("tau_squared", 0.001), mean=True
+            ),
             alpha=config.get("alpha", 0.05),
         )
         return self._analysis(

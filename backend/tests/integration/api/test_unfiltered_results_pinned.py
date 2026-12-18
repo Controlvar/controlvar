@@ -299,6 +299,26 @@ PINNED: Dict[str, Dict[str, str]] = {
             "8ff83434c5861080d53df8860e6218ada372b3cfd0983d603197c04e3b89da32"
         ),
     },
+    # 1.24.0 (#2514): the sequential analysis applies at most 0.01 of a
+    # conversion metric's stored tau^2 and 0.001 of a mean's. This fixture
+    # stores none, so only engine_version moves (1.24.0); the sequential
+    # snapshot carries none and keeps its digest:
+    # test_only_the_engine_version_moved_from_1_23_0.
+    "1.24.0": {
+        "computed": "35da3bf5b7a2ea14f61335a22bb07d330c8b319b1eea3fa151028f6bc627ea03",
+        "cache_hit": "35da3bf5b7a2ea14f61335a22bb07d330c8b319b1eea3fa151028f6bc627ea03",
+        "alias": "35da3bf5b7a2ea14f61335a22bb07d330c8b319b1eea3fa151028f6bc627ea03",
+        "breakdown_tier": "b692aea255bb8c45da62f32771d24a147c1334c84340816867c7fcd1999554c9",
+        "snapshot_frequentist": (
+            "35da3bf5b7a2ea14f61335a22bb07d330c8b319b1eea3fa151028f6bc627ea03"
+        ),
+        "snapshot_bayesian": (
+            "b96b60eb29dfefb65f0bb5475ec92591d845f1ebfc95e4ae1499040629e5e023"
+        ),
+        "snapshot_sequential": (
+            "8ff83434c5861080d53df8860e6218ada372b3cfd0983d603197c04e3b89da32"
+        ),
+    },
 }
 
 #: The four sequential numbers 1.23.0 moved (#2513) on this fixture's counts,
@@ -952,6 +972,30 @@ def _lambda_and_p(variance: Fraction) -> Tuple[float, float]:
     return canonical(float(lam)), canonical(float(p_value))
 
 
+def test_only_the_engine_version_moved_from_1_23_0():
+    """Byte for byte (#2514): every pinned document of this engine, with its
+    engine version set back, has 1.23.0's digest.  1.24.0 analyses a stored
+    ``tau_squared`` above its limit at the limit; this fixture stores none, so
+    its sequential analysis is at 0.001, as before."""
+    assert ENGINE_VERSION == "1.24.0"
+    golden = _golden()["documents"]
+    counts = {}
+    for name, document in golden.items():
+        stripped, counts[name] = with_the_engine_version_set_back(document, "1.23.0")
+        assert digest(stripped) == PINNED["1.23.0"][name], name
+    # The Bayesian block's engine version in every document but the
+    # sequential snapshot.
+    assert counts == {
+        "computed": 1,
+        "cache_hit": 1,
+        "alias": 1,
+        "breakdown_tier": 1,
+        "snapshot_frequentist": 1,
+        "snapshot_bayesian": 1,
+        "snapshot_sequential": 0,
+    }
+
+
 def test_only_the_sequential_numbers_moved_from_1_22_0():
     """Byte for byte (#2513): every pinned document of this engine, with the
     four sequential numbers 1.23.0 moved and its engine version set back, has
@@ -961,7 +1005,7 @@ def test_only_the_sequential_numbers_moved_from_1_22_0():
     numbers are those of Agresti-Caffo's alone, 1.23.0's those of the pooled
     one.  The interval ([-1, 1]), ``can_stop`` (false), ``evidence_strength``
     (inconclusive) and the action (continue) did not move."""
-    assert ENGINE_VERSION == "1.23.0"
+    assert ENGINE_VERSION == "1.24.0"
     golden = _golden()["documents"]
     purchase = golden["computed"]["metrics"][0]
     assert purchase["metric_name"] == "Purchase"
@@ -998,7 +1042,7 @@ def test_only_the_engine_version_moved_from_1_21_0():
     """Byte for byte: every pinned document of this engine, with its engine
     version set back, has 1.21.0's digest. 1.22.0 changes the recommendation
     of a completed or archived experiment, and this one is active."""
-    assert ENGINE_VERSION == "1.23.0"
+    assert ENGINE_VERSION == "1.24.0"
     golden = _golden()["documents"]
     counts = {}
     for name, document in golden.items():
@@ -1022,7 +1066,7 @@ def test_only_the_engine_version_moved_from_1_20_0():
     """Byte for byte (#2214): every pinned document of this engine, with its
     engine version set back, has 1.20.0's digest. 1.21.0 changes CUPED's
     comparison of a mean metric, which ``/results`` does not carry."""
-    assert ENGINE_VERSION == "1.23.0"
+    assert ENGINE_VERSION == "1.24.0"
     golden = _golden()["documents"]
     counts = {}
     for name, document in golden.items():
@@ -1049,7 +1093,7 @@ def test_the_winsorization_fields_are_all_that_moved_from_1_19_0():
     values when the experiment stores winsorization, which this one does
     not, so no number moved: each metric, the Bayesian and sequential blocks
     and the breakdown only gained the field."""
-    assert ENGINE_VERSION == "1.23.0"
+    assert ENGINE_VERSION == "1.24.0"
     golden = _golden()["documents"]
     counts = {}
     for name, document in golden.items():
@@ -1075,7 +1119,7 @@ def test_the_breakdown_names_are_all_that_moved_from_1_18_0():
     version set back, has 1.18.0's digest. 1.19.0 changes a mean metric's
     live stream and breakdown; this breakdown is of the primary metric, a
     conversion, so none of its numbers moved."""
-    assert ENGINE_VERSION == "1.23.0"
+    assert ENGINE_VERSION == "1.24.0"
     golden = _golden()["documents"]
     counts = {}
     for name, document in golden.items():
@@ -1101,7 +1145,7 @@ def test_only_the_engine_version_moved_from_1_17_0():
     the breakdown's ``BREAKDOWN_KEYS`` and with its engine version set back,
     has 1.17.0's digest. 1.18.0 changes a mean metric's sample-size plan and
     daily series, which no document here holds."""
-    assert ENGINE_VERSION == "1.23.0"
+    assert ENGINE_VERSION == "1.24.0"
     golden = _golden()["documents"]
     counts = {}
     for name, document in golden.items():
@@ -1128,7 +1172,7 @@ def test_the_bayesian_keys_are_all_that_moved_from_1_15_0():
     exactly the Bayesian keys and the posteriors' family, and with its engine
     version set back, has 1.15.0's digest. The fixture's primary is a
     conversion, so no number of its Bayesian analysis moved."""
-    assert ENGINE_VERSION == "1.23.0"
+    assert ENGINE_VERSION == "1.24.0"
     golden = _golden()["documents"]
     counts = {}
     for name, document in golden.items():
@@ -1156,7 +1200,7 @@ def test_the_sequential_keys_are_all_that_moved_from_1_14_0():
     the Bayesian keys 1.16.0 added and exactly the two sequential keys, and
     with its engine version set back, has 1.14.0's digest. The fixture's
     primary is a conversion, so no number of its sequential analysis moved."""
-    assert ENGINE_VERSION == "1.23.0"
+    assert ENGINE_VERSION == "1.24.0"
     golden = _golden()["documents"]
     counts = {}
     for name, document in golden.items():
@@ -1187,7 +1231,7 @@ def test_the_window_keys_are_all_that_moved_from_1_13_0():
     exactly the two window keys, and with its engine version set back, has
     1.13.0's digest, so the pins above are main's answers with nothing else
     moved."""
-    assert ENGINE_VERSION == "1.23.0"
+    assert ENGINE_VERSION == "1.24.0"
     golden = _golden()["documents"]
     counts = {}
     for name, document in golden.items():
@@ -1242,7 +1286,7 @@ def test_one_primary_moves_only_the_engine_version():
     several, is analysed on. This one has exactly one primary, so every
     pinned document of this engine, with its engine version set back to
     1.16.0, has 1.16.0's digest: nothing else moved."""
-    assert ENGINE_VERSION == "1.23.0"
+    assert ENGINE_VERSION == "1.24.0"
     golden = _golden()["documents"]
     counts = {}
     for name, document in golden.items():

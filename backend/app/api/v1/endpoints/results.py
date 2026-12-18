@@ -7,6 +7,7 @@ sample size / power analysis, cache invalidation, and sequential testing analysi
 
 import logging
 import math
+import numbers
 import threading
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -109,7 +110,10 @@ from backend.app.services.segment_breakdown import (
     ValueSource,
     segment_rows,
 )
-from backend.app.services.sequential_testing_service import SequentialTestingService
+from backend.app.services.sequential_testing_service import (
+    SequentialTestingService,
+    analysed_tau_squared,
+)
 from backend.app.services.sufficient_stats_analysis import (
     MEAN_METRIC_TYPES,
     SufficientStatsNotComputed,
@@ -1720,6 +1724,16 @@ def _compute_sequential_response(
     )
     metric = _sequential_metric(experiment)
     as_mean = metric is not None and metric_type_name(metric) in MEAN_METRIC_TYPES
+    # The analysis applies at most its limit of the stored tau^2 (#2514); the
+    # stored value is passed on as it is, and the notice says what was used.
+    # A stored value that is not a number gets no notice: the analysis fails
+    # on it where it always did, and with no users it is never read.
+    analysed_tau = analysed_tau_squared(tau_squared, mean=as_mean)
+    if isinstance(tau_squared, numbers.Real) and analysed_tau < tau_squared:
+        notices.append(
+            f"The stored mixing parameter (tau²) is {tau_squared!r}; the analysis "
+            f"used {analysed_tau}, the most it applies to this metric."
+        )
 
     # Calculate duration
     actual_days = 0

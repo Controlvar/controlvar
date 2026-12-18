@@ -198,6 +198,11 @@ FROZEN_DIGESTS: Dict[str, str] = {
     # moves (its dataset gains an uneven-split case); the other tables carry
     # 1.22.0's entries.
     "1.23.0": "26e40be2e3d2de2b69e8d9fb0d4fcc4f954c1afae6404fdb417ac088b0a20165",
+    # 1.24.0 (#2514): the sequential analysis applies at most 0.01 of a
+    # conversion metric's stored tau^2 and 0.001 of a mean's.
+    # ENGINE_FINGERPRINTS moves (its dataset gains a stored tau^2 of 1 through
+    # each entry point); the other tables carry 1.23.0's entries.
+    "1.24.0": "618b8ea608a18a53d0c83e7e15e4c7c28a8f9ebb0669033f8f4aa144470d960b",
 }
 
 
@@ -229,6 +234,7 @@ FROZEN_VERSIONS: Tuple[str, ...] = (
     "1.21.0",
     "1.22.0",
     "1.23.0",
+    "1.24.0",
 )
 
 

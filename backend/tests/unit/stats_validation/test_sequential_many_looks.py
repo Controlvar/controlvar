@@ -56,10 +56,12 @@ A/A 50/50                       32 up / 26 down     31 up / 26 down
                                 130 miss            15 miss
 ==============================  ==================  ==================
 
-The cells hold ``tau_squared`` at its default, 0.001; every cell measured for
-#2513 stayed within the bands up to 0.03.  Well above that (from 0.05 to 0.1
-upward in the cells measured), with a small arm or few users between reads,
-neither rule holds alpha (#2514).
+The cells hold ``tau_squared`` at its default, 0.001.  Every cell measured for
+#2513 stayed within the bands up to 0.03, but a band at 2,000 paths cannot
+tell an error rate a little over 5% from 5%.  At a large ``tau_squared``, with
+a small arm or few users between reads, neither rule holds alpha, so the
+analysis applies at most 0.01 of a conversion metric's stored value (#2514,
+``test_sequential_large_tau.py``).
 
 The draws come from one ``numpy`` Generator per cell with a committed seed and
 stream, so every count is the same on every run.  Each test asserts its band
