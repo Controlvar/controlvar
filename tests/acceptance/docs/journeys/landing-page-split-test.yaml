@@ -1,0 +1,266 @@
+# Landing page split test: a newsletter list made after launch biases the
+# comparison (docs/use-cases/landing-page-split-test.md), as its reader follows
+# it (#2381): every step of the page, in the page's order, on the stack
+# demo/setup-local.sh starts (demo-local), with the answer key
+# tests/ground_truth/journeys/landing-page-split-test.toml checked by
+# tests/ground_truth/journey_check.py once the history is loaded, the list is
+# uploaded and the experiment is paused.
+#
+# It is walked by the Quiet demo journeys job of docs-journeys.yml, which walks
+# the journeys tests/ground_truth/journeys/quiet-demo.txt lists, and the Demo
+# journeys job leaves it out. Its first step is the page's ./demo/quiet-local.sh:
+# it stops the three traffic sources setup-local.sh started, checks that none
+# is running, and seeds ShopLab again without its history and with the same app
+# key. The experiment this page creates is not one of ShopLab's seeded four, so
+# the reseed leaves it alone; the loader refuses an experiment that already has
+# assignments, so the page runs once per stack.
+#
+# What it holds:
+# - the split URL test created and started with the API, on ShopLab's own
+#   origin (/promo and /promo-b);
+# - the history plan (landing-newsletter, seed 1, 14 days) written to /tmp,
+#   outside the checkout, and loaded: 4,286 visitors, 413 signups;
+# - the newsletter list uploaded as the ID-list segment "Newsletter
+#   subscribers": the plan's 413 signups;
+# - the experiment paused, so every read after that is of one frozen state;
+# - the key's one moment, frozen, with the demo administrator's token alone (it
+#   has no evaluation row), ending "3 of 3 assertions passed";
+# - /results uncached: the status, the sample ratio check and the
+#   recommendation for all users, and Newsletter signup's counts;
+# - on the dashboard, signed in as the demo administrator: the results for all
+#   users, then Show results for Newsletter subscribers, with both sample ratio
+#   notices. The list loads when the picker is about to be used, so the picker
+#   is pressed before it is chosen.
+#
+# No step visits ShopLab's landing page: a visit before the read would add an
+# assignment no key predicts, and after the pause the page is served and
+# records nothing.
+#
+# Expectations written on 2026-12-12 from the page, the key, the generator
+# (demo/shoplab/simulator/traffic.py), the loader
+# (backend/scripts/load_demo_history.py), the dashboard's source and a run of
+# the product on a development database with the same blocks and plan, before
+# the first walk.
+guide: use-cases/landing-page-split-test.md
+stack: demo-local
+profile: full
+video: false
+written: 2026-12-12
+steps:
+  - id: quiet
+    doc: before-you-start
+    do:
+      run:
+        command: ./demo/quiet-local.sh
+        up_to_seconds: 300
+    expect:
+      exit: 0
+      output:
+        - No live traffic is running, and ShopLab is seeded again without its history.
+    fail: a traffic source is still running, or ShopLab is not seeded again without its history and with the same app key
+  - id: create
+    doc: create
+    do:
+      run:
+        command: |
+          TOKEN="$(curl -s -X POST localhost:8000/api/v1/auth/login -H 'content-type: application/json' -d '{"email":"admin@demo.com","password":"Demo1234!"}' | jq -r .access_token)"
+          EXP_ID="$(curl -s -X POST localhost:8000/api/v1/experiments/ -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' -d '{"name": "ShopLab: Landing page redesign", "key": "shoplab_landing_page", "experiment_type": "split_url", "variants": [{"name": "control", "is_control": true, "traffic_allocation": 50}, {"name": "redesign", "is_control": false, "traffic_allocation": 50}], "metrics": [{"name": "Newsletter signup", "event_name": "newsletter_signup", "metric_type": "conversion", "is_primary": true}], "split_url_config": {"variants": [{"name": "control", "url": "http://localhost:3200/promo", "traffic_allocation": 50}, {"name": "redesign", "url": "http://localhost:3200/promo-b", "traffic_allocation": 50}]}}' | jq -r .id)"
+          curl -s -X POST "localhost:8000/api/v1/experiments/$EXP_ID/start" -H "Authorization: Bearer $TOKEN" | jq -r '.key + " " + .status'
+        up_to_seconds: 60
+    expect:
+      exit: 0
+      output:
+        - shoplab_landing_page active
+    fail: the landing page test cannot be created as a split URL test and started
+  - id: plan
+    doc: plan
+    do:
+      run:
+        command: python demo/shoplab/simulator/traffic.py --scenario landing-newsletter --seed 1 --backfill-days 14 --plan-out /tmp/shoplab-landing-plan.jsonl
+        up_to_seconds: 300
+    expect:
+      exit: 0
+      output:
+        - 4286 assignments and 413 events, scenario landing-newsletter, seed 1, 14 days from 2026-01-05
+    fail: the traffic generator does not write the landing-newsletter plan at seed 1 with its pinned counts
+  - id: load
+    doc: load
+    do:
+      run:
+        command: python backend/scripts/load_demo_history.py --plan /tmp/shoplab-landing-plan.jsonl
+        up_to_seconds: 600
+    expect:
+      exit: 0
+      output:
+        - 4286 assignments, 4699 events (exposures included)
+        - "untagged history: 0 events"
+        - Committed in one transaction
+    fail: the loader refuses the plan, or does not load the landing page test's 4,286 visitors and their 413 signups
+  - id: list
+    doc: list
+    do:
+      run:
+        command: |
+          TOKEN="$(curl -s -X POST localhost:8000/api/v1/auth/login -H 'content-type: application/json' -d '{"email":"admin@demo.com","password":"Demo1234!"}' | jq -r .access_token)"
+          SEGMENT_ID="$(curl -s -X POST localhost:8000/api/v1/segments -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' -d '{"name": "Newsletter subscribers", "kind": "id_list"}' | jq -r .id)"
+          jq -c -s '{add: ([.[] | select(.kind == "event" and .name == "newsletter_signup") | .user] | unique)}' /tmp/shoplab-landing-plan.jsonl | curl -s -X POST "localhost:8000/api/v1/segments/$SEGMENT_ID/members" -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' -d @- | jq -c .
+        up_to_seconds: 60
+    expect:
+      exit: 0
+      output:
+        - '{"added":413,"already_members":0,"member_count":413}'
+    fail: the newsletter list cannot be uploaded as an ID-list segment of the plan's 413 signups
+  - id: pause
+    doc: pause
+    do:
+      run:
+        command: |
+          TOKEN="$(curl -s -X POST localhost:8000/api/v1/auth/login -H 'content-type: application/json' -d '{"email":"admin@demo.com","password":"Demo1234!"}' | jq -r .access_token)"
+          EXP_ID="$(curl -s 'localhost:8000/api/v1/experiments/?search=Landing%20page%20redesign' -H "Authorization: Bearer $TOKEN" | jq -r '.items[] | select(.key == "shoplab_landing_page") | .id')"
+          curl -s -X POST "localhost:8000/api/v1/experiments/$EXP_ID/pause" -H "Authorization: Bearer $TOKEN" | jq -r '.key + " " + .status'
+        up_to_seconds: 60
+    expect:
+      exit: 0
+      output:
+        - shoplab_landing_page paused
+    fail: the landing page test cannot be found by a fragment of its name and paused
+  - id: find
+    doc: pause
+    do:
+      api:
+        method: GET
+        path: /api/v1/experiments/?search=Landing%20page%20redesign
+        as: admin
+    expect:
+      status: 200
+      json:
+        total: 1
+        items.0.key: shoplab_landing_page
+        items.0.status: paused
+    save:
+      landing-id:
+        path: items.0.id
+    fail: the landing page test is not found by a fragment of its name, or is not paused
+  - id: check
+    doc: check
+    do:
+      run:
+        command: |
+          export CONTROLVAR_JOURNEY_TOKEN="$(curl -s -X POST localhost:8000/api/v1/auth/login -H 'content-type: application/json' -d '{"email":"admin@demo.com","password":"Demo1234!"}' | jq -r .access_token)"
+          python tests/ground_truth/journey_check.py tests/ground_truth/journeys/landing-page-split-test.toml --moment frozen --api-url http://localhost:8000 --profile full --plan /tmp/shoplab-landing-plan.jsonl
+        up_to_seconds: 120
+    expect:
+      exit: 0
+      output:
+        - 3 of 3 assertions passed
+    fail: the paused landing page test is not at the answer key's frozen moment
+  - id: results
+    doc: overview
+    do:
+      api:
+        method: GET
+        path: /api/v1/results/{{landing-id}}?use_cache=false
+        as: admin
+    expect:
+      status: 200
+      json:
+        status: paused
+        srm.warning: false
+        summary.total_users: 4286
+        summary.recommendation: SHIP_VARIANT
+        summary.recommendation_reason: redesign shows 78.6% improvement on Newsletter signup (p=0.0000).
+        metrics.0.metric_name: Newsletter signup
+        metrics.0.variants.0.variant_name: control
+        metrics.0.variants.0.sample_size: 2129
+        metrics.0.variants.0.conversions: 147
+        metrics.0.variants.1.variant_name: redesign
+        metrics.0.variants.1.sample_size: 2157
+        metrics.0.variants.1.conversions: 266
+        metrics.0.variants.1.statistical_test_used: fisher_exact
+        metrics.0.variants.1.is_significant: true
+    fail: the paused landing page test's status, sample ratio check or recommendation for all users is not what the page gives
+  - id: sign-in-page
+    doc: overview
+    do:
+      goto: /results/{{landing-id}}
+    expect:
+      status: 200
+      aria: |
+        - main:
+          - heading "Sign in" [level=1]
+    fail: the results page does not ask a visitor who is not signed in to sign in
+  - id: email
+    doc: overview
+    do:
+      fill:
+        label: Email
+        value: admin@demo.com
+    expect:
+      aria: |
+        - textbox "Email": admin@demo.com
+    fail: there is no Email field to fill
+  - id: password
+    doc: overview
+    do:
+      fill:
+        label: Password
+        value: Demo1234!
+    expect:
+      aria: |
+        - textbox "Password"
+    fail: there is no Password field to fill
+  - id: overview
+    doc: overview
+    do:
+      click:
+        role: button
+        name: Sign in
+    expect:
+      aria: |
+        - main:
+          - 'heading "ShopLab: Landing page redesign" [level=2]'
+          - text: /Ship Variant ✓/
+          - paragraph: Total Users
+          - paragraph: /4,?286/
+          - paragraph: "redesign shows 78.6% improvement on Newsletter signup (p=0.0000)."
+          - paragraph: "Sample ratio check passed: the traffic split matches the allocation (p = 0.67)."
+          - tabpanel:
+            - region "Metric comparison":
+              - table:
+                - rowgroup:
+                  - row /Metric Variant Sample Size/
+                - rowgroup:
+                  - row /control\(control\) 2,?129 6\.90%/
+                  - row /redesign 2,?157 12\.33%/
+    fail: after signing in, the results page does not show the recommendation, its reason, the sample ratio check or the two arms' rates the page gives
+  - id: picker
+    doc: segment
+    do:
+      click:
+        role: combobox
+        name: Show results for
+    expect:
+      aria: |
+        - combobox "Show results for":
+          - option "All users" [selected]
+          - option "Newsletter subscribers"
+    fail: Show results for does not list the ID-list segment Newsletter subscribers
+  - id: segment
+    doc: segment
+    do:
+      select:
+        label: Show results for
+        option: Newsletter subscribers
+    expect:
+      aria: |
+        - combobox "Show results for":
+          - option "Newsletter subscribers" [selected]
+        - 'region "Exploratory: Newsletter subscribers only"':
+          - 'heading "Exploratory: Newsletter subscribers only" [level=2]'
+        - paragraph: "Sample ratio check for all users passed: the traffic split matches the allocation (p = 0.67)."
+        - region "Inside Newsletter subscribers, the traffic split does not match the allocation.":
+          - heading /Inside Newsletter subscribers, the traffic split does not match the allocation\./ [level=3]
+          - list:
+            - listitem: "control: 147 users (expected 207)"
+            - listitem: "redesign: 266 users (expected 207)"
+    fail: the results for Newsletter subscribers do not show Exploratory, the sample ratio check for all users passing, or the notice inside the list with its counts

@@ -5,3 +5,4 @@
 # step runs ./demo/quiet-local.sh. With none listed, the quiet job starts the
 # demo, stops its traffic and checks that nothing is moving, and walks nothing.
 one-page-checkout
+landing-page-split-test
