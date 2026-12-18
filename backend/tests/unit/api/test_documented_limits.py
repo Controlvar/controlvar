@@ -614,6 +614,10 @@ CACHE = "cache entries, no row"
 MIGRATION = "rows a migration rewrites, once, at upgrade"
 UNREAD_SQL = "SQL text built at run time; it deletes nothing"
 NOT_A_COLLECTION = "a plain object's attribute, not an ORM collection"
+OTHER_TOTAL_KEYS = (
+    "all-time metric aggregates stored under another time zone's key, after "
+    "the same run has rebuilt the current ones from the raw rows (#2533)"
+)
 
 #: Every function in backend/app that holds a delete statement or call, SQL
 #: text that deletes, an ORM collection change that can delete rows, or SQL
@@ -690,6 +694,9 @@ DELETE_SITES = {
     NOT_A_COLLECTION: {
         "backend/app/services/results_batch.py::load_group": 1,
         "backend/app/services/results_batch.py::load_rows": 1,
+    },
+    OTHER_TOTAL_KEYS: {
+        "backend/app/services/metrics_service.py::_delete_other_total_keys": 1,
     },
 }
 
