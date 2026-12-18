@@ -54,6 +54,7 @@ EXPECTED = {
     "test_journey_checkout_key.py": 12,
     "test_journey_cuped.py": 185,
     "test_journey_keys.py": 151,
+    "test_journey_landing_key.py": 12,
     "test_journey_rollout_key.py": 10,
     "test_ledger.py": 66,
     "test_nightly_fx.py": 27,

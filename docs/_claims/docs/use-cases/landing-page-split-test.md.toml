@@ -1,0 +1,679 @@
+# What verifies each unit of docs/use-cases/landing-page-split-test.md (#2381).
+# The contract is scripts/doc_claims.py's docstring; check with
+# `python scripts/doc_claims.py check`.
+document = "docs/use-cases/landing-page-split-test.md"
+
+[[unit]]
+text = "Landing page split test: a newsletter list made after launch biases the comparison"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A growth team tests a redesigned landing page as a split URL test on 4,286 visitors: the test passes its sample ratio check and the redesign brings more newsletter signups, but inside the newsletter list marketing uploads afterwards the split no longer matches, because the redesign made more of the subscribers."
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_landing_key.py::test_at_seed_1_the_test_passes_its_check_and_the_list_fails_its",
+    "journey:landing-page-split-test#check",
+    "journey:landing-page-split-test#results",
+]
+
+[[unit]]
+text = "App: ShopLab, the demo storefront that comes with Controlvar."
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_landing_plan.py::test_the_landing_scenario_states_every_value_it_plants_and_is_listed_third",
+    "journey:landing-page-split-test#quiet",
+]
+
+[[unit]]
+text = "The steps below are the landing-page-split-test journey, run nightly by CI on the stack ./demo/setup-local.sh starts, with its live traffic stopped (the workflow)."
+by = [
+    "journey:landing-page-split-test#quiet",
+    "journey:landing-page-split-test#segment",
+]
+
+[[unit]]
+text = "Each step says what to do and what you will see."
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "The problem"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The storefront's landing page, /promo, leads with an offer and puts its newsletter signup box below it."
+by = ["test:demo/shoplab/src/__tests__/promo.test.tsx::the landing page shows the offer, then the signup box"]
+
+[[unit]]
+text = "The growth team thinks a redesign that puts the signup box first, /promo-b, will bring more newsletter signups."
+by = ["test:demo/shoplab/src/__tests__/promo.test.tsx::the redesign shows the signup box first"]
+
+[[unit]]
+text = "Two weeks in, marketing wants to know how its newsletter subscribers responded, and uploads its list to see."
+by = ["exempt:example"]
+
+[[unit]]
+text = "Who runs it"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A growth PM designs the test and makes the decision."
+by = ["exempt:example"]
+
+[[unit]]
+text = "A developer builds the redesign at /promo-b and the split on ShopLab's server: when a visitor asks for /promo, the server asks Controlvar for the visitor's variant and sends a visitor in the redesign to /promo-b."
+by = [
+    "test:demo/shoplab/src/__tests__/split-url.test.ts::splits /promo only",
+    "test:demo/shoplab/src/__tests__/split-url.test.ts::sends a visitor the API puts in the redesign to /promo-b with a 302, no-store and the visitor-id cookie",
+]
+
+[[unit]]
+text = "Marketing exports its newsletter list and uploads it as a saved segment."
+by = ["exempt:example"]
+
+[[unit]]
+text = "The design, and why"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Setting | Value | Why"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Type | Split URL: control at /promo, redesign at /promo-b | the redesign is a page of its own, so the server sends each visitor to their variant's page"
+by = [
+    "test:modules/backend/tests/integration/split_url/test_split_url_assign_e2e.py::test_a_split_url_experiment_splits_its_visitors",
+    "journey:landing-page-split-test#create",
+]
+
+[[unit]]
+text = "Variants | control (the offer first) and redesign (the signup box first), 50/50 | the control is the page the storefront has"
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_landing_plan.py::test_the_landing_scenario_states_every_value_it_plants_and_is_listed_third",
+    "journey:landing-page-split-test#create",
+]
+
+[[unit]]
+text = "Primary metric | Newsletter signup: the share of visitors who subscribe (newsletter_signup) | what the redesign is meant to move"
+by = [
+    "journey:landing-page-split-test#check",
+    "journey:landing-page-split-test#results",
+]
+
+[[unit]]
+text = "Analysis | 95% confidence; Fisher's exact test on Newsletter signup | the product's test for a share"
+by = [
+    "journey:landing-page-split-test#results",
+    "journey:landing-page-split-test#check",
+]
+
+[[unit]]
+text = "Length | 14 days | two full weeks, weekdays and weekends alike"
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_landing_plan.py::test_the_landing_scenario_states_every_value_it_plants_and_is_listed_third",
+    "journey:landing-page-split-test#plan",
+]
+
+[[unit]]
+text = "Before you start"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Run ./demo/setup-local.sh from the repository root, as the demo guide on GitHub describes."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "It starts the API on http://localhost:8000, the dashboard on http://localhost:3100 and ShopLab on http://localhost:3200, and starts the demo's traffic."
+by = [
+    "test:backend/tests/unit/infrastructure/test_setup_local_runs_the_demo.py::test_the_ready_box_gives_the_addresses_and_the_admin_account",
+    "test:backend/tests/unit/infrastructure/test_setup_local_runs_the_demo.py::test_shoplab_and_streampulse_each_get_a_traffic_simulator_at_3_a_second",
+    "journey:landing-page-split-test#sign-in-page",
+]
+
+[[unit]]
+text = "Split URL testing needs the full profile, which the demo runs."
+by = [
+    "test:backend/tests/unit/core/test_optional_modules.py::TestSplitUrlRefusedWithoutRouting::test_create_split_url_experiment_returns_501",
+    "test:backend/tests/unit/ground_truth/test_journey_landing_key.py::test_on_core_the_key_is_not_applicable_for_its_stated_reason",
+    "journey:landing-page-split-test#create",
+]
+
+[[unit]]
+text = "This use case reads the landing page test with no live traffic, from a history plan of its own, so first stop the traffic and seed ShopLab again without its history."
+by = ["journey:landing-page-split-test#quiet"]
+
+[[unit]]
+text = "From the repository root:"
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "It stops the three traffic sources ./demo/setup-local.sh started (demo/shoplab/simulator/traffic.py, demo/streampulse/simulator/traffic.py and backend/scripts/simulate_live_events.py), checks that none is still running, and seeds ShopLab again without its history and with the same app key."
+by = [
+    "test:backend/tests/unit/infrastructure/test_quiet_local.py::test_it_stops_the_three_sources_and_seeds_shoplab_again",
+    "test:backend/tests/unit/infrastructure/test_quiet_local.py::test_the_check_list_is_setup_locals_traffic_commands",
+    "test:backend/tests/unit/infrastructure/test_quiet_local.py::test_the_key_guards_are_in_order_around_the_reseed",
+    "journey:landing-page-split-test#quiet",
+]
+
+[[unit]]
+text = "The API, the dashboard and the apps keep running."
+by = [
+    "test:backend/tests/unit/infrastructure/test_quiet_local.py::test_the_stop_list_is_the_three_sources_by_teardowns_names",
+    "journey:landing-page-split-test#overview",
+]
+
+[[unit]]
+text = "You will see No live traffic is running, and ShopLab is seeded again without its history."
+by = ["journey:landing-page-split-test#quiet"]
+
+[[unit]]
+text = "Steps"
+by = ["exempt:label"]
+
+[[unit]]
+text = "1. Create and start the experiment"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Your backend"
+by = ["exempt:label"]
+count = 6
+
+[[unit]]
+text = "In the dashboard, the new-experiment form offers Split URL and asks for each variant's page (Split URL testing)."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-split-url.test.tsx::the single-page form shows split-url-config, one address per variant, and says what sends visitors",
+    "test:frontend/src/tests/pages/experiment-new-split-url.test.tsx::guided setup shows split-url-config on the Variants step, not before",
+]
+
+[[unit]]
+text = "Here the experiment is created with the API, with the demo administrator's token: admin@demo.com, with the password Demo1234!."
+by = [
+    "test:backend/tests/unit/infrastructure/test_setup_local_runs_the_demo.py::test_the_ready_box_gives_the_addresses_and_the_admin_account",
+    "journey:landing-page-split-test#create",
+]
+
+[[unit]]
+text = "Its key is shoplab_landing_page, its variants are named as the URL variants, each with half the traffic, and both pages are on ShopLab's own origin:"
+by = [
+    "test:backend/tests/unit/schemas/test_split_url_config_rules.py::test_a_config_that_does_not_match_its_variants_is_refused_at_its_loc",
+    "test:backend/tests/unit/ground_truth/test_journey_landing_key.py::test_the_key_reads_the_landing_page_test_at_one_frozen_moment",
+    "journey:landing-page-split-test#create",
+]
+
+[[unit]]
+text = "You will see shoplab_landing_page active."
+by = ["journey:landing-page-split-test#create"]
+
+[[unit]]
+text = "2. What a visitor sees"
+by = ["exempt:label"]
+
+[[unit]]
+text = "App (ShopLab)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "With the test active and CONTROLVAR_SERVER_API_KEY set for ShopLab (its README says how), a visitor who opens http://localhost:3200/promo is split on ShopLab's server."
+by = [
+    "test:demo/shoplab/src/__tests__/split-url.test.ts::splits /promo only",
+    "test:demo/shoplab/src/__tests__/split-url.test.ts::serves /promo unsplit without the server key",
+    "test:backend/tests/unit/scripts/test_shoplab_split_url_source.py::test_the_landing_page_split_keeps_the_server_key_on_the_server",
+]
+
+[[unit]]
+text = "A visitor in control stays on /promo, which shows the offer, then the signup box."
+by = [
+    "test:demo/shoplab/src/__tests__/split-url.test.ts::serves a visitor in the control the page with Cache-Control private and served",
+    "test:demo/shoplab/src/__tests__/promo.test.tsx::the landing page shows the offer, then the signup box",
+]
+
+[[unit]]
+text = "A visitor in redesign is sent to /promo-b, which shows the signup box first."
+by = [
+    "test:demo/shoplab/src/__tests__/split-url.test.ts::sends a visitor the API puts in the redesign to /promo-b with a 302, no-store and the visitor-id cookie",
+    "test:demo/shoplab/src/__tests__/promo.test.tsx::the redesign shows the signup box first",
+]
+
+[[unit]]
+text = "Pressing Subscribe counts newsletter_signup for the test, for that visitor."
+by = ["test:demo/shoplab/src/__tests__/promo.test.tsx::counts the signup for the landing page test with the cookie's id, the key only in X-API-Key"]
+
+[[unit]]
+text = "This use case sends no visitor through the page: its traffic is a history plan, so every number below can be checked."
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_landing_key.py::test_the_key_passes_an_honest_server_on_the_seed_1_plan",
+    "journey:landing-page-split-test#check",
+]
+
+[[unit]]
+text = "3. Write the history plan"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The traffic generator writes 14 days of the landing page's traffic to a file, from its landing-newsletter scenario at seed 1, and sends nothing:"
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_landing_plan.py::test_the_command_line_writes_the_plan_and_prints_its_counts",
+    "journey:landing-page-split-test#plan",
+]
+
+[[unit]]
+text = "You will see 4286 assignments and 413 events, scenario landing-newsletter, seed 1, 14 days from 2026-01-05."
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_landing_plan.py::test_the_plan_at_seed_1_is_pinned",
+    "journey:landing-page-split-test#plan",
+]
+
+[[unit]]
+text = "Apart from the time it was written, the plan is the same on every run and every machine: it is made on a fixed calendar whose day 0 is Monday 5 January 2026."
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_landing_plan.py::test_plans_made_at_two_times_differ_only_in_when_they_were_made",
+    "test:backend/tests/unit/scripts/test_shoplab_landing_plan.py::test_a_plan_built_twice_or_in_reverse_order_is_byte_identical",
+]
+
+[[unit]]
+text = "4. Load it"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Load the plan with the history loader, which is for a development database only:"
+by = [
+    "test:backend/tests/unit/scripts/test_load_demo_history.py::test_the_loader_refuses_outside_development_before_any_session",
+    "journey:landing-page-split-test#load",
+]
+
+[[unit]]
+text = "It writes each visitor's assignment and exposure as the split URL assign route does, and each signup as an event of the test, and moves every time in the plan by whole weeks, so that the plan's last day is yesterday (UTC) or up to six days before it."
+by = [
+    "test:backend/tests/unit/scripts/test_load_demo_history.py::test_the_rows_are_the_ones_the_tracking_routes_write",
+    "test:modules/backend/tests/integration/split_url/test_split_url_assign_e2e.py::test_exposures_are_exact",
+    "test:backend/tests/unit/scripts/test_load_demo_history.py::test_the_move_is_whole_weeks_and_keeps_every_weekday",
+    "journey:landing-page-split-test#load",
+]
+
+[[unit]]
+text = "It refuses an experiment that already has assignments, so it runs once per experiment."
+by = [
+    "test:backend/tests/unit/scripts/test_load_demo_history.py::test_an_experiment_that_already_has_assignments_is_refused",
+    "journey:landing-page-split-test#load",
+]
+
+[[unit]]
+text = "You will see 4286 assignments, 4699 events (exposures included) for the landing page test and untagged history: 0 events."
+by = ["journey:landing-page-split-test#load"]
+
+[[unit]]
+text = "5. Upload the newsletter list"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Marketing's list is the visitors who subscribed."
+by = ["exempt:example"]
+
+[[unit]]
+text = "In the demo they are the plan's visitors with a newsletter_signup; in your app, export it from your newsletter tool, one user ID per subscriber, exactly the user ID your app sends when it assigns them."
+by = [
+    "test:backend/tests/integration/api/test_segment_results_api.py::test_ids_match_exactly",
+    "test:backend/tests/unit/ground_truth/test_journey_landing_key.py::test_at_seed_1_the_test_passes_its_check_and_the_list_fails_its",
+    "journey:landing-page-split-test#list",
+]
+
+[[unit]]
+text = "This creates the ID-list segment \"Newsletter subscribers\" and adds them:"
+by = ["journey:landing-page-split-test#list"]
+
+[[unit]]
+text = "You will see {\"added\":413,\"already_members\":0,\"member_count\":413}."
+by = ["journey:landing-page-split-test#list"]
+
+[[unit]]
+text = "6. Pause the experiment"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Find the experiment by a fragment of its name and pause it:"
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_landing_key.py::test_the_search_is_a_fragment_no_seeded_experiment_has",
+    "journey:landing-page-split-test#pause",
+    "journey:landing-page-split-test#find",
+]
+
+[[unit]]
+text = "A paused split URL test serves every visitor the page they asked for and records nothing, and pausing clears its cached results, so every step below reads one frozen state."
+by = [
+    "test:modules/backend/tests/integration/split_url/test_split_url_assign_e2e.py::test_an_experiment_that_is_not_running_serves_everyone",
+    "test:backend/tests/integration/api/test_results_cache_status_change.py::test_a_status_change_through_the_routes_clears_the_cached_results",
+    "journey:landing-page-split-test#check",
+]
+
+[[unit]]
+text = "You will see shoplab_landing_page paused."
+by = ["journey:landing-page-split-test#pause"]
+
+[[unit]]
+text = "7. Check it against the answer key"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The answer key's frozen moment computes what the results must say from the plan, with copies of the statistics written from the documentation rather than from the product, reads the results uncached, and finds the list by its name."
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_check.py::test_the_split_key_passes_an_honest_server_finding_the_list_by_name_then_kind",
+    "test:backend/tests/unit/ground_truth/test_independence.py::test_a_fresh_interpreter_that_refuses_the_product_runs_the_library",
+    "test:backend/tests/unit/ground_truth/test_journey_landing_key.py::test_the_key_passes_an_honest_server_on_the_seed_1_plan",
+]
+
+[[unit]]
+text = "You will see one line per row of the key and 3 of 3 assertions passed: Newsletter signup, the sample ratio check for all users, and the results for Newsletter subscribers."
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_keys.py::test_every_row_passing_is_n_of_n",
+    "test:backend/tests/unit/ground_truth/test_journey_landing_key.py::test_the_key_reads_the_landing_page_test_at_one_frozen_moment",
+    "journey:landing-page-split-test#check",
+]
+
+[[unit]]
+text = "8. Open the results"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Dashboard"
+by = ["exempt:label"]
+count = 2
+
+[[unit]]
+text = "Open http://localhost:3100/results/{id}, with the experiment's id (the search in step 6 gives it)."
+by = [
+    "journey:landing-page-split-test#find",
+    "journey:landing-page-split-test#sign-in-page",
+]
+
+[[unit]]
+text = "The dashboard asks you to sign in first: fill in Email and Password with the demo administrator's and press Sign in, and it opens the results."
+by = [
+    "journey:landing-page-split-test#sign-in-page",
+    "journey:landing-page-split-test#email",
+    "journey:landing-page-split-test#password",
+    "journey:landing-page-split-test#overview",
+]
+
+[[unit]]
+text = "You will see Ship Variant ✓ with its reason, redesign shows 78.6% improvement on Newsletter signup (p=0.0000)., then Sample ratio check passed: the traffic split matches the allocation (p = 0.67)., and on the Overview tab:"
+by = [
+    "journey:landing-page-split-test#overview",
+    "journey:landing-page-split-test#results",
+]
+
+[[unit]]
+text = "Variant | Visitors | Signed up | Change from the control, 95% interval"
+by = ["exempt:label"]
+
+[[unit]]
+text = "control | 2,129 | 6.90%, 147 |"
+by = [
+    "journey:landing-page-split-test#check",
+    "journey:landing-page-split-test#overview",
+]
+
+[[unit]]
+text = "redesign | 2,157 | 12.33%, 266 | +5.43 points (+78.6%), +3.67 to +7.19 points"
+by = [
+    "journey:landing-page-split-test#check",
+    "journey:landing-page-split-test#overview",
+]
+
+[[unit]]
+text = "9. Show the results for the newsletter list"
+by = ["exempt:label"]
+
+[[unit]]
+text = "In Show results for, above the summary card, choose Newsletter subscribers."
+by = [
+    "test:frontend/src/tests/pages/results-saved-segment.test.tsx::F10: ID-list segments of every status, active by name first, then the others labelled",
+    "journey:landing-page-split-test#picker",
+    "journey:landing-page-split-test#segment",
+]
+
+[[unit]]
+text = "You will see Exploratory: Newsletter subscribers only, then Sample ratio check for all users passed: the traffic split matches the allocation (p = 0.67)., and inside the list Inside Newsletter subscribers, the traffic split does not match the allocation., with control: 147 users (expected 207) and redesign: 266 users (expected 207)."
+by = [
+    "test:frontend/src/tests/pages/results-saved-segment.test.tsx::F6: the inside check comes from the segment answer, the all-users line from the page",
+    "journey:landing-page-split-test#segment",
+    "journey:landing-page-split-test#check",
+]
+
+[[unit]]
+text = "The card shows Exploratory in place of a recommendation."
+by = ["test:frontend/src/tests/pages/results-saved-segment.test.tsx::F5: the card is exploratory, with no recommendation, winner or leading variant"]
+
+[[unit]]
+text = "How the demo's traffic was generated"
+by = ["exempt:label"]
+
+[[unit]]
+text = "The traffic generator's landing-newsletter scenario (demo/shoplab/simulator/scenarios.py) brings about 4,400 visitors over 14 days to the landing page."
+by = ["test:backend/tests/unit/scripts/test_shoplab_landing_plan.py::test_the_landing_scenario_states_every_value_it_plants_and_is_listed_third"]
+
+[[unit]]
+text = "Each is assigned as they arrive, as the split URL assign route assigns them, and the history plan leaves out the demo's global holdout, 2% of users."
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_landing_plan.py::test_visitors_are_named_by_seed_and_arrival_and_assigned_as_they_arrive",
+    "test:backend/tests/unit/scripts/test_load_demo_history.py::test_a_user_the_global_holdout_holds_out_is_refused",
+]
+
+[[unit]]
+text = "What the scenario plants | Value"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Split | control 50%, redesign 50%"
+by = ["test:backend/tests/unit/scripts/test_shoplab_landing_plan.py::test_the_landing_scenario_states_every_value_it_plants_and_is_listed_third"]
+
+[[unit]]
+text = "Visitors who sign up for the newsletter | control 8%, redesign 14%"
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_landing_plan.py::test_the_landing_scenario_states_every_value_it_plants_and_is_listed_third",
+    "test:backend/tests/unit/scripts/test_shoplab_landing_plan.py::test_over_200_seeds_each_arm_has_2000_and_the_signups_are_recovered",
+]
+
+[[unit]]
+text = "When they sign up | as the visit ends, 5 to 300 seconds after they arrive"
+by = ["test:backend/tests/unit/scripts/test_shoplab_landing_plan.py::test_visitors_are_named_by_seed_and_arrival_and_assigned_as_they_arrive"]
+
+[[unit]]
+text = "At seed 1, 4,363 visitors arrive, 77 of them are held out, and 4,286 are assigned."
+by = ["test:backend/tests/unit/scripts/test_shoplab_landing_plan.py::test_the_plan_at_seed_1_is_pinned"]
+
+[[unit]]
+text = "Nothing in the scenario depends on the arm except the signup rate."
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_landing_plan.py::test_a_visit_that_would_end_after_the_plan_writes_nothing_in_either_arm",
+    "test:backend/tests/unit/scripts/test_shoplab_landing_plan.py::test_visitors_are_named_by_seed_and_arrival_and_assigned_as_they_arrive",
+]
+
+[[unit]]
+text = "At seed 1, the sample ratio check passes for all users and fails inside the newsletter list."
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_landing_key.py::test_at_seed_1_the_test_passes_its_check_and_the_list_fails_its",
+    "journey:landing-page-split-test#check",
+]
+
+[[unit]]
+text = "Both hold, with at least 2,000 visitors in each arm, in 199 of seeds 1-200; seed 1 is the lowest."
+by = ["test:backend/tests/unit/scripts/test_shoplab_landing_plan.py::test_over_200_seeds_each_arm_has_2000_and_the_signups_are_recovered"]
+
+[[unit]]
+text = "In your app, real traffic replaces all of this."
+by = ["exempt:advice"]
+
+[[unit]]
+text = "Read the result and decide"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Read them in this order:"
+by = ["exempt:navigation"]
+
+[[unit]]
+text = "The sample ratio, for all users."
+by = ["exempt:label"]
+
+[[unit]]
+text = "The whole test passes its sample ratio check."
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_landing_key.py::test_at_seed_1_the_test_passes_its_check_and_the_list_fails_its",
+    "journey:landing-page-split-test#check",
+    "journey:landing-page-split-test#results",
+]
+
+[[unit]]
+text = "2,129 and 2,157 visitors against 50/50 give p = 0.67, so the comparison can be read."
+by = [
+    "journey:landing-page-split-test#check",
+    "journey:landing-page-split-test#overview",
+]
+
+[[unit]]
+text = "Newsletter signup."
+by = ["exempt:label"]
+
+[[unit]]
+text = "redesign signs up 12.33% of its visitors against 6.90% for control: +5.43 points (+78.6%), with a 95% interval of +3.67 to +7.19 points, and p < 0.001."
+by = [
+    "journey:landing-page-split-test#check",
+    "journey:landing-page-split-test#overview",
+]
+
+[[unit]]
+text = "The recommendation is Ship Variant ✓, for the reason redesign shows 78.6% improvement on Newsletter signup (p=0.0000)."
+by = [
+    "journey:landing-page-split-test#results",
+    "journey:landing-page-split-test#overview",
+]
+
+[[unit]]
+text = "Newsletter subscribers."
+by = ["exempt:label"]
+
+[[unit]]
+text = "Under Show results for, the card says Exploratory, and the sample ratio check for all users still passes."
+by = [
+    "test:frontend/src/tests/pages/results-saved-segment.test.tsx::F5: the card is exploratory, with no recommendation, winner or leading variant",
+    "journey:landing-page-split-test#segment",
+]
+
+[[unit]]
+text = "Inside the list it does not: 147 control and 266 redesign subscribers, where a 50/50 split expects about 207 of each, p < 0.001."
+by = [
+    "test:backend/tests/integration/api/test_segment_results_api.py::test_srm_is_the_members_own_check",
+    "journey:landing-page-split-test#check",
+    "journey:landing-page-split-test#segment",
+]
+
+[[unit]]
+text = "The notice names two causes: the list depends on something the experiment changed, or assignment or tracking fails for these users."
+by = [
+    "test:frontend/src/tests/pages/results-saved-segment.test.tsx::F6: the inside check comes from the segment answer, the all-users line from the page",
+    "journey:landing-page-split-test#segment",
+]
+
+[[unit]]
+text = "Why."
+by = ["exempt:label"]
+
+[[unit]]
+text = "The way the list was made points to the first."
+by = ["exempt:theory"]
+
+[[unit]]
+text = "It is made of signups, and the redesign's signup box made more subscribers, so the list is partly a result of the variant: its two sides are different people, and comparing them compares the arms on an outcome of the test."
+by = [
+    "test:backend/tests/unit/scripts/test_shoplab_landing_plan.py::test_the_landing_scenario_states_every_value_it_plants_and_is_listed_third",
+    "test:backend/tests/unit/ground_truth/test_journey_landing_key.py::test_at_seed_1_the_test_passes_its_check_and_the_list_fails_its",
+    "journey:landing-page-split-test#list",
+]
+
+[[unit]]
+text = "The check for all users gives no sign of a fault in the assignment."
+by = [
+    "test:backend/tests/unit/ground_truth/test_journey_landing_key.py::test_at_seed_1_the_test_passes_its_check_and_the_list_fails_its",
+    "journey:landing-page-split-test#check",
+]
+
+[[unit]]
+text = "The growth PM decides on the results for all users: the redesign brings more newsletter signups, and the list's results are not used."
+by = ["exempt:example"]
+
+[[unit]]
+text = "From then on the team slices a test only by what was known when each visitor was assigned, and confirms a finding about one group with a test that targets it."
+by = ["exempt:advice"]
+
+[[unit]]
+text = "Pitfalls"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A list made after launch from something the test could change, such as a newsletter list, the buyers or the most active users, biases the comparison (Results for one saved segment)."
+by = ["exempt:theory"]
+
+[[unit]]
+text = "Results for a segment are exploratory: the correction covers the comparisons inside it, not the choice of segment, so read them for questions, never for the decision."
+by = [
+    "test:backend/tests/integration/api/test_segment_results_api.py::test_the_answer_is_labelled_and_carries_no_whole_experiment_block",
+    "test:backend/tests/integration/api/test_segment_results_api.py::test_the_correction_runs_across_the_segments_treatments",
+]
+
+[[unit]]
+text = "These steps run once per demo stack: a second create answers 409, because the key shoplab_landing_page is taken, and the loader refuses an experiment that already has assignments."
+by = [
+    "test:backend/tests/integration/api/test_experiment_create_errors.py::test_a_taken_key_answers_409_naming_it",
+    "test:backend/tests/unit/scripts/test_load_demo_history.py::test_an_experiment_that_already_has_assignments_is_refused",
+]
+
+[[unit]]
+text = "A list is read when the results are: uploaded before the history is loaded, it shows that none of its IDs is assigned, and read after the load, it is counted."
+by = [
+    "test:backend/tests/integration/api/test_segment_results_api.py::test_membership_is_now_and_never_cached",
+    "test:frontend/src/tests/pages/results-saved-segment.test.tsx::F13: no member assigned: the zero state from member_count, never a table of zeros",
+]
+
+[[unit]]
+text = "Results for a saved segment are in beta."
+by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_the_segment_results_route_is_beta_and_adds_only_its_two_components"]
+
+[[unit]]
+text = "What this use case covers"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A split URL test created and started with the API (Split URL testing)."
+by = ["journey:landing-page-split-test#create"]
+
+[[unit]]
+text = "An ID-list segment, and the experiment's results for its members (beta) (Results for one saved segment)."
+by = [
+    "journey:landing-page-split-test#list",
+    "journey:landing-page-split-test#check",
+]
+
+[[unit]]
+text = "The sample ratio check, for all users and inside a saved segment (Sample Ratio Check)."
+by = [
+    "journey:landing-page-split-test#check",
+    "journey:landing-page-split-test#segment",
+]
+
+[[unit]]
+text = "Not covered:"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Live traffic through /promo: the history plan stands in for it, so no visitor is redirected here."
+by = ["exempt:label"]
+
+[[unit]]
+text = "A sample ratio mismatch for all users."
+by = ["exempt:label"]
+
+[[unit]]
+text = "An uneven split."
+by = ["exempt:label"]
+
+[[unit]]
+text = "A recording of these steps."
+by = ["exempt:label"]

@@ -259,6 +259,11 @@ class = "journey"
 journey = "one-page-checkout"
 reason = "every step, in order, on the stack demo/setup-local.sh starts with its traffic stopped: the history plan written and loaded, the checkout paused, the answer key checked at that frozen state, the results, the CUPED tab and the device breakdown read, and the decision written in the experiment's notes"
 
+[pages."use-cases/landing-page-split-test.md"]
+class = "journey"
+journey = "landing-page-split-test"
+reason = "every step, in order, on the stack demo/setup-local.sh starts with its traffic stopped: the split URL test created and started, the history plan written and loaded, the newsletter list uploaded as an ID-list segment, the test paused, the answer key checked at that frozen state, and the results for all users and for the list read"
+
 [pages."llm-evaluation/overview.md"]
 class = "reference"
 reason = "what LLM evaluation is and how it works; no steps to follow"
@@ -771,7 +776,7 @@ note = "sign-in per role and a password change, a first API key used for an assi
 # above says what each field means.
 # ---------------------------------------------------------------------------
 [meta]
-walked = 176
+walked = 177
 
 # The front door, the policy beside it, and the plan.
 

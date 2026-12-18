@@ -130,6 +130,7 @@ nav:
 - Use cases:
   - A Version-Gated Rollout Rolls Itself Back: use-cases/version-gated-rollout.md
   - "One-Page Checkout: CUPED Narrows the Interval on a Small Sample": use-cases/one-page-checkout.md
+  - "Landing Page Split Test: A Newsletter List Made After Launch Biases the Comparison": use-cases/landing-page-split-test.md
 - LLM / AI Model Evaluation:
   - Overview: llm-evaluation/overview.md
   - Quick Start: llm-evaluation/quickstart.md
