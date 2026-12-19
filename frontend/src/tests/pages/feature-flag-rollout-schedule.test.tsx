@@ -1536,6 +1536,39 @@ describe("#442: a schedule's own dates, maximum and minimum stage duration", () 
 });
 
 // ---------------------------------------------------------------------------
+// Reflow at 320 px (WCAG 1.4.10)
+// ---------------------------------------------------------------------------
+// A stage row was one line that could not wrap: at 320 px its name squeezed to
+// nothing under its percentage, status and Start stage button, and the row
+// pushed the page to 341 px. jsdom lays nothing out (the browser walk measures
+// the page at 320 px); this pins the row's two items and that they may wrap.
+describe('a stage row wraps instead of overflowing a phone', () => {
+  it('puts its percentage, status and control below its name when they do not fit', async () => {
+    signIn('ADMIN');
+    install({
+      schedules: [
+        schedule({
+          status: 'active',
+          stages: [
+            stage('s-1', 1, { name: 'Canary', target_percentage: 10 }),
+            stage('s-2', 2, { name: 'Everyone', target_percentage: 100 }),
+          ],
+        }),
+      ],
+    });
+    await renderPage();
+    const rows = screen.getAllByTestId('rollout-stage');
+    expect(rows).toHaveLength(2);
+    // Row 1 carries the Start stage button, the widest row.
+    expect(within(rows[0]).getByTestId('rollout-stage-start')).toBeInTheDocument();
+    for (const row of rows) {
+      expect(row).toHaveClass('flex', 'flex-wrap');
+      expect(row.children).toHaveLength(2);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Accessibility (QA #28): axe in jsdom, colour contrast off (not computable here)
 // ---------------------------------------------------------------------------
 describe('accessibility of the section (axe-core in jsdom)', () => {

@@ -1,5 +1,6 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import colors from 'tailwindcss/colors';
 import { EarlyStoppingBanner } from '@/components/results/Sequential/EarlyStoppingBanner';
 import { ConfidenceSequence, MSPRTResult } from '@/types/sequential';
 
@@ -223,5 +224,82 @@ describe('EarlyStoppingBanner', () => {
       expect(el).not.toHaveAttribute('data-direction');
       expect(screen.getByTestId('action-label')).toHaveTextContent(/continue testing/i);
     });
+  });
+});
+
+/**
+ * The banner's small secondary text, the evidence line and the lambda ratio's
+ * caption, meets WCAG AA's 4.5:1 on the banner's tint in every banner. Both
+ * were the banner's colour at 80% and 70% opacity, which axe measured under
+ * 4.5:1 on the green banner. jsdom computes no styles, so the colours are read
+ * from the Tailwind classes and Tailwind's palette: a line's colour is the
+ * nearest `text-<colour>-<shade>` above it, faded by every `opacity-<n>` on the
+ * way up to the banner, over the banner's `bg-<colour>-<shade>`. The dashboard
+ * has no dark theme (nothing here has a `dark:` class), so this one pair is the
+ * pair in either colour scheme; a `dark:` class would need its own pair here.
+ */
+describe('the secondary text meets 4.5:1 on every banner', () => {
+  const palette = colors as unknown as Record<string, Record<string, string>>;
+  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const channel = (c: number) => {
+    const s = c / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance = ([r, g, b]: number[]) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+  const contrast = (a: number[], b: number[]) => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const shade = (el: Element, prefix: 'text' | 'bg') =>
+    Array.from(el.classList)
+      .map((c) => new RegExp(`^${prefix}-([a-z]+)-(\\d+)$`).exec(c))
+      .find((m): m is RegExpExecArray => m !== null);
+
+  /** The line's colour as drawn (faded by every opacity up to the banner) and the banner's tint. */
+  function drawn(line: HTMLElement, banner: HTMLElement): { fg: number[]; bg: number[] } {
+    const bgClass = shade(banner, 'bg');
+    if (!bgClass) throw new Error(`the banner has no bg-<colour>-<shade>: ${banner.className}`);
+    const bg = rgb(palette[bgClass[1]][bgClass[2]]);
+    let text: number[] | null = null;
+    let opacity = 1;
+    for (let el: HTMLElement | null = line; el; el = el.parentElement) {
+      for (const c of Array.from(el.classList)) {
+        const m = /^opacity-(\d+)$/.exec(c);
+        if (m) opacity *= Number(m[1]) / 100;
+      }
+      const t = shade(el, 'text');
+      if (!text && t) text = rgb(palette[t[1]][t[2]]);
+      if (el === banner) break;
+    }
+    if (!text) throw new Error(`no text colour above "${line.textContent}"`);
+    const fg = (text as number[]).map((c, i) => c * opacity + bg[i] * (1 - opacity));
+    return { fg, bg };
+  }
+
+  const BANNERS: Array<[string, Omit<React.ComponentProps<typeof EarlyStoppingBanner>, 'msprtResult'>]> = [
+    ['better (green)', { recommendedAction: 'stop_for_effect', confidenceSequence: CS_UP, lowerIsBetter: false }],
+    ['worse (red)', { recommendedAction: 'stop_for_effect', confidenceSequence: CS_DOWN, lowerIsBetter: false }],
+    ['direction unclear (slate)', { recommendedAction: 'stop_for_effect', confidenceSequence: CS_STRADDLE, lowerIsBetter: false }],
+    ['direction unknown (slate)', { recommendedAction: 'stop_for_effect', confidenceSequence: CS_UP }],
+    ['futility (amber)', { recommendedAction: 'stop_for_futility' }],
+    ['continue (blue)', { recommendedAction: 'continue' }],
+  ];
+
+  it.each(BANNERS)('%s', (_, props) => {
+    render(<EarlyStoppingBanner msprtResult={mockMSPRT} {...props} />);
+    const banner = screen.getByTestId('early-stopping-banner');
+    expect(banner.outerHTML).not.toMatch(/\bdark:/);
+    const lines = [
+      screen.getByTestId('evidence-detail'),
+      within(screen.getByTestId('lambda-display')).getByText(/^Lambda ratio/),
+    ];
+    const under = lines
+      .map((line) => {
+        const { fg, bg } = drawn(line, banner);
+        return { text: line.textContent, ratio: Math.floor(contrast(fg, bg) * 100) / 100 };
+      })
+      .filter((l) => l.ratio < 4.5)
+      .map((l) => `${l.text}: ${l.ratio}:1`);
+    expect(under).toEqual([]);
   });
 });

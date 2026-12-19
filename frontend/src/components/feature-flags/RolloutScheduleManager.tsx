@@ -1279,7 +1279,7 @@ export function RolloutScheduleManager({
               return (
                 <li
                   key={stage.id}
-                  className="flex items-center justify-between gap-3 text-sm"
+                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm"
                   data-testid="rollout-stage"
                 >
                   <div className="min-w-0">

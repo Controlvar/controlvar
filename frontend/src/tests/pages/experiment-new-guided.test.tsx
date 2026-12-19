@@ -693,6 +693,39 @@ describe('the Estimate step', () => {
     expect(screen.getByTestId('estimate-even-split')).toBeInTheDocument();
   });
 
+  // Calculate used to be disabled while it worked: the browser then drops the
+  // focus it held to the page itself, so a keyboard user pressing Enter lost
+  // their place and the view went back to the top. It stays focusable now
+  // (aria-disabled), a press while it works sends nothing, and the answer is
+  // announced from the polite status region below it.
+  it('keeps focus on Calculate while it works, ignores a second press, and announces the answer', async () => {
+    let answer: (estimate: unknown) => void = () => {};
+    api([{ method: 'GET', path: SAMPLE_SIZE_PATH, handler: () => new Promise((resolve) => { answer = resolve; }) }]);
+    const user = userEvent.setup();
+    await toEstimate();
+    setValue('estimate-baseline', '12');
+    setValue('estimate-mde', '5');
+    const calculate = screen.getByTestId('estimate-calculate');
+    calculate.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(calculate).toHaveTextContent('Calculating…'));
+    expect(calculate).toHaveFocus();
+    expect(calculate).not.toBeDisabled();
+    expect(calculate).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Enter}');
+    expect(estimateCalls()).toHaveLength(1);
+
+    await act(async () => answer(ESTIMATE_47036));
+    const result = screen.getByTestId('estimate-result');
+    expect(result).toHaveAttribute('role', 'status');
+    expect(result).toHaveAttribute('aria-live', 'polite');
+    expect(within(result).getByTestId('estimate-per-variant')).toHaveTextContent('47,036 users per variant');
+    expect(calculate).toHaveTextContent('Calculate estimate');
+    expect(calculate).not.toHaveAttribute('aria-disabled');
+    expect(calculate).toHaveFocus();
+    expect(estimateCalls()).toHaveLength(1);
+  });
+
   it('sends each power option, and 1 minus each confidence level as the significance', async () => {
     api();
     await toEstimate();
@@ -704,7 +737,7 @@ describe('the Estimate step', () => {
       setValue('analysis-confidence', String(CONFIDENCE_OPTIONS[i]));
       fireEvent.click(screen.getByTestId('estimate-calculate'));
       await waitFor(() => expect(estimateCalls()).toHaveLength(i + 1));
-      await waitFor(() => expect(screen.getByTestId('estimate-calculate')).not.toBeDisabled());
+      await waitFor(() => expect(screen.getByTestId('estimate-calculate')).toHaveTextContent('Calculate estimate'));
       const q = estimateCalls()[i][1]?.query as Record<string, unknown>;
       sent.push([q.statistical_power, q.significance_level]);
     }
