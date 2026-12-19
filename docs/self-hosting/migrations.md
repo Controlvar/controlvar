@@ -1982,13 +1982,25 @@ order under Docker Compose and Helm
 Once the downgrade has committed, this release answers `500` to the experiment
 list, to reading, creating, changing, pausing or cloning an experiment, and to
 computing its results, until the API is rolled back. The metric library's routes
-answer `500` too. Assignment, event tracking, flag
-evaluation and the ruleset are still answered.
+answer `500` too. Assignment, event tracking, flag evaluation and the ruleset
+are still answered when the downgrade undoes this revision alone, and then
 `GET /api/v1/results/{experiment_id}` and
 `GET /api/v1/experiments/{experiment_id}/results` still serve an answer they
 cached before the downgrade until it expires (5 minutes for a running
 experiment, 24 hours otherwise), and with `CACHE_ENABLED` on (it is off by
-default) so does the experiment's `daily-results`, for an hour. Start the previous release straight after the downgrade.
+default) so does the experiment's `daily-results`, for an hour.
+From a release that carries `t2598_decision_criteria`, plan for every request
+that reads an experiment to answer `500` until the API is rolled back: both
+results routes answer `500` (do not count on a cached answer), and so do a
+user's assignments (`GET /api/v1/tracking/assignments/{user_id}`), an error
+report that names an experiment (`POST /api/v1/tracking/errors` with an
+`experiment_key`) and, in a full-profile image, split URL assignment
+(`POST /api/v1/tracking/split-url/assign`); `POST /api/v1/tracking/assign`,
+`POST /api/v1/tracking/assign/batch`, `POST /api/v1/tracking/track`,
+`POST /api/v1/tracking/batch`, `GET /api/v1/feature-flags/evaluate/{key}` and
+`GET /api/v1/sdk/ruleset` are still answered (see
+[`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
+Start the previous release straight after the downgrade.
 
 ### `t2598_decision_criteria` adds the decision criteria columns
 
@@ -2030,11 +2042,20 @@ On Helm, run the same command in an API pod with `kubectl exec`.
 Downgrading the database first, with this release still running, is the only
 order under Docker Compose and Helm
 ([An Older Image Against a Newer Database](#an-older-image-against-a-newer-database)).
-Once the downgrade has committed, this release answers `500` to the experiment
-list, to reading, creating, changing, pausing or cloning an experiment, and to
-computing its results, until the API is rolled back. Assignment, event
-tracking, flag evaluation and the ruleset are still answered. Start the
-previous release straight after the downgrade.
+Once the downgrade has committed, plan for every request that reads an
+experiment to answer `500` until the API is rolled back: this release answers
+`500` to the experiment list, to reading, creating, changing, pausing or
+cloning an experiment, to computing its results through
+`GET /api/v1/results/{experiment_id}` or
+`GET /api/v1/experiments/{experiment_id}/results` (do not count on a cached
+answer), to a user's assignments (`GET /api/v1/tracking/assignments/{user_id}`),
+to an error report that names an experiment (`POST /api/v1/tracking/errors`
+with an `experiment_key`) and, in a full-profile image, to split URL
+assignment (`POST /api/v1/tracking/split-url/assign`).
+`POST /api/v1/tracking/assign`, `POST /api/v1/tracking/assign/batch`,
+`POST /api/v1/tracking/track`, `POST /api/v1/tracking/batch`,
+`GET /api/v1/feature-flags/evaluate/{key}` and `GET /api/v1/sdk/ruleset` are
+still answered. Start the previous release straight after the downgrade.
 
 Roll back to a specific revision:
 

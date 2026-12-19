@@ -39,10 +39,12 @@ the modules head), in each profile, and run the documented commands. Then:
    else; after it the previous release's bootstrap and ``upgrade heads`` run,
    and an upgrade afterwards adds both columns empty;
 8. offline (``--sql``), both directions refuse and emit no DDL;
-9. this release, still running against the downgraded schema, answers 500 to
-   what loads every column of an experiment (the experiment routes and the
-   results), and assignment (one user, a batch, a new user placed through a
-   mutual exclusion group), event tracking (one event, a batch), flag
+9. this release, still running against the downgraded schema, in each
+   profile, answers 500 to what loads every column of an experiment (the
+   experiment routes, both results routes, a user's assignments, an error
+   report that names an experiment and, in a full-profile image, split URL
+   assignment), and assigning users (one, a batch, a new user placed through
+   a mutual exclusion group), event tracking (one event, a batch), flag
    evaluation and the ruleset are still answered, whether the run undoes this
    revision alone or ``t2213_metric_library`` too;
 10. ``alembic heads`` names exactly this revision and the modules head.
@@ -1046,21 +1048,74 @@ def _started_experiment(tree, schema: str, tmp_path, headers: dict) -> dict:
     return {"id": created["id"], "key": body["key"], "event": f"purchase_{suffix}"}
 
 
-#: What this release answers ``500`` to on the downgraded schema: what loads
-#: every column of an experiment, the dropped columns among them.
+#: The split URL experiment's control page, and its other variant's.
+SPLIT_HOST = "decision.example.com"
+SPLIT_PATH = "/original"
+
+
+def _started_split_url_experiment(tree, schema: str, tmp_path, headers: dict) -> str:
+    """A full-profile image's split URL experiment, created and started
+    through the API. Returns its key."""
+    body = _experiment_body(f"split-{uuid.uuid4().hex[:8]}")
+    body["experiment_type"] = "split_url"
+    body["split_url_config"] = {
+        "variants": [
+            {
+                "name": "control",
+                "url": f"https://{SPLIT_HOST}{SPLIT_PATH}",
+                "traffic_allocation": 50,
+            },
+            {
+                "name": "treatment",
+                "url": f"https://{SPLIT_HOST}/changed",
+                "traffic_allocation": 50,
+            },
+        ]
+    }
+    ((status, created, _),) = _answers(
+        tree, schema, tmp_path, [["POST", "/api/v1/experiments/", headers, body]]
+    )
+    assert status in (200, 201), created
+    ((status, started, _),) = _answers(
+        tree,
+        schema,
+        tmp_path,
+        [["POST", f"/api/v1/experiments/{created['id']}/start", headers, None]],
+    )
+    assert status == 200, started
+    return body["key"]
+
+
+#: What this release answers ``500`` to on the downgraded schema, in either
+#: profile: what loads every column of an experiment, the dropped columns
+#: among them. The rollback sections name these as failing, and no other
+#: route: they tell the operator to plan for every request that reads an
+#: experiment to fail.
 FAILING = [
     "the experiments",
     "one experiment",
     "its results",
+    "its results through the experiment",
     "create an experiment",
     "change it",
     "pause it",
     "clone it",
+    # ``AssignmentService.get_user_assignments`` loads each experiment's full
+    # row for its name.
+    "a user's assignments",
+    # ``client_errors._resolve_targets`` loads the full row for its id.
+    "an error report that names an experiment",
 ]
+#: And, in a full-profile image, split URL assignment: the module's route
+#: loads the full row, with its variants, before it assigns.
+FAILING_IN_FULL = ["split URL assignment"]
+#: What each request answered before the downgrade, where that is not 200.
+BEFORE_THE_DOWNGRADE = {"an error report that names an experiment": 201}
 #: And what it still answers: assignment and event tracking leave both columns
 #: out of every experiment row they load (``WITHOUT_DECISION_COLUMNS``), the
 #: rows a new user's place in a mutual exclusion group is chosen from
-#: included; flag evaluation and the ruleset load none.
+#: included; flag evaluation and the ruleset load none. The rollback sections
+#: name these as still answered, and no other.
 ANSWERED = [
     "assign",
     "track",
@@ -1097,20 +1152,24 @@ def _in_a_group(engine, schema: str, experiment_id: str) -> None:
 
 @pytest.mark.regression
 @pytest.mark.parametrize("target", [PARENT, BELOW_THE_PARENT])
+@pytest.mark.parametrize("profile", BOTH_PROFILES)
 def test_the_experiment_routes_answer_500_and_the_sdk_routes_are_answered_on_the_downgraded_schema(
-    target, test_db, scratch_schema, tmp_path
+    profile, target, test_db, scratch_schema, tmp_path
 ):
     """Why the database-first rollback's paragraphs name what fails, and what
     does not: until every task of this release is replaced, every statement
     that loads every column of an experiment selects the columns the downgrade
-    dropped. Assignment and event tracking load the experiment without them,
-    on every path asked here: one user (a sticky answer after the downgrade), a
-    new user placed through the experiment's mutual exclusion group, a batch of
-    new users, one event and a batch of events. Flag evaluation and the ruleset
-    load none. All of those are answered. The same holds for a run to
+    dropped: the experiment routes, both results routes, a user's assignments,
+    an error report that names an experiment and, in a full-profile image,
+    split URL assignment. Each answered before the downgrade. Assigning users
+    and event tracking load the experiment without them, on every path asked
+    here: one user (a sticky answer after the downgrade), a new user placed
+    through the experiment's mutual exclusion group, a batch of new users, one
+    event and a batch of events. Flag evaluation and the ruleset load none.
+    All of those are answered. The same holds for a run to
     ``t2217_alert_hooks``, which also undoes ``t2213_metric_library``: the
     sentence its sections carry for a release that carries this revision."""
-    tree = _at_this_revision(test_db, CORE, scratch_schema, tmp_path)
+    tree = _at_this_revision(test_db, profile, scratch_schema, tmp_path)
     user = _user(test_db, scratch_schema)
     signed_in = {"Authorization": f"Bearer {_token(user)}"}
     _, key = _insert_key(test_db, scratch_schema, user.id, "production", "sdk:ruleset")
@@ -1124,6 +1183,7 @@ def test_the_experiment_routes_answer_500_and_the_sdk_routes_are_answered_on_the
         "user_id": "u1",
         "event_type": running["event"],
     }
+    failing = [*FAILING, *(FAILING_IN_FULL if profile == FULL else [])]
     requests = {
         "the experiments": ["GET", "/api/v1/experiments/", signed_in, None],
         "one experiment": ["GET", experiment, signed_in, None],
@@ -1133,17 +1193,54 @@ def test_the_experiment_routes_answer_500_and_the_sdk_routes_are_answered_on_the
             signed_in,
             None,
         ],
+        # The cache is not reached here (no Redis): this pins the row read
+        # before it, not a cached answer.
+        "its results through the experiment": [
+            "GET",
+            f"{experiment}/results",
+            signed_in,
+            None,
+        ],
         "assign": [
             "POST",
             "/api/v1/tracking/assign",
             sdk,
             {"experiment_key": running["key"], "user_id": "u1"},
         ],
+        # After ``assign``: u1 then holds an assignment, whose experiment it
+        # reads.
+        "a user's assignments": ["GET", "/api/v1/tracking/assignments/u1", sdk, None],
+        "an error report that names an experiment": [
+            "POST",
+            "/api/v1/tracking/errors",
+            sdk,
+            {
+                "experiment_key": running["key"],
+                "user_id": "u1",
+                "error_type": "crash",
+                "message": "reported while the decision columns are rolled back",
+            },
+        ],
         "track": ["POST", "/api/v1/tracking/track", sdk, event],
         "track a batch": ["POST", "/api/v1/tracking/batch", sdk, {"events": [event]}],
         "evaluate": _evaluate("decision-flag", "u1", key),
         "ruleset": ["GET", "/api/v1/sdk/ruleset", sdk, None],
     }
+    if profile == FULL:
+        split_key = _started_split_url_experiment(
+            tree, scratch_schema, tmp_path, signed_in
+        )
+        requests["split URL assignment"] = [
+            "POST",
+            "/api/v1/tracking/split-url/assign",
+            sdk,
+            {
+                "experiment_key": split_key,
+                "user_id": "u1",
+                "host": SPLIT_HOST,
+                "path": SPLIT_PATH,
+            },
+        ]
     # Asked after the downgrade only: each would change what the others ask.
     once = {
         "assign a new user in its group": [
@@ -1174,7 +1271,18 @@ def test_the_experiment_routes_answer_500_and_the_sdk_routes_are_answered_on_the
         return dict(zip(asked, answered))
 
     before = answers(requests)
-    assert {name: a[0] for name, a in before.items()} == dict.fromkeys(requests, 200)
+    assert {name: a[0] for name, a in before.items()} == {
+        **dict.fromkeys(requests, 200),
+        **BEFORE_THE_DOWNGRADE,
+    }, before
+    # Each failing read had an experiment to read before the downgrade.
+    listed = {a["experiment_id"] for a in before["a user's assignments"][1]}
+    assert running["id"] in listed, before["a user's assignments"]
+    reported = before["an error report that names an experiment"][1]
+    assert reported["experiment_id"] == running["id"], reported
+    if profile == FULL:
+        routed = before["split URL assignment"][1]
+        assert (routed["assigned"], routed["reason"]) == (True, "assigned"), routed
     down = tree_profiles.alembic(tree, scratch_schema, "downgrade", target)
     assert down.returncode == 0, down.stderr[-3000:]
     undone = re.findall(r"Running downgrade (\S+) -> (\S+),", down.stderr)
@@ -1182,10 +1290,10 @@ def test_the_experiment_routes_answer_500_and_the_sdk_routes_are_answered_on_the
     assert _decision_columns(test_db, scratch_schema) == {}
     after = answers({**requests, **once})
     measured = {name: answer[0] for name, answer in after.items()}
-    print(f"on the schema downgraded to {target} ({undone}): {measured}")
-    assert sorted(measured) == sorted([*FAILING, *ANSWERED])
+    print(f"[{profile}] on the schema downgraded to {target} ({undone}): {measured}")
+    assert sorted(measured) == sorted([*failing, *ANSWERED])
     assert measured == {
-        **dict.fromkeys(FAILING, 500),
+        **dict.fromkeys(failing, 500),
         **dict.fromkeys(ANSWERED, 200),
     }
     # A batch lists an event it could not store and still answers 200.

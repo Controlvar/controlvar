@@ -9,10 +9,17 @@ wait the upgrade puts on readers of ``experiments``, that the run keeps
 ``experiments`` through every later wait, what the release still serving
 answers once the downgrade has committed (for the workflow, inside its clause
 about this revision), and that every section about an earlier revision that
-names ``t2213_metric_library`` also says this one is undone first. Undoing it
-adds nothing to what fails there: assignment and event tracking leave both
-columns out, and are still answered, and no document says otherwise any more.
-The behaviour is the one ``test_decision_criteria_migration.py`` measures.
+names ``t2213_metric_library`` also says this one is undone first.
+
+Undoing it adds to what fails there. Each paragraph about what the release
+still serving answers tells the operator to plan for every request that reads
+an experiment to answer ``500`` (guidance: "every" cannot be pinned), names as
+failing only what the migration test's ``FAILING`` holds (split URL assignment
+in a full-profile image only, ``FAILING_IN_FULL``), names as still answered
+exactly its ``ANSWERED``, and does not count on a cached results answer. The
+``t2213_metric_library`` sections keep "still answered" and the cached answers
+for a downgrade that undoes that revision alone. The behaviour is the one
+``test_decision_criteria_migration.py`` measures.
 """
 
 from __future__ import annotations
@@ -43,21 +50,81 @@ CRITERIA = "experiments.decision_criteria"
 RECORD = "experiments.decision_record"
 #: What the downgrade loses, in every document.
 LOST = "every experiment's decision criteria and every recorded decision"
-#: What answers ``500`` once the downgrade has committed, and what does not:
-#: assignment and event tracking leave both columns out of the experiment rows
-#: they read.
-FAILING = (
-    "answers `500` to the experiment list, to reading, creating, changing, "
-    "pausing or cloning an experiment, and to computing its results, until the "
-    "API is rolled back. Assignment, event tracking, flag evaluation and the "
-    "ruleset are still answered."
+#: The guidance each paragraph gives about what answers ``500`` once this
+#: revision's downgrade has committed. Every text below is compared without
+#: backticks.
+PLAN_FOR = (
+    "plan for every request that reads an experiment to answer 500 until the "
+    "API is rolled back"
 )
-#: What no document may say any more of this revision's downgrade.
+#: What this revision's own sections name as failing: each one is in the
+#: migration test's ``FAILING``, and split URL assignment in
+#: ``FAILING_IN_FULL``.
+FAILING = (
+    "answers 500 to the experiment list, to reading, creating, changing, "
+    "pausing or cloning an experiment, to computing its results through "
+    "GET /api/v1/results/{experiment_id} or "
+    "GET /api/v1/experiments/{experiment_id}/results (do not count on a cached "
+    "answer), to a user's assignments (GET /api/v1/tracking/assignments/{user_id}), "
+    "to an error report that names an experiment (POST /api/v1/tracking/errors "
+    "with an experiment_key) and, in a full-profile image, to split URL "
+    "assignment (POST /api/v1/tracking/split-url/assign)."
+)
+#: The same, in the runbook's target bullet and the workflow's help.
+FAILING_SHORT = (
+    "answers 500 to the experiment list, to reading, creating, changing, "
+    "pausing or cloning an experiment, to computing its results (do not count "
+    "on a cached answer), to a user's assignments, to an error report that "
+    "names an experiment and, in a full-profile image, to split URL assignment; "
+)
+#: What every document names as still answered: exactly the migration test's
+#: ``ANSWERED``.
+ANSWERED = (
+    "POST /api/v1/tracking/assign, POST /api/v1/tracking/assign/batch, "
+    "POST /api/v1/tracking/track, POST /api/v1/tracking/batch, "
+    "GET /api/v1/feature-flags/evaluate/{key} and GET /api/v1/sdk/ruleset are "
+    "still answered"
+)
+#: What each ``t2213_metric_library`` section says for a release that carries
+#: this revision: at ``t2217_alert_hooks`` the results routes answer ``500``
+#: (``FAILING`` at that target), and a cached answer is not counted on.
+FROM_THIS_RELEASE_ANSWERS = (
+    "From a release that carries " + REVISION + ", " + PLAN_FOR + ": both "
+    "results routes answer 500 (do not count on a cached answer), and so do a "
+    "user's assignments (GET /api/v1/tracking/assignments/{user_id}), an error "
+    "report that names an experiment (POST /api/v1/tracking/errors with an "
+    "experiment_key) and, in a full-profile image, split URL assignment "
+    "(POST /api/v1/tracking/split-url/assign); " + ANSWERED
+)
+#: And what it keeps for a downgrade that undoes ``t2213_metric_library``
+#: alone: "still answered", and the cached answers. Its tail, after the words
+#: that name the revision.
+WHEN_ALONE = (
+    " alone, and then GET /api/v1/results/{experiment_id} and "
+    "GET /api/v1/experiments/{experiment_id}/results still serve an answer they "
+    "cached before the downgrade until it expires"
+)
+#: Its head.
+STILL_WHEN = (
+    "Assignment, event tracking, flag evaluation and the ruleset are still "
+    "answered when the downgrade undoes "
+)
+#: What no document may say any more of this revision's downgrade: that
+#: assignment and event tracking fail (they are answered), or that everything
+#: but the experiment routes and the results is.
 NO_LONGER = (
     "assignment and event tracking that names an experiment answer",
     "assignment and event tracking answer 500 too, because that revision",
     "every request that reads an experiment, assignment and event tracking "
     "among them; flag evaluation",
+    "and to computing its results, until the API is rolled back. Assignment, "
+    "event tracking, flag evaluation and the ruleset are still answered.",
+    "assignment, event tracking, flag evaluation and the ruleset are still "
+    "answered ([Rolling back past the decision criteria]",
+    "assignment, event tracking, flag evaluation and the ruleset are still "
+    "answered), and t2213_metric_library undoes it alone",
+    "still answered ([Rolling back past the metric library]",
+    "still answered), and t2217_alert_hooks undoes it alone",
 )
 #: What a downgrade run that crosses this revision does to readers of
 #: ``experiments``.
@@ -74,6 +141,11 @@ PAGE_SECTION = "`t2598_decision_criteria` adds the decision criteria columns"
 
 def _flat(text: str) -> str:
     return " ".join(text.split())
+
+
+def _plain(text: str) -> str:
+    """*text* on one line, without backticks."""
+    return _flat(text).replace("`", "")
 
 
 def _sections(path) -> list:
@@ -95,14 +167,30 @@ def _section(path, heading: str) -> str:
         f"decision criteria, and `{RECORD}`, every recorded decision.",
         "Every experiment stays. It does not refuse, and nothing restores them: an "
         "upgrade afterwards adds both columns empty.",
-        "the release still serving " + FAILING,
+        "Once the downgrade has committed, "
+        + PLAN_FOR
+        + ": the release still serving "
+        + FAILING,
+        ANSWERED + ".",
         "The downgrade waits at most 0.5 s for `experiments`",
         "it stops with nothing changed, and is simply run again",
         HOLDS,
     ],
 )
 def test_the_runbooks_section_says_what_an_operator_must_know(said):
-    assert said in _section(ROLLBACK_RUNBOOK, RUNBOOK_SECTION)
+    assert _plain(said) in _plain(_section(ROLLBACK_RUNBOOK, RUNBOOK_SECTION))
+
+
+@pytest.mark.parametrize(
+    "path, heading",
+    [(ROLLBACK_RUNBOOK, RUNBOOK_SECTION), (MIGRATIONS_PAGE, PAGE_SECTION)],
+)
+def test_this_revisions_sections_name_no_more_as_still_answered(path, heading):
+    """What is still answered is named route by route, and nothing says that
+    all of assignment is: a user's assignments answer ``500``."""
+    section = _plain(_section(path, heading))
+    assert section.count("still answered") == 1, section
+    assert "assignment, event tracking, flag evaluation" not in section.lower()
 
 
 @pytest.mark.parametrize(
@@ -124,11 +212,12 @@ def test_the_runbooks_section_says_what_an_operator_must_know(said):
         "It waits at most 0.5 s for `experiments`",
         f"This revision's own `down_revision` is `{PARENT}`",
         HOLDS,
-        "this release " + FAILING,
+        "Once the downgrade has committed, " + PLAN_FOR + ": this release " + FAILING,
+        ANSWERED + ". Start the previous release straight after the downgrade.",
     ],
 )
 def test_the_migrations_pages_section_says_it_too(said):
-    assert said in _section(MIGRATIONS_PAGE, PAGE_SECTION)
+    assert _plain(said) in _plain(_section(MIGRATIONS_PAGE, PAGE_SECTION))
 
 
 def test_the_migrations_pages_command_is_inline_and_undoes_this_revision_alone():
@@ -161,20 +250,25 @@ def test_the_runbooks_target_bullet_says_it_for_this_revision():
         "does not refuse",
         "within 0.5 s on `experiments`",
         f"a downgrade to `{PARENT}` undoes it alone",
-        "the release still serving answers `500` to the experiment list, to "
-        "reading, creating, changing, pausing or cloning an experiment, and to "
-        "computing its results; assignment, event tracking, flag evaluation and "
-        "the ruleset are still answered",
     ):
         assert said in clause, said
-    # The parent's clause, before it, adds nothing to what is still answered
-    # for a release that carries this revision: the same routes are.
+    assert (
+        "Once it has committed, "
+        + PLAN_FOR
+        + ": the release still serving "
+        + FAILING_SHORT
+        + ANSWERED
+        + " ([Rolling back past the decision criteria]"
+    ) in _plain(clause)
+    # The parent's clause, before it, keeps "still answered" for a run that
+    # does not undo this revision too: one that does adds to what fails.
     before = flat[flat.index(f"From a release that carries `{PARENT}`, whose") : start]
     assert (
         "assignment, event tracking, flag evaluation and the ruleset are still "
-        "answered ([Rolling back past the metric library]"
+        f"answered, unless the run also undoes `{REVISION}` "
+        "([Rolling back past the metric library]"
     ) in before
-    assert REVISION not in before
+    assert before.count(REVISION) == 1
 
 
 #: The sentence each earlier section carries, after the one about
@@ -208,29 +302,31 @@ def test_every_section_that_names_t2213_says_this_revision_is_undone_first():
         "api python -m alembic -c backend/app/db/alembic.ini downgrade "
         "t2217_alert_hooks` undoes this revision alone."
     ) in parent
-    # It adds nothing to what the release still serving answers: assignment
-    # and event tracking are still answered when this revision is undone too.
-    assert (
-        "Assignment, event tracking, flag evaluation and the ruleset are still "
-        "answered."
-    ) in parent
+    # What the release still serving answers: "still answered" and the cached
+    # answers only when the run undoes that revision alone; from a release that
+    # carries this one, what fails is named and the rest is planned for.
+    plain = _plain(parent)
+    assert STILL_WHEN + "this revision" + WHEN_ALONE in plain
+    assert FROM_THIS_RELEASE_ANSWERS + f" (see [{REVISION}](#{REVISION}-adds-" in plain
     assert f"From a release that carries `{REVISION}`, whose downgrade" not in parent
 
 
 def test_the_runbooks_sections_below_it_say_it_runs_first():
-    """The metric library's section says this one's downgrade runs before it
-    (which adds nothing to what fails there: assignment and event tracking are
-    still answered); traffic coverage's says this one takes ``experiments``
-    first and holds it through every later wait."""
+    """The metric library's section says this one's downgrade runs before it,
+    and what that adds to what fails there (it keeps "still answered" and the
+    cached answers for a downgrade that undoes that revision alone); traffic
+    coverage's says this one takes ``experiments`` first and holds it through
+    every later wait."""
     library = _section(ROLLBACK_RUNBOOK, "Rolling back past the metric library")
     assert (
         f"From a release that carries `{REVISION}`, its downgrade runs before this "
         "one, in the same run ([Rolling back past the decision criteria]"
     ) in library
+    plain = _plain(library)
+    assert STILL_WHEN + PARENT + WHEN_ALONE in plain
     assert (
-        "Assignment, event tracking, flag evaluation and the ruleset are still "
-        "answered."
-    ) in library
+        FROM_THIS_RELEASE_ANSWERS + " ([Rolling back past the decision criteria]"
+    ) in plain
     for path, heading in (
         (ROLLBACK_RUNBOOK, "Rolling back past traffic coverage"),
         (
@@ -274,23 +370,26 @@ def test_the_workflows_help_says_what_the_downgrade_drops():
     assert "does not refuse" in clause, clause
     assert "at most 0.5 s for experiments" in clause, clause
     said = (
-        "once it has committed, the release still serving answers 500 to the "
-        "experiment list, to reading, creating, changing, pausing or cloning an "
-        "experiment, and to computing its results, until the API is rolled back; "
-        "assignment, event tracking, flag evaluation and the ruleset are still "
-        "answered"
+        "once it has committed, "
+        + PLAN_FOR
+        + ": the release still serving "
+        + FAILING_SHORT
+        + ANSWERED
+        + ")"
     )
     assert said in clause, clause
     assert "assignment and event tracking among them" not in clause, clause
     assert f"from a release that carries {PARENT} it also undoes that" in description
-    # The parent's clause adds nothing for a release that carries this one.
+    # The parent's clause keeps "still answered" for a run that does not undo
+    # this revision too.
     parent = description[
         description.index(f"from a release that carries {PARENT} it also undoes that") :
     ]
     parent = parent[: parent.index(f"from a release that carries {REVISION}")]
     assert (
         "assignment, event tracking, flag evaluation and the ruleset are still "
-        "answered), and t2217_alert_hooks undoes it alone"
+        f"answered, unless the run also undoes {REVISION}), and t2217_alert_hooks "
+        "undoes it alone"
     ) in parent, parent
     text = DB_MIGRATE.read_text(encoding="utf-8")
     assert (
@@ -301,9 +400,12 @@ def test_the_workflows_help_says_what_the_downgrade_drops():
 
 @pytest.mark.parametrize("path", [MIGRATIONS_PAGE, ROLLBACK_RUNBOOK, DB_MIGRATE])
 def test_no_document_says_assignment_or_tracking_fails_on_this_downgrade(path):
-    """Assignment and event tracking are answered once this revision's
+    """Assigning users and event tracking are answered once this revision's
     downgrade has committed (the migration test measures it), so no sentence
-    that said they answer ``500`` because of it is left."""
+    that said they answer ``500`` because of it is left; and a user's
+    assignments, an error report that names an experiment and split URL
+    assignment answer ``500``, so no sentence that said everything but the
+    experiment routes and the results is still answered is left either."""
     flat = _flat(path.read_text(encoding="utf-8")).replace("`", "")
     for said in NO_LONGER:
         assert said not in flat, (path.name, said)
