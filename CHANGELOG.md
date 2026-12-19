@@ -10,6 +10,40 @@ longer applies and release-please can generate this file directly. Until it
 does, entries below 0.2.2 are hand-written and the links in them are the
 reason why.
 
+## [0.52.0](https://github.com/Controlvar/controlvar/compare/v0.51.0...v0.52.0) (2026-12-19)
+
+
+### ⚠ BREAKING CHANGES
+
+* **experiments:** `PUT /api/v1/experiments/{id}` answers 400 for a body carrying `optimization_type` once the experiment has left draft, even the stored value; clone the experiment to change it.
+
+### Features
+
+* **demo:** a ShopLab landing page scenario for traffic generator history plans ([#2592](https://github.com/Controlvar/controlvar/issues/2592)) ([893ed70](https://github.com/Controlvar/controlvar/commit/893ed70aa65529d933381512f87fc3cd6d9def44))
+* **demo:** ShopLab landing pages split on its server by a split URL test ([#2593](https://github.com/Controlvar/controlvar/issues/2593)) ([b05a912](https://github.com/Controlvar/controlvar/commit/b05a91212ed6f7a48e51ebb24c839b56d389ee19))
+
+
+### Bug Fixes
+
+* **api:** POST evaluate answers for a flag whose key is activate, deactivate or unarchive ([#2588](https://github.com/Controlvar/controlvar/issues/2588)) ([e2cfd70](https://github.com/Controlvar/controlvar/commit/e2cfd70892213e3ca47bfee1ff5c0025b6a509cf))
+* **dashboard:** holdout results lead with the interval that stays valid ([#2596](https://github.com/Controlvar/controlvar/issues/2596)) ([670c829](https://github.com/Controlvar/controlvar/commit/670c8298bb962b71d26ec66df98d614c54d9918a))
+* **experiments:** optimization_type is fixed once an experiment leaves draft ([#2602](https://github.com/Controlvar/controlvar/issues/2602)) ([b78f235](https://github.com/Controlvar/controlvar/commit/b78f23515b07973a4096eb7dd817894aaa879640))
+* **holdout:** the global holdout's always-valid interval keeps its error rate in each direction when read often ([#2586](https://github.com/Controlvar/controlvar/issues/2586)) ([3efdb8d](https://github.com/Controlvar/controlvar/commit/3efdb8dd094ff402b7194b99db6769a4605484c0))
+* **metrics:** aggregates catch up after the scheduler was stopped ([#2590](https://github.com/Controlvar/controlvar/issues/2590)) ([44d64d5](https://github.com/Controlvar/controlvar/commit/44d64d57155375de578d9b687f3ce965001d2c0f))
+* **metrics:** aggregates keep complete buckets in every time zone ([#2589](https://github.com/Controlvar/controlvar/issues/2589)) ([d598196](https://github.com/Controlvar/controlvar/commit/d598196289f1a1bd9f4fc14dbe043876a62e31ac))
+* **metrics:** one key for the all-time total aggregate in every time zone ([#2597](https://github.com/Controlvar/controlvar/issues/2597)) ([eb81603](https://github.com/Controlvar/controlvar/commit/eb81603a105f8b6ed766002cbe73484b32f56637))
+* **results:** the daily series counts each assignment on its UTC day ([#2595](https://github.com/Controlvar/controlvar/issues/2595)) ([574a083](https://github.com/Controlvar/controlvar/commit/574a083e37bb2639736ce76405dc44d916e8c27d))
+* **results:** the sequential early-stop advice keeps its error rate at a large tau_squared ([#2600](https://github.com/Controlvar/controlvar/issues/2600)) ([b089a50](https://github.com/Controlvar/controlvar/commit/b089a508de448d78a7ea230dfc88e02c29bd289f))
+* **sdk:** Python local evaluation keeps refreshing after a Retry-After that is not a finite number ([#2582](https://github.com/Controlvar/controlvar/issues/2582)) ([6bd8f79](https://github.com/Controlvar/controlvar/commit/6bd8f790ee6a7f5bb6391a7d3d15e8d802a2f091))
+* **sdk:** the iOS, React Native and Flutter SDKs refuse an empty user id before sending ([#2587](https://github.com/Controlvar/controlvar/issues/2587)) ([e2fe078](https://github.com/Controlvar/controlvar/commit/e2fe078d21bba7ede9e73b2f5fb6787d29566788))
+* **warehouse:** request the Databricks scope sql:restricted-query (not available yet) ([#2601](https://github.com/Controlvar/controlvar/issues/2601)) ([54d3b0b](https://github.com/Controlvar/controlvar/commit/54d3b0b49b002d96bb688760dd84dd420b7171a4))
+
+
+### Documentation
+
+* **architecture:** the technical guide says experiments accept the native targeting-rules shape too ([#2574](https://github.com/Controlvar/controlvar/issues/2574)) ([49fda72](https://github.com/Controlvar/controlvar/commit/49fda72d8baa5e98ee0e2f508c0c7afb6f7b6e1f))
+* **use-cases:** a landing page split test guide, walked with its answer key ([#2594](https://github.com/Controlvar/controlvar/issues/2594)) ([8846f03](https://github.com/Controlvar/controlvar/commit/8846f03b0161742ac7539f8cafe74e17e6ab93e9))
+
 ## [0.51.0](https://github.com/Controlvar/controlvar/compare/v0.50.0...v0.51.0) (2026-12-14)
 
 
