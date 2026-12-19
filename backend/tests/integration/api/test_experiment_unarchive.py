@@ -16,6 +16,7 @@ dates are the ones the routes write.
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -162,6 +163,28 @@ def _iso(moment):
     return moment.isoformat()
 
 
+def _now():
+    """Now, as the date columns store it: naive UTC."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _archive_entry(db_session, experiment_id):
+    """The old and new values of the experiment's archive audit entry."""
+    db_session.rollback()
+    entry = (
+        db_session.execute(
+            text(
+                f"SELECT old_value, new_value FROM {SCHEMA}.audit_logs "
+                "WHERE entity_id = :id AND reason = 'archive'"
+            ),
+            {"id": experiment_id},
+        )
+        .mappings()
+        .one()
+    )
+    return json.loads(entry["old_value"]), json.loads(entry["new_value"])
+
+
 @pytest.mark.regression
 def test_unarchive_returns_an_ended_experiment_to_completed(client, db_session, people):
     """Started, completed and archived through the routes, as the dashboard
@@ -221,11 +244,13 @@ def test_an_archived_draft_with_only_a_past_end_date_is_refused(
     assert _row(db_session, experiment_id) == before
 
 
-def test_an_experiment_archived_while_active_before_its_end_date_is_refused(
+@pytest.mark.regression
+def test_an_experiment_archived_while_active_before_its_end_date_comes_back(
     client, db_session, people
 ):
-    """It has a start date and an end date, but the end date is still ahead:
-    the refusal must come from the end date, not from a missing one."""
+    """Archiving it set its end date to that moment, replacing the scheduled
+    one, which the archive's audit entry keeps. It used to keep the scheduled
+    end date, still ahead, and unarchive refused it with 400."""
     experiment_id = _create(client, people)
     start = datetime.now(timezone.utc) + timedelta(days=1)
     response = client.put(
@@ -235,24 +260,71 @@ def test_an_experiment_archived_while_active_before_its_end_date_is_refused(
     )
     assert response.status_code == 200, response.text
     _post(client, people, experiment_id, "start")
+    scheduled_end = _row(db_session, experiment_id)["end_date"]
+    archived_from = _now()
+    _post(client, people, experiment_id, "archive")
+    before = _row(db_session, experiment_id)
+    assert archived_from <= before["end_date"] <= _now() < scheduled_end
+    old, new = _archive_entry(db_session, experiment_id)
+    assert old["end_date"] == scheduled_end.isoformat()
+    assert new["end_date"] == before["end_date"].isoformat()
+
+    response = _post(client, people, experiment_id, "unarchive")
+
+    assert response.json()["status"] == "completed"
+    after = _row(db_session, experiment_id)
+    changed = {k for k in before if before[k] != after[k]}
+    assert changed == {"status", "updated_at"}, changed
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize(
+    "verbs", [("start",), ("start", "pause")], ids=["active", "paused"]
+)
+def test_an_experiment_archived_while_running_with_no_end_date_comes_back(
+    client, db_session, people, verbs
+):
+    """Archiving ended it, so its end date is that moment. It used to have
+    none, and unarchive refused it for ever."""
+    experiment_id = _create(client, people)
+    for verb in verbs:
+        _post(client, people, experiment_id, verb)
+    _post(client, people, experiment_id, "archive")
+    before = _row(db_session, experiment_id)
+    assert before["end_date"] is not None
+    assert before["start_date"] < before["end_date"] <= _now()
+
+    response = _post(client, people, experiment_id, "unarchive")
+
+    assert response.json()["status"] == "completed"
+    assert _row(db_session, experiment_id)["end_date"] == before["end_date"]
+
+
+@pytest.mark.parametrize("days", [None, 7], ids=["no end date", "end date ahead"])
+def test_an_archived_draft_whose_end_date_is_missing_or_ahead_is_refused(
+    client, db_session, people, days
+):
+    """A draft given a start date, and an end date still ahead or none, then
+    archived: archiving a draft records no end date, so it never ended, and
+    the refusal comes from the end date, not from a missing start date."""
+    experiment_id = _create(client, people)
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    schedule = {"start_date": _iso(start)}
+    if days is not None:
+        schedule["end_date"] = _iso(start + timedelta(days=days))
+    response = client.put(
+        f"{BASE}/{experiment_id}/schedule",
+        json=schedule,
+        headers=_auth(people["admin"]),
+    )
+    assert response.status_code == 200, response.text
     _post(client, people, experiment_id, "archive")
     before = _row(db_session, experiment_id)
     assert before["start_date"] is not None
-    assert before["end_date"] > datetime.now(timezone.utc).replace(tzinfo=None)
-
-    response = _post(client, people, experiment_id, "unarchive", expected=400)
-
-    assert response.json() == {"detail": REFUSED}
-    assert _row(db_session, experiment_id) == before
-
-
-def test_an_archived_experiment_with_no_end_date_is_refused(client, db_session, people):
-    """Archived while active with no end date: it never ended."""
-    experiment_id = _create(client, people)
-    _post(client, people, experiment_id, "start")
-    _post(client, people, experiment_id, "archive")
-    before = _row(db_session, experiment_id)
-    assert before["start_date"] is not None and before["end_date"] is None
+    if days is None:
+        assert before["end_date"] is None
+    else:
+        assert before["end_date"] > _now()
 
     response = _post(client, people, experiment_id, "unarchive", expected=400)
 

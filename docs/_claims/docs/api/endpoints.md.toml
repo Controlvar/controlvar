@@ -3961,8 +3961,7 @@ by = ["test:backend/tests/integration/api/test_audit_route_events.py::test_exper
 text = "Refused: any other archived experiment answers 400 with the detail Only an experiment with a start date and a past end date can be unarchived."
 by = [
     "test:backend/tests/integration/api/test_experiment_unarchive.py::test_an_archived_draft_with_only_a_past_end_date_is_refused",
-    "test:backend/tests/integration/api/test_experiment_unarchive.py::test_an_experiment_archived_while_active_before_its_end_date_is_refused",
-    "test:backend/tests/integration/api/test_experiment_unarchive.py::test_an_archived_experiment_with_no_end_date_is_refused",
+    "test:backend/tests/integration/api/test_experiment_unarchive.py::test_an_archived_draft_whose_end_date_is_missing_or_ahead_is_refused",
 ]
 
 [[unit]]
@@ -3993,8 +3992,12 @@ text = "Never completed: two archived experiments also come back."
 by = ["test:backend/tests/unit/services/test_experiment_unarchive_rule.py::test_an_archived_experiment"]
 
 [[unit]]
-text = "One archived while active comes back once its end_date has passed."
-by = ["test:backend/tests/unit/services/test_experiment_unarchive_rule.py::test_an_archived_experiment"]
+text = "One archived while active or paused comes back at once: archiving it set its end_date to that moment."
+by = [
+    "test:backend/tests/unit/services/test_archive_records_end_date.py::test_archiving_a_running_experiment_records_its_end_date",
+    "test:backend/tests/integration/api/test_experiment_unarchive.py::test_an_experiment_archived_while_active_before_its_end_date_comes_back",
+    "test:backend/tests/integration/api/test_experiment_unarchive.py::test_an_experiment_archived_while_running_with_no_end_date_comes_back",
+]
 
 [[unit]]
 text = "A draft given both dates and archived before it started comes back completed with no assignments."
@@ -4101,6 +4104,15 @@ by = ["test:backend/tests/integration/api/test_complete_after_early_start.py::te
 [[unit]]
 text = "POST /api/v1/experiments/{experiment_id}/archive: any status but archived to archived."
 by = ["test:backend/tests/integration/api/test_experiments_lifecycle_api.py"]
+
+[[unit]]
+text = "From active or paused it also sets end_date to now, replacing a scheduled one, as complete does."
+by = [
+    "test:backend/tests/unit/services/test_archive_records_end_date.py::test_archiving_a_running_experiment_records_its_end_date",
+    "test:backend/tests/unit/services/test_archive_records_end_date.py::test_a_start_date_still_ahead_is_moved_before_the_end_date",
+    "test:backend/tests/unit/services/test_archive_records_end_date.py::test_a_draft_or_a_completed_experiment_keeps_its_dates",
+    "test:backend/tests/integration/api/test_experiment_unarchive.py::test_an_experiment_archived_while_active_before_its_end_date_comes_back",
+]
 
 [[unit]]
 text = "POST /api/v1/experiments/{experiment_id}/unarchive (beta): archived to completed, only for an experiment with a start_date and an end_date at or before now."

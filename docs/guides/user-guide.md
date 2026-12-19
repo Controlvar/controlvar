@@ -271,7 +271,9 @@ the experiment, and remove the experiment call afterwards.
 An archived experiment keeps its results. Its page offers **Unarchive**, to the people who may
 change experiments, when it has a start date and an end date; it comes back Completed, and can be
 archived again. Unarchive refuses an experiment with no start date, and one whose end date is
-missing or still ahead: clone it to run it again. The Experiments list's **Archived** filter shows archived experiments.
+missing or still ahead: clone it to run it again. Archiving a running or paused experiment through
+the API sets its end date to that moment, as **Complete** does, so it can be unarchived at once.
+The Experiments list's **Archived** filter shows archived experiments.
 
 Events the SDKs send while an experiment is paused, completed or archived (through
 `/tracking/track` and `/tracking/batch`) are stored, but they count in no variant's results.

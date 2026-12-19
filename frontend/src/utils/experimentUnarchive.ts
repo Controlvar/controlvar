@@ -17,8 +17,10 @@ export const UNARCHIVE_ERROR_COPY = {
 /**
  * Whether Unarchive is offered: the experiment is archived and has both a
  * start date and an end date. The API also asks that the end date has passed;
- * the page does not read the browser's clock for that, so an experiment
- * archived while it ran, before its end date, is offered and refused (400).
+ * the page does not read the browser's clock for that. Archiving a running or
+ * paused experiment sets its end date to that moment, so what is offered and
+ * refused (400) is a draft archived with an end date still ahead, or an
+ * experiment an earlier version archived while it ran, before its end date.
  */
 export function offersUnarchive(experiment: Pick<Experiment, 'status' | 'start_date' | 'end_date'>): boolean {
   return experiment.status === 'archived' && Boolean(experiment.start_date) && Boolean(experiment.end_date);
