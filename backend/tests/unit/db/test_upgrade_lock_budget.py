@@ -156,7 +156,12 @@ RELEASES: Tuple[Release, ...] = (
     ),
     # 0.52.0 runs no revision: 0.53.0 starts at 0.51.0's heads, which 0.52.0
     # leaves as they are. t2598: 500 ms on experiments, for both of its
-    # columns under one lock.
+    # columns under one lock. It is the first revision of 0.53.0's run, and
+    # the run is one transaction: t2598 takes ACCESS EXCLUSIVE on experiments
+    # and holds it until the run commits, so a later 0.53.0 revision in the
+    # same upgrade runs inside that hold, and every read of experiments (each
+    # assignment's first) queues through that revision's waits too. A later
+    # 0.53.0 revision is to say so where it declares its bound.
     Release(
         name="0.53.0",
         start_heads=("t2213_metric_library", "modules_0007_sso_client_secret"),

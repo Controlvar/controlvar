@@ -246,7 +246,10 @@ NOT_COPIED = {
 # once a request can set it. #2598's decision criteria: a clone is judged as
 # its source is. ``test_a_column_no_request_sets_yet_is_no_create_or_update_field``
 # fails the day ``ExperimentCreate`` or ``ExperimentUpdate`` takes one; that
-# change copies it, and moves it to ``COPIED_ELSEWHERE``.
+# change copies it, and moves it to ``CLONED_ANALYSIS_FIELDS``, where an
+# analysis setting is deep-copied.
+# ``test_the_decision_criteria_are_only_ever_copied`` holds that it can go
+# nowhere else: never ``NOT_COPIED``, and never ``COPIED_ELSEWHERE``.
 NOT_SET_YET = {
     "decision_criteria": "no request sets it yet; a clone is to copy it (#2598)",
 }
@@ -292,6 +295,27 @@ def test_a_column_no_request_sets_yet_is_no_create_or_update_field():
         & (set(ExperimentCreate.model_fields) | set(ExperimentUpdate.model_fields))
     )
     assert sent == [], f"a request sets it now, so a clone must copy it: {sent}"
+
+
+@pytest.mark.regression
+def test_the_decision_criteria_are_only_ever_copied():
+    """#2598: a clone is judged as its source is. The criteria are in
+    ``NOT_SET_YET`` while no request can set them, and then in the service's
+    own ``CLONED_ANALYSIS_FIELDS``, so the clone copies them (deep-copied,
+    and ``test_a_clone_keeps_every_analysis_setting`` then gives them a value
+    to copy). They are never classified as not copied, nor as copied outside
+    that list: the classification guard can only be met by copying them."""
+    assert "decision_criteria" not in NOT_COPIED
+    assert "decision_criteria" not in COPIED_ELSEWHERE
+    homes = [
+        name
+        for name, home in (
+            ("NOT_SET_YET", NOT_SET_YET),
+            ("CLONED_ANALYSIS_FIELDS", CLONED_ANALYSIS_FIELDS),
+        )
+        if "decision_criteria" in home
+    ]
+    assert len(homes) == 1, homes
 
 
 @pytest.mark.regression

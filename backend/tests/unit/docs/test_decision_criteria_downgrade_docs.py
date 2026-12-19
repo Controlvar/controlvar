@@ -9,9 +9,10 @@ wait the upgrade puts on readers of ``experiments``, that the run keeps
 ``experiments`` through every later wait, what the release still serving
 answers once the downgrade has committed (for the workflow, inside its clause
 about this revision), and that every section about an earlier revision that
-names ``t2213_metric_library`` also says this one is undone first, with what
-that adds to what fails. The behaviour is the one
-``test_decision_criteria_migration.py`` measures.
+names ``t2213_metric_library`` also says this one is undone first. Undoing it
+adds nothing to what fails there: assignment and event tracking leave both
+columns out, and are still answered, and no document says otherwise any more.
+The behaviour is the one ``test_decision_criteria_migration.py`` measures.
 """
 
 from __future__ import annotations
@@ -42,13 +43,21 @@ CRITERIA = "experiments.decision_criteria"
 RECORD = "experiments.decision_record"
 #: What the downgrade loses, in every document.
 LOST = "every experiment's decision criteria and every recorded decision"
-#: What answers ``500`` once the downgrade has committed.
+#: What answers ``500`` once the downgrade has committed, and what does not:
+#: assignment and event tracking leave both columns out of the experiment rows
+#: they read.
 FAILING = (
-    "answers `500` to every request that reads an experiment, until the API is "
-    "rolled back: assignment, event tracking that names an experiment, the "
-    "experiment list, reading, creating, changing, pausing or cloning an "
-    "experiment, and computing its results. Flag evaluation and the ruleset are "
-    "still answered."
+    "answers `500` to the experiment list, to reading, creating, changing, "
+    "pausing or cloning an experiment, and to computing its results, until the "
+    "API is rolled back. Assignment, event tracking, flag evaluation and the "
+    "ruleset are still answered."
+)
+#: What no document may say any more of this revision's downgrade.
+NO_LONGER = (
+    "assignment and event tracking that names an experiment answer",
+    "assignment and event tracking answer 500 too, because that revision",
+    "every request that reads an experiment, assignment and event tracking "
+    "among them; flag evaluation",
 )
 #: What a downgrade run that crosses this revision does to readers of
 #: ``experiments``.
@@ -152,18 +161,20 @@ def test_the_runbooks_target_bullet_says_it_for_this_revision():
         "does not refuse",
         "within 0.5 s on `experiments`",
         f"a downgrade to `{PARENT}` undoes it alone",
-        "the release still serving answers `500` to every request that reads an "
-        "experiment, assignment and event tracking among them; flag evaluation and "
+        "the release still serving answers `500` to the experiment list, to "
+        "reading, creating, changing, pausing or cloning an experiment, and to "
+        "computing its results; assignment, event tracking, flag evaluation and "
         "the ruleset are still answered",
     ):
         assert said in clause, said
-    # The parent's clause, before it, says what this revision adds to it.
+    # The parent's clause, before it, adds nothing to what is still answered
+    # for a release that carries this revision: the same routes are.
     before = flat[flat.index(f"From a release that carries `{PARENT}`, whose") : start]
     assert (
-        f"except that from a release that carries `{REVISION}` assignment and event "
-        "tracking that names an experiment answer `500` too, because that revision "
-        "is undone first"
+        "assignment, event tracking, flag evaluation and the ruleset are still "
+        "answered ([Rolling back past the metric library]"
     ) in before
+    assert REVISION not in before
 
 
 #: The sentence each earlier section carries, after the one about
@@ -197,23 +208,28 @@ def test_every_section_that_names_t2213_says_this_revision_is_undone_first():
         "api python -m alembic -c backend/app/db/alembic.ini downgrade "
         "t2217_alert_hooks` undoes this revision alone."
     ) in parent
-    # And what it adds to what the release still serving answers.
+    # It adds nothing to what the release still serving answers: assignment
+    # and event tracking are still answered when this revision is undone too.
     assert (
-        f"From a release that carries `{REVISION}`, whose downgrade runs first in "
-        "the same run, assignment and event tracking that names an experiment "
-        "answer `500` too."
+        "Assignment, event tracking, flag evaluation and the ruleset are still "
+        "answered."
     ) in parent
+    assert f"From a release that carries `{REVISION}`, whose downgrade" not in parent
 
 
 def test_the_runbooks_sections_below_it_say_it_runs_first():
-    """The metric library's section says this one's downgrade runs before it,
-    and what that adds to what fails; traffic coverage's says this one takes
-    ``experiments`` first and holds it through every later wait."""
+    """The metric library's section says this one's downgrade runs before it
+    (which adds nothing to what fails there: assignment and event tracking are
+    still answered); traffic coverage's says this one takes ``experiments``
+    first and holds it through every later wait."""
     library = _section(ROLLBACK_RUNBOOK, "Rolling back past the metric library")
     assert (
         f"From a release that carries `{REVISION}`, its downgrade runs before this "
-        "one, in the same run, and assignment and event tracking that names an "
-        "experiment answer `500` too"
+        "one, in the same run ([Rolling back past the decision criteria]"
+    ) in library
+    assert (
+        "Assignment, event tracking, flag evaluation and the ruleset are still "
+        "answered."
     ) in library
     for path, heading in (
         (ROLLBACK_RUNBOOK, "Rolling back past traffic coverage"),
@@ -258,22 +274,39 @@ def test_the_workflows_help_says_what_the_downgrade_drops():
     assert "does not refuse" in clause, clause
     assert "at most 0.5 s for experiments" in clause, clause
     said = (
-        "once it has committed, the release still serving answers 500 to every "
-        "request that reads an experiment, assignment and event tracking among "
-        "them, until the API is rolled back; flag evaluation and the ruleset are "
-        "still answered"
+        "once it has committed, the release still serving answers 500 to the "
+        "experiment list, to reading, creating, changing, pausing or cloning an "
+        "experiment, and to computing its results, until the API is rolled back; "
+        "assignment, event tracking, flag evaluation and the ruleset are still "
+        "answered"
     )
     assert said in clause, clause
+    assert "assignment and event tracking among them" not in clause, clause
     assert f"from a release that carries {PARENT} it also undoes that" in description
+    # The parent's clause adds nothing for a release that carries this one.
+    parent = description[
+        description.index(f"from a release that carries {PARENT} it also undoes that") :
+    ]
+    parent = parent[: parent.index(f"from a release that carries {REVISION}")]
     assert (
-        f"except that from a release that carries {REVISION} assignment and event "
-        "tracking answer 500 too, because that revision is undone first"
-    ) in description
+        "assignment, event tracking, flag evaluation and the ruleset are still "
+        "answered), and t2217_alert_hooks undoes it alone"
+    ) in parent, parent
     text = DB_MIGRATE.read_text(encoding="utf-8")
     assert (
         f"from a release that carries {REVISION} first undoes that, dropping "
         f"{CRITERIA} and {RECORD}, {LOST}"
     ) in text
+
+
+@pytest.mark.parametrize("path", [MIGRATIONS_PAGE, ROLLBACK_RUNBOOK, DB_MIGRATE])
+def test_no_document_says_assignment_or_tracking_fails_on_this_downgrade(path):
+    """Assignment and event tracking are answered once this revision's
+    downgrade has committed (the migration test measures it), so no sentence
+    that said they answer ``500`` because of it is left."""
+    flat = _flat(path.read_text(encoding="utf-8")).replace("`", "")
+    for said in NO_LONGER:
+        assert said not in flat, (path.name, said)
 
 
 #: How far after this revision's id each column's name must come, in

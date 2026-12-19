@@ -2083,10 +2083,11 @@ by = ["test:backend/tests/integration/database/test_metric_window_migration.py::
 
 [[unit]]
 text = "Once the downgrade has committed, this release answers 500 to the experiment list, to reading, creating, changing, pausing or cloning an experiment, and to computing its results, until the API is rolled back."
-count = 2
+count = 3
 by = [
     "test:backend/tests/integration/database/test_metric_window_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema",
     "test:backend/tests/integration/database/test_metric_library_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema",
+    "test:backend/tests/integration/database/test_decision_criteria_migration.py::test_the_experiment_routes_answer_500_and_the_sdk_routes_are_answered_on_the_downgraded_schema",
 ]
 
 [[unit]]
@@ -2288,19 +2289,11 @@ by = [
 
 [[unit]]
 text = "Once the downgrade has committed, this release answers 500 to every request that reads an experiment, until the API is rolled back: assignment, event tracking that names an experiment, the experiment list, reading, creating, changing, pausing or cloning an experiment, and computing its results."
-count = 2
-by = [
-    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_this_release_answers_500_where_it_reads_an_experiment_on_the_downgraded_schema",
-    "test:backend/tests/integration/database/test_decision_criteria_migration.py::test_this_release_answers_500_where_it_reads_an_experiment_on_the_downgraded_schema",
-]
+by = ["test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_this_release_answers_500_where_it_reads_an_experiment_on_the_downgraded_schema"]
 
 [[unit]]
 text = "Flag evaluation and the ruleset are still answered."
-count = 2
-by = [
-    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_this_release_answers_500_where_it_reads_an_experiment_on_the_downgraded_schema",
-    "test:backend/tests/integration/database/test_decision_criteria_migration.py::test_this_release_answers_500_where_it_reads_an_experiment_on_the_downgraded_schema",
-]
+by = ["test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_this_release_answers_500_where_it_reads_an_experiment_on_the_downgraded_schema"]
 
 [[unit]]
 text = "After a downgrade that also undoes t2014_flag_prerequisites, one to 0.49.0's heads among them, they answer 500 too."
@@ -4027,7 +4020,11 @@ by = [
 
 [[unit]]
 text = "Assignment, event tracking, flag evaluation and the ruleset are still answered."
-by = ["test:backend/tests/integration/database/test_metric_library_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema"]
+count = 2
+by = [
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema",
+    "test:backend/tests/integration/database/test_decision_criteria_migration.py::test_the_experiment_routes_answer_500_and_the_sdk_routes_are_answered_on_the_downgraded_schema",
+]
 
 [[unit]]
 text = "Past t2598_decision_criteria it first runs that revision's downgrade, which drops experiments.decision_criteria and experiments.decision_record: every experiment's decision criteria and every recorded decision (see t2598_decision_criteria)."
@@ -4050,13 +4047,6 @@ by = [
     "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
     "test:backend/tests/integration/database/test_decision_criteria_migration.py::test_a_read_of_experiments_waits_through_a_later_wait_of_one_downgrade_run",
     "test:backend/tests/unit/db/test_decision_criteria_revision.py::test_the_bound_is_half_a_second_and_the_declared_one",
-]
-
-[[unit]]
-text = "From a release that carries t2598_decision_criteria, whose downgrade runs first in the same run, assignment and event tracking that names an experiment answer 500 too."
-by = [
-    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
-    "test:backend/tests/integration/database/test_decision_criteria_migration.py::test_this_release_answers_500_where_it_reads_an_experiment_on_the_downgraded_schema",
 ]
 
 [[unit]]

@@ -60,6 +60,19 @@ VARIANTS_WITHOUT_VISUAL_CHANGES = joinedload(Experiment.variants).defer(
 LAZY_VARIANTS_WITHOUT_VISUAL_CHANGES = defaultload(Experiment.variants).defer(
     Variant.visual_changes
 )
+#: An experiment's decision criteria and its recorded decision (#2598), which
+#: no assignment or event reads: left out, beside ``WITHOUT_VISUAL_CONFIG``, of
+#: every experiment row the assignment and tracking paths load. So those paths
+#: run the statements they ran before the two columns existed, and they still
+#: answer while this release meets a database downgraded below the revision
+#: that adds them. ``raiseload``: a read of either on those paths raises
+#: instead of loading it. ``mutual_exclusion_service`` writes the same two
+#: options for the rows it loads for an assignment (it cannot import them from
+#: here: this module imports it).
+WITHOUT_DECISION_COLUMNS = (
+    defer(Experiment.decision_criteria, raiseload=True),
+    defer(Experiment.decision_record, raiseload=True),
+)
 
 # Eligibility reasons returned by ``assign_user`` / ``check_eligibility``.
 REASON_ASSIGNED = "assigned"
@@ -221,7 +234,11 @@ class AssignmentService:
         # Get experiment with variants
         experiment = (
             self.db.query(Experiment)
-            .options(VARIANTS_WITHOUT_VISUAL_CHANGES, WITHOUT_VISUAL_CONFIG)
+            .options(
+                VARIANTS_WITHOUT_VISUAL_CHANGES,
+                WITHOUT_VISUAL_CONFIG,
+                *WITHOUT_DECISION_COLUMNS,
+            )
             .filter(Experiment.id == experiment_id)
             .first()
         )

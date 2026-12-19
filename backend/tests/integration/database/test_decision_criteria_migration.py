@@ -40,7 +40,9 @@ the modules head), in each profile, and run the documented commands. Then:
    and an upgrade afterwards adds both columns empty;
 8. offline (``--sql``), both directions refuse and emit no DDL;
 9. this release, still running against the downgraded schema, answers 500 to
-   what reads an experiment row, assignment and tracking among them, and flag
+   what loads every column of an experiment (the experiment routes and the
+   results), and assignment (one user, a batch, a new user placed through a
+   mutual exclusion group), event tracking (one event, a batch), flag
    evaluation and the ruleset are still answered, whether the run undoes this
    revision alone or ``t2213_metric_library`` too;
 10. ``alembic heads`` names exactly this revision and the modules head.
@@ -1044,8 +1046,8 @@ def _started_experiment(tree, schema: str, tmp_path, headers: dict) -> dict:
     return {"id": created["id"], "key": body["key"], "event": f"purchase_{suffix}"}
 
 
-#: What this release answers ``500`` to on the downgraded schema: everything
-#: that loads an experiment row, which selects the dropped columns.
+#: What this release answers ``500`` to on the downgraded schema: what loads
+#: every column of an experiment, the dropped columns among them.
 FAILING = [
     "the experiments",
     "one experiment",
@@ -1054,23 +1056,58 @@ FAILING = [
     "change it",
     "pause it",
     "clone it",
+]
+#: And what it still answers: assignment and event tracking leave both columns
+#: out of every experiment row they load (``WITHOUT_DECISION_COLUMNS``), the
+#: rows a new user's place in a mutual exclusion group is chosen from
+#: included; flag evaluation and the ruleset load none.
+ANSWERED = [
     "assign",
     "track",
+    "track a batch",
+    "assign a new user in its group",
+    "assign a batch",
+    "evaluate",
+    "ruleset",
 ]
-#: And what it still answers: nothing it reads is an experiment row.
-ANSWERED = ["evaluate", "ruleset"]
+
+
+def _in_a_group(engine, schema: str, experiment_id: str) -> None:
+    """Put the experiment alone in an active mutual exclusion group that takes
+    every user, so a new user's assignment reads the group's experiments
+    (``MutualExclusionService``) before it places the user in this one."""
+    group_id = str(uuid.uuid4())
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                f'INSERT INTO "{schema}".mutual_exclusion_groups (id, name, '
+                "traffic_allocation, status, created_at, updated_at) VALUES "
+                "(:id, :name, 1.0, 'ACTIVE', now(), now())"
+            ),
+            {"id": group_id, "name": f"decision-group-{group_id[:8]}"},
+        )
+        conn.execute(
+            text(
+                f'UPDATE "{schema}".{TABLE} SET mutual_exclusion_group_id = '
+                ":group_id WHERE id = :id"
+            ),
+            {"group_id": group_id, "id": experiment_id},
+        )
 
 
 @pytest.mark.regression
 @pytest.mark.parametrize("target", [PARENT, BELOW_THE_PARENT])
-def test_this_release_answers_500_where_it_reads_an_experiment_on_the_downgraded_schema(
+def test_the_experiment_routes_answer_500_and_the_sdk_routes_are_answered_on_the_downgraded_schema(
     target, test_db, scratch_schema, tmp_path
 ):
-    """Why the database-first rollback's paragraphs name what fails: until
-    every task of this release is replaced, every statement that loads an
-    experiment selects the columns the downgrade dropped. That includes the SDK
-    routes that read one, assignment and event tracking; flag evaluation and
-    the ruleset read none, and are answered. The same holds for a run to
+    """Why the database-first rollback's paragraphs name what fails, and what
+    does not: until every task of this release is replaced, every statement
+    that loads every column of an experiment selects the columns the downgrade
+    dropped. Assignment and event tracking load the experiment without them,
+    on every path asked here: one user (a sticky answer after the downgrade), a
+    new user placed through the experiment's mutual exclusion group, a batch of
+    new users, one event and a batch of events. Flag evaluation and the ruleset
+    load none. All of those are answered. The same holds for a run to
     ``t2217_alert_hooks``, which also undoes ``t2213_metric_library``: the
     sentence its sections carry for a release that carries this revision."""
     tree = _at_this_revision(test_db, CORE, scratch_schema, tmp_path)
@@ -1080,7 +1117,13 @@ def test_this_release_answers_500_where_it_reads_an_experiment_on_the_downgraded
     sdk = {"X-API-Key": key}
     _insert_flag(test_db, scratch_schema, "decision-flag")
     running = _started_experiment(tree, scratch_schema, tmp_path, signed_in)
+    _in_a_group(test_db, scratch_schema, running["id"])
     experiment = f"/api/v1/experiments/{running['id']}"
+    event = {
+        "experiment_key": running["key"],
+        "user_id": "u1",
+        "event_type": running["event"],
+    }
     requests = {
         "the experiments": ["GET", "/api/v1/experiments/", signed_in, None],
         "one experiment": ["GET", experiment, signed_in, None],
@@ -1096,21 +1139,25 @@ def test_this_release_answers_500_where_it_reads_an_experiment_on_the_downgraded
             sdk,
             {"experiment_key": running["key"], "user_id": "u1"},
         ],
-        "track": [
-            "POST",
-            "/api/v1/tracking/track",
-            sdk,
-            {
-                "experiment_key": running["key"],
-                "user_id": "u1",
-                "event_type": running["event"],
-            },
-        ],
+        "track": ["POST", "/api/v1/tracking/track", sdk, event],
+        "track a batch": ["POST", "/api/v1/tracking/batch", sdk, {"events": [event]}],
         "evaluate": _evaluate("decision-flag", "u1", key),
         "ruleset": ["GET", "/api/v1/sdk/ruleset", sdk, None],
     }
     # Asked after the downgrade only: each would change what the others ask.
     once = {
+        "assign a new user in its group": [
+            "POST",
+            "/api/v1/tracking/assign",
+            sdk,
+            {"experiment_key": running["key"], "user_id": "u2"},
+        ],
+        "assign a batch": [
+            "POST",
+            "/api/v1/tracking/assign/batch",
+            sdk,
+            {"experiment_key": running["key"], "users": [{"user_id": "u3"}]},
+        ],
         "create an experiment": [
             "POST",
             "/api/v1/experiments/",
@@ -1141,6 +1188,15 @@ def test_this_release_answers_500_where_it_reads_an_experiment_on_the_downgraded
         **dict.fromkeys(FAILING, 500),
         **dict.fromkeys(ANSWERED, 200),
     }
+    # A batch lists an event it could not store and still answers 200.
+    for asked in (before, after):
+        batch = asked["track a batch"][1]
+        assert (batch["success_count"], batch["failure_count"]) == (1, 0), batch
+    # Each new user is placed: the group's experiments were read for them.
+    placed = after["assign a new user in its group"][1]
+    assert (placed["assigned"], placed["reason"]) == (True, "assigned"), placed
+    (placed,) = after["assign a batch"][1]["assignments"]
+    assert (placed["assigned"], placed["reason"]) == (True, "assigned"), placed
 
 
 # ---------------------------------------------------------------------------

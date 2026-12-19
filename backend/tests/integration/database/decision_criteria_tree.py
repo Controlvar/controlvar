@@ -3,9 +3,12 @@ that copy this tree and take it out to stand for the release before it.
 
 ``t2598_decision_criteria``'s file, and ``Experiment.decision_criteria`` and
 ``Experiment.decision_record`` with their comment. Without them the copy names
-neither column in any statement, as the release before them did. Nothing else
-in the application names either column yet
-(``test_decision_columns_have_no_reader.py``).
+neither column in any statement, as the release before them did. Besides
+those, only the assignment and tracking paths' deferrals of the two columns
+name them (``WITHOUT_DECISION_COLUMNS`` in ``assignment_service.py``, and
+``_WITHOUT_DECISION_COLUMNS`` in ``mutual_exclusion_service.py``;
+``test_decision_columns_have_no_reader.py``): each is emptied, so every query
+that spreads it takes the options it took before the columns existed.
 
 Each pattern is a whole statement and is found exactly once; if one is not
 found, the test that uses this says so rather than testing the wrong tree.
@@ -30,6 +33,18 @@ ADDED = {
         ),
     ),
 }
+#: The deferrals: each tuple of two ``defer(..., raiseload=True)`` options
+#: becomes an empty tuple, which a query's ``*`` spreads to nothing.
+DEFERRED = re.compile(
+    r"(?m)^(_?WITHOUT_DECISION_COLUMNS) = \(\n"
+    r"    defer\(Experiment\.decision_criteria, raiseload=True\),\n"
+    r"    defer\(Experiment\.decision_record, raiseload=True\),\n"
+    r"\)\n"
+)
+DEFERRING = (
+    ("services", "assignment_service.py"),
+    ("services", "mutual_exclusion_service.py"),
+)
 
 #: What names either column, as the no-reader scan reads it.
 NAME = re.compile(r"decision_(?:criteria|record)", re.IGNORECASE)
@@ -59,6 +74,11 @@ def without_the_decision_columns(tree: Path) -> None:
         for addition in additions:
             source, found = addition.subn("", source)
             assert found == 1, f"{found} matches of {addition.pattern}: update it"
+        module.write_text(source, encoding="utf-8")
+    for parts in DEFERRING:
+        module = app.joinpath(*parts)
+        source, found = DEFERRED.subn(r"\1 = ()\n", module.read_text(encoding="utf-8"))
+        assert found == 1, f"{found} deferrals in {module.name}: update the pattern"
         module.write_text(source, encoding="utf-8")
     left = _naming(app)
     assert left == LEFT, f"the copy still names a column in {sorted(left - LEFT)}"
