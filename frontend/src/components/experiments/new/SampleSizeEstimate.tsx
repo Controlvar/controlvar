@@ -385,6 +385,7 @@ export function SampleSizeEstimate({
           type="button"
           onClick={calculate}
           aria-disabled={loading ? true : undefined}
+          aria-busy={loading}
           className="px-4 py-2 rounded-lg border border-blue-600 text-sm font-medium text-blue-700 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-600 aria-disabled:opacity-50"
           data-testid="estimate-calculate"
         >

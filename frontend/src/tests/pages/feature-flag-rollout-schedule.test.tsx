@@ -1564,6 +1564,9 @@ describe('a stage row wraps instead of overflowing a phone', () => {
     for (const row of rows) {
       expect(row).toHaveClass('flex', 'flex-wrap');
       expect(row.children).toHaveLength(2);
+      // The left text takes the room the badges leave and wraps inside its own
+      // cell; only when it cannot shrink below its basis do the badges go below.
+      expect(row.children[0]).toHaveClass('min-w-0', 'flex-1', 'basis-48');
     }
   });
 });
