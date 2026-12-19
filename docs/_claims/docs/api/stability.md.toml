@@ -2471,3 +2471,19 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "PUT /api/v1/experiments/{experiment_id} | #2532 | Once an experiment has left draft (it is active, paused, completed or archived), a request that includes optimization_type answers 400 and changes nothing, for every role, a superuser included; a superuser's detail is Cannot update optimization_type for experiments in <status> status, as for variants, metrics, balance_within and the analysis settings. The refusal is on presence: the stored value sent back is refused, and so is a body that sends it with another change, such as a new name. Before, a superuser's such request answered 200, or 422 when the result was a bandit with a metric guardrail or a bandit balanced within groups; anyone else already got Cannot update experiments in <status> status, and still does. A draft takes any value as before. To use another algorithm for an experiment that has left draft, clone it with POST /api/v1/experiments/{experiment_id}/clone: the copy is a new experiment, a draft, and takes it. The OpenAPI document changes only in descriptions: of optimization_type in ExperimentUpdate, and of the update operation. See Updating an experiment."
+by = [
+    "test:backend/tests/integration/api/test_experiment_optimization_type_fixed.py::test_a_superuser_cannot_change_the_optimization_type_once_out_of_draft",
+    "test:backend/tests/integration/api/test_experiment_optimization_type_fixed.py::test_sending_back_the_stored_optimization_type_is_refused_too",
+    "test:backend/tests/integration/api/test_experiment_optimization_type_fixed.py::test_a_rename_sent_with_the_optimization_type_is_refused_and_not_stored",
+    "test:backend/tests/integration/api/test_experiment_optimization_type_fixed.py::test_a_developer_meets_the_refusal_of_every_change_outside_draft_first",
+    "test:backend/tests/integration/api/test_experiment_optimization_type_fixed.py::test_a_draft_still_takes_any_optimization_type",
+    "test:backend/tests/integration/api/test_experiment_optimization_type_fixed.py::test_a_clone_of_a_running_experiment_takes_a_new_optimization_type_as_a_draft",
+    "test:backend/tests/integration/api/test_guardrail_writes.py::test_a_superuser_cannot_make_a_running_guarded_experiment_a_bandit",
+    "test:backend/tests/integration/api/test_balance_within_api.py::test_a_bandit_sent_to_an_active_balanced_experiment_is_refused",
+    "test:backend/tests/unit/api/test_experiment_update_fields_classified.py::test_the_fixed_fields_are_exactly_the_routes_list",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

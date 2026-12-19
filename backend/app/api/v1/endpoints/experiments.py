@@ -165,14 +165,18 @@ COVERAGE_EDITABLE_STATUSES = frozenset(
 #: value or null sent back is refused too, with "Cannot update <field> for
 #: experiments in <status> status" naming the first match in this order. The
 #: variants and metrics, how the results are judged (#580), which users share
-#: a group's blocks (#448: decided before the first one is assigned), and how
+#: a group's blocks (#448: decided before the first one is assigned), how
 #: the results are analysed: CUPED, sequential testing and Bayesian analysis,
-#: each switch with its config (#848), and a visual experiment's pages and
-#: goals (#1545). ``balance_within`` precedes #848's five, and ``visual_config``
-#: comes last, so a request this check refused before keeps the field its
-#: detail names. ``start_date`` and ``end_date`` are not fields of ``ExperimentUpdate``,
-#: so the schema drops them and they never match here; a body naming them
-#: changes nothing. Every request field is classified against this list by
+#: each switch with its config (#848), a visual experiment's pages and goals
+#: (#1545), and how traffic is allocated (#2532): a switch between a fixed
+#: split and a bandit changes who sees what, and a bandit's results carry no
+#: sample-ratio check. ``balance_within`` precedes #848's five, and
+#: ``visual_config`` then ``optimization_type`` come after them, each appended
+#: last when it was fixed, so a request this check refused before keeps the
+#: field its detail names. ``start_date`` and ``end_date`` are not fields of
+#: ``ExperimentUpdate``, so the schema drops them and they never match here; a
+#: body naming them changes nothing. Every request field is classified against
+#: this list by
 #: ``backend/tests/unit/api/test_experiment_update_fields_classified.py``.
 FIXED_AFTER_DRAFT = (
     "variants",
@@ -188,6 +192,7 @@ FIXED_AFTER_DRAFT = (
     "bayesian_enabled",
     "bayesian_config",
     "visual_config",
+    "optimization_type",
 )
 
 #: An experiment's status changes only through the lifecycle endpoints, which
@@ -578,12 +583,14 @@ def _refuse_guardrail_on_bandit_update(
     db: Session, experiment: Experiment, experiment_in: ExperimentUpdate, fields_sent
 ) -> None:
     """Refuse an update whose result is a bandit experiment with a metric
-    guardrail (#2218), whatever the experiment's status: a bandit sent to an
-    experiment whose stored metrics have one (422 at ``optimization_type``),
-    or metrics with one sent to a bandit (422 at the first one's
-    ``guardrail``). The result is what the request sent, and what is stored
-    for what it left out. Only a request that sends ``metrics`` or
-    ``optimization_type`` is judged."""
+    guardrail (#2218): a bandit sent to an experiment whose stored metrics
+    have one (422 at ``optimization_type``), or metrics with one sent to a
+    bandit (422 at the first one's ``guardrail``). The result is what the
+    request sent, and what is stored for what it left out. Only a request
+    that sends ``metrics`` or ``optimization_type`` is judged. Both are in
+    ``FIXED_AFTER_DRAFT``, whose 400 comes first outside draft, so this
+    answers on a draft only; it does not read the status itself, as a second
+    line of defence."""
     if not fields_sent & {"metrics", "optimization_type"}:
         return
     if "optimization_type" in fields_sent:
@@ -1286,6 +1293,10 @@ async def update_experiment(
       value equals the stored one or is null. To change one on a running
       experiment, clone it (`POST /api/v1/experiments/{id}/clone`, a draft
       copy) and set it on the copy.
+    - `optimization_type`: if experiment is in DRAFT status, for every role
+      including superusers. Outside DRAFT a request that includes it is
+      refused, even when the value equals the stored one; clone the
+      experiment to change it.
     - Targeting (`targeting_rules`): while the experiment is DRAFT or PAUSED,
       for every role including superusers. On a PAUSED experiment it must be
       the only field in the request. On an ACTIVE, COMPLETED or ARCHIVED
@@ -1327,7 +1338,8 @@ async def update_experiment(
             a PAUSED experiment; `coverage_percentage` on a COMPLETED or
             ARCHIVED experiment, with other fields on an ACTIVE or PAUSED
             one, or lower than the stored value there; variants, metrics,
-            `balance_within` or an analysis setting outside DRAFT
+            `balance_within`, an analysis setting or `optimization_type`
+            outside DRAFT
         HTTPException 404: If the experiment doesn't exist
         HTTPException 422: If `targeting_rules` is not a valid rule set,
             `status` differs from the experiment's current status, the
@@ -1348,7 +1360,7 @@ async def update_experiment(
             a result in which page changes sit on the control or on an
             experiment without `visual_config`, a goal's event_name is no
             metric's, or a split URL experiment has `visual_config`.
-            Also (#2218), in any status: a request sending `metrics` or
+            Also (#2218), on a draft: a request sending `metrics` or
             `optimization_type` whose result is a bandit experiment with a
             metric guardrail.
 
@@ -1498,8 +1510,9 @@ async def _apply_experiment_update(
         # For non-draft experiments, refuse FIXED_AFTER_DRAFT. This runs after
         # the superuser passes the guard above, so it binds every role: once
         # an experiment leaves draft, nobody changes how its results are
-        # judged or analysed (#580, #848). It works on presence, so re-sending
-        # the stored value, or null, is refused too.
+        # judged or analysed (#580, #848) or how its traffic is allocated
+        # (#2532). It works on presence, so re-sending the stored value, or
+        # null, is refused too.
         _refuse_fields_fixed_after_draft(experiment, update_data)
 
         # A request that sends visual_config reads the row again, for update,
@@ -1542,8 +1555,10 @@ async def _apply_experiment_update(
         # and its shares are multiples of 5 (#448), on the result too.
         _refuse_unbalanceable_update(experiment, experiment_in, fields_sent)
 
-        # A bandit has no metric guardrail (#2218), whatever the status: the
-        # superuser reaches here on an active experiment too.
+        # A bandit has no metric guardrail (#2218). Outside draft the
+        # superuser reaches here too, but a request sending `metrics` or
+        # `optimization_type` was refused above (FIXED_AFTER_DRAFT), so this
+        # answers on a draft only.
         _refuse_guardrail_on_bandit_update(db, experiment, experiment_in, fields_sent)
 
         # Every segment a draft is set to balance within exists and is

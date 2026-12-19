@@ -513,7 +513,16 @@ NAMED_IN_ORDER = (
     "sequential_testing_config",
     "bayesian_enabled",
     "bayesian_config",
+    "optimization_type",
 )
+
+
+def _optimization_type(test_db, experiment_id: str) -> Any:
+    with test_db.connect() as conn:
+        return conn.execute(
+            text(f"SELECT optimization_type FROM {SCHEMA}.experiments WHERE id = :id"),
+            {"id": experiment_id},
+        ).scalar_one()
 
 
 @pytest.mark.regression
@@ -540,6 +549,7 @@ def test_a_body_naming_every_fixed_field_is_refused_naming_each_in_the_routes_or
         "confidence_level": 0.9,
         "balance_within": TIER,
         **CHANGES,
+        "optimization_type": "ucb1",
     }
     assert set(body) == set(NAMED_IN_ORDER)
 
@@ -556,3 +566,4 @@ def test_a_body_naming_every_fixed_field_is_refused_naming_each_in_the_routes_or
     assert tuple(named) == NAMED_IN_ORDER
     assert _raw(test_db, created["id"]) == before
     assert _balance_within(test_db, created["id"]) is None
+    assert _optimization_type(test_db, created["id"]) == "fixed"

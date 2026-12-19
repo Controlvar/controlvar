@@ -53,7 +53,8 @@ curl -s localhost:8000/api/v1/auth/me -H "Authorization: Bearer $TOKEN" | jq .ro
 It prints `"ADMIN"`.
 
 Set `optimization_type` to one of `thompson_sampling`, `ucb1` or `epsilon_greedy` when you
-create the experiment. The bandit counts a conversion as an event matching the experiment's primary
+create the experiment. It cannot be changed once the experiment leaves draft; clone the
+experiment to change it. The bandit counts a conversion as an event matching the experiment's primary
 metric. This saves the experiment's id in `$EXP_ID`:
 
 ```{.bash exec}

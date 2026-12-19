@@ -40,6 +40,7 @@ FIXED = frozenset(
         "bayesian_enabled",
         "bayesian_config",
         "visual_config",
+        "optimization_type",
     }
 )
 
@@ -56,11 +57,9 @@ EDITABLE = {
         "people already assigned keep their variant"
     ),
     "experiment_type": (
-        "not one of the analysis settings #848 fixes; a change to split_url is "
-        "held to the variants (#393)"
-    ),
-    "optimization_type": (
-        "out of scope of #848: how traffic is allocated, not how the results are judged"
+        "not one of the analysis settings #848 fixes, and not how traffic is "
+        "allocated: routing and the sample-ratio check read optimization_type "
+        "(#2532); a change to split_url is held to the variants (#393)"
     ),
     "split_url_config": (
         "out of scope of #848 (#1560): where each variant's visitors are sent"
@@ -86,8 +85,8 @@ NEVER_WRITTEN = {
 
 #: The list's order decides which field the 400 names when a body sends
 #: several: #580's six, then #448's balance_within, then #848's five, then
-#: #1545's visual_config, so a request refused before keeps the field its
-#: detail names.
+#: #1545's visual_config, then #2532's optimization_type, so a request refused
+#: before keeps the field its detail names.
 ROUTE_ORDER = (
     "variants",
     "metrics",
@@ -102,6 +101,7 @@ ROUTE_ORDER = (
     "bayesian_enabled",
     "bayesian_config",
     "visual_config",
+    "optimization_type",
 )
 
 NOT_FIELDS = ("start_date", "end_date")

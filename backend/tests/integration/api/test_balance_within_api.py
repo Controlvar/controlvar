@@ -9,11 +9,12 @@ request gets its own session on the test database.
   R13, a setting naming nothing, an unknown key), a segment that does not
   exist, is archived or inactive, or has rules that are not valid (on create
   and on a draft's ``PUT``; clone answers 409), and the experiment's (R6 for
-  a bandit in either order and at any status, R10 for a split not in steps of
-  5, R12 for a split URL experiment, which holds in a core build). On an
-  ACTIVE or PAUSED experiment the setting is locked for every role, the
-  superuser included (R7), and ``/start`` refuses an experiment stored past
-  the checks.
+  a bandit in either order on a draft, R10 for a split not in steps of 5,
+  R12 for a split URL experiment, which holds in a core build). On an ACTIVE
+  or PAUSED experiment the setting is locked for every role, the superuser
+  included (R7), and so is ``optimization_type`` (#2532), so a bandit sent to
+  an ACTIVE balanced experiment gets that 400 before R6; ``/start`` refuses
+  an experiment stored past the checks.
 * A clone balances within the same groups, with a block-order key of its own,
   and its groups start from their first place.
 * The block-order key is never answered: no body of the experiment, tracking,
@@ -760,16 +761,22 @@ def _started(client, headers, **kwargs) -> Dict[str, Any]:
 def test_a_bandit_sent_to_an_active_balanced_experiment_is_refused(
     client, developer, superuser, session_factory
 ):
-    """At any status: the superuser may change ``optimization_type`` after
-    draft, and still cannot make a balanced experiment a bandit."""
+    """A superuser passes the state guard, and ``optimization_type`` is fixed
+    after draft (#2532): the field's 400 comes before the balance's 422 (R6),
+    and the experiment stays a balanced fixed split."""
     started = _started(client, developer)
     response = client.put(
         f"{EXPERIMENTS}/{started['id']}",
         json={"optimization_type": "thompson_sampling"},
         headers=superuser,
     )
-    _refusal(response, ["body", "balance_within"], R6)
-    assert _stored(session_factory, started["id"]).optimization_type == "fixed"
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == (
+        "Cannot update optimization_type for experiments in active status"
+    )
+    stored = _stored(session_factory, started["id"])
+    assert stored.optimization_type == "fixed"
+    assert stored.balance_within == TIER
 
 
 @pytest.mark.regression

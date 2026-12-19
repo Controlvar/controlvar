@@ -14,9 +14,10 @@ is written by every writer of a metric and read back by every answer:
 * a visual draft's ``design_etag`` moves when its guardrail does.
 
 Each refusal is a 422 with one fixed sentence at the field: ``roll_back``,
-a revenue, count, duration or custom metric's ``pause``, a bandit (on create
-and on any update that sends ``metrics`` or ``optimization_type``, whatever
-the status), out-of-range numbers and anything but a number (``true``,
+a revenue, count, duration or custom metric's ``pause``, a bandit (on create,
+or on a draft's update that sends ``metrics`` or ``optimization_type``: both
+are fixed after draft, so outside it a superuser gets their 400 first),
+out-of-range numbers and anything but a number (``true``,
 ``1000.0`` and ``"1000"`` as ``min_users``), and none of them repeats what
 was sent. ADMIN and DEVELOPER set guardrails, ANALYST and VIEWER cannot, and
 once the experiment leaves draft nobody changes them.
@@ -594,8 +595,9 @@ def test_a_bandit_cannot_have_a_guardrail(client, db_session, developer):
 def test_a_superuser_cannot_make_a_running_guarded_experiment_a_bandit(
     client, db_session, developer
 ):
-    """``optimization_type`` is not fixed after draft, and a superuser passes
-    the state guard: the refusal is the result's, whatever the status."""
+    """A superuser passes the state guard, and ``optimization_type`` is fixed
+    after draft (#2532): the field's 400 comes before the guardrail's 422,
+    and nothing is written."""
     superuser = make_user(db_session, UserRole.ADMIN, superuser=True, tag=TAG)
     guarded = _create(client, developer, _metric("Checkout", GUARDRAIL))
     _set_status(db_session, guarded["id"], ExperimentStatus.ACTIVE)
@@ -604,7 +606,11 @@ def test_a_superuser_cannot_make_a_running_guarded_experiment_a_bandit(
         json={"optimization_type": "thompson_sampling"},
         headers=auth(superuser),
     )
-    _bandit_refusal(refused, ["body", "optimization_type"])
+    assert refused.status_code == 400, refused.text
+    assert refused.json()["detail"] == (
+        "Cannot update optimization_type for experiments in active status"
+    )
+    assert _stored(db_session, guarded["id"]) == {"Checkout": (2.0, "pause", 500)}
     session = _session(db_session)
     try:
         stored = session.get(Experiment, uuid.UUID(guarded["id"]))
