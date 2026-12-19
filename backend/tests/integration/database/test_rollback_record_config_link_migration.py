@@ -49,7 +49,10 @@ pytestmark = [pytest.mark.integration]
 #: This revision, and the core revision it extends.
 REVISION = "4c2c09a2b3e8"
 PREVIOUS_CORE_HEAD = "37dcb2969766"
-#: The core head of this tree: ``t2213_metric_library`` (#2213), whose downgrade
+#: The core head of this tree: ``t2598_decision_criteria`` (#2598), whose
+#: downgrade drops ``experiments.decision_criteria`` and
+#: ``experiments.decision_record``, after ``t2213_metric_library`` (#2213),
+#: whose downgrade
 #: drops ``metrics.library_metric_id`` and ``library_metrics``, after
 #: ``t2217_alert_hooks`` (#2217), whose downgrade
 #: drops ``alert_hooks``, after ``t2218_guardrails`` (#2218), whose downgrade
@@ -65,7 +68,7 @@ PREVIOUS_CORE_HEAD = "37dcb2969766"
 #: ``t1812_user_totp`` (#1812), ``4955571d232c`` (#1545),
 #: ``c448_balance_within`` (#448), ``7b6b4b4fe246`` (#1528), ``85dd4796bb8b``
 #: (#1543) and ``607c51a59bf5`` (#1497), the revision after this one.
-CORE_HEAD = "t2213_metric_library"
+CORE_HEAD = "t2598_decision_criteria"
 MODULES_HEAD = tree_profiles.MODULES_HEAD
 #: The rows of a database at this revision, before the next one is applied.
 AT_REVISION_ROWS = {

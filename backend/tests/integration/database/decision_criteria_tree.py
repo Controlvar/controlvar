@@ -1,0 +1,64 @@
+"""What the decision criteria columns add to the code (#2598), for the tests
+that copy this tree and take it out to stand for the release before it.
+
+``t2598_decision_criteria``'s file, and ``Experiment.decision_criteria`` and
+``Experiment.decision_record`` with their comment. Without them the copy names
+neither column in any statement, as the release before them did. Nothing else
+in the application names either column yet
+(``test_decision_columns_have_no_reader.py``).
+
+Each pattern is a whole statement and is found exactly once; if one is not
+found, the test that uses this says so rather than testing the wrong tree.
+Then the copy's ``backend/app`` is read: no file may name either column. No
+git: a copy made by ``scripts/core_build.sh`` has no ``.git``.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+REVISION = "t2598_decision_criteria"
+
+#: The files under ``backend/app``: what is removed from each.
+ADDED = {
+    ("models", "experiment.py"): (
+        re.compile(
+            r"(?ms)^    # #2598: how the experiment is to be judged.*?"
+            r"^    decision_criteria = Column\(JSONB, nullable=True\)\n"
+            r"    decision_record = Column\(JSONB, nullable=True\)\n\n"
+        ),
+    ),
+}
+
+#: What names either column, as the no-reader scan reads it.
+NAME = re.compile(r"decision_(?:criteria|record)", re.IGNORECASE)
+#: The files under ``backend/app`` of the copy that still name a column: none.
+LEFT: set = set()
+
+
+def _naming(app: Path) -> set:
+    return {
+        path.relative_to(app).as_posix()
+        for path in app.rglob("*")
+        if path.is_file()
+        and path.suffix in (".py", ".json", ".sql")
+        and NAME.search(path.read_text(encoding="utf-8", errors="replace"))
+    }
+
+
+def without_the_decision_columns(tree: Path) -> None:
+    """Remove the revision and the two model columns from the copy at *tree*,
+    then check that nothing but ``LEFT`` names either column."""
+    app = tree / "backend" / "app"
+    (revision_file,) = (app / "db" / "migrations" / "versions").glob(f"{REVISION}_*.py")
+    revision_file.unlink()
+    for parts, additions in ADDED.items():
+        module = app.joinpath(*parts)
+        source = module.read_text(encoding="utf-8")
+        for addition in additions:
+            source, found = addition.subn("", source)
+            assert found == 1, f"{found} matches of {addition.pattern}: update it"
+        module.write_text(source, encoding="utf-8")
+    left = _naming(app)
+    assert left == LEFT, f"the copy still names a column in {sorted(left - LEFT)}"

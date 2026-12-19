@@ -43,7 +43,10 @@ pytestmark = [pytest.mark.integration]
 #: This revision, and the core revision it extends.
 REVISION = "37dcb2969766"
 PREVIOUS_CORE_HEAD = "d29a479daafe"
-#: The core head of this tree: ``t2213_metric_library`` (#2213), whose downgrade
+#: The core head of this tree: ``t2598_decision_criteria`` (#2598), whose
+#: downgrade drops ``experiments.decision_criteria`` and
+#: ``experiments.decision_record``, after ``t2213_metric_library`` (#2213),
+#: whose downgrade
 #: drops ``metrics.library_metric_id`` and ``library_metrics``, after
 #: ``t2217_alert_hooks`` (#2217), whose downgrade
 #: drops ``alert_hooks``, after ``t2218_guardrails`` (#2218), whose downgrade
@@ -60,7 +63,7 @@ PREVIOUS_CORE_HEAD = "d29a479daafe"
 #: ``c448_balance_within`` (#448), ``7b6b4b4fe246`` (#1528), ``85dd4796bb8b``
 #: (#1543), ``607c51a59bf5`` (#1497) and ``4c2c09a2b3e8`` (#1206), the revision
 #: after this one.
-CORE_HEAD = "t2213_metric_library"
+CORE_HEAD = "t2598_decision_criteria"
 #: Tables that a later core revision's downgrade drops: a downgrade from the
 #: head to this test's target unapplies those revisions too.
 #: ``85dd4796bb8b`` (#1543) drops ``event_dedup_keys``; ``7b6b4b4fe246``

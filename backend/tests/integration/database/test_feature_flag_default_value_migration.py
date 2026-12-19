@@ -62,10 +62,11 @@ PREVIOUS_CORE_HEAD = "d12cbd384bbe"
 #: ``t2014_flag_prerequisites`` (flag prerequisites),
 #: ``t1932_experiment_coverage`` (experiment coverage),
 #: ``t2218_guardrails`` (guardrails), ``t2217_alert_hooks`` (alert
-#: hooks) and ``t2213_metric_library`` (the metric library) find their
+#: hooks), ``t2213_metric_library`` (the metric library) and
+#: ``t2598_decision_criteria`` (decision criteria) find their
 #: objects already built by
 #: ``create_all`` and add none.
-CORE_HEAD = "t2213_metric_library"
+CORE_HEAD = "t2598_decision_criteria"
 #: Tables that a later core revision's downgrade drops: a downgrade from the
 #: head to this test's target unapplies those revisions too.  ``d29a479daafe``
 #: (#445) drops ``holdout_population``; ``37dcb2969766`` (#440) drops

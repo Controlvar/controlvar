@@ -138,7 +138,10 @@ pytestmark = [pytest.mark.integration]
 REVISION = "t2012_flag_split"
 PREVIOUS_CORE_HEAD = "t2011_flag_environments"
 RELEASED_CORE_HEAD = "t449_identity_aliases"
-#: The core head of this tree: ``t2213_metric_library`` (#2213), whose downgrade
+#: The core head of this tree: ``t2598_decision_criteria`` (#2598), whose
+#: downgrade drops ``experiments.decision_criteria`` and
+#: ``experiments.decision_record``, after ``t2213_metric_library`` (#2213),
+#: whose downgrade
 #: drops ``metrics.library_metric_id`` and ``library_metrics``, after
 #: ``t2217_alert_hooks`` (#2217), whose downgrade
 #: drops ``alert_hooks``, after ``t2218_guardrails`` (#2218), whose downgrade
@@ -150,7 +153,7 @@ RELEASED_CORE_HEAD = "t449_identity_aliases"
 #: drops ``flag_environment_policies`` and ``flag_approval_requests``, after
 #: ``t1934_metric_window`` (#1934), the revision after this one, whose
 #: downgrade drops ``metrics.conversion_window_hours``.
-CORE_HEAD = "t2213_metric_library"
+CORE_HEAD = "t2598_decision_criteria"
 MODULES_HEAD = tree_profiles.MODULES_HEAD
 
 PREVIOUS_ROWS = {

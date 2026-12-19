@@ -29,8 +29,8 @@ ALEMBIC_INI = REPO_ROOT / "backend" / "app" / "db" / "alembic.ini"
 CORE_VERSIONS = REPO_ROOT / "backend" / "app" / "db" / "migrations" / "versions"
 ENV_PY = REPO_ROOT / "backend" / "app" / "db" / "migrations" / "env.py"
 
-#: The core chain's head (#2213).
-CORE_HEAD = "t2213_metric_library"
+#: The core chain's head (#2598).
+CORE_HEAD = "t2598_decision_criteria"
 #: The modules branch's head.
 MODULES_HEAD = tree_profiles.MODULES_HEAD
 #: The revision 1ab99332f0ba's re-run recipe downgrades to, and what lies past it.
@@ -223,8 +223,12 @@ def test_past_1ab99332f0ba_its_rerun_downgrade_also_undoes_the_later_revisions()
     # And the alert hooks table's (#2217), which drops alert_hooks.
     assert "t2217_alert_hooks" in from_head
     # And the metric library's (#2213), which drops metrics.library_metric_id
-    # and library_metrics, first of all.
-    assert from_head[0] == "t2213_metric_library", from_head
+    # and library_metrics.
+    assert "t2213_metric_library" in from_head
+    # And the decision criteria's (#2598), which drops
+    # experiments.decision_criteria and experiments.decision_record, first of
+    # all.
+    assert from_head[0] == "t2598_decision_criteria", from_head
 
 
 def _bootstrap_url(env: dict[str, str]) -> str:

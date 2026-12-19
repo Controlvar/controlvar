@@ -56,8 +56,8 @@ pytestmark = [pytest.mark.integration, pytest.mark.requires_db]
 #: A new user's ``/tracking/assign``, with a context, and no active holdout.
 ASSIGN_NEW_USER = [
     ("SET search_path TO test_experimentation", "ff5c96ca3f3a2d4d"),
-    ("SELECT experiments", "72e71bb1d6fcf86d"),
-    ("SELECT experiments+variants", "44ddb2c8acbb4503"),
+    ("SELECT experiments", "dfd89ec85bace519"),
+    ("SELECT experiments+variants", "3536facca5c32f47"),
     ("SELECT identity_aliases", "057d9e83406ae342"),
     ("SELECT assignments", "9f4f07bfbdd34878"),
     ("SELECT global_holdouts", "0b4c48f8051086b3"),
@@ -67,22 +67,22 @@ ASSIGN_NEW_USER = [
     ("SELECT events", "dc44e28bf432a997"),
     ("SELECT assignments", "9f4f07bfbdd34878"),
     ("SELECT variants", "17dfe07abcf55f97"),
-    ("SELECT experiments", "76ee50d88a627550"),
+    ("SELECT experiments", "ccb37c4a256c4368"),
     ("SELECT variants", "ef2cccb95e119ad1"),
 ]
 
 #: The same user and context again: the stored variant, and one exposure.
 ASSIGN_STICKY_REPEAT = [
     ("SET search_path TO test_experimentation", "ff5c96ca3f3a2d4d"),
-    ("SELECT experiments", "72e71bb1d6fcf86d"),
-    ("SELECT experiments+variants", "44ddb2c8acbb4503"),
+    ("SELECT experiments", "dfd89ec85bace519"),
+    ("SELECT experiments+variants", "3536facca5c32f47"),
     ("SELECT identity_aliases", "057d9e83406ae342"),
     ("SELECT assignments", "9f4f07bfbdd34878"),
     ("SELECT assignments", "9f4f07bfbdd34878"),
     ("SELECT variants", "17dfe07abcf55f97"),
     ("INSERT events", "19bd997a94b8dc62"),
     ("SELECT events", "dc44e28bf432a997"),
-    ("SELECT experiments", "76ee50d88a627550"),
+    ("SELECT experiments", "ccb37c4a256c4368"),
     ("SELECT variants", "ef2cccb95e119ad1"),
 ]
 
@@ -90,8 +90,8 @@ ASSIGN_STICKY_REPEAT = [
 #: ``tier``.
 BALANCED_NEW_USER = [
     ("SET search_path TO test_experimentation", "ff5c96ca3f3a2d4d"),
-    ("SELECT experiments", "72e71bb1d6fcf86d"),
-    ("SELECT experiments+variants", "44ddb2c8acbb4503"),
+    ("SELECT experiments", "dfd89ec85bace519"),
+    ("SELECT experiments+variants", "3536facca5c32f47"),
     ("SELECT identity_aliases", "057d9e83406ae342"),
     ("SELECT assignments", "9f4f07bfbdd34878"),
     ("SELECT global_holdouts", "0b4c48f8051086b3"),
@@ -106,22 +106,22 @@ BALANCED_NEW_USER = [
     ("SELECT events", "dc44e28bf432a997"),
     ("SELECT assignments", "9f4f07bfbdd34878"),
     ("SELECT variants", "17dfe07abcf55f97"),
-    ("SELECT experiments", "76ee50d88a627550"),
+    ("SELECT experiments", "ccb37c4a256c4368"),
     ("SELECT variants", "ef2cccb95e119ad1"),
 ]
 
 #: The same user and context again: the stored variant, and one exposure.
 BALANCED_STICKY_REPEAT = [
     ("SET search_path TO test_experimentation", "ff5c96ca3f3a2d4d"),
-    ("SELECT experiments", "72e71bb1d6fcf86d"),
-    ("SELECT experiments+variants", "44ddb2c8acbb4503"),
+    ("SELECT experiments", "dfd89ec85bace519"),
+    ("SELECT experiments+variants", "3536facca5c32f47"),
     ("SELECT identity_aliases", "057d9e83406ae342"),
     ("SELECT assignments", "9f4f07bfbdd34878"),
     ("SELECT assignments", "9f4f07bfbdd34878"),
     ("SELECT variants", "17dfe07abcf55f97"),
     ("INSERT events", "19bd997a94b8dc62"),
     ("SELECT events", "dc44e28bf432a997"),
-    ("SELECT experiments", "76ee50d88a627550"),
+    ("SELECT experiments", "ccb37c4a256c4368"),
     ("SELECT variants", "ef2cccb95e119ad1"),
 ]
 
@@ -150,6 +150,8 @@ FLAG_EVALUATE = [
 #: reads from the row it already loaded. No statement, join or filter is
 #: added, and each changed statement with that one column taken out is the one
 #: recorded before it (``_one_column_more``): the new pin, and the one before.
+#: The new pins here are #2598's before pins (``BEFORE_DECISIONS``), which
+#: the statements are taken back to first.
 #: The column in a select list, whatever label the statement gives it; and,
 #: where the experiment is read through a subquery (the read joined with its
 #: variants), the outer select's projection of that same column.
@@ -176,10 +178,62 @@ BEFORE_COVERAGE = {
 }
 
 
+#: Re-recorded for #2598: each read of the experiment row selects two more
+#: columns, ``experiments.decision_criteria`` and ``experiments.decision_record``,
+#: which nothing reads yet. No statement, join or filter is added, and each
+#: changed statement with those two columns taken out is the one recorded
+#: before it (``_without_the_decision_columns``): the new pin, and the one
+#: before. The two columns in a select list, whatever label the statement
+#: gives them; and, where the experiment is read through a subquery, the outer
+#: select's projection of each.
+DECISION_COLUMNS = re.compile(
+    r", test_experimentation\.experiments\.decision_(?:criteria|record) "
+    r"AS [a-z0-9_]{1,80}"
+)
+DECISION_OUTER = re.compile(
+    r", anon_\d{1,3}\.test_experimentation_experiments_decision_(?:criteria|record) "
+    r"AS [a-z0-9_]{1,80}"
+)
+BEFORE_DECISIONS = {
+    ("SELECT experiments", "dfd89ec85bace519"): (
+        "SELECT experiments",
+        "72e71bb1d6fcf86d",
+    ),
+    ("SELECT experiments+variants", "3536facca5c32f47"): (
+        "SELECT experiments+variants",
+        "44ddb2c8acbb4503",
+    ),
+    ("SELECT experiments", "ccb37c4a256c4368"): (
+        "SELECT experiments",
+        "76ee50d88a627550",
+    ),
+}
+
+
+def _without_the_decision_columns(statements: List[str]) -> List[str]:
+    """Each statement that reads #2598's two columns names each once, and with
+    them taken out is the statement pinned before #2598; no other statement
+    names either. Returns the statements as they were before #2598."""
+    before_2598 = []
+    for statement in statements:
+        (pin,) = _pinned([statement])
+        if pin not in BEFORE_DECISIONS:
+            assert not DECISION_COLUMNS.search(statement), pin
+            before_2598.append(statement)
+            continue
+        before, found = DECISION_COLUMNS.subn("", statement)
+        assert found == 2, statement
+        before, outer = DECISION_OUTER.subn("", before)
+        assert outer in (0, 2), statement
+        assert _pinned([before]) == [BEFORE_DECISIONS[pin]], statement
+        before_2598.append(before)
+    return before_2598
+
+
 def _one_column_more(statements: List[str]) -> None:
     """Each statement that reads the coverage column names it once, and with
     it taken out is the statement pinned before #1932; no other statement
-    names it."""
+    names it. *statements* are as they were before #2598."""
     for statement in statements:
         (pin,) = _pinned([statement])
         if pin not in BEFORE_COVERAGE:
@@ -358,7 +412,7 @@ def test_assign_runs_the_statements_it_ran_before(
         {"country": "US", "plan": "pro"},
     )
 
-    _one_column_more(new_user + sticky)
+    _one_column_more(_without_the_decision_columns(new_user + sticky))
     assert _pinned(new_user) == ASSIGN_NEW_USER
     assert _pinned(sticky) == ASSIGN_STICKY_REPEAT
 
@@ -378,7 +432,7 @@ def test_a_balanced_assign_runs_the_statements_it_ran_before(
         {"country": "US", "tier": "gold"},
     )
 
-    _one_column_more(new_user + sticky)
+    _one_column_more(_without_the_decision_columns(new_user + sticky))
     assert _pinned(new_user) == BALANCED_NEW_USER
     assert _pinned(sticky) == BALANCED_STICKY_REPEAT
 

@@ -334,7 +334,7 @@ def autogenerate(
 #: another process generates a revision into them (``alembic revision`` writes
 #: real files, and a developer generating one does exactly that).
 #: ``backend/tests/unit/db/test_alembic_plan.py`` pins it against the files.
-CORE_HEAD = "t2213_metric_library"
+CORE_HEAD = "t2598_decision_criteria"
 
 #: The modules branch's revision ids, oldest first.  A literal for the reason
 #: :data:`CORE_HEAD` is one.  A new modules revision appends its id here, and

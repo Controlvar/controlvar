@@ -239,6 +239,16 @@ NOT_COPIED = {
     "mutual_exclusion_group_id": "group membership is chosen per experiment",
     "workspace_id": "set by the workspaces module, not by core create",
     "balance_seed": "the clone's own, made when it is inserted (#448)",
+    "decision_record": "the source's recorded decision, not a setting (#2598)",
+}
+
+# Copied by nothing yet, because nothing can set them yet; each is to be copied
+# once a request can set it. #2598's decision criteria: a clone is judged as
+# its source is. ``test_a_column_no_request_sets_yet_is_no_create_or_update_field``
+# fails the day ``ExperimentCreate`` or ``ExperimentUpdate`` takes one; that
+# change copies it, and moves it to ``COPIED_ELSEWHERE``.
+NOT_SET_YET = {
+    "decision_criteria": "no request sets it yet; a clone is to copy it (#2598)",
 }
 
 
@@ -246,15 +256,54 @@ def test_every_experiment_column_is_classified_for_clone():
     """A new ``Experiment`` column fails here until it is classified.
 
     An analysis setting belongs in ``CLONED_ANALYSIS_FIELDS``, so a clone
-    keeps it; anything else goes in ``NOT_COPIED`` with the reason.
+    keeps it; anything else goes in ``NOT_COPIED`` with the reason, or, while
+    no request can set it, in ``NOT_SET_YET``.
     """
     columns = {column.name for column in Experiment.__table__.columns}
-    classified = set(CLONED_ANALYSIS_FIELDS) | COPIED_ELSEWHERE | set(NOT_COPIED)
+    classified = (
+        set(CLONED_ANALYSIS_FIELDS)
+        | COPIED_ELSEWHERE
+        | set(NOT_COPIED)
+        | set(NOT_SET_YET)
+    )
 
     assert columns - classified == set(), "classify these columns for clone"
     assert classified - columns == set(), "these are not Experiment columns"
     overlap = set(CLONED_ANALYSIS_FIELDS) & (COPIED_ELSEWHERE | set(NOT_COPIED))
     assert overlap == set()
+    assert (
+        set(NOT_SET_YET)
+        & (set(CLONED_ANALYSIS_FIELDS) | COPIED_ELSEWHERE | set(NOT_COPIED))
+        == set()
+    )
+
+
+@pytest.mark.regression
+def test_a_column_no_request_sets_yet_is_no_create_or_update_field():
+    """A column stays in ``NOT_SET_YET`` only while no request can set it. Once
+    ``ExperimentCreate`` or ``ExperimentUpdate`` has the field, a clone must
+    copy it: take it out of ``NOT_SET_YET`` and classify it as copied."""
+    from backend.app.schemas.experiment import ExperimentCreate, ExperimentUpdate
+
+    columns = {column.name for column in Experiment.__table__.columns}
+    assert set(NOT_SET_YET) <= columns, sorted(set(NOT_SET_YET) - columns)
+    sent = sorted(
+        set(NOT_SET_YET)
+        & (set(ExperimentCreate.model_fields) | set(ExperimentUpdate.model_fields))
+    )
+    assert sent == [], f"a request sets it now, so a clone must copy it: {sent}"
+
+
+@pytest.mark.regression
+def test_a_clone_never_carries_the_recorded_decision():
+    """#2598: the decision recorded on the source is the source's, so a clone
+    is built without it, whatever the source holds."""
+    source = _source()
+    source.decision_record = {"choice": "keep_control"}
+    clone = _clone(source)
+
+    assert "decision_record" in NOT_COPIED
+    assert clone.decision_record is None
 
 
 @pytest.mark.regression
