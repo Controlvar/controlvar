@@ -999,7 +999,7 @@ Each refusal answers 422 at the field, with one sentence that does not repeat wh
 |---|---|
 | `action` `roll_back` | An experiment's guardrail can alert or pause; roll_back is a rollout schedule's. |
 | `action` `pause` on a revenue, count, duration or custom metric | A guardrail on a revenue, count, duration or custom metric can only alert for now. |
-| A guardrail on a bandit experiment, on create or on any update that sends `metrics` or `optimization_type`, in any status | A bandit experiment cannot have a guardrail. |
+| A guardrail on a bandit experiment, on create, or on a draft's update that sends `metrics` or `optimization_type` | A bandit experiment cannot have a guardrail. |
 | `max_harm_percent` outside 0 to 100, or `true` | max_harm_percent must be a finite number from 0 to 100 |
 | `min_users` outside 100 to 1,000,000, or not a whole number (`true`, `1000.0`, `"1000"`) | min_users must be an integer from 100 to 1,000,000 |
 
@@ -2207,8 +2207,9 @@ status`), apart from `targeting_rules` on a `paused` experiment and
 role that may update experiments ([Traffic coverage](#traffic-coverage-beta)),
 and `variants`, `metrics`, `correction_method`, `confidence_level`,
 `balance_within`, `variance_reduction_config`, `sequential_testing_enabled`,
-`sequential_testing_config`, `bayesian_enabled` and `bayesian_config` cannot be
-changed by anyone, even to the value already stored (`Cannot update variants
+`sequential_testing_config`, `bayesian_enabled`, `bayesian_config` and
+`optimization_type` cannot be changed by anyone, even to the value already
+stored (`Cannot update variants
 for experiments in active status`); a request that includes several is refused
 naming the first of them in that order. To change one of those for a running
 experiment, clone it (`POST /api/v1/experiments/{experiment_id}/clone`): the

@@ -1245,10 +1245,11 @@ class ExperimentUpdate(BaseModel):
         ),
     )
 
-    # Issue #22: MAB optimization type
+    # Issue #22: MAB optimization type; draft only (#2532)
     optimization_type: OptimizationType = Field(
         default=None,
-        description="Traffic optimization algorithm.",
+        description="Traffic optimization algorithm."
+        " Changeable only while the experiment is a draft.",
     )
 
     # EP-036: Split URL testing configuration
