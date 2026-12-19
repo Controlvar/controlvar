@@ -4000,6 +4000,10 @@ by = [
 ]
 
 [[unit]]
+text = "One an earlier version archived while active or paused kept the end_date it had: it comes back once that has passed, and never without one."
+by = ["test:backend/tests/unit/services/test_experiment_unarchive_rule.py::test_an_archived_experiment"]
+
+[[unit]]
 text = "A draft given both dates and archived before it started comes back completed with no assignments."
 by = ["test:backend/tests/unit/services/test_experiment_unarchive_rule.py::test_an_archived_experiment"]
 

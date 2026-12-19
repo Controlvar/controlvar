@@ -1089,8 +1089,10 @@ written, so a start, a completion or another raise that lands first decides the 
   archived`. A refusal changes nothing.
 - **Never completed**: two archived experiments also come back. One archived while
   active or paused comes back at once: archiving it set its `end_date` to that
-  moment. A draft given both dates and archived before it started comes back
-  `completed` with no assignments.
+  moment. One an earlier version archived while active or paused kept the
+  `end_date` it had: it comes back once that has passed, and never without one. A
+  draft given both dates and archived before it started comes back `completed`
+  with no assignments.
 - **Headers**: Authorization: Bearer {token}
 - **Permissions**: the same as archive: ADMIN and DEVELOPER, superusers, and in the
   full profile anyone whose custom role or direct grant gives `experiment (update)`;

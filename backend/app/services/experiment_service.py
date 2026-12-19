@@ -90,7 +90,7 @@ def unarchive_refusal(experiment: Experiment, now: datetime) -> Optional[str]:
     while ACTIVE or PAUSED, at once, because archiving it set its ``end_date``
     to that moment (``archive_experiment``), and a draft with both dates set,
     archived before it started, which comes back COMPLETED with no
-    assignments. One an earlier version archived while ACTIVE kept the
+    assignments. One an earlier version archived while ACTIVE or PAUSED kept the
     ``end_date`` it had: it passes once that has passed, and never without
     one.
     """
