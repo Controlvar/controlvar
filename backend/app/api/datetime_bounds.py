@@ -17,9 +17,13 @@ fixed message that never repeats the value sent:
   the route still answers 403 and learns nothing from a 422.
 
 A naive date, ``Z`` and offsets up to 15:59 either way pass unchanged.
+
+:func:`utc_instant_in_range` is a second rule for three body fields (an API
+key's ``expires_at``, a rollout schedule's ``start_date`` and ``end_date``): an
+aware date-time whose UTC instant is outside years 1-9999 answers 422.
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi.exceptions import RequestValidationError
@@ -30,6 +34,11 @@ OFFSET_LIMIT = timedelta(hours=16)
 #: The fixed message. Pydantic prefixes a validator's message with
 #: "Value error, "; :func:`refuse_unstorable_offset` writes the same text.
 OFFSET_TOO_LARGE = "the UTC offset must be less than 16 hours"
+
+#: The fixed message of :func:`utc_instant_in_range`.
+UTC_INSTANT_OUT_OF_RANGE = (
+    "the date-time must be in the years 1 to 9999 once converted to UTC"
+)
 
 
 def storable_offset(value: Optional[datetime]) -> Optional[datetime]:
@@ -42,6 +51,24 @@ def storable_offset(value: Optional[datetime]) -> Optional[datetime]:
         offset = value.utcoffset()
         if offset is not None and abs(offset) >= OFFSET_LIMIT:
             raise ValueError(OFFSET_TOO_LARGE)
+    return value
+
+
+def utc_instant_in_range(value: Optional[datetime]) -> Optional[datetime]:
+    """Refuse an aware date-time whose UTC instant is outside years 1-9999.
+
+    The instant is ``value.astimezone(timezone.utc)``. One before
+    0001-01-01T00:00:00 or after 9999-12-31T23:59:59.999999 in UTC is refused
+    with a validation error, i.e. 422 at ``["body", <field>]``, with a fixed
+    message that never repeats the value. ``None``, a naive date-time and an
+    aware one whose instant is in range are returned unchanged.
+    """
+    if value is None or value.utcoffset() is None:
+        return value
+    try:
+        value.astimezone(timezone.utc)
+    except OverflowError:
+        raise ValueError(UTC_INSTANT_OUT_OF_RANGE) from None
     return value
 
 
