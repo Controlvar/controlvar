@@ -94,6 +94,50 @@ export type RecommendationAction =
 
 export type EffectSizeLabel = 'negligible' | 'small' | 'medium' | 'large';
 
+/** `DecisionReason`: one check behind the decision of an experiment with criteria (#2598). */
+export interface DecisionReason {
+  code: 'sample_ratio' | 'guardrail' | 'runtime' | 'sample_size' | 'effect';
+  status: 'met' | 'not_met' | 'not_assessed';
+  metric_id: string | null;
+  /** An effect's treatment, or the variant with the fewest users for sample_size. */
+  variant_id: string | null;
+  /** In `unit`; for an effect, the difference treatment minus control. */
+  observed: number | null;
+  required: number | null;
+  /** What is missing, in words; null when the check is met. */
+  missing: string | null;
+  unit: 'relative' | 'absolute' | 'days' | 'users' | 'p_value' | 'percent' | null;
+  interval: [number, number] | null;
+  interval_source: 'fixed_horizon' | 'always_valid' | null;
+  /** runtime: when a running experiment reaches its minimum runtime. */
+  ready_at: string | null;
+  /** guardrail: when it was last checked. */
+  checked_at: string | null;
+  sentence: string;
+}
+
+/** The decision criteria an experiment was decided against. */
+export interface DecisionCriteriaRead {
+  target_effect: { kind: 'relative' | 'absolute'; value: number } | null;
+  min_runtime_days: number;
+}
+
+/**
+ * `DecisionBlock`: how an experiment with decision criteria was decided. The
+ * verdict is the summary's recommendation; the page shows it and never computes one.
+ */
+export interface DecisionBlock {
+  /** Null when the stored criteria cannot be read (the verdict is then INCONCLUSIVE). */
+  criteria: DecisionCriteriaRead | null;
+  verdict: RecommendationAction;
+  /** The variant to ship, for SHIP_VARIANT. */
+  variant_id: string | null;
+  /** The index in `reasons` of the check that decided the verdict. */
+  deciding_reason: number | null;
+  evaluated_at: string;
+  reasons: DecisionReason[];
+}
+
 export interface ExperimentSummaryData {
   total_users: number;
   total_events: number;
@@ -103,6 +147,11 @@ export interface ExperimentSummaryData {
   recommendation: RecommendationAction;
   /** The engine's one-sentence explanation of the recommendation. */
   recommendation_reason: string;
+  /**
+   * Null without decision criteria and for a segment's results; absent from a
+   * server older than the field.
+   */
+  decision?: DecisionBlock | null;
 }
 
 /** The test that produced a variant's p_value (backend StatisticalTest). */

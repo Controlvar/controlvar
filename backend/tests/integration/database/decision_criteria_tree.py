@@ -12,8 +12,12 @@ that spreads it takes the options it took before the columns existed.
 
 Each pattern is a whole statement and is found exactly once; if one is not
 found, the test that uses this says so rather than testing the wrong tree.
-Then the copy's ``backend/app`` is read: no file may name either column. No
-git: a copy made by ``scripts/core_build.sh`` has no ``.git``.
+Then the copy's ``backend/app`` is read: no file may name either column but
+``LEFT``, the results' verdict, which reads the criteria off the experiment
+as ``getattr(experiment, "decision_criteria", None)``: on the copy, whose
+``Experiment`` has no such attribute, that is None, an experiment without
+criteria, and no statement names the column. No git: a copy made by
+``scripts/core_build.sh`` has no ``.git``.
 """
 
 from __future__ import annotations
@@ -48,8 +52,17 @@ DEFERRING = (
 
 #: What names either column, as the no-reader scan reads it.
 NAME = re.compile(r"decision_(?:criteria|record)", re.IGNORECASE)
-#: The files under ``backend/app`` of the copy that still name a column: none.
-LEFT: set = set()
+#: The files under ``backend/app`` of the copy that still name a column: the
+#: verdict's (#2598). ``READS`` is how the two that read the experiment do it,
+#: and they do it no other way.
+LEFT: set = {
+    "schemas/results.py",
+    "services/analysis_service.py",
+    "services/decision.py",
+    "services/results_batch.py",
+}
+READS = 'getattr(experiment, "decision_criteria", None)'
+READING = ("services/analysis_service.py", "services/results_batch.py")
 
 
 def _naming(app: Path) -> set:
@@ -82,3 +95,7 @@ def without_the_decision_columns(tree: Path) -> None:
         module.write_text(source, encoding="utf-8")
     left = _naming(app)
     assert left == LEFT, f"the copy still names a column in {sorted(left - LEFT)}"
+    for name in READING:
+        source = (app / name).read_text(encoding="utf-8")
+        assert READS in source, name
+        assert not re.search(r"\.decision_(?:criteria|record)\b", source), name

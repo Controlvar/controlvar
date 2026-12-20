@@ -1942,7 +1942,7 @@
             "type": "string"
           },
           "engine_version": {
-            "default": "1.24.0",
+            "default": "1.25.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -2068,7 +2068,7 @@
             "type": "array"
           },
           "engine_version": {
-            "default": "1.24.0",
+            "default": "1.25.0",
             "description": "Statistics engine version that computed the current weights",
             "title": "Engine Version",
             "type": "string"
@@ -2509,7 +2509,7 @@
             "title": "Decision Reason"
           },
           "engine_version": {
-            "default": "1.24.0",
+            "default": "1.25.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -4031,7 +4031,7 @@
             "title": "Covariate Lookback Days"
           },
           "engine_version": {
-            "default": "1.24.0",
+            "default": "1.25.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -4184,6 +4184,311 @@
           "series"
         ],
         "title": "DailyResultsResponse",
+        "type": "object"
+      },
+      "DecisionBlock": {
+        "description": "How an experiment with decision criteria was decided.\n\nThe verdict is the summary's ``recommendation`` and the deciding reason's\nsentence its ``recommendation_reason``. Null for an experiment without\ncriteria, whose recommendation is the engine's own.",
+        "properties": {
+          "criteria": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionCriteriaRead"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The criteria decided against; null when the stored criteria cannot be read (the verdict is then INCONCLUSIVE)."
+          },
+          "deciding_reason": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The index in reasons of the check that decided the verdict; null when the decision could not be made.",
+            "title": "Deciding Reason"
+          },
+          "evaluated_at": {
+            "description": "When the decision was made (UTC): the results' computed_at.",
+            "format": "date-time",
+            "title": "Evaluated At",
+            "type": "string"
+          },
+          "reasons": {
+            "description": "Every check, in this order: sample_ratio, each guardrail, runtime, sample_size, each treatment's effect.",
+            "items": {
+              "$ref": "#/components/schemas/DecisionReason"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "variant_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The variant to ship, for SHIP_VARIANT; else null.",
+            "title": "Variant Id"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/RecommendationAction",
+            "description": "Equals the summary's recommendation."
+          }
+        },
+        "required": [
+          "verdict",
+          "evaluated_at"
+        ],
+        "title": "DecisionBlock",
+        "type": "object"
+      },
+      "DecisionCriteriaRead": {
+        "description": "The criteria the decision was made against, as stored with the\nexperiment (``decision_criteria``).",
+        "properties": {
+          "min_runtime_days": {
+            "description": "The minimum runtime in calendar days, pauses included.",
+            "maximum": 365,
+            "minimum": 0,
+            "title": "Min Runtime Days",
+            "type": "integer"
+          },
+          "target_effect": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionTargetEffect"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The target effect, or null: then a treatment reaches it by being significantly better than the control."
+          }
+        },
+        "required": [
+          "min_runtime_days"
+        ],
+        "title": "DecisionCriteriaRead",
+        "type": "object"
+      },
+      "DecisionReason": {
+        "description": "One check behind the decision.\n\n``observed``, ``required`` and ``interval`` are in ``unit``. For\n``effect`` they are the difference, treatment minus control (with a\nrelative target, as a fraction of the control's mean), so for a metric\nwhere lower is better ``required`` is below 0.",
+        "properties": {
+          "checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "guardrail: when the guardrail was last checked (UTC).",
+            "title": "Checked At"
+          },
+          "code": {
+            "description": "sample_ratio: the assignment split; guardrail: one guardrail of the experiment's metrics; runtime: the minimum runtime; sample_size: every variant at the lead metric's minimum sample size; effect: one treatment against the target.",
+            "enum": [
+              "sample_ratio",
+              "guardrail",
+              "runtime",
+              "sample_size",
+              "effect"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "interval": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An effect's interval of the difference, treatment minus control; with sequential testing, the results' sequential_testing.confidence_sequence.",
+            "title": "Interval"
+          },
+          "interval_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fixed_horizon",
+                  "always_valid"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "fixed_horizon: the metric result's interval; always_valid: the sequential analysis's confidence sequence.",
+            "title": "Interval Source"
+          },
+          "metric_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The metric the check reads, where it reads one.",
+            "title": "Metric Id"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What is missing, in words; null when the check is met.",
+            "title": "Missing"
+          },
+          "observed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What was measured.",
+            "title": "Observed"
+          },
+          "ready_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "runtime: when a running experiment reaches its minimum runtime (UTC).",
+            "title": "Ready At"
+          },
+          "required": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the check needs, in the same unit.",
+            "title": "Required"
+          },
+          "sentence": {
+            "description": "The check in one sentence.",
+            "title": "Sentence",
+            "type": "string"
+          },
+          "status": {
+            "description": "not_assessed: the check could not be made (an effect that sequential testing does not compare, or no interval to read).",
+            "enum": [
+              "met",
+              "not_met",
+              "not_assessed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "relative",
+                  "absolute",
+                  "days",
+                  "users",
+                  "p_value",
+                  "percent"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The unit of observed, required and interval.",
+            "title": "Unit"
+          },
+          "variant_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The treatment of an effect, or the variant with the fewest users for sample_size.",
+            "title": "Variant Id"
+          }
+        },
+        "required": [
+          "code",
+          "status",
+          "sentence"
+        ],
+        "title": "DecisionReason",
+        "type": "object"
+      },
+      "DecisionTargetEffect": {
+        "description": "The smallest effect worth shipping, in the lead metric's improvement\ndirection.",
+        "properties": {
+          "kind": {
+            "description": "relative: a fraction of the control's mean (0.05 is +5%); absolute: the lead metric's own unit (a share for a conversion metric, 0.005 is half a percentage point).",
+            "enum": [
+              "relative",
+              "absolute"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "value": {
+            "description": "The size, above 0.",
+            "exclusiveMinimum": 0,
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "value"
+        ],
+        "title": "DecisionTargetEffect",
         "type": "object"
       },
       "DemoAccount": {
@@ -17079,7 +17384,7 @@
           },
           "summary": {
             "$ref": "#/components/schemas/backend__app__schemas__results__ExperimentSummary",
-            "description": "The summary for the segment's users. Its recommendation is INCONCLUSIVE whenever their sample ratio check or the whole experiment's warns. Exploratory: do not automate a decision from it."
+            "description": "The summary for the segment's users. Its recommendation is INCONCLUSIVE whenever their sample ratio check or the whole experiment's warns. Exploratory: do not automate a decision from it. Its decision is null: a segment is not decided from the experiment's decision criteria."
           }
         },
         "required": [
@@ -20392,6 +20697,17 @@
       "backend__app__schemas__results__ExperimentSummary": {
         "description": "High-level summary of an experiment's overall performance.\n\nProvides aggregate counts and the engine's recommendation, allowing\nconsumers to present a quick decision overview without inspecting\nindividual metric results.",
         "properties": {
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionBlock"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an experiment with decision criteria, how the recommendation was decided from them. Null without criteria, and for a segment's results."
+          },
           "duration_days": {
             "anyOf": [
               {

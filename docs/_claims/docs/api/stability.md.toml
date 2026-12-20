@@ -2590,3 +2590,36 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "GET /api/v1/results/{experiment_id}, GET /api/v1/experiments/{experiment_id}/results, GET /api/v1/results/{experiment_id}/segments/{segment_id} (beta), GET /api/v1/export/experiments, GET /api/v1/export/reports/experiments/{experiment_id} | #2598 (engine 1.25.0) | The summary carries decision, null for an experiment without decision criteria, whose answer is otherwise unchanged. An experiment with decision criteria (a target effect, or none, and a minimum runtime in days) is decided from them: summary.recommendation and recommendation_reason are the verdict, and summary.decision carries the criteria, the verdict, the variant to ship, which check decided, and every check (sample ratio, each guardrail, runtime, users, each treatment's effect) with what was measured, what is needed, what is missing and a sentence. The first rule that holds decides: a failed sample-ratio check is INCONCLUSIVE; a breached guardrail is KEEP_CONTROL; a runtime below the minimum is pending; every treatment below the target (with none, significantly worse) is KEEP_CONTROL; a sample-ratio check that was not made while users are assigned (the check raised, or fewer than two variants have a traffic allocation above 0) is pending; a variant below the lead metric's minimum sample size, or a guardrail not measured, is pending; a treatment that reaches the target (significant, with its point estimate at or above the target) is SHIP_VARIANT; anything else is pending. Pending is CONTINUE_TESTING until the experiment ends, then what an ended experiment answers without criteria. With sequential testing on, the effect of the first treatment is read from the always-valid confidence sequence of sequential_testing, and every other treatment is not assessed. With no target and a 0-day minimum, no guardrail and no sequential testing, the verdict is the one without criteria, but for a sample-ratio check not made while users are assigned: without criteria that changes nothing, so a variant can ship, and with them it is pending. This narrows #880's \"When srm is null (a bandit, fewer than two variants, no assignments, or a check that could not run) the recommendation is unchanged\" for an experiment with criteria. Criteria that cannot be read, and a decision that cannot be computed, are INCONCLUSIVE. has_winner and winning_variant_id do not change. The export's recommendation column and the report's say the same. A segment's results are not decided from the criteria: their summary.decision is null. /results serves no answer cached before the upgrade. The OpenAPI documents change in summary.decision and its four schemas, the description of a segment's summary, and the four engine_version defaults."
+by = [
+    "test:backend/tests/integration/api/test_unfiltered_results_pinned.py::test_the_decision_is_all_that_moved_from_1_24_0",
+    "test:backend/tests/integration/api/test_unfiltered_results_pinned.py::test_the_unfiltered_answers_are_byte_identical",
+    "test:backend/tests/integration/api/test_unfiltered_results_pinned.py::test_an_experiment_with_criteria_answers_one_decision_on_every_route",
+    "test:backend/tests/unit/services/test_decision.py::test_the_verdict_and_its_reasons_agree",
+    "test:backend/tests/unit/services/test_decision.py::test_a_failed_sample_ratio_check_is_inconclusive_with_every_criterion_met",
+    "test:backend/tests/unit/services/test_decision.py::test_a_sample_ratio_not_checked_with_users_assigned_holds_the_verdict",
+    "test:backend/tests/unit/services/test_decision.py::test_with_no_sample_ratio_check_the_service_does_not_ship",
+    "test:backend/tests/unit/services/test_decision.py::test_a_breached_guardrail_keeps_the_control_without_a_sample_ratio_check",
+    "test:backend/tests/unit/services/test_decision.py::test_a_breached_guardrail_keeps_the_control_to_roll_back",
+    "test:backend/tests/unit/services/test_decision.py::test_the_days_left_are_exact",
+    "test:backend/tests/unit/services/test_decision.py::test_a_treatment_below_the_target_keeps_the_control_with_its_reason",
+    "test:backend/tests/unit/services/test_decision.py::test_a_treatment_above_the_target_ships",
+    "test:backend/tests/unit/services/test_decision.py::test_an_ended_experiment_never_says_more_days",
+    "test:backend/tests/unit/services/test_decision.py::test_the_sequential_effect",
+    "test:backend/tests/unit/services/test_decision.py::test_a_second_treatment_is_not_assessed",
+    "test:backend/tests/unit/services/test_decision.py::test_no_target_and_no_minimum_is_today_s_verdict",
+    "test:backend/tests/unit/services/test_decision.py::test_criteria_that_cannot_be_read_are_inconclusive",
+    "test:backend/tests/unit/services/test_decision.py::test_a_decision_that_raises_is_inconclusive",
+    "test:backend/tests/unit/services/test_decision.py::test_the_block_is_what_the_schema_answers",
+    "test:backend/tests/integration/api/test_results_embeds_sequential.py::test_with_criteria_the_block_is_computed_once_and_decided_from",
+    "test:backend/tests/integration/api/test_results_embeds_sequential.py::test_with_criteria_an_a_b_n_experiment_is_decided_on_the_first_treatment",
+    "test:backend/tests/integration/api/test_export_api.py::TestResultsWithCriteriaReadTogether::test_the_export_follows_the_criteria",
+    "test:backend/tests/integration/api/test_segment_results_api.py::test_a_segment_of_an_experiment_with_criteria_is_not_decided_from_them",
+    "test:backend/tests/unit/services/test_engine_fingerprint.py::test_engine_output_matches_the_fingerprint_for_this_version",
+    "test:backend/tests/unit/services/test_engine_versions_frozen.py",
+    "test:backend/tests/unit/scripts/test_openapi_dump_and_stability.py::test_the_results_cache_key_names_the_engine_and_a_finished_answer_lasts_a_day",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

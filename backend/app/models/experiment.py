@@ -213,8 +213,9 @@ class Experiment(Base, BaseModel):
     # #2598: how the experiment is to be judged (``decision_criteria``: a
     # target effect and a minimum runtime) and the decision last recorded on
     # it (``decision_record``). Both NULL on every row, with no default:
-    # nothing reads or writes either yet. ``t2598_decision_criteria`` adds
-    # them.
+    # nothing writes either yet. The results read ``decision_criteria``
+    # (``services/decision.py`` decides from it); nothing reads
+    # ``decision_record``. ``t2598_decision_criteria`` adds them.
     decision_criteria = Column(JSONB, nullable=True)
     decision_record = Column(JSONB, nullable=True)
 

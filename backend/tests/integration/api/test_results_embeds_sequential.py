@@ -8,8 +8,9 @@ experiment, sequential testing on or off.  With sequential testing on it now
 carries the block ``GET /api/v1/results/{id}/sequential`` serves without an
 ``alpha`` parameter, computed by the same function.
 
-Real ``AnalysisService`` and real rows: two variants, one primary conversion
-metric (the analysis compares the control with the first treatment).
+Real ``AnalysisService`` and real rows: two variants (three in one case),
+one primary conversion metric (the analysis compares the control with the
+first treatment).
 """
 
 import uuid
@@ -36,10 +37,19 @@ ROUTES = ("/api/v1/results/{id}", "/api/v1/experiments/{id}/results")
 
 @pytest.fixture
 def make_sequential_experiment(db_session, make_experiment):
-    """An ACTIVE two-variant experiment with a primary metric; rows removed after."""
+    """An ACTIVE experiment with a primary metric, two variants unless
+    ``arms`` names more (the first is the control; each is created a second
+    after the one before, so they are in that order); rows removed after."""
     created = []
 
-    def _make(enabled=True, config=None, users=(400, 400), converted=(40, 60)):
+    def _make(
+        enabled=True,
+        config=None,
+        users=(400, 400),
+        converted=(40, 60),
+        criteria=None,
+        arms=("control", "treatment"),
+    ):
         suffix = uuid.uuid4().hex[:8]
         experiment = make_experiment(
             name=f"Embedded sequential {suffix}",
@@ -49,15 +59,17 @@ def make_sequential_experiment(db_session, make_experiment):
             start_date=datetime(2026, 9, 1, tzinfo=timezone.utc),
             sequential_testing_enabled=enabled,
             sequential_testing_config=config or {"method": "msprt"},
+            decision_criteria=criteria,
         )
         created.append(experiment)
         variants = []
-        for name, is_control in (("control", True), ("treatment", False)):
+        for index, name in enumerate(arms):
             variant = Variant(
                 experiment_id=experiment.id,
                 name=name,
-                is_control=is_control,
-                traffic_allocation=50,
+                is_control=index == 0,
+                traffic_allocation=100 // len(arms),
+                created_at=datetime(2026, 9, 1, 0, 0, index),
             )
             db_session.add(variant)
             variants.append(variant)
@@ -224,3 +236,94 @@ def test_a_sequential_row_only_for_a_fresh_computation_under_stored_settings(
     rows = _sequential_rows(db_session, experiment.id)
     assert len(rows) == 1
     assert rows[0].payload == body["sequential_testing"]
+
+
+#: Decision criteria (#2598): no target, no minimum runtime.
+CRITERIA = {"target_effect": None, "min_runtime_days": 0}
+
+
+@pytest.mark.integration
+@pytest.mark.requires_db
+@pytest.mark.regression
+@pytest.mark.parametrize("route", ROUTES)
+def test_with_criteria_the_block_is_computed_once_and_decided_from(
+    admin_client, make_sequential_experiment, route
+):
+    """#2598: an experiment with decision criteria and sequential testing on.
+    The analysis service computes the block, decides from its confidence
+    sequence, and the route answers that block: one computation per request,
+    so the decision and ``sequential_testing`` cannot disagree."""
+    experiment = make_sequential_experiment(criteria=CRITERIA)
+    real = results_endpoints._embedded_sequential
+
+    with patch.object(results_endpoints, "_embedded_sequential", wraps=real) as spy:
+        body = _get(admin_client, route.format(id=experiment.id), use_cache="false")
+
+    assert spy.call_count == 1, spy.call_args_list
+    assert spy.call_args.kwargs == {"with_interval": True}
+    sequence = body["sequential_testing"]["confidence_sequence"]
+    decision = body["summary"]["decision"]
+    (effect,) = [r for r in decision["reasons"] if r["code"] == "effect"]
+    assert effect["interval"] == [sequence["lower"], sequence["upper"]]
+    assert effect["interval_source"] == "always_valid"
+    assert decision["verdict"] == body["summary"]["recommendation"]
+
+
+@pytest.mark.integration
+@pytest.mark.requires_db
+@pytest.mark.regression
+@pytest.mark.parametrize("route", ROUTES)
+def test_with_criteria_an_a_b_n_experiment_is_decided_on_the_first_treatment(
+    admin_client, make_sequential_experiment, route
+):
+    """#2598: three arms, sequential testing and criteria. The sequence
+    compares the control with the treatment created first, and the decision
+    reads it for that arm: its effect names it and carries the sequence, the
+    treatment created second is not assessed, and the ship names the first."""
+    experiment = make_sequential_experiment(
+        criteria=CRITERIA,
+        arms=("control", "first_arm", "second_arm"),
+        users=(400, 400, 400),
+        converted=(40, 120, 40),
+    )
+    ids = {variant.name: str(variant.id) for variant in experiment.variants}
+
+    body = _get(admin_client, route.format(id=experiment.id), use_cache="false")
+
+    decision = body["summary"]["decision"]
+    effects = {r["variant_id"]: r for r in decision["reasons"] if r["code"] == "effect"}
+    assert set(effects) == {ids["first_arm"], ids["second_arm"]}
+    sequence = body["sequential_testing"]["confidence_sequence"]
+    first, second = effects[ids["first_arm"]], effects[ids["second_arm"]]
+    assert (first["status"], first["interval_source"]) == ("met", "always_valid")
+    assert first["interval"] == [sequence["lower"], sequence["upper"]]
+    assert (second["status"], second["sentence"]) == (
+        "not_assessed",
+        "second_arm: Sequential testing compares the control with the first "
+        "treatment only.",
+    )
+    assert (decision["verdict"], decision["variant_id"]) == (
+        "SHIP_VARIANT",
+        ids["first_arm"],
+    )
+    assert body["summary"]["recommendation"] == "SHIP_VARIANT"
+
+
+@pytest.mark.integration
+@pytest.mark.requires_db
+@pytest.mark.parametrize("route", ROUTES)
+def test_without_criteria_the_route_computes_the_block_itself(
+    admin_client, make_sequential_experiment, route
+):
+    """Without criteria the service computes no block: the route does, once,
+    as before #2598."""
+    experiment = make_sequential_experiment()
+    real = results_endpoints._embedded_sequential
+
+    with patch.object(results_endpoints, "_embedded_sequential", wraps=real) as spy:
+        body = _get(admin_client, route.format(id=experiment.id), use_cache="false")
+
+    assert spy.call_count == 1, spy.call_args_list
+    assert spy.call_args.kwargs == {}
+    assert body["summary"]["decision"] is None
+    assert body["sequential_testing"] is not None

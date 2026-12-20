@@ -16,6 +16,9 @@ DB-backed tests for the data export (#220).
 * The results of several experiments are read together (#1817): the number
   of statements does not grow with the experiments of a group, and every
   result and every body is the one each experiment read alone gives.
+* An experiment with decision criteria (#2598) is decided from them in the
+  export as in ``/results``: its guardrails are one more statement for the
+  group, and one with sequential testing on is computed alone.
 * CSV cells are written spreadsheet-safe.
 
 Rows created here are deleted in fixture teardown because the shared test
@@ -25,6 +28,7 @@ database is not truncated between tests.
 import csv
 import io
 import json
+import re
 import uuid
 import weakref
 from collections import Counter
@@ -48,6 +52,7 @@ from backend.app.models.experiment import (
     Variant,
 )
 from backend.app.models.feature_flag import FeatureFlag, FeatureFlagStatus
+from backend.app.models.guardrail import Guardrail
 from backend.app.models.metrics.metric import RawMetric
 from backend.app.schemas.export import (
     ExportFormat,
@@ -2477,3 +2482,255 @@ def test_the_feature_flag_export_lists_flags_by_creation_then_id(
             synchronize_session=False
         )
         db_session.commit()
+
+
+# ---------------------------------------------------------------------------
+# Experiments with decision criteria (#2598)
+# ---------------------------------------------------------------------------
+
+#: The criteria below: no target, and a minimum runtime that no experiment
+#: here (started 2026-09-01) has reached, so each is decided "continue".
+_A_YEAR = {"target_effect": None, "min_runtime_days": 365}
+
+
+@pytest.fixture
+def decided(db_session, make_ab_experiment):
+    """Three experiments with the significant one's numbers (70/400 against
+    40/400): ``plain``, without criteria; ``criteria``, with them and a
+    guardrail on its secondary metric (never checked); and ``sequential``,
+    with them and sequential testing on. ``{name: experiment}``."""
+    made = {}
+    for name in ("plain", "criteria", "sequential"):
+        experiment = make_ab_experiment()
+        control, treatment = _variants(experiment)
+        _seed(db_session, experiment, control, 400, 40, n_signups=200)
+        _seed(db_session, experiment, treatment, 400, 70, n_signups=10)
+        made[name] = experiment
+    made["criteria"].decision_criteria = _A_YEAR
+    made["sequential"].decision_criteria = _A_YEAR
+    made["sequential"].sequential_testing_enabled = True
+    made["sequential"].sequential_testing_config = {"method": "msprt"}
+    signup = next(m for m in made["criteria"].metric_definitions if m.name == "Signup")
+    db_session.add(Guardrail(metric_id=signup.id, max_harm_percent=10.0))
+    db_session.commit()
+    yield made
+    _delete_experiments(db_session, [e.id for e in made.values()])
+
+
+def _decided_comparable(results):
+    """The results less the moments they were computed, as text."""
+    summary = dict(results["summary"])
+    if summary.get("decision") is not None:
+        summary["decision"] = {
+            k: v for k, v in summary["decision"].items() if k != "evaluated_at"
+        }
+    return _comparable({**results, "summary": summary})
+
+
+@pytest.mark.integration
+@pytest.mark.requires_db
+@pytest.mark.regression
+class TestResultsWithCriteriaReadTogether:
+    """The batched results decide an experiment with criteria as it is decided
+    alone; its guardrails come through the group's reads; one with sequential
+    testing is computed alone; and the export says what ``/results`` says."""
+
+    def test_each_result_is_the_result_read_alone(self, db_session, decided):
+        ids = [e.id for e in decided.values()]
+        results, _ = _many(db_session, ids)
+
+        for name, experiment in decided.items():
+            alone, _ = _sql(db_session, lambda session: _single(session, experiment.id))
+            assert _decided_comparable(results[str(experiment.id)]) == (
+                _decided_comparable(alone)
+            ), name
+        summaries = {name: results[str(e.id)]["summary"] for name, e in decided.items()}
+        assert summaries["plain"]["recommendation"] == "SHIP_VARIANT"
+        assert summaries["plain"].get("decision") is None
+        for name in ("criteria", "sequential"):
+            assert summaries[name]["recommendation"] == "CONTINUE_TESTING", name
+            decision = summaries[name]["decision"]
+            reasons = decision["reasons"]
+            assert reasons[decision["deciding_reason"]]["code"] == "runtime", name
+        guardrails = [
+            r
+            for r in summaries["criteria"]["decision"]["reasons"]
+            if r["code"] == "guardrail"
+        ]
+        assert [g["status"] for g in guardrails] == ["not_met"]
+        assert guardrails[0]["sentence"].endswith("(it has not been checked yet).")
+        (effect,) = [
+            r
+            for r in summaries["sequential"]["decision"]["reasons"]
+            if r["code"] == "effect"
+        ]
+        assert effect["interval_source"] == "always_valid"
+
+    def test_the_guardrails_are_one_statement_for_the_group(
+        self, db_session, decided, make_ab_experiment
+    ):
+        """A group with experiments with criteria reads their guardrails in
+        one statement in a savepoint: three more (SAVEPOINT, the read,
+        RELEASE SAVEPOINT) than the group without them, the same for one such
+        experiment as for two; a read outside the group's reads would run
+        once per experiment, three statements each."""
+        plain, criteria = decided["plain"].id, decided["criteria"].id
+        another = make_ab_experiment()
+        control, treatment = _variants(another)
+        _seed(db_session, another, control, 400, 40, n_signups=200)
+        _seed(db_session, another, treatment, 400, 70, n_signups=10)
+        another.decision_criteria = _A_YEAR
+        db_session.commit()
+        _, alone = _many(db_session, [plain])
+        _, with_criteria = _many(db_session, [plain, criteria])
+        _, with_two = _many(db_session, [plain, criteria, another.id])
+        _, only_criteria = _many(db_session, [criteria])
+
+        assert len(alone) == 3 + 3, alone
+        assert len(with_criteria) == len(alone) + 3, with_criteria
+        assert len(with_two) == len(alone) + 3, with_two
+        assert len(only_criteria) == len(alone) + 3, only_criteria
+        assert sum("guardrails" in s for s in with_two) == 1
+        assert sum(s.startswith("SAVEPOINT") for s in with_two) == 1
+        assert sum(s.startswith("RELEASE SAVEPOINT") for s in with_two) == 1
+
+    def test_one_with_sequential_testing_is_computed_alone(self, db_session, decided):
+        """It is a part of its own, computed with its own reads, after the
+        group's three: the statements of the other two do not change. Its own
+        are the 20 an experiment's results make alone, the sequential
+        analysis's 6 in a savepoint (8) and the guardrails' 1 in a savepoint
+        (3)."""
+        sequential = decided["sequential"].id
+        others = [decided["plain"].id, decided["criteria"].id]
+        _, own = _sql(db_session, lambda session: _single(session, sequential))
+        _, two = _many(db_session, others)
+        _, three = _many(db_session, [*others, sequential])
+
+        assert len(three) == len(two) + len(own), (len(two), len(own), len(three))
+        assert len(own) == 20 + 8 + 3, own
+        assert sum(s.startswith("SAVEPOINT") for s in own) == 2
+
+    def test_the_export_follows_the_criteria(self, admin_client, db_session, decided):
+        rows = {
+            row["experiment_id"]: row
+            for row in _export(admin_client, "experiments", decided["plain"]).json()
+        }
+        for name, experiment in decided.items():
+            summary = _results(admin_client, experiment)["summary"]
+            row = rows[str(experiment.id)]
+            assert row["recommendation"] == summary["recommendation"], name
+            report = admin_client.get(
+                f"/api/v1/export/reports/experiments/{experiment.id}"
+            )
+            assert report.status_code == 200, report.text
+            entry = report.json()["experiments"][0]
+            assert entry["recommendation"] == summary["recommendation"], name
+        assert rows[str(decided["plain"].id)]["recommendation"] == "SHIP_VARIANT"
+        assert rows[str(decided["criteria"].id)]["recommendation"] == "CONTINUE_TESTING"
+        assert rows[str(decided["sequential"].id)]["recommendation"] == (
+            "CONTINUE_TESTING"
+        )
+
+    def test_a_guardrail_read_that_fails_counts_as_not_measured(
+        self,
+        admin_client,
+        db_session,
+        decided,
+        make_ab_experiment,
+        failing_group_guardrail_read,
+    ):
+        """The group's guardrail read fails in PostgreSQL (its statement names
+        a table that does not exist), which aborts the transaction unless the
+        read is in a savepoint. The export answers 200; the group's
+        experiments with criteria read their guardrails as not measured, and
+        the one that ships when they are read does not; and the experiments
+        computed after the failure in the same export, the group's
+        experiment without criteria and the one with sequential testing
+        computed alone, answer what they answer alone."""
+        failed = failing_group_guardrail_read
+        shipper = make_ab_experiment()
+        control, treatment = _variants(shipper)
+        _seed(db_session, shipper, control, 400, 40, n_signups=200)
+        _seed(db_session, shipper, treatment, 400, 70, n_signups=10)
+        shipper.decision_criteria = {"target_effect": None, "min_runtime_days": 0}
+        db_session.commit()
+        made = {**decided, "shipper": shipper}
+        alone = {
+            name: _results(admin_client, experiment)["summary"]["recommendation"]
+            for name, experiment in made.items()
+        }
+        assert alone["shipper"] == alone["plain"] == "SHIP_VARIANT"
+        assert failed == []
+
+        rows = {
+            row["experiment_id"]: row
+            for row in _export(admin_client, "experiments", decided["plain"]).json()
+        }
+        assert failed == ["guardrails"], failed
+        exported = {name: rows[str(e.id)]["recommendation"] for name, e in made.items()}
+        assert exported == {**alone, "shipper": "CONTINUE_TESTING"}, exported
+
+        # The same through the batched results: the reason it is pending.
+        results, _ = _many(db_session, [e.id for e in made.values()])
+        assert failed == ["guardrails", "guardrails"], failed
+        for name in ("criteria", "shipper"):
+            decision = results[str(made[name].id)]["summary"]["decision"]
+            guardrails = [r for r in decision["reasons"] if r["code"] == "guardrail"]
+            assert [(g["status"], g["missing"]) for g in guardrails] == [
+                ("not_met", "a reading of the guardrails")
+            ], name
+            assert decision["verdict"] != "SHIP_VARIANT", name
+        decision = results[str(shipper.id)]["summary"]["decision"]
+        deciding = decision["reasons"][decision["deciding_reason"]]
+        assert (decision["verdict"], deciding["code"]) == (
+            "CONTINUE_TESTING",
+            "guardrail",
+        )
+        for name in ("plain", "sequential"):
+            experiment = made[name]
+            single, _ = _sql(
+                db_session, lambda session: _single(session, experiment.id)
+            )
+            assert _decided_comparable(results[str(experiment.id)]) == (
+                _decided_comparable(single)
+            ), name
+
+
+#: The statement that reads from the guardrails table.
+_FROM_GUARDRAILS = re.compile(r"\bFROM\s+(?:\w+\.)?guardrails\b")
+
+
+@pytest.fixture
+def failing_group_guardrail_read(monkeypatch, db_session):
+    """``results_batch.guardrail_rows`` fails in the database: while it runs,
+    its statement on the guardrails table is sent naming a table that does
+    not exist, so PostgreSQL raises (and aborts the transaction) inside
+    whatever savepoint the read is in. Every other statement, and every
+    other read of the guardrails, runs unchanged. Yields the list that gains
+    ``"guardrails"`` each time a statement is made to fail."""
+    from backend.app.services import results_batch
+
+    failed = []
+    armed = []
+    real = results_batch.guardrail_rows
+    engine = db_session.get_bind()
+
+    def on_execute(conn, cursor, statement, parameters, context, executemany):
+        if armed and _FROM_GUARDRAILS.search(statement):
+            failed.append("guardrails")
+            statement = re.sub(r"\bguardrails\b", "no_such_guardrails", statement)
+        return statement, parameters
+
+    def failing(db, experiments):
+        armed.append(True)
+        try:
+            return real(db, experiments)
+        finally:
+            armed.clear()
+
+    sa_event.listen(engine, "before_cursor_execute", on_execute, retval=True)
+    monkeypatch.setattr(results_batch, "guardrail_rows", failing)
+    try:
+        yield failed
+    finally:
+        sa_event.remove(engine, "before_cursor_execute", on_execute)

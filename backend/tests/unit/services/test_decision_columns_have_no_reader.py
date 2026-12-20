@@ -1,19 +1,26 @@
-"""Nothing reads or writes an experiment's decision criteria or its recorded
-decision yet (#2598).
+"""Who reads an experiment's decision criteria and its recorded decision
+(#2598): only the results' verdict reads the criteria, and nothing writes
+either or reads the recorded decision yet.
 
 ``t2598_decision_criteria`` adds ``experiments.decision_criteria`` and
 ``experiments.decision_record``; ``Experiment`` declares them. Besides the
-model and the revision, no file of the core application, its Lambda functions,
-its scripts or, in a full tree, the modules' application names either, so no
-request can set one, no response or export carries one, and no verdict reads
-one. The names are matched as ``decision_?criteria`` and ``decision_?record``
-in any case, so ``DecisionCriteria`` counts too.
+model and the revision, the only files of the core application, its Lambda
+functions, its scripts or, in a full tree, the modules' application that name
+either are ``READERS``: the results computation (``analysis_service.py``),
+the verdict it applies (``decision.py``), the data export's batched results
+(``results_batch.py``) and the results' response schema
+(``schemas/results.py``, which answers the criteria decided against). They
+name ``decision_criteria`` only: no file but the model and the revision names
+``decision_record``. None of them assigns the criteria (``decision_criteria
+=``), so no request can set them. The names are matched as
+``decision_?criteria`` and ``decision_?record`` in any case, so
+``DecisionCriteria`` counts too.
 
 The assignment and tracking paths leave both columns out of every experiment
 row they load (``assignment_service.WITHOUT_DECISION_COLUMNS``, and the same
-options in ``mutual_exclusion_service``). Those two files may name a column
-only inside ``defer(Experiment.<column>, raiseload=True)``; any other mention
-there is a reader too.
+options in ``mutual_exclusion_service``), so no read of either is added there.
+Those two files may name a column only inside ``defer(Experiment.<column>,
+raiseload=True)``; any other mention there is a reader too.
 
 It reads text, so it does not see a name built at run time, nor a generic
 copy of every column (``BaseModel.to_dict``). An experiment's answer is built
@@ -34,17 +41,28 @@ pytestmark = [pytest.mark.unit, pytest.mark.regression]
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 NAME = re.compile(r"decision_?(?:criteria|record)", re.IGNORECASE)
+RECORD = re.compile(r"decision_?record", re.IGNORECASE)
+#: An assignment to the criteria: an attribute set, a keyword or a column
+#: value. ``==`` is a comparison, not one.
+WRITE = re.compile(r"decision_criteria\s*=(?!=)")
 SCANNED = ("backend/app", "backend/lambda", "backend/scripts")
 #: Scanned too where the tree has ``modules/`` (a core tree has none). Built
 #: from parts: a single string literal spelling a path under the modules is a
 #: core -> module crossing for ``backend/tests/smoke/test_core_boundary.py``.
 MODULES_APP = "/".join(("modules", "backend", "app"))
 SUFFIXES = {".py", ".json", ".sql"}
-#: The only files that name either column: the model and the revision.
+#: The files that declare both columns: the model and the revision.
 ALLOWED = {
     "backend/app/models/experiment.py",
     "backend/app/db/migrations/versions/"
     "t2598_decision_criteria_and_decision_record_columns.py",
+}
+#: The files that read the criteria, and nothing else names either column.
+READERS = {
+    "backend/app/services/analysis_service.py",
+    "backend/app/services/decision.py",
+    "backend/app/services/results_batch.py",
+    "backend/app/schemas/results.py",
 }
 #: Files that may name a column only to leave it out of a row they load, in
 #: exactly this form; with every such mention taken out, the rest of the file
@@ -87,28 +105,47 @@ def scanned_files(roots=None) -> set[str]:
     return found
 
 
-def _named(name: str, text: str) -> bool:
-    """Whether *text*, file *name*'s, names either column outside what that
-    file is allowed."""
+def _text(name: str) -> str:
+    return (REPO_ROOT / name).read_text(encoding="utf-8", errors="replace")
+
+
+def _named(name: str, text: str, pattern: re.Pattern = NAME) -> bool:
+    """Whether *text*, file *name*'s, names a column (*pattern*) outside what
+    that file is allowed."""
     if name in DEFER_ONLY:
         text = DEFERRED.sub("", text)
-    return bool(NAME.search(text))
+    return bool(pattern.search(text))
 
 
-def naming_the_columns(roots=None) -> set[str]:
-    """The scanned files whose text names either column (in a ``DEFER_ONLY``
-    file, outside its deferrals)."""
-    return {
-        name
-        for name in scanned_files(roots)
-        if _named(
-            name, (REPO_ROOT / name).read_text(encoding="utf-8", errors="replace")
-        )
-    }
+def naming_the_columns(roots=None, pattern: re.Pattern = NAME) -> set[str]:
+    """The scanned files whose text names a column (in a ``DEFER_ONLY`` file,
+    outside its deferrals)."""
+    return {name for name in scanned_files(roots) if _named(name, _text(name), pattern)}
 
 
-def test_only_the_model_and_the_revision_name_the_decision_columns():
-    assert naming_the_columns() == ALLOWED
+def test_only_the_verdict_reads_the_criteria_and_nothing_names_the_record():
+    assert naming_the_columns() == ALLOWED | READERS
+    assert naming_the_columns(pattern=RECORD) == ALLOWED
+
+
+def test_no_reader_writes_the_criteria():
+    """The readers read: none assigns ``decision_criteria``. (The model's
+    column declaration is the one assignment, and it is not a reader.)"""
+    writing = sorted(name for name in READERS if WRITE.search(_text(name)))
+    assert writing == [], writing
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        "experiment.decision_criteria = {}",
+        "Experiment(decision_criteria={})",
+        "values(decision_criteria = None)",
+    ],
+)
+def test_a_write_is_found(write):
+    assert WRITE.search(write), write
+    assert not WRITE.search("if experiment.decision_criteria == other:")
 
 
 def test_the_hot_path_files_defer_both_columns_and_name_them_nowhere_else():
@@ -116,7 +153,7 @@ def test_the_hot_path_files_defer_both_columns_and_name_them_nowhere_else():
     allowance is in use, and no reader can stand in for it), and, with those
     deferrals taken out, names neither."""
     for name in DEFER_ONLY:
-        text = (REPO_ROOT / name).read_text(encoding="utf-8")
+        text = _text(name)
         deferred = sorted(m.group(0) for m in DEFERRED.finditer(text))
         assert deferred == [
             "defer(Experiment.decision_criteria, raiseload=True)",
@@ -149,7 +186,8 @@ def test_a_read_in_a_hot_path_file_is_still_a_reader(read):
 def test_the_name_is_the_columns_and_not_the_words():
     """``decision_criteria`` and ``DecisionRecord`` are matched; the words with
     a space between them (a sentence elsewhere says "primary decision
-    criteria") are not, so the allowance is the two files and nothing else."""
+    criteria") are not, so the allowance is the files above and nothing
+    else."""
     for named in ("decision_criteria", "decision_record", "DecisionCriteria"):
         assert NAME.search(named), named
     assert not NAME.search("should not be used as primary decision criteria.")
@@ -159,8 +197,8 @@ def test_the_scan_reads_the_files_it_must():
     """Without this, a scan that read nothing, or skipped the files a reader
     would be added to, would pass."""
     read = scanned_files()
-    assert ALLOWED <= naming_the_columns()
-    for name in ALLOWED:
+    assert ALLOWED | READERS <= naming_the_columns()
+    for name in ALLOWED | READERS:
         assert (REPO_ROOT / name).is_file(), name
     must = {
         name
@@ -172,7 +210,9 @@ def test_the_scan_reads_the_files_it_must():
 
 def test_no_response_or_request_schema_has_either_field():
     """Every experiment request and response schema, by its fields: none
-    carries either column, so no route can set or answer one."""
+    carries either column, so no experiment route can set or answer one (the
+    results answer the criteria they decided against, in
+    ``summary.decision``)."""
     from backend.app.schemas import experiment as schemas
 
     models = [

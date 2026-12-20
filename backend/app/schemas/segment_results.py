@@ -132,7 +132,9 @@ class SegmentResultsResponse(BaseModel):
         description=(
             "The summary for the segment's users. Its recommendation is "
             "INCONCLUSIVE whenever their sample ratio check or the whole "
-            "experiment's warns. Exploratory: do not automate a decision from it."
+            "experiment's warns. Exploratory: do not automate a decision from it. "
+            "Its decision is null: a segment is not decided from the "
+            "experiment's decision criteria."
         ),
     )
     metrics: List[MetricResult] = Field(
