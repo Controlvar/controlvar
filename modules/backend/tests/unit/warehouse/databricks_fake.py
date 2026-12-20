@@ -14,16 +14,19 @@ resolver and this network (:class:`.google_fake.GoogleFake`, which reads the
 HTTP request the client wrote and answers it from a handler).  Nothing leaves
 the machine.
 
-:class:`Script` answers exactly four forms of request: the token, the submit,
-and the status and cancel of :data:`STATEMENT_ID`, on :data:`HOST`, with no
-query string.  Any other request is kept in :attr:`Script.unexpected`,
-answered 599, and fails the test that made it (``test_databricks.py`` checks
-every script after every test).
+:class:`Script` answers exactly two forms of request, on :data:`HOST` with no
+query string: the token, and a submit that the server is asked to wait for
+(``on_wait_timeout`` ``CANCEL`` and a ``wait_timeout`` of 5 to 20 seconds).
+Any other request -- a submit that does not wait, a statement's status, a
+cancel -- is kept in :attr:`Script.unexpected`, answered 599, and fails the
+test that made it (``test_databricks.py`` checks every script after every
+test).
 """
 
 from __future__ import annotations
 
 import json
+import re
 import secrets
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -182,14 +185,28 @@ def unexpected_requests() -> List[SeenRequest]:
     return [request for script in SCRIPTS for request in script.unexpected]
 
 
+def waited_submit(request: SeenRequest) -> bool:
+    """Whether a submit asks the server to wait 5 to 20 s and cancel there."""
+    try:
+        body = request.json()
+    except ValueError:
+        return False
+    if not isinstance(body, dict) or body.get("on_wait_timeout") != "CANCEL":
+        return False
+    wait = body.get("wait_timeout")
+    match = re.fullmatch(r"([0-9]{1,2})s", wait) if isinstance(wait, str) else None
+    return match is not None and 5 <= int(match.group(1)) <= 20
+
+
 class Script:
     """Answers each kind of request in order from ``routes``; the last repeats.
 
-    ``routes`` maps ``token``, ``submit``, ``status`` and ``cancel`` to a list
-    of ``(status, body)`` answers.
+    ``routes`` maps ``token`` and ``submit`` to a list of ``(status, body)``
+    answers.  There is no status read and no cancel to script: either one is
+    unexpected.
     """
 
-    KINDS = ("token", "submit", "status", "cancel")
+    KINDS = ("token", "submit")
 
     def __init__(self, routes: Dict[str, List[Answer]]) -> None:
         unknown = set(routes) - set(self.KINDS)
@@ -202,12 +219,13 @@ class Script:
     def key(request: SeenRequest) -> Optional[str]:
         if request.host != HOST or request.query:
             return None
-        return {
+        kind = {
             ("POST", TOKEN_PATH): "token",
             ("POST", STATEMENTS_PATH): "submit",
-            ("GET", STATEMENT_PATH): "status",
-            ("POST", CANCEL_PATH): "cancel",
         }.get((request.method, request.path))
+        if kind == "submit" and not waited_submit(request):
+            return None
+        return kind
 
     def __call__(self, request: SeenRequest) -> Answer:
         kind = self.key(request)
@@ -222,12 +240,7 @@ class Script:
 
 HAPPY: Dict[str, List[Answer]] = {
     "token": [token()],
-    "submit": [pending()],
-    "status": [
-        pending("RUNNING"),
-        succeeded(["variant", "n"], [["a", "10"], ["b", "12"]]),
-    ],
-    "cancel": [(200, {})],
+    "submit": [succeeded(["variant", "n"], [["a", "10"], ["b", "12"]])],
 }
 
 

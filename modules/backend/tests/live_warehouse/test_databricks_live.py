@@ -12,15 +12,18 @@ anyone but its owner can read the client secret file, or until
 before the first statement).  The client is built as a saved warehouse is,
 from its credential blob (``harness.databricks_client``), and every request
 it sends is recorded (``harness.record_databricks``); the sign-in answer
-without its body.  Every statement is stopped at the limit the session was
-given (at most 120 s).
+without its body.  Every statement is one submit that asks the server to
+wait at most ``databricks.WAIT_SECONDS`` and to cancel the statement there;
+nothing but the sign-in and the submit is sent, and the evidence's
+``exchange_problems`` lists any other request that was answered.
 
 ``harness.DBX_CHECK_CLASSES`` names what each check holds the warehouse to.
 Each ``assert`` in a check is one of: (i) a product property (the numbers,
 the refusal code), (ii) what the connector computed, against an independent
-reading of the same answer, or (iii) a contract Databricks documents (the
-state a cancelled statement ends in).  Any other engine fact is recorded,
-never asserted: a "recorded" check has no ``assert`` at all.
+reading of the same answer, or (iii) a contract Databricks documents (a
+statement still running when the server's wait ends is answered
+``CANCELED``).  Any other engine fact is recorded, never asserted: a
+"recorded" check has no ``assert`` at all.
 """
 
 from __future__ import annotations
@@ -90,13 +93,15 @@ NTZ_EPOCH = calendar.timegm(datetime(2026, 3, 8, 2, 30).timetuple())
 EMPTY_WINDOW = AnalysisWindow(
     datetime(2026, 8, 1, tzinfo=timezone.utc), datetime(2026, 8, 2, tzinfo=timezone.utc)
 )
-ENDED_STATES = ("SUCCEEDED", "FAILED", "CANCELED", "CLOSED")
-#: After a cancel, the statement's state is read this often, for at most this long.
-FINAL_STATE_POLL_SECONDS = 2.0
-FINAL_STATE_SECONDS = 60.0
 SCOPE_STOP = (
-    "the token's scope did not let it read a statement's status or cancel it: "
-    "stop the run here and report it. No other scope is tried."
+    "a submit under the token's scope was not answered 200: stop the run here "
+    "and report it. No other scope is tried."
+)
+#: The scope check's quick statement did not finish inside the server's wait:
+#: a warehouse that is not ready, which is not the scope's doing.
+NOT_READY = (
+    f"warehouse not ready within {databricks.WAIT_SECONDS} s: SELECT 1 was not "
+    "answered SUCCEEDED with [['1']] (this is not a scope stop)"
 )
 
 
@@ -209,7 +214,7 @@ def _rows(result: Any) -> Dict[str, Any]:
 
 def _executed(adapter: DatabricksAdapter, sql: str) -> Dict[str, Any]:
     """A statement of our choosing, waited for by the server: its columns and rows."""
-    statement_id, names, rows, _ = adapter._execute(sql, Deadline(60), wait=True)
+    statement_id, names, rows, _ = adapter._execute(sql, Deadline(60))
     return {"columns": names, "rows": rows, "statement_id": statement_id}
 
 
@@ -263,28 +268,10 @@ def _submitted_ids(recorder: Any, since: int) -> List[str]:
     ]
 
 
-def _send_cancel(
-    adapter: DatabricksAdapter, client: Any, token: str, statement_id: str
-) -> int:
-    response = client.request(
-        "POST",
-        adapter._url(adapter._statement_path(statement_id) + "/cancel"),
-        headers=adapter._bearer(token),
-    )
-    return response.status_code
-
-
-def _final_state(
-    adapter: DatabricksAdapter, client: Any, token: str, statement_id: str
-) -> str:
-    """The statement's state once it has ended, or the last one read in time."""
-    give_up = time.monotonic() + FINAL_STATE_SECONDS
-    while True:
-        answer = adapter._poll(client, token, statement_id)
-        state = statement_state(answer) if answer is not None else ""
-        if state in ENDED_STATES or time.monotonic() >= give_up:
-            return state
-        time.sleep(FINAL_STATE_POLL_SECONDS)
+def _data_array(answer: Any) -> Any:
+    """``result.data_array`` of a raw answer, or None."""
+    result = answer.get("result") if isinstance(answer, dict) else None
+    return result.get("data_array") if isinstance(result, dict) else None
 
 
 def _failed_answers(recorder: Any) -> Dict[str, Any]:
@@ -309,27 +296,6 @@ def _failed_answers(recorder: Any) -> Dict[str, Any]:
         "failed": len(answers),
         "with_sql_state": sum(1 for a in answers if a["has_sql_state"]),
         "answers": answers,
-    }
-
-
-def _cancel_at_once(dbx: DatabricksSession) -> Dict[str, Any]:
-    """Submit a long statement and cancel it straight away: the states read."""
-    adapter = dbx.adapter
-    since = len(dbx.recorder.exchanges)
-    with adapter._client(Deadline(FINAL_STATE_SECONDS + 60)) as client:
-        token = adapter.access_token(client)
-        answer = adapter._submit(
-            client, token, adapter.submit_body(_long_sql(dbx), None)
-        )
-        statement_id = adapter._statement_id(answer)
-        at_cancel = statement_state(answer)
-        cancel_status = _send_cancel(adapter, client, token, statement_id)
-        final = _final_state(adapter, client, token, statement_id)
-    return {
-        "state_at_cancel": {"source": "submit", "state": at_cancel or None},
-        "cancel_status": cancel_status,
-        "final_state": {"source": "poll", "state": final or None},
-        "states": _states(dbx.recorder, since),
     }
 
 
@@ -482,38 +448,50 @@ def test_dbx_cold_start(dbx, recorder):
     )
 
 
-def test_dbx_scope_status_and_cancel(dbx, recorder):
-    """Under the token the connector asks for, a running statement's status is
-    read, it is cancelled, and it ends CANCELED."""
+def test_dbx_scope_wait_and_server_cancel(dbx, recorder):
+    """Under the token the connector asks for, two submits, exactly as the
+    connector builds them: ``SELECT 1`` with the full wait is answered
+    SUCCEEDED with its row in the submit's own answer, and a statement still
+    running at a 5 s wait is cancelled by the server (CANCELED).  No statement
+    request but the two submits is sent (a sign-in only if no token is held).
+    Raw submits, because a column named ``1`` is not one the connector
+    reads."""
     adapter = dbx.adapter
+    since = len(recorder.exchanges)
     seen: Dict[str, Any] = {}
     refused = None
     try:
-        with adapter._client(Deadline(FINAL_STATE_SECONDS + 60)) as client:
+        with adapter._client(Deadline(60)) as client:
             token = adapter.access_token(client)
-            answer = adapter._submit(
-                client, token, adapter.submit_body(_long_sql(dbx), None)
+            quick = adapter._submit(
+                client,
+                token,
+                adapter.submit_body("SELECT 1", databricks.WAIT_SECONDS),
             )
-            statement_id = adapter._statement_id(answer)
-            seen["submitted"] = statement_state(answer) or None
-            polled = adapter._poll(client, token, statement_id)
-            seen["polled"] = (
-                statement_state(polled) or None if polled is not None else "429 or 503"
+            seen["quick_state"] = statement_state(quick) or None
+            seen["quick_rows"] = _data_array(quick)
+            slow = adapter._submit(
+                client,
+                token,
+                adapter.submit_body(_long_sql(dbx), databricks.MIN_STATEMENT_SECONDS),
             )
-            seen["cancel_status"] = _send_cancel(adapter, client, token, statement_id)
-            seen["final_state"] = _final_state(adapter, client, token, statement_id)
+            seen["slow_state"] = statement_state(slow) or None
     except WarehouseError as exc:
         refused = exc
+    states = _states(recorder, since)
     recorder.record(
-        "dbx_scope_status_and_cancel",
+        "dbx_scope_wait_and_server_cancel",
         **seen,
+        states=states,
         refused=_refusal(refused) if refused is not None else None,
     )
-    cancel_status = seen.get("cancel_status")
-    final = seen.get("final_state")
-    assert refused is None, SCOPE_STOP  # (i) the scope the product asks for
-    assert cancel_status == 200, SCOPE_STOP
-    assert final == "CANCELED", final  # (iii)
+    # (i) the scope the product asks for: each submit answered 200
+    assert refused is None or refused.http_status is None, SCOPE_STOP
+    assert refused is None, _refusal(refused)  # (i) an answer the connector reads
+    quick_answer = (seen.get("quick_state"), seen.get("quick_rows"))
+    assert quick_answer == ("SUCCEEDED", [["1"]]), NOT_READY  # (i)
+    assert seen.get("slow_state") == "CANCELED", seen.get("slow_state")  # (iii)
+    assert [s["source"] for s in states] == ["submit", "submit"], states  # (i)
 
 
 def test_dbx_timezone(dbx, recorder):
@@ -734,14 +712,15 @@ def test_dbx_runner_parity(dbx, columns, fixture_arrays, recorder):
 
 def test_dbx_missing_grant(dbx, recorder):
     """A table the service principal has no grant on: the read is refused with
-    one of the fixed codes (which one is recorded)."""
+    one of the fixed codes (which one is recorded), in the statement's own
+    answer rather than by an HTTP status."""
     table = render_table(DATABRICKS, dbx.table(harness.DBX_UNGRANTED_TABLE))
     refused = _refused(
         lambda: dbx.adapter.run_query(
             _built(f"SELECT COUNT(*) AS n FROM {table}"), dbx.deadline()
         )
     )
-    problems = harness.refusal_problems(refused, REFUSED_CODES)
+    problems = harness.refusal_problems(refused, REFUSED_CODES, statement_only=True)
     recorder.record(
         "dbx_missing_grant",
         **(_refusal(refused) if refused is not None else {"read": True}),
@@ -752,13 +731,14 @@ def test_dbx_missing_grant(dbx, recorder):
 
 def test_dbx_missing_table(dbx, recorder):
     """DESCRIBE of a table that does not exist is refused with one of the fixed
-    codes (which one is recorded)."""
+    codes (which one is recorded), in the statement's own answer rather than
+    by an HTTP status."""
     refused = _refused(
         lambda: dbx.adapter.table_columns(
             dbx.table(harness.PROBE_TABLE), dbx.deadline()
         )
     )
-    problems = harness.refusal_problems(refused, REFUSED_CODES)
+    problems = harness.refusal_problems(refused, REFUSED_CODES, statement_only=True)
     recorder.record(
         "dbx_missing_table",
         **(_refusal(refused) if refused is not None else {"found": True}),
@@ -769,7 +749,8 @@ def test_dbx_missing_table(dbx, recorder):
 
 def test_dbx_wrong_warehouse_id(dbx, recorder):
     """A warehouse id that is not this warehouse's: the warehouse test is
-    refused with one of the fixed codes (which one is recorded)."""
+    refused with one of the fixed codes, by the submit's HTTP status (a 4xx
+    other than 429) or in the statement's own answer; which one is recorded."""
     client = _recorded_client(dbx, warehouse_id=secrets.token_hex(8))
     refused = _refused(lambda: client.adapter.check_connection(Deadline(60)))
     problems = harness.refusal_problems(refused, REFUSED_CODES)
@@ -797,14 +778,18 @@ def test_dbx_bad_secret(dbx, recorder):
 
 def test_dbx_create_refused(dbx, recorder):
     """The token cannot create a table beside the fixture's, and the table is
-    not there afterwards.  A token for every API (``all-apis``) is not issued
-    for this secret either."""
+    not there afterwards: both refusals come in the statement's own answer.
+    A token for every API (``all-apis``) is not issued for this secret either."""
     probe = dbx.table(harness.PROBE_TABLE)
     sql = f"CREATE TABLE {render_table(DATABRICKS, probe)} (x INT)"
-    created = _refused(lambda: dbx.adapter._execute(sql, dbx.deadline(), wait=True))
-    create_problems = harness.refusal_problems(created, CREATE_REFUSED_CODES)
+    created = _refused(lambda: dbx.adapter._execute(sql, dbx.deadline()))
+    create_problems = harness.refusal_problems(
+        created, CREATE_REFUSED_CODES, statement_only=True
+    )
     described = _refused(lambda: dbx.adapter.table_columns(probe, dbx.deadline()))
-    describe_problems = harness.refusal_problems(described, REFUSED_CODES)
+    describe_problems = harness.refusal_problems(
+        described, REFUSED_CODES, statement_only=True
+    )
     with dbx.adapter._client(Deadline(30)) as client:
         answer = client.request(
             "POST",
@@ -828,10 +813,17 @@ def test_dbx_create_refused(dbx, recorder):
         describe_problems=describe_problems,
         all_apis_status=all_apis_status,
     )
-    assert not create_problems, (
-        f"{create_problems}: if the probe table was created, drop it and revoke "
-        "what allowed it"
-    )
+    if created is not None and harness.is_refusal_status(created.http_status):
+        create_message = (
+            f"{create_problems}: CREATE was refused at the submit, not in the "
+            "statement's own answer; the status and error code are recorded"
+        )
+    else:
+        create_message = (
+            f"{create_problems}: if the probe table was created, drop it and "
+            "revoke what allowed it"
+        )
+    assert not create_problems, create_message
     assert not describe_problems, describe_problems
     assert harness.is_refusal_status(all_apis_status), (
         "a token for all-apis was issued for this secret: delete the secret and "
@@ -839,9 +831,11 @@ def test_dbx_create_refused(dbx, recorder):
     )
 
 
-def test_dbx_time_limit_and_cancel(dbx, recorder):
-    """At the limit the connector cancels the statement once, and Databricks
-    then reports it CANCELED."""
+def test_dbx_time_limit_server_cancel(dbx, recorder):
+    """At a 10 s statement limit the server is asked to wait 10 s and cancel
+    there; the submit's own answer is CANCELED, which is time_limit, and no
+    other statement request is sent (the new client signs in first).  How long
+    it took is recorded, never asserted."""
     short = _recorded_client(
         dbx, query_timeout_seconds=harness.DBX_TAMPER_TIMEOUT_SECONDS
     )
@@ -853,40 +847,38 @@ def test_dbx_time_limit_and_cancel(dbx, recorder):
         )
     )
     waited = round(time.monotonic() - started, 1)
-    cancels = [x.get("status") for x in recorder.exchanges[since:] if _is_cancel(x)]
+    states = _states(recorder, since)
+    waits = [
+        [x["request"].get("wait_timeout"), x["request"].get("on_wait_timeout")]
+        for x in recorder.exchanges[since:]
+        if _is_submit(x)
+    ]
     ids = _submitted_ids(recorder, since)
-    final = ""
-    if ids:
-        with short.adapter._client(Deadline(FINAL_STATE_SECONDS + 60)) as client:
-            token = short.adapter.access_token(client)
-            final = _final_state(short.adapter, client, token, ids[0])
     code = stopped.code.value if stopped is not None else None
     recorder.record(
-        "dbx_time_limit_and_cancel",
+        "dbx_time_limit_server_cancel",
         timeout_seconds=harness.DBX_TAMPER_TIMEOUT_SECONDS,
         stopped=_refusal(stopped) if stopped is not None else None,
         seconds_waited=waited,
-        cancel_statuses=cancels,
+        waits=waits,
+        states=states,
         statement_id=ids[0] if ids else None,
-        final_state=final or None,
     )
     assert code == C.TIME_LIMIT.value  # (i)
-    assert cancels == [200]  # (i) exactly one cancel, accepted
-    assert final == "CANCELED", final  # (iii)
+    assert waits == [["10s", "CANCEL"]], waits  # (i) the limit is the server's wait
+    # (iii) cancelled by the server at its wait, in the submit's own answer
+    assert states == [{"source": "submit", "status": 200, "state": "CANCELED"}], states
 
 
 def test_dbx_engine_facts(dbx, recorder):
     """Recorded, never asserted: what ``SET STATEMENT_TIMEOUT`` shows beside the
-    timeout declared by hand; whether this run's FAILED answers carry a
-    SQLSTATE; and the states read when a statement is cancelled straight after
-    its submit, each labelled by the request that read it."""
+    timeout declared by hand, and whether this run's FAILED answers carry a
+    SQLSTATE."""
     timeout = _record_only(lambda: _executed(dbx.adapter, "SET STATEMENT_TIMEOUT"))
-    cancelled = _record_only(lambda: _cancel_at_once(dbx))
     failed = _record_only(lambda: _failed_answers(recorder))
     recorder.record(
         "dbx_engine_facts",
         statement_timeout=timeout,
         declared_warehouse_timeout_seconds=dbx.config.warehouse_timeout_seconds,
         failed_answers=failed,
-        cancel_at_once=cancelled,
     )
