@@ -329,6 +329,18 @@ beforeEach(() => {
 
 // --- F2, F8: one request, and only it -------------------------------------------
 
+it('a segment whose primary metric has an analysis this dashboard does not know draws no chart and says so', async () => {
+  const base = segmentAnswer();
+  const unknown = { ...base, metrics: [{ ...(base.metrics[0] as object), analysis: 'ratio' }] };
+  setup({ segment: async () => unknown });
+  await openPage();
+  await choose();
+  await waitFor(() => screen.getByTestId('segment-banner'));
+  expect(await screen.findByRole('heading', { name: 'Purchase — ratio analysis (newer than this dashboard)' })).toBeInTheDocument();
+  expect(screen.queryByText(/Conversion Rates/)).toBeNull();
+  expect(screen.queryByTestId('conversion-chart')).toBeNull();
+});
+
 it('F2, F8: choosing a segment makes one call, with the stored settings, and nothing else is fetched', async () => {
   setup();
   await openPage();

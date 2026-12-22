@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { describePage } from "@/components/experiments/visualDraft";
-import { METRIC_TYPE_LABELS, type MetricType } from "@/types/experiments";
+import { isKnownMetricType, METRIC_TYPE_LABELS, type MetricType, UNKNOWN_METRIC_SAVE_REFUSAL, unknownMetricLine } from "@/types/experiments";
 import type { PanelController, PanelState } from "./controller";
-import { goalOf, goalWarnings, metricsChanged, pageParts, STEP_METRIC_TYPES, type Goal } from "./design";
+import { goalOf, goalWarnings, metricsChanged, metricsHaveUnknownType, pageParts, STEP_METRIC_TYPES, type Goal } from "./design";
 import { PickSection } from "./PickSection";
 import { BUTTON, DesignAlerts, FIELD, LABEL, SaveRow, StepHeading } from "./StepParts";
 import {
@@ -120,7 +120,7 @@ export function MetricsStep({ state, controller }: { state: Open; controller: Pa
                     type="text"
                     className={FIELD}
                     value={row.name}
-                    readOnly={disabled}
+                    readOnly={disabled || !isKnownMetricType(row.metric_type)}
                     onChange={(event) => controller.editMetric(index, { name: event.target.value })}
                   />
                 </label>
@@ -128,7 +128,11 @@ export function MetricsStep({ state, controller }: { state: Open; controller: Pa
                   {goal === null ? eventGoalText(row.event_name) : goal.kind === "click" ? CLICK_GOAL_TEXT : pageGoalText(goal.page.url)}
                 </p>
                 {row.is_primary ? <p className="mt-1 font-medium">{PRIMARY_METRIC}</p> : null}
-                {STEP_METRIC_TYPES.includes(row.metric_type) ? (
+                {!isKnownMetricType(row.metric_type) ? (
+                  <p className="mt-1" data-testid="visual-editor-metric-unknown">
+                    {unknownMetricLine(row.metric_type)}
+                  </p>
+                ) : STEP_METRIC_TYPES.includes(row.metric_type) ? (
                   <fieldset className="mt-1">
                     <legend className="sr-only">{`${row.name}: what it counts`}</legend>
                     {(STEP_METRIC_TYPES as ("conversion" | "count")[]).map((type) => (
@@ -157,7 +161,7 @@ export function MetricsStep({ state, controller }: { state: Open; controller: Pa
                   type="button"
                   className={`mt-2 ${BUTTON}`}
                   aria-label={`${REMOVE}: ${row.name}`}
-                  disabled={disabled}
+                  disabled={disabled || !isKnownMetricType(row.metric_type)}
                   onClick={() => controller.removeMetric(index)}
                 >
                   {REMOVE}
@@ -166,7 +170,14 @@ export function MetricsStep({ state, controller }: { state: Open; controller: Pa
             );
           })}
         </ul>
-        <SaveRow state={state} controller={controller} step="metrics" changed={changed} />
+        <SaveRow
+          state={state}
+          controller={controller}
+          step="metrics"
+          changed={changed}
+          blocked={metricsHaveUnknownType(state.metrics)}
+          blockedWhy={UNKNOWN_METRIC_SAVE_REFUSAL}
+        />
       </form>
       <DesignAlerts state={state} controller={controller} step="metrics" />
     </section>

@@ -8,6 +8,7 @@ import {
   RelativeLine,
   analysedAsMean,
   analysedAsRate,
+  isKnownAnalysis,
   buyersWithNoValue,
   carriesImpact,
   changeText,
@@ -22,6 +23,7 @@ import {
   meanDescription,
   metricLowerIsBetter,
   rateDescription,
+  unknownAnalysisLine,
   reconciliationNote,
   relativeLine,
   reportsImpact,
@@ -67,6 +69,8 @@ function changeClass(verdict: 'better' | 'worse' | null, variant: VariantResult)
 }
 
 function formatValue(metric: MetricResult, variant: VariantResult): string {
+  // An analysis from a newer server is not a rate: one plain line, no number.
+  if (!isKnownAnalysis(metric)) return unknownAnalysisLine(metric);
   if (analysedAsRate(metric)) return formatRate(variant.mean, variant.sample_size);
   // A mean: a plain amount per user, never a currency (none is read).
   if (!isFiniteNumber(variant.mean) || variant.sample_size <= 0) return NOT_ENOUGH_DATA;
@@ -358,6 +362,7 @@ export function variantIntervalText(metric: MetricResult, variant: VariantResult
   ) {
     return 'Not computed';
   }
+  if (!isKnownAnalysis(metric)) return 'Not computed';
   const write = (v: number) =>
     analysedAsRate(metric) ? formatRate(v, variant.sample_size) : formatAmount(v);
   return `${write(bounds[0])} to ${write(bounds[1])}`;
@@ -719,7 +724,7 @@ export function MetricComparisonTable({
                 <td className="px-4 py-3 text-slate-700">
                   <span className="flex flex-col">
                     <span>{formatValue(metric, variant)}</span>
-                    {metric.metric_type !== 'conversion' && (
+                    {metric.metric_type !== 'conversion' && isKnownAnalysis(metric) && (
                       <span className="text-xs text-slate-600">
                         {analysedAsRate(metric) ? rateDescription(metric) : meanDescription(metric)}
                       </span>

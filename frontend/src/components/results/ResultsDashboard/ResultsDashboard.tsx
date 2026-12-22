@@ -34,9 +34,11 @@ import {
 import { BalanceWithin } from '@/types/experiments';
 import {
   analysedAsMean,
+  isKnownAnalysis,
   meanDescription,
   meanLabelForType,
   rateDescription,
+  unknownAnalysisLine,
 } from '@/components/results/shared/resultFormat';
 import { SequentialTestingResponse } from '@/types/sequential';
 import { ExperimentSummary } from './ExperimentSummary';
@@ -338,6 +340,7 @@ export type ResultsTab = Tab;
  * as that share, never as a "conversion rate" of its values.
  */
 function primaryMetricHeading(metric: MetricResult): string {
+  if (!isKnownAnalysis(metric)) return `${metric.metric_name} — ${unknownAnalysisLine(metric)}`;
   if (analysedAsMean(metric)) return `${metric.metric_name} — ${meanDescription(metric)}`;
   if (metric.metric_type === 'conversion') return `Conversion Rates — ${metric.metric_name}`;
   return `${metric.metric_name} — ${rateDescription(metric)}`;
@@ -398,9 +401,10 @@ function trendMeanLabel(
 function analysisOf(
   metrics: MetricResult[],
   metricId: string | null | undefined,
-): MetricAnalysis | undefined {
+): MetricAnalysis | 'unknown' | undefined {
   const metric = metricId ? metrics.find((m) => m.metric_id === metricId) : undefined;
   if (!metric) return undefined;
+  if (!isKnownAnalysis(metric)) return 'unknown';
   return analysedAsMean(metric) ? 'mean' : 'proportion';
 }
 
@@ -423,11 +427,13 @@ function SegmentOverview({
           >
             {primaryMetricHeading(primary)}
           </h3>
-          <ConversionChart
-            variants={primary.variants}
-            analysis={analysedAsMean(primary) ? 'mean' : 'proportion'}
-            metricType={primary.metric_type}
-          />
+          {isKnownAnalysis(primary) && (
+            <ConversionChart
+              variants={primary.variants}
+              analysis={analysedAsMean(primary) ? 'mean' : 'proportion'}
+              metricType={primary.metric_type}
+            />
+          )}
         </section>
       )}
       <section aria-label="Metric comparison">
@@ -1055,11 +1061,13 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
                     >
                       {primaryMetricHeading(primaryMetric)}
                     </h3>
-                    <ConversionChart
-                      variants={primaryMetric.variants}
-                      analysis={primaryAsMean ? 'mean' : 'proportion'}
-                      metricType={primaryMetric.metric_type}
-                    />
+                    {isKnownAnalysis(primaryMetric) && (
+                      <ConversionChart
+                        variants={primaryMetric.variants}
+                        analysis={primaryAsMean ? 'mean' : 'proportion'}
+                        metricType={primaryMetric.metric_type}
+                      />
+                    )}
                   </section>
                 )}
                 <section aria-label="Metric comparison">
