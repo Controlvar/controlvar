@@ -46,6 +46,12 @@ WINDOW = "conversion_window_hours"
 #: The window's boundary set, sent to a library metric and to a metric.
 WINDOWS = [0, 1, 8760, 8761, -1, 1.5, True, "24", None]
 BOOKKEEPING = {"id", "created_at", "updated_at", "archived_at"}
+#: Definition columns of both tables that no request can set yet, so nothing
+#: copies them yet: #2599's kind, definition, delay and lookback.
+#: ``test_a_column_not_copied_yet_is_no_field_a_request_sends`` fails the day
+#: ``MetricBase`` or ``LibraryMetricCreate`` takes one; that change copies it
+#: (``COPIED_FIELDS``) and takes it out of here.
+NOT_COPIED_YET = {"kind", "definition", "delay_hours", "lookback_hours"}
 
 
 def _body(**fields) -> Dict[str, Any]:
@@ -71,10 +77,24 @@ def _messages(model, body):
 def test_the_copied_fields_are_the_library_s_definition_and_a_metric_s_columns():
     library = {c.name for c in LibraryMetric.__table__.columns}
     metric = {c.name for c in Metric.__table__.columns}
-    assert set(COPIED_FIELDS) == library - BOOKKEEPING
+    assert set(COPIED_FIELDS) == library - BOOKKEEPING - NOT_COPIED_YET
     assert len(set(COPIED_FIELDS)) == len(COPIED_FIELDS)
     assert set(COPIED_FIELDS) <= metric
     assert set(COPIED_FIELDS) <= set(MetricBase.model_fields)
+
+
+def test_a_column_not_copied_yet_is_no_field_a_request_sends():
+    """A column stays out of ``COPIED_FIELDS`` only while no request can set
+    it, on a metric or on a library metric; it is a column of both."""
+    library = {c.name for c in LibraryMetric.__table__.columns}
+    metric = {c.name for c in Metric.__table__.columns}
+    assert NOT_COPIED_YET <= library & metric
+    sent = NOT_COPIED_YET & (
+        set(MetricBase.model_fields)
+        | set(LibraryMetricCreate.model_fields)
+        | set(LibraryMetricUpdate.model_fields)
+    )
+    assert sent == set(), f"a request sets it now, so it is copied: {sorted(sent)}"
 
 
 @pytest.mark.parametrize("field", ["name", "event_name"])

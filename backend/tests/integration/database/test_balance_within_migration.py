@@ -43,8 +43,11 @@ pytestmark = [pytest.mark.integration]
 #: This revision, and the core revision it extends: ``7b6b4b4fe246`` (#1528).
 REVISION = "c448_balance_within"
 PREVIOUS_CORE_HEAD = "7b6b4b4fe246"
-#: The core head of this tree: ``t2598_decision_criteria`` (#2598), whose
-#: downgrade drops ``experiments.decision_criteria`` and
+#: The core head of this tree: ``t2599_metric_kinds`` (#2599), whose
+#: downgrade drops ``experiments.activation_event_name`` and four columns of
+#: each of ``metrics`` and ``library_metrics``, after
+#: ``t2598_decision_criteria`` (#2598), whose downgrade drops
+#: ``experiments.decision_criteria`` and
 #: ``experiments.decision_record``, after ``t2213_metric_library`` (#2213),
 #: whose downgrade
 #: drops ``metrics.library_metric_id`` and ``library_metrics``, after
@@ -66,14 +69,14 @@ PREVIOUS_CORE_HEAD = "7b6b4b4fe246"
 #: drops ``user_totp``, after ``4955571d232c`` (#1545), the revision after this
 #: one, whose downgrade drops ``visual_tokens``, ``experiments.visual_config``
 #: and ``variants.visual_changes``.
-CORE_HEAD = "t2598_decision_criteria"
+CORE_HEAD = "t2599_metric_kinds"
 #: What a later core revision's downgrade drops: a downgrade from the head to
 #: this test's target unapplies ``4955571d232c``, ``t1812_user_totp``,
 #: ``t449_identity_aliases``, ``t2011_flag_environments``,
 #: ``t2012_flag_split``, ``t1934_metric_window``, ``t2013_flag_approvals``,
 #: ``t1932_experiment_coverage``, ``t2218_guardrails``,
-#: ``t2217_alert_hooks``, ``t2213_metric_library`` and
-#: ``t2598_decision_criteria`` too.
+#: ``t2217_alert_hooks``, ``t2213_metric_library``,
+#: ``t2598_decision_criteria`` and ``t2599_metric_kinds`` too.
 LATER_DOWNGRADE_TABLES = {
     "visual_tokens",
     "user_totp",
@@ -91,6 +94,7 @@ LATER_DOWNGRADE_EXPERIMENT_COLUMNS = {
     "coverage_percentage",
     "decision_criteria",
     "decision_record",
+    "activation_event_name",
 }
 #: The modules branch's head in this tree, recorded on both sides of every
 #: step here: this file is about the core chain.

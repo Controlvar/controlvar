@@ -68,6 +68,9 @@ from backend.tests.integration.database.library_metric_tree import (
     without_the_metric_library,
 )
 from backend.tests.integration.database.lock_capture import until_the_pid_waits
+from backend.tests.integration.database.metric_kinds_tree import (
+    without_the_metric_kinds,
+)
 from backend.tests.integration.database.test_flag_environments_migration import (
     _captured,
     _columns,
@@ -114,7 +117,7 @@ PARENT = "t2217_alert_hooks"
 #: Where a downgrade past the parent runs into ``t2012_flag_split``'s refusal.
 FLAG_ENVIRONMENTS = "t2011_flag_environments"
 #: The core head of this tree.
-CORE_HEAD = "t2598_decision_criteria"
+CORE_HEAD = "t2599_metric_kinds"
 MODULES_HEAD = tree_profiles.MODULES_HEAD
 #: 0.51.0's entry in the lock map: its start heads, the previous release's,
 #: and the revisions one run of it applies.
@@ -170,6 +173,16 @@ EXPECTED_CONSTRAINTS = {
         ">= 1) AND (conversion_window_hours <= 8760))))",
     ),
     ("library_metrics_pkey", "p", "PRIMARY KEY (id)"),
+}
+#: What ``upgrade heads`` adds to the table after this revision:
+#: ``t2599_metric_kinds``' four columns and three checks (#2599), which that
+#: revision's own test holds. The tests here that read the table at the heads
+#: set them aside (``_own``).
+LATER_COLUMNS = {"kind", "definition", "delay_hours", "lookback_hours"}
+LATER_CHECKS = {
+    "check_library_metric_delay",
+    "check_library_metric_lookback",
+    "check_library_metric_lookback_without_conversion_window",
 }
 #: Its indexes, as ``pg_indexes.indexdef`` prints them, WHERE included.
 EXPECTED_INDEXES = {
@@ -232,6 +245,19 @@ def _library(engine, schema: str):
         {row[0]: row[1:] for row in _columns(engine, schema, TABLE)},
         _constraints(engine, schema, TABLE),
         _indexes(engine, schema, TABLE),
+    )
+
+
+def _own(library):
+    """*library* (``_library``'s answer) with a later revision's columns and
+    checks set aside, after checking they are there."""
+    columns, constraints, indexes = library
+    assert LATER_COLUMNS <= set(columns), sorted(columns)
+    assert LATER_CHECKS <= {c[0] for c in constraints}, sorted(constraints)
+    return (
+        {name: column for name, column in columns.items() if name not in LATER_COLUMNS},
+        {c for c in constraints if c[0] not in LATER_CHECKS},
+        indexes,
     )
 
 
@@ -494,7 +520,7 @@ def test_an_earlier_database_gains_the_table_and_the_column_and_no_data(
         # The run's modules revision adds it back where the start dropped it.
         assert _has_sso_secret_column(test_db, scratch_schema)
     assert _link_column(test_db, scratch_schema) == EXPECTED_COLUMN
-    assert _library(test_db, scratch_schema) == (
+    assert _own(_library(test_db, scratch_schema)) == (
         EXPECTED_TABLE_COLUMNS,
         EXPECTED_CONSTRAINTS,
         EXPECTED_INDEXES,
@@ -538,7 +564,11 @@ def test_an_upgraded_database_and_a_bootstrapped_one_have_the_same_library_and_m
         print(f"[{profile}/{start}] upgraded index: {index}")
     assert upgraded[2] == bootstrapped[2], "the indexes differ"
     assert upgraded == bootstrapped
-    assert upgraded == (EXPECTED_TABLE_COLUMNS, EXPECTED_CONSTRAINTS, EXPECTED_INDEXES)
+    assert _own(upgraded) == (
+        EXPECTED_TABLE_COLUMNS,
+        EXPECTED_CONSTRAINTS,
+        EXPECTED_INDEXES,
+    )
     assert _metrics_definition(test_db, scratch_schema) == _metrics_definition(
         test_db, reference_schema
     )
@@ -619,12 +649,14 @@ def test_the_checks_and_the_name_index_hold(
 # ---------------------------------------------------------------------------
 def _previous_release(profile: str, tmp_path) -> Path:
     """Release N-1: a copy of this tree without the revision and the
-    library's code."""
+    library's code, and without ``t2599_metric_kinds`` (#2599), which adds to
+    the library's table and names it."""
     destination = tmp_path / "release-n-minus-1"
     if profile == FULL:
         tree = tree_profiles.full_tree(destination)
     else:
         tree = tree_profiles.core_tree(destination)
+    without_the_metric_kinds(tree)
     without_the_metric_library(tree)
     return tree
 

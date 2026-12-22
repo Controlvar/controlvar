@@ -754,6 +754,9 @@ DELETE_SITES = {
         "backend/app/db/migrations/versions/t1932_experiment_coverage_traffic_coverage.py::upgrade.add": 1,
         "backend/app/db/migrations/versions/t2013_flag_approvals_environment_policies_and_approval_requests.py::_create_absent_requests": 1,
         "backend/app/db/migrations/versions/t2213_metric_library_table_and_metric_link.py::upgrade.create": 2,
+        # Its one ALTER TABLE for each table, built from its own constants
+        # (#2599).
+        "backend/app/db/migrations/versions/t2599_metric_kinds_delay_lookback_and_activation_event.py::_alter.run": 1,
         "backend/app/models/flag_approval.py::FlagApprovalRequest.__table_args__": 1,
         "backend/app/models/library_metric.py::LibraryMetric.__table_args__": 1,
         # Its fixed SET LOCAL lines, from LOCAL_SETTINGS.

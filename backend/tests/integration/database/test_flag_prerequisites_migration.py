@@ -134,7 +134,7 @@ RELEASED_0_49_0_CORE_HEAD = "t1934_metric_window"
 #: 0.50.0's run.
 RELEASED_0_50_0_CORE_HEAD = "t1932_experiment_coverage"
 #: The core head of this tree.
-CORE_HEAD = "t2598_decision_criteria"
+CORE_HEAD = "t2599_metric_kinds"
 MODULES_HEAD = tree_profiles.MODULES_HEAD
 
 PREVIOUS_ROWS = {CORE: {PREVIOUS_CORE_HEAD}, FULL: {PREVIOUS_CORE_HEAD, MODULES_HEAD}}

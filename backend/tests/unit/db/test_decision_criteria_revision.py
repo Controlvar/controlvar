@@ -1,8 +1,8 @@
 """``t2598_decision_criteria``, read without a database (#2598).
 
 * Its id fits ``alembic_version.version_num`` (32 characters), its
-  ``down_revision`` is the literal :data:`PARENT`, and the heads are exactly
-  this revision and, in a full tree, the modules head.
+  ``down_revision`` is the literal :data:`PARENT`, and its only child is
+  ``t2599_metric_kinds`` (#2599).
 * The migration adds the model's two columns, ``experiments.decision_criteria``
   and ``experiments.decision_record``: ``jsonb``, nullable, no default, no
   check, no index, no foreign key; and nothing else.
@@ -31,7 +31,6 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
 from backend.app.models.experiment import Experiment
-from backend.tests.integration.database import tree_profiles
 from backend.tests.unit.db.test_upgrade_lock_budget import _script, release
 from backend.tests.unit.docs.test_documented_downgrade_targets import drops_a_column
 
@@ -77,11 +76,18 @@ def test_it_extends_its_parent_and_fits_the_version_table():
     assert len(revision.revision) == 23 <= 32
 
 
-def test_the_heads_are_this_revision_and_in_a_full_tree_the_modules_head():
-    expected = {REVISION}
-    if (REPO_ROOT / "modules").is_dir():
-        expected.add(tree_profiles.MODULES_HEAD)
-    assert set(_script().get_heads()) == expected
+def test_this_revision_is_extended_by_t2599_metric_kinds_and_nothing_else():
+    """``t2599_metric_kinds`` (#2599) is its only child, and the heads test is
+    the core head's now (``test_metric_kinds_revision.py``)."""
+    script = _script()
+    children = [
+        r.revision
+        for r in script.walk_revisions()
+        if r.down_revision == REVISION
+        or (isinstance(r.down_revision, tuple) and REVISION in r.down_revision)
+    ]
+    assert children == ["t2599_metric_kinds"]
+    assert REVISION not in script.get_heads()
 
 
 class _Recorder:

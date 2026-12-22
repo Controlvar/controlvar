@@ -64,10 +64,11 @@ PREVIOUS_CORE_HEAD = "1ab99332f0ba"
 #: (#2218), whose downgrade drops ``guardrails``, ``t2217_alert_hooks``
 #: (#2217), whose downgrade drops ``alert_hooks``,
 #: ``t2213_metric_library`` (#2213), whose downgrade drops
-#: ``metrics.library_metric_id`` and ``library_metrics``, and
+#: ``metrics.library_metric_id`` and ``library_metrics``,
 #: ``t2598_decision_criteria`` (#2598), whose downgrade drops two columns
-#: and no table.
-CORE_HEAD = "t2598_decision_criteria"
+#: and no table, and ``t2599_metric_kinds`` (#2599), whose downgrade drops
+#: nine columns and no table.
+CORE_HEAD = "t2599_metric_kinds"
 #: Tables that a later core revision's downgrade drops: a downgrade from the
 #: head to this test's target unapplies those revisions too.  ``d29a479daafe``
 #: (#445) drops ``holdout_population``; ``37dcb2969766`` (#440) drops

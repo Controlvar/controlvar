@@ -61,12 +61,13 @@ pytestmark = pytest.mark.unit
 
 FIELD = "conversion_window_hours"
 #: Columns of a metric row that no writer carries yet, so no list below is held
-#: to them: not written yet. None today: the library metric a metric was copied
-#: from (#2213) left it once ``MetricBase`` took ``library_metric_id``.
+#: to them: not written yet. The library metric a metric was copied from
+#: (#2213) left it once ``MetricBase`` took ``library_metric_id``; #2599's
+#: kind, definition, delay and lookback are stored and written by nothing yet.
 #: ``test_a_column_not_written_yet_is_no_field_a_request_sends`` fails the day
 #: ``MetricBase`` takes one; it then leaves this set and every list below must
 #: carry it.
-NOT_WRITTEN_YET: set = set()
+NOT_WRITTEN_YET: set = {"kind", "definition", "delay_hours", "lookback_hours"}
 #: A metric row's columns that are not part of its definition: a save re-creates
 #: them, or they are the experiment's; and the ones not written yet.
 NOT_A_DEFINITION = {"id", "experiment_id", "created_at", "updated_at", *NOT_WRITTEN_YET}

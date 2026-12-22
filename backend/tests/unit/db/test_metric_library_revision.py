@@ -203,11 +203,26 @@ def _created(monkeypatch) -> sa.Table:
     return sa.Table(name, sa.MetaData(), *elements, schema=SCHEMA)
 
 
+#: What ``t2599_metric_kinds`` (#2599) adds to the table afterwards: four
+#: columns and three checks, which the model declares and this revision does
+#: not create (``test_metric_kinds_revision.py`` holds those to the model).
+LATER_COLUMNS = ("kind", "definition", "delay_hours", "lookback_hours")
+LATER_CHECKS = {
+    "check_library_metric_delay",
+    "check_library_metric_lookback",
+    "check_library_metric_lookback_without_conversion_window",
+}
+
+
 def test_the_migration_creates_the_models_table(monkeypatch):
     made = _created(monkeypatch)
     model = LibraryMetric.__table__
-    assert list(made.columns.keys()) == list(model.columns.keys())
-    for column in model.columns:
+    columns = [c for c in model.columns if c.name not in LATER_COLUMNS]
+    assert [c.name for c in model.columns if c.name in LATER_COLUMNS] == list(
+        LATER_COLUMNS
+    )
+    assert list(made.columns.keys()) == [c.name for c in columns]
+    for column in columns:
         theirs = made.columns[column.name]
         assert _type(theirs) == _type(column), column.name
         assert theirs.nullable == column.nullable, column.name
@@ -217,12 +232,15 @@ def test_the_migration_creates_the_models_table(monkeypatch):
     assert [c.name for c in model.primary_key] == ["id"]
     # The model's check text, word for word, so a bootstrapped schema and an
     # upgraded one hold the same definition.
-    assert _checks(made) == _checks(model)
-    assert set(_checks(model)) == {TYPE_CHECK, WINDOW_CHECK}
+    model_checks = {
+        name: text for name, text in _checks(model).items() if name not in LATER_CHECKS
+    }
+    assert _checks(made) == model_checks
+    assert set(_checks(model)) == {TYPE_CHECK, WINDOW_CHECK} | LATER_CHECKS
     # References nothing, and no other named constraint.
     assert not made.foreign_key_constraints and not model.foreign_key_constraints
     named = {c.name for c in model.constraints if c.name}
-    assert named == {TYPE_CHECK, WINDOW_CHECK}
+    assert named == {TYPE_CHECK, WINDOW_CHECK} | LATER_CHECKS
 
 
 def test_the_type_check_takes_metric_types_values_and_the_window_check_is_a_metrics():
