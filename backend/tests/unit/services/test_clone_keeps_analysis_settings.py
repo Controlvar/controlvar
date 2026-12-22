@@ -65,6 +65,12 @@ def _settings() -> dict:
         "confidence_level": 0.90,
         # #448 (the API refuses it beside a bandit; this test only copies).
         "balance_within": {"attribute": "tier", "values": ["gold", "silver"]},
+        # #2598 (the API refuses them beside a bandit too; this test only
+        # copies).
+        "decision_criteria": {
+            "target_effect": {"kind": "relative", "value": 0.05},
+            "min_runtime_days": 14,
+        },
     }
 
 
@@ -130,10 +136,12 @@ def test_changing_the_clones_settings_leaves_the_source_alone():
         getattr(clone, name)["method"] = "changed"
     clone.bayesian_config["rope"].append(0.5)
     clone.bayesian_config["alpha"] = 9.0
+    clone.decision_criteria["target_effect"]["value"] = 0.5
 
     assert source.sequential_testing_config == _settings()["sequential_testing_config"]
     assert source.variance_reduction_config == _settings()["variance_reduction_config"]
     assert source.bayesian_config == _settings()["bayesian_config"]
+    assert source.decision_criteria == _settings()["decision_criteria"]
 
 
 def test_a_clone_of_an_experiment_with_no_analysis_settings_has_none():
@@ -153,6 +161,7 @@ def test_a_clone_of_an_experiment_with_no_analysis_settings_has_none():
         "sequential_testing_config",
         "variance_reduction_config",
         "bayesian_config",
+        "decision_criteria",
     ):
         assert getattr(clone, name) is None, name
 
@@ -243,17 +252,14 @@ NOT_COPIED = {
 }
 
 # Copied by nothing yet, because nothing can set them yet; each is to be copied
-# once a request can set it. #2598's decision criteria: a clone is judged as
-# its source is. ``test_a_column_no_request_sets_yet_is_no_create_or_update_field``
+# once a request can set it. #2599's activation event: a clone counts the same
+# users as its source. ``test_a_column_no_request_sets_yet_is_no_create_or_update_field``
 # fails the day ``ExperimentCreate`` or ``ExperimentUpdate`` takes one; that
 # change copies it, and moves it to ``CLONED_ANALYSIS_FIELDS``, where an
 # analysis setting is deep-copied.
-# ``test_the_decision_criteria_are_only_ever_copied`` holds that it can go
-# nowhere else: never ``NOT_COPIED``, and never ``COPIED_ELSEWHERE``. #2599's
-# activation event likewise: a clone counts the same users as its source
-# (``test_the_activation_event_is_only_ever_copied``).
+# ``test_the_activation_event_is_only_ever_copied`` holds that it can go
+# nowhere else: never ``NOT_COPIED``, and never ``COPIED_ELSEWHERE``.
 NOT_SET_YET = {
-    "decision_criteria": "no request sets it yet; a clone is to copy it (#2598)",
     "activation_event_name": "no request sets it yet; a clone is to copy it (#2599)",
 }
 
@@ -301,24 +307,16 @@ def test_a_column_no_request_sets_yet_is_no_create_or_update_field():
 
 
 @pytest.mark.regression
-def test_the_decision_criteria_are_only_ever_copied():
-    """#2598: a clone is judged as its source is. The criteria are in
-    ``NOT_SET_YET`` while no request can set them, and then in the service's
-    own ``CLONED_ANALYSIS_FIELDS``, so the clone copies them (deep-copied,
-    and ``test_a_clone_keeps_every_analysis_setting`` then gives them a value
-    to copy). They are never classified as not copied, nor as copied outside
-    that list: the classification guard can only be met by copying them."""
+def test_the_decision_criteria_are_copied_with_the_optimization_type():
+    """#2598: a clone is judged as its source is. The criteria are in the
+    service's own ``CLONED_ANALYSIS_FIELDS``, deep-copied with the
+    ``optimization_type`` beside them (``test_a_clone_keeps_every_analysis_
+    setting`` gives both a value to copy), and are never classified as not
+    copied, nor as copied outside that list."""
+    assert "decision_criteria" in CLONED_ANALYSIS_FIELDS
+    assert "optimization_type" in CLONED_ANALYSIS_FIELDS
     assert "decision_criteria" not in NOT_COPIED
     assert "decision_criteria" not in COPIED_ELSEWHERE
-    homes = [
-        name
-        for name, home in (
-            ("NOT_SET_YET", NOT_SET_YET),
-            ("CLONED_ANALYSIS_FIELDS", CLONED_ANALYSIS_FIELDS),
-        )
-        if "decision_criteria" in home
-    ]
-    assert len(homes) == 1, homes
 
 
 @pytest.mark.regression

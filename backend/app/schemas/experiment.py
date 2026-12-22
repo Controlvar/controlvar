@@ -37,6 +37,10 @@ from backend.app.models.experiment import (
 from backend.app.schemas.balance_within import BalanceWithin
 from backend.app.schemas.bandit import OptimizationType
 from backend.app.schemas.bayesian import BayesianConfig
+from backend.app.schemas.decision_criteria import (
+    DECISION_CRITERIA_DESCRIPTION,
+    DecisionCriteria,
+)
 from backend.app.schemas.finite_number import FiniteFloat
 from backend.app.schemas.results import CorrectionMethod
 from backend.app.schemas.split_url_config import (
@@ -934,6 +938,17 @@ class ExperimentCreate(ExperimentBase):
         description=COVERAGE_DESCRIPTION,
     )
 
+    # #2598: how the results judge this experiment. Left out or null, the
+    # experiment has none and nothing is stored. The create route refuses
+    # them beside a bandit, and an absolute target above 1 for a conversion
+    # lead metric, since those read other fields.
+    decision_criteria: Optional[DecisionCriteria] = Field(
+        default=None,
+        description=DECISION_CRITERIA_DESCRIPTION
+        + " Left out or null: the experiment has none, and its results answer "
+        "as they do without them.",
+    )
+
     model_config = ConfigDict(
         json_schema_extra={
             "example": {
@@ -1296,6 +1311,15 @@ class ExperimentUpdate(BaseModel):
         description=COVERAGE_DESCRIPTION + COVERAGE_CHANGE_RULE,
     )
 
+    # #2598: draft only (FIXED_AFTER_DRAFT); null removes them. The update
+    # route judges them with the experiment as it would be stored.
+    decision_criteria: Optional[DecisionCriteria] = Field(
+        default=None,
+        description=DECISION_CRITERIA_DESCRIPTION
+        + " Left out, they are not changed; null removes them. Changeable only "
+        "while the experiment is a draft.",
+    )
+
     model_config = ConfigDict(
         json_schema_extra={
             "example": {
@@ -1550,6 +1574,18 @@ class ExperimentResponse(BaseModel):
     # value, never this default.
     coverage_percentage: int = Field(
         default=MAX_COVERAGE_PERCENTAGE, description=COVERAGE_DESCRIPTION
+    )
+
+    # #2598: echoed as stored, so a client can tell whether the server kept
+    # what it sent (an older server ignores the field). A plain object, not
+    # the request's model: a stored value is answered, never re-judged here.
+    decision_criteria: Optional[Dict[str, Any]] = Field(
+        None,
+        description=(
+            "Beta. How the results judge this experiment, as stored: "
+            '`{"target_effect": null | {"kind", "value"}, "min_runtime_days"}`, '
+            "or null when it has none."
+        ),
     )
 
     model_config = ConfigDict(from_attributes=True)

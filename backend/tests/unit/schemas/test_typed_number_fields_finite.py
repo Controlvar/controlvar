@@ -433,25 +433,28 @@ def validate(leaf: Leaf, value: Any) -> List[Dict[str, Any]]:
 #: one field of a new class (GuardrailSettings). A rollout schedule's
 #: guardrails (#2218) added 2 in both, max_harm_percent on the schedule's
 #: create and PUT (two operations, two body annotations), one field of a new
-#: class (RolloutGuardrailSettings).
+#: class (RolloutGuardrailSettings). An experiment's decision criteria (#2598)
+#: added 2 strict fields in both, target_effect.value on the experiment's
+#: create and PUT (operations already counted), one field of a new class
+#: (TargetEffect).
 COUNTS = {
     "core": {
-        "body fields": 68,
+        "body fields": 70,
         "body operations": 25,
         "body annotations": 25,
-        "strict": 0,
-        "fields by class": 49,
-        "classes": 26,
+        "strict": 2,
+        "fields by class": 50,
+        "classes": 27,
         "query parameters": 23,
         "query operations": 8,
     },
     "full": {
-        "body fields": 71,
+        "body fields": 73,
         "body operations": 28,
         "body annotations": 28,
-        "strict": 3,
-        "fields by class": 52,
-        "classes": 29,
+        "strict": 5,
+        "fields by class": 53,
+        "classes": 30,
         "query parameters": 23,
         "query operations": 8,
     },

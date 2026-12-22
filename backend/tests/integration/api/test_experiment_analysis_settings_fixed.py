@@ -514,6 +514,7 @@ NAMED_IN_ORDER = (
     "bayesian_enabled",
     "bayesian_config",
     "optimization_type",
+    "decision_criteria",
 )
 
 
@@ -550,6 +551,7 @@ def test_a_body_naming_every_fixed_field_is_refused_naming_each_in_the_routes_or
         "balance_within": TIER,
         **CHANGES,
         "optimization_type": "ucb1",
+        "decision_criteria": {"min_runtime_days": 3},
     }
     assert set(body) == set(NAMED_IN_ORDER)
 
@@ -567,3 +569,12 @@ def test_a_body_naming_every_fixed_field_is_refused_naming_each_in_the_routes_or
     assert _raw(test_db, created["id"]) == before
     assert _balance_within(test_db, created["id"]) is None
     assert _optimization_type(test_db, created["id"]) == "fixed"
+    with test_db.connect() as conn:
+        criteria_null = conn.execute(
+            text(
+                f"SELECT decision_criteria IS NULL FROM {SCHEMA}.experiments "
+                "WHERE id = :id"
+            ),
+            {"id": created["id"]},
+        ).scalar_one()
+    assert criteria_null is True

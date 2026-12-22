@@ -2,19 +2,26 @@
 that copy this tree and take it out to stand for the release before it.
 
 ``t2598_decision_criteria``'s file, and ``Experiment.decision_criteria`` and
-``Experiment.decision_record`` with their comment. Without them the copy names
-neither column in any statement, as the release before them did. Besides
-those, only the assignment and tracking paths' deferrals of the two columns
-name them (``WITHOUT_DECISION_COLUMNS`` in ``assignment_service.py``, and
-``_WITHOUT_DECISION_COLUMNS`` in ``mutual_exclusion_service.py``;
-``test_decision_columns_have_no_reader.py``): each is emptied, so every query
-that spreads it takes the options it took before the columns existed.
+``Experiment.decision_record`` with their comment. Then what writes the
+criteria (#2598, ``WRITERS`` in ``test_decision_columns_have_no_reader.py``):
+the request and response fields and their schema module
+(``schemas/decision_criteria.py``, removed), the service's stored form, copy
+and answer of them, and the routes' refusals, defaults route, cache clearing,
+entry in ``FIXED_AFTER_DRAFT`` and the docstrings that name the field. Without
+them the copy names neither column in any statement and answers neither, as
+the release before them did. Besides those, only the assignment and tracking
+paths' deferrals of the two columns name them (``WITHOUT_DECISION_COLUMNS``
+in ``assignment_service.py``, and ``_WITHOUT_DECISION_COLUMNS`` in
+``mutual_exclusion_service.py``): each is emptied, so every query that spreads
+it takes the options it took before the columns existed.
 
-Each pattern is a whole statement and is found exactly once; if one is not
-found, the test that uses this says so rather than testing the wrong tree.
-Then the copy's ``backend/app`` is read: no file may name either column but
-``LEFT``, the results' verdict, which reads the criteria off the experiment
-as ``getattr(experiment, "decision_criteria", None)``: on the copy, whose
+Each pattern is a whole statement (a field, an entry, a function, a
+docstring paragraph) and is found exactly once; if one is not found, the test
+that uses this says so rather than testing the wrong tree. A pattern given
+with its replacement is replaced, any other is removed. Then the copy's
+``backend/app`` is read: no file may name either column but ``LEFT``, the
+results' verdict, which reads the criteria off the experiment as
+``getattr(experiment, "decision_criteria", None)``: on the copy, whose
 ``Experiment`` has no such attribute, that is None, an experiment without
 criteria, and no statement names the column. No git: a copy made by
 ``scripts/core_build.sh`` has no ``.git``.
@@ -27,13 +34,114 @@ from pathlib import Path
 
 REVISION = "t2598_decision_criteria"
 
-#: The files under ``backend/app``: what is removed from each.
+#: The files under ``backend/app`` that the writes added, removed whole.
+ADDED_FILES = (("schemas", "decision_criteria.py"),)
+
+#: The files under ``backend/app``: what is removed from each, or replaced
+#: where a pattern comes with its replacement.
 ADDED = {
     ("models", "experiment.py"): (
         re.compile(
             r"(?ms)^    # #2598: how the experiment is to be judged.*?"
-            r"^    decision_criteria = Column\(JSONB, nullable=True\)\n"
+            r"^    decision_criteria = Column\(JSONB\(none_as_null=True\), "
+            r"nullable=True\)\n"
             r"    decision_record = Column\(JSONB, nullable=True\)\n\n"
+        ),
+    ),
+    ("schemas", "experiment.py"): (
+        re.compile(
+            r"(?m)^from backend\.app\.schemas\.decision_criteria import \(\n"
+            r"    DECISION_CRITERIA_DESCRIPTION,\n"
+            r"    DecisionCriteria,\n"
+            r"\)\n"
+        ),
+        # ExperimentCreate's field.
+        re.compile(
+            r"(?ms)^    # #2598: how the results judge this experiment\. Left out.*?"
+            r"^    decision_criteria: Optional\[DecisionCriteria\] = Field\(\n.*?"
+            r"^    \)\n\n"
+        ),
+        # ExperimentUpdate's field.
+        re.compile(
+            r"(?ms)^    # #2598: draft only \(FIXED_AFTER_DRAFT\); null removes them\..*?"
+            r"^    decision_criteria: Optional\[DecisionCriteria\] = Field\(\n.*?"
+            r"^    \)\n\n"
+        ),
+        # ExperimentResponse's field.
+        re.compile(
+            r"(?ms)^    # #2598: echoed as stored, so a client can tell.*?"
+            r"^    decision_criteria: Optional\[Dict\[str, Any\]\] = Field\(\n.*?"
+            r"^    \)\n\n"
+        ),
+    ),
+    ("services", "experiment_service.py"): (
+        re.compile(
+            r"(?m)^from backend\.app\.schemas\.decision_criteria import "
+            r"DecisionCriteria\n"
+        ),
+        # The stored form.
+        re.compile(
+            r"(?m)^# #2598's decision criteria among them: .*\n"
+            r"# \(its ``model_dump\(exclude_unset=True\)`` drops it\) .*\n"
+        ),
+        re.compile(r'(?m)^    "decision_criteria": DecisionCriteria,\n'),
+        # The clone's copy.
+        re.compile(
+            r"(?m)^    # #2598: a clone is judged as its source is, with the same\n"
+            r"    # optimization_type above; never with the decision recorded "
+            r"on it\.\n"
+            r'    "decision_criteria",\n'
+        ),
+        # The answer.
+        re.compile(
+            r"(?m)^            # #2598: the criteria as stored, or None\.\n"
+            r'            "decision_criteria": experiment\.decision_criteria,\n'
+        ),
+    ),
+    ("api", "v1", "endpoints", "experiments.py"): (
+        re.compile(
+            r"(?m)^from backend\.app\.schemas\.decision_criteria import \(\n"
+            r"    DecisionCriteriaDefaults,\n"
+            r"    default_criteria,\n"
+            r"\)\n"
+        ),
+        (
+            re.compile(r'(?m)^(    "optimization_type",\n)    "decision_criteria",\n'),
+            r"\1",
+        ),
+        # The two refusal texts and the four functions that judge criteria.
+        re.compile(
+            r"(?ms)^#: The 422 for decision criteria on a bandit experiment.*?"
+            r'^    raise _criteria_refusal\(\["decision_criteria"\], problem\)\n\n\n'
+        ),
+        re.compile(
+            r"(?ms)^    `decision_criteria` \(beta, #2598\) is stored only when "
+            r"sent:.*?\n\n"
+        ),
+        re.compile(
+            r"(?m)^    # Nor decision criteria, and the criteria can be read with "
+            r"the lead\n    # metric \(#2598\)\.\n"
+            r"    _refuse_criteria_create\(experiment_in\)\n\n"
+        ),
+        re.compile(
+            r"(?ms)^# Declared before GET /\{experiment_id\}: declared after it.*?"
+            r"^    return DecisionCriteriaDefaults\(\*\*default_criteria\(\)\)\n\n\n"
+        ),
+        re.compile(
+            r"(?m)^    - `decision_criteria` \(beta\): if experiment is in DRAFT "
+            r"status, for every\n(?:      .*\n)+"
+        ),
+        re.compile(
+            r"(?ms)^        # Nor decision criteria, and the criteria can be read "
+            r"with the lead\n.*?"
+            r"^        _refuse_criteria_update\(experiment, experiment_in, "
+            r"fields_sent\)\n\n"
+        ),
+        (
+            re.compile(
+                r'(?m)^(        )if fields_sent & \{"metrics", "decision_criteria"\}:\n'
+            ),
+            r'\1if "metrics" in fields_sent:\n',
         ),
     ),
 }
@@ -81,12 +189,17 @@ def without_the_decision_columns(tree: Path) -> None:
     app = tree / "backend" / "app"
     (revision_file,) = (app / "db" / "migrations" / "versions").glob(f"{REVISION}_*.py")
     revision_file.unlink()
+    for parts in ADDED_FILES:
+        app.joinpath(*parts).unlink()
     for parts, additions in ADDED.items():
         module = app.joinpath(*parts)
         source = module.read_text(encoding="utf-8")
         for addition in additions:
-            source, found = addition.subn("", source)
-            assert found == 1, f"{found} matches of {addition.pattern}: update it"
+            pattern, replacement = (
+                addition if isinstance(addition, tuple) else (addition, "")
+            )
+            source, found = pattern.subn(replacement, source)
+            assert found == 1, f"{found} matches of {pattern.pattern}: update it"
         module.write_text(source, encoding="utf-8")
     for parts in DEFERRING:
         module = app.joinpath(*parts)

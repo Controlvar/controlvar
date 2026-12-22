@@ -69,8 +69,10 @@ pytestmark = [pytest.mark.unit]
 #: AlertHookUpdate).
 #: #2213 added 2 to both: the metric library's create and change bodies
 #: (LibraryMetricCreate, LibraryMetricUpdate).
-CORE_MODEL_COUNT = 116
-FULL_MODEL_COUNT = 160
+#: #2598 added 2 to both: an experiment's decision criteria
+#: (DecisionCriteria) and their target effect (TargetEffect).
+CORE_MODEL_COUNT = 118
+FULL_MODEL_COUNT = 162
 
 #: ``(model, field)`` pairs that a ``mode="before"`` field validator covers.
 #: #2011 added 2: FlagEnvironmentUpdate's is_active and rollout_percentage.

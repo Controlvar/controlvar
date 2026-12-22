@@ -528,7 +528,7 @@ NOT_DESIGN = {
     "balance_seed": "the key of the block order (#448): made by the server, never sent",
     # #2598: how the results are judged (a target effect and a minimum
     # runtime), like the correction method and the confidence level above, and
-    # the decision recorded once results are in. Nothing writes either yet.
+    # the decision recorded once results are in. Neither is the design.
     "decision_criteria": "analysis",
     "decision_record": "a result",
     # #2599: which users the results count (from their activation event),

@@ -1076,6 +1076,39 @@ everyone already in keeps their variant, and each user it adds gets the variant 
 gives them at 100. The rule is checked again on the experiment as stored when the change is
 written, so a start, a completion or another raise that lands first decides the answer.
 
+### Decision criteria (beta)
+
+`decision_criteria`, sent on create or on a draft's `PUT`, says how the
+experiment's results are judged: an object with `target_effect`, `null` or
+`{"kind": "relative", "value": 0.05}` (`kind` `relative` or `absolute`), and
+`min_runtime_days`, a whole number of days. The results decide from it and say
+how in `summary.decision`. A key
+left out is stored with its default, no target and a 7-day minimum, which
+`GET /api/v1/experiments/decision-defaults` (beta) answers to any role that may
+read experiments. Left out or `null` on a create, the experiment has none, and
+its results answer as they do without them. Every experiment response carries
+it as stored, `null` when there are none, and a clone copies it with the
+experiment's `optimization_type`.
+
+A relative target is a fraction of the control's mean (`0.05` is +5%); an
+absolute one is in the lead metric's unit, a share of users for a conversion
+metric (`0.02` is 2 percentage points).
+
+| Sent | Answer |
+|---|---|
+| `min_runtime_days` that is not a whole number from 0 to 365 (`true`, `7.0`, `-1`, `366`) | 422 at `["body", "decision_criteria", "min_runtime_days"]` |
+| `target_effect.value` that is not a number above 0 (`0`, `-0.02`, `true`, `"0.05"`, `NaN`, an infinity), a relative one above 10, or an absolute one above 1e9 | 422 at `["body", "decision_criteria", "target_effect", "value"]` |
+| A key it does not name, at either level | 422 at that key, `extra_forbidden` |
+| An absolute `target_effect.value` above 1 when the lead metric is a conversion metric, on create, or on a draft's `PUT` that sends the criteria or new metrics | 422 at `["body", "decision_criteria"]` |
+| Criteria on a bandit, on create, or on a draft's `PUT` that sends them | 422 at `["body", "decision_criteria"]`: `A bandit experiment cannot have decision criteria. Send decision_criteria: null with the bandit, or keep optimization_type fixed.` |
+| A bandit `optimization_type`, sent without `decision_criteria` to a draft that has criteria | The same 422, at `["body", "optimization_type"]` |
+| `decision_criteria`, even the stored value or `null`, once the experiment has left draft | 400 `Cannot update decision_criteria for experiments in <status> status` |
+
+A refused request stores nothing. On a draft, `null` removes them, and a bandit
+sent with `decision_criteria: null` is taken. A `PUT` that sends them clears the
+experiment's cached results, so the next read is decided from the criteria
+just stored.
+
 ### Unarchive Experiment (beta)
 - **Endpoint**: `POST /api/v1/experiments/{experiment_id}/unarchive`
 - **Description**: Move an archived experiment that has a `start_date`, and an
@@ -2221,9 +2254,9 @@ status`), apart from `targeting_rules` on a `paused` experiment and
 role that may update experiments ([Traffic coverage](#traffic-coverage-beta)),
 and `variants`, `metrics`, `correction_method`, `confidence_level`,
 `balance_within`, `variance_reduction_config`, `sequential_testing_enabled`,
-`sequential_testing_config`, `bayesian_enabled`, `bayesian_config` and
-`optimization_type` cannot be changed by anyone, even to the value already
-stored (`Cannot update variants
+`sequential_testing_config`, `bayesian_enabled`, `bayesian_config`,
+`optimization_type` and `decision_criteria` cannot be changed by anyone, even
+to the value already stored (`Cannot update variants
 for experiments in active status`); a request that includes several is refused
 naming the first of them in that order. To change one of those for a running
 experiment, clone it (`POST /api/v1/experiments/{experiment_id}/clone`): the
