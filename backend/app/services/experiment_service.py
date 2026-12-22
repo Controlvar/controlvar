@@ -87,9 +87,12 @@ def unarchive_refusal(experiment: Experiment, now: datetime) -> Optional[str]:
     traffic, and nothing stores the status it had before it was archived.
 
     Two archived experiments pass that were never completed: one archived
-    while ACTIVE, once its ``end_date`` has passed, and a draft with both
-    dates set, archived before it started, which comes back COMPLETED with no
-    assignments.
+    while ACTIVE or PAUSED, at once, because archiving it set its ``end_date``
+    to that moment (``archive_experiment``), and a draft with both dates set,
+    archived before it started, which comes back COMPLETED with no
+    assignments. One an earlier version archived while ACTIVE or PAUSED kept the
+    ``end_date`` it had: it passes once that has passed, and never without
+    one.
     """
     if experiment.status != ExperimentStatus.ARCHIVED:
         return NOT_ARCHIVED
@@ -1281,12 +1284,19 @@ class ExperimentService:
         """
         Archive an experiment.
 
+        An ACTIVE or PAUSED experiment ends here, so ``record_end_date`` sets
+        its ``end_date`` to now, as completing it does, replacing a scheduled
+        one; the route's audit entry keeps the value it replaced. A draft and
+        a completed experiment keep their dates.
+
         Args:
             experiment: Experiment model object to archive
 
         Returns:
             Dictionary containing the updated experiment data
         """
+        if experiment.status in (ExperimentStatus.ACTIVE, ExperimentStatus.PAUSED):
+            record_end_date(experiment, datetime.now(timezone.utc))
         experiment.status = ExperimentStatus.ARCHIVED
         experiment.updated_at = datetime.now(timezone.utc)
 

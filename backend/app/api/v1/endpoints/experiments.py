@@ -2502,8 +2502,10 @@ async def archive_experiment(
         )
 
         await _invalidate_experiment_cache(cache_control, experiment_id)
-        # The results cache's key does not name the status (#2206).
-        await results_endpoints.clear_cached_results(experiment_id)
+        # The results cache's key does not name the status (#2206), and the
+        # daily results end on the archive's day: clear both (this also
+        # clears the results route's cache).
+        await _invalidate_computed_results(cache_control, experiment_id)
 
         # Serialise through the service so `metrics` comes from the
         # metric_definitions relationship (the ORM `metrics` column is JSONB).

@@ -1088,8 +1088,11 @@ written, so a start, a completion or another raise that lands first decides the 
   `completed`. One that is not archived answers 400 with `Experiment is not
   archived`. A refusal changes nothing.
 - **Never completed**: two archived experiments also come back. One archived while
-  active comes back once its `end_date` has passed. A draft given both dates and
-  archived before it started comes back `completed` with no assignments.
+  active or paused comes back at once: archiving it set its `end_date` to that
+  moment. One an earlier version archived while active or paused kept the
+  `end_date` it had: it comes back once that has passed, and never without one. A
+  draft given both dates and archived before it started comes back `completed`
+  with no assignments.
 - **Headers**: Authorization: Bearer {token}
 - **Permissions**: the same as archive: ADMIN and DEVELOPER, superusers, and in the
   full profile anyone whose custom role or direct grant gives `experiment (update)`;
@@ -2253,7 +2256,8 @@ the caller's role, superusers included:
   version started before its scheduled start can still have a `start_date`
   after now; complete sets it to one microsecond before the new `end_date`.
 - `POST /api/v1/experiments/{experiment_id}/archive`: any status but
-  `archived` to `archived`.
+  `archived` to `archived`. From `active` or `paused` it also sets `end_date` to
+  now, replacing a scheduled one, as complete does.
 - `POST /api/v1/experiments/{experiment_id}/unarchive` (beta): `archived` to
   `completed`, only for an experiment with a `start_date` and an `end_date` at or
   before now.
