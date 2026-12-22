@@ -80,6 +80,9 @@ from modules.backend.tests.unit.warehouse import redshift_fake as fake
 from modules.backend.tests.unit.warehouse.conftest import FakeClock
 from modules.backend.tests.unit.warehouse.duckdb_adapter import DUCKDB_SQL
 from modules.backend.tests.unit.warehouse.test_databricks import World
+from modules.backend.tests.unit.warehouse.test_databricks import (
+    connection as dbx_connection,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -1178,9 +1181,7 @@ def test_the_private_calls_the_live_check_makes_still_exist():
                 "_client",
                 "_execute",
                 "_submit",
-                "_poll",
                 "_statement_id",
-                "_statement_path",
                 "_url",
                 "_basic",
                 "_bearer",
@@ -1392,7 +1393,7 @@ FAKE_IDS = (dbx_fake.WAREHOUSE_ID, dbx_fake.CLIENT_ID, dbx_fake.STATEMENT_ID)
 DBX_CHECKS = (
     "dbx_sign_in_oauth",
     "dbx_cold_start",
-    "dbx_scope_status_and_cancel",
+    "dbx_scope_wait_and_server_cancel",
     "dbx_timezone",
     "dbx_wire_probe",
     "dbx_table_columns",
@@ -1407,7 +1408,7 @@ DBX_CHECKS = (
     "dbx_wrong_warehouse_id",
     "dbx_bad_secret",
     "dbx_create_refused",
-    "dbx_time_limit_and_cancel",
+    "dbx_time_limit_server_cancel",
     "dbx_engine_facts",
 )
 
@@ -1422,7 +1423,7 @@ def test_the_databricks_checks_are_these_in_this_order_with_these_classes():
     assert by_class == {
         "asserted": {
             "dbx_sign_in_oauth",
-            "dbx_scope_status_and_cancel",
+            "dbx_scope_wait_and_server_cancel",
             "dbx_timezone",
             "dbx_table_columns",
             "dbx_load_fidelity",
@@ -1435,7 +1436,7 @@ def test_the_databricks_checks_are_these_in_this_order_with_these_classes():
             "dbx_wrong_warehouse_id",
             "dbx_bad_secret",
             "dbx_create_refused",
-            "dbx_time_limit_and_cancel",
+            "dbx_time_limit_server_cancel",
         },
         "asserted in part": {"dbx_wire_probe", "dbx_ansi_cast"},
         "recorded": {"dbx_cold_start", "dbx_engine_facts"},
@@ -1715,7 +1716,7 @@ def test_a_refusal_is_a_fixed_code_answered_by_the_warehouse(
 def test_a_busy_or_failed_submit_lands_in_the_code_set_but_is_no_refusal(status):
     """Why the status is part of a refusal: the connector maps these to a code
     the missing-table and wrong-id checks accept."""
-    error = error_for_http(OutboundResponse(status, {}, b"{}"), submit=True)
+    error = error_for_http(OutboundResponse(status, {}, b"{}"))
     assert error.code in REFUSED_SET
     assert harness.refusal_problems(error, REFUSED_SET) != []
 
@@ -1741,7 +1742,8 @@ def test_databricks_has_its_own_spend_caps_and_an_unknown_target_none():
         harness.DBX_MIN_WAREHOUSE_TIMEOUT_SECONDS,
         harness.DBX_MAX_WAREHOUSE_TIMEOUT_SECONDS,
     ) == (120, 600)
-    assert 0 < harness.DBX_COLD_START_FALLBACK_SECONDS <= 120
+    # The server's 20 s wait, the 10 s margin and 5 s for a sign-in.
+    assert harness.DBX_COLD_START_FALLBACK_SECONDS == 35
     assert harness.spend_caps("snowflake")["resource_monitor_required"] is True
     for target in ("athena", "", "DATABRICKS", "postgres"):
         with pytest.raises(ValueError, match="no spend caps are defined"):
@@ -1763,7 +1765,7 @@ def test_databricks_recording_keeps_no_token_and_names_no_workspace(tmp_path):
     the submit is kept with its wait, and no written recording names the
     workspace or holds an id other than the fake's."""
     dbx_fake.reset()
-    world = World(dbx_fake.happy(status=[dbx_fake.offset()]))
+    world = World(dbx_fake.happy(submit=[dbx_fake.offset()]))
     recorder = _dbx_recorder(tmp_path, secrets=[dbx_fake.CLIENT_SECRET])
     harness.record_databricks(world.adapter, recorder, lambda: "dbx_timezone")
     assert world.adapter.check_connection(world.deadline()).session_offset == "+00:00"
@@ -1792,12 +1794,12 @@ def test_databricks_recording_keeps_no_token_and_names_no_workspace(tmp_path):
         assert dbx_fake.ACCESS_TOKEN not in text
         assert dbx_fake.CLIENT_SECRET not in text
     recordings = sorted((path.parent / "recordings" / "databricks").glob("*.json"))
-    assert len(recordings) == 2  # the submit and the poll; the sign-in has no body
+    assert len(recordings) == 1  # the submit; the sign-in has no body
     for recording in recordings:
         assert harness.recording_file_problems(recording, FAKE_IDS, ()) == []
         assert "host" not in json.loads(recording.read_text())["_provenance"]["request"]
-    # Their names hold the fake's id as the harness writes it, and pass too.
-    assert any(dbx_fake.STATEMENT_ID.replace("-", "_") in r.name for r in recordings)
+    # Named by the submit's path: no statement id is in a path any more.
+    assert [r.name for r in recordings] == ["002_post_sql_statements.json"]
     recorded_root = path.parent / "recordings"
     assert harness.recorded_databricks_problems(recorded_root, FAKE_IDS, ()) == []
     assert dbx_fake.unexpected_requests() == []
@@ -1809,8 +1811,9 @@ def test_databricks_recording_keeps_no_token_and_names_no_workspace(tmp_path):
         world.deadline(),
     )
     last = [x for x in recorder.exchanges if x["request"]["path"] == STATEMENTS_PATH]
-    assert last[-1]["request"]["wait_timeout"] == "0s"
-    assert last[-1]["request"]["on_wait_timeout"] == "CONTINUE"
+    assert last[-1]["request"]["wait_timeout"] == "20s"
+    assert last[-1]["request"]["on_wait_timeout"] == "CANCEL"
+    assert recorder.document()["exchange_problems"] == []
     assert dbx_fake.unexpected_requests() == []
 
 
@@ -1996,3 +1999,365 @@ def test_what_a_committed_databricks_recording_may_not_hold():
         dbx_fake.STATEMENT_ID.replace("-", "_") + "9",
     ):
         assert harness.recording_problems(joined, FAKE_IDS) != []
+
+
+# -- a Databricks run fails on any exchange but a sign-in and a waited submit ---------
+
+
+def _exchange(method, path, check="dbx_mean_parity", **wait) -> dict:
+    request = {"method": method, "host": dbx_fake.HOST, "path": path, **wait}
+    return {"check": check, "request": request, "status": 200, "label": "x"}
+
+
+def _waited(wait="20s", on_wait="CANCEL") -> dict:
+    return _exchange(
+        "POST", STATEMENTS_PATH, wait_timeout=wait, on_wait_timeout=on_wait
+    )
+
+
+_CLEAN_EXCHANGES = (
+    _exchange("POST", TOKEN_PATH),
+    _waited("20s"),
+    _waited("5s"),
+    _waited("10s"),
+    _exchange("POST", TOKEN_PATH, check="dbx_create_refused"),
+)
+
+
+def _all_passed(recorder: harness.EvidenceRecorder) -> harness.EvidenceRecorder:
+    for check in harness.EXPECTED_CHECKS[recorder.target]:
+        recorder.outcome(check, "passed")
+    return recorder
+
+
+def test_a_databricks_run_of_sign_ins_and_waited_submits_passes(tmp_path):
+    recorder = _all_passed(_dbx_recorder(tmp_path))
+    for exchange in _CLEAN_EXCHANGES:
+        recorder.add_exchange(exchange)
+    document = recorder.document()
+    assert document["exchange_problems"] == []
+    assert document["outcome"] == "passed"
+
+
+_STATEMENT = f"{STATEMENTS_PATH}/{dbx_fake.STATEMENT_ID}"
+
+
+@pytest.mark.parametrize(
+    "planted",
+    [
+        pytest.param(_exchange("GET", _STATEMENT), id="status-read"),
+        pytest.param(_exchange("POST", _STATEMENT + "/cancel"), id="cancel"),
+        pytest.param(
+            _exchange(
+                "POST",
+                STATEMENTS_PATH + "/x",
+                wait_timeout="20s",
+                on_wait_timeout="CANCEL",
+            ),
+            id="statements-x",
+        ),
+        pytest.param(_waited("0s", "CONTINUE"), id="0s-continue"),
+        pytest.param(_waited("20s", "CONTINUE"), id="continue"),
+        pytest.param(_waited("4s"), id="4s"),
+        pytest.param(_waited("21s"), id="21s"),
+        pytest.param(_waited("20"), id="no-unit"),
+        pytest.param(_exchange("POST", STATEMENTS_PATH), id="no-wait"),
+        pytest.param(_exchange("GET", TOKEN_PATH), id="get-to-the-token-path"),
+        pytest.param({"check": None, "status": 200}, id="no-request"),
+    ],
+)
+def test_a_databricks_run_with_any_other_exchange_fails(tmp_path, planted):
+    recorder = _all_passed(_dbx_recorder(tmp_path))
+    for exchange in (*_CLEAN_EXCHANGES[:2], planted, *_CLEAN_EXCHANGES[2:]):
+        recorder.add_exchange(exchange)
+    document = recorder.document()
+    (problem,) = document["exchange_problems"]
+    assert problem.startswith("exchange 3 ("), problem
+    assert document["outcome"] == "failed"
+
+
+def test_another_targets_exchanges_are_not_held_to_the_databricks_list(tmp_path):
+    recorder = harness.EvidenceRecorder(
+        target="bigquery", run_id=harness.new_run_id("bigquery"), root=tmp_path
+    )
+    _all_passed(recorder)
+    recorder.add_exchange(_exchange("GET", _STATEMENT, check="bq_sign_in"))
+    document = recorder.document()
+    assert document["exchange_problems"] == []
+    assert document["outcome"] == "passed"
+
+
+# -- the Databricks live checks, driven against the fake -------------------------------
+
+
+class _LiveDatabricks:
+    """Runs a Databricks live check against the fake, recorded as the live run
+    records.  ``_recorded_client`` (replaced on the live module) builds a
+    fake client only after checking the one change it was asked for."""
+
+    def __init__(self, live, tmp_path: Path, monkeypatch) -> None:
+        self.live = live
+        self.recorder = _dbx_recorder(tmp_path)
+        self.check = harness.CurrentCheck()
+        self.worlds: list = []
+        self.refused: list = []
+        self._allowed = None
+        self._client_routes: dict = {}
+        monkeypatch.setattr(live, "_recorded_client", self._recorded_client)
+
+    def _world(self, routes: dict, **changes) -> World:
+        world = World(dbx_fake.happy(**routes), connection=dbx_connection(**changes))
+        harness.record_databricks(world.adapter, self.recorder, self.check)
+        self.worlds.append(world)
+        return world
+
+    def session(self, **routes):
+        world = self._world(routes)
+        config = _dbx_config()
+        return self.live.DatabricksSession(
+            config=config,
+            recorder=self.recorder,
+            check=self.check,
+            client=SimpleNamespace(adapter=world.adapter),
+            exposures=(config.catalog, config.schema, harness.EXPOSURES_TABLE),
+            events=(config.catalog, config.schema, harness.EVENTS_TABLE),
+            columns={},
+        )
+
+    def allow_client(self, allowed, **routes) -> None:
+        """``_recorded_client`` may be asked once, for a change ``allowed`` accepts."""
+        self._allowed = allowed
+        self._client_routes = routes
+
+    def _recorded_client(self, dbx, **changes):
+        if self._allowed is None or not self._allowed(changes):
+            self.refused.append(changes)
+            raise RealWorkspaceRefused(f"_recorded_client was asked for {changes}")
+        self._allowed = None
+        return SimpleNamespace(
+            adapter=self._world(self._client_routes, **changes).adapter
+        )
+
+    def run(self, check: str, dbx) -> None:
+        self.check.name = check
+        getattr(self.live, f"test_{check}")(dbx, self.recorder)
+
+    def submits(self) -> list:
+        return [
+            x["request"]
+            for x in self.recorder.exchanges
+            if x["request"]["path"] == STATEMENTS_PATH
+        ]
+
+
+class RealWorkspaceRefused(Exception):
+    """Raised where a live check would reach a real workspace, or build a
+    client it was not expected to.  Not an AssertionError, so no check's own
+    ``pytest.raises`` can take it."""
+
+
+@pytest.fixture
+def live_dbx(monkeypatch, tmp_path):
+    """Every way to a real workspace is shut: the system resolver and
+    ``harness.databricks_client`` raise, neither may have been reached, and
+    every recorded exchange must have been answered by the fake."""
+    from modules.backend.app.warehouse import egress
+    from modules.backend.tests.live_warehouse import test_databricks_live as live
+
+    reached: list = []
+
+    def no_lookup(host, port):
+        reached.append("a name lookup")
+        raise RealWorkspaceRefused("a real name lookup")
+
+    def no_real_client(*args, **kwargs):
+        reached.append("harness.databricks_client")
+        raise RealWorkspaceRefused("harness.databricks_client builds a real adapter")
+
+    monkeypatch.setattr(egress, "system_resolver", no_lookup)
+    monkeypatch.setattr(harness, "databricks_client", no_real_client)
+    dbx_fake.reset()
+    runner = _LiveDatabricks(live, tmp_path, monkeypatch)
+    yield runner
+    assert reached == []
+    assert runner.refused == []
+    answered = sum(len(world.fake.requests) for world in runner.worlds)
+    assert answered == len(runner.recorder.exchanges)
+    assert dbx_fake.unexpected_requests() == []
+
+
+_GRANT_REFUSED = dbx_fake.failed("42501", "PERMISSION_DENIED")
+_NO_SUCH_TABLE = dbx_fake.failed("42P01", "TABLE_OR_VIEW_NOT_FOUND")
+#: The sign-in, then the create check's token request for every API, refused.
+_TOKENS = [dbx_fake.token(), dbx_fake.token_refused(400, "invalid_scope")]
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize(
+    ("check", "submits", "refused_at"),
+    [
+        ("dbx_missing_grant", [_GRANT_REFUSED], None),
+        ("dbx_missing_grant", [dbx_fake.api_error(403, "PERMISSION_DENIED")], 403),
+        ("dbx_missing_grant", [dbx_fake.api_error(404, "NOT_FOUND")], 404),
+        ("dbx_missing_grant", [dbx_fake.api_error(400, "BAD_REQUEST")], 400),
+        ("dbx_missing_table", [_NO_SUCH_TABLE], None),
+        ("dbx_missing_table", [dbx_fake.api_error(403, "PERMISSION_DENIED")], 403),
+        ("dbx_missing_table", [dbx_fake.api_error(404, "NOT_FOUND")], 404),
+        ("dbx_missing_table", [dbx_fake.api_error(400, "BAD_REQUEST")], 400),
+        ("dbx_create_refused", [_GRANT_REFUSED, _NO_SUCH_TABLE], None),
+        (
+            "dbx_create_refused",
+            [dbx_fake.api_error(403, "PERMISSION_DENIED"), _NO_SUCH_TABLE],
+            403,
+        ),
+        (
+            "dbx_create_refused",
+            [dbx_fake.api_error(400, "BAD_REQUEST"), _NO_SUCH_TABLE],
+            400,
+        ),
+        (
+            "dbx_create_refused",
+            [_GRANT_REFUSED, dbx_fake.api_error(404, "NOT_FOUND")],
+            404,
+        ),
+    ],
+)
+def test_a_statement_refusal_must_come_in_the_statements_own_answer(
+    live_dbx, check, submits, refused_at
+):
+    """A read without a grant, a missing table and a CREATE are refused by the
+    statement, never by the submit's HTTP status, which a scope or a
+    malformed body would also give."""
+    dbx = live_dbx.session(token=_TOKENS, submit=submits)
+    if refused_at is None:
+        live_dbx.run(check, dbx)
+        assert live_dbx.recorder.checks[check]
+        return
+    with pytest.raises(AssertionError) as failed:
+        live_dbx.run(check, dbx)
+    assert f"answered HTTP {refused_at}, not refused by the warehouse" in str(
+        failed.value
+    )
+    if check == "dbx_create_refused" and submits[0][0] != 200:
+        assert "CREATE was refused at the submit" in str(failed.value)
+
+
+def _another_warehouse_id(changes: dict) -> bool:
+    asked = changes.get("warehouse_id")
+    return (
+        set(changes) == {"warehouse_id"}
+        and isinstance(asked, str)
+        and re.fullmatch(r"[0-9a-f]{16}", asked) is not None
+        and asked != dbx_fake.WAREHOUSE_ID
+    )
+
+
+@pytest.mark.parametrize(
+    ("submit", "passes"),
+    [
+        (dbx_fake.api_error(400, "INVALID_PARAMETER_VALUE"), True),
+        (dbx_fake.api_error(403, "PERMISSION_DENIED"), True),
+        (dbx_fake.api_error(404, "RESOURCE_DOES_NOT_EXIST"), True),
+        (_GRANT_REFUSED, True),
+        (dbx_fake.api_error(429, "TOO_MANY_REQUESTS"), False),
+        (dbx_fake.api_error(500, "INTERNAL_ERROR"), False),
+        (dbx_fake.api_error(503, "TEMPORARILY_UNAVAILABLE"), False),
+        (dbx_fake.offset(), False),
+    ],
+)
+def test_a_wrong_warehouse_id_is_refused_by_the_submit_or_the_statement(
+    live_dbx, submit, passes
+):
+    """Either source is the warehouse refusing; busy, failed or run is not."""
+    dbx = live_dbx.session()
+    live_dbx.allow_client(_another_warehouse_id, submit=[submit])
+    if passes:
+        live_dbx.run("dbx_wrong_warehouse_id", dbx)
+    else:
+        with pytest.raises(AssertionError):
+            live_dbx.run("dbx_wrong_warehouse_id", dbx)
+    problems = live_dbx.recorder.checks["dbx_wrong_warehouse_id"]["problems"]
+    assert (problems == []) is passes, problems
+    assert [r["wait_timeout"] for r in live_dbx.submits()] == ["20s"]
+
+
+@pytest.mark.parametrize(
+    ("submit", "passes"),
+    [
+        ((200, dbx_fake.statement("CANCELED")), True),
+        (dbx_fake.succeeded(["n"], [["1"]]), False),
+        (dbx_fake.failed("57KD0", "TIMEOUT"), False),
+        (dbx_fake.pending("RUNNING"), False),
+    ],
+)
+def test_the_time_limit_check_wants_the_servers_cancel_in_the_submits_answer(
+    live_dbx, submit, passes
+):
+    dbx = live_dbx.session()
+    live_dbx.allow_client(
+        lambda changes: (
+            changes == {"query_timeout_seconds": harness.DBX_TAMPER_TIMEOUT_SECONDS}
+        ),
+        submit=[submit],
+    )
+    if passes:
+        live_dbx.run("dbx_time_limit_server_cancel", dbx)
+    else:
+        with pytest.raises(AssertionError):
+            live_dbx.run("dbx_time_limit_server_cancel", dbx)
+    (request,) = live_dbx.submits()
+    assert (request["wait_timeout"], request["on_wait_timeout"]) == ("10s", "CANCEL")
+    assert live_dbx.recorder.document()["exchange_problems"] == []
+
+
+_ONE = dbx_fake.succeeded(["1"], [["1"]])
+_STOPPED = (200, dbx_fake.statement("CANCELED"))
+
+
+@pytest.mark.parametrize(
+    ("submits", "fails_with"),
+    [
+        pytest.param([_ONE, _STOPPED], None, id="answered-then-cancelled"),
+        pytest.param(
+            [dbx_fake.api_error(403, "PERMISSION_DENIED")], "SCOPE_STOP", id="403"
+        ),
+        pytest.param([_STOPPED], "NOT_READY", id="select-1-cancelled"),
+        pytest.param(
+            [dbx_fake.succeeded(["1"], [["2"]]), _STOPPED], "NOT_READY", id="wrong-row"
+        ),
+        pytest.param([_ONE, _ONE], "SUCCEEDED", id="long-statement-not-cancelled"),
+    ],
+)
+def test_the_scope_check_tells_a_scope_stop_from_a_slow_warehouse(
+    live_dbx, submits, fails_with
+):
+    dbx = live_dbx.session(submit=submits)
+    if fails_with is None:
+        live_dbx.run("dbx_scope_wait_and_server_cancel", dbx)
+        waits = [(r["wait_timeout"], r["on_wait_timeout"]) for r in live_dbx.submits()]
+        assert waits == [("20s", "CANCEL"), ("5s", "CANCEL")]
+        return
+    with pytest.raises(AssertionError) as failed:
+        live_dbx.run("dbx_scope_wait_and_server_cancel", dbx)
+    message = str(failed.value)
+    expected = getattr(live_dbx.live, fails_with, fails_with)
+    assert expected in message
+    if fails_with != "SCOPE_STOP":
+        assert live_dbx.live.SCOPE_STOP not in message
+
+
+@pytest.mark.parametrize(
+    "cold",
+    [(200, dbx_fake.statement("CANCELED")), dbx_fake.pending("PENDING")],
+    ids=["cancelled", "pending"],
+)
+def test_the_cold_start_fallback_statement_gets_the_full_wait(live_dbx, cold):
+    """Driven with the live check's own deadline, on the real clock."""
+    dbx = live_dbx.session(submit=[cold, dbx_fake.succeeded(["v"], [["1"]])])
+    live_dbx.run("dbx_cold_start", dbx)
+    recorded = live_dbx.recorder.checks["dbx_cold_start"]
+    assert recorded["fallback"]["rows"] == [{"v": "1"}]
+    warehouse_test, fallback = live_dbx.submits()
+    assert warehouse_test["wait_timeout"] == "20s"
+    assert fallback["wait_timeout"] == "20s"
+    assert fallback["on_wait_timeout"] == "CANCEL"

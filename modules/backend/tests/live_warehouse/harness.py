@@ -45,10 +45,13 @@ Spend caps
   first statement, and the session does not start unless
   ``WAREHOUSE_LIVE_DBX_WAREHOUSE_TIMEOUT_SECONDS`` declares that timeout
   (:data:`DBX_MIN_WAREHOUSE_TIMEOUT_SECONDS` to
-  :data:`DBX_MAX_WAREHOUSE_TIMEOUT_SECONDS` seconds).  The connector stops
-  every statement at :data:`DBX_DEFAULT_TIMEOUT_SECONDS` (at most
-  :data:`DBX_HARD_MAX_TIMEOUT_SECONDS`); the warehouse's own timeout stops one
-  whose cancel did not arrive.
+  :data:`DBX_MAX_WAREHOUSE_TIMEOUT_SECONDS` seconds).  A statement's limit is
+  :data:`DBX_DEFAULT_TIMEOUT_SECONDS` (at most
+  :data:`DBX_HARD_MAX_TIMEOUT_SECONDS`), and the server is asked to wait at
+  most 20 s of it and cancel the statement there; the warehouse's own timeout
+  is there for a statement the server's wait did not end.  The evidence fails
+  on any recorded Databricks exchange but a sign-in and a waited submit
+  (:func:`databricks_exchange_problems`).
 
 Evidence
 --------
@@ -240,15 +243,16 @@ DBX_HARD_MAX_TIMEOUT_SECONDS = 120
 #: The statement limit the time-limit check runs under.
 DBX_TAMPER_TIMEOUT_SECONDS = 10
 #: The warehouse's own STATEMENT_TIMEOUT must be declared within these: it is
-#: what stops a statement whose cancel did not arrive.
+#: what stops a statement the server's wait did not end.
 DBX_MIN_WAREHOUSE_TIMEOUT_SECONDS = 120
 DBX_MAX_WAREHOUSE_TIMEOUT_SECONDS = 600
 #: What a SQL warehouse's settings are read by hand for, before the first
 #: statement: the check's scope cannot read them.
 DBX_READ_BY_HAND = ("size", "auto_stop", "statement_timeout")
-#: The most the cold-start check waits for its one statement when the
-#: warehouse test did not finish within its own wait.
-DBX_COLD_START_FALLBACK_SECONDS = 120
+#: The total for the cold-start check's one statement when the warehouse test
+#: did not finish within its own wait: the server's 20 s wait, the connector's
+#: 10 s margin and 5 s for a sign-in, so the statement gets the full wait.
+DBX_COLD_START_FALLBACK_SECONDS = 35
 
 #: Fixed names of the fixture tables the founder loads (Snowflake folds them to
 #: upper case; the check resolves case through the table's own metadata).
@@ -875,10 +879,11 @@ NOT_VERIFIED_ROWS: Dict[str, Dict[str, Any]] = {
         "checks": ["rs_preview"],
     },
     "databricks_scope": {
-        "item": "A token for a secret scoped to sql:restricted-query can read "
-        "a statement's status and cancel it",
+        "item": "A token for a secret scoped to sql:restricted-query runs a "
+        "statement the server waits for and reads its answer, and the server "
+        "cancels one still running at its wait",
         "warehouse": "databricks",
-        "checks": ["dbx_scope_status_and_cancel"],
+        "checks": ["dbx_scope_wait_and_server_cancel"],
     },
     "databricks_wire_format": {
         "item": "DOUBLE digits over the Statement Execution API: a table read "
@@ -913,10 +918,10 @@ NOT_VERIFIED_ROWS: Dict[str, Dict[str, Any]] = {
         "checks": ["dbx_preview"],
     },
     "databricks_time_limit": {
-        "item": "At the statement limit the connector's one cancel ends the "
-        "statement as CANCELED",
+        "item": "At the statement limit the server's wait ends the statement, "
+        "answered CANCELED in the submit's own answer",
         "warehouse": "databricks",
-        "checks": ["dbx_time_limit_and_cancel"],
+        "checks": ["dbx_time_limit_server_cancel"],
     },
     "databricks_engine": {
         "item": "Engine facts and start-up time (recorded, never asserted)",
@@ -1003,6 +1008,12 @@ class EvidenceRecorder:
             outcome == "passed" for outcome in self.outcomes.values()
         )
         missing = sorted(set(expected) - set(self.outcomes))
+        exchange_problems = (
+            databricks_exchange_problems(self.exchanges)
+            if self.target == "databricks"
+            else []
+        )
+        passed = all_passed and not missing and not exchange_problems
         return {
             "schema": EVIDENCE_SCHEMA,
             "run_id": self.run_id,
@@ -1010,8 +1021,9 @@ class EvidenceRecorder:
             "marker": MARKER,
             "started_at": self.started_at,
             "finished_at": _utc_now(),
-            "outcome": "passed" if all_passed and not missing else "failed",
+            "outcome": "passed" if passed else "failed",
             "expected_checks_not_run": missing,
+            "exchange_problems": exchange_problems,
             "code": _jsonable(self.code),
             "environment": {
                 "python": sys.version.split()[0],
@@ -1226,7 +1238,7 @@ EXPECTED_CHECKS: Dict[str, Tuple[str, ...]] = {
     "databricks": (
         "dbx_sign_in_oauth",
         "dbx_cold_start",
-        "dbx_scope_status_and_cancel",
+        "dbx_scope_wait_and_server_cancel",
         "dbx_timezone",
         "dbx_wire_probe",
         "dbx_table_columns",
@@ -1241,7 +1253,7 @@ EXPECTED_CHECKS: Dict[str, Tuple[str, ...]] = {
         "dbx_wrong_warehouse_id",
         "dbx_bad_secret",
         "dbx_create_refused",
-        "dbx_time_limit_and_cancel",
+        "dbx_time_limit_server_cancel",
         "dbx_engine_facts",
     ),
 }
@@ -1253,7 +1265,7 @@ EXPECTED_CHECKS: Dict[str, Tuple[str, ...]] = {
 DBX_CHECK_CLASSES: Dict[str, str] = {
     "dbx_sign_in_oauth": "asserted",
     "dbx_cold_start": "recorded",
-    "dbx_scope_status_and_cancel": "asserted",
+    "dbx_scope_wait_and_server_cancel": "asserted",
     "dbx_timezone": "asserted",
     "dbx_wire_probe": "asserted in part",
     "dbx_table_columns": "asserted",
@@ -1268,7 +1280,7 @@ DBX_CHECK_CLASSES: Dict[str, str] = {
     "dbx_wrong_warehouse_id": "asserted",
     "dbx_bad_secret": "asserted",
     "dbx_create_refused": "asserted",
-    "dbx_time_limit_and_cancel": "asserted",
+    "dbx_time_limit_server_cancel": "asserted",
     "dbx_engine_facts": "recorded",
 }
 
@@ -1510,6 +1522,52 @@ def refusal_problems(
     status = error.http_status
     if status is not None and (statement_only or not is_refusal_status(status)):
         problems.append(f"answered HTTP {status}, not refused by the warehouse")
+    return problems
+
+
+#: A submit's ``wait_timeout`` as the connector writes it: whole seconds.
+_DBX_WAIT = re.compile(r"([0-9]{1,2})s")
+#: The waits a Databricks submit may ask for: the API's shortest wait other
+#: than none, and the connector's ``WAIT_SECONDS``.
+DBX_SUBMIT_WAIT_SECONDS = (5, 20)
+
+
+def databricks_exchange_problems(exchanges: Iterable[Mapping[str, Any]]) -> List[str]:
+    """Each recorded Databricks exchange that is not one the connector may send.
+
+    An allow-list: a ``POST`` to the token path, or a ``POST`` to the
+    statements path that asks the server to wait 5 to 20 s and cancel there
+    (``on_wait_timeout`` ``CANCEL``).  A statement's status, a cancel, any
+    other path or method, and a submit that does not wait are problems.  Only
+    exchanges that were answered are recorded, so this shows that no other
+    request was answered, not that none was sent.
+    """
+    from modules.backend.app.warehouse.databricks import STATEMENTS_PATH, TOKEN_PATH
+
+    shortest, longest = DBX_SUBMIT_WAIT_SECONDS
+    problems: List[str] = []
+    for index, exchange in enumerate(exchanges, start=1):
+        request = exchange.get("request")
+        request = request if isinstance(request, Mapping) else {}
+        method, path = request.get("method"), request.get("path")
+        where = f"exchange {index} ({exchange.get('check')})"
+        if method == "POST" and path == TOKEN_PATH:
+            continue
+        if method == "POST" and path == STATEMENTS_PATH:
+            wait, on_wait = request.get("wait_timeout"), request.get("on_wait_timeout")
+            match = _DBX_WAIT.fullmatch(wait) if isinstance(wait, str) else None
+            if (
+                on_wait == "CANCEL"
+                and match is not None
+                and shortest <= int(match.group(1)) <= longest
+            ):
+                continue
+            problems.append(
+                f"{where}: a submit with wait_timeout {wait!r} and on_wait_timeout "
+                f"{on_wait!r}, not CANCEL after {shortest} to {longest} s"
+            )
+            continue
+        problems.append(f"{where}: {method} {path}, not a sign-in or a submit")
     return problems
 
 

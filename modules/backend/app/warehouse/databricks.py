@@ -1,8 +1,8 @@
 """The Databricks connector: a service principal, the Statement Execution API, and limits.
 
-:class:`DatabricksAdapter` signs in, submits each statement, polls it, cancels
-it when its limit passes, and reads its answer.  It is built from a
-connection's spec by
+:class:`DatabricksAdapter` signs in, submits each statement with a wait that
+the server ends by cancelling the statement, and reads the submit's own
+answer.  It is built from a connection's spec by
 :func:`~modules.backend.app.services.warehouse_clients.build_client`.
 
 The connection
@@ -43,36 +43,37 @@ is ``auth_failed``; only the ``error`` field of the answer is read.
 
 Statements
 ----------
-``POST /api/2.0/sql/statements`` with exactly the fields
-:meth:`DatabricksAdapter.submit_body` lists: the statement, the warehouse id,
-``format`` ``JSON_ARRAY``, ``disposition`` ``INLINE``, ``row_limit``
-:data:`ROW_LIMIT`, ``wait_timeout``, ``on_wait_timeout`` and
-:data:`QUERY_TAGS`.  No catalog, schema, parameter or byte limit is sent.
+Every statement (an analysis statement, a preview, the connection test and
+the column listing) is one ``POST /api/2.0/sql/statements`` with exactly the
+fields :meth:`DatabricksAdapter.submit_body` lists: the statement, the
+warehouse id, ``format`` ``JSON_ARRAY``, ``disposition`` ``INLINE``,
+``row_limit`` :data:`ROW_LIMIT`, ``wait_timeout``, ``on_wait_timeout``
+``CANCEL`` and :data:`QUERY_TAGS`.  No catalog, schema, parameter or byte
+limit is sent.
 
-* The connection test and the column listing ask the server to wait up to
-  :data:`WAIT_SECONDS` with ``on_wait_timeout`` ``CANCEL``, which the API
-  documents as cancelling the statement at that wait, so it stops even if its
-  answer is lost.  A ``CANCELED`` answer there is ``time_limit``.
-* Analysis statements and previews are answered at once (``wait_timeout``
-  ``0s``, ``CONTINUE``) and polled with ``GET /api/2.0/sql/statements/{id}``
-  after :data:`POLL_PAUSES_SECONDS`.  A 429 or 503 on a poll is read as still
-  running; on a submit it is an error.  A submit is never sent twice.
+The server waits up to the statement's limit, at most :data:`WAIT_SECONDS`,
+and cancels the statement there (``on_wait_timeout`` ``CANCEL``, which the
+API documents as cancelling the statement at that wait), so Databricks stops
+it even if its answer is lost.  Only the submit's own answer is read: no
+status is read and no cancel is sent, and a ``sql:restricted-query`` token is
+refused both.  A submit is never sent twice, and a 429 or 503 to it is an
+error.
 
 The API takes no limit for one statement, so ours is kept here: a statement
 may run for the connection's ``query_timeout_seconds``, or less if less of the
 operation's total is left (:data:`LIMIT_MARGIN_SECONDS` is kept back).  With
 under :data:`MIN_STATEMENT_SECONDS` of that, nothing is sent and the answer is
-``time_limit``.  When the limit passes, ``POST
-/api/2.0/sql/statements/{id}/cancel`` is sent once, in its own
-:data:`CANCEL_SECONDS`, and the statement is ``time_limit``.  A statement
-whose id was never learned runs until it finishes or reaches the warehouse's
-own limit.
+``time_limit``.  A limit above :data:`WAIT_SECONDS` has no further effect.
+``CANCELED`` is ``time_limit``.  ``PENDING`` or ``RUNNING`` after the wait is
+``result_invalid``, never ``time_limit``, and nothing more is sent; whether
+Databricks still stops the statement then is not documented (it may run until
+it ends or reaches the warehouse's own ``STATEMENT_TIMEOUT``).
 
 The statement id is checked once, on the submit's answer
-(:data:`STATEMENT_ID`), before it is used in a URL, a log record or a result.
-An id that does not pass is ``result_invalid``, and nothing more is sent.  Ids
-and URLs in later answers are never used.  Each submit logs one record with
-the statement's id and the SHA-256 of its text.
+(:data:`STATEMENT_ID`), before it is used in a log record or a result.  An id
+that does not pass is ``result_invalid``.  No id or URL in an answer is used
+in a request.  Each submit logs one record with the statement's id and the
+SHA-256 of its text.
 
 Results
 -------
@@ -83,8 +84,8 @@ no link to another chunk or to external storage (a link is never followed).
 An answer with no rows passes only when the manifest counts 0 rows and no data
 comes with it.  Anything else is ``result_invalid``.  ``CLOSED`` (the result
 is gone) and any state not listed here are ``result_invalid``; ``CANCELED`` is
-``cancelled``, or ``time_limit`` for the connection test and the column
-listing.
+``time_limit`` (with ``on_wait_timeout`` ``CANCEL``, Databricks cancels a
+statement still running at the wait).
 
 Column names and types come from ``DESCRIBE TABLE EXTENDED ... AS JSON``,
 whose table name is rendered by
@@ -116,7 +117,7 @@ import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Final, List, Mapping, Optional, Tuple
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 
 import httpcore
 import httpx
@@ -126,7 +127,7 @@ from modules.backend.app.services.warehouse_query_builder import (
     DATABRICKS_SQL,
     BuiltQuery,
 )
-from modules.backend.app.warehouse.deadlines import Deadline, Sleeper
+from modules.backend.app.warehouse.deadlines import Deadline
 from modules.backend.app.warehouse.egress import (
     GuardedTransport,
     OutboundClient,
@@ -138,7 +139,6 @@ from modules.backend.app.warehouse.errors import (
     WarehouseError,
     WarehouseErrorCode,
     error_for_status,
-    log_warehouse_error,
     sanitised,
 )
 
@@ -194,20 +194,15 @@ DISPOSITION: Final = "INLINE"
 ROW_LIMIT: Final = 1000
 #: Tags on every statement, so the customer can find ours in their history.
 QUERY_TAGS: Final = (("controlvar", "analysis"),)
-#: The longest the server is asked to wait, for the connection test and the
-#: column listing.
+#: The longest the server is asked to wait, for every statement: below the
+#: egress layer's 30 s socket read (``deadlines.READ_SECONDS``).
 WAIT_SECONDS: Final = 20
 #: Kept back from the operation's total: a statement's limit is at most what
 #: is left less this.
 LIMIT_MARGIN_SECONDS: Final = 10
-#: With less than this to run in, a statement is not sent.
+#: With less than this to run in, a statement is not sent.  It is also the
+#: shortest wait the API documents other than none.
 MIN_STATEMENT_SECONDS: Final = 5
-#: The cancel's own time.
-CANCEL_SECONDS: Final = 5.0
-#: Waits between status polls, in order; the last one repeats.
-POLL_PAUSES_SECONDS: Final = (0.25, 0.5, 1.0, 2.0)
-#: HTTP answers to a poll that mean the statement is still running.
-STILL_RUNNING_STATUSES: Final = frozenset({429, 503})
 #: The connection test: the session's offset, which reads no table.
 CONNECTION_TEST_SQL: Final = (
     "SELECT " + DATABRICKS_SQL.session_offset + " AS session_offset"  # type: ignore[operator]
@@ -215,8 +210,6 @@ CONNECTION_TEST_SQL: Final = (
 #: The only offset the connection test accepts.
 UTC_OFFSET: Final = "+00:00"
 
-_PENDING: Final = frozenset({"PENDING", "RUNNING"})
-_ENDED: Final = frozenset({"SUCCEEDED", "FAILED", "CANCELED", "CLOSED"})
 #: Fields of an answer that point at more of the result.  None is followed.
 _LINK_FIELDS: Final = ("external_links", "next_chunk_index", "next_chunk_internal_link")
 
@@ -483,12 +476,12 @@ def error_for_failed(answer: Mapping[str, Any]) -> WarehouseError:
     )
 
 
-def error_for_http(response: OutboundResponse, *, submit: bool) -> WarehouseError:
+def error_for_http(response: OutboundResponse) -> WarehouseError:
     """Our code for an HTTP error answer, from its status and ``error_code`` only.
 
-    A 404 to a submit is ``permission_denied`` (the warehouse is not one the
-    principal can use); to a poll or a cancel it names our own statement, so
-    it is never ``object_not_found``.
+    It reads only a submit's answer (the sign-in has its own reader), so a
+    404 is ``permission_denied``: the warehouse is not one the principal can
+    use.
     """
     body: Mapping[str, Any] = {}
     try:
@@ -499,7 +492,7 @@ def error_for_http(response: OutboundResponse, *, submit: bool) -> WarehouseErro
     status = response.status_code
     if status == 404:
         return WarehouseError(
-            _C.PERMISSION_DENIED if submit else _C.UNRECOGNISED_WAREHOUSE_ERROR,
+            _C.PERMISSION_DENIED,
             warehouse=WAREHOUSE,
             vendor_code=vendor,
             http_status=status,
@@ -553,7 +546,6 @@ class DatabricksAdapter:
         resolver: Optional[Resolver] = None,
         network_backend: Optional[httpcore.NetworkBackend] = None,
         monotonic: Optional[Callable[[], float]] = None,
-        sleeper: Optional[Sleeper] = None,
     ) -> None:
         if not isinstance(connection, DatabricksConnection) or not isinstance(
             secret, DatabricksSecret
@@ -566,7 +558,6 @@ class DatabricksAdapter:
         self._resolver = resolver
         self._network_backend = network_backend
         self._monotonic = monotonic or time.monotonic
-        self._sleeper = sleeper
         self._token_lock = threading.Lock()
         #: The access token and when it stops being used, on the monotonic clock.
         self._token: Optional[Tuple[str, float]] = None
@@ -592,10 +583,6 @@ class DatabricksAdapter:
 
     def _url(self, path: str) -> str:
         return "https://" + self.connection.workspace_host + path
-
-    @staticmethod
-    def _statement_path(statement_id: str) -> str:
-        return STATEMENTS_PATH + "/" + quote(statement_id, safe="")
 
     @staticmethod
     def _body(response: OutboundResponse) -> Mapping[str, Any]:
@@ -682,11 +669,11 @@ class DatabricksAdapter:
     def _bearer(token: str) -> Dict[str, str]:
         return {"Authorization": f"Bearer {token}", "Accept": "application/json"}
 
-    def _api_error(self, response: OutboundResponse, *, submit: bool) -> WarehouseError:
+    def _api_error(self, response: OutboundResponse) -> WarehouseError:
         if response.status_code == 401:
             # A token Databricks no longer accepts is not used again.
             self._forget_token()
-        return error_for_http(response, submit=submit)
+        return error_for_http(response)
 
     def _limit(self, deadline: Deadline) -> int:
         """Whole seconds the next statement may run (see Statements)."""
@@ -696,25 +683,28 @@ class DatabricksAdapter:
             raise WarehouseError(_C.TIME_LIMIT, warehouse=WAREHOUSE)
         return int(limit)
 
-    def submit_body(self, sql: str, wait_seconds: Optional[int]) -> Dict[str, Any]:
+    def submit_body(self, sql: str, wait_seconds: int) -> Dict[str, Any]:
         """The submit's body, with exactly these keys.
 
-        ``wait_seconds`` None: answered at once, and the statement continues.
-        Otherwise the server waits up to that (at most :data:`WAIT_SECONDS`)
-        and cancels the statement if it has not finished.
+        The server waits up to ``wait_seconds`` (at most :data:`WAIT_SECONDS`)
+        and cancels the statement if it has not finished.  A wait that is not
+        a whole number of at least :data:`MIN_STATEMENT_SECONDS` is
+        ``internal``: every statement is waited for.
         """
-        if wait_seconds is None:
-            wait, on_wait = "0s", "CONTINUE"
-        else:
-            wait, on_wait = f"{min(WAIT_SECONDS, wait_seconds)}s", "CANCEL"
+        if (
+            isinstance(wait_seconds, bool)
+            or not isinstance(wait_seconds, int)
+            or wait_seconds < MIN_STATEMENT_SECONDS
+        ):
+            raise _internal()
         return {
             "statement": sql,
             "warehouse_id": self.connection.warehouse_id,
             "format": RESULT_FORMAT,
             "disposition": DISPOSITION,
             "row_limit": ROW_LIMIT,
-            "wait_timeout": wait,
-            "on_wait_timeout": on_wait,
+            "wait_timeout": f"{min(WAIT_SECONDS, wait_seconds)}s",
+            "on_wait_timeout": "CANCEL",
             "query_tags": [{"key": key, "value": value} for key, value in QUERY_TAGS],
         }
 
@@ -729,7 +719,7 @@ class DatabricksAdapter:
             json_body=body,
         )
         if response.status_code != 200:
-            raise self._api_error(response, submit=True)
+            raise self._api_error(response)
         return self._body(response)
 
     @staticmethod
@@ -740,49 +730,9 @@ class DatabricksAdapter:
             raise _invalid()
         return value
 
-    def _poll(
-        self, client: OutboundClient, token: str, statement_id: str
-    ) -> Optional[Mapping[str, Any]]:
-        """One ``GET`` of the statement; None while it is still running."""
-        response = client.request(
-            "GET",
-            self._url(self._statement_path(statement_id)),
-            headers=self._bearer(token),
-        )
-        if response.status_code in STILL_RUNNING_STATUSES:
-            return None
-        if response.status_code != 200:
-            raise self._api_error(response, submit=False)
-        return self._body(response)
-
-    def _wait(
-        self,
-        client: OutboundClient,
-        token: str,
-        statement_id: str,
-        answer: Optional[Mapping[str, Any]],
-        statement: Deadline,
-    ) -> Mapping[str, Any]:
-        """Poll until an answer reports how the statement ended."""
-        polls = 0
-        while True:
-            if answer is not None:
-                state = statement_state(answer)
-                if state in _ENDED:
-                    return answer
-                if state not in _PENDING:
-                    raise _invalid()
-            pause = POLL_PAUSES_SECONDS[min(polls, len(POLL_PAUSES_SECONDS) - 1)]
-            polls += 1
-            if statement.remaining() <= pause:
-                raise WarehouseError(_C.TIME_LIMIT, warehouse=WAREHOUSE)
-            statement.sleep(pause, sleeper=self._sleeper)
-            answer = self._poll(client, token, statement_id)
-
     @staticmethod
-    def _read(
-        answer: Mapping[str, Any], *, waited: bool
-    ) -> Tuple[List[str], List[List[Optional[str]]]]:
+    def _read(answer: Mapping[str, Any]) -> Tuple[List[str], List[List[Optional[str]]]]:
+        """The submit's own answer, read once: nothing more is ever sent."""
         state = statement_state(answer)
         if state == "SUCCEEDED":
             return decode_result(answer)
@@ -790,44 +740,17 @@ class DatabricksAdapter:
             raise error_for_failed(answer)
         if state == "CANCELED":
             # With on_wait_timeout CANCEL, Databricks cancels at our wait.
-            raise WarehouseError(
-                _C.TIME_LIMIT if waited else _C.CANCELLED, warehouse=WAREHOUSE
-            )
+            raise WarehouseError(_C.TIME_LIMIT, warehouse=WAREHOUSE)
+        # PENDING or RUNNING after the wait, CLOSED, or a state not listed.
         raise _invalid()
 
-    def _cancel(self, token: str, statement_id: str) -> None:
-        """Ask Databricks to cancel the statement, once, in its own short budget.
-
-        Best effort: never raises; a failure is logged as a code.
-        """
-        failure: Optional[WarehouseError] = None
-        try:
-            with self._client(
-                Deadline(CANCEL_SECONDS, clock=self._monotonic)
-            ) as client:
-                response = client.request(
-                    "POST",
-                    self._url(self._statement_path(statement_id) + "/cancel"),
-                    headers=self._bearer(token),
-                )
-            if response.status_code != 200:
-                failure = error_for_http(response, submit=False)
-        except WarehouseError as exc:
-            failure = exc
-        except Exception:
-            failure = _internal()
-        if failure is not None:
-            log_warehouse_error(sanitised(failure), event="databricks cancel failed")
-
     def _execute(
-        self, sql: str, deadline: Deadline, *, wait: bool
+        self, sql: str, deadline: Deadline
     ) -> Tuple[str, List[str], List[List[Optional[str]]], int]:
         """Run one statement: (statement id, column names, rows, elapsed ms)."""
         # Nothing is sent, not even the sign-in, without the time to run.
         self._limit(deadline)
         statement_id: Optional[str] = None
-        token = ""
-        ended = False
         failure: Optional[WarehouseError] = None
         names: List[str] = []
         rows: List[List[Optional[str]]] = []
@@ -836,11 +759,8 @@ class DatabricksAdapter:
             try:
                 token = self.access_token(client)
                 limit = self._limit(deadline)
-                statement = Deadline(limit, clock=self._monotonic)
                 started = self._monotonic()
-                answer = self._submit(
-                    client, token, self.submit_body(sql, limit if wait else None)
-                )
+                answer = self._submit(client, token, self.submit_body(sql, limit))
                 statement_id = self._statement_id(answer)
                 logger.info(
                     "databricks statement submitted",
@@ -851,15 +771,10 @@ class DatabricksAdapter:
                         ).hexdigest(),
                     },
                 )
-                answer = self._wait(client, token, statement_id, answer, statement)
-                ended = True
-                names, rows = self._read(answer, waited=wait)
+                names, rows = self._read(answer)
             except WarehouseError as exc:
                 failure = exc
         if failure is not None:
-            # Still running as far as we know: stop it.
-            if statement_id is not None and not ended:
-                self._cancel(token, statement_id)
             raise sanitised(failure)
         if statement_id is None:  # unreachable: the block above sets it or raises
             raise _internal()
@@ -875,9 +790,7 @@ class DatabricksAdapter:
         """
         if not isinstance(query, BuiltQuery) or query.dialect != WAREHOUSE:
             raise _internal()
-        statement_id, names, rows, elapsed = self._execute(
-            query.sql, deadline, wait=False
-        )
+        statement_id, names, rows, elapsed = self._execute(query.sql, deadline)
         return QueryResult(
             rows=tuple(dict(zip(names, row)) for row in rows),
             statement_handle=statement_id,
@@ -893,7 +806,7 @@ class DatabricksAdapter:
         ``timezone_not_utc``.  A stopped warehouse starts, which Databricks
         bills.
         """
-        _, names, rows, _ = self._execute(CONNECTION_TEST_SQL, deadline, wait=True)
+        _, names, rows, _ = self._execute(CONNECTION_TEST_SQL, deadline)
         if names != ["session_offset"] or len(rows) != 1:
             raise _invalid()
         if rows[0][0] != UTC_OFFSET:
@@ -914,7 +827,7 @@ class DatabricksAdapter:
         statement = (
             "DESCRIBE TABLE EXTENDED " + render_table(DATABRICKS, table) + " AS JSON"
         )
-        _, names, rows, _ = self._execute(statement, deadline, wait=True)
+        _, names, rows, _ = self._execute(statement, deadline)
         if len(names) != 1 or len(rows) != 1:
             raise _invalid()
         return describe_columns(rows[0][0])

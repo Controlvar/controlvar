@@ -8,11 +8,13 @@ real warehouse can show that Databricks does.
 
 from __future__ import annotations
 
+import ast
 import base64
 import json
 import logging
 import traceback
 from datetime import datetime, timezone
+from pathlib import Path
 
 import httpx
 import pytest
@@ -41,7 +43,9 @@ from modules.backend.app.warehouse.databricks import (
 from modules.backend.app.warehouse.deadlines import Deadline
 from modules.backend.app.warehouse.egress import GuardedBackend, GuardedTransport
 from modules.backend.app.warehouse.errors import WarehouseError, WarehouseErrorCode
+from modules.backend.tests.live_warehouse import selection
 from modules.backend.tests.unit.warehouse import databricks_fake as dbx_fake
+from modules.backend.tests.unit.warehouse import google_fake
 from modules.backend.tests.unit.warehouse.conftest import FakeClock
 from modules.backend.tests.unit.warehouse.databricks_fake import (
     ACCESS_TOKEN,
@@ -79,7 +83,7 @@ LOGGER = "modules.backend.app.warehouse.databricks"
 
 @pytest.fixture(autouse=True)
 def _only_the_known_request_forms():
-    """Every request any test makes is one of the fake's four exact forms."""
+    """Every request any test makes is one of the fake's two exact forms."""
     dbx_fake.reset()
     yield
     assert dbx_fake.unexpected_requests() == []
@@ -108,7 +112,6 @@ class World:
         self, handler, *, seconds_per_request=0.0, resolver=public_resolver, **kwargs
     ):
         self.clock = FakeClock()
-        self.sleeps = []
         self.fake = NetworkFake(
             handler, clock=self.clock, seconds_per_request=seconds_per_request
         )
@@ -118,12 +121,7 @@ class World:
             resolver=resolver,
             network_backend=self.fake,
             monotonic=self.clock,
-            sleeper=self._sleep,
         )
-
-    def _sleep(self, seconds):
-        self.sleeps.append(seconds)
-        self.clock.advance(seconds)
 
     def deadline(self, seconds=600.0) -> Deadline:
         return Deadline(seconds, clock=self.clock)
@@ -679,7 +677,7 @@ def _common(body):
         assert never not in body
 
 
-def test_a_run_is_answered_at_once_and_continues():
+def test_a_run_waits_on_the_server_and_is_cancelled_there():
     w = world()
     query = metric_query()
     w.adapter.run_query(query, w.deadline())
@@ -687,7 +685,26 @@ def test_a_run_is_answered_at_once_and_continues():
     body = submit.json()
     _common(body)
     assert body["statement"] == query.sql
-    assert (body["wait_timeout"], body["on_wait_timeout"]) == ("0s", "CONTINUE")
+    assert (body["wait_timeout"], body["on_wait_timeout"]) == ("20s", "CANCEL")
+    assert w.kinds() == ["token", "submit"]
+
+
+@pytest.mark.parametrize("wait", [None, True, False, 4, 0, -1, 4.9, 5.0, "20"])
+def test_a_submit_body_that_would_not_wait_is_internal(wait):
+    """Every statement is waited for: no body without a wait of at least 5 s."""
+    adapter = world().adapter
+    with pytest.raises(WarehouseError) as err:
+        adapter.submit_body("SELECT 1", wait)
+    assert err.value.code is C.INTERNAL
+
+
+@pytest.mark.parametrize(
+    "wait, sent", [(5, "5s"), (19, "19s"), (20, "20s"), (60, "20s")]
+)
+def test_a_submit_body_waits_at_most_20_seconds_and_cancels(wait, sent):
+    body = world().adapter.submit_body("SELECT 1", wait)
+    _common(body)
+    assert (body["wait_timeout"], body["on_wait_timeout"]) == (sent, "CANCEL")
 
 
 def test_the_connection_test_waits_on_the_server_and_cancels_there():
@@ -757,9 +774,9 @@ def test_a_submit_is_never_sent_twice(answer):
 
 
 def test_a_submit_answered_after_the_limit_is_not_sent_again():
-    """The slow answer still names the statement, which is cancelled once."""
+    """A late answer that is still PENDING is the end: nothing follows it."""
     w = World(happy(), seconds_per_request=0.0)
-    script = happy()
+    script = happy(submit=[pending()])
 
     def slow(request):
         if Script.key(request) == "submit":
@@ -769,8 +786,8 @@ def test_a_submit_answered_after_the_limit_is_not_sent_again():
     w.fake.handler = slow
     with pytest.raises(WarehouseError) as err:
         w.adapter.run_query(metric_query(), w.deadline(60))
-    assert err.value.code is C.TIME_LIMIT
-    assert w.kinds() == ["token", "submit", "cancel"]
+    assert err.value.code is C.RESULT_INVALID
+    assert w.kinds() == ["token", "submit"]
 
 
 # -- the statement id ---------------------------------------------------------
@@ -834,54 +851,24 @@ def test_a_plain_statement_id_is_the_statement_handle(good):
     assert result.statement_handle == good
 
 
-def test_a_running_answer_naming_another_statement_does_not_move_the_polls():
-    """Each poll is for the submit's statement, whatever a RUNNING answer names."""
-    running = [
-        (200, dict(pending("RUNNING")[1], statement_id=other))
-        for other in (
-            "../../../2.0/jobs/run-now",
-            "01f0c0de-9999-9999-9999-999999999999",
-        )
-    ]
-    w = world(status=[*running, succeeded(["variant", "n"], [["a", "1"]])])
-    result = w.adapter.run_query(metric_query(), w.deadline())
-    assert result.statement_handle == STATEMENT_ID
-    assert [(r.method, r.host, r.path) for r in w.fake.requests] == [
-        ("POST", HOST, "/oidc/v1/token"),
-        ("POST", HOST, "/api/2.0/sql/statements"),
-        ("GET", HOST, STATEMENT_PATH),
-        ("GET", HOST, STATEMENT_PATH),
-        ("GET", HOST, STATEMENT_PATH),
-    ]
-
-
-def test_a_poll_answer_nested_too_deep_to_read_is_result_invalid_and_cancelled():
-    w = world(status=[(200, b"[" * 200_000 + b"]" * 200_000)])
-    with pytest.raises(WarehouseError) as err:
-        w.adapter.run_query(metric_query(), w.deadline())
-    assert err.value.code is C.RESULT_INVALID
-    assert [(r.method, r.path) for r in w.of_kind("cancel")] == [("POST", CANCEL_PATH)]
-
-
 @pytest.mark.parametrize("stage", ["token", "submit"])
-def test_an_answer_nested_too_deep_to_read_before_the_id_is_result_invalid(stage):
+def test_an_answer_nested_too_deep_to_read_is_result_invalid(stage):
     w = world(**{stage: [(200, b"[" * 200_000 + b"]" * 200_000)]})
     with pytest.raises(WarehouseError) as err:
         w.adapter.run_query(metric_query(), w.deadline())
     assert err.value.code is C.RESULT_INVALID
-    assert w.of_kind("cancel") == []
+    assert w.kinds() == {"token": ["token"], "submit": ["token", "submit"]}[stage]
 
 
-def test_ids_and_links_in_later_answers_are_never_used():
+def test_a_url_in_an_answer_is_never_used():
     status, body = succeeded(["variant", "n"], [["a", "1"]])
-    body["statement_id"] = "01f0c0de-9999-9999-9999-999999999999"
     body["status"]["url"] = f"https://{OTHER_HOST}/api/2.0/sql/statements/x"
-    w = world(status=[pending("RUNNING"), (status, body)])
+    w = world(submit=[(status, body)])
     result = w.adapter.run_query(metric_query(), w.deadline())
     assert result.statement_handle == STATEMENT_ID
-    assert [(r.host, r.path) for r in w.of_kind("status")] == [
-        (HOST, STATEMENT_PATH),
-        (HOST, STATEMENT_PATH),
+    assert [(r.host, r.path) for r in w.fake.requests] == [
+        (HOST, "/oidc/v1/token"),
+        (HOST, "/api/2.0/sql/statements"),
     ]
 
 
@@ -901,100 +888,133 @@ def test_each_submit_logs_its_statement_id_and_sha256_and_nothing_else(caplog):
     assert query.sql not in caplog.text
 
 
-# -- polling, the limit and the cancel ----------------------------------------
+# -- the server's wait: one submit, its own answer, nothing more ----------------
 
 
-def test_a_run_polls_and_returns_its_rows():
-    w = world(
-        status=[
-            pending("PENDING"),
-            pending("RUNNING"),
-            succeeded(["variant", "n"], [["a", "10"], ["b", None]]),
-        ]
-    )
+def test_a_run_returns_the_rows_of_the_submits_own_answer():
+    w = world(submit=[succeeded(["variant", "n"], [["a", "10"], ["b", None]])])
     result = w.adapter.run_query(metric_query(), w.deadline())
     assert result.rows == ({"variant": "a", "n": "10"}, {"variant": "b", "n": None})
     assert result.statement_handle == STATEMENT_ID
     assert result.warehouse == WAREHOUSE_ID
-    assert [(r.method, r.host, r.path) for r in w.of_kind("status")] == [
-        ("GET", HOST, STATEMENT_PATH)
-    ] * 3
-    assert w.sleeps == [0.25, 0.5, 1.0]
-    assert w.of_kind("cancel") == []
-
-
-@pytest.mark.parametrize("status", [429, 503])
-def test_a_429_or_503_on_a_poll_is_still_running(status):
-    w = world(
-        status=[
-            api_error(status, "TEMPORARILY_UNAVAILABLE"),
-            succeeded(["variant", "n"], [["a", "1"]]),
-        ]
-    )
-    result = w.adapter.run_query(metric_query(), w.deadline())
-    assert len(result.rows) == 1
-    assert len(w.of_kind("status")) == 2
-
-
-def test_the_limit_passes_one_cancel_is_sent_and_the_run_is_time_limit():
-    """min(query limit, what is left less 10 s): here 60 - 10 = 50 s."""
-    w = world(status=[pending("RUNNING")])
-    start = w.clock()
-    with pytest.raises(WarehouseError) as err:
-        w.adapter.run_query(metric_query(), w.deadline(60))
-    assert err.value.code is C.TIME_LIMIT
-    (cancel,) = w.of_kind("cancel")
-    assert (cancel.method, cancel.host, cancel.path) == ("POST", HOST, CANCEL_PATH)
-    assert cancel.headers["authorization"] == f"Bearer {ACCESS_TOKEN}"
-    assert 48 <= cancel.at - start <= 50
-    assert w.sleeps[:6] == [0.25, 0.5, 1.0, 2.0, 2.0, 2.0]
-
-
-def test_the_query_limit_binds_when_it_is_the_smaller():
-    w = World(
-        happy(status=[pending("RUNNING")]),
-        connection=connection(query_timeout_seconds=12),
-    )
-    start = w.clock()
-    with pytest.raises(WarehouseError) as err:
-        w.adapter.run_query(metric_query(), w.deadline(600))
-    assert err.value.code is C.TIME_LIMIT
-    (cancel,) = w.of_kind("cancel")
-    assert 10 <= cancel.at - start <= 12
-
-
-def test_the_cancel_has_its_own_time_when_a_slow_answer_used_the_rest():
-    w = world()
-    script = happy(status=[pending("RUNNING")])
-
-    def handler(request):
-        if Script.key(request) == "status":
-            w.clock.advance(100.0)
-        return script(request)
-
-    w.fake.handler = handler
-    with pytest.raises(WarehouseError) as err:
-        w.adapter.run_query(metric_query(), w.deadline(60))
-    assert err.value.code is C.TIME_LIMIT
-    assert len(w.of_kind("cancel")) == 1
+    assert [(r.method, r.host, r.path) for r in w.fake.requests] == [
+        ("POST", HOST, "/oidc/v1/token"),
+        ("POST", HOST, "/api/2.0/sql/statements"),
+    ]
 
 
 @pytest.mark.parametrize(
-    "answer",
-    [
-        api_error(500, "INTERNAL_ERROR"),
-        api_error(403, "PERMISSION_DENIED"),
-        (200, b"<html>" + SENTINEL.encode() + b"</html>"),
-    ],
+    "total, timeout, wait",
+    [(60, 300, "20s"), (600, 12, "12s"), (23, 300, "13s"), (15, 300, "5s")],
 )
-def test_a_failed_cancel_never_raises_and_the_run_is_still_time_limit(answer, caplog):
-    caplog.set_level(logging.DEBUG)
-    w = world(status=[pending("RUNNING")], cancel=[answer])
+def test_a_runs_wait_is_its_limit_up_to_20_seconds(total, timeout, wait):
+    """min(query limit, what is left less 10 s), and never above 20 s."""
+    w = World(happy(), connection=connection(query_timeout_seconds=timeout))
+    w.adapter.run_query(metric_query(), w.deadline(total))
+    body = w.of_kind("submit")[0].json()
+    assert (body["wait_timeout"], body["on_wait_timeout"]) == (wait, "CANCEL")
+
+
+_OPERATIONS = {
+    "run_query": lambda a, d: a.run_query(metric_query(), d),
+    "check_connection": lambda a, d: a.check_connection(d),
+    "table_columns": lambda a, d: a.table_columns(("main", "analytics", "orders"), d),
+}
+_FINAL_ANSWERS = {
+    "run_query": succeeded(["variant", "n"], [["a", "10"], ["b", "12"]]),
+    "check_connection": offset(),
+    "table_columns": described(ORDERS_COLUMNS),
+}
+
+
+class RestrictedQuery:
+    """What a ``sql:restricted-query`` token gets: a statement's status and a
+    cancel are refused 403 (as a real workspace refused both); a submit that
+    is answered at once gets PENDING, and a waited submit gets ``final``."""
+
+    def __init__(self, final):
+        self.final = final
+        self.seen = []
+
+    def __call__(self, request):
+        submit = (request.method, request.path) == ("POST", dbx.STATEMENTS_PATH)
+        if (request.method, request.path) == ("POST", dbx.TOKEN_PATH):
+            kind, answer = "token", token()
+        elif submit and dbx_fake.waited_submit(request):
+            kind, answer = "submit", self.final
+        elif submit:
+            kind, answer = "submit at once", pending()
+        elif (request.method, request.path) == ("GET", STATEMENT_PATH):
+            kind, answer = "status", api_error(403, "PERMISSION_DENIED")
+        elif (request.method, request.path) == ("POST", CANCEL_PATH):
+            kind, answer = "cancel", api_error(403, "PERMISSION_DENIED")
+        else:
+            kind, answer = "other", (599, {"error_code": "NOT_A_KNOWN_REQUEST"})
+        self.seen.append(kind)
+        return answer
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("operation", sorted(_OPERATIONS))
+def test_with_status_and_cancel_refused_every_operation_completes(operation):
+    """A token that may not read a statement's status or cancel it still runs
+    every operation: one waited submit, whose own answer is read."""
+    handler = RestrictedQuery(_FINAL_ANSWERS[operation])
+    w = World(handler)
+    _OPERATIONS[operation](w.adapter, w.deadline())
+    assert handler.seen == ["token", "submit"]
+    body = w.fake.requests[-1].json()
+    assert (body["wait_timeout"], body["on_wait_timeout"]) == ("20s", "CANCEL")
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("state", ["PENDING", "RUNNING"])
+@pytest.mark.parametrize("operation", sorted(_OPERATIONS))
+def test_still_running_after_the_wait_is_result_invalid_and_nothing_more_is_sent(
+    operation, state
+):
+    """Undocumented under CANCEL, so never ``time_limit``: no stop was seen."""
+    handler = RestrictedQuery(pending(state))
+    w = World(handler)
     with pytest.raises(WarehouseError) as err:
-        w.adapter.run_query(metric_query(), w.deadline(60))
-    assert err.value.code is C.TIME_LIMIT
-    assert len(w.of_kind("cancel")) == 1
-    assert SENTINEL not in caplog.text
+        _OPERATIONS[operation](w.adapter, w.deadline())
+    assert (err.value.code, err.value.http_status) == (C.RESULT_INVALID, None)
+    assert handler.seen == ["token", "submit"]
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("operation", sorted(_OPERATIONS))
+def test_canceled_at_the_wait_is_time_limit_for_every_operation(operation):
+    handler = RestrictedQuery((200, statement("CANCELED")))
+    w = World(handler)
+    with pytest.raises(WarehouseError) as err:
+        _OPERATIONS[operation](w.adapter, w.deadline())
+    assert (err.value.code, err.value.http_status) == (C.TIME_LIMIT, None)
+    assert handler.seen == ["token", "submit"]
+
+
+@pytest.mark.parametrize("total", [15, 25, 30, 60, 600], ids=lambda t: f"{t}s-to-run")
+def test_the_socket_read_outlasts_the_servers_wait_by_10_seconds(monkeypatch, total):
+    """The server's answer comes inside our own read: the read's limit less the
+    wait is exactly the 10 s margin, so the server's cancel always comes first."""
+    reads = []
+    real_read = google_fake._Stream.read
+
+    def read(stream, max_bytes, timeout=None):
+        first = stream._answer is None
+        data = real_read(stream, max_bytes, timeout)
+        if first:
+            reads.append((Script.key(stream._fake.requests[-1]), timeout))
+        return data
+
+    monkeypatch.setattr(google_fake._Stream, "read", read)
+    w = world()
+    w.adapter.run_query(metric_query(), w.deadline(total))
+    (submit,) = w.of_kind("submit")
+    wait = int(submit.json()["wait_timeout"][:-1])
+    (read_limit,) = [limit for kind, limit in reads if kind == "submit"]
+    assert read_limit - wait == dbx.LIMIT_MARGIN_SECONDS == 10
+    assert dbx.WAIT_SECONDS == 20
 
 
 @pytest.mark.parametrize(
@@ -1006,12 +1026,12 @@ def test_a_failed_cancel_never_raises_and_the_run_is_still_time_limit(answer, ca
         ((200, statement("RUNNING", status="RUNNING")), C.RESULT_INVALID),
     ],
 )
-def test_a_poll_that_does_not_say_how_it_ended_cancels_once(answer, code):
-    w = world(status=[answer])
+def test_an_answer_that_does_not_say_how_it_ended_sends_nothing_more(answer, code):
+    w = world(submit=[answer])
     with pytest.raises(WarehouseError) as err:
         w.adapter.run_query(metric_query(), w.deadline())
     assert err.value.code is code
-    assert len(w.of_kind("cancel")) == 1
+    assert w.kinds() == ["token", "submit"]
 
 
 # -- states ---------------------------------------------------------------------
@@ -1021,7 +1041,7 @@ def test_a_poll_that_does_not_say_how_it_ended_cancels_once(answer, code):
     "answer, code",
     [
         (failed("42501"), C.PERMISSION_DENIED),
-        ((200, statement("CANCELED")), C.CANCELLED),
+        ((200, statement("CANCELED")), C.TIME_LIMIT),
         ((200, statement("CLOSED")), C.RESULT_INVALID),
         (
             (
@@ -1034,34 +1054,31 @@ def test_a_poll_that_does_not_say_how_it_ended_cancels_once(answer, code):
         ),
     ],
 )
-def test_each_end_state_is_mapped_and_none_is_cancelled(answer, code):
-    w = world(status=[pending("RUNNING"), answer])
+def test_each_end_state_is_mapped_and_nothing_more_is_sent(answer, code):
+    w = world(submit=[answer])
     with pytest.raises(WarehouseError) as err:
         w.adapter.run_query(metric_query(), w.deadline())
     assert err.value.code is code
-    assert w.of_kind("cancel") == []
+    assert w.kinds() == ["token", "submit"]
 
 
 @pytest.mark.parametrize("state", ["", "succeeded", "UNKNOWN", "CANCELLED", None, 1])
 def test_an_unknown_state_is_result_invalid(state):
     w = world(
-        status=[(200, {"statement_id": STATEMENT_ID, "status": {"state": state}})]
+        submit=[(200, {"statement_id": STATEMENT_ID, "status": {"state": state}})]
     )
     with pytest.raises(WarehouseError) as err:
         w.adapter.run_query(metric_query(), w.deadline())
     assert err.value.code is C.RESULT_INVALID
 
 
-def test_canceled_is_time_limit_for_the_connection_test_and_the_column_listing():
-    for call in (
-        lambda a, d: a.check_connection(d),
-        lambda a, d: a.table_columns(("main", "analytics", "orders"), d),
-    ):
-        w = world(submit=[(200, statement("CANCELED"))])
-        with pytest.raises(WarehouseError) as err:
-            call(w.adapter, w.deadline(30))
-        assert err.value.code is C.TIME_LIMIT
-        assert w.of_kind("cancel") == []
+@pytest.mark.parametrize("operation", sorted(_OPERATIONS))
+def test_canceled_is_time_limit_for_every_operation(operation):
+    w = world(submit=[(200, statement("CANCELED"))])
+    with pytest.raises(WarehouseError) as err:
+        _OPERATIONS[operation](w.adapter, w.deadline(30))
+    assert err.value.code is C.TIME_LIMIT
+    assert w.kinds() == ["token", "submit"]
 
 
 # -- results ----------------------------------------------------------------
@@ -1072,7 +1089,7 @@ def _ok(columns=("variant", "n"), rows=(("a", "1"), ("b", "2"))):
 
 
 def _run_with(body):
-    w = world(status=[(200, body)])
+    w = world(submit=[(200, body)])
     return w, w.adapter.run_query(metric_query(), w.deadline())
 
 
@@ -1210,11 +1227,11 @@ def test_a_link_in_an_answer_is_never_followed():
         }
     ]
     body["result"]["next_chunk_internal_link"] = f"{STATEMENT_PATH}/result/chunks/1"
-    w = world(status=[(200, body)])
+    w = world(submit=[(200, body)])
     with pytest.raises(WarehouseError) as err:
         w.adapter.run_query(metric_query(), w.deadline())
     assert err.value.code is C.RESULT_INVALID
-    assert w.kinds() == ["token", "submit", "status"]
+    assert w.kinds() == ["token", "submit"]
 
 
 def test_a_result_without_truncated_or_chunk_details_is_read():
@@ -1303,19 +1320,16 @@ def test_an_answer_with_no_rows_must_say_so_and_carry_nothing(mutate):
         (None, C.UNRECOGNISED_WAREHOUSE_ERROR),
     ],
 )
-@pytest.mark.parametrize("stage", ["submit", "status"])
-def test_a_failed_statement_maps_by_sql_state_without_its_text(
-    sql_state, code, stage, caplog
-):
+def test_a_failed_statement_maps_by_sql_state_without_its_text(sql_state, code, caplog):
     caplog.set_level(logging.DEBUG)
-    w = world(**{stage: [failed(sql_state, "TABLE_OR_VIEW_NOT_FOUND")]})
+    w = world(submit=[failed(sql_state, "TABLE_OR_VIEW_NOT_FOUND")])
     with pytest.raises(WarehouseError) as err:
         w.adapter.run_query(metric_query(), w.deadline())
     assert err.value.code is code
     assert err.value.vendor_code == "TABLE_OR_VIEW_NOT_FOUND"
     for surface in (*_surfaces(err.value), caplog.text):
         assert SENTINEL not in surface
-    assert w.of_kind("cancel") == []
+    assert w.kinds() == ["token", "submit"]
 
 
 def test_the_sql_state_table_is_exactly_this():
@@ -1353,14 +1367,6 @@ def test_a_refused_submit_maps_by_status(answer, code, caplog):
     assert w.kinds() == ["token", "submit"]
     for surface in (*_surfaces(err.value), caplog.text):
         assert SENTINEL not in surface
-
-
-def test_a_poll_answered_404_names_our_statement_not_a_table():
-    w = world(status=[api_error(404, "RESOURCE_DOES_NOT_EXIST")])
-    with pytest.raises(WarehouseError) as err:
-        w.adapter.run_query(metric_query(), w.deadline())
-    assert err.value.code is C.UNRECOGNISED_WAREHOUSE_ERROR
-    assert err.value.vendor_code == "RESOURCE_DOES_NOT_EXIST"
 
 
 # -- the connection test --------------------------------------------------------
@@ -1407,10 +1413,12 @@ def test_a_connection_test_of_another_shape_is_result_invalid(answer):
     assert err.value.code is C.RESULT_INVALID
 
 
-def test_a_connection_test_answered_pending_is_polled():
-    w = world(submit=[pending()], status=[offset()])
-    w.adapter.check_connection(w.deadline(30))
-    assert w.kinds() == ["token", "submit", "status"]
+def test_a_connection_test_answered_pending_is_result_invalid():
+    w = world(submit=[pending()])
+    with pytest.raises(WarehouseError) as err:
+        w.adapter.check_connection(w.deadline(30))
+    assert err.value.code is C.RESULT_INVALID
+    assert w.kinds() == ["token", "submit"]
 
 
 # -- run_query ------------------------------------------------------------------
@@ -1531,13 +1539,12 @@ def test_a_description_of_another_shape_is_result_invalid(metadata):
 
 
 def test_every_request_is_to_the_workspace_host_on_443_at_a_checked_address():
-    w = world(status=[pending("RUNNING")])
-    with pytest.raises(WarehouseError):
-        w.adapter.run_query(metric_query(), w.deadline(60))
+    w = world()
+    w.adapter.run_query(metric_query(), w.deadline(60))
     assert {r.host for r in w.fake.requests} == {HOST}
     assert set(w.fake.connects) == {(dbx_fake.PUBLIC_ADDRESS, 443)}
     assert set(w.fake.tls_hostnames) == {HOST}
-    assert len(w.of_kind("cancel")) == 1
+    assert w.kinds() == ["token", "submit"]
 
 
 @pytest.mark.parametrize(
@@ -1609,7 +1616,7 @@ def test_no_credential_reaches_a_log_record_an_error_or_the_statements(caplog):
     caplog.set_level(logging.DEBUG)
     caplog.set_level(logging.DEBUG, logger="httpx")
     caplog.set_level(logging.DEBUG, logger="httpcore")
-    w = world(status=[pending("RUNNING")], cancel=[api_error(500, "INTERNAL_ERROR")])
+    w = world(submit=[(200, statement("CANCELED"))])
     query = metric_query()
     with pytest.raises(WarehouseError) as timed_out:
         w.adapter.run_query(query, w.deadline(60))
@@ -1629,3 +1636,152 @@ def test_no_credential_reaches_a_log_record_an_error_or_the_statements(caplog):
     )
     for value in (CLIENT_SECRET, basic, ACCESS_TOKEN):
         assert value not in shown
+
+
+# -- no path to a status read or a cancel ---------------------------------------
+
+#: The live check, which sends through the same adapter.
+LIVE_FILE = selection.LIVE_DIRECTORY / "test_databricks_live.py"
+#: The only paths a request may name: the sign-in and the submit.
+_ALLOWED_PATHS = {"TOKEN_PATH", "STATEMENTS_PATH"}
+#: Ways round ``.request(``: the client's own HTTP client and transport.
+_BYPASSES = {"http", "transport", "stream", "send", "handle_request"}
+#: The steps that read a status or sent a cancel.
+_GONE = {
+    "_poll",
+    "_wait",
+    "_cancel",
+    "_statement_path",
+    "_send_cancel",
+    "_final_state",
+    "_cancel_at_once",
+}
+
+
+def _named_path(node) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id in _ALLOWED_PATHS
+    return (
+        isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "databricks"
+        and node.attr in _ALLOWED_PATHS
+    )
+
+
+def _argument(call: ast.Call, index: int, name: str):
+    if len(call.args) > index:
+        return call.args[index]
+    return next((k.value for k in call.keywords if k.arg == name), None)
+
+
+def request_problems(source: str):
+    """Each way ``source`` could send anything but a sign-in or a submit.
+
+    An allow-list: every ``.request(`` names the literal ``"POST"`` and the URL
+    ``_url(TOKEN_PATH)`` or ``_url(STATEMENTS_PATH)``, and ``.request`` is
+    named nowhere else, so an alias (``send = client.request``) is refused;
+    nothing reaches the client's own HTTP client or transport; no step that
+    polled or cancelled is defined or called.  A name built at run time
+    (``getattr`` with a string) is not seen.
+    """
+    problems = []
+    tree = ast.parse(source)
+    called = {
+        id(node.func)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "request"
+    }
+    for node in ast.walk(tree):
+        line = getattr(node, "lineno", 0)
+        if (
+            isinstance(node, ast.Attribute)
+            and node.attr == "request"
+            and id(node) not in called
+        ):
+            problems.append(f"{line}: .request named other than in a call")
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "request"
+        ):
+            method = _argument(node, 0, "method")
+            url = _argument(node, 1, "url")
+            if not (isinstance(method, ast.Constant) and method.value == "POST"):
+                problems.append(
+                    f"{line}: a request whose method is not the literal POST"
+                )
+            if not (
+                isinstance(url, ast.Call)
+                and isinstance(url.func, ast.Attribute)
+                and url.func.attr == "_url"
+                and len(url.args) == 1
+                and not url.keywords
+                and _named_path(url.args[0])
+            ):
+                problems.append(f"{line}: a request to another URL")
+        if isinstance(node, ast.Attribute) and node.attr in _BYPASSES:
+            problems.append(f"{line}: .{node.attr}")
+        name = getattr(node, "name", None) or getattr(node, "id", None)
+        if isinstance(node, ast.Attribute):
+            name = node.attr
+        if name in _GONE:
+            problems.append(f"{line}: {name}")
+    return problems
+
+
+def _strings(source: str):
+    return [
+        node.value
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    ]
+
+
+def test_no_path_can_send_a_status_read_or_a_cancel():
+    """The connector and the live check send nothing but the sign-in and the
+    submit; nothing in the connector names a cancel, docstrings included."""
+    connector = Path(dbx.__file__).read_text(encoding="utf-8")
+    assert request_problems(connector) == []
+    assert request_problems(LIVE_FILE.read_text(encoding="utf-8")) == []
+    assert [s for s in _strings(connector) if "/cancel" in s] == []
+    for name in ("_poll", "_wait", "_cancel", "_statement_path"):
+        assert not hasattr(DatabricksAdapter, name), name
+    for name in ("POLL_PAUSES_SECONDS", "CANCEL_SECONDS", "STILL_RUNNING_STATUSES"):
+        assert not hasattr(dbx, name), name
+
+
+@pytest.mark.parametrize(
+    "planted",
+    [
+        pytest.param(
+            'method = "GET"\nclient.request(method, self._url(STATEMENTS_PATH))',
+            id="method-in-a-variable",
+        ),
+        pytest.param(
+            'url = self._url(STATEMENTS_PATH + "/" + statement_id + "/cancel")\n'
+            'client.request("POST", url)',
+            id="cancel-url-in-a-variable",
+        ),
+        pytest.param(
+            'def _read_state(client, url):\n    return client.request("GET", url)',
+            id="get-through-a-helper",
+        ),
+        pytest.param(
+            'client.request("POST", self._url(STATEMENTS_PATH + "/x"))',
+            id="statement-path",
+        ),
+        pytest.param("client.http.get(url)", id="around-request"),
+        pytest.param("adapter._poll(client, token, statement_id)", id="a-poll"),
+        pytest.param(
+            "def _peek(self, client):\n"
+            "    send = client.request\n"
+            '    return send("GET", self._url(STATEMENTS_PATH))',
+            id="request-aliased",
+        ),
+    ],
+)
+def test_the_request_check_refuses_each_way_round_it(planted):
+    assert request_problems(planted) != []
