@@ -23,7 +23,7 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
-from backend.app.api.datetime_bounds import storable_offset
+from backend.app.api.datetime_bounds import storable_offset, utc_instant_in_range
 from backend.app.schemas.finite_number import FiniteFloat
 from backend.app.schemas.storable_text import (
     contains_unstorable_text,
@@ -698,8 +698,9 @@ class RolloutScheduleCreate(RolloutScheduleBase):
     @classmethod
     def take_unzoned_as_utc(cls, value: Optional[datetime]) -> Optional[datetime]:
         """Refuse an offset the database cannot store, which answered 500
-        (#956), and store a date with no zone as that moment in UTC (#1534)."""
-        return _as_utc(storable_offset(value))
+        (#956), and store a date with no zone as that moment in UTC (#1534).
+        A UTC instant outside years 1-9999 answers 422 at the field."""
+        return _as_utc(utc_instant_in_range(storable_offset(value)))
 
     @model_validator(mode="after")
     def validate_stages(self) -> "RolloutScheduleCreate":
@@ -807,8 +808,9 @@ class RolloutScheduleUpdate(BaseModel):
     @classmethod
     def take_unzoned_as_utc(cls, value: Optional[datetime]) -> Optional[datetime]:
         """Refuse an offset the database cannot store, which answered 500
-        (#956), and store a date with no zone as that moment in UTC (#1534)."""
-        return _as_utc(storable_offset(value))
+        (#956), and store a date with no zone as that moment in UTC (#1534).
+        A UTC instant outside years 1-9999 answers 422 at the field."""
+        return _as_utc(utc_instant_in_range(storable_offset(value)))
 
     @field_validator("stages")
     @classmethod

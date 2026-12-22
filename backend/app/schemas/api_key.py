@@ -18,7 +18,7 @@ from pydantic import (
     field_validator,
 )
 
-from backend.app.api.datetime_bounds import storable_offset
+from backend.app.api.datetime_bounds import storable_offset, utc_instant_in_range
 from backend.app.core.api_key_scopes import (
     MCP_READ_SCOPE,
     SCOPES_MAX_LENGTH,
@@ -61,7 +61,12 @@ class APIKeyCreate(BaseModel):
         None, description="Optional list of scope names (stored comma-separated)"
     )
     # An offset the database cannot store answered 500 (#956): 422 instead.
-    expires_at: Annotated[Optional[datetime], AfterValidator(storable_offset)] = None
+    # A UTC instant outside years 1-9999 also answers 422.
+    expires_at: Annotated[
+        Optional[datetime],
+        AfterValidator(storable_offset),
+        AfterValidator(utc_instant_in_range),
+    ] = None
 
     @field_validator("name", mode="before")
     @classmethod
