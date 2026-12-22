@@ -1279,10 +1279,10 @@ export function RolloutScheduleManager({
               return (
                 <li
                   key={stage.id}
-                  className="flex items-center justify-between gap-3 text-sm"
+                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm"
                   data-testid="rollout-stage"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1 basis-48">
                     <span className="text-slate-800">{stage.name}</span>
                     <span className="text-xs text-slate-500 ml-2">
                       {TRIGGER_LABELS[stage.trigger_type] ?? stage.trigger_type}

@@ -162,7 +162,7 @@ export function EarlyStoppingBanner({
             </p>
           )}
           {msprtResult && (
-            <p className="text-xs mt-1 opacity-80" data-testid="evidence-detail">
+            <p className="text-xs mt-1" data-testid="evidence-detail">
               {EVIDENCE_LABELS[msprtResult.evidence_strength]} — p-value:{' '}
               {msprtResult.always_valid_p_value.toFixed(4)}
             </p>
@@ -173,7 +173,7 @@ export function EarlyStoppingBanner({
             <span className="text-2xl font-bold">
               {msprtResult.lambda_ratio.toFixed(2)}
             </span>
-            <span className="block text-xs opacity-70">
+            <span className="block text-xs">
               Lambda ratio (boundary: {msprtResult.boundary.toFixed(1)})
             </span>
           </div>

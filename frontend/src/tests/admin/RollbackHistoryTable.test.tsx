@@ -62,4 +62,21 @@ describe('RollbackHistoryTable', () => {
     render(<RollbackHistoryTable rollbacks={[]} />);
     expect(screen.getByTestId('rollback-history-table')).toBeInTheDocument();
   });
+
+  // A phone is narrower than the table, so its wrapper scrolls; a keyboard user
+  // scrolls it by Tab and the arrow keys only if the wrapper takes focus (axe's
+  // scrollable-region-focusable: the rows have no focusable cell).
+  it('scrolls the table in a named region that Tab reaches', () => {
+    render(<RollbackHistoryTable rollbacks={[makeRecord()]} />);
+    const region = screen.getByRole('region', { name: 'Rollbacks this session' });
+    expect(region).toHaveAttribute('tabindex', '0');
+    expect(region).toHaveClass('overflow-x-auto');
+    expect(region).toContainElement(screen.getByRole('table'));
+  });
+
+  it('adds no Tab stop when there is no table', () => {
+    render(<RollbackHistoryTable rollbacks={[]} />);
+    expect(screen.queryByRole('region')).toBeNull();
+    expect(screen.getByTestId('rollback-history-table').querySelector('[tabindex]')).toBeNull();
+  });
 });

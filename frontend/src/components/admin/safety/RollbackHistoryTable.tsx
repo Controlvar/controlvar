@@ -25,7 +25,12 @@ export function RollbackHistoryTable({ rollbacks }: RollbackHistoryTableProps) {
           <p className="text-slate-500 text-sm">No rollbacks recorded</p>
         </div>
       ) : (
-        <div className="overflow-x-auto border border-slate-200 rounded-lg">
+        <div
+          className="overflow-x-auto border border-slate-200 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          role="region"
+          aria-label="Rollbacks this session"
+          tabIndex={0}
+        >
           <table className="w-full text-sm text-left">
             <thead className="bg-slate-50 border-b border-slate-200">
               <tr>

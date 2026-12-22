@@ -200,7 +200,12 @@ function MetricTable({
           {reasonCopy(r.unavailable_reason)}
         </p>
       ))}
-      <div className="overflow-x-auto rounded-lg border border-slate-200">
+      <div
+        className="overflow-x-auto rounded-lg border border-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+        role="region"
+        aria-label={caption}
+        tabIndex={0}
+      >
         <table className="min-w-full divide-y divide-slate-200">
           <caption className={CAPTION}>{caption}</caption>
           <thead className="bg-slate-50">

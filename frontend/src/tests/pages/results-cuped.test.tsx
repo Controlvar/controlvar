@@ -548,6 +548,24 @@ describe('the numbers are the API\'s', () => {
     const violations = (await axe.run(panel, axeOptions)).violations.map((v) => v.id);
     expect(violations).toEqual([]);
   });
+
+  // A phone is narrower than the table, so its wrapper scrolls; a keyboard user
+  // scrolls it by Tab and the arrow keys only if the wrapper takes focus (axe's
+  // scrollable-region-focusable: the table has no focusable cell).
+  it('scrolls each table in a named region that Tab reaches', async () => {
+    install();
+    const { panel } = await openLoaded();
+    const tables = within(panel).getAllByRole('table');
+    expect(tables).toHaveLength(2);
+    for (const table of tables) {
+      const name = table.querySelector('caption')?.textContent ?? '';
+      expect(name).toMatch(/^CUPED-adjusted results: /);
+      const region = within(panel).getByRole('region', { name });
+      expect(region).toHaveAttribute('tabindex', '0');
+      expect(region).toHaveClass('overflow-x-auto');
+      expect(region).toContainElement(table);
+    }
+  });
 });
 
 // --- every comparison, reasons included -------------------------------------

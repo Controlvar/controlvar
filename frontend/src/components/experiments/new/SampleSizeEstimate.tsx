@@ -212,6 +212,9 @@ export function SampleSizeEstimate({
     onChange((prev) => ({ ...prev, inputs: { ...prev.inputs, [key]: next } }));
 
   const calculate = async () => {
+    // The button stays focusable while a request is in flight (aria-disabled, not
+    // disabled, so focus is not dropped to the page); a press then does nothing.
+    if (loading) return;
     const built = buildEstimateQuery(inputs, variantCount, confidenceLevel, correctionMethod);
     if (!built.ok) {
       onChange((prev) => ({ ...prev, problem: built.problem }));
@@ -381,8 +384,9 @@ export function SampleSizeEstimate({
         <button
           type="button"
           onClick={calculate}
-          disabled={loading}
-          className="px-4 py-2 rounded-lg border border-blue-600 text-sm font-medium text-blue-700 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:opacity-50"
+          aria-disabled={loading ? true : undefined}
+          aria-busy={loading}
+          className="px-4 py-2 rounded-lg border border-blue-600 text-sm font-medium text-blue-700 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-600 aria-disabled:opacity-50"
           data-testid="estimate-calculate"
         >
           {loading ? 'Calculating…' : 'Calculate estimate'}
