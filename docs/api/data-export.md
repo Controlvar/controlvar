@@ -102,7 +102,7 @@ Download all experiments as a CSV (default) or JSON file.
 | `experiment_type`       | string    | Type: `a_b`, `mv`, `split_url`, `bandit` |
 | `start_date`            | string    | ISO 8601 start date, or empty            |
 | `end_date`              | string    | ISO 8601 end date, or empty              |
-| `duration_days`         | float     | Days between start and end, or empty     |
+| `duration_days`         | float     | Days between `start_date` and `end_date`, empty if either is: for an experiment whose end date is still ahead, its scheduled length, not the days it has run (`summary.duration_days` in `/results`) |
 | `total_assignments`     | integer   | Total user assignments to this experiment |
 | `total_events`          | integer   | Total events tracked for this experiment |
 | `winner_variant`        | string    | Name of the winning variant, as `/results` reports it, or empty |

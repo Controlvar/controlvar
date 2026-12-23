@@ -132,6 +132,44 @@ def utc_days(start: datetime, end: datetime) -> List[str]:
     ]
 
 
+def run_until(end: Optional[datetime], now: datetime) -> datetime:
+    """When an experiment's run is counted to: ``end`` once it is at or
+    before ``now``, otherwise ``now``, so an end date still ahead is never
+    taken for the end of the run.
+
+    Both are taken as UTC, a naive value as UTC and an aware one converted
+    (``_naive``), so naive and aware values can be mixed; the answer is naive
+    UTC.
+    """
+    end, now = _naive(end), _naive(now)
+    if end is not None and end <= now:
+        return end
+    return now
+
+
+def days_run(experiment: Any, now: datetime) -> Optional[int]:
+    """``summary.duration_days``: the whole days, floored, from the
+    experiment's ``start_date`` to ``run_until(end_date, now)``, and 0 while
+    ``start_date`` is still ahead. None without a ``start_date``, or with a
+    date that cannot be read.
+
+    Days spent paused count: nothing stored says when an experiment was
+    paused. ``now`` is the moment the results are computed at.
+    """
+    if not experiment.start_date:
+        return None
+    try:
+        start = _naive(AnalysisService._parse_dt(experiment.start_date))
+        end = (
+            AnalysisService._parse_dt(experiment.end_date)
+            if experiment.end_date
+            else None
+        )
+        return max(0, (run_until(end, now) - start).days)
+    except (ValueError, TypeError):
+        return None
+
+
 def open_window_time(experiment: Any, computed_at: datetime) -> Optional[datetime]:
     """When an experiment's open conversion windows are counted at (#1934).
 
@@ -878,6 +916,10 @@ class AnalysisService:
         """
         Calculate overall summary statistics for an experiment.
 
+        ``duration_days`` is ``days_run(experiment, now)``: the whole days
+        from the start date to now, or to the end date once that has passed,
+        never to an end date still ahead.
+
         Args:
             experiment: Experiment model object
 
@@ -888,20 +930,7 @@ class AnalysisService:
         start_date = experiment.start_date
         end_date = experiment.end_date
 
-        # Calculate experiment duration in days
-        if start_date:
-            try:
-                start_dt = self._parse_dt(experiment.start_date)
-                end_dt = (
-                    self._parse_dt(experiment.end_date)
-                    if experiment.end_date
-                    else datetime.now(timezone.utc)
-                )
-                duration_days = (end_dt - start_dt).days
-            except (ValueError, TypeError):
-                duration_days = None
-        else:
-            duration_days = None
+        duration_days = days_run(experiment, datetime.now(timezone.utc))
 
         total_users, total_events, total_conversions = self._experiment_totals(
             experiment
