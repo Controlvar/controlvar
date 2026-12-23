@@ -67,7 +67,11 @@ from backend.app.models.assignment import Assignment
 from backend.app.models.event import Event
 from backend.app.models.experiment import Experiment, Metric
 from backend.app.models.segment import SegmentMember
-from backend.app.services.analysis_service import AnalysisService, add_window_keys
+from backend.app.services.analysis_service import (
+    AnalysisService,
+    add_window_keys,
+    days_run,
+)
 from backend.app.services.analysis_settings import resolve_analysis_settings
 from backend.app.services.event_matching import (
     _assigned_pairs,
@@ -247,19 +251,7 @@ def _summary(
     """
     start_date = experiment.start_date
     end_date = experiment.end_date
-    if start_date:
-        try:
-            start_dt = AnalysisService._parse_dt(experiment.start_date)
-            end_dt = (
-                AnalysisService._parse_dt(experiment.end_date)
-                if experiment.end_date
-                else datetime.now(timezone.utc)
-            )
-            duration_days = (end_dt - start_dt).days
-        except (ValueError, TypeError):
-            duration_days = None
-    else:
-        duration_days = None
+    duration_days = days_run(experiment, datetime.now(timezone.utc))
 
     users = sorted(population.users())
     total_events = 0

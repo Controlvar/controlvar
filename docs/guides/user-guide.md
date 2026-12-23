@@ -306,7 +306,8 @@ beside it shows when they were computed.
 
 Shows at a glance:
 - **Status**: Active / Completed
-- **Duration**: Days running
+- **Duration**: Whole days from the start to now, or to the end date if it has passed; paused
+  days count
 - **Total Users**: Participants across all variants
 - **Planned sample**: *Reached* when the smallest variant has the planned sample per variant
   in the plan the **Sample Size** tab shows before you change anything, for example "4,000 of 3,000

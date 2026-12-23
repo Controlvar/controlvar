@@ -1035,8 +1035,15 @@ text = "Status: Active / Completed"
 by = ["test:frontend/src/tests/components/ExperimentSummary.test.tsx"]
 
 [[unit]]
-text = "Duration: Days running"
-by = ["test:frontend/src/tests/components/ExperimentSummary.test.tsx"]
+text = "Duration: Whole days from the start to now, or to the end date if it has passed; paused days count"
+by = [
+    "test:frontend/src/tests/components/ExperimentSummary.test.tsx",
+    "test:backend/tests/integration/api/test_results_days_running.py::test_a_running_experiment_with_a_scheduled_end_reads_the_days_it_has_run",
+    "test:backend/tests/integration/api/test_results_days_running.py::test_an_experiment_with_no_end_date_reads_the_days_to_now",
+    "test:backend/tests/integration/api/test_results_days_running.py::test_a_completed_experiment_reads_the_days_to_its_end_date",
+    "test:backend/tests/integration/api/test_results_days_running.py::test_an_active_experiment_whose_end_date_has_passed_reads_to_its_end_date",
+    "test:backend/tests/integration/api/test_results_days_running.py::test_the_days_are_floored",
+]
 
 [[unit]]
 text = "Total Users: Participants across all variants"
