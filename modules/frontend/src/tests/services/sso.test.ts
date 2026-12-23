@@ -251,6 +251,56 @@ describe('ssoErrorMessage: the copy for every code (spec-v3 §10)', () => {
     expect(ssoErrorMessage(params!, { ...COPY, domain: domain || undefined })).toBe(expected);
   });
 
+  it('names Microsoft Entra ID for provider=azure_ad in every message that names a provider', () => {
+    const codes = ['sso_expired', 'sso_state', 'sso_unsolicited', 'sso_idp_error', 'sso_email',
+      'sso_unverified', 'sso_domain', 'sso_account', 'sso_inactive', 'sso_not_configured',
+      'sso_saml_only', 'sso_failed'];
+    for (const code of codes) {
+      const params = readSsoErrorParams({ sso_error: code, provider: 'azure_ad' });
+      expect(params?.provider).toBe('azure_ad');
+      const message = ssoErrorMessage(params!, COPY);
+      expect(message).not.toMatch(/Azure|azure_ad|undefined/);
+      expect(message).not.toMatch(/\S Your identity provider/);
+    }
+  });
+
+  const entra: Array<[Record<string, string>, string]> = [
+    [
+      { sso_error: 'sso_unverified', provider: 'azure_ad' },
+      'Microsoft Entra ID did not confirm that your organisation owns the email address on your account. Ask your administrator.',
+    ],
+    [
+      { sso_error: 'sso_email', provider: 'azure_ad' },
+      'Microsoft Entra ID did not send a usable email address for your account. Ask your administrator.',
+    ],
+    [
+      { sso_error: 'sso_domain', provider: 'azure_ad' },
+      "Microsoft Entra ID signed you in with an account outside this organisation's domain. Use your work account, or ask your administrator.",
+    ],
+    [
+      { sso_error: 'sso_idp_error', provider: 'azure_ad', idp_error: 'access_denied' },
+      'Microsoft Entra ID did not complete the sign-in (access_denied). If you expected access, contact your administrator.',
+    ],
+    [
+      { sso_error: 'sso_failed', provider: 'azure_ad', request_id: 'req-3' },
+      'Sign-in with Microsoft Entra ID failed. Your administrator can find the details in the API log (Request ID: req-3).',
+    ],
+    [
+      { sso_error: 'sso_account', provider: 'azure_ad' },
+      "Your account needs an administrator's attention before you can sign in.",
+    ],
+  ];
+  it.each(entra)('provider=azure_ad: %j', (query, expected) => {
+    expect(ssoErrorMessage(readSsoErrorParams(query)!, COPY)).toBe(expected);
+  });
+
+  it('keeps the other providers\' sso_unverified sentence', () => {
+    const params = readSsoErrorParams({ sso_error: 'sso_unverified', provider: 'okta' })!;
+    expect(ssoErrorMessage(params, COPY)).toBe(
+      'Okta has not verified the email address on your account. Verify it with Okta, or ask your administrator.',
+    );
+  });
+
   it('never shows an idp_error that is not an OAuth code', () => {
     const params = readSsoErrorParams({ sso_error: 'sso_idp_error', idp_error: 'Call +1 555 0100' })!;
     expect(ssoErrorMessage(params, COPY)).toBe(

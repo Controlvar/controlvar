@@ -23,9 +23,10 @@ A configuration's `provider_type` is one of `saml`, `google`, `github`, `okta`, 
 | `google` | OpenID Connect | the dashboard's **Sign in with SSO** | none |
 | `github` | OAuth 2 | the dashboard's **Sign in with SSO** | none |
 | `saml` | SAML 2.0 | the dashboard's **Sign in with SSO** (not the identity provider's portal) | the `groups` attribute of the assertion |
-| `microsoft`, `azure_ad`, `onelogin` | -- | **not supported yet** | -- |
+| `azure_ad` (Microsoft Entra ID, beta) | OpenID Connect | the dashboard's **Sign in with SSO** | the `groups` claim of the ID token: group object IDs |
+| `microsoft`, `onelogin` | -- | **not supported yet** | -- |
 
-The providers `microsoft`, `azure_ad` and `onelogin` are **not supported yet**: signing in through a configuration of one of those types is refused.
+The providers `microsoft` and `onelogin` are **not supported yet**: signing in through a configuration of one of those types is refused. `azure_ad` signs in the accounts of one Microsoft Entra ID tenant: see [Microsoft Entra ID](#microsoft-entra-id).
 
 Google and GitHub send no groups, so a `role_mapping` has no effect on their sign-ins: see [Group-to-Role Mapping](#group-to-role-mapping).
 
@@ -47,8 +48,9 @@ Google and GitHub send no groups, so a `role_mapping` has no effect on their sig
 | Provider | Register | Value |
 |---|---|---|
 | `okta`, `google`, `github` | the redirect URI (Okta: *Sign-in redirect URI*; Google: *Authorized redirect URI*; GitHub: *Authorization callback URL*) | `{PUBLIC_BASE_URL}/api/v1/auth/sso/oidc/{provider_type}/callback`, e.g. `https://app.example.com/api/v1/auth/sso/oidc/google/callback` |
-| `saml` | the ACS URL (Assertion Consumer Service; *Single sign-on URL* in Okta, *Reply URL* in Azure) | `{PUBLIC_BASE_URL}/api/v1/auth/sso/saml/{config_id}/acs`, where `config_id` is the `id` the configuration was created with |
-| `saml` | the SP entity ID (*Audience URI* in Okta, *Identifier* in Azure) | `{PUBLIC_BASE_URL}/api/v1/auth/sso/saml/{config_id}/metadata` |
+| `azure_ad` | the redirect URI of the app registration's *Web* platform | `{PUBLIC_BASE_URL}/api/v1/auth/sso/oidc/azure_ad/callback` |
+| `saml` | the ACS URL (Assertion Consumer Service; *Single sign-on URL* in Okta, *Reply URL* in Microsoft Entra ID) | `{PUBLIC_BASE_URL}/api/v1/auth/sso/saml/{config_id}/acs`, where `config_id` is the `id` the configuration was created with |
+| `saml` | the SP entity ID (*Audience URI* in Okta, *Identifier* in Microsoft Entra ID) | `{PUBLIC_BASE_URL}/api/v1/auth/sso/saml/{config_id}/metadata` |
 | `saml` | the SP metadata URL, for an IdP that reads metadata | the same URL as the SP entity ID |
 
 When `PUBLIC_BASE_URL` is not set, the OIDC redirect URI is built from the request's own scheme and `Host` instead, which behind a proxy is usually not the URL the IdP has registered.
@@ -193,9 +195,9 @@ ADMIN_TOKEN=$(curl -s -X POST https://app.example.com/api/v1/auth/login \
 |-------|------|----------|-------------|
 | `org_name` | `string` | Yes | Human-readable organization name |
 | `org_domain` | `string` | Yes | The email domain this configuration signs in, e.g. `acme.com`. See below |
-| `provider_type` | `string` | Yes | `saml`, `google`, `github` or `okta` (`microsoft`, `azure_ad` and `onelogin` are accepted but not supported yet) |
+| `provider_type` | `string` | Yes | `saml`, `google`, `github`, `okta` or `azure_ad` (`microsoft` and `onelogin` are accepted but not supported yet) |
 | `entity_id` | `string` | Yes | SAML: the IdP's entity ID, which must equal the `Issuer` of its assertions. OIDC and OAuth 2: the **client ID** |
-| `sso_url` | `string` | SAML, Okta | SAML: the IdP's single sign-on URL. Okta: the authorization server, e.g. `https://acme.okta.com/oauth2/default`. Not used by `google` and `github`. Must be `https` |
+| `sso_url` | `string` | SAML, Okta, `azure_ad` | SAML: the IdP's single sign-on URL. Okta: the authorization server, e.g. `https://acme.okta.com/oauth2/default`. `azure_ad`: `https://login.microsoftonline.com/<directory (tenant) ID>/v2.0`. Not used by `google` and `github`. Must be `https` |
 | `x509_certificate` | `string` | SAML | The IdP's signing certificate, base64, with or without the `BEGIN`/`END CERTIFICATE` lines |
 | `client_secret` | `string` | OIDC, OAuth 2 | The client secret. Never returned by the API |
 | `role_mapping` | `object` | No | IdP group name to platform role; default `{}`. See [Group-to-Role Mapping](#group-to-role-mapping) |
@@ -279,6 +281,41 @@ GitHub is OAuth 2, not OpenID Connect; it has no ID token.
 
 The email address is taken from GitHub's list of the user's verified addresses (see below), not from the public profile. GitHub sends no groups or teams, so every new account is a `viewer`.
 
+### Microsoft Entra ID
+
+Beta. `provider_type` `azure_ad` is Microsoft Entra ID over OpenID Connect. Its tests use a local stand-in for Microsoft Entra ID, not a real tenant. A configuration signs in the accounts of one tenant.
+
+1. In Microsoft Entra ID, register an application for the accounts of your own directory only (single tenant).
+2. Add the redirect URI `{PUBLIC_BASE_URL}/api/v1/auth/sso/oidc/azure_ad/callback` to its *Web* platform.
+3. Create a client secret and copy its **Value**.
+4. Add the `email` and `xms_edov` optional claims to the ID token, under the application's **Token configuration**. For `role_mapping`, also add the groups claim to the ID token there.
+5. Create the configuration with `provider_type: "azure_ad"`, the **Application (client) ID** as `entity_id`, `https://login.microsoftonline.com/<Directory (tenant) ID>/v2.0` as `sso_url`, and the secret's **Value** as `client_secret`.
+
+```{.bash skip reason="idp: needs a Microsoft Entra ID tenant and an app registration in it"}
+curl -X POST https://app.example.com/api/v1/auth/sso/configs \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "org_name": "Acme Corp",
+    "org_domain": "acme.com",
+    "provider_type": "azure_ad",
+    "entity_id": "<Application (client) ID>",
+    "sso_url": "https://login.microsoftonline.com/<Directory (tenant) ID>/v2.0",
+    "client_secret": "<Value of the client secret>",
+    "role_mapping": {"<Object ID of a group>": "developer"}
+  }'
+```
+
+Saving any other `sso_url` is answered 400, in every environment: `common`, `organizations` and `consumers`, the tenant of Microsoft personal accounts, a domain name in place of the tenant ID, and another cloud's address. So is an `entity_id` that is not a GUID, and a configuration without `client_secret`. `sso_url` and `entity_id` are stored lower-cased. A stored `sso_url` or `entity_id` in any other form, upper case or one an earlier release saved, starts no sign-in (`sso_failed`) until the configuration is saved again.
+
+The ID token's signature is checked against the signing keys Microsoft publishes for the tenant: a token signed with any other key is refused with `sso_failed`. The API fetches the tenant's keys from `login.microsoftonline.com` at each sign-in.
+
+The ID token's `iss` must be `https://login.microsoftonline.com/<tenant ID>/v2.0` and its `tid` that tenant ID, both the configured tenant's. A personal Microsoft account and an account of another tenant are refused with `sso_failed`, and a guest of the tenant with `sso_account`.
+
+The email address is the ID token's `email`, taken only when `xms_edov` is `true`: Microsoft Entra ID's statement that the tenant has verified the email's domain. Otherwise the sign-in is refused with `sso_unverified`.
+
+`role_mapping` keys are group object IDs, not group names. The groups come from the ID token, never from another request to Microsoft. An account in more groups than the token can carry gets none in it: the API logs a warning and an existing account keeps its role.
+
 ---
 
 ## JIT User Provisioning
@@ -294,9 +331,10 @@ The email address must be one the identity provider has verified:
 | Okta | the ID token's `email` | `email_verified` is `true` (the JSON boolean, or the string `"true"`) |
 | Google | the ID token's `email` | `email_verified` is `true` (the JSON boolean, or the string `"true"`), and `hd` (the Google Workspace domain) equals the email's domain. A personal Google account has no `hd`, so it cannot sign in. |
 | GitHub | `GET /user/emails` | a verified address in `org_domain`: the primary one if it is in the domain, otherwise the only one in the domain. The public profile email is not used. |
+| Microsoft Entra ID | the ID token's `email` | `xms_edov` is `true` (the JSON boolean only), and the account is not a guest of the tenant |
 | SAML | the Name ID if it contains `@`, otherwise the `email` attribute, otherwise the `emailaddress` claim | the assertion's signature (see [SAML Assertion Validation](#saml-assertion-validation)) |
 
-For Okta and Google, the user info's `sub` must also equal the ID token's.
+For Okta, Google and Microsoft Entra ID, the user info's `sub` must also equal the ID token's.
 
 An account already linked to the same identity under a different email address is not reused: that sign-in is refused, and an administrator resolves it.
 
@@ -307,7 +345,7 @@ A new account is created with no password and these fields; an existing account'
 | `email` | as above, lower-cased | as above, lower-cased |
 | `first_name` | the `firstName` attribute | the user info's `given_name`, else the first word of `name` |
 | `last_name` | the `lastName` attribute | the user info's `family_name`, else the rest of `name` |
-| `role` | from the `groups` attribute via `role_mapping`, else `viewer` | from the user info's `groups` via `role_mapping`, else `viewer` |
+| `role` | from the `groups` attribute via `role_mapping`, else `viewer` | from the user info's `groups` (Microsoft Entra ID: the ID token's) via `role_mapping`, else `viewer` |
 
 A `first_name` or `last_name` longer than 100 characters is shortened to its first 100. An email address longer than 100 characters, the most an account can hold, is never shortened: the sign-in is refused with `sso_email`.
 
@@ -340,7 +378,7 @@ Rules:
 - A new user in no mapped group receives the `viewer` role.
 - An existing user's role changes only when one of their groups is in the mapping. A sign-in with no mapped group leaves the role as it is, so removing someone from every mapped group does not demote them: to demote someone through SSO, map one of their groups to `viewer`. Superuser status is never changed by a sign-in.
 - A role changed in the dashboard (Admin → Users → Edit) lasts until the user's next sign-in through a group in `role_mapping`, which replaces it.
-- Groups come from SAML assertions and from Okta. Google and GitHub send none, so for them the mapping never applies: new users are `viewer`, and existing users keep their role.
+- Groups come from SAML assertions, from Okta and from Microsoft Entra ID, which sends group object IDs. Google and GitHub send none, so for them the mapping never applies: new users are `viewer`, and existing users keep their role.
 
 ---
 
@@ -350,7 +388,7 @@ Rules:
 
 Starting an OIDC sign-in sets a signed, `HttpOnly`, `SameSite=Lax` cookie, `__Host-experimently_oidc`, in the browser that started it, and sends the provider a random `state` and a PKCE S256 challenge. The callback is accepted only with that cookie and the `state` inside it, so a callback link made in another browser -- an attacker's own login -- is refused before its code is exchanged. The cookie also carries the PKCE verifier, so an intercepted code cannot be redeemed without it. The sign-in expires after 10 minutes. The cookie is kept 5 minutes longer, so a callback that arrives late still carries it and is reported as expired (`sso_expired`) rather than as a sign-in from another browser. Every callback expires the cookie, and the provider refuses a second use of a code. The API keeps no sign-in state of its own, so any API task can finish a sign-in another one started.
 
-The login also sends a `nonce`, and the ID token in the token endpoint's response must carry it, together with this client in `aud`, the provider's own `iss`, and an `exp` that has not passed. The ID token's signature is not checked. It comes straight from the token endpoint over TLS, which OpenID Connect Core §3.1.3.7 allows in place of a signature check. For the same reason, every provider endpoint must use `https`: an Okta configuration whose `sso_url` is not `https` is refused when it is created or updated (400) and at sign-in, in every environment except `test`. (`google` and `github` do not use `sso_url`, and it is not checked for them.) GitHub is OAuth 2, not OpenID Connect, and has no ID token.
+The login also sends a `nonce`, and the ID token in the token endpoint's response must carry it, together with this client in `aud`, the provider's own `iss`, and an `exp` that has not passed. Except for Microsoft Entra ID, the ID token's signature is not checked. It comes straight from the token endpoint over TLS, which OpenID Connect Core §3.1.3.7 allows in place of a signature check. For the same reason, every provider endpoint must use `https`: an Okta configuration whose `sso_url` is not `https` is refused when it is created or updated (400) and at sign-in, in every environment except `test`. (`google` and `github` do not use `sso_url`, and it is not checked for them.) GitHub is OAuth 2, not OpenID Connect, and has no ID token.
 
 Because the cookie is `Secure`, serve the API over HTTPS. Browsers that treat `http://localhost` as a secure context (Chrome and Firefox do) also accept it there, for development.
 
@@ -431,14 +469,43 @@ PUBLIC_BASE_URL=https://app.example.com
 ### "OIDC ID token was not accepted (iss)"
 
 - Okta: `sso_url` is not the authorization server that issued the token. For the default custom server it is `https://acme.okta.com/oauth2/default`; for the org server, `https://acme.okta.com/oauth2`. The other reasons in brackets are `missing`, `malformed`, `aud`, `azp`, `exp` and `nonce`; for `aud`, check that `entity_id` is the client ID.
+- Microsoft Entra ID: the account signed in at a tenant other than the one `sso_url` names, or is a personal Microsoft account. `tid` in brackets means the same.
 
 ### "This single sign-on provider is not supported yet"
 
-- The configuration's `provider_type` is `microsoft`, `azure_ad` or `onelogin`. Use a supported provider type: `okta`, `google`, `github` or `saml`.
+- The configuration's `provider_type` is `microsoft` or `onelogin`. Use a supported provider type: `okta`, `google`, `github`, `azure_ad` or `saml`.
 
 ### "The identity provider has not verified this account's email address" (`sso_unverified`)
 
 - Okta or Google sent `email_verified` other than `true`, or GitHub has no verified address in `org_domain` (or more than one, none of them primary).
+- Microsoft Entra ID sent `xms_edov` other than `true`: add the `xms_edov` optional claim to the ID token, and check that the tenant has verified the email's domain.
+
+### "A Microsoft Entra ID configuration needs entity_id, …"
+
+- Creating or updating an `azure_ad` configuration is answered 400 with this message unless `entity_id` is the application (client) ID, `sso_url` is `https://login.microsoftonline.com/<directory (tenant) ID>/v2.0`, and it has a `client_secret`. The same message, as `sso_failed`, at sign-in for a stored `sso_url` or `entity_id` in any other form, such as one an earlier release saved: save the configuration again.
+
+### "Microsoft Entra ID signed in a guest of this tenant; …" (`sso_account`)
+
+- The account is a guest in the tenant, whose own account is elsewhere. Only the tenant's own accounts sign in.
+
+### "OIDC ID token was not accepted (keys)"
+
+- Microsoft Entra ID: the API could not fetch the tenant's signing keys, or what it fetched held none. Allow outbound HTTPS from the API to `login.microsoftonline.com`. If the API reaches the internet through a proxy, allow that host there, and make sure the API trusts the certificate authority of any proxy that inspects TLS.
+
+### "OIDC ID token was not accepted (signature)"
+
+- Microsoft Entra ID: the API accepts an ID token only when it is signed with a key Microsoft publishes for the tenant that `sso_url` names. Add the optional claims under the application's **Token configuration**; do not give the application a claims-mapping policy or a signing key of its own.
+
+### Every Microsoft Entra ID sign-in ends with `sso_failed`
+
+- Set `client_secret` to the client secret's **Value**, not its **Secret ID**. A client secret expires: create a new one and update `client_secret`.
+- For a refused ID token, the reason is in brackets in the API log: see the entries for `(keys)`, `(signature)` and `(iss)` above.
+
+### A Microsoft Entra ID sign-in does not come back from Microsoft
+
+- `entity_id` must be the application's **Application (client) ID**, not its **Object ID**.
+- The application's *Web* platform must have the redirect URI `{PUBLIC_BASE_URL}/api/v1/auth/sso/oidc/azure_ad/callback` exactly, with the API's `PUBLIC_BASE_URL`.
+- Check the application's API permissions and admin consent, and, if it requires users to be assigned to it, that the user is.
 
 ### "This account's email is not in the domain this single sign-on is configured for" (`sso_domain`)
 

@@ -431,13 +431,14 @@ class TestSsoUrlIsHttpsWhenSaved:
         create_sso_config(db, _okta_data("HTTPS://org.okta.example/oauth2/default"))
         db.commit.assert_called_once()
 
+    # azure_ad is not here: its sso_url is its tenant's issuer, checked by
+    # its own rule when it is saved (unit/sso/test_entra_id_token.py).
     @pytest.mark.parametrize(
         "provider",
         [
             SSOProviderType.GOOGLE,
             SSOProviderType.GITHUB,
             SSOProviderType.MICROSOFT,
-            SSOProviderType.AZURE_AD,
             SSOProviderType.ONELOGIN,
         ],
     )
@@ -1573,15 +1574,35 @@ class TestExpectedIssuers:
             _oidc_config(SSOProviderType.GOOGLE), "google", {}
         ) == {"https://accounts.google.com", "accounts.google.com"}
 
-    @pytest.mark.parametrize("provider", ["microsoft", "azure_ad"])
-    def test_microsoft_is_per_tenant(self, provider):
-        tid = "9188040d-6c67-4c5b-b112-36a304b66dad"
-        assert sso_service.expected_issuers(
-            _oidc_config(SSOProviderType(provider)), provider, {"tid": tid}
-        ) == {f"https://login.microsoftonline.com/{tid}/v2.0"}
+    @pytest.mark.parametrize(
+        "tid", [None, "configured", "9188040d-6c67-4c5b-b112-36a304b66dad", "other"]
+    )
+    def test_azure_ad_is_the_configured_tenants_whatever_the_token_says(self, tid):
+        """The tenant comes from the configuration's ``sso_url``, never from
+        the token's own ``tid``."""
+        tenant = str(uuid.uuid4())
+        tid = {"configured": tenant, "other": str(uuid.uuid4())}.get(tid, tid)
+        cfg = _oidc_config(
+            SSOProviderType.AZURE_AD, f"https://login.microsoftonline.com/{tenant}/v2.0"
+        )
+        assert sso_service.expected_issuers(cfg, "azure_ad", {"tid": tid}) == {
+            f"https://login.microsoftonline.com/{tenant}/v2.0"
+        }
 
-    @pytest.mark.parametrize("tid", [None, "", "common", "../x", "9188040D-6C67"])
+    @pytest.mark.parametrize(
+        "tid",
+        [
+            None,
+            "",
+            "common",
+            "../x",
+            "9188040D-6C67",
+            "9188040d-6c67-4c5b-b112-36a304b66dad",
+        ],
+    )
     def test_microsoft_without_a_tenant_accepts_nothing(self, tid):
+        """``microsoft`` (the ``common`` endpoint) names no tenant, so no
+        issuer, whatever the token's ``tid``."""
         cfg = _oidc_config(SSOProviderType.MICROSOFT)
         assert sso_service.expected_issuers(cfg, "microsoft", {"tid": tid}) == set()
 
@@ -1776,8 +1797,9 @@ class TestVerifiedEmail:
         )
         assert info["email"] == "bob@acme.com"
 
+    # azure_ad has its own branch: unit/sso/test_entra_id_token.py.
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("provider", ["microsoft", "azure_ad", "onelogin", "saml"])
+    @pytest.mark.parametrize("provider", ["microsoft", "onelogin", "saml"])
     async def test_other_providers_are_refused(self, provider):
         with pytest.raises(HTTPException) as exc_info:
             await sso_service.verified_email(

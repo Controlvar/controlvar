@@ -226,8 +226,8 @@ class _ConfigValues:
     closed, so nothing after the lookup can reach the database through it.
     It carries every ``config.<field>`` that ``sso_service`` reads on the OIDC
     path (``start_oidc_login``, ``build_oidc_authorization_url``,
-    ``exchange_oidc_code``, ``verify_id_token``, ``get_oidc_user_info``,
-    ``verified_email``, ``provision_user``).
+    ``exchange_oidc_code``, ``id_token_keys``, ``verify_id_token``,
+    ``get_oidc_user_info``, ``verified_email``, ``provision_user``).
     """
 
     id: uuid.UUID
@@ -959,8 +959,9 @@ async def _redirect_mode_callback(
             config, code, redirect_uri, code_verifier=login.code_verifier
         )
         if sso_service.uses_id_token(provider):
+            keys = await sso_service.id_token_keys(config, provider)
             id_claims = sso_service.verify_id_token(
-                config, provider, token_data.get("id_token"), login.nonce
+                config, provider, token_data.get("id_token"), login.nonce, keys=keys
             )
         else:
             id_claims = {}
@@ -1105,9 +1106,10 @@ async def _finish_oidc_login(
         config, code, redirect_uri, code_verifier=login.code_verifier
     )
     if sso_service.uses_id_token(provider):
+        keys = await sso_service.id_token_keys(config, provider)
         # From this exchange's own response, never from the browser.
         id_claims = sso_service.verify_id_token(
-            config, provider, token_data.get("id_token"), login.nonce
+            config, provider, token_data.get("id_token"), login.nonce, keys=keys
         )
     else:
         id_claims = {}

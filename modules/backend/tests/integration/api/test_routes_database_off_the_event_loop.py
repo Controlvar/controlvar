@@ -310,7 +310,7 @@ def _stub_the_identity_provider(monkeypatch, watch: Watch) -> None:
         email = code.split(":", 1)[1]
         return {"access_token": email, "id_token": email}
 
-    def verify_id_token(config, provider_key, id_token, nonce):
+    def verify_id_token(config, provider_key, id_token, nonce, keys=None):
         watch.provider_call()
         return {"sub": f"sub-{id_token}", "email": id_token, "email_verified": True}
 
