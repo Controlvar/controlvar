@@ -376,7 +376,7 @@ Resolved with `license-checker-rseidelsohn --production`.
 | `gopd` | 1.2.0 |
 | `has-symbols` | 1.1.0 |
 | `hasown` | 2.0.4 |
-| `hono` | 4.13.18 |
+| `hono` | 4.13.28 |
 | `http-errors` | 2.0.1 |
 | `iconv-lite` | 0.7.3 |
 | `ip-address` | 10.7.4 |
