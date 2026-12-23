@@ -20,6 +20,7 @@ Covers:
 from __future__ import annotations
 
 import base64
+import json
 import time
 import uuid
 from typing import Any, Dict
@@ -1452,6 +1453,116 @@ class TestVerifyIDToken:
         with pytest.raises(HTTPException) as exc_info:
             sso_service.verify_id_token(self.google(), "google", token, "n-1")
         assert "MARKER" not in exc_info.value.detail
+
+
+def _hand_built(claims: Dict[str, Any]) -> str:
+    """An ID token built by hand, so that a claim can hold any JSON value."""
+
+    def part(data: bytes) -> str:
+        return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+    head = part(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
+    return f"{head}.{part(json.dumps(claims).encode())}.{part(b'not-checked')}"
+
+
+class TestAnAnswerThatCannotBeReadIsRefused:
+    """An ID token or a token answer the checks cannot read is refused with a
+    400, as a wrong value is, for okta and google alike."""
+
+    ISSUERS = {
+        "okta": "https://org.okta.com/oauth2/default",
+        "google": "https://accounts.google.com",
+    }
+
+    def config(self, provider: str) -> MagicMock:
+        if provider == "okta":
+            return _oidc_config(SSOProviderType.OKTA, self.ISSUERS["okta"])
+        return _oidc_config(SSOProviderType.GOOGLE)
+
+    def token(self, provider: str, case: str) -> str:
+        iss = self.ISSUERS[provider]
+        if case == "readable":
+            return _hand_built(_claims(iss=iss))
+        if case == "id-token-lone-surrogate":
+            return _hand_built(_claims(iss=iss)) + "\ud800"
+        if case == "iss-list":
+            return _hand_built(_claims(iss=[iss]))
+        if case == "iss-object":
+            return _hand_built(_claims(iss={"iss": iss}))
+        assert case == "nonce-lone-surrogate"
+        return _hand_built(_claims(iss=iss, nonce="\ud800"))
+
+    @pytest.mark.parametrize("provider", ["okta", "google"])
+    def test_the_hand_built_token_is_accepted_when_its_values_are_right(self, provider):
+        claims = sso_service.verify_id_token(
+            self.config(provider), provider, self.token(provider, "readable"), "n-1"
+        )
+        assert claims["iss"] == self.ISSUERS[provider]
+
+    @pytest.mark.regression
+    @pytest.mark.parametrize("provider", ["okta", "google"])
+    @pytest.mark.parametrize(
+        ("case", "reason"),
+        [
+            ("id-token-lone-surrogate", "malformed"),
+            ("iss-list", "iss"),
+            ("iss-object", "iss"),
+            ("nonce-lone-surrogate", "nonce"),
+        ],
+    )
+    def test_an_id_token_that_cannot_be_read_is_refused(self, provider, case, reason):
+        with pytest.raises(HTTPException) as exc_info:
+            sso_service.verify_id_token(
+                self.config(provider), provider, self.token(provider, case), "n-1"
+            )
+        assert exc_info.value.status_code == 400
+        assert exc_info.value.detail == f"OIDC ID token was not accepted ({reason})"
+
+    @staticmethod
+    def answer_with(monkeypatch, body: Any) -> None:
+        """The token endpoint answers 200 with ``body`` as its JSON, through
+        ``requests.post``, below the exchange."""
+        import requests
+
+        class Answer:
+            is_redirect = False
+
+            def raise_for_status(self) -> None:
+                return None
+
+            def json(self) -> Any:
+                return body
+
+        monkeypatch.setattr(sso_service, "_AUTHLIB_AVAILABLE", False)
+        monkeypatch.setattr(requests, "post", lambda *args, **kwargs: Answer())
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("provider", ["okta", "google"])
+    async def test_a_token_answer_that_is_an_object_is_returned(
+        self, provider, monkeypatch
+    ):
+        self.answer_with(monkeypatch, {"access_token": "t", "id_token": "i"})
+        answer = await exchange_oidc_code(
+            self.config(provider), "code", "https://app/cb", code_verifier="v" * 43
+        )
+        assert answer == {"access_token": "t", "id_token": "i"}
+
+    @pytest.mark.regression
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("provider", ["okta", "google"])
+    @pytest.mark.parametrize(
+        "body", [["access_token"], "access_token", None], ids=["list", "string", "null"]
+    )
+    async def test_a_token_answer_that_is_not_an_object_is_a_failed_exchange(
+        self, provider, body, monkeypatch
+    ):
+        self.answer_with(monkeypatch, body)
+        with pytest.raises(HTTPException) as exc_info:
+            await exchange_oidc_code(
+                self.config(provider), "code", "https://app/cb", code_verifier="v" * 43
+            )
+        assert exc_info.value.status_code == 400
+        assert exc_info.value.detail == "OIDC token exchange failed"
 
 
 class TestExpectedIssuers:

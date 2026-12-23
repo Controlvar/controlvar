@@ -1459,11 +1459,12 @@ def verify_id_token(
         # fmt: off
         claims = jwt.decode(id_token, options={"verify_signature": False})  # nosemgrep: python.jwt.security.unverified-jwt-decode.unverified-jwt-decode
         # fmt: on
-    except jwt.PyJWTError:
+    except Exception:
         raise refuse("malformed") from None
 
     issuers = expected_issuers(config, provider_key, claims)
-    if not issuers or claims.get("iss") not in issuers:
+    iss = claims.get("iss")
+    if not issuers or not isinstance(iss, str) or iss not in issuers:
         raise refuse("iss")
 
     client_id = config.entity_id or ""
@@ -1487,8 +1488,10 @@ def verify_id_token(
         raise refuse("exp")
 
     token_nonce = claims.get("nonce")
-    if not isinstance(token_nonce, str) or not hmac.compare_digest(
-        token_nonce.encode("utf-8"), nonce.encode("utf-8")
+    if (
+        not isinstance(token_nonce, str)
+        or not token_nonce.isascii()
+        or not hmac.compare_digest(token_nonce.encode("utf-8"), nonce.encode("utf-8"))
     ):
         raise refuse("nonce")
     return claims
@@ -1604,7 +1607,10 @@ async def exchange_oidc_code(
         if resp.is_redirect:
             raise requests.HTTPError("token endpoint redirected", response=resp)
         resp.raise_for_status()
-        return resp.json()
+        token_data = resp.json()
+        if not isinstance(token_data, dict):
+            raise ValueError("the token response is not a JSON object")
+        return token_data
 
     except HTTPException:
         raise
