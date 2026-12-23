@@ -302,7 +302,7 @@ def test_a_saml_sign_in_ends_in_a_session(
     assert me.status_code == 200, me.text
 
 
-@pytest.mark.parametrize("provider", ["microsoft", "azure_ad", "onelogin"])
+@pytest.mark.parametrize("provider", ["microsoft", "onelogin"])
 def test_unsupported_providers_are_refused_at_login_and_callback(
     anonymous: TestClient, db_session: Session, provider
 ):

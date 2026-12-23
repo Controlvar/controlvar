@@ -36,6 +36,7 @@ from urllib.parse import urlencode, urlparse
 
 # defusedxml guards against entity-expansion / external-entity attacks when
 # parsing IdP-supplied SAML responses (Bandit B314, Semgrep use-defused-xml).
+import httpx
 import jwt
 from defusedxml import ElementTree as ET
 from fastapi import HTTPException, status
@@ -290,10 +291,10 @@ _OIDC_PROVIDERS: Dict[str, Dict[str, str]] = {
         "userinfo_endpoint": "{sso_url}/v1/userinfo",
         "scope": "openid email profile groups",
     },
+    # Microsoft Entra ID: its endpoints are built for each configuration from
+    # ENTRA_AUTHORITY, the configured tenant and ENTRA_USERINFO_URL
+    # (:func:`_entra_endpoint`).
     "azure_ad": {
-        "authorization_endpoint": "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize",
-        "token_endpoint": "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token",
-        "userinfo_endpoint": "https://graph.microsoft.com/oidc/userinfo",
         "scope": "openid email profile",
     },
     "onelogin": {
@@ -303,6 +304,166 @@ _OIDC_PROVIDERS: Dict[str, Dict[str, str]] = {
         "scope": "openid email profile groups",
     },
 }
+
+
+# ---------------------------------------------------------------------------
+# Microsoft Entra ID (``azure_ad``): one tenant per configuration
+# ---------------------------------------------------------------------------
+
+#: Where Microsoft Entra ID signs a user in. A configuration's authorization
+#: and token endpoints are this, its tenant ID and the path.
+ENTRA_AUTHORITY = "https://login.microsoftonline.com"
+#: Microsoft Graph's OpenID Connect user info, which Entra's access token is
+#: for. A constant, as ``ENTRA_AUTHORITY`` is.
+ENTRA_USERINFO_URL = "https://graph.microsoft.com/oidc/userinfo"
+#: Where Microsoft Entra ID publishes a tenant's signing keys, ``{tenant}``
+#: being the configured tenant ID: the only keys an ``azure_ad`` ID token is
+#: checked against (:func:`id_token_keys`). Its own literal, never built from
+#: ``ENTRA_AUTHORITY``, so that the token request and the keys its token is
+#: checked against are two separate addresses.
+ENTRA_KEYS_URL = "https://login.microsoftonline.com/{tenant}/discovery/v2.0/keys"
+#: The keys fetch's timeout, in seconds, for each phase of the request
+#: (connecting, sending, reading), not for the whole of it.
+ENTRA_KEYS_TIMEOUT_SECONDS = 10
+
+#: An ``azure_ad`` configuration's ``sso_url``, lower-cased: the issuer of
+#: one tenant, named by its directory (tenant) ID. ``common``,
+#: ``organizations``, ``consumers``, a domain name and another cloud's host
+#: do not match. Its own literal, never built from ``ENTRA_AUTHORITY``.
+_ENTRA_SSO_URL = re.compile(
+    r"https://login\.microsoftonline\.com/"
+    r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/v2\.0"
+)
+#: An application (client) ID, lower-cased.
+_ENTRA_CLIENT_ID = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+)
+#: The tenant IDs of Microsoft personal accounts: never a configuration's.
+_ENTRA_PERSONAL_TENANTS = frozenset(
+    {
+        "9188040d-6c67-4c5b-b112-36a304b66dad",
+        "f8cdef31-a31e-4b4a-93e4-5f571e91255a",
+    }
+)
+#: The paths, after ``ENTRA_AUTHORITY`` and the tenant ID, of the two
+#: endpoints there.
+_ENTRA_PATHS = {
+    "authorization_endpoint": "oauth2/v2.0/authorize",
+    "token_endpoint": "oauth2/v2.0/token",
+}
+
+#: The 400 for an ``azure_ad`` configuration that is not one Entra tenant's:
+#: when it is saved, whichever value is wrong, and at sign-in for one saved
+#: before this rule. Fixed text.
+ENTRA_CONFIG_DETAIL = (
+    "A Microsoft Entra ID configuration needs entity_id, the application "
+    "(client) ID; sso_url, https://login.microsoftonline.com/<directory "
+    "(tenant) ID>/v2.0; and client_secret"
+)
+
+
+def entra_tenant(sso_url: Any) -> Optional[str]:
+    """The tenant ID an ``azure_ad`` configuration's ``sso_url`` names, or None.
+
+    None also for a tenant of Microsoft personal accounts
+    (``_ENTRA_PERSONAL_TENANTS``).
+
+    The one place the tenant is read: saving a configuration uses what this
+    returns, and every sign-in through it (its endpoints, its issuer and the
+    ``tid`` it accepts) through :func:`stored_entra_tenant`.
+    """
+    if not isinstance(sso_url, str) or not sso_url.isascii():
+        return None
+    match = _ENTRA_SSO_URL.fullmatch(sso_url.lower())
+    if match is None or match.group(1) in _ENTRA_PERSONAL_TENANTS:
+        return None
+    return match.group(1)
+
+
+def entra_issuer(tenant: str) -> str:
+    """The ``iss`` of an ID token from *tenant*. Its own literal, never built
+    from ``ENTRA_AUTHORITY``."""
+    return f"https://login.microsoftonline.com/{tenant}/v2.0"
+
+
+def stored_entra_tenant(sso_url: Any) -> Optional[str]:
+    """The tenant a stored ``azure_ad`` configuration signs in, or None.
+
+    Only the exact form a save stores, ``entra_issuer(tenant)`` (lower-cased),
+    names one: any other stored value, upper case or a value an earlier
+    release saved, names none, so its sign-in is refused. The endpoints, the
+    issuer and the ``tid`` a sign-in accepts all come from this.
+    """
+    tenant = entra_tenant(sso_url)
+    if tenant is None or sso_url != entra_issuer(tenant):
+        return None
+    return tenant
+
+
+def _entra_client_id(entity_id: Any) -> Optional[str]:
+    """*entity_id* lower-cased when it is an application (client) ID; else None."""
+    if not isinstance(entity_id, str) or not entity_id.isascii():
+        return None
+    value = entity_id.lower()
+    return value if _ENTRA_CLIENT_ID.fullmatch(value) else None
+
+
+def _is_entra(provider_type: Any) -> bool:
+    return getattr(provider_type, "value", provider_type) == "azure_ad"
+
+
+def checked_entra_values(
+    values: Dict[str, Any], *, secret_stored: bool = False
+) -> Dict[str, str]:
+    """An ``azure_ad`` configuration's ``sso_url`` and ``entity_id``, lower-cased.
+
+    *values* is the configuration as it would be saved: a create's fields,
+    or an update's over the stored ones. *secret_stored* says whether the
+    stored row already holds a client secret, for an update that does not
+    send one. One fixed 400 (``ENTRA_CONFIG_DETAIL``) unless ``entity_id`` is
+    a GUID, ``sso_url`` is one tenant's issuer (:func:`entra_tenant`) and
+    there is a client secret, in every environment. Empty for any other
+    provider.
+    """
+    if not _is_entra(values.get("provider_type")):
+        return {}
+    tenant = entra_tenant(values.get("sso_url"))
+    client_id = _entra_client_id(values.get("entity_id"))
+    if "client_secret" in values:
+        secret = values["client_secret"]
+        has_secret = isinstance(secret, str) and bool(secret.strip())
+    else:
+        has_secret = secret_stored
+    if tenant is None or client_id is None or not has_secret:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=ENTRA_CONFIG_DETAIL,
+        )
+    return {"sso_url": entra_issuer(tenant), "entity_id": client_id}
+
+
+def _entra_endpoint(config: SSOConfig, key: str) -> str:
+    """One of an ``azure_ad`` configuration's endpoints.
+
+    The authorization and token endpoints are ``ENTRA_AUTHORITY``, the
+    configured tenant and the path; the user info is ``ENTRA_USERINFO_URL``.
+    A stored ``sso_url`` or ``entity_id`` in any form but the exact one a
+    save stores (:func:`stored_entra_tenant`; the client ID lower-cased) is
+    refused here, before any URL is built: ``sso_failed``.
+    """
+    tenant = stored_entra_tenant(config.sso_url)
+    client_id = _entra_client_id(config.entity_id)
+    if tenant is None or client_id is None or client_id != config.entity_id:
+        logger.error(
+            "Refusing a Microsoft Entra ID sign-in for SSO config %s: its "
+            "sso_url or entity_id is not one Entra tenant's; save the "
+            "configuration again",
+            config.id,
+        )
+        raise SSORefusal(status.HTTP_400_BAD_REQUEST, ENTRA_CONFIG_DETAIL, SSO_FAILED)
+    if key == "userinfo_endpoint":
+        return ENTRA_USERINFO_URL
+    return f"{ENTRA_AUTHORITY}/{tenant}/{_ENTRA_PATHS[key]}"
 
 
 # ---------------------------------------------------------------------------
@@ -532,6 +693,9 @@ def create_sso_config(db: Session, config_data: Dict[str, Any]) -> SSOConfig:
         normalises to the same domain.
         HTTPException 400 if it is an active SAML configuration without one
         of the identity provider's values (:func:`refuse_incomplete_active_saml`).
+        HTTPException 400 if it is an ``azure_ad`` configuration that is not
+        one Entra tenant's (:func:`checked_entra_values`); one that is has
+        its ``sso_url`` and ``entity_id`` stored lower-cased.
     """
     org_domain = normalise_domain(config_data.get("org_domain"))
     if not org_domain:
@@ -547,8 +711,9 @@ def create_sso_config(db: Session, config_data: Dict[str, Any]) -> SSOConfig:
 
     _refuse_taken_domain(db, org_domain)
     refuse_incomplete_active_saml(config_data)
+    entra = checked_entra_values(config_data)
 
-    sso_config = SSOConfig(**{**config_data, "org_domain": org_domain})
+    sso_config = SSOConfig(**{**config_data, **entra, "org_domain": org_domain})
     db.add(sso_config)
     db.commit()
     db.refresh(sso_config)
@@ -594,6 +759,10 @@ def update_sso_config(
         without one of the identity provider's values
         (:func:`refuse_incomplete_active_saml`), whichever fields the update
         sends.
+        HTTPException 400 if the result is an ``azure_ad`` configuration that
+        is not one Entra tenant's (:func:`checked_entra_values`), whichever
+        fields the update sends; one that is has its ``sso_url`` and
+        ``entity_id`` stored lower-cased.
 
     An update that does not name ``org_domain`` leaves the stored value as it
     is, normalised or not.
@@ -632,6 +801,19 @@ def update_sso_config(
             for name in ("provider_type", "is_active", *SAML_IDP_FIELDS)
         }
     )
+    # The row as it would be saved, whichever fields the update sends: a
+    # switch to azure_ad, or an entity_id alone, is judged with the rest.
+    merged = {
+        name: data.get(name, getattr(sso_config, name))
+        for name in ("provider_type", "sso_url", "entity_id")
+    }
+    if "client_secret" in data:
+        merged["client_secret"] = data["client_secret"]
+    secret_stored = bool(
+        getattr(sso_config, "client_secret_ciphertext", None)
+        or getattr(sso_config, "client_secret_plaintext", None)
+    )
+    data = {**data, **checked_entra_values(merged, secret_stored=secret_stored)}
 
     for key, value in data.items():
         setattr(sso_config, key, value)
@@ -1350,14 +1532,18 @@ def saml_user_info(response: Any) -> Dict[str, Any]:
 def _provider_endpoint(config: SSOConfig, meta: Dict[str, str], key: str) -> str:
     """One of the provider's endpoints, with ``{sso_url}`` filled in; https only.
 
-    The ID token is checked without its signature, relying on TLS to the
-    token endpoint instead (OIDC Core s.3.1.3.7 step 6), and the client secret
-    and access token travel to these endpoints -- so a plain-http endpoint is
-    refused everywhere except the test environment, whose fake provider is
-    local. The built-in providers' endpoints are https constants; this is the
-    check on an administrator-supplied ``sso_url``.
+    Except for ``azure_ad``'s, the ID token is checked without its signature,
+    relying on TLS to the token endpoint instead (OIDC Core s.3.1.3.7 step 6),
+    and the client secret and access token travel to these endpoints -- so a
+    plain-http endpoint is refused everywhere except the test environment,
+    whose fake provider is local. The built-in providers' endpoints are https constants; this is the
+    check on an administrator-supplied ``sso_url``. An ``azure_ad``
+    configuration's are built by :func:`_entra_endpoint`.
     """
-    url = meta[key]
+    if _is_entra(config.provider_type):
+        url = _entra_endpoint(config, key)
+    else:
+        url = meta[key]
     if "{sso_url}" in url and config.sso_url:
         url = url.replace("{sso_url}", config.sso_url.rstrip("/"))
     if urlparse(url).scheme != "https" and not core_settings.is_test:
@@ -1376,22 +1562,20 @@ def uses_id_token(provider_key: str) -> bool:
     return "openid" in meta.get("scope", "").split()
 
 
-_MICROSOFT_TENANT = re.compile(
-    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-)
-
-
 def expected_issuers(
     config: SSOConfig, provider_key: str, claims: Dict[str, Any]
 ) -> set:
     """The ``iss`` values an ID token from this configuration may carry.
 
-    Per provider, because each names itself differently:
+    Per provider, because each names itself differently. Never read from the
+    token itself (*claims* is not used to build any of them):
 
     * google -- both ``https://accounts.google.com`` and ``accounts.google.com``.
-    * microsoft (the ``common`` endpoint), azure_ad -- one issuer per tenant,
-      ``https://login.microsoftonline.com/{tid}/v2.0``, with ``tid`` the
-      token's own tenant claim.
+    * azure_ad -- the configured tenant's,
+      ``https://login.microsoftonline.com/{tenant}/v2.0``, with the tenant
+      from the configuration's stored ``sso_url``
+      (:func:`stored_entra_tenant`); none when it names no tenant.
+    * microsoft (the ``common`` endpoint) -- none: it names no tenant.
     * okta -- the authorization server: ``sso_url`` for a custom one
       (``https://org.okta.com/oauth2/default``), the org URL for the org one
       (``sso_url`` ``https://org.okta.com/oauth2`` -> ``https://org.okta.com``).
@@ -1400,11 +1584,9 @@ def expected_issuers(
     """
     if provider_key == "google":
         return {"https://accounts.google.com", "accounts.google.com"}
-    if provider_key in ("microsoft", "azure_ad"):
-        tid = str(claims.get("tid") or "")
-        if _MICROSOFT_TENANT.fullmatch(tid):
-            return {f"https://login.microsoftonline.com/{tid}/v2.0"}
-        return set()
+    if provider_key == "azure_ad":
+        tenant = stored_entra_tenant(config.sso_url)
+        return {entra_issuer(tenant)} if tenant else set()
     if provider_key == "okta":
         base = (config.sso_url or "").rstrip("/")
         if not base:
@@ -1419,43 +1601,161 @@ def expected_issuers(
 #: Clock skew allowed on the ID token's ``exp``.
 _ID_TOKEN_LEEWAY_SECONDS = 60
 
+#: The providers whose ID token's signature is checked, against the keys
+#: :func:`id_token_keys` fetches.
+SIGNED_ID_TOKEN_PROVIDERS = frozenset({"azure_ad"})
+
+
+def _id_token_refusal(config: Any, reason: str, cause: str = "") -> HTTPException:
+    """The fixed 400 for an ID token that is not accepted, naming *reason*.
+
+    *cause*, an exception's class name, goes to the log only.
+    """
+    # Logs a claim NAME ("nonce", "aud", ...), "keys" or "signature", and an
+    # exception's class name: never the token, a key or a value.
+    logger.warning(  # nosemgrep: python.lang.security.audit.logging.logger-credential-leak.python-logger-credential-disclosure
+        "OIDC ID token refused for SSO config %s: %s%s",
+        config.id,
+        reason,
+        f" ({cause})" if cause else "",
+    )
+    return SSORefusal(
+        status.HTTP_400_BAD_REQUEST,
+        f"OIDC ID token was not accepted ({reason})",
+        SSO_FAILED,
+    )
+
+
+async def id_token_keys(
+    config: SSOConfig, provider_key: str
+) -> Optional[Dict[str, Any]]:
+    """The keys this sign-in's ID token is checked against, or None.
+
+    None, with no request, for a provider not in
+    ``SIGNED_ID_TOKEN_PROVIDERS``. For ``azure_ad``: the configured tenant's
+    key set, from ``ENTRA_KEYS_URL`` with the tenant of the stored
+    ``sso_url`` (:func:`stored_entra_tenant`). One GET for each sign-in, with
+    no credentials and no retry; nothing is kept for the next sign-in, and a
+    redirect is not followed. ``ENTRA_KEYS_TIMEOUT_SECONDS`` bounds each
+    phase of the request.
+
+    Refused with a fixed 400 (``sso_failed``; the log names ``keys`` and the
+    exception's class, nothing else) unless the answer is a 200 whose body is
+    a JSON object with a non-empty ``keys`` list: a connection that fails or
+    times out, any other status, a body that is not JSON, or JSON of another
+    shape. A configuration that names no tenant is refused before any
+    request, as at every other step of its sign-in.
+    """
+    if provider_key not in SIGNED_ID_TOKEN_PROVIDERS:
+        return None
+    tenant = stored_entra_tenant(config.sso_url)
+    if tenant is None:
+        logger.error(
+            "Refusing a Microsoft Entra ID sign-in for SSO config %s: its "
+            "sso_url is not one Entra tenant's; save the configuration again",
+            config.id,
+        )
+        raise SSORefusal(status.HTTP_400_BAD_REQUEST, ENTRA_CONFIG_DETAIL, SSO_FAILED)
+    url = ENTRA_KEYS_URL.format(tenant=tenant)
+    try:
+        async with httpx.AsyncClient(
+            timeout=ENTRA_KEYS_TIMEOUT_SECONDS, follow_redirects=False
+        ) as client:
+            response = await client.get(url)
+        if response.status_code != 200:
+            raise httpx.HTTPStatusError(
+                "the key set did not answer 200",
+                request=response.request,
+                response=response,
+            )
+        keys = response.json()
+        found = keys.get("keys") if isinstance(keys, dict) else None
+        if not isinstance(found, list) or not found:
+            raise ValueError("the answer is not a key set")
+    except Exception as exc:
+        raise _id_token_refusal(config, "keys", type(exc).__name__) from None
+    return keys
+
+
+def _check_signature(config: Any, id_token: str, keys: Any) -> None:
+    """Refuse *id_token* unless the one key of *keys* its header names
+    verifies its RS256 signature.
+
+    The key is the entry of ``keys["keys"]`` whose ``kid`` is the header's,
+    whose ``kty`` is ``RSA`` and whose ``use`` is ``sig`` or absent; an entry
+    that is not a JSON object is skipped. No key, or more than one, is
+    ``signature``, and so is any failure to verify with it.
+    """
+    entries = keys.get("keys") if isinstance(keys, dict) else None
+    if not isinstance(entries, list):
+        raise _id_token_refusal(config, "signature")
+    try:
+        header = jwt.get_unverified_header(id_token)
+    except Exception:
+        raise _id_token_refusal(config, "malformed") from None
+    kid = header.get("kid")
+    if not isinstance(kid, str):
+        raise _id_token_refusal(config, "signature")
+    matching = [
+        entry
+        for entry in entries
+        if isinstance(entry, dict)
+        and entry.get("kid") == kid
+        and entry.get("kty") == "RSA"
+        and entry.get("use", "sig") == "sig"
+    ]
+    if len(matching) != 1:
+        raise _id_token_refusal(config, "signature")
+    try:
+        jwt.PyJWS().decode(
+            id_token, jwt.PyJWK(matching[0], algorithm="RS256"), algorithms=["RS256"]
+        )
+    except Exception:
+        # Any failure, not only PyJWT's own: a key entry that carries private
+        # members, for one, raises AttributeError.
+        raise _id_token_refusal(config, "signature") from None
+
 
 def verify_id_token(
     config: SSOConfig,
     provider_key: str,
     id_token: Optional[str],
     nonce: str,
+    *,
+    keys: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Check the ID token from this login's own token response (OIDC Core s.3.1.3.7).
 
-    Its signature is not checked: it came straight from the token endpoint
-    over https (step 6 allows TLS server validation instead). The claims are:
+    For a provider in ``SIGNED_ID_TOKEN_PROVIDERS`` (``azure_ad``) its RS256
+    signature is checked first, with the key that *keys*
+    (:func:`id_token_keys`) holds under the token's ``kid``
+    (:func:`_check_signature`); without *keys* the token is refused
+    (``signature``). For every other provider the signature is not checked:
+    the token came straight from the token endpoint over https (step 6 allows
+    TLS server validation instead). The claims are:
     ``iss`` (step 2, per provider -- :func:`expected_issuers`), ``aud`` holds
     this client and ``azp`` is this client when there are several (steps 3-5),
     ``exp`` (step 9), and ``nonce`` equals the one this browser's cookie
     carries (step 11). The nonce is what binds the token to this login where a
-    provider ignores PKCE.
+    provider ignores PKCE. For ``azure_ad`` the ``tid`` is also the
+    configured tenant.
 
-    Refuses with a fixed 400 naming only the claim that failed.
+    Refuses with a fixed 400 naming only the check that failed.
     """
 
     def refuse(reason: str) -> HTTPException:
-        # Logs a claim NAME ("nonce", "aud", ...), never the token or a value.
-        logger.warning(  # nosemgrep: python.lang.security.audit.logging.logger-credential-leak.python-logger-credential-disclosure
-            "OIDC ID token refused for SSO config %s: %s", config.id, reason
-        )
-        return SSORefusal(
-            status.HTTP_400_BAD_REQUEST,
-            f"OIDC ID token was not accepted ({reason})",
-            SSO_FAILED,
-        )
+        return _id_token_refusal(config, reason)
 
     if not id_token or not isinstance(id_token, str):
         raise refuse("missing")
+    if provider_key in SIGNED_ID_TOKEN_PROVIDERS:
+        _check_signature(config, id_token, keys)
     try:
-        # Deliberately unverified: this token came straight from the token
-        # endpoint over https (OIDC Core s.3.1.3.7 step 6); iss, aud, exp and
-        # nonce are checked below. Never call this on a token from the browser.
+        # The claims, read here without the signature: a provider in
+        # SIGNED_ID_TOKEN_PROVIDERS has had it checked above; every other
+        # provider's token came straight from the token endpoint over https
+        # (OIDC Core s.3.1.3.7 step 6). iss, aud, exp and nonce are checked
+        # below. Never call this on a token from the browser.
         # fmt: off
         claims = jwt.decode(id_token, options={"verify_signature": False})  # nosemgrep: python.jwt.security.unverified-jwt-decode.unverified-jwt-decode
         # fmt: on
@@ -1466,6 +1766,12 @@ def verify_id_token(
     iss = claims.get("iss")
     if not issuers or not isinstance(iss, str) or iss not in issuers:
         raise refuse("iss")
+    # Entra names its tenant twice: in ``iss`` and in ``tid``. Both must be
+    # the configured one.
+    if provider_key == "azure_ad" and claims.get("tid") != stored_entra_tenant(
+        config.sso_url
+    ):
+        raise refuse("tid")
 
     client_id = config.entity_id or ""
     aud = claims.get("aud")
@@ -1710,7 +2016,7 @@ def _normalize_userinfo(provider_key: str, raw: Dict[str, Any]) -> Dict[str, Any
 
 
 #: Providers whose sign-in is refused until they are supported properly.
-UNSUPPORTED_OIDC_PROVIDERS = frozenset({"microsoft", "azure_ad", "onelogin"})
+UNSUPPORTED_OIDC_PROVIDERS = frozenset({"microsoft", "onelogin"})
 
 UNSUPPORTED_PROVIDER_DETAIL = "This single sign-on provider is not supported yet"
 EMAIL_INVALID_DETAIL = "SSO assertion did not contain a valid email address"
@@ -1731,6 +2037,10 @@ EMAIL_AMBIGUOUS_DETAIL = (
 )
 SUPERUSER_ACCOUNT_DETAIL = (
     "Single sign-on does not sign in superuser accounts; sign in with a password"
+)
+ENTRA_GUEST_DETAIL = (
+    "Microsoft Entra ID signed in a guest of this tenant; only the tenant's "
+    "own accounts can sign in"
 )
 
 #: The most each value a sign-in stores can hold, read from the columns (#662),
@@ -1844,14 +2154,18 @@ async def verified_email(
     * github -- no ID token; ``GET /user/emails``: a verified address in the
       configuration's domain -- the primary one if it is one of them, otherwise
       the only one, otherwise refused.
-    * anything else -- refused (microsoft, azure_ad and onelogin are refused
-      before this by :func:`require_supported_provider`).
+    * azure_ad -- :func:`_entra_user_info`: the ID token's ``email``, only
+      with ``xms_edov`` the JSON boolean ``true``; and the groups.
+    * anything else -- refused (microsoft and onelogin are refused before
+      this by :func:`require_supported_provider`).
 
     For OpenID Connect providers the user info's ``sub`` must equal the ID
     token's (OIDC Core s.5.3.2). ``email_verified`` must be the boolean
     ``true`` or the exact string ``"true"`` (:func:`_is_verified_claim`).
     """
     checked = dict(user_info)
+    if provider_key == "azure_ad":
+        return _entra_user_info(config, id_claims, checked)
     if provider_key in ("okta", "google"):
         if str(user_info.get("sub") or "") != str(id_claims.get("sub") or "") or not (
             id_claims.get("sub")
@@ -1882,6 +2196,62 @@ async def verified_email(
     raise SSORefusal(
         status.HTTP_400_BAD_REQUEST, UNSUPPORTED_PROVIDER_DETAIL, SSO_FAILED
     )
+
+
+def _entra_user_info(
+    config: SSOConfig, id_claims: Dict[str, Any], checked: Dict[str, Any]
+) -> Dict[str, Any]:
+    """The user info an ``azure_ad`` sign-in may provision with.
+
+    In this order:
+
+    * the user info's ``sub`` must equal the ID token's (``sso_account``);
+    * an ``idp`` claim that is not the token's ``iss`` is a guest of the
+      tenant, whose account lives elsewhere (``sso_account``);
+    * the ID token must carry an ``email`` (``sso_email``);
+    * ``xms_edov`` must be the JSON boolean ``true``: Entra's statement that
+      the email's domain is one the tenant has verified. Absent, false, the
+      string ``"true"`` or anything else is ``sso_unverified``.
+
+    The groups are the ID token's ``groups`` (object IDs; strings only), in
+    place of the user info's. A token with too many groups to carry names
+    ``groups`` in ``_claim_names`` instead: that is logged, and the sign-in
+    goes on with no groups, so an existing account keeps its role.
+    """
+    subject = id_claims.get("sub")
+    if not subject or str(checked.get("sub") or "") != str(subject):
+        raise SSORefusal(
+            status.HTTP_400_BAD_REQUEST, IDENTITY_MISMATCH_DETAIL, SSO_ACCOUNT
+        )
+    idp = id_claims.get("idp")
+    if idp is not None and idp != id_claims.get("iss"):
+        raise SSORefusal(status.HTTP_403_FORBIDDEN, ENTRA_GUEST_DETAIL, SSO_ACCOUNT)
+    email = id_claims.get("email")
+    if not isinstance(email, str) or not email.strip():
+        raise SSORefusal(status.HTTP_400_BAD_REQUEST, EMAIL_INVALID_DETAIL, SSO_EMAIL)
+    if id_claims.get("xms_edov") is not True:
+        raise SSORefusal(
+            status.HTTP_403_FORBIDDEN, EMAIL_UNVERIFIED_DETAIL, SSO_UNVERIFIED
+        )
+
+    groups = id_claims.get("groups")
+    if groups is None:
+        names = id_claims.get("_claim_names")
+        if isinstance(names, dict) and "groups" in names:
+            logger.warning(
+                "Microsoft Entra ID sent no groups for a sign-in through SSO "
+                "config %s: the account is in more groups than a token "
+                "carries, so its role is left as it is",
+                config.id,
+            )
+    checked["groups"] = (
+        [group for group in groups if isinstance(group, str)]
+        if isinstance(groups, list)
+        else []
+    )
+    checked["email"] = email
+    checked["sub"] = str(subject)
+    return checked
 
 
 _GITHUB_EMAILS_URL = "https://api.github.com/user/emails"

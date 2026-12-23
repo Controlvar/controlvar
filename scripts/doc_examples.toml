@@ -533,7 +533,7 @@ expects = 0
 path = "docs/auth/sso.md"
 environment = "bare"
 exec = 0
-skip = 5
+skip = 6
 expects = 0
 
 # Its blocks need a Kubernetes cluster: the chart-kind job extracts and runs

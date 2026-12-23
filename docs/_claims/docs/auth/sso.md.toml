@@ -75,17 +75,31 @@ by = [
 ]
 
 [[unit]]
-text = "microsoft, azure_ad, onelogin | -- | not supported yet | --"
+text = "azure_ad (Microsoft Entra ID, beta) | OpenID Connect | the dashboard's Sign in with SSO | the groups claim of the ID token: group object IDs"
+by = [
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_an_entra_sign_in_from_the_dashboard_ends_in_a_session",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_groups_given_by_object_id_map_to_roles",
+]
+
+[[unit]]
+text = "microsoft, onelogin | -- | not supported yet | --"
 by = [
     "test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py::test_unsupported_providers_are_refused_at_login_and_callback",
     "test:modules/backend/tests/integration/api/test_sso_dashboard_sign_in.py::test_an_unsupported_provider_goes_back_as_sso_failed",
 ]
 
 [[unit]]
-text = "The providers microsoft, azure_ad and onelogin are not supported yet: signing in through a configuration of one of those types is refused."
+text = "The providers microsoft and onelogin are not supported yet: signing in through a configuration of one of those types is refused."
 by = [
     "test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py::test_unsupported_providers_are_refused_at_login_and_callback",
     "test:modules/backend/tests/unit/services/test_sso_service.py::TestVerifiedEmail::test_other_providers_are_refused",
+]
+
+[[unit]]
+text = "azure_ad signs in the accounts of one Microsoft Entra ID tenant: see Microsoft Entra ID."
+by = [
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_an_entra_token_from_another_tenant_is_refused",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_an_entra_sign_in_from_the_dashboard_ends_in_a_session",
 ]
 
 [[unit]]
@@ -134,11 +148,15 @@ by = [
 ]
 
 [[unit]]
-text = "saml | the ACS URL (Assertion Consumer Service; Single sign-on URL in Okta, Reply URL in Azure) | {PUBLIC_BASE_URL}/api/v1/auth/sso/saml/{config_id}/acs, where config_id is the id the configuration was created with"
+text = "azure_ad | the redirect URI of the app registration's Web platform | {PUBLIC_BASE_URL}/api/v1/auth/sso/oidc/azure_ad/callback"
+by = ["test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_an_entra_sign_in_from_the_dashboard_ends_in_a_session"]
+
+[[unit]]
+text = "saml | the ACS URL (Assertion Consumer Service; Single sign-on URL in Okta, Reply URL in Microsoft Entra ID) | {PUBLIC_BASE_URL}/api/v1/auth/sso/saml/{config_id}/acs, where config_id is the id the configuration was created with"
 by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot"]
 
 [[unit]]
-text = "saml | the SP entity ID (Audience URI in Okta, Identifier in Azure) | {PUBLIC_BASE_URL}/api/v1/auth/sso/saml/{config_id}/metadata"
+text = "saml | the SP entity ID (Audience URI in Okta, Identifier in Microsoft Entra ID) | {PUBLIC_BASE_URL}/api/v1/auth/sso/saml/{config_id}/metadata"
 by = [
     "test:modules/backend/tests/unit/sso/test_saml_service_provider.py::test_the_metadata_names_the_configurations_own_entity_id_and_acs_url",
     "test:modules/backend/tests/unit/services/test_sso_service.py::TestGenerateSAMLMetadata::test_contains_sp_entity_id",
@@ -687,11 +705,12 @@ text = "org_domain | string | Yes | The email domain this configuration signs in
 by = ["test:modules/backend/tests/integration/api/test_sso_api.py::TestCreateSSOConfig::test_missing_org_domain_returns_422"]
 
 [[unit]]
-text = "provider_type | string | Yes | saml, google, github or okta (microsoft, azure_ad and onelogin are accepted but not supported yet)"
+text = "provider_type | string | Yes | saml, google, github, okta or azure_ad (microsoft and onelogin are accepted but not supported yet)"
 by = [
     "test:modules/backend/tests/integration/api/test_sso_api.py::TestCreateSSOConfig::test_missing_provider_type_returns_422",
     "test:modules/backend/tests/integration/api/test_sso_api.py::TestCreateSSOConfig::test_invalid_provider_type_returns_422",
     "test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py::test_unsupported_providers_are_refused_at_login_and_callback",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_the_save_rule_applies_through_the_api",
 ]
 
 [[unit]]
@@ -703,11 +722,12 @@ by = [
 ]
 
 [[unit]]
-text = "sso_url | string | SAML, Okta | SAML: the IdP's single sign-on URL. Okta: the authorization server, e.g. https://acme.okta.com/oauth2/default. Not used by google and github. Must be https"
+text = "sso_url | string | SAML, Okta, azure_ad | SAML: the IdP's single sign-on URL. Okta: the authorization server, e.g. https://acme.okta.com/oauth2/default. azure_ad: https://login.microsoftonline.com/<directory (tenant) ID>/v2.0. Not used by google and github. Must be https"
 by = [
     "test:modules/backend/tests/unit/services/test_sso_service.py::TestBuildOIDCAuthorizationURL::test_okta_url_uses_sso_url",
     "test:modules/backend/tests/unit/services/test_sso_service.py::TestSsoUrlIsHttpsWhenSaved::test_create_refuses_an_okta_sso_url_that_is_not_https",
     "test:modules/backend/tests/unit/services/test_sso_service.py::TestSamlSsoUrlIsHttpsWhenSaved::test_create_refuses_a_saml_sso_url_that_is_not_https",
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_an_sso_url_that_names_no_single_tenant_is_refused",
 ]
 
 [[unit]]
@@ -944,6 +964,152 @@ text = "GitHub sends no groups or teams, so every new account is a viewer."
 by = ["test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_only_okta_asks_for_groups_among_the_sign_in_providers"]
 
 [[unit]]
+text = "Microsoft Entra ID"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Beta."
+by = ["exempt:label"]
+
+[[unit]]
+text = "provider_type azure_ad is Microsoft Entra ID over OpenID Connect."
+by = [
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_the_endpoints_and_the_issuer_are_microsofts",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_an_entra_sign_in_from_the_dashboard_ends_in_a_session",
+]
+
+[[unit]]
+text = "Its tests use a local stand-in for Microsoft Entra ID, not a real tenant."
+by = [
+    "test:modules/backend/tests/unit/test_fake_oidc_provider.py::TestEntra::test_it_answers_only_its_four_paths",
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_the_two_constants_move_the_endpoints_and_nothing_else",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py",
+]
+
+[[unit]]
+text = "A configuration signs in the accounts of one tenant."
+by = ["test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_an_entra_token_from_another_tenant_is_refused"]
+
+[[unit]]
+text = "In Microsoft Entra ID, register an application for the accounts of your own directory only (single tenant)."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Add the redirect URI {PUBLIC_BASE_URL}/api/v1/auth/sso/oidc/azure_ad/callback to its Web platform."
+by = ["test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_an_entra_sign_in_from_the_dashboard_ends_in_a_session"]
+
+[[unit]]
+text = "Create a client secret and copy its Value."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Add the email and xms_edov optional claims to the ID token, under the application's Token configuration."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "For role_mapping, also add the groups claim to the ID token there."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Create the configuration with provider_type: \"azure_ad\", the Application (client) ID as entity_id, https://login.microsoftonline.com/<Directory (tenant) ID>/v2.0 as sso_url, and the secret's Value as client_secret."
+by = ["test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_the_save_rule_applies_through_the_api"]
+
+[[unit]]
+text = "Saving any other sso_url is answered 400, in every environment: common, organizations and consumers, the tenant of Microsoft personal accounts, a domain name in place of the tenant ID, and another cloud's address."
+by = [
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_an_sso_url_that_names_no_single_tenant_is_refused",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_the_save_rule_applies_through_the_api",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_a_personal_account_tenant_cannot_be_saved",
+]
+
+[[unit]]
+text = "So is an entity_id that is not a GUID, and a configuration without client_secret."
+by = [
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_an_entity_id_that_is_not_a_client_id_is_refused",
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_a_configuration_without_a_client_secret_is_refused",
+]
+
+[[unit]]
+text = "sso_url and entity_id are stored lower-cased."
+by = [
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_one_tenants_configuration_is_saved_lower_cased",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_the_save_rule_applies_through_the_api",
+]
+
+[[unit]]
+text = "A stored sso_url or entity_id in any other form, upper case or one an earlier release saved, starts no sign-in (sso_failed) until the configuration is saved again."
+by = [
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_a_configuration_saved_before_the_rule_is_refused_at_sign_in",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_a_configuration_saved_before_the_rule_starts_no_sign_in",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_a_stored_sso_url_in_upper_case_signs_no_one_in",
+]
+
+[[unit]]
+text = "The ID token's signature is checked against the signing keys Microsoft publishes for the tenant: a token signed with any other key is refused with sso_failed."
+by = [
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_a_token_signed_by_a_key_outside_the_set_is_refused",
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_the_endpoints_and_the_issuer_are_microsofts",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_an_entra_token_signed_by_another_key_is_refused",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_a_token_endpoint_elsewhere_signs_no_one_in",
+]
+
+[[unit]]
+text = "The API fetches the tenant's keys from login.microsoftonline.com at each sign-in."
+by = [
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_the_key_set_is_the_configured_tenants_fetched_once",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_each_sign_in_fetches_the_key_set_once",
+]
+
+[[unit]]
+text = "The ID token's iss must be https://login.microsoftonline.com/<tenant ID>/v2.0 and its tid that tenant ID, both the configured tenant's."
+by = [
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_each_claim_must_be_the_configured_tenants_and_clients",
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_the_issuer_comes_from_the_configuration_never_the_token",
+]
+
+[[unit]]
+text = "A personal Microsoft account and an account of another tenant are refused with sso_failed, and a guest of the tenant with sso_account."
+by = [
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_an_entra_token_from_another_tenant_is_refused",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_each_refusal_goes_back_with_its_code_and_creates_no_account",
+]
+
+[[unit]]
+text = "The email address is the ID token's email, taken only when xms_edov is true: Microsoft Entra ID's statement that the tenant has verified the email's domain."
+by = [
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_the_email_is_taken_when_entra_says_the_tenant_owns_its_domain",
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_an_email_entra_has_not_said_the_tenant_owns_is_refused",
+]
+
+[[unit]]
+text = "Otherwise the sign-in is refused with sso_unverified."
+by = [
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_an_email_entra_has_not_said_the_tenant_owns_is_refused",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_each_refusal_goes_back_with_its_code_and_creates_no_account",
+]
+
+[[unit]]
+text = "role_mapping keys are group object IDs, not group names."
+by = [
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_groups_given_by_object_id_map_to_roles",
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_a_mapped_group_object_id_gives_its_role",
+]
+
+[[unit]]
+text = "The groups come from the ID token, never from another request to Microsoft."
+by = [
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_the_groups_are_the_tokens_object_ids_not_the_user_infos",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_an_entra_sign_in_from_the_dashboard_ends_in_a_session",
+]
+
+[[unit]]
+text = "An account in more groups than the token can carry gets none in it: the API logs a warning and an existing account keeps its role."
+by = [
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_a_group_overage_is_logged_and_leaves_no_groups",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_a_group_overage_leaves_an_accounts_role_as_it_was",
+]
+
+[[unit]]
 text = "JIT User Provisioning"
 by = ["exempt:label"]
 
@@ -1028,12 +1194,22 @@ by = [
 ]
 
 [[unit]]
+text = "Microsoft Entra ID | the ID token's email | xms_edov is true (the JSON boolean only), and the account is not a guest of the tenant"
+by = [
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_an_email_entra_has_not_said_the_tenant_owns_is_refused",
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_a_guest_of_the_tenant_is_refused",
+]
+
+[[unit]]
 text = "SAML | the Name ID if it contains @, otherwise the email attribute, otherwise the emailaddress claim | the assertion's signature (see SAML Assertion Validation)"
 by = ["test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_the_email_is_the_name_id_with_an_at_else_the_email_attribute_else_the_claim"]
 
 [[unit]]
-text = "For Okta and Google, the user info's sub must also equal the ID token's."
-by = ["test:modules/backend/tests/unit/services/test_sso_service.py::TestVerifiedEmail::test_user_info_must_name_the_id_tokens_subject"]
+text = "For Okta, Google and Microsoft Entra ID, the user info's sub must also equal the ID token's."
+by = [
+    "test:modules/backend/tests/unit/services/test_sso_service.py::TestVerifiedEmail::test_user_info_must_name_the_id_tokens_subject",
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_the_user_infos_subject_must_be_the_tokens",
+]
 
 [[unit]]
 text = "An account already linked to the same identity under a different email address is not reused: that sign-in is refused, and an administrator resolves it."
@@ -1069,10 +1245,11 @@ text = "last_name | the lastName attribute | the user info's family_name, else t
 by = ["test:modules/backend/tests/integration/api/test_sso_long_values.py::test_a_long_name_from_any_source_is_shortened_to_the_column"]
 
 [[unit]]
-text = "role | from the groups attribute via role_mapping, else viewer | from the user info's groups via role_mapping, else viewer"
+text = "role | from the groups attribute via role_mapping, else viewer | from the user info's groups (Microsoft Entra ID: the ID token's) via role_mapping, else viewer"
 by = [
     "journey:sso-sign-in#role-from-groups",
     "test:modules/backend/tests/unit/services/test_sso_service.py::TestProvisionUser::test_new_user_gets_viewer_role_when_no_mapping",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_groups_given_by_object_id_map_to_roles",
 ]
 
 [[unit]]
@@ -1161,10 +1338,11 @@ text = "A role changed in the dashboard (Admin → Users → Edit) lasts until t
 by = ["test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py::test_a_mapped_group_still_sets_the_role"]
 
 [[unit]]
-text = "Groups come from SAML assertions and from Okta."
+text = "Groups come from SAML assertions, from Okta and from Microsoft Entra ID, which sends group object IDs."
 by = [
     "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_only_okta_asks_for_groups_among_the_sign_in_providers",
     "test:modules/backend/tests/unit/sso/test_saml_library_validation.py::test_a_genuine_response_signed_by_the_configured_certificate_is_accepted",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_groups_given_by_object_id_map_to_roles",
 ]
 
 [[unit]]
@@ -1234,8 +1412,11 @@ by = [
 ]
 
 [[unit]]
-text = "The ID token's signature is not checked."
-by = ["test:modules/backend/tests/unit/services/test_sso_service.py::TestVerifyIDToken::test_a_good_token_is_accepted"]
+text = "Except for Microsoft Entra ID, the ID token's signature is not checked."
+by = [
+    "test:modules/backend/tests/unit/services/test_sso_service.py::TestVerifyIDToken::test_a_good_token_is_accepted",
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_the_signature_is_checked_only_for_azure_ad",
+]
 
 [[unit]]
 text = "It comes straight from the token endpoint over TLS, which OpenID Connect Core §3.1.3.7 allows in place of a signature check."
@@ -1461,11 +1642,19 @@ by = [
 ]
 
 [[unit]]
+text = "Microsoft Entra ID: the account signed in at a tenant other than the one sso_url names, or is a personal Microsoft account."
+by = ["test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_an_entra_token_from_another_tenant_is_refused"]
+
+[[unit]]
+text = "tid in brackets means the same."
+by = ["test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_each_claim_must_be_the_configured_tenants_and_clients"]
+
+[[unit]]
 text = "\"This single sign-on provider is not supported yet\""
 by = ["test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py::test_unsupported_providers_are_refused_at_login_and_callback"]
 
 [[unit]]
-text = "The configuration's provider_type is microsoft, azure_ad or onelogin."
+text = "The configuration's provider_type is microsoft or onelogin."
 by = ["test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py::test_unsupported_providers_are_refused_at_login_and_callback"]
 
 [[unit]]
@@ -1478,6 +1667,114 @@ by = [
     "test:modules/backend/tests/unit/services/test_sso_service.py::TestVerifiedEmail::test_an_unverified_email_is_refused",
     "test:modules/backend/tests/unit/services/test_sso_service.py::TestGitHubVerifiedEmail::test_otherwise_refused",
 ]
+
+[[unit]]
+text = "Microsoft Entra ID sent xms_edov other than true: add the xms_edov optional claim to the ID token, and check that the tenant has verified the email's domain."
+by = ["test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_an_email_entra_has_not_said_the_tenant_owns_is_refused"]
+
+[[unit]]
+text = "\"A Microsoft Entra ID configuration needs entity_id, …\""
+by = ["test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_an_sso_url_that_names_no_single_tenant_is_refused"]
+
+[[unit]]
+text = "Creating or updating an azure_ad configuration is answered 400 with this message unless entity_id is the application (client) ID, sso_url is https://login.microsoftonline.com/<directory (tenant) ID>/v2.0, and it has a client_secret."
+by = [
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_an_sso_url_that_names_no_single_tenant_is_refused",
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_an_update_is_judged_on_the_configuration_it_would_leave",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_the_save_rule_applies_through_the_api",
+]
+
+[[unit]]
+text = "The same message, as sso_failed, at sign-in for a stored sso_url or entity_id in any other form, such as one an earlier release saved: save the configuration again."
+by = [
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_a_configuration_saved_before_the_rule_is_refused_at_sign_in",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_a_stored_sso_url_in_upper_case_signs_no_one_in",
+]
+
+[[unit]]
+text = "\"Microsoft Entra ID signed in a guest of this tenant; …\" (sso_account)"
+by = ["test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_a_guest_of_the_tenant_is_refused"]
+
+[[unit]]
+text = "The account is a guest in the tenant, whose own account is elsewhere."
+by = ["test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_a_guest_of_the_tenant_is_refused"]
+
+[[unit]]
+text = "Only the tenant's own accounts sign in."
+by = [
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_a_guest_of_the_tenant_is_refused",
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_an_idp_claim_naming_the_tenant_itself_is_a_member",
+]
+
+[[unit]]
+text = "\"OIDC ID token was not accepted (keys)\""
+by = ["test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_a_keys_url_that_answers_no_key_set_is_refused"]
+
+[[unit]]
+text = "Microsoft Entra ID: the API could not fetch the tenant's signing keys, or what it fetched held none."
+by = [
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_a_keys_url_that_answers_no_key_set_is_refused",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_a_key_set_that_cannot_be_used_is_sso_failed_never_a_500",
+]
+
+[[unit]]
+text = "Allow outbound HTTPS from the API to login.microsoftonline.com."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "If the API reaches the internet through a proxy, allow that host there, and make sure the API trusts the certificate authority of any proxy that inspects TLS."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "\"OIDC ID token was not accepted (signature)\""
+by = ["test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_a_token_signed_by_a_key_outside_the_set_is_refused"]
+
+[[unit]]
+text = "Microsoft Entra ID: the API accepts an ID token only when it is signed with a key Microsoft publishes for the tenant that sso_url names."
+by = [
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_a_token_signed_by_a_key_outside_the_set_is_refused",
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_the_key_set_is_the_configured_tenants_fetched_once",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_a_token_the_tenants_keys_do_not_verify_is_refused_after_one_fetch",
+]
+
+[[unit]]
+text = "Add the optional claims under the application's Token configuration; do not give the application a claims-mapping policy or a signing key of its own."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "Every Microsoft Entra ID sign-in ends with sso_failed"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Set client_secret to the client secret's Value, not its Secret ID."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "A client secret expires: create a new one and update client_secret."
+by = ["test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_a_client_secret_the_provider_refuses_ends_in_sso_failed"]
+
+[[unit]]
+text = "For a refused ID token, the reason is in brackets in the API log: see the entries for (keys), (signature) and (iss) above."
+by = [
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_a_key_set_that_cannot_be_used_is_sso_failed_never_a_500",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_a_token_the_tenants_keys_do_not_verify_is_refused_after_one_fetch",
+]
+
+[[unit]]
+text = "A Microsoft Entra ID sign-in does not come back from Microsoft"
+by = ["exempt:label"]
+
+[[unit]]
+text = "entity_id must be the application's Application (client) ID, not its Object ID."
+by = ["exempt:instruction"]
+
+[[unit]]
+text = "The application's Web platform must have the redirect URI {PUBLIC_BASE_URL}/api/v1/auth/sso/oidc/azure_ad/callback exactly, with the API's PUBLIC_BASE_URL."
+by = ["test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_an_entra_sign_in_from_the_dashboard_ends_in_a_session"]
+
+[[unit]]
+text = "Check the application's API permissions and admin consent, and, if it requires users to be assigned to it, that the user is."
+by = ["exempt:instruction"]
 
 [[unit]]
 text = "\"This account's email is not in the domain this single sign-on is configured for\" (sso_domain)"
@@ -1945,10 +2242,11 @@ by = [
 ]
 
 [[unit]]
-text = "Use a supported provider type: okta, google, github or saml."
+text = "Use a supported provider type: okta, google, github, azure_ad or saml."
 by = [
     "test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py::test_unsupported_providers_are_refused_at_login_and_callback",
     "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_signed_response_becomes_a_session",
+    "test:modules/backend/tests/unit/sso/test_entra_id_token.py::test_azure_ad_is_a_supported_provider_and_microsoft_and_onelogin_are_not",
 ]
 
 [[unit]]

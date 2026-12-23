@@ -207,9 +207,12 @@ const PROVIDER_NAMES: Record<string, string> = {
   google: 'Google',
   github: 'GitHub',
   microsoft: 'Microsoft',
-  azure_ad: 'Azure AD',
+  azure_ad: 'Microsoft Entra ID',
   onelogin: 'OneLogin',
 };
+
+/** `provider=azure_ad`: Microsoft Entra ID, whose verified email is a domain its tenant owns. */
+const ENTRA = 'azure_ad';
 
 /**
  * `provider=saml`: a SAML sign-in. Its identity provider has no name here, so
@@ -291,6 +294,9 @@ export function ssoErrorMessage(params: SsoErrorParams, ctx: SsoCopyContext): st
         ? `${Provider} did not send a usable email address for your account. Ask your administrator, and give them this Request ID: ${id}.`
         : `${Provider} did not send a usable email address for your account. Ask your administrator.`;
     case 'sso_unverified':
+      if (params.provider === ENTRA) {
+        return 'Microsoft Entra ID did not confirm that your organisation owns the email address on your account. Ask your administrator.';
+      }
       return (
         `${Provider} has not verified the email address on your account. Verify it with ` +
         `${provider ?? 'your identity provider'}, or ask your administrator.`
