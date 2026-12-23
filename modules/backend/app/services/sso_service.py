@@ -24,6 +24,7 @@ import hashlib
 import hmac
 import html
 import logging
+import math
 import re
 import secrets
 import time
@@ -1475,8 +1476,13 @@ def verify_id_token(
         raise refuse("azp")
 
     exp = claims.get("exp")
+    # The decode above reads NaN, Infinity and 1e400 as floats that are not
+    # finite, and NaN and +Infinity pass the comparison below. Only a float is
+    # tested: an int is always finite, and math.isfinite raises OverflowError on
+    # one too large for a float.
     if (
         not isinstance(exp, (int, float))
+        or (isinstance(exp, float) and not math.isfinite(exp))
         or exp + _ID_TOKEN_LEEWAY_SECONDS < time.time()
     ):
         raise refuse("exp")
