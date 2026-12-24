@@ -117,6 +117,18 @@ WITNESSES: Dict[str, str] = {
     "Set the flags a feature flag requires (its prerequisites)": (
         "flag-prerequisites-section"
     ),
+    # #2012: a row of the flag page's split editor (FlagSplit.tsx).
+    "Give a flag a split of values, or a targeting rule a value of its own": (
+        "split-row"
+    ),
+    # #2011: the flag page's Promote control (PromoteFlag.tsx).
+    "Promote a flag's settings from one environment to another (beta)": (
+        "promote-button"
+    ),
+    # #2013: Approve on a held change in the approval requests list
+    # (ApprovalRequestsTable.tsx); Admin, Environments turns approval on.
+    "Require approval in an environment, and approve or reject held flag "
+    "changes (beta)": "approval-approve",
     "Invite users, change their role and whether they are active": "user-management-page",
     "Change your own password (local sign-in)": "change-password-page",  # #503
     "Read the audit log, and download it as CSV or JSON": "audit-log-page",  # #915
@@ -272,6 +284,11 @@ WITNESSES: Dict[str, str] = {
     "Configure single sign-on": ("sso-config-page"),
     "Edit a page with the visual editor": ("visual-editor-page"),
     "Read audit statistics and the live stream of audit entries": ("audit-stats-page"),
+    # #2216, #2217, #1932: API only today. The id is the one the screen would
+    # carry; a screen that ships flips its row to Dashboard.
+    "Export flags and segments, and import them (beta)": ("flag-import-form"),
+    "Create and manage alert hooks (beta)": ("alert-hooks-page"),
+    "Set an experiment's traffic coverage (beta)": ("traffic-coverage-input"),
 }
 
 #: Where the screen of each " (full profile)" row lives; every such row is in

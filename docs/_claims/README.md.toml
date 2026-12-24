@@ -301,6 +301,24 @@ by = [
 ]
 
 [[unit]]
+text = "Flag delivery and release workflow: multi-way flags, prerequisites, environments with approvals (beta), and a flag relay (beta) that answers flag checks beside your applications"
+by = [
+    "test:backend/tests/unit/services/test_flag_split_serving.py::test_the_exact_distribution_over_10000_ids",
+    "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_every_route_answers_every_user_alike",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_change_is_held_exactly_when_an_approval_would_store_it",
+    "test:relay/tests/test_answers.py::test_every_vector_case_is_answered_locally_or_forwarded_once",
+]
+
+[[unit]]
+text = "Guardrails and a metric library (beta): a metric's guardrail alerts or pauses the experiment, a rollout schedule's alerts or rolls the flag back; library metrics are defined once and picked per experiment"
+by = [
+    "test:backend/tests/unit/services/test_guardrail_writes.py::test_the_field_is_beta_and_its_defaults_are_the_table_s",
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_conversion_harm_pauses_the_experiment_once_and_says_so",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_breach_rolls_the_flag_back_and_pauses_the_schedule",
+    "test:frontend/src/tests/pages/experiment-new-library.test.tsx::the single-page form sends the six copied fields and the link",
+]
+
+[[unit]]
 text = "Enhanced Rules Engine: 20+ operators including semantic versioning, geo-distance, time windows"
 by = [
     "test:backend/tests/unit/core/test_rules_engine_advanced.py::TestAdvancedOperators::test_semantic_version_operator",

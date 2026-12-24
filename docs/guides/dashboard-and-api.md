@@ -19,6 +19,9 @@ The list under the table says why some of these stay API only.
 | Roll a feature flag back from the safety page | Dashboard | [Safety monitoring](../feature-flags/safety.md) |
 | Set a feature flag's per-flag safety config (error-rate and latency thresholds, rollback percentage) | Dashboard | [Safety monitoring](../feature-flags/safety.md#configuring-per-flag-safety) |
 | Set the flags a feature flag requires (its prerequisites) | Dashboard | [Creating feature flags](../feature-flags/create.md#optional-require-other-flags) |
+| Give a flag a split of values, or a targeting rule a value of its own | Dashboard | [Multi-way flags](../feature-flags/multi-way.md) |
+| Promote a flag's settings from one environment to another (beta) | Dashboard | [Flag environments](../feature-flags/environments.md#promotion) |
+| Require approval in an environment, and approve or reject held flag changes (beta) | Dashboard | [Flag environments](../feature-flags/environments.md#approvals-beta) |
 | Invite users, change their role and whether they are active | Dashboard | [Authentication user guide](../auth/auth-user-guide.md) |
 | Change your own password (local sign-in) | Dashboard | [Authentication user guide](../auth/auth-user-guide.md#changing-your-password) |
 | Read the audit log, and download it as CSV or JSON | Dashboard | [Audit logging](../api/audit-logging.md) |
@@ -92,6 +95,9 @@ The list under the table says why some of these stay API only.
 | Configure single sign-on | API only | [SSO guide](../auth/sso.md) |
 | Edit a page with the visual editor | Dashboard | [Visual experiments](visual-experiments.md) |
 | Read audit statistics and the live stream of audit entries | API only | [Audit logging](../api/audit-logging.md) |
+| Export flags and segments, and import them (beta) | API only | [Moving flags in and out](../feature-flags/moving-flags.md) |
+| Create and manage alert hooks (beta) | API only | [Safety monitoring](../feature-flags/safety.md#alert-hooks-beta) |
+| Set an experiment's traffic coverage (beta) | API only | [API endpoints](../api/endpoints.md#traffic-coverage-beta) |
 
 ## Why some stay API only
 

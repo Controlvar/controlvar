@@ -367,6 +367,30 @@ text = "Read audit statistics and the live stream of audit entries | API only | 
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
+text = "Give a flag a split of values, or a targeting rule a value of its own | Dashboard | Multi-way flags"
+by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
+text = "Promote a flag's settings from one environment to another (beta) | Dashboard | Flag environments"
+by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
+text = "Require approval in an environment, and approve or reject held flag changes (beta) | Dashboard | Flag environments"
+by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
+text = "Export flags and segments, and import them (beta) | API only | Moving flags in and out"
+by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
+text = "Create and manage alert hooks (beta) | API only | Safety monitoring"
+by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
+text = "Set an experiment's traffic coverage (beta) | API only | API endpoints"
+by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
 text = "Why some stay API only"
 by = ["exempt:label"]
 
