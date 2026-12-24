@@ -1050,7 +1050,7 @@ Resolved with `license-checker-rseidelsohn --production`.
 | `esutils` | 2.0.3 |
 | `jsc-android` | 250231.0.0 |
 | `regjsparser` | 0.13.2 |
-| `terser` | 5.51.2 |
+| `terser` | 5.51.4 |
 | `webidl-conversions` | 3.0.1 |
 
 #### 0BSD (2)
