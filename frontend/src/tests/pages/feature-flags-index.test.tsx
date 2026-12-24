@@ -530,7 +530,8 @@ describe('stale flags (#1808)', () => {
     expect(buildQuery(lastQuery() as never)).not.toContain('stale');
 
     fireEvent.click(screen.getByRole('button', { name: 'Stale' }));
-    await waitFor(() => expect(buildQuery(lastQuery() as never)).toBe('?stale=true'));
+    // The first page of the list read in pages (one page here).
+    await waitFor(() => expect(buildQuery(lastQuery() as never)).toBe('?skip=0&limit=100&stale=true'));
     await screen.findByTestId('flags-table');
 
     fireEvent.click(screen.getByRole('button', { name: 'Any' }));

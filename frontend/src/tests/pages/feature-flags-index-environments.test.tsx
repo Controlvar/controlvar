@@ -140,6 +140,9 @@ function calls(): string[] {
 /** The approval policy the list reads first (#2013): not a flag's environment route. */
 const POLICY_READ = 'GET /api/v1/environments';
 
+/** The list's first page; a list of fewer than 100 flags is one page. */
+const LIST_READ = 'GET /api/v1/feature-flags?skip=0&limit=100';
+
 function renderList(env?: string) {
   mockRouter = makeRouter({
     pathname: '/feature-flags',
@@ -183,7 +186,7 @@ describe('the flag list in Production', () => {
     install();
     renderList();
     await screen.findByTestId('flags-table');
-    expect(calls()).toEqual([POLICY_READ, 'GET /api/v1/feature-flags']);
+    expect(calls()).toEqual([POLICY_READ, LIST_READ]);
     expect(screen.getByTestId('production-banner')).toHaveTextContent(PRODUCTION_BANNER);
     expect(screen.getByTestId('new-flag-btn')).toBeInTheDocument();
     expect(screen.getByTestId('flag-status-filter')).toBeInTheDocument();
@@ -196,7 +199,7 @@ describe('the flag list in Staging and Development', () => {
     install({ f1: setting('staging', { status: 'active', is_active: true, rollout_percentage: 30, configured: true, updated_at: '2026-11-20T09:00:00Z' }) });
     renderList('staging');
     await screen.findByTestId('flags-table');
-    expect(calls()).toEqual([POLICY_READ, 'GET /api/v1/feature-flags', 'GET /api/v1/environments/staging/feature-flag-settings?flag_id=f1&flag_id=f2']);
+    expect(calls()).toEqual([POLICY_READ, LIST_READ, 'GET /api/v1/environments/staging/feature-flag-settings?flag_id=f1&flag_id=f2']);
     expect(within(row('checkout_v2')).getByTestId('flag-status-pill')).toHaveTextContent('On');
     expect(row('checkout_v2')).toHaveTextContent('30%');
     // No setting in Staging: off, and the row says so.
@@ -403,7 +406,7 @@ describe('the flag list in Staging and Development', () => {
     fireEvent.click(within(row('dark_mode')).getByRole('switch', { name: 'Turn dark_mode on in Staging' }));
     await waitFor(() => expect(row('dark_mode')).toHaveTextContent('35%'));
     expect(within(row('dark_mode')).getByTestId('flag-status-pill')).toHaveTextContent('On');
-    expect(calls()).toEqual([POLICY_READ, 'GET /api/v1/feature-flags', 'GET /api/v1/environments/staging/feature-flag-settings?flag_id=f1&flag_id=f2', 'PUT /api/v1/feature-flags/f2/environments/staging']);
+    expect(calls()).toEqual([POLICY_READ, LIST_READ, 'GET /api/v1/environments/staging/feature-flag-settings?flag_id=f1&flag_id=f2', 'PUT /api/v1/feature-flags/f2/environments/staging']);
   });
 
   it('lists a flag the batch answer leaves out (deleted meanwhile) as off, and not configured', async () => {

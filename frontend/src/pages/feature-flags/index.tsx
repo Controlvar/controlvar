@@ -210,8 +210,10 @@ export default function FeatureFlagsPage() {
     try {
       // `stale` is sent only while "Stale" is pressed: "Any" sends no parameter.
       // The status is Production's, and stale is about every environment: both
-      // are asked in Production only.
-      const data = await FeatureFlagsService.list(
+      // are asked in Production only. Every page of the list is read, not only
+      // the API's first 100 flags; a page that fails fails the load, so the
+      // error is shown and never the flags read before it.
+      const data = await FeatureFlagsService.listAllPages(
         inEnvironment
           ? {}
           : {
@@ -460,7 +462,8 @@ export default function FeatureFlagsPage() {
           </p>
         )}
 
-        {/* Filters */}
+        {/* Filters. The notice is shown only when the API counted more flags
+            than its pages held (a page shorter than asked for ends the read). */}
         {totalFlags > flags.length && flags.length > 0 && (
           <p data-testid="flag-limit-notice" className="text-xs text-slate-500 mb-3">
             Showing {flags.length} of {totalFlags} flags.
