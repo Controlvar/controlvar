@@ -861,12 +861,12 @@ by = [
 ]
 
 [[unit]]
-text = "That image is published from the release that turns its publishing on; until then the profile needs it built locally from a clone (relay/Dockerfile, from the repository root) under the name compose.yml gives it."
+text = "That image is published with each release from 0.51.0 on, at the release's version, which is the tag compose.yml names."
 by = [
     "test:backend/tests/unit/infrastructure/test_relay_image.py::test_relay_publish_runs_only_when_published_and_the_tree_has_the_relay",
     "test:backend/tests/unit/infrastructure/test_relay_image.py::test_relay_publish_is_one_literal_set_only_in_the_workflow_env",
-    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestJob::test_the_build_is_retagged_to_the_name_compose_resolves",
-    "workflow:compose-production.yml",
+    "test:backend/tests/unit/infrastructure/test_release_publishes.py::test_the_relay_image_is_tagged_with_the_version_and_amd64_only",
+    "test:backend/tests/unit/infrastructure/test_relay_compose.py::TestName::test_the_line_carries_this_version_and_the_marker",
 ]
 
 [[unit]]

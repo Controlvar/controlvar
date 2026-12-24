@@ -280,5 +280,9 @@ text = "To turn it off, upgrade with --set relay.enabled=false, then delete the 
 by = ["exempt:instruction"]
 
 [[unit]]
-text = "Until the release that publishes the relay's image, relay.enabled=true needs an image you built from relay/Dockerfile, tagged as image.relay.repository at the chart's appVersion."
-by = ["test:backend/tests/unit/chart/test_chart_relay.py::test_the_image_is_its_repository_at_app_version_without_a_profile"]
+text = "The relay's image is image.relay.repository at the chart's appVersion, published with each release from 0.51.0 on."
+by = [
+    "test:backend/tests/unit/chart/test_chart_relay.py::test_the_image_is_its_repository_at_app_version_without_a_profile",
+    "test:backend/tests/unit/infrastructure/test_relay_image.py::test_relay_publish_runs_only_when_published_and_the_tree_has_the_relay",
+    "test:backend/tests/unit/infrastructure/test_release_publishes.py::test_the_relay_image_is_tagged_with_the_version_and_amd64_only",
+]

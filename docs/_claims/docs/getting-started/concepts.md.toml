@@ -252,10 +252,11 @@ text = "Treatment variant(s): the new experience(s) you are testing"
 by = ["exempt:theory"]
 
 [[unit]]
-text = "Each variant is assigned a traffic weight — the fraction of eligible users who will be shown that variant."
+text = "Each variant is assigned a traffic weight — the fraction of the experiment's enrolled users who will be shown that variant."
 by = [
     "test:backend/tests/unit/api/test_documented_limits.py::test_the_weights_divide_the_100_buckets_between_the_variants_in_order",
     "test:backend/tests/integration/services/test_assignment_service_coverage.py::TestHashUserToVariant::test_distribution_roughly_matches_traffic_allocation",
+    "test:backend/tests/integration/api/test_experiment_coverage_assignment.py::test_outside_coverage_is_the_control_with_reason_coverage_and_nothing_recorded",
 ]
 
 [[unit]]
@@ -266,7 +267,7 @@ by = [
 ]
 
 [[unit]]
-text = "To keep users out of an experiment, use targeting rules or the global holdout."
+text = "To keep users out of an experiment, use targeting rules, the global holdout, or its traffic coverage (beta)."
 by = ["exempt:advice"]
 
 [[unit]]
@@ -495,14 +496,15 @@ text = "Variant Weights (Experiments)"
 by = ["exempt:label"]
 
 [[unit]]
-text = "An experiment has no separate traffic allocation: every eligible user is assigned, and the variant weights decide how users are split."
+text = "An experiment's traffic coverage (beta) decides what share of eligible users is assigned, and the variant weights decide how they are split."
 by = [
-    "test:backend/tests/unit/api/test_documented_limits.py::test_the_experiment_has_no_traffic_allocation_of_its_own",
+    "test:backend/tests/unit/api/test_documented_limits.py::test_an_experiments_traffic_coverage_is_beta_api_only_and_only_raised_once_running",
+    "test:backend/tests/integration/api/test_experiment_coverage_assignment.py::test_outside_coverage_is_the_control_with_reason_coverage_and_nothing_recorded",
     "test:backend/tests/integration/api/test_tracking_api.py::TestAssign::test_assigns_user_to_a_variant_and_is_sticky",
 ]
 
 [[unit]]
-text = "Users are left out of an experiment only by its targeting rules, a mutual exclusion group or the global holdout."
+text = "Targeting rules, a mutual exclusion group and the global holdout also leave users out."
 by = [
     "test:backend/tests/integration/api/test_tracking_api.py::TestAssignEligibility::test_native_targeting_rules_gate_new_users",
     "test:backend/tests/integration/api/test_tracking_api.py::TestAssignEligibility::test_mutual_exclusion_assigns_each_user_to_exactly_one_experiment",

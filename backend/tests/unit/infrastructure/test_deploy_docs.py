@@ -310,14 +310,17 @@ def test_the_docs_say_what_has_run_against_aws(path):
     Deploy has run to success on a staging account and that the Rollback
     workflow has run there end to end; neither still says it has not, or
     calls the whole path unrun. The note is a blockquote, so its `>` markers
-    are dropped before the text is joined."""
+    are dropped before the text is joined. The run it names is the most
+    recent staging deploy, v0.52.0's (it named v0.31.0's, run 38423251771,
+    until 2026-12-24)."""
     text = " ".join(re.sub(r"(?m)^>[ \t]?", "", path.read_text()).split())
     assert "Not yet run against a real AWS account" not in text, path.name
     assert "has not yet completed end to end" not in text, path.name
     assert "has been tested only against a simulated `aws`" not in text, path.name
     assert "Deploy has run to success on a staging account" in text, path.name
     assert re.search(r"Rollback workflow (?:ran|has run) there end to end", text)
-    assert "actions/runs/38423251771" in text, path.name
+    assert "most recently v0.52.0 on 2026-12-22 (UTC)" in text, path.name
+    assert "actions/runs/50976763282" in text, path.name
 
 
 @pytest.mark.regression

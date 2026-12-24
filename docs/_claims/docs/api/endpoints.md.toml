@@ -5213,7 +5213,7 @@ text = "Real-time DynamoDB Counters"
 by = ["exempt:label"]
 
 [[unit]]
-text = "On the two routes that take {experiment_id}, the path is what is written: the body's experiment_id must equal it, and a request where they disagree is answered 400 rather than written somewhere else (#95)."
+text = "On the two routes that take {experiment_id}, the path is what is written: the body's experiment_id must equal it, and a request where they disagree is answered 400 rather than written somewhere else."
 by = ["test:modules/backend/tests/unit/api/test_realtime_counters_endpoints.py"]
 
 [[unit]]

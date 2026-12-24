@@ -409,8 +409,8 @@ deploy refuses until it is not (section 3).
 ## 3. Every deploy
 
 > **What has run against a real AWS account.** Deploy has run to success on a
-> staging account, most recently v0.31.0 on 2026-10-13 (UTC)
-> ([run](https://github.com/Controlvar/controlvar/actions/runs/38423251771)), and the Rollback workflow
+> staging account, most recently v0.52.0 on 2026-12-22 (UTC)
+> ([run](https://github.com/Controlvar/controlvar/actions/runs/50976763282)), and the Rollback workflow
 > has run there end to end ([section 2](#2-the-first-deploys-and-the-rollback-rehearsal)).
 > Deploy to staging before prod, and read the run and its summary closely.
 

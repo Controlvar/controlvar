@@ -409,8 +409,9 @@ text = "Contributions to modules/ are welcome exactly like contributions anywher
 by = ["exempt:navigation"]
 
 [[unit]]
-text = "SSO / SAML / OIDC | sso | SAML 2.0 and OIDC identity providers with just-in-time provisioning and role mapping"
+text = "SSO / SAML / OIDC | sso | SAML 2.0 and OIDC identity providers, Microsoft Entra ID among them (beta), with just-in-time provisioning and role mapping"
 by = [
     "test:modules/backend/tests/integration/api/test_audit_module_events.py::test_an_sso_role_change_writes_one_role_assign_by_sso_sync",
     "test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py::test_a_saml_sign_in_ends_in_a_session",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_an_entra_sign_in_from_the_dashboard_ends_in_a_session",
 ]

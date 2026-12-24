@@ -5,7 +5,10 @@ in under their account's id is two users, each with an assignment of their own, 
 are linked. `POST /api/v1/tracking/alias` (beta) links the anonymous id to the known id of the
 same person. From then on, in each experiment, both ids are answered with the assignment stored
 first among them, and an event either id sends to the experiment counts for it. It needs a
-server-side key and is called from your backend. The full contract and every error are in the
+server-side key and is called from your backend. The JavaScript and Python SDKs have an `alias`
+method for it in the source tree only: it is not in the published packages,
+`@controlvar/js-sdk@0.3.0` and `controlvar==0.3.0`, and arrives with each package's next release.
+The full contract and every error are in the
 [API reference](../api/endpoints.md#link-an-anonymous-id-to-a-known-user-id-beta).
 
 The examples run against the [Quick Start](../getting-started/quick-start.md) stack and its

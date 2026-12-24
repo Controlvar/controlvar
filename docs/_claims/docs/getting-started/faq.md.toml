@@ -33,11 +33,12 @@ by = [
 ]
 
 [[unit]]
-text = "The platform includes a REST API backend (FastAPI), a React management dashboard, client SDKs (JavaScript, Python, Java, React), and AWS CDK infrastructure code."
+text = "The platform includes a REST API backend (FastAPI), a React management dashboard, 16 client SDKs, and AWS CDK infrastructure code."
 by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
     "test:infrastructure/tests/test_dashboard_service.py::test_the_app_has_exactly_two_ecs_services",
     "test:backend/tests/unit/infrastructure/test_front_door_facts.py::test_the_sdk_package_names",
+    "test:backend/tests/unit/infrastructure/test_front_door_facts.py::test_thirteen_of_the_sixteen_sdks_run_the_live_contract",
     "test:infrastructure/tests/test_app_profiles.py::TestTheAppActuallySynthesises::test_synth_completes",
 ]
 
@@ -252,8 +253,9 @@ by = [
 ]
 
 [[unit]]
-text = "Sequential testing (mSPRT) | Continuous monitoring with valid p-values at any sample size"
+text = "Sequential testing (mSPRT, beta) | Continuous monitoring with valid p-values at any sample size"
 by = [
+    "test:backend/tests/unit/core/test_analysis_status.py::test_demoted_routes_are_beta_in_the_openapi_document",
     "test:backend/tests/unit/services/test_sequential_testing_service.py::TestMSPRT::test_always_valid_p_value_range",
     "test:backend/tests/unit/stats_validation/test_sequential_confidence_sequence.py::test_overwhelming_difference_stays_finite_and_stops",
 ]
@@ -842,7 +844,7 @@ by = [
 ]
 
 [[unit]]
-text = "The one exception to the scopes is the server-side SDK routes (GET /api/v1/sdk/ruleset, POST /api/v1/tracking/evaluations, POST /api/v1/tracking/assign/batch), which require the sdk:ruleset scope."
+text = "The one exception to the scopes is the server-side SDK routes (GET /api/v1/sdk/ruleset, GET /api/v1/sdk/relay/keys, POST /api/v1/tracking/evaluations, POST /api/v1/tracking/assign/batch, POST /api/v1/tracking/alias), which require the sdk:ruleset scope."
 by = [
     "test:backend/tests/smoke/test_sdk_scoped_routes.py::test_the_scoped_routes_are_exactly_these",
     "test:backend/tests/smoke/test_sdk_scoped_routes.py::test_every_route_under_the_sdk_prefix_requires_the_scope",

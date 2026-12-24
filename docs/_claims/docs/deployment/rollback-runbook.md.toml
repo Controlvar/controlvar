@@ -880,7 +880,7 @@ text = "Two producers write to this family, and only one of them is runnable."
 by = ["test:infrastructure/tests/test_pipeline_owns_the_image.py::test_the_bootstrap_tag_is_overridable"]
 
 [[unit]]
-text = "cdk deploy registers revisions too, and those carry the CDK's bootstrap image tag rather than a released build (#82)."
+text = "cdk deploy registers revisions too, and those carry the CDK's bootstrap image tag rather than a released build."
 by = [
     "test:infrastructure/tests/test_operator_facing_stacks.py::test_a_cdk_deploy_registers_revisions_naming_the_bootstrap_tag",
     "test:infrastructure/tests/test_pipeline_owns_the_image.py::test_the_deploy_workflow_never_writes_the_bootstrap_tag",

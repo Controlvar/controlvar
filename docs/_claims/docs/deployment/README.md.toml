@@ -123,8 +123,8 @@ text = "What has run against a real AWS account."
 by = ["exempt:label"]
 
 [[unit]]
-text = "Deploy has run to success on a staging account, most recently v0.31.0 on 2026-10-13 (UTC) (run)."
-by = ["evidence:https://github.com/getexperimently/experimently/actions/runs/38423251771"]
+text = "Deploy has run to success on a staging account, most recently v0.52.0 on 2026-12-22 (UTC) (run)."
+by = ["evidence:https://github.com/Controlvar/controlvar/actions/runs/50976763282"]
 
 [[unit]]
 text = "On 2026-10-04 (UTC) and on 2026-10-11 (UTC) the Rollback workflow ran there end to end, putting the API and the dashboard back on the previous release (run, run)."
@@ -410,7 +410,7 @@ text = "If the workflow itself is unavailable, rollback-runbook.md Method 2 has 
 by = ["exempt:navigation"]
 
 [[unit]]
-text = "How to find the previous task definition, with its image — the revision list alone is not enough, because CloudFormation also registers into this family with a bootstrap image that may not exist in ECR (#82)."
+text = "How to find the previous task definition, with its image — the revision list alone is not enough, because CloudFormation also registers into this family with a bootstrap image that may not exist in ECR."
 by = [
     "test:infrastructure/tests/test_pipeline_owns_the_image.py::test_the_bootstrap_tag_is_overridable",
     "test:infrastructure/tests/test_pipeline_owns_the_image.py::test_no_task_definition_names_a_mutable_tag",

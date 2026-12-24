@@ -668,9 +668,9 @@ text = "What has run against a real AWS account."
 by = ["exempt:label"]
 
 [[unit]]
-text = "Deploy has run to success on a staging account, most recently v0.31.0 on 2026-10-13 (UTC) (run), and the Rollback workflow has run there end to end (section 2)."
+text = "Deploy has run to success on a staging account, most recently v0.52.0 on 2026-12-22 (UTC) (run), and the Rollback workflow has run there end to end (section 2)."
 by = [
-    "evidence:https://github.com/getexperimently/experimently/actions/runs/38423251771",
+    "evidence:https://github.com/Controlvar/controlvar/actions/runs/50976763282",
     "evidence:https://github.com/getexperimently/experimently/actions/runs/37217043185",
     "evidence:https://github.com/getexperimently/experimently/actions/runs/38098724258",
 ]

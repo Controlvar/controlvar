@@ -2923,7 +2923,7 @@ POST /api/v1/counters/bulk                         — Bulk counter update
 
 On the two routes that take `{experiment_id}`, the path is what is written:
 the body's `experiment_id` must equal it, and a request where they disagree is
-answered **400** rather than written somewhere else (#95).
+answered **400** rather than written somewhere else.
 
 `bulk` takes no `{experiment_id}` **by design**: each of its up-to-100
 increments names its own experiment, so one call may span several and there is

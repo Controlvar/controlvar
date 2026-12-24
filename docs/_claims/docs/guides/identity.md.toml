@@ -42,6 +42,13 @@ by = [
 ]
 
 [[unit]]
+text = "The JavaScript and Python SDKs have an alias method for it in the source tree only: it is not in the published packages, @controlvar/js-sdk@0.3.0 and controlvar==0.3.0, and arrives with each package's next release."
+by = [
+    "test:tests/sdk-contract/test_published_alias.py::test_both_clients_in_this_tree_define_alias",
+    "test:tests/sdk-contract/test_published_alias.py::test_no_published_release_defines_alias",
+]
+
+[[unit]]
 text = "The full contract and every error are in the API reference."
 by = ["exempt:navigation"]
 

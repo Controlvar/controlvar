@@ -136,7 +136,8 @@ it securely. If you lose it, create a new key and delete the old one. See
 
 The request also accepts an optional `"scopes"` list. Two scopes are enforced.
 `sdk:ruleset` is for server-side SDK use: `GET /api/v1/sdk/ruleset`,
-`POST /api/v1/tracking/evaluations` and `POST /api/v1/tracking/assign/batch` (all beta)
+`GET /api/v1/sdk/relay/keys`, `POST /api/v1/tracking/evaluations`,
+`POST /api/v1/tracking/assign/batch` and `POST /api/v1/tracking/alias` (all beta)
 refuse a key without it, or whose owner can no longer change feature flags; batch assignment
 also refuses a key whose owner cannot change experiments. Only users who can change feature
 flags (ADMIN, DEVELOPER, a superuser, or in the full profile anyone whose custom role or direct

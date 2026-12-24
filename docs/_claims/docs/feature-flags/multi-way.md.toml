@@ -572,6 +572,13 @@ by = [
 ]
 
 [[unit]]
+text = "A flag relay (beta) answers such a flag itself, from Controlvar 0.51.0."
+by = [
+    "test:relay/tests/test_schema_2.py::test_every_vectors_2_case_is_answered_locally_or_forwarded_once",
+    "test:backend/tests/integration/relay/test_relay_answers_schema_2.py::test_each_schema_2_flag_through_the_relay_is_the_servers_answer",
+]
+
+[[unit]]
 text = "Turning it off reaches every release within one ruleset refresh."
 by = [
     "test:backend/tests/integration/api/test_ruleset_published_sdk_compat.py::test_the_published_wheel_reads_the_route_and_obeys_both_kill_switches",

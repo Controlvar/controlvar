@@ -335,7 +335,11 @@ text = "Integrations (full profile) | API only | Third-party integrations"
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
-text = "Custom roles and direct permission grants (full profile) | API only | RBAC API reference"
+text = "Define custom roles (full profile) | Dashboard | RBAC API reference"
+by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
+text = "Assign custom roles and grant permissions (full profile) | API only | RBAC API reference"
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]

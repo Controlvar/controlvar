@@ -1,7 +1,7 @@
 """The Amazon Redshift connector: the Data API, the customer's role, and limits.
 
-Disabled (:mod:`.connectors`): it is enabled by its own change, once the check
-against a real Redshift (``live_warehouse/test_redshift_live.py``) has passed.
+Enabled (:mod:`.connectors`) since #2053, once the check against a real
+Redshift (``live_warehouse/test_redshift_live.py``) passed on 2026-11-18.
 
 How it reaches Redshift
 -----------------------

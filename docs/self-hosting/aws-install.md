@@ -327,7 +327,7 @@ Uninstall then runs six steps:
 5. It checks the CDK's setup stack, which uninstall keeps: it deletes neither the stack nor its bucket, whether the install made them or the account had them before.
 6. It compares your account with the record made before the install.
 
-If step 2 stops with a target group "in use by a listener" ([#1618](https://github.com/Controlvar/controlvar/issues/1618)), run `uninstall` again. The message says "run uninstall again; it continues where it stopped", and a second run completes.
+On an install of a release before 0.48.0, step 2 can stop with a target group "in use by a listener" ([#1618](https://github.com/Controlvar/controlvar/issues/1618)): run `uninstall` again. The message says "run uninstall again; it continues where it stopped", and a second run completes.
 
 At the end it prints what the account holds now that it did not hold before. These are the things AWS keeps, and nothing else, when the report says `Not explained: none`. The report below is made from the lines of the runs on 2026-10-27, with the counts as examples. The line that starts `Kept by the installer` is printed when this install made the CDK's setup stack:
 
@@ -473,7 +473,7 @@ The one real run:
 - As of v0.37.0, install took 29 minutes in that run, 23 of them to create the nine stacks, and the first administrator signed in with the password in Secrets Manager.
 - As of v0.37.0, uninstall took 29 minutes in that run, 26 of them to delete the nine stacks; its comparison of the account with its state before the install found what AWS keeps, and one automatic backup of the cache that AWS removed by itself soon after, so the report ended `FAILED` (see [The cache's automatic backup](#the-caches-automatic-backup)).
 - As of v0.37.0, that run also stopped an install with Ctrl-C while the images were copied, with exit code 130 and a record that `uninstall` could use; `uninstall` removed what the install had made in about 2 minutes, and kept the CDK's setup stack, which the install had made.
-- As of v0.37.0, the files under `deploy/aws-installer/` are the ones that ran.
+- As of v0.37.0, the files under `deploy/aws-installer/` were the ones that ran; 0.38.0, 0.40.0 and 0.44.1 have changed them since.
 - The uninstall's count of the cache's automatic backup came after that run: on 2026-10-27 it had run only against the fake AWS CLI, not on AWS.
 
 As of v0.37.0, the installer has not been run on AWS in another region, with a zone in another account, through an uninstall that stops at the network, through a sign-in that ends in the middle of a run, or on a computer running Linux.

@@ -238,9 +238,9 @@ Conversions are matched to metrics by **event name**.
 `eventId` is your id for one event. The server stores an event sent again with the same
 `event_id`, user, experiment, flag and event name only once (see
 [How events count](../guides/how-events-count.md#sending-an-event-again)). It needs a
-Controlvar server that includes the `event_id` change ([#1640](https://github.com/Controlvar/controlvar/pull/1640)),
-which the platform release after 0.39.0 is to carry; an older server ignores the field and stores
-an event sent again a second time.
+Controlvar server at 0.40.0 or later, which has the `event_id` change
+([#1640](https://github.com/Controlvar/controlvar/pull/1640)); an older server ignores the field
+and stores an event sent again a second time.
 
 - The SDK makes no id. An event without an `eventId` is sent without an `event_id`, and one sent
   again is stored and counted again. Make the id once, when the event happens, for example with

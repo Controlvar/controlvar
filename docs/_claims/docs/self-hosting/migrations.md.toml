@@ -2721,6 +2721,21 @@ by = [
 ]
 
 [[unit]]
+text = "From a release that carries t2011_flag_environments or any later revision, core or modules, it includes each of their downgrades too, as each one's section says."
+by = [
+    "test:backend/tests/integration/database/test_newer_database_rollback.py::test_after_the_newer_release_downgrades_the_database_the_older_one_starts",
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+]
+
+[[unit]]
+text = "Three refuse and change nothing: t2012_flag_split while any flag has a split or a rule value, t2014_flag_prerequisites while any flag requires another flag, and modules_0007_sso_client_secret while a client secret cannot be opened with the deployment's SECRET_KEY."
+by = [
+    "test:backend/tests/integration/database/test_flag_split_migration.py::test_the_downgrade_refuses_while_a_flag_is_in_use_and_changes_nothing",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_downgrade_refuses_while_any_flag_requires_another_and_changes_nothing",
+    "test:backend/tests/integration/database/test_modules_0007_transitions.py::test_downgrade_refuses_and_changes_nothing_while_one_secret_cannot_be_opened",
+]
+
+[[unit]]
 text = "Do not edit alembic_version to make the older image start."
 by = ["test:backend/tests/integration/database/test_newer_database_rollback.py::test_an_older_release_refuses_a_database_a_newer_release_migrated"]
 
@@ -2930,6 +2945,21 @@ text = "t449_identity_aliases is backward-compatible for a rollback too, and und
 by = [
     "test:backend/tests/integration/database/test_newer_database_rollback.py::test_an_older_api_serves_a_database_a_newer_release_migrated",
     "test:backend/tests/integration/database/test_identity_aliases_migration.py::test_the_downgrade_drops_every_link_and_keeps_assignments_and_events",
+]
+
+[[unit]]
+text = "The core revisions from t2011_flag_environments to t2213_metric_library (0.49.0 to 0.51.0) are backward-compatible for a rollback too, within the limits each one's section gives, and undoing each loses what its section says."
+by = [
+    "test:backend/tests/integration/database/test_newer_database_rollback.py::test_an_older_api_serves_a_database_a_newer_release_migrated",
+    "test:backend/tests/integration/database/test_flag_environments_migration.py::test_the_previous_release_writes_and_serves_flags_on_this_schema",
+    "test:backend/tests/integration/database/test_flag_split_migration.py::test_the_previous_release_ignores_splits_and_rule_values_and_keeps_them",
+    "test:backend/tests/integration/database/test_metric_window_migration.py::test_the_previous_release_writes_and_reads_metrics_on_this_schema",
+    "test:backend/tests/integration/database/test_flag_approvals_migration.py::test_the_previous_release_serves_and_writes_on_this_schema",
+    "test:backend/tests/integration/database/test_flag_prerequisites_migration.py::test_the_previous_release_serves_and_writes_on_this_schema",
+    "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_the_previous_release_writes_and_reads_experiments_on_this_schema",
+    "test:backend/tests/integration/database/test_guardrails_migration.py::test_the_previous_release_reads_changes_and_deletes_what_carries_guardrails",
+    "test:backend/tests/integration/database/test_alert_hooks_migration.py::test_a_database_at_the_previous_core_head_gains_the_table",
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_the_previous_release_writes_and_reads_metrics_on_this_schema",
 ]
 
 [[unit]]
