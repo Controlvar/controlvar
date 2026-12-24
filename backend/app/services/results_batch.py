@@ -86,6 +86,12 @@ from backend.app.services.event_matching import (
     metric_events,
     windowed,
 )
+from backend.app.services.metric_kinds import (
+    KIND_NOT_ANALYSED,
+    MEAN,
+    PROPORTION,
+    known_kind,
+)
 from backend.app.services.srm_service import _is_fixed_allocation, compute_srm
 
 logger = logging.getLogger(__name__)
@@ -173,7 +179,10 @@ class GroupReads:
     ``guardrails`` holds the guardrails of each experiment with decision
     criteria that is read here, by experiment id (an experiment with none has
     an empty list, and each has None when the read failed); an experiment not
-    in it was not read for them.
+    in it was not read for them. ``refused`` is the ids of the experiments
+    with a metric of a kind the results do not analyse
+    (``metric_kinds.analysed_as_mean`` refuses it): nothing of theirs is
+    read, they are not in ``experiments``, and their results are None.
     """
 
     experiments: Dict[str, Experiment] = field(default_factory=dict)
@@ -181,6 +190,7 @@ class GroupReads:
     events: Dict[str, int] = field(default_factory=dict)
     rows: EventRows = field(default_factory=EventRows)
     guardrails: Dict[str, Optional[List[Any]]] = field(default_factory=dict)
+    refused: List[str] = field(default_factory=list)
 
     def weight(self, experiment_id: Any) -> int:
         """The event rows the experiment is expected to read at most.
@@ -194,6 +204,15 @@ class GroupReads:
             return 0
         reads = len(_event_names(experiment)) + (1 if _reads_legacy(experiment) else 0)
         return reads * self.users.get(str(experiment_id), 0)
+
+
+def _analysable(experiment: Experiment) -> bool:
+    """Whether every metric of the experiment is one the results analyse: a
+    mean or a proportion (what ``metric_kinds.analysed_as_mean`` answers)."""
+    return all(
+        known_kind(metric) in (MEAN, PROPORTION)
+        for metric in experiment.metric_definitions or []
+    )
 
 
 def _metric_events(experiment: Experiment) -> Set[MetricEvents]:
@@ -415,7 +434,14 @@ def load_group(db: Session, experiment_ids: Sequence[UUID]) -> GroupReads:
         .filter(Experiment.id.in_(experiment_ids))
         .all()
     )
-    reads = GroupReads(experiments={str(e.id): e for e in experiments})
+    # Each experiment's metrics are classified before any of their events is
+    # read: one with a kind the results do not analyse is set aside.
+    refused = [e for e in experiments if not _analysable(e)]
+    experiments = [e for e in experiments if e not in refused]
+    reads = GroupReads(
+        experiments={str(e.id): e for e in experiments},
+        refused=[str(e.id) for e in refused],
+    )
     if not reads.experiments:
         return reads
     ids = [experiment.id for experiment in experiments]
@@ -644,13 +670,19 @@ def _compute_group(
 ) -> None:
     """Add one group's results to ``results``.
 
-    Only ``ValueError`` is caught (that experiment's results are None).  A
+    An experiment ``load_group`` set aside (``GroupReads.refused``) has None,
+    with nothing of it read.  Only ``ValueError`` is caught (that experiment's
+    results are None).  A
     ``KeyError`` from ``EventRows.of`` is deliberately not: the keys asked for
     and the rows read come from the same ``metric_definitions`` in one
     session, so one is a defect, and it fails the whole export rather than one
     experiment.
     """
     reads = load_group(db, ids)
+    for key in reads.refused:
+        logger.info("Export: no results for experiment %s: %s", key, KIND_NOT_ANALYSED)
+        results[key] = None
+    ids = [i for i in ids if str(i) not in reads.refused]
     for part in sub_groups(reads, ids):
         # The last part's rows and counts go before the next part's are read.
         reads.rows = EventRows()

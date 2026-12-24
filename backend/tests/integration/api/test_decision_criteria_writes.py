@@ -16,6 +16,10 @@ The results decide from it (``backend/app/services/decision.py``):
   relative target above 10, an absolute one above 1 when the lead metric is a
   conversion metric, and criteria on a bandit, in either order (criteria sent
   to a bandit, a bandit sent to an experiment with criteria);
+* a lead metric of a kind the criteria cannot be read with (#2599: neither a
+  proportion nor a mean) is refused with the same 422 on a create and on a
+  draft's ``PUT``, ``unavailable_reason`` ``metric_kind_not_analysed``, and
+  nothing is stored;
 * fixed once the experiment leaves draft, on presence, for every role;
 * ``null`` on a draft's ``PUT`` removes them (SQL NULL);
 * a ``PUT`` that sends them clears the cached results, so the next read is
@@ -40,6 +44,7 @@ from backend.app.api.v1.endpoints.experiments import (
 )
 from backend.app.models.experiment import Experiment, ExperimentStatus
 from backend.app.models.user import UserRole
+from backend.app.services import metric_kinds
 from backend.tests.integration.api.route_helpers import (
     SCHEMA,
     api_client,
@@ -590,6 +595,61 @@ def test_new_metrics_whose_lead_the_stored_criteria_cannot_judge_are_refused(
     )
     assert with_new.status_code == 200, with_new.text
     assert _stored(test_db, experiment_id)["target_effect"]["value"] == 0.02
+
+
+# ---------------------------------------------------------------------------
+# A lead metric of a kind the criteria cannot be read with (#2599)
+# ---------------------------------------------------------------------------
+NOT_ANALYSED = ("ratio", "funnel", "retention", "mystery")
+
+
+def _leads_read_as(monkeypatch, name: str, *event_names: str) -> None:
+    """Read each metric whose event is one of *event_names* as the type
+    *name*, which no request or row can hold yet
+    (``metric_kinds.stored_type_name``): a request's metric and a stored
+    row alike."""
+    original = metric_kinds.stored_type_name
+
+    def stored(metric: Any) -> Any:
+        if metric_kinds._field(metric, "event_name") in event_names:
+            return name
+        return original(metric)
+
+    monkeypatch.setattr(metric_kinds, "stored_type_name", stored)
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("name", NOT_ANALYSED)
+def test_a_lead_of_a_kind_not_analysed_is_refused_alike_on_a_create_and_a_put(
+    client, developer, test_db, monkeypatch, name
+):
+    """The criteria are read with the lead as a proportion or a mean; a lead
+    of any other kind cannot be read, so a create and a draft's PUT answer
+    the same 422 and store nothing. The PUT judged it inside the update's
+    catch-all, which answered 500."""
+    draft = create_experiment(client, developer)
+    before = _row(test_db, draft["id"])
+    body = _body(uuid.uuid4().hex[:8], decision_criteria=CRITERIA)
+    _leads_read_as(
+        monkeypatch,
+        name,
+        draft["metrics"][0]["event_name"],
+        body["metrics"][0]["event_name"],
+    )
+
+    put = _put(client, developer, draft["id"], {"decision_criteria": CRITERIA})
+    created = client.post(f"{EXPERIMENTS}/", json=body, headers=auth(developer))
+
+    refused = metric_kinds.MetricKindRefused(None if name == "mystery" else name)
+    expected = {
+        "detail": refused.sentence,
+        "unavailable_reason": metric_kinds.KIND_NOT_ANALYSED,
+    }
+    for response in (put, created):
+        assert response.status_code == 422, response.text
+        assert response.json() == expected
+    assert _row(test_db, draft["id"]) == before
+    assert _count(test_db, body["name"]) == 0
 
 
 # ---------------------------------------------------------------------------

@@ -705,7 +705,11 @@ def visual_write_problem(
         if visual_config is None:
             return loc, CHANGES_WITHOUT_CONFIG_REFUSED, VISUAL_CHANGES_ERROR
     if visual_config is not None:
-        measured = {get_field(metric, "event_name") for metric in metrics}
+        # The event each metric analyses; a metric with no one event (a ratio
+        # or a funnel) matches no goal (metric_kinds.single_event_name).
+        from backend.app.services.metric_kinds import single_event_name
+
+        measured = {single_event_name(metric) for metric in metrics}
         for index, name in enumerate(_goal_event_names(visual_config)):
             if name not in measured:
                 loc = ("visual_config", "goals", index, "event_name")

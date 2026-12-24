@@ -532,16 +532,15 @@ class MetricBase(BaseModel):
         cls, value: Optional[GuardrailSettings], info: ValidationInfo
     ) -> Optional[GuardrailSettings]:
         """A guardrail on a revenue, count, duration or custom metric is
-        ``alert`` only: anything else answers 422 at the guardrail."""
-        from backend.app.services.sufficient_stats_analysis import (
-            MEAN_METRIC_TYPES as mean_types,
-        )
+        ``alert`` only: anything else answers 422 at the guardrail. The type
+        has passed ``MetricType``, so ``kind_of_type`` knows it."""
+        from backend.app.services.metric_kinds import MEAN, kind_of_type
 
         metric_type = info.data.get("metric_type")
         if (
             value is not None
             and metric_type is not None
-            and getattr(metric_type, "value", metric_type) in mean_types
+            and kind_of_type(getattr(metric_type, "value", metric_type)) == MEAN
             and value.action != "alert"
         ):
             raise ValueError(GUARDRAIL_MEAN_METRIC_ALERT_ONLY)

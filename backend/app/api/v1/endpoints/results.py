@@ -28,7 +28,7 @@ from backend.app.core.balanced_blocks import UNKNOWN, balance_setting
 from backend.app.core.logger import unexpected_failure
 from backend.app.core.stats_engine import ENGINE_VERSION
 from backend.app.models.analysis_snapshot import AnalysisKind
-from backend.app.models.experiment import Experiment, Metric, MetricType
+from backend.app.models.experiment import Experiment, Metric
 from backend.app.models.segment import Segment, SegmentKind
 from backend.app.models.user import User
 from backend.app.schemas.balanced_groups import BalancedGroupsResponse
@@ -92,10 +92,16 @@ from backend.app.services.mean_arms import (
     prepare_cuped_mean_arms,
     prepare_mean_arms,
     prepare_segment_mean_arms,
-    reads_values,
     welch_arms,
     winsorization_dict,
     winsorization_without_arms,
+)
+from backend.app.services.metric_kinds import (
+    PROPORTION,
+    MetricKindRefused,
+    analysed_as_mean,
+    analysis_event_name,
+    analysis_kind,
 )
 from backend.app.services.power_calculator_service import (
     SAMPLE_SIZE_NOT_FINITE_MESSAGE,
@@ -117,11 +123,9 @@ from backend.app.services.sequential_testing_service import (
     analysed_tau_squared,
 )
 from backend.app.services.sufficient_stats_analysis import (
-    MEAN_METRIC_TYPES,
     SufficientStatsNotComputed,
     SufficientStatsRefused,
     cuped_metric_result,
-    metric_type_name,
 )
 
 logger = logging.getLogger(__name__)
@@ -330,8 +334,10 @@ def _compute_dimensional_breakdown(
     # legacy event_type = 'conversion' convention (event_matching.py).
     experiment = db.query(Experiment).filter(Experiment.id == experiment_id).first()
     metrics = AnalysisService._ordered_metrics(experiment) if experiment else []
+    # Classified before its events are read: a kind that is neither a mean nor
+    # a proportion is refused (MetricKindRefused).
+    as_mean = bool(metrics) and analysed_as_mean(metrics[0])
     events = metric_events(metrics[0]) if metrics else None
-    as_mean = bool(metrics) and reads_values(metrics[0])
 
     if value_source is None and not as_mean:
         rows = segment_rows(db, experiment_id, dimension, [events])
@@ -639,6 +645,9 @@ def get_experiment_results(
             confidence_level=settings.confidence_level,
             correction_method=settings.correction_method,
         )
+    except MetricKindRefused:
+        # Answered by metric_kind_refused_handler: 422, never a 500.
+        raise
     except ValueError:
         raise HTTPException(status_code=404, detail="Experiment not found")
     except Exception as exc:
@@ -708,6 +717,8 @@ def get_experiment_results(
             bayesian_results=result.get("bayesian_results"),
             srm=srm_response,
         )
+    except MetricKindRefused:
+        raise
     except Exception as exc:
         raise unexpected_failure(
             exc,
@@ -842,6 +853,8 @@ def get_experiment_daily_results(
         # Raised outside the failure mapping below: a busy slot is a 503 with
         # Retry-After, never a 500, and logs no traceback.
         raise daily_mean_busy()
+    except MetricKindRefused:
+        raise
     except ValueError:
         raise HTTPException(status_code=404, detail="Experiment not found")
     except Exception as exc:
@@ -1008,7 +1021,7 @@ def _no_day_winsorization(
         ),
         None,
     )
-    if metric is None or not reads_values(metric):
+    if metric is None or not analysed_as_mean(metric):
         return None
     return winsorization_dict(winsorization_without_arms(experiment))
 
@@ -1281,8 +1294,9 @@ def get_sample_size_status(
         metrics = AnalysisService._ordered_metrics(experiment)
         metric = metrics[0] if metrics else None
         # A revenue, count, duration or custom metric is planned as a mean, as
-        # the results analyse it.
-        is_mean = metric is not None and metric_type_name(metric) in MEAN_METRIC_TYPES
+        # the results analyse it; a kind that is neither a mean nor a
+        # proportion is refused (MetricKindRefused).
+        is_mean = metric is not None and analysed_as_mean(metric)
 
         if (baseline_mean is None) != (baseline_std_dev is None):
             raise HTTPException(status_code=422, detail=MEAN_BASELINE_PAIR_MESSAGE)
@@ -1495,7 +1509,7 @@ def get_sample_size_status(
             unavailable_reason=reason,
             guide_only_reasons=_guide_only_reasons(experiment),
         )
-    except HTTPException:
+    except (HTTPException, MetricKindRefused):
         raise
     except Exception as exc:
         raise unexpected_failure(
@@ -1741,12 +1755,14 @@ def _sequential_analysis(
     ):
         notices.append(ALWAYS_VALID_ALIAS_NOTICE)
 
+    # The metric is classified before its events are read: a kind that is
+    # neither a mean nor a proportion is refused (MetricKindRefused).
+    metric = _sequential_metric(experiment)
+    as_mean = metric is not None and analysed_as_mean(metric)
     # Get conversion data
     control_s, control_t, treatment_s, treatment_t = _get_sequential_data(
         experiment, db
     )
-    metric = _sequential_metric(experiment)
-    as_mean = metric is not None and metric_type_name(metric) in MEAN_METRIC_TYPES
     # The analysis applies at most its limit of the stored tau^2 (#2514); the
     # stored value is passed on as it is, and the notice says what was used.
     # A stored value that is not a number gets no notice: the analysis fails
@@ -2031,8 +2047,9 @@ class CupedMeanBusy(Exception):
 
 
 def _metric_is_proportion(metric_def: Any) -> bool:
-    metric_type = getattr(metric_def.metric_type, "value", metric_def.metric_type)
-    return metric_type == MetricType.CONVERSION.value
+    """Whether ``metric_kinds.analysis_kind`` says the metric is a
+    proportion; a type in no kind raises ``MetricKindRefused``."""
+    return analysis_kind(metric_def) == PROPORTION
 
 
 def _cuped_reason_rows(
@@ -2124,11 +2141,10 @@ def get_cuped_results_data(
 
     control = next((v for v in experiment.variants if v.is_control), None)
     treatments = [v for v in experiment.variants if not v.is_control]
-    computes_a_mean = (
-        control is not None
-        and bool(treatments)
-        and any(reads_values(m) for m in experiment.metric_definitions)
-    )
+    # Every metric classified before anything is read: a kind that is neither
+    # a mean nor a proportion is refused (MetricKindRefused).
+    as_mean = [analysed_as_mean(m) for m in experiment.metric_definitions]
+    computes_a_mean = control is not None and bool(treatments) and any(as_mean)
     if not computes_a_mean:
         metric_results = _cuped_rows(experiment, config, settings, control, db)
     else:
@@ -2180,7 +2196,9 @@ def _cuped_rows(
     reader = AnalysisService(db)
 
     for metric_def in experiment.metric_definitions:
-        mean = reads_values(metric_def)
+        # Classified before anything of the metric is read: a kind that is
+        # neither a mean nor a proportion is refused (MetricKindRefused).
+        mean = analysed_as_mean(metric_def)
         # A mean metric's reason rows before any arm is read carry what
         # winsorization says with no arm (None unless the method is stored).
         no_arms = winsorization_dict(winsorization_without_arms(experiment))
@@ -2223,7 +2241,10 @@ def _cuped_rows(
             if covariate_metric is None:
                 metric_results.extend(reason(COVARIATE_METRIC_NOT_FOUND, no_arms))
                 continue
-            covariate_event = covariate_metric.event_name
+            # The covariate is classified before its event is read, as the
+            # outcome is: any kind but a mean or a proportion is refused.
+            analysed_as_mean(covariate_metric)
+            covariate_event = analysis_event_name(covariate_metric)
             if not covariate_event:
                 metric_results.extend(reason(METRIC_HAS_NO_EVENT_NAME, no_arms))
                 continue
@@ -2455,6 +2476,8 @@ def get_cuped_results(
     """
     try:
         response = get_cuped_results_data(experiment_id, db)
+    except MetricKindRefused:
+        raise
     except ExperimentNotFound:
         raise HTTPException(status_code=404, detail="Experiment not found")
     except CupedMeanBusy:
@@ -2529,6 +2552,8 @@ def get_bayesian_results(
 
     try:
         response = service.compute_bayesian_results(experiment)
+    except MetricKindRefused:
+        raise
     except Exception as exc:
         raise unexpected_failure(
             exc,
@@ -2679,6 +2704,8 @@ def get_balanced_groups(
         raise HTTPException(status_code=409, detail=NOT_BALANCED)
     try:
         return _balanced_groups(experiment, dict(setting), db)
+    except MetricKindRefused:
+        raise
     except Exception as exc:
         raise unexpected_failure(
             exc,
@@ -2808,6 +2835,8 @@ def _segment_results(
             confidence_level=confidence_level,
             correction_method=correction_method,
         )
+    except MetricKindRefused:
+        raise
     except ValueError:
         # An experiment with a metric and no control variant, as on
         # GET /results/{id}.

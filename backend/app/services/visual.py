@@ -202,7 +202,12 @@ def visual_start_problem(experiment: Any) -> Optional[str]:
         except ValidationError:
             return CHANGES_NOT_VALID.format(name=name)
     metrics = _get(experiment, "metric_definitions") or []
-    measured = {_get(metric, "event_name") for metric in metrics}
+    # The event each metric analyses; a metric with no one event (a ratio or a
+    # funnel) matches no goal. Imported here, to keep this module's own imports
+    # to models and schemas.
+    from backend.app.services.metric_kinds import single_event_name
+
+    measured = {single_event_name(metric) for metric in metrics}
     for goal in config.goals:
         if goal.event_name not in measured:
             return GOAL_HAS_NO_METRIC.format(event_name=goal.event_name)

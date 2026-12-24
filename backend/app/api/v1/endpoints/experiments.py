@@ -134,6 +134,7 @@ from backend.app.services.experiment_service import (
     record_end_date,
     unarchive_refusal,
 )
+from backend.app.services.metric_kinds import MetricKindRefused, analysed_as_mean
 from backend.app.services.power_calculator_service import (
     SAMPLE_SIZE_NOT_FINITE_MESSAGE,
     TREATMENT_RATE_CEILING_MESSAGE,
@@ -141,10 +142,6 @@ from backend.app.services.power_calculator_service import (
     sample_size_two_proportions,
 )
 from backend.app.services.segment_breakdown import NUL_IN_DIMENSION
-from backend.app.services.sufficient_stats_analysis import (
-    MEAN_METRIC_TYPES,
-    metric_type_name,
-)
 from backend.app.services.visual import (
     DATED_DRAFT_REFUSED,
     DESIGN_ETAG_MISSING,
@@ -656,7 +653,11 @@ def _criteria_problem(
     (``DECISION_CRITERIA_ON_BANDIT``), or criteria the verdict's own reader,
     ``decision.parse_criteria``, refuses with the lead metric *metrics* give
     (``DECISION_CRITERIA_FOR_THE_LEAD``). The schema has already held them to
-    every other bound, so what is stored is what the results can read."""
+    every other bound, so what is stored is what the results can read.
+
+    The lead is a proportion or a mean as ``metric_kinds.analysed_as_mean``
+    says (#2599); a lead of any other kind raises ``MetricKindRefused``,
+    which the app answers 422 on a create and on a draft's ``PUT`` alike."""
     if _is_bandit(optimization_type):
         return DECISION_CRITERIA_ON_BANDIT
     lead = AnalysisService.lead_metric(
@@ -665,9 +666,7 @@ def _criteria_problem(
     try:
         parse_criteria(
             criteria,
-            proportion_lead=(
-                lead is not None and metric_type_name(lead) not in MEAN_METRIC_TYPES
-            ),
+            proportion_lead=(lead is not None and not analysed_as_mean(lead)),
         )
     except CriteriaUnreadable:
         return DECISION_CRITERIA_FOR_THE_LEAD
@@ -1877,9 +1876,11 @@ async def _apply_experiment_update(
                     )
             else:
                 raise
-    except HTTPException:
+    except (HTTPException, MetricKindRefused):
         # Let deliberate 4xx responses through instead of wrapping them in a
         # 500, ending the transaction first (a row read for update is freed).
+        # A lead metric of a kind the decision cannot be read with is one:
+        # the app answers it 422, as on a create (``_criteria_problem``).
         _end_transaction_on_refusal(db)
         raise
     except Exception as e:
@@ -3165,8 +3166,9 @@ async def get_daily_experiment_results(
         await _cache_set(cache_control, cache_key, results)
 
         return results
-    except HTTPException:
-        # Let deliberate 4xx responses through instead of wrapping them in a 500.
+    except (HTTPException, MetricKindRefused):
+        # Let deliberate 4xx responses through instead of wrapping them in a
+        # 500 (a metric of a kind the view does not analyse answers 422).
         raise
     except Exception as e:
         raise unexpected_failure(
@@ -3303,8 +3305,9 @@ async def get_segmented_experiment_results(
         await _cache_set(cache_control, cache_key, results)
 
         return results
-    except HTTPException:
-        # Let deliberate 4xx responses through instead of wrapping them in a 500.
+    except (HTTPException, MetricKindRefused):
+        # Let deliberate 4xx responses through instead of wrapping them in a
+        # 500 (a metric of a kind the view does not analyse answers 422).
         raise
     except Exception as e:
         raise unexpected_failure(

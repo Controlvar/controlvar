@@ -1,0 +1,446 @@
+"""Every route that takes a metric, on each kind a database can hold (#2599):
+the sweep's route half.
+
+Each stored type is a proportion (``conversion``) or a mean (``revenue``,
+``count``, ``duration``, ``custom``), and every route answers it in that
+kind's unit: ``analysis`` names the kind, and the control's number is the
+share of users who converted or the mean per assigned user of the dataset
+below. The routes were found by following what calls the dispatch
+(``metric_kinds.analysed_as_mean`` and ``metric_events``) up to each router:
+the results and its breakdown, the daily series, the sample size, the
+sequential, CUPED, Bayesian and segment views, the experiment routes the MCP
+server and the dashboard call (results, daily, segmented), the export (the
+variant rows and the experiment report), the interaction pair, the guardrail
+pass and the live stream.
+
+A kind no database holds yet (a ratio, a funnel, a retention metric, a type
+in no kind) is reached by reading one stored metric's type as that name
+(``metric_kinds.stored_type_name``): each route then answers 422 with
+``unavailable_reason`` ``metric_kind_not_analysed``, or its own refusal (the
+interaction pair's ``not_a_proportion_metric``, the guardrail's
+``check_failed``, the export's rows with no results, the stream's error
+snapshot); never a 500, and never the accessor's ``MultiEventMetricRead``.
+
+The site half is ``backend/tests/unit/services/test_metric_kind_sweep.py``;
+the visual goal check, the balanced groups' overall estimate and the bandit's
+lead are pure or need a setting of their own, and are run there only.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from backend.app.models.analysis_snapshot import AnalysisSnapshot
+from backend.app.models.assignment import Assignment
+from backend.app.models.event import Event
+from backend.app.models.experiment import (
+    ExperimentStatus,
+    ExperimentType,
+    Metric,
+    MetricType,
+    Variant,
+)
+from backend.app.models.guardrail import Guardrail
+from backend.app.models.segment import Segment, SegmentMember, SegmentStatus
+from backend.app.services import experiment_guardrails
+from backend.app.services import metric_kinds as mk
+from backend.app.services.guardrail_check import (
+    CHECK_FAILED,
+    MIN_USERS_MIN,
+    NOT_MEASURED,
+    TOO_FEW_USERS,
+)
+from backend.app.services.results_streaming_service import ResultsStreamingService
+
+pytestmark = [pytest.mark.integration, pytest.mark.requires_db]
+
+USERS = 8
+#: (arm, user index, value or None), one event each.
+PURCHASES = [
+    ("control", 0, 10.0),
+    ("control", 1, 20.0),
+    ("control", 1, 5.0),
+    ("treatment", 0, 30.0),
+    ("treatment", 1, 40.0),
+    ("treatment", 2, None),
+]
+#: The control's number in each stored type's unit: its share of converting
+#: users, or its mean per assigned user (a count's is its events per user).
+CONTROL = {
+    "conversion": 2 / USERS,
+    "revenue": 35.0 / USERS,
+    "count": 3 / USERS,
+    "duration": 35.0 / USERS,
+    "custom": 35.0 / USERS,
+}
+KIND = {t: ("proportion" if t == "conversion" else "mean") for t in CONTROL}
+REFUSED = ("ratio", "funnel", "retention", "mystery")
+
+
+class _SharedSession:
+    """The test session, handed to the streaming service; close() is a no-op."""
+
+    def __init__(self, session):
+        self._session = session
+
+    def __getattr__(self, name):
+        return getattr(self._session, name)
+
+    def close(self):
+        pass
+
+
+def _make(db_session, make_experiment, metric_type):
+    suffix = uuid.uuid4().hex[:8]
+    exp = make_experiment(
+        name=f"Kind sweep {suffix}",
+        key=f"kind-sweep-{suffix}",
+        status=ExperimentStatus.ACTIVE,
+        experiment_type=ExperimentType.A_B,
+        start_date=datetime.now(timezone.utc) - timedelta(days=2),
+        bayesian_enabled=True,
+        bayesian_config={"prior_family": "beta", "alpha": 1.0, "beta": 1.0},
+        sequential_testing_enabled=True,
+        sequential_testing_config={"method": "msprt"},
+    )
+    db_session.add_all(
+        [
+            Variant(
+                experiment_id=exp.id,
+                name="control",
+                is_control=True,
+                traffic_allocation=50,
+            ),
+            Variant(
+                experiment_id=exp.id,
+                name="treatment",
+                is_control=False,
+                traffic_allocation=50,
+            ),
+            Metric(
+                experiment_id=exp.id,
+                name="Purchases",
+                event_name="purchase",
+                metric_type=MetricType(metric_type),
+                is_primary=True,
+                minimum_sample_size=5,
+            ),
+        ]
+    )
+    db_session.commit()
+    db_session.refresh(exp)
+    return exp
+
+
+def _assign_and_buy(db_session, exp, prefix):
+    """The same users in every experiment of a world (``prefix``)."""
+    variants = {v.name: v for v in exp.variants}
+    db_session.add_all(
+        Assignment(
+            experiment_id=exp.id,
+            variant_id=variant.id,
+            user_id=f"{prefix}-{name}-{i}",
+        )
+        for name, variant in variants.items()
+        for i in range(USERS)
+    )
+    at = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    db_session.add_all(
+        Event(
+            event_type="purchase",
+            event_name="purchase",
+            user_id=f"{prefix}-{arm}-{i}",
+            experiment_id=exp.id,
+            variant_id=variants[arm].id,
+            value=value,
+            created_at=at,
+            event_metadata={"platform": "web"},
+        )
+        for arm, i, value in PURCHASES
+    )
+    db_session.commit()
+
+
+def _build(db_session, make_experiment, admin_user, metric_type):
+    """An experiment whose one metric is of ``metric_type``, its pair (the
+    same users, a conversion metric), an ID-list segment of every user and an
+    alerting guardrail on the metric. The guardrail's ``min_users`` is the
+    lowest the check accepts, more than an arm has, so a measured check stops
+    at ``too_few_users`` with the control's mean read."""
+    prefix = f"mks-{uuid.uuid4().hex[:8]}"
+    exp = _make(db_session, make_experiment, metric_type)
+    _assign_and_buy(db_session, exp, prefix)
+    pair = _make(db_session, make_experiment, "conversion")
+    _assign_and_buy(db_session, pair, prefix)
+    segment = Segment(
+        name=f"kind sweep {prefix}",
+        kind="id_list",
+        status=SegmentStatus.ACTIVE,
+        owner_id=admin_user.id,
+    )
+    db_session.add(segment)
+    db_session.flush()
+    db_session.add_all(
+        SegmentMember(segment_id=segment.id, member_id=f"{prefix}-{arm}-{i}")
+        for arm in ("control", "treatment")
+        for i in range(USERS)
+    )
+    db_session.add(
+        Guardrail(
+            metric_id=exp.metric_definitions[0].id,
+            max_harm_percent=50.0,
+            action="alert",
+            min_users=MIN_USERS_MIN,
+        )
+    )
+    db_session.commit()
+    return exp, pair, segment.id
+
+
+def _cleanup(db_session, experiments, segment_id):
+    db_session.rollback()
+    for exp in experiments:
+        for model in (AnalysisSnapshot, Event, Assignment):
+            db_session.query(model).filter(model.experiment_id == exp.id).delete(
+                synchronize_session=False
+            )
+        db_session.query(Guardrail).filter(
+            Guardrail.metric_id.in_([m.id for m in exp.metric_definitions])
+        ).delete(synchronize_session=False)
+    db_session.query(SegmentMember).filter(
+        SegmentMember.segment_id == segment_id
+    ).delete(synchronize_session=False)
+    db_session.query(Segment).filter(Segment.id == segment_id).delete(
+        synchronize_session=False
+    )
+    db_session.commit()
+
+
+@pytest.fixture(params=list(CONTROL))
+def world(request, db_session, make_experiment, admin_user):
+    exp, pair, segment_id = _build(
+        db_session, make_experiment, admin_user, request.param
+    )
+    yield request.param, exp, pair, segment_id
+    _cleanup(db_session, [exp, pair], segment_id)
+
+
+@pytest.fixture
+def conversion_world(db_session, make_experiment, admin_user):
+    exp, pair, segment_id = _build(
+        db_session, make_experiment, admin_user, "conversion"
+    )
+    yield exp, pair, segment_id
+    _cleanup(db_session, [exp, pair], segment_id)
+
+
+def _routes(exp, pair, segment_id):
+    """``name -> (path, params)`` of every route that takes the metric."""
+    results, experiment = f"/api/v1/results/{exp.id}", f"/api/v1/experiments/{exp.id}"
+    fresh = {"use_cache": "false"}
+    # The export reads every experiment created since: those of this world.
+    since = (exp.created_at - timedelta(seconds=1)).isoformat()
+    return {
+        "results": (results, fresh),
+        "breakdown": (results, {**fresh, "breakdown": "platform"}),
+        "daily": (f"{results}/daily", {}),
+        "sample size": (f"{results}/sample-size", {}),
+        "sequential": (f"{results}/sequential", {}),
+        "cuped": (f"{results}/cuped", {}),
+        "bayesian": (f"{results}/bayesian", {}),
+        "segment": (f"{results}/segments/{segment_id}", {}),
+        "experiment results (MCP)": (f"{experiment}/results", {}),
+        "experiment daily": (f"{experiment}/daily-results", {}),
+        "experiment segmented": (f"{experiment}/segmented-results/platform", {}),
+        "export variants": (
+            "/api/v1/export/variants",
+            {"format": "json", "start_date": since},
+        ),
+        "export report": (f"/api/v1/export/reports/experiments/{exp.id}", {}),
+        "interaction pair": (f"/api/v1/interactions/{exp.id}/{pair.id}", {}),
+    }
+
+
+def _own_rows(body, exp):
+    return [r for r in body["interaction_results"] if r["experiment_id"] == str(exp.id)]
+
+
+def _control(variants):
+    return next(v for v in variants if v["is_control"])
+
+
+def _check_unit(name, body, exp, metric_type):
+    """The route's answer is in the kind's unit, where it carries one."""
+    kind = KIND[metric_type]
+    number = CONTROL[metric_type]
+    if name in ("results", "experiment results (MCP)", "segment", "breakdown"):
+        metric = body["metrics"][0]
+        assert metric["analysis"] == kind, name
+        control = _control(metric["variants"])
+        assert control["mean"] == pytest.approx(number, rel=1e-12), name
+        if name == "breakdown":
+            assert body["breakdown"]["analysis"] == kind
+    elif name == "bayesian":
+        # A proportion's posterior is a beta over the share of users; a
+        # mean's is centred on the mean per assigned user.
+        assert body["analysis"] == kind
+        posterior = body["variant_results"][0]["posterior"]
+        assert body["variant_results"][0]["variant_key"] == "control"
+        if kind == "proportion":
+            assert posterior["family"] == "beta", posterior
+        else:
+            assert posterior["family"] != "beta", posterior
+            assert posterior["mean"] == pytest.approx(number, rel=1e-12)
+    elif name == "experiment daily":
+        assert body and all(day["metrics"][0]["analysis"] == kind for day in body)
+        days = [_control(day["metrics"][0]["variants"]) for day in body]
+        if kind == "proportion":
+            # Users whose first conversion falls on each day, in percent of
+            # that day's assignments: the days add up to the converting users.
+            assert sum(d["conversions"] for d in days) == round(number * USERS)
+            assert all("cumulative_mean" not in d for d in days), days
+        else:
+            assert days[-1]["cumulative_mean"] == pytest.approx(number, rel=1e-12)
+    elif name == "experiment segmented":
+        metrics = [s["metrics"][0] for s in body["segments"]]
+        controls = [_control(m["variants"]) for m in metrics]
+        assert sum(c["sample_size"] for c in controls) == USERS, controls
+        if kind == "proportion":
+            assert all("mean" not in c for c in controls), controls
+            assert sum(c["conversions"] for c in controls) == round(number * USERS)
+        else:
+            assert all(m["analysis"] == kind for m in metrics), metrics
+            total = sum(c["mean"] * c["sample_size"] for c in controls)
+            assert total == pytest.approx(number * USERS, rel=1e-12)
+    elif name == "export report":
+        # A proportion's rate is the share of users; a mean has no rate.
+        assert body["variants"] and all(
+            r["conversions"] is not None for r in body["variants"]
+        ), body
+        control = _control(body["variants"])
+        if kind == "proportion":
+            assert control["conversion_rate"] == pytest.approx(number, rel=1e-12)
+        else:
+            assert control["conversion_rate"] is None, control
+    elif name == "cuped":
+        assert body["metrics"][0]["analysis"] == kind
+    elif name in ("sequential", "daily"):
+        assert body["analysis"] == kind, name
+    elif name == "sample size":
+        assert body["analysed_as"] == ("conversion" if kind == "proportion" else "mean")
+    elif name == "interaction pair":
+        # A proportion is compared (any reason it has is about its data); a
+        # mean is not a proportion.
+        reasons = {r["unavailable_reason"] for r in _own_rows(body, exp)}
+        assert reasons, body
+        if kind == "proportion":
+            assert "not_a_proportion_metric" not in reasons, body
+        else:
+            assert reasons == {"not_a_proportion_metric"}, body
+    elif name == "export variants":
+        rows = [r for r in body if r["experiment_id"] == str(exp.id)]
+        assert rows and all(r["conversions"] is not None for r in rows), rows
+
+
+def test_every_route_answers_a_stored_kind_in_its_unit(admin_client, world):
+    metric_type, exp, pair, segment_id = world
+    for name, (path, params) in _routes(exp, pair, segment_id).items():
+        response = admin_client.get(path, params=params)
+        assert response.status_code == 200, (name, response.text)
+        _check_unit(name, response.json(), exp, metric_type)
+
+
+def test_the_guardrail_pass_and_the_stream_read_a_stored_kind(db_session, world):
+    metric_type, exp, _pair, _segment = world
+    experiment_guardrails.run_guardrail_pass(db_session, datetime.now(timezone.utc))
+    row = (
+        db_session.query(Guardrail)
+        .filter(Guardrail.metric_id == exp.metric_definitions[0].id)
+        .one()
+    )
+    db_session.refresh(row)
+    assert (row.state, row.reason) == (NOT_MEASURED, TOO_FEW_USERS), row.reading
+    assert row.reading["control_users"] == USERS
+    assert row.reading["control_mean"] == pytest.approx(CONTROL[metric_type], rel=1e-12)
+    service = ResultsStreamingService(lambda: _SharedSession(db_session))
+    live = asyncio.run(service.get_live_snapshot(str(exp.id)))
+    assert live.get("status") != "error", live
+    assert live["analysis"] == KIND[metric_type]
+
+
+@pytest.fixture
+def accessor_raises(monkeypatch):
+    """Every ``MultiEventMetricRead`` constructed anywhere, by kind."""
+    raised = []
+    original = mk.MultiEventMetricRead.__init__
+
+    def recording(self, kind):
+        raised.append(kind)
+        original(self, kind)
+
+    monkeypatch.setattr(mk.MultiEventMetricRead, "__init__", recording)
+    return raised
+
+
+def _read_as(monkeypatch, metric_id, name):
+    """Read one stored metric's type as ``name``: a kind no row holds yet."""
+    original = mk.stored_type_name
+
+    def stored(metric):
+        if str(getattr(metric, "id", "")) == str(metric_id):
+            return name
+        return original(metric)
+
+    monkeypatch.setattr(mk, "stored_type_name", stored)
+
+
+@pytest.mark.parametrize("name", REFUSED)
+def test_every_route_refuses_a_kind_it_does_not_analyse(
+    admin_client,
+    db_session,
+    conversion_world,
+    accessor_raises,
+    monkeypatch,
+    caplog,
+    name,
+):
+    exp, pair, segment_id = conversion_world
+    _read_as(monkeypatch, exp.metric_definitions[0].id, name)
+    for route, (path, params) in _routes(exp, pair, segment_id).items():
+        response = admin_client.get(path, params=params)
+        body = response.json()
+        if route == "interaction pair":
+            assert response.status_code == 200, response.text
+            reasons = {r["unavailable_reason"] for r in _own_rows(body, exp)}
+            assert reasons == {"not_a_proportion_metric"}, (name, body)
+        elif route == "export variants":
+            assert response.status_code == 200, response.text
+            rows = [r for r in body if r["experiment_id"] == str(exp.id)]
+            assert rows and all(r["conversions"] is None for r in rows), rows
+        elif route == "export report":
+            assert response.status_code == 200, response.text
+            assert body["variants"] and all(
+                r["conversions"] is None for r in body["variants"]
+            ), body
+        else:
+            assert response.status_code == 422, (route, name, response.text)
+            assert body["unavailable_reason"] == "metric_kind_not_analysed", body
+    caplog.clear()
+    experiment_guardrails.run_guardrail_pass(db_session, datetime.now(timezone.utc))
+    row = (
+        db_session.query(Guardrail)
+        .filter(Guardrail.metric_id == exp.metric_definitions[0].id)
+        .one()
+    )
+    db_session.refresh(row)
+    assert (row.state, row.reason) == (NOT_MEASURED, CHECK_FAILED)
+    # It failed because the kind was refused, not for some other reason.
+    assert f"{row.id} could not be checked (MetricKindRefused)" in caplog.text
+    service = ResultsStreamingService(lambda: _SharedSession(db_session))
+    live = asyncio.run(service.get_live_snapshot(str(exp.id)))
+    assert live["status"] == "error", live
+    assert accessor_raises == []

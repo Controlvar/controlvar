@@ -57,10 +57,17 @@ from backend.app.services.mean_arms import (
     prepare_daily_mean_arms,
     prepare_mean_arms,
     prepare_segment_mean_arms,
-    reads_values,
     welch_arms,
     winsorization_dict,
     winsorization_without_arms,
+)
+from backend.app.services.metric_kinds import (
+    MEAN,
+    PROPORTION,
+    MetricKindRefused,
+    analysed_as_mean,
+    analysis_event_name,
+    kind_of_type,
 )
 from backend.app.services.segment_breakdown import segment_rows
 from backend.app.services.sequential_testing_service import ConfidenceSequence
@@ -70,14 +77,12 @@ from backend.app.services.srm_service import (
     sample_ratio_check,
 )
 from backend.app.services.sufficient_stats_analysis import (
-    MEAN_METRIC_TYPES,
     BinomialVariant,
     adjusted_p_values,
     binomial_metric_result,
     binomial_variant_results,
     effect_size_label,
     metric_lower_is_better,
-    metric_type_name,
     per_user_mean_metric_result,
 )
 
@@ -328,8 +333,13 @@ class AnalysisService:
             experiment, confidence_level, correction_method
         )
 
-        # Calculate results for each metric (primary metric first)
+        # Calculate results for each metric (primary metric first).  Each is
+        # classified before any of its events is read: a revenue, count,
+        # duration or custom metric is its mean per assigned user, a
+        # conversion metric the share of users who converted, and any other
+        # kind is refused (MetricKindRefused), never read as a proportion.
         metric_definitions = self._ordered_metrics(experiment)
+        as_mean = [analysed_as_mean(metric) for metric in metric_definitions]
         metrics_results = []
         for metric in metric_definitions:
             metric_result = self.calculate_metric_results(
@@ -349,17 +359,15 @@ class AnalysisService:
                 logger.warning("Bayesian analysis failed (non-critical): %s", exc)
 
         # Return formatted results
-        # Schema-shaped results for the analytics API (schemas/results.py).
-        # A revenue, count, duration or custom metric (MEAN_METRIC_TYPES) is
-        # its mean per assigned user; a conversion metric is the share of
-        # users who converted.
+        # Schema-shaped results for the analytics API (schemas/results.py),
+        # each metric as it was classified above.
         alpha = 1.0 - confidence_level
         metrics = [
             (
                 self._per_user_mean_result(
                     experiment, metric, raw, alpha, correction_method
                 )
-                if metric_type_name(metric) in MEAN_METRIC_TYPES
+                if mean
                 else binomial_metric_result(
                     [
                         (
@@ -376,7 +384,7 @@ class AnalysisService:
                     metric=metric,
                 )
             )
-            for metric, raw in zip(metric_definitions, metrics_results)
+            for metric, raw, mean in zip(metric_definitions, metrics_results, as_mean)
         ]
         computed_at = datetime.now(timezone.utc)
         add_window_keys(self.db, experiment, metric_definitions, metrics, computed_at)
@@ -515,11 +523,11 @@ class AnalysisService:
         are each ``INCONCLUSIVE`` with a fixed reason."""
         lead = self.lead_metric(experiment)
         try:
+            # A lead of a kind that is neither a mean nor a proportion is
+            # refused here (MetricKindRefused), so the decision fails closed.
             criteria = parse_criteria(
                 raw_criteria,
-                proportion_lead=(
-                    lead is not None and metric_type_name(lead) not in MEAN_METRIC_TYPES
-                ),
+                proportion_lead=(lead is not None and not analysed_as_mean(lead)),
             )
             if not _is_fixed_allocation(getattr(experiment, "optimization_type", None)):
                 raise CriteriaUnreadable("criteria on an adaptive allocation")
@@ -1130,7 +1138,7 @@ class AnalysisService:
         return {
             "metric_id": str(metric.id),
             "metric_name": metric.name,
-            "event_name": metric.event_name,
+            "event_name": analysis_event_name(metric),
             "variant_results": results,
             "total_conversions": sum(conversions.values()),
             "has_significant_results": any(r["is_significant"] for r in results),
@@ -1259,7 +1267,9 @@ class AnalysisService:
         if not metrics or not dates:
             return []
 
-        means = [m for m in metrics if metric_type_name(m) in MEAN_METRIC_TYPES]
+        # Every metric classified before any is read: a kind that is neither a
+        # mean nor a proportion is refused (MetricKindRefused).
+        means = [m for m in metrics if analysed_as_mean(m)]
         if not means:
             return self._daily_entries(experiment, metrics, dates, {})
         # Taken before anything is read; raised outside any failure mapping by
@@ -1530,9 +1540,12 @@ class AnalysisService:
             as_of: Analysis time used for the reproducibility bucket
                 (defaults to now, UTC).
         """
-        metrics_data = self._bayesian_observations(experiment)
+        # The lead is classified before its events are read: a kind that is
+        # neither a mean nor a proportion is refused (MetricKindRefused).
         metric = self._bayesian_primary_metric(experiment)
-        if metric is not None and metric_type_name(metric) in MEAN_METRIC_TYPES:
+        as_mean = metric is not None and analysed_as_mean(metric)
+        metrics_data = self._bayesian_observations(experiment)
+        if as_mean:
             bayesian_response = self._compute_bayesian_mean_results(
                 experiment, metric, metrics_data, as_of=as_of
             )
@@ -1756,11 +1769,16 @@ class AnalysisService:
 
         Returns 'fisher_exact' for small samples (n < 30), 'z_test' for
         conversion metrics with large samples, and 'welch_t_test' for
-        continuous metrics (revenue, duration, count, custom).
+        continuous metrics (revenue, duration, count, custom).  The type is
+        classified first (``metric_kinds.kind_of_type``): any kind but a
+        proportion or a mean raises ``MetricKindRefused``, whatever the size.
         """
+        kind = kind_of_type(metric_type)
+        if kind not in (PROPORTION, MEAN):
+            raise MetricKindRefused(kind)
         if min(control_size, treatment_size) < 30:
             return "fisher_exact"
-        if metric_type == "conversion":
+        if kind == PROPORTION:
             return "z_test"
         return "welch_t_test"
 
@@ -2011,7 +2029,9 @@ class AnalysisService:
         if not metrics:
             return {"segments": []}
 
-        means = [m for m in metrics if reads_values(m)]
+        # Every metric classified before any is read: a kind that is neither a
+        # mean nor a proportion is refused (MetricKindRefused).
+        means = [m for m in metrics if analysed_as_mean(m)]
         if means:
             rows = segment_rows(
                 self.db,

@@ -21,7 +21,7 @@ from sqlalchemy import func, text
 from sqlalchemy.orm import Session, selectinload
 
 from backend.app.models.assignment import Assignment
-from backend.app.models.experiment import Experiment, MetricType
+from backend.app.models.experiment import Experiment
 from backend.app.schemas.interaction import (
     InteractionArm,
     InteractionPairResponse,
@@ -36,6 +36,7 @@ from backend.app.services.event_matching import (
     converting_user_ids,
     metric_events,
 )
+from backend.app.services.metric_kinds import PROPORTION, known_kind
 from backend.app.services.sufficient_stats_analysis import adjusted_p_values
 
 #: How many of the smaller experiment's assignments are streamed per fetch,
@@ -443,7 +444,7 @@ class InteractionDetectionService:
             reason = ia.NO_SHARED_USERS
         elif metric is None:
             reason = ia.NO_METRIC
-        elif _metric_type(metric) != MetricType.CONVERSION.value:
+        elif not _is_proportion(metric):
             reason = ia.NOT_A_PROPORTION_METRIC
         elif control is None:
             reason = ia.NO_CONTROL_VARIANT
@@ -635,9 +636,11 @@ def _variant_order(variant: Any) -> Tuple[bool, str, str]:
     return (not bool(variant.is_control), variant.name or "", str(variant.id))
 
 
-def _metric_type(metric: Any) -> Any:
-    """A metric's type as its stored string."""
-    return getattr(metric.metric_type, "value", metric.metric_type)
+def _is_proportion(metric: Any) -> bool:
+    """Whether ``metric_kinds.analysis_kind`` says the metric is a proportion,
+    the only kind the pair analysis compares. Every other kind, and a type in
+    no kind, is answered ``not_a_proportion_metric``."""
+    return known_kind(metric) == PROPORTION
 
 
 def _rate(converted: int, users: int) -> Optional[float]:

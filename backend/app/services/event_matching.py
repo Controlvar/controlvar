@@ -58,6 +58,7 @@ from sqlalchemy.orm import Session
 from backend.app.models.assignment import Assignment
 from backend.app.models.event import Event, EventType
 from backend.app.models.experiment import MAX_CONVERSION_WINDOW_HOURS
+from backend.app.services.metric_kinds import analysis_event_name
 
 logger = logging.getLogger(__name__)
 
@@ -110,8 +111,12 @@ def metric_events(metric: Any) -> Optional[MetricEvents]:
     ``conversion_event_filter("")`` both select: an experiment's results read
     it for a metric with an empty event name, and for no metric at all.  The
     legacy events have no window.
+
+    The name is read through ``metric_kinds.analysis_event_name``, which
+    raises for a ratio or a funnel (their events are not one name) and for a
+    type in no kind, rather than answer ``None`` and so the legacy events.
     """
-    name = getattr(metric, "event_name", None) if metric is not None else None
+    name = analysis_event_name(metric)
     if not name:
         return None
     return MetricEvents(name, getattr(metric, "conversion_window_hours", None))

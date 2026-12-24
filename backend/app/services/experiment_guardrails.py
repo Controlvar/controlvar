@@ -92,8 +92,13 @@ from backend.app.services.guardrail_check import (
     check_mean_arms,
 )
 from backend.app.services.mean_arms import prepare_mean_arms
+from backend.app.services.metric_kinds import (
+    MEAN,
+    analysed_as_mean,
+    kind_of_type,
+    single_event_name,
+)
 from backend.app.services.sufficient_stats_analysis import (
-    MEAN_METRIC_TYPES,
     BinomialVariant,
     metric_type_name,
 )
@@ -365,7 +370,9 @@ def alert_text(
             f"“{experiment_name}”: "
             + _not_measured_sentence(reason, reading, event_name, min_users)
         )
-    if metric_type in MEAN_METRIC_TYPES and reading:
+    # A reading exists only for a metric the check classified (``measure``),
+    # so the type is one ``kind_of_type`` knows.
+    if reading and kind_of_type(metric_type) == MEAN:
         text_ += (
             " Users, and the largest single user's share of the group's total: "
             + ", ".join(
@@ -572,7 +579,10 @@ def measure(
     current_time: datetime,
 ) -> Tuple[GuardrailCheck, Optional[datetime]]:
     """The guardrail's check on the arms as the results read them, and the
-    newest matching event it was given."""
+    newest matching event it was given. The metric is classified before its
+    events are read: a kind that is neither a mean nor a proportion raises
+    ``MetricKindRefused``, and the pass records it as ``check_failed``."""
+    as_mean = analysed_as_mean(metric)
     analysis = AnalysisService(db)
     rows = analysis.calculate_metric_results(experiment, metric)["variant_results"]
     newest = newest_event_at(db, experiment.id, metric, current_time)
@@ -583,7 +593,7 @@ def measure(
         "newest_event_at": newest,
         "now": current_time,
     }
-    if metric_type_name(metric) in MEAN_METRIC_TYPES:
+    if as_mean:
         check = check_mean_arms(
             prepare_mean_arms(analysis, experiment, metric, rows), **settings
         )
@@ -642,7 +652,7 @@ def _check_and_record(
         check.state == BREACHED
         and guardrail.action == "pause"
         and guardrail.acted_at is None
-        and metric_type_name(metric) not in MEAN_METRIC_TYPES
+        and not analysed_as_mean(metric)
     )
     if acts:
         # The experiment's row again, for update: a person may have changed
@@ -782,7 +792,7 @@ def _record(
             "message": alert_text(
                 experiment_name=experiment.name,
                 metric_name=metric.name,
-                event_name=metric.event_name,
+                event_name=single_event_name(metric),
                 metric_type=metric_type_name(metric),
                 state=state,
                 reason=reason,
