@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tests/personas/agent/findings.schema.json",
+  "title": "One finding of a candidate session (findings/F-<n>.json)",
+  "description": "One finding per file. The session writes every field but `gate`; reproduce.py refuses a finding that already carries one, then writes the gated copy with `gate` added. `security` is the session's view only: the gate sets gate.security itself and never lowers it (fail closed).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "kind",
+    "title",
+    "oracle_id",
+    "oracle_kind",
+    "candidate",
+    "expected",
+    "base_sha",
+    "failed_on_sha"
+  ],
+  "properties": {
+    "id": {
+      "description": "F-<n>, the file's own name without .json.",
+      "type": "string",
+      "pattern": "^F-[1-9][0-9]{0,3}$"
+    },
+    "kind": {
+      "description": "bug: the product contradicts the cited source. question: no source decides it.",
+      "enum": ["bug", "question"]
+    },
+    "title": {"type": "string", "minLength": 1, "maxLength": 200},
+    "oracle_id": {
+      "description": "The id of the oracle the candidate fails at, as its helper call names it.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$"
+    },
+    "oracle_kind": {
+      "enum": [
+        "api_state",
+        "api_refused",
+        "ui_matches_api",
+        "count_delta",
+        "hash_vector",
+        "audit_entry",
+        "text_exact",
+        "network_allowlist"
+      ]
+    },
+    "candidate": {
+      "description": "The candidate test's file name in the session's candidates/ directory: <n>.candidate.ts.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$"
+    },
+    "expected": {
+      "description": "The expected value, exactly as the cited source states it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "source": {
+      "description": "Where the expected value is stated: a page under the docs root and the anchor of its section.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "anchor"],
+      "properties": {
+        "path": {"type": "string", "pattern": "^(?!.*\\.\\.)[A-Za-z0-9_][A-Za-z0-9_./-]{0,199}\\.md$"},
+        "anchor": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,119}$"}
+      }
+    },
+    "base_sha": {
+      "description": "The commit the session's stack was built from.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "failed_on_sha": {
+      "description": "The commit the session saw the candidate fail on.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "security": {
+      "description": "The session's view. The gate's own is gate.security.",
+      "type": "boolean"
+    },
+    "gate": {"$ref": "#/$defs/gate"}
+  },
+  "$defs": {
+    "gate": {
+      "description": "Written by reproduce.py only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdict", "line", "security", "route", "kind", "gated_sha", "reporters"],
+      "properties": {
+        "verdict": {"enum": ["REPRODUCED", "NOT_REPRODUCED", "FLAKY", "BROKEN_REPRO", "NO_CANDIDATE"]},
+        "line": {"type": "string"},
+        "red_line": {"type": ["string", "null"]},
+        "security": {"type": "boolean"},
+        "route": {"enum": ["private-triage", "triage"]},
+        "kind": {"enum": ["bug", "question"]},
+        "kind_reason": {"type": ["string", "null"]},
+        "gated_sha": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40}$"},
+        "reporters": {"type": "array", "items": {"type": "string", "pattern": "^F-[1-9][0-9]{0,3}$"}, "minItems": 1}
+      }
+    }
+  }
+}

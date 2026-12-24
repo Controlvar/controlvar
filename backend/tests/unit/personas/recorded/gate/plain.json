@@ -1,0 +1,85 @@
+{
+  "errors": [],
+  "stats": {
+    "duration": 242.09600000000003,
+    "expected": 0,
+    "flaky": 0,
+    "skipped": 0,
+    "startTime": "2026-12-19T08:19:54.062Z",
+    "unexpected": 1
+  },
+  "suites": [
+    {
+      "column": 0,
+      "file": "1.candidate.ts",
+      "line": 0,
+      "specs": [
+        {
+          "column": 1,
+          "file": "1.candidate.ts",
+          "id": "3e946792df57096ee367-707004d73e36697104fe",
+          "line": 3,
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "candidates",
+              "projectName": "candidates",
+              "results": [
+                {
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "contentType": "text/markdown",
+                      "name": "error-context",
+                      "path": "/work/session/test-results/1.candidate.ts-shape-a-plain-error-candidates/error-context.md"
+                    }
+                  ],
+                  "duration": 2,
+                  "error": {
+                    "location": {
+                      "column": 9,
+                      "file": "/work/session/shapes/plain/1.candidate.ts",
+                      "line": 5
+                    },
+                    "message": "Error: boom",
+                    "snippet": " \u001b[90m 3 |\u001b[39m test(\u001b[32m\"shape: a plain error\"\u001b[39m\u001b[33m,\u001b[39m \u001b[36masync\u001b[39m () \u001b[33m=>\u001b[39m {\n \u001b[90m 4 |\u001b[39m   expect(\u001b[35m1\u001b[39m)\u001b[33m.\u001b[39mtoBe(\u001b[35m1\u001b[39m)\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 5 |\u001b[39m   \u001b[36mthrow\u001b[39m \u001b[36mnew\u001b[39m \u001b[33mError\u001b[39m(\u001b[32m\"boom\"\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m   |\u001b[39m         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 6 |\u001b[39m })\u001b[33m;\u001b[39m\n \u001b[90m 7 |\u001b[39m",
+                    "stack": "Error: boom\n    at /work/session/shapes/plain/1.candidate.ts:5:9"
+                  },
+                  "errorLocation": {
+                    "column": 9,
+                    "file": "/work/session/shapes/plain/1.candidate.ts",
+                    "line": 5
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "column": 9,
+                        "file": "/work/session/shapes/plain/1.candidate.ts",
+                        "line": 5
+                      },
+                      "message": "Error: boom\n\n  3 | test(\"shape: a plain error\", async () => {\n  4 |   expect(1).toBe(1);\n> 5 |   throw new Error(\"boom\");\n    |         ^\n  6 | });\n  7 |\n    at /work/session/shapes/plain/1.candidate.ts:5:9"
+                    }
+                  ],
+                  "parallelIndex": 0,
+                  "retry": 0,
+                  "startTime": "2026-12-19T08:19:54.280Z",
+                  "status": "failed",
+                  "stderr": [],
+                  "stdout": [],
+                  "workerIndex": 0
+                }
+              ],
+              "status": "unexpected",
+              "timeout": 5000
+            }
+          ],
+          "title": "shape: a plain error"
+        }
+      ],
+      "title": "1.candidate.ts"
+    }
+  ]
+}

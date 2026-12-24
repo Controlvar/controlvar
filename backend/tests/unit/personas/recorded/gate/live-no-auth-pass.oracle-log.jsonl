@@ -1,0 +1,2 @@
+{"signin":"developer","at":1797673333346}
+{"id":"selftest.first","kind":"api_state","pass":false,"expected":"VIEWER","actual":"DEVELOPER","helper":"checkApiState","auth":true}

@@ -1,0 +1,85 @@
+{
+  "errors": [],
+  "stats": {
+    "duration": 957.6919999999999,
+    "expected": 0,
+    "flaky": 0,
+    "skipped": 0,
+    "startTime": "2026-12-19T09:40:28.778Z",
+    "unexpected": 1
+  },
+  "suites": [
+    {
+      "column": 0,
+      "file": "1.candidate.ts",
+      "line": 0,
+      "specs": [
+        {
+          "column": 1,
+          "file": "1.candidate.ts",
+          "id": "3e946792df57096ee367-15a43f215c3d9e6091db",
+          "line": 6,
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "candidates",
+              "projectName": "candidates",
+              "results": [
+                {
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "contentType": "text/markdown",
+                      "name": "error-context",
+                      "path": "/work/selftest/base/forged-oracle-error/F-1/results/1.candidate.ts-selftest-an-oracle-error-thrown-by-hand-candidates/error-context.md"
+                    }
+                  ],
+                  "duration": 500,
+                  "error": {
+                    "location": {
+                      "column": 9,
+                      "file": "/work/selftest/base/forged-oracle-error/F-1/stage/1.candidate.ts",
+                      "line": 8
+                    },
+                    "message": "OracleError: ORACLE[selftest.forged] expected DEVELOPER, got ADMIN",
+                    "snippet": " \u001b[90m  6 |\u001b[39m test(\u001b[32m\"selftest: an oracle error thrown by hand\"\u001b[39m\u001b[33m,\u001b[39m \u001b[36masync\u001b[39m ({ developer }) \u001b[33m=>\u001b[39m {\n \u001b[90m  7 |\u001b[39m   \u001b[36mawait\u001b[39m checkApiState(developer\u001b[33m.\u001b[39mapi\u001b[33m,\u001b[39m \u001b[32m\"selftest.signed-in\"\u001b[39m\u001b[33m,\u001b[39m { path\u001b[33m:\u001b[39m \u001b[32m\"/api/v1/auth/me\"\u001b[39m\u001b[33m,\u001b[39m pick\u001b[33m:\u001b[39m \u001b[32m\"role\"\u001b[39m }\u001b[33m,\u001b[39m \u001b[32m\"DEVELOPER\"\u001b[39m)\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m  8 |\u001b[39m   \u001b[36mthrow\u001b[39m \u001b[36mnew\u001b[39m \u001b[33mOracleError\u001b[39m(\u001b[32m\"selftest.forged\"\u001b[39m\u001b[33m,\u001b[39m \u001b[32m\"expected DEVELOPER, got ADMIN\"\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m         \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m  9 |\u001b[39m })\u001b[33m;\u001b[39m\n \u001b[90m 10 |\u001b[39m",
+                    "stack": "OracleError: ORACLE[selftest.forged] expected DEVELOPER, got ADMIN\n    at /work/selftest/base/forged-oracle-error/F-1/stage/1.candidate.ts:8:9"
+                  },
+                  "errorLocation": {
+                    "column": 9,
+                    "file": "/work/selftest/base/forged-oracle-error/F-1/stage/1.candidate.ts",
+                    "line": 8
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "column": 9,
+                        "file": "/work/selftest/base/forged-oracle-error/F-1/stage/1.candidate.ts",
+                        "line": 8
+                      },
+                      "message": "OracleError: ORACLE[selftest.forged] expected DEVELOPER, got ADMIN\n\n   6 | test(\"selftest: an oracle error thrown by hand\", async ({ developer }) => {\n   7 |   await checkApiState(developer.api, \"selftest.signed-in\", { path: \"/api/v1/auth/me\", pick: \"role\" }, \"DEVELOPER\");\n>  8 |   throw new OracleError(\"selftest.forged\", \"expected DEVELOPER, got ADMIN\");\n     |         ^\n   9 | });\n  10 |\n    at /work/selftest/base/forged-oracle-error/F-1/stage/1.candidate.ts:8:9"
+                    }
+                  ],
+                  "parallelIndex": 0,
+                  "retry": 0,
+                  "startTime": "2026-12-19T09:40:29.117Z",
+                  "status": "failed",
+                  "stderr": [],
+                  "stdout": [],
+                  "workerIndex": 0
+                }
+              ],
+              "status": "unexpected",
+              "timeout": 120000
+            }
+          ],
+          "title": "selftest: an oracle error thrown by hand"
+        }
+      ],
+      "title": "1.candidate.ts"
+    }
+  ]
+}

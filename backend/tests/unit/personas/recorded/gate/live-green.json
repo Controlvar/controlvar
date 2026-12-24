@@ -1,0 +1,55 @@
+{
+  "errors": [],
+  "stats": {
+    "duration": 1119.5430000000001,
+    "expected": 1,
+    "flaky": 0,
+    "skipped": 0,
+    "startTime": "2026-12-19T09:38:53.139Z",
+    "unexpected": 0
+  },
+  "suites": [
+    {
+      "column": 0,
+      "file": "1.candidate.ts",
+      "line": 0,
+      "specs": [
+        {
+          "column": 1,
+          "file": "1.candidate.ts",
+          "id": "3e946792df57096ee367-c482915ef85de7d99eba",
+          "line": 4,
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "candidates",
+              "projectName": "candidates",
+              "results": [
+                {
+                  "annotations": [],
+                  "attachments": [],
+                  "duration": 640,
+                  "errors": [],
+                  "parallelIndex": 0,
+                  "retry": 0,
+                  "startTime": "2026-12-19T09:38:53.497Z",
+                  "status": "passed",
+                  "stderr": [],
+                  "stdout": [],
+                  "workerIndex": 0
+                }
+              ],
+              "status": "expected",
+              "timeout": 120000
+            }
+          ],
+          "title": "selftest: the developer's email is the seeded one"
+        }
+      ],
+      "title": "1.candidate.ts"
+    }
+  ]
+}

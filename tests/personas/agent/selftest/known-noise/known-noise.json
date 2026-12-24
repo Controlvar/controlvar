@@ -1,0 +1,5 @@
+{
+  "entries": [
+    {"issue": 1, "kind": "console", "match": "selftest: a message no page prints"}
+  ]
+}

@@ -1,0 +1,85 @@
+{
+  "errors": [],
+  "stats": {
+    "duration": 10987.318,
+    "expected": 0,
+    "flaky": 0,
+    "skipped": 0,
+    "startTime": "2026-12-19T09:43:51.125Z",
+    "unexpected": 1
+  },
+  "suites": [
+    {
+      "column": 0,
+      "file": "1.candidate.ts",
+      "line": 0,
+      "specs": [
+        {
+          "column": 1,
+          "file": "1.candidate.ts",
+          "id": "3e946792df57096ee367-a906a2a0c98ab7dd1f9a",
+          "line": 4,
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "candidates",
+              "projectName": "candidates",
+              "results": [
+                {
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "contentType": "text/markdown",
+                      "name": "error-context",
+                      "path": "/work/selftest/base/wrong-expectation/F-1/results/1.candidate.ts-selftest-th-3e2df--is-expected-to-be-an-admin-candidates/error-context.md"
+                    }
+                  ],
+                  "duration": 10457,
+                  "error": {
+                    "location": {
+                      "column": 11,
+                      "file": "/work/repo/frontend/tests/e2e/oracles/oracle.ts",
+                      "line": 244
+                    },
+                    "message": "OracleError: ORACLE[selftest.wrong] expected ADMIN, got DEVELOPER",
+                    "snippet": "\u001b[90m   at \u001b[39m../../../../../repo/frontend/tests/e2e/oracles/oracle.ts:244\n\n \u001b[90m 242 |\u001b[39m   writeLogLine({ id\u001b[33m,\u001b[39m kind\u001b[33m,\u001b[39m pass\u001b[33m,\u001b[39m expected\u001b[33m:\u001b[39m brief(expected)\u001b[33m,\u001b[39m actual\u001b[33m:\u001b[39m brief(actual)\u001b[33m,\u001b[39m helper\u001b[33m,\u001b[39m \u001b[33m...\u001b[39m(auth \u001b[33m?\u001b[39m { auth } \u001b[33m:\u001b[39m {}) })\u001b[33m;\u001b[39m\n \u001b[90m 243 |\u001b[39m   \u001b[36mif\u001b[39m (\u001b[33m!\u001b[39mpass) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 244 |\u001b[39m     \u001b[36mthrow\u001b[39m \u001b[36mnew\u001b[39m \u001b[33mOracleError\u001b[39m(id\u001b[33m,\u001b[39m \u001b[32m`expected ${brief(expected)}, got ${brief(actual)}`\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m           \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 245 |\u001b[39m   }\n \u001b[90m 246 |\u001b[39m }\n \u001b[90m 247 |\u001b[39m",
+                    "stack": "OracleError: ORACLE[selftest.wrong] expected ADMIN, got DEVELOPER\n    at decideAs (/work/repo/frontend/tests/e2e/oracles/oracle.ts:244:11)\n    at checkApiState (/work/repo/frontend/tests/e2e/oracles/oracle.ts:254:3)\n    at /work/selftest/base/wrong-expectation/F-1/stage/1.candidate.ts:6:3"
+                  },
+                  "errorLocation": {
+                    "column": 11,
+                    "file": "/work/repo/frontend/tests/e2e/oracles/oracle.ts",
+                    "line": 244
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "column": 11,
+                        "file": "/work/repo/frontend/tests/e2e/oracles/oracle.ts",
+                        "line": 244
+                      },
+                      "message": "OracleError: ORACLE[selftest.wrong] expected ADMIN, got DEVELOPER\n\n   at ../../../../../repo/frontend/tests/e2e/oracles/oracle.ts:244\n\n  242 |   writeLogLine({ id, kind, pass, expected: brief(expected), actual: brief(actual), helper, ...(auth ? { auth } : {}) });\n  243 |   if (!pass) {\n> 244 |     throw new OracleError(id, `expected ${brief(expected)}, got ${brief(actual)}`);\n      |           ^\n  245 |   }\n  246 | }\n  247 |\n    at decideAs (/work/repo/frontend/tests/e2e/oracles/oracle.ts:244:11)\n    at checkApiState (/work/repo/frontend/tests/e2e/oracles/oracle.ts:254:3)\n    at /work/selftest/base/wrong-expectation/F-1/stage/1.candidate.ts:6:3"
+                    }
+                  ],
+                  "parallelIndex": 0,
+                  "retry": 0,
+                  "startTime": "2026-12-19T09:43:51.513Z",
+                  "status": "failed",
+                  "stderr": [],
+                  "stdout": [],
+                  "workerIndex": 0
+                }
+              ],
+              "status": "unexpected",
+              "timeout": 120000
+            }
+          ],
+          "title": "selftest: the developer is expected to be an admin"
+        }
+      ],
+      "title": "1.candidate.ts"
+    }
+  ]
+}

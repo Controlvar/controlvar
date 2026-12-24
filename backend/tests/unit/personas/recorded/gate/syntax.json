@@ -1,0 +1,27 @@
+{
+  "errors": [
+    {
+      "location": {
+        "column": 13,
+        "file": "/work/session/shapes/syntax/1.candidate.ts",
+        "line": 4
+      },
+      "message": "SyntaxError: /work/session/shapes/syntax/1.candidate.ts: Unexpected token (4:12)",
+      "snippet": "\u001b[90m   at \u001b[39m1.candidate.ts:4\n\n \u001b[90m 2 |\u001b[39m\n \u001b[90m 3 |\u001b[39m test(\u001b[32m\"shape: does not compile\"\u001b[39m\u001b[33m,\u001b[39m \u001b[36masync\u001b[39m () \u001b[33m=>\u001b[39m {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 4 |\u001b[39m   \u001b[36mconst\u001b[39m x \u001b[33m=\u001b[39m \u001b[33m;\u001b[39m\n \u001b[90m   |\u001b[39m             \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 5 |\u001b[39m })\u001b[33m;\u001b[39m\n \u001b[90m 6 |\u001b[39m",
+      "stack": "SyntaxError: /work/session/shapes/syntax/1.candidate.ts: Unexpected token (4:12)"
+    },
+    {
+      "message": "Error: No tests found",
+      "stack": "Error: No tests found"
+    }
+  ],
+  "stats": {
+    "duration": 32.14700000000002,
+    "expected": 0,
+    "flaky": 0,
+    "skipped": 0,
+    "startTime": "2026-12-19T08:19:57.348Z",
+    "unexpected": 0
+  },
+  "suites": []
+}
