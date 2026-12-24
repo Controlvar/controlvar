@@ -248,13 +248,28 @@ def resolve(routes, method: str, path: str):
 #: Fills a convertor takes that no fixed segment is: a number and a uuid.
 CONVERTOR_FILLS = {"0", "00000000-0000-0000-0000-000000000000"}
 
+#: The API route of each row whose route takes the rest of the path: a user id
+#: may hold "/" on the server. The relay's row keeps ``{user_id}``, one plain
+#: segment, and refuses an id holding a slash (NOT_FORWARDED). Every other row
+#: is its route's own template.
+ROUTE_OF_ROW = {
+    "/api/v1/feature-flags/user/{user_id}": "/api/v1/feature-flags/user/{user_id:path}",
+    "/api/v1/tracking/assignments/{user_id}": "/api/v1/tracking/assignments/{user_id:path}",
+}
+
 
 def overlaps(
-    rows: List[Row], refused: Dict[Tuple[str, str], Set[str]], routes
+    rows: List[Row],
+    refused: Dict[Tuple[str, str], Set[str]],
+    routes,
+    route_of_row: Dict[str, str] | None = None,
 ) -> List[str]:
     """Each fill of a row's ``{name}`` with a fixed segment of the API's
     routes, a number or a uuid, that the API answers with another route than
-    the row's own, except the names the relay refuses on that row."""
+    the row's own, except the names the relay refuses on that row. A row's own
+    route is the one whose template is the row's, or the one
+    *route_of_row* names for it."""
+    route_of_row = route_of_row or {}
     segments = {
         part
         for template, _, _ in routes
@@ -263,10 +278,11 @@ def overlaps(
     } | CONVERTOR_FILLS
     problems = []
     for method, template, _ in rows:
+        route = route_of_row.get(template, template)
         own = resolve(
             routes, method, re.sub(r"\{[^}]+\}", "relay-probe-name", template)
         )
-        if own != template:
+        if own != route:
             problems.append(f"{method} {template} resolves to {own}")
             continue
         if "{" not in template:
@@ -274,7 +290,7 @@ def overlaps(
         for segment in sorted(segments - refused.get((method, template), set())):
             filled = re.sub(r"\{[^}]+\}", segment, template)
             reached = resolve(routes, method, filled)
-            if reached != template:
+            if reached != route:
                 problems.append(f"{method} {filled} reaches {reached}")
     return problems
 
@@ -288,12 +304,13 @@ def test_no_row_reaches_another_route_of_the_api():
     assert len(routes) > 100, "the route scan found almost nothing"
     rows = table()
     refused = not_names(TABLE.read_text(encoding="utf-8"))
-    assert overlaps(rows, refused, routes) == []
+    assert overlaps(rows, refused, routes, ROUTE_OF_ROW) == []
     stale = [
         (method, template, name)
         for (method, template), names in refused.items()
         for name in sorted(names)
-        if resolve(routes, method, re.sub(r"\{[^}]+\}", name, template)) == template
+        if resolve(routes, method, re.sub(r"\{[^}]+\}", name, template))
+        == ROUTE_OF_ROW.get(template, template)
     ]
     assert stale == []
 
@@ -336,6 +353,28 @@ def test_a_planted_overlap_through_a_convertor_is_found():
         "POST /api/v1/feature-flags/evaluate/0 reaches /api/v1/feature-flags/evaluate/{n:int}",
         "GET /api/v1/feature-flags/user/00000000-0000-0000-0000-000000000000 reaches"
         " /api/v1/feature-flags/user/{flag_id:uuid}",
+    ]
+
+
+def test_a_planted_overlap_before_a_route_that_takes_the_rest_of_the_path_is_found():
+    """A row whose route takes the rest of the path is matched to that route
+    only through ``ROUTE_OF_ROW``, by its template text, and a route
+    registered before it that shares its shape is still reported."""
+    from starlette.routing import compile_path
+
+    planted = [
+        ("/api/v1/feature-flags/user/history", {"GET"}),
+        ("/api/v1/feature-flags/user/{user_id:path}", {"GET"}),
+    ]
+    routes = [(path, compile_path(path)[0], methods) for path, methods in planted]
+    rows = [("GET", "/api/v1/feature-flags/user/{user_id}", "answer")]
+    assert overlaps(rows, {}, routes, ROUTE_OF_ROW) == [
+        "GET /api/v1/feature-flags/user/history reaches /api/v1/feature-flags/user/history"
+    ]
+    # Without the mapping the row's own route is not taken for it.
+    assert overlaps(rows, {}, routes) == [
+        "GET /api/v1/feature-flags/user/{user_id} resolves to"
+        " /api/v1/feature-flags/user/{user_id:path}"
     ]
 
 

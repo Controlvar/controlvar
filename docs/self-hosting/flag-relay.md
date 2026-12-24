@@ -282,6 +282,7 @@ When `RELAY_DATA_DIR` is not set it says so when it starts:
 |---|---|
 | `400` `Invalid host header` on every request | The server answers only on its own host: set `RELAY_SERVER_HOST` ([The Host header](#the-host-header)). |
 | `404` `The flag relay does not answer or forward this path. Send it to the Controlvar server.` | The path is not in the table, or not with that method: send it to the server. |
+| `404` `The flag relay does not answer or forward this path. Send it to the Controlvar server.` for a user id that holds `/` | The relay passes on no path segment that holds a slash, encoded or not, so it refuses `GET /api/v1/feature-flags/user/{user_id}` and `GET /api/v1/tracking/assignments/{user_id}` for that id. Ask the server for that user, or ask the relay for each flag with `GET /api/v1/feature-flags/evaluate/{flag_key}?user_id=`, which takes the id in the query. |
 | `413` `Request body larger than 5242880 bytes` | Send less than 5 MiB in one request, as to the server. |
 | `502` `The flag relay could not reach the Controlvar server. Nothing was sent.` | Nothing reached the server: it is down, or `CONTROLVAR_API_URL` is wrong. Sending the request again is safe. |
 | `502` `The Controlvar server's answer is larger than 8388608 bytes, the most the flag relay passes on.` | Ask the server for less, or ask it directly. |

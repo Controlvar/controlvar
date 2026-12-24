@@ -855,6 +855,9 @@ class TestRateLimitConfig:
             "/api/v1/tracking/assignments/user-1",
             "/api/v1/feature-flags/evaluate/my-flag",
             "/api/v1/feature-flags/user/user-1",
+            # A user id holding "/" (the server decodes %2F before this runs).
+            "/api/v1/tracking/assignments/team/x",
+            "/api/v1/feature-flags/user/team/x",
         ]:
             limit, window = resolve_rate_limit(path)
             assert limit >= default_limit, (
@@ -1010,6 +1013,10 @@ class TestSdkRateLimitIsPerPath:
         [
             ("/api/v1/feature-flags/evaluate/a", "/api/v1/feature-flags/evaluate/b"),
             ("/api/v1/feature-flags/user/u1", "/api/v1/feature-flags/user/u2"),
+            (
+                "/api/v1/feature-flags/user/team/u1",
+                "/api/v1/feature-flags/user/team/u2",
+            ),
         ],
     )
     def test_sdk_paths_with_different_ids_are_counted_separately(self, first, second):

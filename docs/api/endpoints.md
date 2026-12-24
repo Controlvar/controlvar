@@ -1202,6 +1202,9 @@ archiving a library metric changes no experiment: each keeps its copy.
 - **Headers**: X-API-Key: {api_key}
 - **Path Parameters**:
   - user_id: string, 1 to 255 characters
+- **The user id in the path**: percent-encode it (`team/42` is `team%2F42`); the SDKs do.
+  Everything after `/user/` is the id, so `/user/team/42` also asks for `team/42`, and a
+  trailing slash is part of the id. An empty id answers 422.
 - **Query Parameters**:
   - context: object (optional), URL-encoded JSON; at most 8,192 bytes and 10 levels deep
     ([Targeting Context Limits](#targeting-context-limits))
@@ -1637,6 +1640,10 @@ A 422 names positions and fields, never the ids that were sent.
 - **Headers**: X-API-Key: {api_key}
 - **Path Parameters**:
   - user_id: string
+- **The user id in the path**: percent-encode it (`team/42` is `team%2F42`); the SDKs do.
+  Everything after `/assignments/` is the id, so `/assignments/team/42` also asks for
+  `team/42`, and a trailing slash is part of the id. An empty id answers 422. An id with no
+  assignments answers `[]`.
 - **Query Parameters**:
   - active_only: boolean (default: true). `false` also lists ended experiments'
     assignments, but none of an experiment whose assignments were deleted by age

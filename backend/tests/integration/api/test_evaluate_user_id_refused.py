@@ -8,7 +8,10 @@ nothing is evaluated or recorded. A NUL in the id is refused the same way.
 
 An empty id answers 422 on GET evaluate as it always did on POST. GET used to
 answer 200 and, with a production key, record the evaluation under the empty
-id.
+id. It answers 422 at the path on ``GET /user/`` and
+``GET /tracking/assignments/`` too, whose id is the rest of the path (a user id
+may hold "/"): the first used to be redirected to another route, the second
+answered 404.
 
 Over the real routes and a real database, with real keys and
 ``deps.get_api_key`` not replaced.
@@ -203,12 +206,13 @@ def test_the_422_comes_before_an_unknown_flag_key(client, keys, route):
     assert response.json() == _too_long(WHERE[route])
 
 
-@pytest.mark.parametrize("route", ["get", "post"])
+@pytest.mark.parametrize("route", ROUTES)
 @pytest.mark.parametrize("environment", ENVIRONMENTS)
 def test_an_empty_id_answers_422_and_nothing_is_recorded(
     client, keys, db_session, flag, route, environment
 ):
-    """GET answered 200 and, with a production key, recorded two rows."""
+    """GET evaluate answered 200 and, with a production key, recorded two
+    rows; ``/user/`` was redirected to ``/user``, another route."""
     assert _recorded(db_session, flag) == 0
     response = _call(client, keys, environment, route, flag.key, "")
     assert response.status_code == 422, response.text
@@ -224,9 +228,20 @@ def test_an_empty_id_is_refused_before_an_unknown_flag_key(client, keys, route):
     assert response.json() == _too_short(WHERE[route])
 
 
-@pytest.mark.parametrize("route", ["get", "post"])
+@pytest.mark.parametrize("route", ROUTES)
 def test_an_empty_id_without_a_key_answers_401(client, keys, flag, route):
     assert _call(client, keys, "none", route, flag.key, "").status_code == 401
+
+
+ASSIGNMENTS = "/api/v1/tracking/assignments/"
+
+
+def test_an_empty_assignments_id_answers_422_and_401_without_a_key(client, keys):
+    """It answered 404: no route took ``/tracking/assignments/``."""
+    response = client.get(ASSIGNMENTS, headers=keys["production"])
+    assert response.status_code == 422, response.text
+    assert response.json() == _too_short("path")
+    assert client.get(ASSIGNMENTS, headers=keys["none"]).status_code == 401
 
 
 @pytest.mark.parametrize("route", ["get", "post"])

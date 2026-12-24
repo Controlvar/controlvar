@@ -1891,8 +1891,46 @@ by = [
 ]
 
 [[unit]]
+text = "The user id in the path: percent-encode it (team/42 is team%2F42); the SDKs do."
+by = [
+    "test:sdk/js/__tests__/client.test.ts::sends a user id holding a slash as one encoded segment",
+    "test:sdk/js/__tests__/client.test.ts::fetchAssignments sends a user id holding a slash as one encoded segment",
+    "test:sdk/python/tests/test_client.py::TestGetAllFlags::test_a_user_id_holding_a_slash_is_one_encoded_segment",
+    "test:sdk/python/tests/test_client.py::TestAssignmentsAndCache::test_get_assignments_sends_a_user_id_holding_a_slash_as_one_encoded_segment",
+    "test:backend/tests/integration/api/test_plain_key_answers_for_any_user_id.py::test_an_id_holding_a_slash_is_answered_by_the_per_user_routes_as_by_assign_and_evaluate",
+]
+count = 2
+
+[[unit]]
+text = "Everything after /user/ is the id, so /user/team/42 also asks for team/42, and a trailing slash is part of the id."
+by = [
+    "test:backend/tests/unit/api/test_user_id_with_a_slash.py::test_an_id_holding_a_slash_reaches_the_handler_in_full",
+    "test:backend/tests/unit/api/test_user_id_with_a_slash.py::test_a_trailing_slash_is_part_of_the_id",
+]
+
+[[unit]]
+text = "An empty id answers 422."
+by = [
+    "test:backend/tests/integration/api/test_evaluate_user_id_refused.py::test_an_empty_id_answers_422_and_nothing_is_recorded",
+    "test:backend/tests/integration/api/test_evaluate_user_id_refused.py::test_an_empty_assignments_id_answers_422_and_401_without_a_key",
+    "test:backend/tests/unit/api/test_user_id_with_a_slash.py::test_an_empty_id_answers_422_and_no_handler_runs",
+]
+count = 2
+
+[[unit]]
 text = "user_id: string"
 by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot"]
+
+[[unit]]
+text = "Everything after /assignments/ is the id, so /assignments/team/42 also asks for team/42, and a trailing slash is part of the id."
+by = [
+    "test:backend/tests/unit/api/test_user_id_with_a_slash.py::test_an_id_holding_a_slash_reaches_the_handler_in_full",
+    "test:backend/tests/unit/api/test_user_id_with_a_slash.py::test_a_trailing_slash_is_part_of_the_id",
+]
+
+[[unit]]
+text = "An id with no assignments answers []."
+by = ["test:backend/tests/integration/api/test_plain_key_answers_for_any_user_id.py::test_assign_and_the_assignments_list_answer_for_any_user_id"]
 
 [[unit]]
 text = "context: object (optional), URL-encoded JSON; at most 8,192 bytes and 10 levels deep (Targeting Context Limits)"

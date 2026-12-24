@@ -41,12 +41,12 @@ ROUTES = {
     ("POST", "/api/v1/tracking/track"),
     ("POST", "/api/v1/tracking/events"),
     ("POST", "/api/v1/tracking/batch"),
-    ("GET", "/api/v1/tracking/assignments/{user_id}"),
+    ("GET", "/api/v1/tracking/assignments/{user_id:path}"),
     ("POST", "/api/v1/tracking/errors"),
     ("POST", "/api/v1/tracking/errors/batch"),
     ("GET", "/api/v1/feature-flags/evaluate/{flag_key}"),
     ("POST", "/api/v1/feature-flags/evaluate/{flag_key}"),
-    ("GET", "/api/v1/feature-flags/user/{user_id}"),
+    ("GET", "/api/v1/feature-flags/user/{user_id:path}"),
 }
 
 

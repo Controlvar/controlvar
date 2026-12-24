@@ -1415,7 +1415,10 @@ def track_batch_one(request: EventBatchRequest, db: Session) -> EventBatchRespon
 
 
 @router.get(
-    "/assignments/{user_id}",
+    # ``:path``: the id is everything after ``/assignments/``, slashes included
+    # (``%2F`` is decoded before routing); ``min_length=1`` refuses the empty
+    # id the converter would otherwise take.
+    "/assignments/{user_id:path}",
     response_model=List[Dict[str, Any]],
     summary="Get user's experiment assignments",
     response_description="Returns all active experiment assignments for a user",
@@ -1423,7 +1426,9 @@ def track_batch_one(request: EventBatchRequest, db: Session) -> EventBatchRespon
 async def get_user_assignments(
     http_request: Request,
     user_id: Annotated[
-        str, Path(description="ID of the user"), storable_text_param("user_id")
+        str,
+        Path(min_length=1, description="ID of the user"),
+        storable_text_param("user_id"),
     ],
     db: Session = Depends(deps.get_db),
     api_key_info: Dict[str, Any] = Depends(deps.get_api_key),
@@ -1440,11 +1445,11 @@ async def get_user_assignments(
     **Authentication**: Requires a valid API key in the X-API-Key header.
 
     Returns:
-        List[Dict[str, Any]]: List of assignment details for the user
+        List[Dict[str, Any]]: List of assignment details for the user. An id
+        with no assignments answers [].
 
     Raises:
         HTTPException 401: If the API key is invalid
-        HTTPException 404: If user has no assignments
     """
     # Assignments are production's only (#2011).
     refuse_non_production(presented_environment(http_request))

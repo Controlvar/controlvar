@@ -57,7 +57,7 @@ Route = Tuple[str, str]
 ENV_SCOPED = {
     ("GET", "/api/v1/feature-flags/evaluate/{flag_key}"),
     ("POST", "/api/v1/feature-flags/evaluate/{flag_key}"),
-    ("GET", "/api/v1/feature-flags/user/{user_id}"),
+    ("GET", "/api/v1/feature-flags/user/{user_id:path}"),
     ("GET", "/api/v1/sdk/ruleset"),
 }
 PRODUCTION_ONLY = {
@@ -67,7 +67,7 @@ PRODUCTION_ONLY = {
     ("POST", "/api/v1/tracking/track"),
     ("POST", "/api/v1/tracking/events"),
     ("POST", "/api/v1/tracking/batch"),
-    ("GET", "/api/v1/tracking/assignments/{user_id}"),
+    ("GET", "/api/v1/tracking/assignments/{user_id:path}"),
     ("POST", "/api/v1/tracking/visual"),
     ("POST", "/api/v1/tracking/visual/preview"),
 }
@@ -278,7 +278,7 @@ REQUESTS: Dict[Route, Callable[[Made], Tuple[str, Dict[str, Any], Any]]] = {
         {},
         {"user_id": "u-1", "context": {}},
     ),
-    ("GET", "/api/v1/feature-flags/user/{user_id}"): lambda m: (
+    ("GET", "/api/v1/feature-flags/user/{user_id:path}"): lambda m: (
         "/api/v1/feature-flags/user/u-1",
         {},
         None,
@@ -320,7 +320,7 @@ REQUESTS: Dict[Route, Callable[[Made], Tuple[str, Dict[str, Any], Any]]] = {
         {},
         {"events": [_event(m)]},
     ),
-    ("GET", "/api/v1/tracking/assignments/{user_id}"): lambda m: (
+    ("GET", "/api/v1/tracking/assignments/{user_id:path}"): lambda m: (
         f"/api/v1/tracking/assignments/{_user(m)}",
         {},
         None,
@@ -544,7 +544,7 @@ def test_a_scoped_route_records_nothing_for_a_key_outside_production(made, route
 #: modules' own test drives a real one).
 PRODUCTION_STATUS = {
     ("POST", "/api/v1/tracking/visual/preview"): (404, False),
-    ("GET", "/api/v1/tracking/assignments/{user_id}"): (200, False),
+    ("GET", "/api/v1/tracking/assignments/{user_id:path}"): (200, False),
     ("GET", "/api/v1/tracking/split-url/routes"): (200, False),
     ("POST", "/api/v1/tracking/split-url/assign"): (400, False),
 }

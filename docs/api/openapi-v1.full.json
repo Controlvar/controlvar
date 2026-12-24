@@ -33552,6 +33552,7 @@
             "schema": {
               "description": "ID of the user to get flags for",
               "maxLength": 255,
+              "minLength": 1,
               "title": "User Id",
               "type": "string"
             }
@@ -42741,7 +42742,7 @@
     },
     "/api/v1/tracking/assignments/{user_id}": {
       "get": {
-        "description": "Get all experiment assignments for a user.\n\nThis endpoint retrieves all experiment variants assigned to a specific user.\nBy default, it only returns assignments for active experiments.\n\n**Authentication**: Requires a valid API key in the X-API-Key header.\n\nReturns:\n    List[Dict[str, Any]]: List of assignment details for the user\n\nRaises:\n    HTTPException 401: If the API key is invalid\n    HTTPException 404: If user has no assignments",
+        "description": "Get all experiment assignments for a user.\n\nThis endpoint retrieves all experiment variants assigned to a specific user.\nBy default, it only returns assignments for active experiments.\n\n**Authentication**: Requires a valid API key in the X-API-Key header.\n\nReturns:\n    List[Dict[str, Any]]: List of assignment details for the user. An id\n    with no assignments answers [].\n\nRaises:\n    HTTPException 401: If the API key is invalid",
         "operationId": "get_user_assignments_api_v1_tracking_assignments__user_id__get",
         "parameters": [
           {
@@ -42751,6 +42752,7 @@
             "required": true,
             "schema": {
               "description": "ID of the user",
+              "minLength": 1,
               "title": "User Id",
               "type": "string"
             }

@@ -2573,3 +2573,20 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "GET /api/v1/feature-flags/user/{user_id}, GET /api/v1/tracking/assignments/{user_id} | #2583 (user id with a slash) | Not additive: the user id is everything after /user/ (/assignments/), slashes included. An id holding /, sent percent-encoded (team%2F42) as the SDKs send it, answers 200 for that id, where it answered 404 Not Found: the server decodes %2F before routing. A raw trailing / is part of the id: /user/alice/ answers for the id alice/, where a 307 redirected it to /user/alice and so answered for alice; an encoded one, alice%2F, likewise. An empty id (/user/, /assignments/) answers 422 at [\"path\", \"user_id\"], where the first was redirected (307) to another route and the second answered 404. Every other id answers as before, and the responses have the same fields; the flags route still takes at most 255 characters, the / counted, and the assignments route still has no upper bound. Through the flag relay an id holding / still answers 404 (Flag relay). The OpenAPI document changes in both snapshots: each operation's user_id gains minLength: 1, and the assignments operation's description no longer says that an id with no assignments answers 404; it answers [], as it did before."
+by = [
+    "test:backend/tests/unit/api/test_user_id_with_a_slash.py::test_an_id_holding_a_slash_reaches_the_handler_in_full",
+    "test:backend/tests/unit/api/test_user_id_with_a_slash.py::test_a_trailing_slash_is_part_of_the_id",
+    "test:backend/tests/unit/api/test_user_id_with_a_slash.py::test_an_empty_id_answers_422_and_no_handler_runs",
+    "test:backend/tests/unit/api/test_user_id_with_a_slash.py::test_the_flags_route_takes_255_characters_with_the_slash_and_refuses_256",
+    "test:backend/tests/unit/api/test_user_id_with_a_slash.py::test_the_assignments_route_still_has_no_upper_bound",
+    "test:backend/tests/integration/api/test_plain_key_answers_for_any_user_id.py::test_an_id_holding_a_slash_is_answered_by_the_per_user_routes_as_by_assign_and_evaluate",
+    "test:backend/tests/integration/api/test_plain_key_answers_for_any_user_id.py::test_assign_and_the_assignments_list_answer_for_any_user_id",
+    "test:backend/tests/integration/api/test_evaluate_user_id_refused.py::test_an_empty_id_answers_422_and_nothing_is_recorded",
+    "test:backend/tests/integration/api/test_evaluate_user_id_refused.py::test_an_empty_assignments_id_answers_422_and_401_without_a_key",
+    "test:relay/tests/test_paths.py::test_a_name_that_is_not_one_plain_segment_is_not_forwarded",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

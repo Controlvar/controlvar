@@ -54,7 +54,7 @@ ROUTES = [
     ),
     pytest.param(
         "GET",
-        "/api/v1/feature-flags/user/{user_id}",
+        "/api/v1/feature-flags/user/{user_id:path}",
         "user_flags_one",
         {"user_id": "a-user", "context": '{"tier": "pro"}'},
         id="user-flags",

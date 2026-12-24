@@ -101,7 +101,7 @@ ROUTES = [
     pytest.param(
         Route(
             "GET",
-            "/api/v1/tracking/assignments/{user_id}",
+            "/api/v1/tracking/assignments/{user_id:path}",
             tracking,
             "get_user_assignments",
             "user_assignments_one",
