@@ -13,9 +13,19 @@ from backend.app.models.mutual_exclusion_group import (
 from backend.app.services.mutual_exclusion_service import MutualExclusionService
 
 
+def _query() -> MagicMock:
+    """A query mock whose ``options(...)`` is the same query: the experiment
+    reads defer the decision columns (#2598), then filter as before."""
+    query = MagicMock()
+    query.options.return_value = query
+    return query
+
+
 @pytest.fixture
 def mock_db():
-    return MagicMock()
+    db = MagicMock()
+    db.query.return_value = _query()
+    return db
 
 
 @pytest.fixture
@@ -146,7 +156,7 @@ class TestAddExperimentToGroup:
 
         def side_effect(model):
             call_count[0] += 1
-            result = MagicMock()
+            result = _query()
             if model is MutualExclusionGroup or call_count[0] == 1:
                 result.filter.return_value.first.return_value = group
             else:
@@ -260,7 +270,7 @@ class TestSelectExperimentForUser:
 
         def side_effect(model):
             call_count[0] += 1
-            result = MagicMock()
+            result = _query()
             if call_count[0] <= 1:
                 result.filter.return_value.first.return_value = group
             else:
@@ -283,7 +293,7 @@ class TestSelectExperimentForUser:
 
         def side_effect(model):
             call_count[0] += 1
-            result = MagicMock()
+            result = _query()
             if call_count[0] <= 1:
                 result.filter.return_value.first.return_value = group
             else:
@@ -305,7 +315,7 @@ class TestSelectExperimentForUser:
 
         def side_effect(model):
             call_count[0] += 1
-            result = MagicMock()
+            result = _query()
             if call_count[0] <= 1:
                 result.filter.return_value.first.return_value = group
             else:
@@ -334,7 +344,7 @@ class TestSelectExperimentForUser:
 
             def side_effect(model):
                 call_count[0] += 1
-                result = MagicMock()
+                result = _query()
                 if call_count[0] <= 1:
                     result.filter.return_value.first.return_value = group
                 else:
@@ -408,7 +418,7 @@ class TestIsUserEligibleForExperiment:
 
         def side_effect(model):
             call_count[0] += 1
-            result = MagicMock()
+            result = _query()
             if model is Experiment or call_count[0] == 1:
                 result.filter.return_value.first.return_value = mock_exp
             else:
@@ -442,7 +452,7 @@ class TestIsUserEligibleForExperiment:
 
         def side_effect(model):
             call_count[0] += 1
-            result = MagicMock()
+            result = _query()
             if model is Experiment or call_count[0] == 1:
                 result.filter.return_value.first.return_value = mock_exp
             else:
@@ -476,7 +486,7 @@ class TestIsUserEligibleForExperiment:
 
         def side_effect(model):
             call_count[0] += 1
-            result = MagicMock()
+            result = _query()
             if model is Experiment or call_count[0] == 1:
                 result.filter.return_value.first.return_value = mock_exp
             else:
@@ -512,7 +522,7 @@ class TestIsUserEligibleForExperiment:
 
         def side_effect(model):
             call_count[0] += 1
-            result = MagicMock()
+            result = _query()
             if model is Experiment or call_count[0] == 1:
                 result.filter.return_value.first.return_value = mock_exp
             else:

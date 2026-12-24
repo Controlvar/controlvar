@@ -210,6 +210,14 @@ class Experiment(Base, BaseModel):
         server_default=text("100"),
     )
 
+    # #2598: how the experiment is to be judged (``decision_criteria``: a
+    # target effect and a minimum runtime) and the decision last recorded on
+    # it (``decision_record``). Both NULL on every row, with no default:
+    # nothing reads or writes either yet. ``t2598_decision_criteria`` adds
+    # them.
+    decision_criteria = Column(JSONB, nullable=True)
+    decision_record = Column(JSONB, nullable=True)
+
     # EP-057: Multi-Tenant Workspace isolation (nullable for backwards-compatibility).
     # The seam: a bare indexed UUID, not a ForeignKey. `workspaces` is the
     # workspaces module's table, and a ForeignKey here is the only thing in

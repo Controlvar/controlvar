@@ -69,7 +69,7 @@ def test_it_extends_t2218_guardrails_and_fits_the_version_table():
 
 def test_this_revision_is_extended_by_t2213_metric_library_and_nothing_else():
     """``t2213_metric_library`` (#2213) is its only child, and the heads test
-    is the core head's now (``test_metric_library_revision.py``)."""
+    is the core head's now (``test_decision_criteria_revision.py``)."""
     script = _script()
     children = [
         r.revision

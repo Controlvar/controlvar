@@ -54,7 +54,10 @@ pytestmark = [pytest.mark.integration]
 #: This revision, and the core revision it extends (0.47.0's core head).
 REVISION = "t449_identity_aliases"
 PREVIOUS_CORE_HEAD = "t1812_user_totp"
-#: The core head of this tree: ``t2213_metric_library`` (#2213), whose downgrade
+#: The core head of this tree: ``t2598_decision_criteria`` (#2598), whose
+#: downgrade drops ``experiments.decision_criteria`` and
+#: ``experiments.decision_record``, after ``t2213_metric_library`` (#2213),
+#: whose downgrade
 #: drops ``metrics.library_metric_id`` and ``library_metrics``, after
 #: ``t2217_alert_hooks`` (#2217), whose downgrade
 #: drops ``alert_hooks``, after ``t2218_guardrails`` (#2218), whose downgrade
@@ -69,7 +72,7 @@ PREVIOUS_CORE_HEAD = "t1812_user_totp"
 #: drops two columns and no table, after ``t2011_flag_environments`` (#2011),
 #: the revision after this one, whose downgrade drops
 #: ``flag_environment_settings`` and ``api_keys.environment``.
-CORE_HEAD = "t2213_metric_library"
+CORE_HEAD = "t2598_decision_criteria"
 MODULES_HEAD = tree_profiles.MODULES_HEAD
 #: Tables a later core revision's downgrade drops: a downgrade from the head to
 #: this test's target unapplies ``t2011_flag_environments``,

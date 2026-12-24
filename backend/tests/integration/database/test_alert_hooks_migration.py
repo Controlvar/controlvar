@@ -62,7 +62,7 @@ pytestmark = [pytest.mark.integration]
 REVISION = "t2217_alert_hooks"
 PREVIOUS_CORE_HEAD = "t2218_guardrails"
 #: The core head of this tree.
-CORE_HEAD = "t2213_metric_library"
+CORE_HEAD = "t2598_decision_criteria"
 MODULES_HEAD = tree_profiles.MODULES_HEAD
 
 PREVIOUS_ROWS = {

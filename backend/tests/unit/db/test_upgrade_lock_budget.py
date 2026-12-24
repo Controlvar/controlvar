@@ -100,7 +100,12 @@ class Release:
 #: ``'500ms'`` for ``metrics``, 0.75 s in all; and, where the modules branch
 #: exists, ``modules_0007_sso_client_secret``, whose one block of ``'500ms'``
 #: bounds the lock it takes on ``sso_configs``, 0.5 s. 0.51.0's sum is 2.5 s
-#: (2.0 s in a core tree). A tuple of records, not a dict keyed by release:
+#: (2.0 s in a core tree). 0.52.0 adds no revision, so it has no entry: its
+#: heads are 0.51.0's, and 0.51.0's walk ends there. 0.53.0's starts at those
+#: heads (``t2213_metric_library`` and, where the modules branch exists,
+#: ``modules_0007_sso_client_secret``) and runs ``t2598_decision_criteria``,
+#: which has one block of ``'500ms'``, for ``experiments``, 0.5 s. A tuple of
+#: records, not a dict keyed by release:
 #: ``test_engine_versions_frozen.py`` reads a dict keyed ``N.N.N`` as a table of
 #: stats-engine pins, and these are product releases.
 RELEASES: Tuple[Release, ...] = (
@@ -148,6 +153,19 @@ RELEASES: Tuple[Release, ...] = (
             "t2213_metric_library": 0.75,
             "modules_0007_sso_client_secret": 0.5,
         },
+    ),
+    # 0.52.0 runs no revision: 0.53.0 starts at 0.51.0's heads, which 0.52.0
+    # leaves as they are. t2598: 500 ms on experiments, for both of its
+    # columns under one lock. It is the first revision of 0.53.0's run, and
+    # the run is one transaction: t2598 takes ACCESS EXCLUSIVE on experiments
+    # and holds it until the run commits, so a later 0.53.0 revision in the
+    # same upgrade runs inside that hold, and every read of experiments (each
+    # assignment's first) queues through that revision's waits too. A later
+    # 0.53.0 revision is to say so where it declares its bound.
+    Release(
+        name="0.53.0",
+        start_heads=("t2213_metric_library", "modules_0007_sso_client_secret"),
+        declared={"t2598_decision_criteria": 0.5},
     ),
 )
 
@@ -370,7 +388,7 @@ def test_0_51_0_runs_t2218_t2217_then_t2213_and_in_a_full_tree_modules_0007_firs
         "modules_0006_saml_requests",
     )
     assert end_heads("0.50.0") == entry.start_heads
-    assert end_heads("0.51.0") is None
+    assert end_heads("0.51.0") == release("0.53.0").start_heads
     full = (REPO_ROOT / "modules").is_dir()
     # The walk is sorted by id, and is the declared revisions this profile
     # has; the run applies them in another order.
@@ -390,8 +408,11 @@ def test_0_51_0_runs_t2218_t2217_then_t2213_and_in_a_full_tree_modules_0007_firs
     )
     known = _known(_script())
     start = tuple(head for head in entry.start_heads if head in known)
+    # To 0.51.0's heads, not ``heads``: a later release's revisions are not
+    # part of this run.
+    end = tuple(head for head in end_heads("0.51.0") if head in known)
     # The order alembic applies them in, written out: not the walk's.
-    order = [step.revision.revision for step in _script()._upgrade_revs("heads", start)]
+    order = [step.revision.revision for step in _script()._upgrade_revs(end, start)]
     applied = [
         "t2218_guardrails",
         "t2217_alert_hooks",
@@ -417,6 +438,33 @@ def test_0_51_0_runs_t2218_t2217_then_t2213_and_in_a_full_tree_modules_0007_firs
             "modules_0006_saml_requests",
             "modules_0007_sso_client_secret",
         ], replay
+
+
+def test_0_53_0_starts_at_0_51_0s_heads_runs_t2598_alone_and_declares_half_a_second():
+    """0.52.0 runs no revision and has no entry, so 0.51.0's walk ends where
+    0.53.0's starts: 0.51.0's heads (``t2213_metric_library`` and, where the
+    modules branch exists, ``modules_0007_sso_client_secret``), which 0.52.0
+    leaves as they are. In both profiles 0.53.0's upgrade runs
+    ``t2598_decision_criteria`` and nothing else, which declares 0.5 s for its
+    one block of 500 ms, on ``experiments``: 0.5 s, and 3.5 s of the cap are
+    left."""
+    names = [entry.name for entry in RELEASES]
+    assert names[-2:] == ["0.51.0", "0.53.0"], names
+    entry = release("0.53.0")
+    assert entry.start_heads == (
+        "t2213_metric_library",
+        "modules_0007_sso_client_secret",
+    )
+    assert end_heads("0.51.0") == entry.start_heads
+    assert end_heads("0.53.0") is None
+    assert walk(_script(), entry, end_heads("0.53.0")) == ["t2598_decision_criteria"]
+    known = _known(_script())
+    start = tuple(head for head in entry.start_heads if head in known)
+    order = [step.revision.revision for step in _script()._upgrade_revs("heads", start)]
+    assert order == ["t2598_decision_criteria"], order
+    assert entry.declared == {"t2598_decision_criteria": 0.5}
+    assert sum(entry.declared.values()) == 0.5
+    assert CAP_SECONDS - sum(entry.declared.values()) == 3.5
 
 
 def test_a_declared_bound_is_a_positive_number_or_zero():

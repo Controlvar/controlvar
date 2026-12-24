@@ -114,7 +114,7 @@ PARENT = "t2217_alert_hooks"
 #: Where a downgrade past the parent runs into ``t2012_flag_split``'s refusal.
 FLAG_ENVIRONMENTS = "t2011_flag_environments"
 #: The core head of this tree.
-CORE_HEAD = "t2213_metric_library"
+CORE_HEAD = "t2598_decision_criteria"
 MODULES_HEAD = tree_profiles.MODULES_HEAD
 #: 0.51.0's entry in the lock map: its start heads, the previous release's,
 #: and the revisions one run of it applies.

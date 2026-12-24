@@ -758,11 +758,13 @@ by = [
 
 [[unit]]
 text = "If the lock cannot be taken in time, or a deadlock is detected, it stops with nothing changed, and is simply run again."
-count = 2
+count = 3
 by = [
     "test:backend/tests/integration/database/test_experiment_coverage_migration.py::test_a_downgrade_to_0_49_0s_heads_met_by_an_sdk_request_refuses_or_runs_through",
     "test:backend/tests/integration/database/test_metric_window_migration.py::test_a_session_reading_metrics_ends_the_downgrade_with_its_refusal",
     "test:backend/tests/unit/db/test_metric_window_revision.py::test_a_lock_timeout_or_a_deadlock_refuses_with_that_directions_text",
+    "test:backend/tests/integration/database/test_decision_criteria_migration.py::test_a_session_reading_experiments_ends_the_downgrade_with_its_refusal",
+    "test:backend/tests/unit/db/test_decision_criteria_revision.py::test_a_lock_timeout_or_a_deadlock_refuses_with_that_directions_text",
 ]
 
 [[unit]]
@@ -2404,14 +2406,26 @@ by = ["test:backend/tests/unit/api/test_two_factor_routes.py::test_a_failed_two_
 
 [[unit]]
 text = "GET /api/v1/results/{experiment_id} and GET /api/v1/experiments/{experiment_id}/results still serve an answer they cached before the downgrade until it expires (5 minutes for a running experiment, 24 hours otherwise), and with CACHE_ENABLED on (it is off by default) so does the experiment's daily-results, for an hour."
-count = 2
 by = [
     "test:backend/tests/integration/database/test_metric_window_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema",
     "test:backend/tests/unit/api/test_results_stored_settings.py::test_results_are_kept_300_seconds_while_running_and_86400_otherwise",
     "test:backend/tests/unit/api/test_experiment_cache_scope.py::test_an_entry_is_kept_for_an_hour",
     "test:backend/tests/unit/api/test_experiment_cache_scope.py::test_the_cache_is_off_by_default",
-    "test:backend/tests/integration/database/test_metric_library_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema",
 ]
+
+[[unit]]
+text = "Assignment, event tracking, flag evaluation and the ruleset are still answered when the downgrade undoes t2213_metric_library alone, and then GET /api/v1/results/{experiment_id} and GET /api/v1/experiments/{experiment_id}/results still serve an answer they cached before the downgrade until it expires (5 minutes for a running experiment, 24 hours otherwise), and with CACHE_ENABLED on (it is off by default) so does the experiment's daily-results, for an hour."
+by = [
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema",
+    "test:backend/tests/unit/api/test_results_stored_settings.py::test_results_are_kept_300_seconds_while_running_and_86400_otherwise",
+    "test:backend/tests/unit/api/test_experiment_cache_scope.py::test_an_entry_is_kept_for_an_hour",
+    "test:backend/tests/unit/api/test_experiment_cache_scope.py::test_the_cache_is_off_by_default",
+    "test:backend/tests/integration/database/test_decision_criteria_migration.py::test_the_experiment_routes_answer_500_and_the_sdk_routes_are_answered_on_the_downgraded_schema",
+]
+
+[[unit]]
+text = "From a release that carries t2598_decision_criteria, plan for every request that reads an experiment to answer 500 until the API is rolled back: both results routes answer 500 (do not count on a cached answer), and so do a user's assignments (GET /api/v1/tracking/assignments/{user_id}), an error report that names an experiment (POST /api/v1/tracking/errors with an experiment_key) and, in a full-profile image, split URL assignment (POST /api/v1/tracking/split-url/assign); POST /api/v1/tracking/assign, POST /api/v1/tracking/assign/batch, POST /api/v1/tracking/track, POST /api/v1/tracking/batch, GET /api/v1/feature-flags/evaluate/{key} and GET /api/v1/sdk/ruleset are still answered (Rolling back past the decision criteria)."
+by = ["test:backend/tests/integration/database/test_decision_criteria_migration.py::test_the_experiment_routes_answer_500_and_the_sdk_routes_are_answered_on_the_downgraded_schema"]
 
 [[unit]]
 text = "From a release that carries t2013_flag_approvals (its own down_revision is t1934_metric_window), it also includes t2013_flag_approvals's, which drops flag_environment_policies and flag_approval_requests, every environment's approval setting and every approval request (Rolling back past flag approvals)."
@@ -2743,10 +2757,6 @@ by = [
 ]
 
 [[unit]]
-text = "Assignment, event tracking, flag evaluation and the ruleset are still answered."
-by = ["test:backend/tests/integration/database/test_metric_library_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema"]
-
-[[unit]]
 text = "The downgrade waits at most 0.5 s for metrics, behind any session that has read it and not ended its transaction, a results request among them, then at most 0.25 s for library_metrics."
 by = [
     "test:backend/tests/integration/database/test_metric_library_migration.py::test_a_session_reading_a_table_the_downgrade_locks_ends_it_with_its_refusal",
@@ -2762,8 +2772,11 @@ by = [
 ]
 
 [[unit]]
-text = "Until the API is rolled back, the release still serving answers 500 to the experiment list, to reading, creating, changing, pausing or cloning an experiment, and to computing its results; assignment, event tracking, flag evaluation and the ruleset are still answered (Rolling back past the metric library)."
-by = ["test:backend/tests/integration/database/test_metric_library_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema"]
+text = "Until the API is rolled back, the release still serving answers 500 to the experiment list, to reading, creating, changing, pausing or cloning an experiment, and to computing its results; assignment, event tracking, flag evaluation and the ruleset are still answered, unless the run also undoes t2598_decision_criteria (Rolling back past the metric library)."
+by = [
+    "test:backend/tests/integration/database/test_metric_library_migration.py::test_this_release_answers_500_where_it_reads_a_metric_on_the_downgraded_schema",
+    "test:backend/tests/integration/database/test_decision_criteria_migration.py::test_the_experiment_routes_answer_500_and_the_sdk_routes_are_answered_on_the_downgraded_schema",
+]
 
 [[unit]]
 text = "Turn approval for flag changes off in every environment before rolling the API back below 0.51.0 (Admin → Environments)."
@@ -2772,3 +2785,79 @@ by = ["exempt:instruction"]
 [[unit]]
 text = "See Upgrading to 0.51.0."
 by = ["exempt:navigation"]
+
+[[unit]]
+text = "From a release that carries t2598_decision_criteria (its own down_revision is t2213_metric_library), it also includes t2598_decision_criteria's, which drops experiments.decision_criteria and experiments.decision_record, every experiment's decision criteria and every recorded decision (Rolling back past the decision criteria)."
+by = [
+    "test:backend/tests/unit/db/test_decision_criteria_revision.py::test_it_extends_its_parent_and_fits_the_version_table",
+    "test:backend/tests/integration/database/test_decision_criteria_migration.py::test_the_downgrade_drops_both_columns_and_every_value_and_nothing_else",
+]
+
+[[unit]]
+text = "From a release that carries t2598_decision_criteria, that revision takes experiments first, waiting at most 0.5 s for it, and holds it through all of them (Rolling back past the decision criteria)."
+by = [
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+    "test:backend/tests/integration/database/test_decision_criteria_migration.py::test_a_read_of_experiments_waits_through_a_later_wait_of_one_downgrade_run",
+    "test:backend/tests/unit/db/test_decision_criteria_revision.py::test_the_bound_is_half_a_second_and_the_declared_one",
+]
+
+[[unit]]
+text = "From a release that carries t2598_decision_criteria, its downgrade runs before this one, in the same run (Rolling back past the decision criteria)."
+by = [
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+    "test:backend/tests/integration/database/test_decision_criteria_migration.py::test_the_experiment_routes_answer_500_and_the_sdk_routes_are_answered_on_the_downgraded_schema",
+]
+
+[[unit]]
+text = "Rolling back past the decision criteria"
+by = ["exempt:label"]
+
+[[unit]]
+text = "An API rolled back with the database left as it is keeps both columns and what they hold: the release you roll back to names neither."
+by = ["test:backend/tests/integration/database/test_decision_criteria_migration.py::test_the_previous_release_writes_and_reads_experiments_on_this_schema"]
+
+[[unit]]
+text = "Downgrading below t2598_decision_criteria drops experiments.decision_criteria, every experiment's decision criteria, and experiments.decision_record, every recorded decision."
+by = ["test:backend/tests/integration/database/test_decision_criteria_migration.py::test_the_downgrade_drops_both_columns_and_every_value_and_nothing_else"]
+
+[[unit]]
+text = "Every experiment stays."
+by = ["test:backend/tests/integration/database/test_decision_criteria_migration.py::test_the_downgrade_drops_both_columns_and_every_value_and_nothing_else"]
+
+[[unit]]
+text = "It does not refuse, and nothing restores them: an upgrade afterwards adds both columns empty."
+by = ["test:backend/tests/integration/database/test_decision_criteria_migration.py::test_the_downgrade_drops_both_columns_and_every_value_and_nothing_else"]
+
+[[unit]]
+text = "The downgrade waits at most 0.5 s for experiments, behind any session that has read it and not ended its transaction, an assignment among them."
+by = [
+    "test:backend/tests/integration/database/test_decision_criteria_migration.py::test_a_session_reading_experiments_ends_the_downgrade_with_its_refusal",
+    "test:backend/tests/unit/db/test_decision_criteria_revision.py::test_the_bound_lives_in_one_constant",
+]
+
+[[unit]]
+text = "A downgrade that also undoes an earlier revision is one run, and this revision's downgrade is its first step: it takes experiments and holds it until the run commits, so assignment, event tracking that names an experiment and the dashboard's experiment pages wait through every later wait of the run."
+by = [
+    "test:backend/tests/integration/database/test_decision_criteria_migration.py::test_a_read_of_experiments_waits_through_a_later_wait_of_one_downgrade_run",
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+]
+
+[[unit]]
+text = "From a release that carries t2598_decision_criteria, whose down_revision is t2213_metric_library, every core target in this list undoes t2598_decision_criteria before all of these, t2213_metric_library included, which drops experiments.decision_criteria and experiments.decision_record, every experiment's decision criteria and every recorded decision, and keeps every experiment (nothing restores them: an upgrade afterwards adds both columns empty), and does not refuse (a lock it cannot take within 0.5 s on experiments stops it with nothing changed: run it again); a downgrade to t2213_metric_library undoes it alone."
+by = [
+    "test:backend/tests/unit/infrastructure/test_db_migrate_target_graph.py::test_each_named_downgrade_unapplies_its_listed_revisions_on_one_branch",
+    "test:backend/tests/integration/database/test_decision_criteria_migration.py::test_the_downgrade_drops_both_columns_and_every_value_and_nothing_else",
+    "test:backend/tests/integration/database/test_decision_criteria_migration.py::test_a_session_reading_experiments_ends_the_downgrade_with_its_refusal",
+]
+
+[[unit]]
+text = "Once it has committed, plan for every request that reads an experiment to answer 500 until the API is rolled back: the release still serving answers 500 to the experiment list, to reading, creating, changing, pausing or cloning an experiment, to computing its results (do not count on a cached answer), to a user's assignments, to an error report that names an experiment and, in a full-profile image, to split URL assignment; POST /api/v1/tracking/assign, POST /api/v1/tracking/assign/batch, POST /api/v1/tracking/track, POST /api/v1/tracking/batch, GET /api/v1/feature-flags/evaluate/{key} and GET /api/v1/sdk/ruleset are still answered (Rolling back past the decision criteria)."
+by = ["test:backend/tests/integration/database/test_decision_criteria_migration.py::test_the_experiment_routes_answer_500_and_the_sdk_routes_are_answered_on_the_downgraded_schema"]
+
+[[unit]]
+text = "Once the downgrade has committed, plan for every request that reads an experiment to answer 500 until the API is rolled back: the release still serving answers 500 to the experiment list, to reading, creating, changing, pausing or cloning an experiment, to computing its results through GET /api/v1/results/{experiment_id} or GET /api/v1/experiments/{experiment_id}/results (do not count on a cached answer), to a user's assignments (GET /api/v1/tracking/assignments/{user_id}), to an error report that names an experiment (POST /api/v1/tracking/errors with an experiment_key) and, in a full-profile image, to split URL assignment (POST /api/v1/tracking/split-url/assign)."
+by = ["test:backend/tests/integration/database/test_decision_criteria_migration.py::test_the_experiment_routes_answer_500_and_the_sdk_routes_are_answered_on_the_downgraded_schema"]
+
+[[unit]]
+text = "POST /api/v1/tracking/assign, POST /api/v1/tracking/assign/batch, POST /api/v1/tracking/track, POST /api/v1/tracking/batch, GET /api/v1/feature-flags/evaluate/{key} and GET /api/v1/sdk/ruleset are still answered."
+by = ["test:backend/tests/integration/database/test_decision_criteria_migration.py::test_the_experiment_routes_answer_500_and_the_sdk_routes_are_answered_on_the_downgraded_schema"]

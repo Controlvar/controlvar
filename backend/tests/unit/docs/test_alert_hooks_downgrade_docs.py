@@ -74,6 +74,7 @@ def test_the_page_names_the_target_that_undoes_this_revision_alone():
     }
     assert "t2218_guardrails" in named, sorted(named)
     assert unapplied(_script(), "t2218_guardrails") == [
+        "t2598_decision_criteria",
         "t2213_metric_library",
         REVISION,
     ]

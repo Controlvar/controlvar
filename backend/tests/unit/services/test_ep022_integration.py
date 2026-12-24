@@ -70,6 +70,9 @@ def _setup_db_for_selection(mock_db, group, experiments):
     def side_effect(model):
         call_count[0] += 1
         result = MagicMock()
+        # The experiment read defers the decision columns (#2598), then
+        # filters as before: ``options(...)`` is the same query.
+        result.options.return_value = result
         if call_count[0] <= 1:
             result.filter.return_value.first.return_value = group
         else:

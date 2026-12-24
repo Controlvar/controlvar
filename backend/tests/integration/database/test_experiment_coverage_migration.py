@@ -119,7 +119,7 @@ PREVIOUS_CORE_HEAD = "t2014_flag_prerequisites"
 RELEASED_0_49_0_CORE_HEAD = "t1934_metric_window"
 RELEASED_0_48_0_CORE_HEAD = "t449_identity_aliases"
 #: The core head of this tree.
-CORE_HEAD = "t2213_metric_library"
+CORE_HEAD = "t2598_decision_criteria"
 MODULES_HEAD = tree_profiles.MODULES_HEAD
 
 #: The revision below this one: where this revision's own upgrade starts, and

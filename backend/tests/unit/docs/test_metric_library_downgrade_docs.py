@@ -11,7 +11,8 @@ downgrade has committed, the library's routes included (for the workflow,
 inside its clause about this revision), what writes the table and the column,
 what the previous release does to a draft's links when it saves its metrics,
 and that every section about an earlier revision that names
-``t2217_alert_hooks`` also says this one is undone first. The behaviour is
+``t2217_alert_hooks`` also says this one is undone before it
+(``t2598_decision_criteria``, #2598, is undone first now). The behaviour is
 the one ``test_metric_library_migration.py`` measures.
 """
 
@@ -152,10 +153,11 @@ def test_the_migrations_pages_section_says_it_too(said):
 
 def test_the_migrations_pages_command_is_inline_and_undoes_this_revision_alone():
     """The section's command names this revision's ``down_revision``, in a
-    sentence: the section adds no fenced block. The page's generic commands
-    follow it under the same heading level; they are not its own."""
-    own, generic, _ = _page_section().partition("Roll back to a specific revision:")
-    assert generic, "the generic commands moved"
+    sentence, from a release that carries no later revision: the section adds
+    no fenced block. The page's generic commands follow
+    ``t2598_decision_criteria``' section now (#2598), the next one."""
+    own = _page_section()
+    assert "Roll back to a specific revision:" not in own
     assert "```" not in own and "~~~" not in own
     commands = re.findall(
         r"`docker compose exec api python -m alembic -c backend/app/db/alembic\.ini "
@@ -163,6 +165,7 @@ def test_the_migrations_pages_command_is_inline_and_undoes_this_revision_alone()
         _flat(own),
     )
     assert commands == [PARENT]
+    assert "from a release that carries no later revision" in _flat(own)
 
 
 def test_the_runbooks_target_bullet_says_it_for_this_revision():
@@ -183,15 +186,16 @@ def test_the_runbooks_target_bullet_says_it_for_this_revision():
 
 
 #: The sentence each earlier section carries, after the one about
-#: ``t2217_alert_hooks`` (whose downgrade is no longer the first).
+#: ``t2217_alert_hooks``. Neither downgrade is the first any more:
+#: ``t2598_decision_criteria``' (#2598) is.
 FROM_THIS_RELEASE = (
-    f"From a release that carries `{REVISION}`, it first runs that revision's "
+    f"From a release that carries `{REVISION}`, it also runs that revision's "
     f"downgrade, which drops `{COLUMN}` and `{TABLE}`, {LOST}"
 )
 FROM_THE_PARENT = f"From a release that carries `{PARENT}`, it also runs that"
 
 
-def test_every_section_that_names_t2217_says_this_revision_is_undone_first():
+def test_every_section_that_names_t2217_says_this_revision_is_undone_before_it():
     sections = [
         _flat(section)
         for section in _markdown_sections(MIGRATIONS_PAGE.read_text(encoding="utf-8"))
@@ -202,9 +206,12 @@ def test_every_section_that_names_t2217_says_this_revision_is_undone_first():
         assert FROM_THIS_RELEASE in section, section[:120]
         assert section.index(FROM_THE_PARENT) < section.index(FROM_THIS_RELEASE)
     flat = _flat(MIGRATIONS_PAGE.read_text(encoding="utf-8"))
-    # No sentence is left that says the parent's downgrade is the first.
-    assert f"From a release that carries `{PARENT}`, it first runs" not in flat
-    assert f"Past `{PARENT}` it first runs" not in flat
+    # No sentence is left that says the parent's downgrade, or this one's, is
+    # the first.
+    for revision in (PARENT, REVISION):
+        assert f"From a release that carries `{revision}`, it first runs" not in flat
+        assert f"Past `{revision}` it first runs" not in flat
+    assert f"Past `{REVISION}` it also runs that revision's downgrade" in flat
     parent = _section(MIGRATIONS_PAGE, f"`{PARENT}` adds the alert hooks table")
     assert FROM_THIS_RELEASE in parent
     assert (
@@ -234,7 +241,7 @@ def test_the_workflows_help_says_what_the_downgrade_drops():
     _, _, rest = description.partition(f"from a release that carries {REVISION} ")
     clause, undone, _ = rest.partition(f"{PARENT} undoes it alone")
     assert undone, "the clause about this revision is gone"
-    assert clause.startswith("it first undoes that too"), clause[:80]
+    assert clause.startswith("it also undoes that"), clause[:80]
     assert f"drops {COLUMN}, every metric's link to a library metric" in clause
     assert f"the table {TABLE}, every library metric, keeps every metric" in clause
     assert "does not refuse" in clause, clause
@@ -251,7 +258,7 @@ def test_the_workflows_help_says_what_the_downgrade_drops():
     assert f"from a release that carries {PARENT} it also undoes that" in description
     text = DB_MIGRATE.read_text(encoding="utf-8")
     assert (
-        f"from a release that carries {REVISION} first undoes that, dropping "
+        f"from a release that carries {REVISION} also undoes that, dropping "
         f"{COLUMN} and {TABLE}, {LOST}"
     ) in text
 

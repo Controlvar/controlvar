@@ -505,6 +505,11 @@ NOT_DESIGN = {
     "split_url_config": "never on a visual experiment",
     "workspace_id": "set by the workspaces module",
     "balance_seed": "the key of the block order (#448): made by the server, never sent",
+    # #2598: how the results are judged (a target effect and a minimum
+    # runtime), like the correction method and the confidence level above, and
+    # the decision recorded once results are in. Nothing writes either yet.
+    "decision_criteria": "analysis",
+    "decision_record": "a result",
 }
 
 

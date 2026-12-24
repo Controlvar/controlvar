@@ -91,7 +91,8 @@ docker compose exec api python -m alembic -c backend/app/db/alembic.ini history
 Output, for example:
 
 ```text
-t2217_alert_hooks -> t2213_metric_library (head), Metric library: the library_metrics table, and each metric's link to one
+t2213_metric_library -> t2598_decision_criteria (head), Decision criteria: how each experiment is judged, and the decision recorded on it
+t2217_alert_hooks -> t2213_metric_library, Metric library: the library_metrics table, and each metric's link to one
 t2218_guardrails -> t2217_alert_hooks, Alert hooks: the table through which an outside alert rolls flags back
 t1932_experiment_coverage -> t2218_guardrails, Guardrails: the table of harm thresholds on experiment metrics and rollout schedules
 t2014_flag_prerequisites -> t1932_experiment_coverage, Experiment coverage: the share of eligible users each experiment enrols
@@ -129,7 +130,7 @@ docker compose exec api python -m alembic -c backend/app/db/alembic.ini current
 Output, for a full install (a core install prints the first line only):
 
 ```text
-t2213_metric_library (head)
+t2598_decision_criteria (head)
 modules_0007_sso_client_secret (head)
 ```
 
@@ -570,10 +571,15 @@ Past `t2217_alert_hooks` it also runs that revision's downgrade, which drops
 the table `alert_hooks`: every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
 
-Past `t2213_metric_library` it first runs that revision's downgrade, which
+Past `t2213_metric_library` it also runs that revision's downgrade, which
 drops `metrics.library_metric_id` and the table `library_metrics`: every
 metric's link to a library metric and every library metric (see
 [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
+
+Past `t2598_decision_criteria` it first runs that revision's downgrade,
+which drops `experiments.decision_criteria` and `experiments.decision_record`:
+every experiment's decision criteria and every recorded decision (see
+[`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
 
 ### `d29a479daafe` records who each global holdout covers
 
@@ -700,10 +706,14 @@ revision's downgrade, which drops `guardrails`, every guardrail (see
 From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
-From a release that carries `t2213_metric_library`, it first runs that
+From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
+From a release that carries `t2598_decision_criteria`, it first runs that
+revision's downgrade, which drops `experiments.decision_criteria` and
+`experiments.decision_record`, every experiment's decision criteria and every
+recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
 
 ### `4c2c09a2b3e8` keeps rollback records without a safety configuration
 
@@ -814,10 +824,14 @@ revision's downgrade, which drops `guardrails`, every guardrail (see
 From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
-From a release that carries `t2213_metric_library`, it first runs that
+From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
+From a release that carries `t2598_decision_criteria`, it first runs that
+revision's downgrade, which drops `experiments.decision_criteria` and
+`experiments.decision_record`, every experiment's decision criteria and every
+recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
 
 ### `85dd4796bb8b` stores an event sent again with its event_id once
 
@@ -925,10 +939,14 @@ revision's downgrade, which drops `guardrails`, every guardrail (see
 From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
-From a release that carries `t2213_metric_library`, it first runs that
+From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
+From a release that carries `t2598_decision_criteria`, it first runs that
+revision's downgrade, which drops `experiments.decision_criteria` and
+`experiments.decision_record`, every experiment's decision criteria and every
+recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
 
 On Helm, run the same command in an API pod with `kubectl exec`. Once the
 database is at the previous release's heads, start the previous release. The
@@ -1022,10 +1040,14 @@ revision's downgrade, which drops `guardrails`, every guardrail (see
 From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
-From a release that carries `t2213_metric_library`, it first runs that
+From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
+From a release that carries `t2598_decision_criteria`, it first runs that
+revision's downgrade, which drops `experiments.decision_criteria` and
+`experiments.decision_record`, every experiment's decision criteria and every
+recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
 
 On Helm, run the same command in an API pod with `kubectl exec`. The upgrade
 cannot be emitted as SQL (`--sql`).
@@ -1095,10 +1117,14 @@ revision's downgrade, which drops `guardrails`, every guardrail (see
 From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
-From a release that carries `t2213_metric_library`, it first runs that
+From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
+From a release that carries `t2598_decision_criteria`, it first runs that
+revision's downgrade, which drops `experiments.decision_criteria` and
+`experiments.decision_record`, every experiment's decision criteria and every
+recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1162,10 +1188,14 @@ revision's downgrade, which drops `guardrails`, every guardrail (see
 From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
-From a release that carries `t2213_metric_library`, it first runs that
+From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
+From a release that carries `t2598_decision_criteria`, it first runs that
+revision's downgrade, which drops `experiments.decision_criteria` and
+`experiments.decision_record`, every experiment's decision criteria and every
+recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1239,10 +1269,14 @@ revision's downgrade, which drops `guardrails`, every guardrail (see
 From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
-From a release that carries `t2213_metric_library`, it first runs that
+From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
+From a release that carries `t2598_decision_criteria`, it first runs that
+revision's downgrade, which drops `experiments.decision_criteria` and
+`experiments.decision_record`, every experiment's decision criteria and every
+recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1347,10 +1381,14 @@ revision's downgrade, which drops `guardrails`, every guardrail (see
 From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
-From a release that carries `t2213_metric_library`, it first runs that
+From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
+From a release that carries `t2598_decision_criteria`, it first runs that
+revision's downgrade, which drops `experiments.decision_criteria` and
+`experiments.decision_record`, every experiment's decision criteria and every
+recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1440,10 +1478,14 @@ revision's downgrade, which drops `guardrails`, every guardrail (see
 From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
-From a release that carries `t2213_metric_library`, it first runs that
+From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
+From a release that carries `t2598_decision_criteria`, it first runs that
+revision's downgrade, which drops `experiments.decision_criteria` and
+`experiments.decision_record`, every experiment's decision criteria and every
+recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
 
 A downgrade that also undoes `t2011_flag_environments` is one run. It holds
 `feature_flags` while it waits for `api_keys`, and an SDK request reads
@@ -1521,10 +1563,14 @@ revision's downgrade, which drops `guardrails`, every guardrail (see
 From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
-From a release that carries `t2213_metric_library`, it first runs that
+From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
+From a release that carries `t2598_decision_criteria`, it first runs that
+revision's downgrade, which drops `experiments.decision_criteria` and
+`experiments.decision_record`, every experiment's decision criteria and every
+recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
 
 A downgrade that also undoes `t2012_flag_split` is one run: while that revision
 refuses, nothing of either is changed, and the windows stay.
@@ -1608,10 +1654,14 @@ revision's downgrade, which drops `guardrails`, every guardrail (see
 From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
-From a release that carries `t2213_metric_library`, it first runs that
+From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
+From a release that carries `t2598_decision_criteria`, it first runs that
+revision's downgrade, which drops `experiments.decision_criteria` and
+`experiments.decision_record`, every experiment's decision criteria and every
+recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1672,10 +1722,14 @@ revision's downgrade, which drops `guardrails`, every guardrail (see
 From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
-From a release that carries `t2213_metric_library`, it first runs that
+From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
+From a release that carries `t2598_decision_criteria`, it first runs that
+revision's downgrade, which drops `experiments.decision_criteria` and
+`experiments.decision_record`, every experiment's decision criteria and every
+recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1734,10 +1788,14 @@ revision's downgrade, which drops `guardrails`, every guardrail (see
 From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
-From a release that carries `t2213_metric_library`, it first runs that
+From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
+From a release that carries `t2598_decision_criteria`, it first runs that
+revision's downgrade, which drops `experiments.decision_criteria` and
+`experiments.decision_record`, every experiment's decision criteria and every
+recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
 
 A downgrade that also undoes an earlier revision is one run. It takes
 `experiments` first and holds it until it commits, so assignment, event
@@ -1750,6 +1808,9 @@ timeout is shorter serves its default experience meanwhile. From a release
 that carries `t2218_guardrails`, that revision's waits come before these.
 From a release that carries `t2213_metric_library`, that revision's waits
 come before those.
+From a release that carries `t2598_decision_criteria`, that revision takes
+`experiments` first, waiting at most 0.5 s for it, and holds it through all
+of them.
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1822,10 +1883,14 @@ undoes this revision alone.
 From a release that carries `t2217_alert_hooks`, it also runs that
 revision's downgrade, which drops `alert_hooks`, every alert hook (see
 [`t2217_alert_hooks`](#t2217_alert_hooks-adds-the-alert-hooks-table)).
-From a release that carries `t2213_metric_library`, it first runs that
+From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
+From a release that carries `t2598_decision_criteria`, it first runs that
+revision's downgrade, which drops `experiments.decision_criteria` and
+`experiments.decision_record`, every experiment's decision criteria and every
+recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1852,10 +1917,14 @@ revision's own `down_revision` is `t2218_guardrails`, and, from a
 release that carries no later revision,
 `docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2218_guardrails`
 undoes this revision alone.
-From a release that carries `t2213_metric_library`, it first runs that
+From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
+From a release that carries `t2598_decision_criteria`, it first runs that
+revision's downgrade, which drops `experiments.decision_criteria` and
+`experiments.decision_record`, every experiment's decision criteria and every
+recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1897,9 +1966,13 @@ It waits at most 0.5 s for `metrics`, then at most 0.25 s for
 `library_metrics`; a lock that cannot be taken within its bound, or a
 deadlock, stops it with nothing changed, and it is run again. Neither
 direction can be emitted as SQL (`--sql`). This revision's own `down_revision`
-is `t2217_alert_hooks`, so
+is `t2217_alert_hooks`, and, from a release that carries no later revision,
 `docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2217_alert_hooks`
 undoes this revision alone.
+From a release that carries `t2598_decision_criteria`, it first runs that
+revision's downgrade, which drops `experiments.decision_criteria` and
+`experiments.decision_record`, every experiment's decision criteria and every
+recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1909,13 +1982,80 @@ order under Docker Compose and Helm
 Once the downgrade has committed, this release answers `500` to the experiment
 list, to reading, creating, changing, pausing or cloning an experiment, and to
 computing its results, until the API is rolled back. The metric library's routes
-answer `500` too. Assignment, event tracking, flag
-evaluation and the ruleset are still answered.
+answer `500` too. Assignment, event tracking, flag evaluation and the ruleset
+are still answered when the downgrade undoes this revision alone, and then
 `GET /api/v1/results/{experiment_id}` and
 `GET /api/v1/experiments/{experiment_id}/results` still serve an answer they
 cached before the downgrade until it expires (5 minutes for a running
 experiment, 24 hours otherwise), and with `CACHE_ENABLED` on (it is off by
-default) so does the experiment's `daily-results`, for an hour. Start the previous release straight after the downgrade.
+default) so does the experiment's `daily-results`, for an hour.
+From a release that carries `t2598_decision_criteria`, plan for every request
+that reads an experiment to answer `500` until the API is rolled back: both
+results routes answer `500` (do not count on a cached answer), and so do a
+user's assignments (`GET /api/v1/tracking/assignments/{user_id}`), an error
+report that names an experiment (`POST /api/v1/tracking/errors` with an
+`experiment_key`) and, in a full-profile image, split URL assignment
+(`POST /api/v1/tracking/split-url/assign`); `POST /api/v1/tracking/assign`,
+`POST /api/v1/tracking/assign/batch`, `POST /api/v1/tracking/track`,
+`POST /api/v1/tracking/batch`, `GET /api/v1/feature-flags/evaluate/{key}` and
+`GET /api/v1/sdk/ruleset` are still answered (see
+[`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
+Start the previous release straight after the downgrade.
+
+### `t2598_decision_criteria` adds the decision criteria columns
+
+This revision adds two columns to `experiments`: `decision_criteria`
+(`jsonb`), how the experiment is to be judged, and `decision_record`
+(`jsonb`), the decision last recorded on it. Neither has a default, a check
+or an index. Nothing reads or writes either yet: after the upgrade both are
+empty on every experiment.
+
+The previous release, 0.52.0, runs against this schema unchanged: it names
+neither column, an experiment it creates has neither, and an experiment it
+changes keeps what is stored in them.
+
+This upgrade waits at most 0.5 s for the lock it needs on `experiments`,
+behind any session that has read that table and not ended its transaction,
+an assignment among them. Assignment and every other read of `experiments`
+may wait up to 0.5 s while it waits for that lock. A session that holds
+`experiments` for longer stops the upgrade, every revision of it, with
+nothing applied: run it again. A deadlock stops it the same way.
+
+**The downgrade drops both columns.** `t2598_decision_criteria`'s downgrade
+drops `experiments.decision_record`, every recorded decision, then
+`experiments.decision_criteria`, every experiment's decision criteria. Every
+experiment stays. It does not refuse, and nothing restores them: an upgrade
+afterwards adds both columns empty. It waits at most 0.5 s for `experiments`;
+a lock that cannot be taken within its bound, or a deadlock, stops it with
+nothing changed, and it is run again. Neither direction can be emitted as SQL
+(`--sql`). This revision's own `down_revision` is `t2213_metric_library`, so
+`docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2213_metric_library`
+undoes this revision alone.
+
+A downgrade that also undoes an earlier revision is one run, and this
+revision's downgrade is its first step: it takes `experiments` and holds it
+until the run commits, so assignment, event tracking that names an experiment
+and the dashboard's experiment pages wait through every later wait of the run.
+
+On Helm, run the same command in an API pod with `kubectl exec`.
+
+Downgrading the database first, with this release still running, is the only
+order under Docker Compose and Helm
+([An Older Image Against a Newer Database](#an-older-image-against-a-newer-database)).
+Once the downgrade has committed, plan for every request that reads an
+experiment to answer `500` until the API is rolled back: this release answers
+`500` to the experiment list, to reading, creating, changing, pausing or
+cloning an experiment, to computing its results through
+`GET /api/v1/results/{experiment_id}` or
+`GET /api/v1/experiments/{experiment_id}/results` (do not count on a cached
+answer), to a user's assignments (`GET /api/v1/tracking/assignments/{user_id}`),
+to an error report that names an experiment (`POST /api/v1/tracking/errors`
+with an `experiment_key`) and, in a full-profile image, to split URL
+assignment (`POST /api/v1/tracking/split-url/assign`).
+`POST /api/v1/tracking/assign`, `POST /api/v1/tracking/assign/batch`,
+`POST /api/v1/tracking/track`, `POST /api/v1/tracking/batch`,
+`GET /api/v1/feature-flags/evaluate/{key}` and `GET /api/v1/sdk/ruleset` are
+still answered. Start the previous release straight after the downgrade.
 
 Roll back to a specific revision:
 
