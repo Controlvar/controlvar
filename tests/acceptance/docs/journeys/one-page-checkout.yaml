@@ -37,7 +37,10 @@
 # (backend/scripts/load_demo_history.py), the dashboard's source and a run of
 # the product on a development database loaded with the same plan, before the
 # first walk. The CUPED tab's Order value row was written again on 2026-12-10,
-# the same way, once CUPED adjusted a mean metric as well.
+# the same way, once CUPED adjusted a mean metric as well. On 2026-12-23 each
+# CUPED table moved one level down, into its own region named after its
+# caption, as the dashboard has shown it since #2606 (a scrollable table is a
+# focusable region); the rows did not change.
 guide: use-cases/one-page-checkout.md
 stack: demo-local
 profile: full
@@ -228,16 +231,18 @@ steps:
           - region "CUPED-adjusted results":
             - heading /CUPED-adjusted results/ [level=3]
             - paragraph: "Method: CUPED."
-            - table /CUPED-adjusted results. Order value/:
-              - rowgroup:
-                - row /one_page vs standard 265 \/ 251 78\.34 \/ 51\.44 \+26\.90 per user .*−5\.27 to \+59\.07.* \+25\.96 per user 2\.6% 33\.1%/:
-                  - cell:
-                    - status: Not Significant (corrected p=0.101)
-            - table /CUPED-adjusted results. Purchase/:
-              - rowgroup:
-                - row /one_page vs standard 265 \/ 251 64\.85% \/ 56\.63% \+8\.22 percentage points .*\+0\.73 to \+15\.72.* \+7\.56 percentage points 20\.8% 33\.1%/:
-                  - cell:
-                    - status: Significant (corrected p=0.032)
+            - region /CUPED-adjusted results. Order value/:
+              - table /CUPED-adjusted results. Order value/:
+                - rowgroup:
+                  - row /one_page vs standard 265 \/ 251 78\.34 \/ 51\.44 \+26\.90 per user .*−5\.27 to \+59\.07.* \+25\.96 per user 2\.6% 33\.1%/:
+                    - cell:
+                      - status: Not Significant (corrected p=0.101)
+            - region /CUPED-adjusted results. Purchase/:
+              - table /CUPED-adjusted results. Purchase/:
+                - rowgroup:
+                  - row /one_page vs standard 265 \/ 251 64\.85% \/ 56\.63% \+8\.22 percentage points .*\+0\.73 to \+15\.72.* \+7\.56 percentage points 20\.8% 33\.1%/:
+                    - cell:
+                      - status: Significant (corrected p=0.032)
     fail: the CUPED tab does not show Purchase with CUPED at the page's rates, change, interval, variance reduction and history, or Order value with CUPED at the page's change, interval, variance reduction and p-value
   - id: devices
     doc: devices
