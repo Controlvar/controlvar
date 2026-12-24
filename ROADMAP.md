@@ -16,65 +16,27 @@ to Next if something more urgent comes up.
 
 - **What you report comes first.** A bug reported by someone running Controlvar comes before
   everything else on this page.
-- **Dashboard sign-in when Controlvar uses Amazon Cognito**
+- **Dashboard sign-in through the Cognito Hosted UI (beta), checked against a real user pool**
   ([#708](https://github.com/Controlvar/controlvar/issues/708)).
 - **Warehouse analysis on Databricks**
-  ([#1605](https://github.com/Controlvar/controlvar/issues/1605)). Amazon Redshift is available
-  ([#826](https://github.com/Controlvar/controlvar/issues/826)).
+  ([#1605](https://github.com/Controlvar/controlvar/issues/1605)).
 - **SDKs on their registries:** an SDK that installs from a clone today is published to its
-  registry when someone asks for it, with the exposure hook.
-- **A visual page editor:** change a live page's text and layout to make a variant, with no code
-  ([#1545](https://github.com/Controlvar/controlvar/issues/1545)). It is built in steps, carries on
-  into Next, and reaches users once it is complete. Its first part, storing a visual experiment's
-  page changes, pages and goals, is in 0.47.0
-  ([#1940](https://github.com/Controlvar/controlvar/pull/1940)).
+  registry when someone asks for it, with the exposure hook. The JavaScript and Python SDKs gain
+  the `alias` call in their next releases.
+- **Ratio, funnel and retention metrics, an activation metric, and delay and lookback windows**
+  ([#2599](https://github.com/Controlvar/controlvar/issues/2599)).
 
 ## Next
 
 **Goal: a team can move its flags and experiments here and run them the way it already does, with
 the guardrails it expects.**
 
-**Flag delivery.** Flag checks are answered next to your apps, quickly, and keep working when the
-Controlvar server is down.
-
-- **A relay** that runs beside your apps, holds the rules and answers flag checks for every SDK
-  ([#2212](https://github.com/Controlvar/controlvar/issues/2212)). Browsers and phones never receive the rules.
-- **Multi-way flags:** a weighted split among three or more values, and a different value per rule.
-
-**Release workflow.** A flag change is made in one environment, approved, then promoted, in one
-install.
-
-- **Environments** (development, staging, production) in one install, and **approvals** for flag
-  changes in each.
-- **Flag prerequisites:** a flag that is on only when another flag is.
-
-**Statistics.** Every analysis reads a revenue, count or duration metric by its values.
-
-- **A shared metric library:** define a metric once, use it in experiments and rollouts
-  ([#2213](https://github.com/Controlvar/controlvar/issues/2213)).
-- **Every view of a mean metric reads its values:** Bayesian, sequential, sample size, daily, Live
-  and breakdowns; then CUPED and outlier control (winsorization) for means
-  ([#2214](https://github.com/Controlvar/controlvar/issues/2214)).
-
-**Also in Next:**
-
 - **Dashboard screens** for what only the API does today
-  ([#442](https://github.com/Controlvar/controlvar/issues/442)), starting with the per-flag safety
-  configuration page ([#2215](https://github.com/Controlvar/controlvar/issues/2215)).
-- **Guardrail thresholds that act:** alert, then stop or roll back on a business metric, in
-  experiments and in rollouts ([#2218](https://github.com/Controlvar/controlvar/issues/2218)).
-- **SAML sign-in**, and Microsoft Entra ID over OIDC
-  ([#123](https://github.com/Controlvar/controlvar/issues/123)).
-- **Identity aliasing:** a visitor who signs in keeps one assignment
-  ([#449](https://github.com/Controlvar/controlvar/issues/449)). Its first part,
-  `POST /api/v1/tracking/alias` (beta), links a visitor's anonymous id to their account's id from
-  your backend ([the guide](docs/guides/identity.md)). The JavaScript and Python SDKs gain the call
-  in their next releases.
-- **Data retention by age**, and erasing one person's data.
-- **Moving in and out:** import flags from other flag tools, and export and import between
-  Controlvar instances ([#2216](https://github.com/Controlvar/controlvar/issues/2216)).
-- **Rollback on an outside alert:** an alert from your monitoring stops the matching rollouts
-  ([#2217](https://github.com/Controlvar/controlvar/issues/2217)).
+  ([#2285](https://github.com/Controlvar/controlvar/issues/2285)), next a flag's evaluations,
+  latency and error log ([#2275](https://github.com/Controlvar/controlvar/issues/2275)) and tags
+  ([#2280](https://github.com/Controlvar/controlvar/issues/2280)).
+- **Guardrails on revenue, count and duration metrics** that pause an experiment or roll a flag
+  back ([#2218](https://github.com/Controlvar/controlvar/issues/2218)).
 
 ## Later
 
@@ -89,12 +51,11 @@ install.
   ClickHouse, and intervals and the impact for mean metrics in a warehouse analysis.
 - Workspaces that keep teams' experiments and flags apart, not only group people.
 - Holdout results for mean metrics ([#835](https://github.com/Controlvar/controlvar/issues/835)).
-- Quantile, funnel and ratio metrics, and metrics defined from dbt models.
+- Quantile metrics, and metrics defined from dbt models.
 - Streaming flag changes to the relay.
 - Local evaluation in more server SDKs, including segments and the advanced operators.
-- Changes through the MCP server, under the same role checks, with a person approving risky ones
-  ([#1607](https://github.com/Controlvar/controlvar/issues/1607)).
-- More Slack events, and PagerDuty, when people ask for them.
+- Changes through the MCP server, under the same role checks, with a person approving risky ones.
+- PagerDuty, and more Slack events, when people ask for them.
 - The one-command AWS installer out of beta
   ([#1299](https://github.com/Controlvar/controlvar/issues/1299)).
 - Scheduled flag changes beyond rollout schedules.
@@ -103,12 +64,11 @@ install.
 
 - **No paid or proprietary feature tier.** Controlvar is an open-source project. Shipped code stays
   open source: the core, the optional modules and the dashboard under Apache-2.0, the client SDKs
-  under MIT. Everything on this page lands in that code, approvals, SAML and SCIM included.
+  under MIT. Everything on this page lands in that code, SCIM included.
 - **No product analytics or session replay.** Controlvar sends exposures to the tools that do this,
   and its warehouse analysis (beta) reads your own tables.
 - **Not planned unless users ask:** interleaving, switchbacks, contextual bandits, an AI-assisted
-  visual editor, post-stratification, retention metrics, and effects for a rules segment's members
-  beyond breakdowns.
+  visual editor, post-stratification, and effects for a rules segment's members beyond breakdowns.
 - **No dates on this page.** A date we cannot keep is worse than none.
 
 ## How to influence it
@@ -116,3 +76,24 @@ install.
 - **Open an issue** that describes the problem you are trying to solve, before the solution.
 - **Add a 👍** to the issues that matter to you. Reactions inform priority; they are not a queue.
 - To contribute code or documentation, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## What changed
+
+**After 0.52.0.** Releases 0.48.0 to 0.51.0 finished most of Next, so these items leave the page:
+
+- flag delivery: the flag relay (beta) and multi-way flags;
+- release workflow: flag environments with approvals (beta) and flag prerequisites;
+- statistics: the metric library (beta), and every results view of a mean metric, with CUPED
+  (beta) and winsorization;
+- also: SAML sign-in from the dashboard, linking a visitor's ids (beta), data retention and erasing
+  one person's data (beta), moving flags in and out (beta), and rollback on an outside alert
+  (beta).
+
+Microsoft Entra ID sign-in (beta) is merged and ships in the next release. The visual editor
+(beta) leaves Now: the dashboard offers it from 0.51.0. Cognito sign-in stays, narrowed to a check
+against a real user pool. Guardrails stay for what is left: those on revenue, count and duration
+metrics that pause an experiment or roll a flag back. Dashboard screens now link the open umbrella
+issue, #2285. The MCP item loses its link: #1607, now closed, was the issue for the read-only
+server. Ratio, funnel and retention metrics, an activation metric, and delay and lookback windows
+join Now (#2599), so retention metrics leave What we won't do, and the Later line keeps quantile
+metrics and metrics defined from dbt models.

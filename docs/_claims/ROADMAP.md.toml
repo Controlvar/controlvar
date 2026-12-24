@@ -2,7 +2,7 @@
 # The contract is scripts/doc_claims.py's docstring; check with
 # `python scripts/doc_claims.py check`.
 # The roadmap is what the project plans to do, not what the product does, so
-# its plans are exempt:policy (ROADMAP.md is one of POLICY_DOCUMENTS); the two
+# its plans are exempt:policy (ROADMAP.md is one of POLICY_DOCUMENTS); the
 # sentences about what Controlvar does today name the tests that hold them.
 document = "ROADMAP.md"
 
@@ -59,7 +59,7 @@ text = "A bug reported by someone running Controlvar comes before everything els
 by = ["exempt:policy"]
 
 [[unit]]
-text = "Dashboard sign-in when Controlvar uses Amazon Cognito (#708)."
+text = "Dashboard sign-in through the Cognito Hosted UI (beta), checked against a real user pool (#708)."
 by = ["exempt:policy"]
 
 [[unit]]
@@ -67,27 +67,16 @@ text = "Warehouse analysis on Databricks (#1605)."
 by = ["exempt:policy"]
 
 [[unit]]
-text = "Amazon Redshift is available (#826)."
-by = [
-    "test:modules/backend/tests/unit/warehouse/test_connectors.py::test_enabled_connectors_exact",
-    "test:modules/backend/tests/integration/warehouse/test_connections_api.py::test_the_connector_list_follows_the_enabled_set",
-]
-
-[[unit]]
 text = "SDKs on their registries: an SDK that installs from a clone today is published to its registry when someone asks for it, with the exposure hook."
 by = ["exempt:policy"]
 
 [[unit]]
-text = "A visual page editor: change a live page's text and layout to make a variant, with no code (#1545)."
+text = "The JavaScript and Python SDKs gain the alias call in their next releases."
 by = ["exempt:policy"]
 
 [[unit]]
-text = "It is built in steps, carries on into Next, and reaches users once it is complete."
+text = "Ratio, funnel and retention metrics, an activation metric, and delay and lookback windows (#2599)."
 by = ["exempt:policy"]
-
-[[unit]]
-text = "Its first part, storing a visual experiment's page changes, pages and goals, is in 0.47.0 (#1940)."
-by = ["test:backend/tests/integration/api/test_visual_experiment_api.py::test_a_visual_experiment_is_stored_and_answered_as_sent"]
 
 [[unit]]
 text = "Next"
@@ -98,98 +87,11 @@ text = "Goal: a team can move its flags and experiments here and run them the wa
 by = ["exempt:policy"]
 
 [[unit]]
-text = "Flag delivery."
-by = ["exempt:label"]
-
-[[unit]]
-text = "Flag checks are answered next to your apps, quickly, and keep working when the Controlvar server is down."
+text = "Dashboard screens for what only the API does today (#2285), next a flag's evaluations, latency and error log (#2275) and tags (#2280)."
 by = ["exempt:policy"]
 
 [[unit]]
-text = "A relay that runs beside your apps, holds the rules and answers flag checks for every SDK (#2212)."
-by = ["exempt:policy"]
-
-[[unit]]
-text = "Browsers and phones never receive the rules."
-by = ["exempt:policy"]
-
-[[unit]]
-text = "Multi-way flags: a weighted split among three or more values, and a different value per rule."
-by = ["exempt:policy"]
-
-[[unit]]
-text = "Release workflow."
-by = ["exempt:label"]
-
-[[unit]]
-text = "A flag change is made in one environment, approved, then promoted, in one install."
-by = ["exempt:policy"]
-
-[[unit]]
-text = "Environments (development, staging, production) in one install, and approvals for flag changes in each."
-by = ["exempt:policy"]
-
-[[unit]]
-text = "Flag prerequisites: a flag that is on only when another flag is."
-by = ["exempt:policy"]
-
-[[unit]]
-text = "Statistics."
-by = ["exempt:label"]
-
-[[unit]]
-text = "Every analysis reads a revenue, count or duration metric by its values."
-by = ["exempt:policy"]
-
-[[unit]]
-text = "A shared metric library: define a metric once, use it in experiments and rollouts (#2213)."
-by = ["exempt:policy"]
-
-[[unit]]
-text = "Every view of a mean metric reads its values: Bayesian, sequential, sample size, daily, Live and breakdowns; then CUPED and outlier control (winsorization) for means (#2214)."
-by = ["exempt:policy"]
-
-[[unit]]
-text = "Also in Next:"
-by = ["exempt:label"]
-
-[[unit]]
-text = "Dashboard screens for what only the API does today (#442), starting with the per-flag safety configuration page (#2215)."
-by = ["exempt:policy"]
-
-[[unit]]
-text = "Guardrail thresholds that act: alert, then stop or roll back on a business metric, in experiments and in rollouts (#2218)."
-by = ["exempt:policy"]
-
-[[unit]]
-text = "SAML sign-in, and Microsoft Entra ID over OIDC (#123)."
-by = ["exempt:policy"]
-
-[[unit]]
-text = "Identity aliasing: a visitor who signs in keeps one assignment (#449)."
-by = ["exempt:policy"]
-
-[[unit]]
-text = "Its first part, POST /api/v1/tracking/alias (beta), links a visitor's anonymous id to their account's id from your backend (the guide)."
-by = [
-    "test:backend/tests/integration/api/test_identity_alias_route.py::test_a_link_made_through_the_route_is_the_one_the_tracking_routes_follow",
-    "test:backend/tests/integration/api/test_identity_alias_route.py::test_a_server_key_whose_owner_can_change_flags_is_accepted",
-]
-
-[[unit]]
-text = "The JavaScript and Python SDKs gain the call in their next releases."
-by = ["exempt:policy"]
-
-[[unit]]
-text = "Data retention by age, and erasing one person's data."
-by = ["exempt:policy"]
-
-[[unit]]
-text = "Moving in and out: import flags from other flag tools, and export and import between Controlvar instances (#2216)."
-by = ["exempt:policy"]
-
-[[unit]]
-text = "Rollback on an outside alert: an alert from your monitoring stops the matching rollouts (#2217)."
+text = "Guardrails on revenue, count and duration metrics that pause an experiment or roll a flag back (#2218)."
 by = ["exempt:policy"]
 
 [[unit]]
@@ -225,7 +127,7 @@ text = "Holdout results for mean metrics (#835)."
 by = ["exempt:policy"]
 
 [[unit]]
-text = "Quantile, funnel and ratio metrics, and metrics defined from dbt models."
+text = "Quantile metrics, and metrics defined from dbt models."
 by = ["exempt:policy"]
 
 [[unit]]
@@ -237,11 +139,11 @@ text = "Local evaluation in more server SDKs, including segments and the advance
 by = ["exempt:policy"]
 
 [[unit]]
-text = "Changes through the MCP server, under the same role checks, with a person approving risky ones (#1607)."
+text = "Changes through the MCP server, under the same role checks, with a person approving risky ones."
 by = ["exempt:policy"]
 
 [[unit]]
-text = "More Slack events, and PagerDuty, when people ask for them."
+text = "PagerDuty, and more Slack events, when people ask for them."
 by = ["exempt:policy"]
 
 [[unit]]
@@ -269,7 +171,7 @@ text = "Shipped code stays open source: the core, the optional modules and the d
 by = ["test:backend/tests/unit/infrastructure/test_front_door_facts.py::test_the_tree_is_apache_and_the_sdks_are_mit"]
 
 [[unit]]
-text = "Everything on this page lands in that code, approvals, SAML and SCIM included."
+text = "Everything on this page lands in that code, SCIM included."
 by = ["exempt:policy"]
 
 [[unit]]
@@ -285,7 +187,7 @@ by = [
 ]
 
 [[unit]]
-text = "Not planned unless users ask: interleaving, switchbacks, contextual bandits, an AI-assisted visual editor, post-stratification, retention metrics, and effects for a rules segment's members beyond breakdowns."
+text = "Not planned unless users ask: interleaving, switchbacks, contextual bandits, an AI-assisted visual editor, post-stratification, and effects for a rules segment's members beyond breakdowns."
 by = ["exempt:policy"]
 
 [[unit]]
@@ -315,3 +217,89 @@ by = ["exempt:policy"]
 [[unit]]
 text = "To contribute code or documentation, see CONTRIBUTING.md."
 by = ["exempt:navigation"]
+
+# The note on this update: which items left the page and why. What the
+# project did with the page is policy; each line saying what shipped names
+# the tests that hold it.
+
+[[unit]]
+text = "What changed"
+by = ["exempt:label"]
+
+[[unit]]
+text = "After 0.52.0."
+by = ["exempt:label"]
+
+[[unit]]
+text = "Releases 0.48.0 to 0.51.0 finished most of Next, so these items leave the page:"
+by = ["exempt:policy"]
+
+[[unit]]
+text = "flag delivery: the flag relay (beta) and multi-way flags;"
+by = [
+    "test:relay/tests/test_answers.py::test_every_vector_case_is_answered_locally_or_forwarded_once",
+    "test:relay/tests/test_store.py::test_a_relay_restarted_while_the_server_is_down_answers_from_its_files",
+    "test:backend/tests/unit/schemas/test_flag_split_write.py::test_a_create_accepts_a_split_of_three_to_ten_values",
+    "test:backend/tests/unit/services/test_flag_split_serving.py::test_the_exact_distribution_over_10000_ids",
+]
+
+[[unit]]
+text = "release workflow: flag environments with approvals (beta) and flag prerequisites;"
+by = [
+    "test:backend/tests/integration/api/test_flag_environments_api.py::test_each_environment_answers_its_own_settings",
+    "test:backend/tests/integration/api/test_flag_environments_api.py::test_promotion_copies_all_three_fields_and_nothing_else",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_change_is_held_exactly_when_an_approval_would_store_it",
+    "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_every_route_answers_every_user_alike",
+]
+
+[[unit]]
+text = "statistics: the metric library (beta), and every results view of a mean metric, with CUPED (beta) and winsorization;"
+by = [
+    "test:frontend/src/tests/pages/metric-library.test.tsx::creates with exactly the fields typed, trimmed, then opens the new library metric",
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_bayesian_analysis_of_a_mean_metric_compares_its_means",
+    "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_sequential_analysis_of_a_mean_metric_compares_its_means",
+    "test:backend/tests/unit/services/test_cuped_of_a_mean.py::test_cuped_adjusts_the_means_for_the_history",
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+]
+
+[[unit]]
+text = "also: SAML sign-in from the dashboard, linking a visitor's ids (beta), data retention and erasing one person's data (beta), moving flags in and out (beta), and rollback on an outside alert (beta)."
+by = [
+    "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_signed_response_becomes_a_session",
+    "test:backend/tests/integration/api/test_identity_alias_route.py::test_a_link_made_through_the_route_is_the_one_the_tracking_routes_follow",
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_only_the_due_experiments_events_and_assignments_go",
+    "test:backend/tests/integration/api/test_app_user_erase_api.py::test_nothing_of_the_user_remains_in_any_table",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_an_export_imports_unchanged_then_into_an_empty_install_byte_for_byte",
+    "test:backend/tests/integration/api/test_alert_hook_receiver.py::test_an_alert_rolls_back_and_pauses_each_covered_flag",
+]
+
+[[unit]]
+text = "Microsoft Entra ID sign-in (beta) is merged and ships in the next release."
+by = ["test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_an_entra_sign_in_from_the_dashboard_ends_in_a_session"]
+
+[[unit]]
+text = "The visual editor (beta) leaves Now: the dashboard offers it from 0.51.0."
+by = [
+    "test:frontend/src/tests/pages/visual-editor-offered.test.tsx::guided setup offers one Visual card and no editor control",
+    "test:frontend/src/tests/pages/visual-editor-offered.test.tsx::a visual draft's page offers its editor once, and nothing else there is named visual",
+]
+
+[[unit]]
+text = "Cognito sign-in stays, narrowed to a check against a real user pool."
+by = ["exempt:policy"]
+
+[[unit]]
+text = "Guardrails stay for what is left: those on revenue, count and duration metrics that pause an experiment or roll a flag back."
+by = ["exempt:policy"]
+
+[[unit]]
+text = "Dashboard screens now link the open umbrella issue, #2285."
+by = ["exempt:policy"]
+
+[[unit]]
+text = "The MCP item loses its link: #1607, now closed, was the issue for the read-only server."
+by = ["exempt:policy"]
+
+[[unit]]
+text = "Ratio, funnel and retention metrics, an activation metric, and delay and lookback windows join Now (#2599), so retention metrics leave What we won't do, and the Later line keeps quantile metrics and metrics defined from dbt models."
+by = ["exempt:policy"]
