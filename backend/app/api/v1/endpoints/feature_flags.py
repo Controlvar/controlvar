@@ -1266,7 +1266,11 @@ def evaluate_post_one(
 
 
 @router.get(
-    "/user/{user_id}",
+    # ``:path``: the id is everything after ``/user/``, slashes included, so an
+    # id holding "/" (sent as ``%2F``, which the server decodes before routing)
+    # is answered as assign and evaluate answer it. ``min_length=1`` refuses
+    # the empty id the converter would otherwise take.
+    "/user/{user_id:path}",
     response_model=Dict[str, bool],
     summary="Get all feature flags for a user",
     response_description="Returns all feature flags evaluated for a user",
@@ -1276,6 +1280,7 @@ async def get_user_flags(
     user_id: Annotated[
         str,
         Path(
+            min_length=1,
             max_length=USER_ID_MAX_LENGTH,
             description="ID of the user to get flags for",
         ),

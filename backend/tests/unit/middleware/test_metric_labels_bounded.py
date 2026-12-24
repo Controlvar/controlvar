@@ -283,6 +283,12 @@ def test_metric_labels_stay_bounded_route_templates(monkeypatch):
         "(scope['fastapi']['effective_route_context'].path_format); see its "
         "docstring."
     )
+    # A user id holding "/" is one id: the label is the route's template, as
+    # the API document writes it, never the converter's form or the id.
+    assert endpoint("GET", "/api/v1/feature-flags/user/team/x") == USER_ROUTE
+    assert endpoint("GET", "/api/v1/tracking/assignments/team/x") == (
+        "/api/v1/tracking/assignments/{user_id}"
+    )
     experiments = endpoint("GET", "/api/v1/experiments/")
     flags = endpoint("GET", "/api/v1/feature-flags/")
     assert experiments != flags, "two routers' list endpoints share a label"

@@ -76,9 +76,10 @@ def test_no_route_overrides_a_flag_for_one_user():
     assert len(flag_routes) > 10, "the walk sees no flag routes"
     for method, path in flag_routes:
         assert "override" not in path.lower(), (method, path)
-    # The one per-user route reads every flag's evaluation for that user.
-    per_user = {(m, p) for m, p in flag_routes if "{user_id}" in p}
-    assert per_user == {("GET", "/api/v1/feature-flags/user/{user_id}")}
+    # The one per-user route reads every flag's evaluation for that user. Its
+    # id may hold "/", so the route takes the rest of the path.
+    per_user = {(m, p) for m, p in flag_routes if "{user_id" in p}
+    assert per_user == {("GET", "/api/v1/feature-flags/user/{user_id:path}")}
 
 
 def test_every_safety_read_takes_any_signed_in_user_and_every_write_a_superuser():

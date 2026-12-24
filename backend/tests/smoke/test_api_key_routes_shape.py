@@ -42,11 +42,11 @@ pytestmark = [pytest.mark.smoke]
 KEY_ROUTES = {
     ("GET", "/api/v1/feature-flags/evaluate/{flag_key}"),
     ("POST", "/api/v1/feature-flags/evaluate/{flag_key}"),
-    ("GET", "/api/v1/feature-flags/user/{user_id}"),
+    ("GET", "/api/v1/feature-flags/user/{user_id:path}"),
     ("GET", "/api/v1/sdk/ruleset"),
     # #2212: the key list a flag relay polls (beta).
     ("GET", "/api/v1/sdk/relay/keys"),
-    ("GET", "/api/v1/tracking/assignments/{user_id}"),
+    ("GET", "/api/v1/tracking/assignments/{user_id:path}"),
     # #449: links an anonymous id to a known id (beta).
     ("POST", "/api/v1/tracking/alias"),
     ("POST", "/api/v1/tracking/assign"),

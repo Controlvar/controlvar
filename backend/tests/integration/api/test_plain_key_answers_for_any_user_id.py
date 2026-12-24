@@ -9,7 +9,10 @@ scopes (what a browser or a mobile app is told to use):
 * ``POST /tracking/assign`` assigns any ``user_id`` to an experiment;
 * ``GET /tracking/assignments/{user_id}`` lists the experiments a given id is
   assigned to, for an id the key's owner never was; for an id linked to
-  another (#449), the person's assignments.
+  another (#449), the person's assignments;
+* an id holding "/", sent percent-encoded as the SDKs send it, is answered
+  by ``GET /tracking/assignments/{user_id}`` and
+  ``GET /feature-flags/user/{user_id}`` as assign and evaluate answer it.
 
 The docs say this in ``docs/security/api-keys.md``, ``docs/guides/segments.md``
 and ``docs/sdk/javascript.md``.
@@ -19,6 +22,7 @@ from __future__ import annotations
 
 import uuid
 from typing import Dict
+from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -45,6 +49,8 @@ KEYS_URL = "/api/v1/api-keys"
 SCHEMA = "test_experimentation"
 MEMBER = "browser-key-member"
 OTHER = "browser-key-other"
+#: A member whose id holds "/" (tenant-scoped ids, base64 ids).
+SLASH_MEMBER = "team/browser-key-member"
 
 
 @pytest.fixture(autouse=True)
@@ -126,6 +132,7 @@ def world(db_session, admin_user):
     db_session.add(segment)
     db_session.commit()
     db_session.add(SegmentMember(segment_id=segment.id, member_id=MEMBER))
+    db_session.add(SegmentMember(segment_id=segment.id, member_id=SLASH_MEMBER))
     flag = FeatureFlag(
         key=f"browser-key-flag-{suffix}",
         name="Browser key flag",
@@ -225,6 +232,41 @@ def test_assign_and_the_assignments_list_answer_for_any_user_id(
     )
     assert nobody.status_code == 200
     assert nobody.json() == []
+
+
+@pytest.mark.regression
+def test_an_id_holding_a_slash_is_answered_by_the_per_user_routes_as_by_assign_and_evaluate(
+    client, unscoped_key, world
+):
+    """The per-user routes answered such an id 404 (the server decodes %2F
+    before routing), while assign and evaluate took it."""
+    sent = quote(SLASH_MEMBER, safe="")
+    assigned = client.post(
+        "/api/v1/tracking/assign",
+        json={"experiment_key": world.experiment.key, "user_id": SLASH_MEMBER},
+        headers=unscoped_key,
+    )
+    assert assigned.status_code == 200, assigned.text
+    assert assigned.json()["assigned"] is True
+
+    listed = client.get(f"/api/v1/tracking/assignments/{sent}", headers=unscoped_key)
+    assert listed.status_code == 200, listed.text
+    assert [
+        (row["experiment_id"], row["user_id"], row["variant_name"])
+        for row in listed.json()
+    ] == [(str(world.experiment.id), SLASH_MEMBER, assigned.json()["variant_name"])]
+
+    flags = client.get(f"/api/v1/feature-flags/user/{sent}", headers=unscoped_key)
+    assert flags.status_code == 200, flags.text
+    assert flags.json()[world.flag.key] is True, "the id-list member is served"
+    for key, enabled in flags.json().items():
+        evaluated = client.get(
+            f"/api/v1/feature-flags/evaluate/{key}",
+            params={"user_id": SLASH_MEMBER},
+            headers=unscoped_key,
+        )
+        assert evaluated.status_code == 200, evaluated.text
+        assert evaluated.json()["enabled"] is enabled, key
 
 
 def test_the_assignments_list_answers_a_linked_id_with_its_persons(
