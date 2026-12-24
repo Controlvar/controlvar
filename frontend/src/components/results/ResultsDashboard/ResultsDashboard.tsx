@@ -1179,6 +1179,7 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
               data={sequential}
               {...sequentialMetricProps(sequential, lowerIsBetter, metricReadings)}
               srmWarning={results.srm?.warning === true}
+              variantCount={results.metrics[0]?.variants.length}
             />
           </section>
         )}

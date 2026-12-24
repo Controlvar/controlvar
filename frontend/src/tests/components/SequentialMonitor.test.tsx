@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { SequentialMonitor } from '@/components/results/Sequential/SequentialMonitor';
 import { SequentialTestingResponse } from '@/types/sequential';
+import { shapeErrors } from '@/tests/helpers/openapiShape';
 
 // Mock recharts
 jest.mock('recharts', () => {
@@ -231,5 +232,113 @@ describe('SequentialMonitor', () => {
     );
     expect(screen.getByTestId('ci-lower')).toHaveTextContent('0.0050');
     expect(screen.getByTestId('ci-width')).toHaveTextContent('0.0300');
+  });
+});
+
+// #2583 (sequential arms): the response names the control and the treatment
+// it compared; the tab says which, and falls back to its old wording when an
+// older server or an answer cached before the upgrade does not name them.
+describe('the arms the analysis compared', () => {
+  const named: SequentialTestingResponse = {
+    ...fullData,
+    control_variant_id: '0b6c4a52-1f0e-4c43-9d0e-6f5a1b2c3d40',
+    control_variant_name: 'control',
+    treatment_variant_id: '7d2e9f31-5a4b-4c6d-8e7f-0a1b2c3d4e51',
+    treatment_variant_name: 'green_add',
+  };
+  const worse: SequentialTestingResponse = {
+    ...named,
+    confidence_sequence: { lower: -0.0427, upper: -0.0173, width: 0.0253, sample_size: 20000 },
+  };
+  const ARMS_LINE = 'Compares green_add with control.';
+  const THREE_OR_MORE =
+    'This experiment has 4 variants; this tab tests only green_add, the earliest one other than the control. The Overview compares each variant with the control.';
+
+  it('is the answer the API gives, by the full snapshot', () => {
+    expect(shapeErrors('SequentialTestingResponse', named)).toEqual([]);
+    expect(
+      shapeErrors('SequentialTestingResponse', { ...named, treatment_variant: 'green_add' })
+    ).not.toEqual([]);
+  });
+
+  it('names both arms above the banner, outside its live region', () => {
+    render(<SequentialMonitor data={named} lowerIsBetter={false} variantCount={2} />);
+    const line = screen.getByTestId('sequential-arms-line');
+    expect(line).toHaveTextContent(ARMS_LINE, { normalizeWhitespace: true });
+    expect(line.textContent).toBe(ARMS_LINE);
+    expect(line.closest('[role="status"]')).toBeNull();
+    expect(line.closest('[aria-live]')).toBeNull();
+    expect(line.className).not.toMatch(/\bopacity-/);
+    expect(line.className).toContain('text-slate-700');
+  });
+
+  it('says that it tests only the treatment it names when there are three or more variants', () => {
+    render(<SequentialMonitor data={named} lowerIsBetter={false} variantCount={4} />);
+    expect(screen.getByTestId('sequential-arms-line').textContent).toBe(
+      `${ARMS_LINE} ${THREE_OR_MORE}`
+    );
+  });
+
+  it('does not say so on a two-variant experiment', () => {
+    render(<SequentialMonitor data={named} lowerIsBetter={false} variantCount={2} />);
+    expect(screen.getByTestId('sequential-arms-line')).not.toHaveTextContent(/variants;/);
+  });
+
+  it('names the arms in the banner when it stops for a better or a worse treatment', () => {
+    const { rerender } = render(<SequentialMonitor data={named} lowerIsBetter={false} />);
+    expect(screen.getByTestId('action-label').textContent).toBe(
+      'Ready to stop — green_add is significantly better than control'
+    );
+
+    rerender(<SequentialMonitor data={worse} lowerIsBetter={false} />);
+    expect(screen.getByTestId('action-label').textContent).toBe(
+      'Stop — green_add is significantly worse than control'
+    );
+    expect(screen.getByTestId('action-detail')).toHaveTextContent(/do not ship it/i);
+  });
+
+  it('names the arms in the mean line', () => {
+    render(
+      <SequentialMonitor
+        data={{ ...named, analysis: 'mean', metric_id: 'm-1' }}
+        meanLabel="revenue per user"
+      />
+    );
+    expect(screen.getByTestId('sequential-analysis-line').textContent).toBe(
+      'Difference in revenue per user, green_add minus control, over every assigned user (0 for a user with none).'
+    );
+  });
+
+  const withoutArms = { ...fullData };
+  const nullArms: SequentialTestingResponse = {
+    ...fullData,
+    control_variant_id: null,
+    control_variant_name: null,
+    treatment_variant_id: null,
+    treatment_variant_name: null,
+  };
+
+  it.each([
+    ['absent (an older server)', withoutArms],
+    ['null (a results answer cached before the upgrade)', nullArms],
+    ['null on one side only (no treatment)', { ...named, treatment_variant_id: null, treatment_variant_name: null }],
+  ])('keeps the old wording when the names are %s', (_name, data) => {
+    const { rerender } = render(
+      <SequentialMonitor data={data} lowerIsBetter={false} variantCount={4} />
+    );
+    expect(screen.queryByTestId('sequential-arms-line')).toBeNull();
+    expect(screen.getByTestId('action-label').textContent).toBe(
+      'Ready to stop — the variant is significantly better'
+    );
+
+    rerender(
+      <SequentialMonitor
+        data={{ ...data, analysis: 'mean', metric_id: 'm-1' }}
+        meanLabel="revenue per user"
+      />
+    );
+    expect(screen.getByTestId('sequential-analysis-line').textContent).toBe(
+      'Difference in revenue per user, treatment minus control, over every assigned user (0 for a user with none).'
+    );
   });
 });

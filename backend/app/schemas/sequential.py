@@ -218,6 +218,38 @@ class SequentialTestingResponse(BaseModel):
             "else its first. Null when the experiment has no metric."
         ),
     )
+    control_variant_id: Optional[UUID] = Field(
+        None,
+        description=(
+            "The control the analysis compared: the experiment's first "
+            "control variant. Null when the experiment has no control. Older "
+            "servers do not send this field."
+        ),
+    )
+    control_variant_name: Optional[str] = Field(
+        None,
+        description=(
+            "The name of the control the analysis compared. Null when the "
+            "experiment has no control. Older servers do not send this field."
+        ),
+    )
+    treatment_variant_id: Optional[UUID] = Field(
+        None,
+        description=(
+            "The treatment the analysis compared: the variant other than the "
+            "control created first. An experiment with three or more variants "
+            "compares only this one. Null when the experiment has no variant "
+            "other than the control. Older servers do not send this field."
+        ),
+    )
+    treatment_variant_name: Optional[str] = Field(
+        None,
+        description=(
+            "The name of the treatment the analysis compared. Null when the "
+            "experiment has no variant other than the control. Older servers "
+            "do not send this field."
+        ),
+    )
     analysis: Literal["proportion", "mean"] = Field(
         "proportion",
         description=(

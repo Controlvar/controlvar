@@ -1,6 +1,6 @@
 import React from 'react';
 import { SequentialTestingResponse } from '@/types/sequential';
-import { EarlyStoppingBanner } from './EarlyStoppingBanner';
+import { EarlyStoppingBanner, sequentialArms } from './EarlyStoppingBanner';
 import { EvidenceRatioChart } from './EvidenceRatioChart';
 import { AnalysisNotice } from '@/components/results/shared/AnalysisNotice';
 import { formatAmount, formatSignedAmount } from '@/components/results/shared/resultFormat';
@@ -21,6 +21,11 @@ interface SequentialMonitorProps {
    * value, shown as amounts.
    */
   meanLabel?: string;
+  /**
+   * How many variants the experiment has (the Overview's). With three or more
+   * the tab says that it tests only the treatment it names.
+   */
+  variantCount?: number;
 }
 
 /** An interval bound: a signed amount for a mean, else as it always was. */
@@ -33,10 +38,14 @@ export function SequentialMonitor({
   lowerIsBetter,
   srmWarning,
   meanLabel,
+  variantCount,
 }: SequentialMonitorProps) {
   const boundary = data.msprt_result?.boundary ?? 1 / 0.05; // default 20
   const asMean = data.analysis === 'mean';
   const meanName = meanLabel ?? 'mean per user';
+  // The arms the server compared, when it names both. Without them (an older
+  // server, an answer cached before it named them) the tab reads as it did.
+  const arms = sequentialArms(data);
 
   // `at_risk` is the top-level advisory flag; older responses carry only
   // `long_running_risk.is_at_risk`.
@@ -46,10 +55,29 @@ export function SequentialMonitor({
     <div data-testid="sequential-monitor" className="space-y-6">
       <AnalysisNotice status={data.analysis_status} notice={data.analysis_notice} />
 
+      {/* Static, and outside the banner's live region: it does not change
+          when the recommendation does. */}
+      {arms && (
+        <p className="text-sm text-slate-700" data-testid="sequential-arms-line">
+          Compares <strong className="[overflow-wrap:anywhere]">{arms.treatment}</strong> with{' '}
+          <strong className="[overflow-wrap:anywhere]">{arms.control}</strong>.
+          {variantCount !== undefined && variantCount >= 3 && (
+            <>
+              {' '}
+              This experiment has {variantCount} variants; this tab tests only{' '}
+              <strong className="[overflow-wrap:anywhere]">{arms.treatment}</strong>, the
+              earliest one other than the control. The Overview compares each variant with the
+              control.
+            </>
+          )}
+        </p>
+      )}
+
       {asMean && (
         <p className="text-sm text-slate-600" data-testid="sequential-analysis-line">
-          Difference in {meanName}, treatment minus control, over every assigned user (0 for
-          a user with none).
+          Difference in {meanName},{' '}
+          {arms ? `${arms.treatment} minus ${arms.control}` : 'treatment minus control'}, over
+          every assigned user (0 for a user with none).
         </p>
       )}
 
@@ -60,6 +88,7 @@ export function SequentialMonitor({
         confidenceSequence={data.confidence_sequence}
         lowerIsBetter={lowerIsBetter}
         srmWarning={srmWarning}
+        arms={arms}
       />
 
       {/* Evidence ratio chart */}

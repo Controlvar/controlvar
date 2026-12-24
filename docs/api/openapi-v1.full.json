@@ -21644,6 +21644,31 @@
             ],
             "description": "Always-valid confidence interval on the difference, treatment minus control: in proportions, or in the metric's value per user when analysis is 'mean'. Null for a mean when either arm has fewer than 2 users or no user's value differs from its arm's mean."
           },
+          "control_variant_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The control the analysis compared: the experiment's first control variant. Null when the experiment has no control. Older servers do not send this field.",
+            "title": "Control Variant Id"
+          },
+          "control_variant_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of the control the analysis compared. Null when the experiment has no control. Older servers do not send this field.",
+            "title": "Control Variant Name"
+          },
           "evidence_trajectory": {
             "description": "Evidence ratio over time for charting.",
             "items": {
@@ -21695,6 +21720,31 @@
             "description": "Recommended action: 'stop_for_effect', 'stop_for_futility', or 'continue'. The mSPRT decides; an experiment that runs long is reported in at_risk, not as 'stop_for_futility'.",
             "title": "Recommended Action",
             "type": "string"
+          },
+          "treatment_variant_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The treatment the analysis compared: the variant other than the control created first. An experiment with three or more variants compares only this one. Null when the experiment has no variant other than the control. Older servers do not send this field.",
+            "title": "Treatment Variant Id"
+          },
+          "treatment_variant_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of the treatment the analysis compared. Null when the experiment has no variant other than the control. Older servers do not send this field.",
+            "title": "Treatment Variant Name"
           },
           "winsorization": {
             "anyOf": [

@@ -363,6 +363,8 @@
      "upper": 1.0,
      "width": 2.0
     },
+    "control_variant_id": "19330000-0000-4000-8000-000000000011",
+    "control_variant_name": "control",
     "evidence_trajectory": [
      {
       "always_valid_p_value": 0.9833780677,
@@ -388,6 +390,8 @@
      "lambda_ratio": 1.016902891
     },
     "recommended_action": "continue",
+    "treatment_variant_id": "19330000-0000-4000-8000-000000000012",
+    "treatment_variant_name": "treatment",
     "winsorization": null
    },
    "srm": {
@@ -859,6 +863,8 @@
      "upper": 1.0,
      "width": 2.0
     },
+    "control_variant_id": "19330000-0000-4000-8000-000000000011",
+    "control_variant_name": "control",
     "evidence_trajectory": [
      {
       "always_valid_p_value": 0.9833780677,
@@ -884,6 +890,8 @@
      "lambda_ratio": 1.016902891
     },
     "recommended_action": "continue",
+    "treatment_variant_id": "19330000-0000-4000-8000-000000000012",
+    "treatment_variant_name": "treatment",
     "winsorization": null
    },
    "srm": {
@@ -1276,6 +1284,8 @@
      "upper": 1.0,
      "width": 2.0
     },
+    "control_variant_id": "19330000-0000-4000-8000-000000000011",
+    "control_variant_name": "control",
     "evidence_trajectory": [
      {
       "always_valid_p_value": 0.9833780677,
@@ -1301,6 +1311,8 @@
      "lambda_ratio": 1.016902891
     },
     "recommended_action": "continue",
+    "treatment_variant_id": "19330000-0000-4000-8000-000000000012",
+    "treatment_variant_name": "treatment",
     "winsorization": null
    },
    "srm": {
@@ -1693,6 +1705,8 @@
      "upper": 1.0,
      "width": 2.0
     },
+    "control_variant_id": "19330000-0000-4000-8000-000000000011",
+    "control_variant_name": "control",
     "evidence_trajectory": [
      {
       "always_valid_p_value": 0.9833780677,
@@ -1718,6 +1732,8 @@
      "lambda_ratio": 1.016902891
     },
     "recommended_action": "continue",
+    "treatment_variant_id": "19330000-0000-4000-8000-000000000012",
+    "treatment_variant_name": "treatment",
     "winsorization": null
    },
    "srm": {
@@ -2151,6 +2167,8 @@
      "upper": 1.0,
      "width": 2.0
     },
+    "control_variant_id": "19330000-0000-4000-8000-000000000011",
+    "control_variant_name": "control",
     "evidence_trajectory": [
      {
       "always_valid_p_value": 0.9833780677,
@@ -2176,6 +2194,8 @@
      "lambda_ratio": 1.016902891
     },
     "recommended_action": "continue",
+    "treatment_variant_id": "19330000-0000-4000-8000-000000000012",
+    "treatment_variant_name": "treatment",
     "winsorization": null
    },
    "srm": {
@@ -2217,6 +2237,8 @@
     "upper": 1.0,
     "width": 2.0
    },
+   "control_variant_id": "19330000-0000-4000-8000-000000000011",
+   "control_variant_name": "control",
    "evidence_trajectory": [
     {
      "always_valid_p_value": 0.9833780677,
@@ -2242,6 +2264,8 @@
     "lambda_ratio": 1.016902891
    },
    "recommended_action": "continue",
+   "treatment_variant_id": "19330000-0000-4000-8000-000000000012",
+   "treatment_variant_name": "treatment",
    "winsorization": null
   }
  },

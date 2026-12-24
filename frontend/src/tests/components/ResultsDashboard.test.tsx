@@ -989,6 +989,77 @@ describe('the sequential block (#919)', () => {
     });
   });
 
+  // #2583 (sequential arms): with more than two variants the Overview can lead
+  // with one arm while the sequential analysis tests another, the treatment
+  // created first. The tab names the arms from the server's own fields.
+  describe('the Sequential tab names the arms the server compared', () => {
+    const row = (variant_id: string, variant_name: string, is_control: boolean, conversions: number) => ({
+      ...mockResults.metrics[0].variants[0],
+      variant_id,
+      variant_name,
+      is_control,
+      conversions,
+      mean: conversions / 1000,
+    });
+    // The Overview leads with orange_buy_now (the winner, listed first);
+    // the sequential analysis compared green_add, created first.
+    const adversarial: ExperimentResultsResponse = {
+      ...mockResults,
+      summary: { ...mockResults.summary, has_winner: true, winning_variant_id: 'orange' },
+      metrics: [
+        {
+          ...mockResults.metrics[0],
+          variants: [
+            row('ctrl', 'control', true, 100),
+            row('orange', 'orange_buy_now', false, 160),
+            row('green', 'green_add', false, 110),
+            row('red', 'red_sticky', false, 105),
+          ],
+        },
+      ],
+      sequential_testing: {
+        ...SEQUENTIAL,
+        msprt_result: {
+          lambda_ratio: 40,
+          always_valid_p_value: 0.025,
+          can_stop: true,
+          evidence_strength: 'strong_for_effect',
+          boundary: 20,
+        },
+        confidence_sequence: { lower: 0.0021, upper: 0.0179, width: 0.0158, sample_size: 2000 },
+        recommended_action: 'stop_for_effect',
+        control_variant_id: 'ctrl',
+        control_variant_name: 'control',
+        treatment_variant_id: 'green',
+        treatment_variant_name: 'green_add',
+      },
+    };
+
+    it('names the treatment the server compared, not the arm the Overview leads with', async () => {
+      mockGetExperiment.mockResolvedValue({
+        ...stored,
+        sequential_testing_enabled: true,
+        metrics: [{ id: 'm1', name: 'Conversion Rate', event_name: 'e', metric_type: 'conversion', is_primary: true }],
+      });
+      loads(adversarial);
+      render(<ResultsDashboard experimentId="exp-1" />);
+      await waitFor(() => screen.getByTestId('experiment-summary'));
+      // The fixture is adversarial: the Overview shows orange_buy_now.
+      expect(screen.getAllByText(/orange_buy_now/).length).toBeGreaterThan(0);
+
+      await userEvent.click(await screen.findByRole('tab', { name: /sequential/i }));
+
+      const monitor = screen.getByTestId('sequential-monitor');
+      expect(screen.getByTestId('sequential-arms-line').textContent).toBe(
+        'Compares green_add with control. This experiment has 4 variants; this tab tests only green_add, the earliest one other than the control. The Overview compares each variant with the control.'
+      );
+      expect(screen.getByTestId('action-label').textContent).toBe(
+        'Ready to stop — green_add is significantly better than control'
+      );
+      expect(monitor).not.toHaveTextContent('orange_buy_now');
+    });
+  });
+
   // #1737: the sequential analysis runs on the same split as the rest of the
   // results, so the banner follows the results' own sample-ratio check
   // (`srm.warning`, set by the server) and applies no threshold of its own.
