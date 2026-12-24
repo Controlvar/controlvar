@@ -268,7 +268,7 @@ These are the dashboard's **build-time** dependencies. The dashboard image runs 
 | `d3-timer` | 3.0.1 |
 | `internmap` | 2.0.3 |
 | `picocolors` | 1.1.1 |
-| `semver` | 7.8.5 |
+| `semver` | 7.8.6 |
 
 #### Apache-2.0 (9)
 
