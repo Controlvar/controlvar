@@ -560,7 +560,7 @@ by = [
 ]
 
 [[unit]]
-text = "It needs a Controlvar server that includes the event_id change (#1640), which the platform release after 0.39.0 is to carry; an older server ignores the field and stores an event sent again a second time."
+text = "It needs a Controlvar server at 0.40.0 or later, which has the event_id change (#1640); an older server ignores the field and stores an event sent again a second time."
 by = [
     "test:backend/tests/integration/api/test_tracking_duplicate_events.py::test_r1_a_purchase_sent_again_with_its_event_id_is_stored_and_counted_once",
     "test:backend/tests/integration/api/test_tracking_duplicate_events.py::test_r8_without_an_event_id_two_identical_purchases_are_both_stored",

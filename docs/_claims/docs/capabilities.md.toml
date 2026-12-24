@@ -55,10 +55,11 @@ by = [
 ]
 
 [[unit]]
-text = "CUPED (beta): narrower intervals from each user's pre-experiment history, on the results page and through the API."
+text = "CUPED (beta): narrower intervals from each user's pre-experiment history, for conversion and mean metrics, on the results page and through the API."
 by = [
     "test:frontend/src/tests/pages/results-cuped.test.tsx::sits after the Overview, Trends and Sample Size tabs and before Breakdowns",
     "test:backend/tests/unit/services/test_cuped_metric_result.py::test_s1_planted_correlation_removes_60_to_68_percent",
+    "test:backend/tests/unit/services/test_cuped_of_a_mean.py::test_cuped_adjusts_the_means_for_the_history",
     "test:backend/tests/unit/core/test_analysis_status.py::test_demoted_routes_are_beta_in_the_openapi_document",
 ]
 
@@ -223,8 +224,10 @@ by = [
 ]
 
 [[unit]]
-text = "Slack alerts: a message when the safety monitor rolls a flag back, a rollout stage advances, or the scheduler starts, resumes or completes an experiment."
+text = "Slack alerts: a message when the safety monitor rolls a flag back, a rollout stage advances, a guardrail is breached (beta), or the scheduler starts, resumes or completes an experiment."
 by = [
+    "test:backend/tests/unit/services/test_experiment_guardrails.py::test_one_alert_is_one_webhook_event_and_one_slack_message",
+    "test:backend/tests/unit/services/test_rollout_guardrails.py::test_one_alert_is_one_webhook_event_and_one_slack_message",
     "test:backend/tests/unit/schedulers/test_scheduler_notifications.py::TestSafetySchedulerNotifications::test_safety_rollback_calls_notify_safety_rollback",
     "test:backend/tests/unit/schedulers/test_scheduler_notifications.py::TestRolloutSchedulerNotifications::test_rollout_advance_calls_notify_rollout_advanced",
     "test:backend/tests/unit/services/test_notification_delivery_rules.py::test_scheduled_changes_go_to_slack_and_no_route_sends_a_notification",
@@ -461,11 +464,14 @@ by = [
 ]
 
 [[unit]]
-text = "Audit log: the changes people make through the API to flags, experiments, rollout schedules and API keys, and no API edits or deletes an entry."
+text = "Audit log: the changes people make through the API to flags, experiments, segments, rollout schedules, API keys, users and settings, and no API edits or deletes an entry."
 by = [
     "test:backend/tests/smoke/test_audit_inventory.py::test_the_inventory_is_exact",
     "test:backend/tests/integration/api/test_audit_route_events.py::test_flag_create",
     "test:backend/tests/integration/api/test_audit_route_events.py::test_experiment_create_update_delete",
+    "test:backend/tests/integration/api/test_audit_route_events.py::test_segment_create_update_archive",
+    "test:backend/tests/integration/api/test_audit_route_events.py::test_user_create",
+    "test:backend/tests/integration/api/test_audit_route_events.py::test_saving_the_global_safety_settings_writes_one_entry",
 ]
 
 [[unit]]
@@ -505,8 +511,9 @@ by = [
 ]
 
 [[unit]]
-text = "Single sign-on (full profile): SAML 2.0 and OIDC providers, with an account created at a user's first sign-in and roles mapped from the provider's groups."
+text = "Single sign-on (full profile): SAML 2.0 and OIDC providers, Microsoft Entra ID among them (beta), with an account created at a user's first sign-in and roles mapped from the provider's groups."
 by = [
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_an_entra_sign_in_from_the_dashboard_ends_in_a_session",
     "journey:sso-sign-in#account-created",
     "journey:sso-sign-in#role-from-groups",
     "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_role_mapping_keys_match_exactly_and_default_to_empty",

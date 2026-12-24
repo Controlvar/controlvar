@@ -1,4 +1,4 @@
-# Dimensional Analysis & Segment Breakdown (Issue #28)
+# Dimensional Analysis & Segment Breakdown
 
 Dimensional analysis breaks experiment results down by user segments (e.g., by device, country, plan tier, browser) to reveal heterogeneous treatment effects (HTE) — cases where the treatment works differently for different groups.
 

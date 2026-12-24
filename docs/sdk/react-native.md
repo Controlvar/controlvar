@@ -271,9 +271,9 @@ components that use the same experiment produces one assignment (and one exposur
 Every event this SDK sends carries an `event_id`. The server stores an event sent again with the
 same `event_id`, user, experiment, flag and event name only once (see
 [How events count](../guides/how-events-count.md#sending-an-event-again)). This package sends it
-from version 0.2.0. It also needs a Controlvar server that includes the `event_id` change
-([#1640](https://github.com/Controlvar/controlvar/pull/1640)), which the platform release after
-0.39.0 is to carry; an older server ignores the field and stores an event sent again a second time.
+from version 0.2.0. It also needs a Controlvar server at 0.40.0 or later, which has the `event_id` change
+([#1640](https://github.com/Controlvar/controlvar/pull/1640)); an older server ignores the field
+and stores an event sent again a second time.
 
 - Without an `eventId`, each `track()` call, and each event of `trackBatch()`, makes a new id, a
   lowercase UUID v4, so two calls are two events. For an event your code may send again (a retried

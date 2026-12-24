@@ -385,10 +385,14 @@ text = "To compare values on a metric, run a multivariate experiment."
 by = ["exempt:advice"]
 
 [[unit]]
-text = "Variant weights must add up to exactly 100%; there is no separate experiment-level traffic allocation."
+text = "Variant weights must add up to exactly 100%."
+by = ["test:backend/tests/unit/api/test_documented_limits.py::test_variant_weights_under_100_are_refused_with_the_documented_message"]
+
+[[unit]]
+text = "An experiment's traffic coverage (beta), the share of eligible users it enrols, is set through the API only."
 by = [
-    "test:backend/tests/unit/api/test_documented_limits.py::test_variant_weights_under_100_are_refused_with_the_documented_message",
-    "test:backend/tests/unit/api/test_documented_limits.py::test_the_experiment_has_no_traffic_allocation_of_its_own",
+    "test:backend/tests/unit/api/test_documented_limits.py::test_an_experiments_traffic_coverage_is_beta_api_only_and_only_raised_once_running",
+    "test:backend/tests/integration/api/test_experiment_coverage_assignment.py::test_outside_coverage_is_the_control_with_reason_coverage_and_nothing_recorded",
 ]
 
 [[unit]]
@@ -816,8 +820,9 @@ by = [
 ]
 
 [[unit]]
-text = "sso | SAML 2.0 and OIDC identity providers with just-in-time provisioning and role mapping"
+text = "sso | SAML 2.0 and OIDC identity providers, Microsoft Entra ID among them (beta), with just-in-time provisioning and role mapping"
 by = [
     "test:modules/backend/tests/integration/api/test_audit_module_events.py::test_an_sso_role_change_writes_one_role_assign_by_sso_sync",
     "test:modules/backend/tests/integration/api/test_sso_provisioning_scope.py::test_a_saml_sign_in_ends_in_a_session",
+    "test:modules/backend/tests/integration/sso/test_entra_sign_in.py::test_an_entra_sign_in_from_the_dashboard_ends_in_a_session",
 ]

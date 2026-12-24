@@ -84,7 +84,8 @@ The list under the table says why some of these stay API only.
 | Preview a split-URL experiment (full profile) | API only | [Split URL testing](../api/split-url.md) |
 | HIPAA administration (full profile) | API only | [HIPAA compliance](../hipaa/overview.md) |
 | Integrations (full profile) | API only | [Third-party integrations](../api/integrations.md) |
-| Custom roles and direct permission grants (full profile) | API only | [RBAC API reference](../api/rbac.md) |
+| Define custom roles (full profile) | Dashboard | [RBAC API reference](../api/rbac.md) |
+| Assign custom roles and grant permissions (full profile) | API only | [RBAC API reference](../api/rbac.md) |
 | Delete a workspace (full profile) | API only | [Team workspaces](../workspaces/overview.md) |
 | Erase one app user's data | API only | [Erase one app user's data](../api/erase-user-data.md) |
 | Delete a rollout schedule | API only | [Gradual rollouts](../feature-flags/rollouts.md) |

@@ -265,7 +265,9 @@ The audit log names `split` among the fields a change made, and never stores its
 ## SDKs and local evaluation
 
 Every SDK asks the server about a flag with a split or a rule's own value: the JavaScript and
-Python SDKs' local evaluation (beta) leaves such a flag to the server. Turning it off reaches every
+Python SDKs' local evaluation (beta) leaves such a flag to the server. A
+[flag relay](../self-hosting/flag-relay.md) (beta) answers such a flag itself, from Controlvar
+0.51.0. Turning it off reaches every
 release within one ruleset refresh. Any other change reaches a user an SDK has already cached only
 after the cache lifetime, 300 s by default. [Local evaluation](../sdk/local-evaluation.md#what-is-evaluated-locally)
 has the details, and the cost of bulk calls.

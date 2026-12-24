@@ -672,7 +672,7 @@ and the dashboard's experiment pages wait through every later wait of the run.
 
 > **Two producers write to this family, and only one of them is runnable.**
 > `cdk deploy` registers revisions too, and those carry the CDK's `bootstrap`
-> image tag rather than a released build (#82). **Never pick a revision by subtracting 1** —
+> image tag rather than a released build. **Never pick a revision by subtracting 1** —
 > read the image off a candidate before you deploy it.
 
 Option A: List recent task definitions for the family (newest first) WITH the image each one carries, so a CloudFormation-registered revision is visible rather than a number in a list:

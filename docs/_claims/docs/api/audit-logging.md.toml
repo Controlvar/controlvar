@@ -677,7 +677,7 @@ by = [
 ]
 
 [[unit]]
-text = "experiment_update | experiment | PUT /visual-editor/sessions/current/variants/{variant_id}/changes saves a variant's page changes from the visual editor, and PATCH /visual-editor/sessions/current/experiment its audience, split, metrics or goals, one entry per save, the actor being the session's user; reason is visual editor session and the first 8 characters of the session's id"
+text = "experiment_update | experiment | PUT /visual-editor/sessions/current/variants/{variant_id}/changes (beta) saves a variant's page changes from the visual editor, and PATCH /visual-editor/sessions/current/experiment (beta) its audience, split, metrics or goals, one entry per save, the actor being the session's user; reason is visual editor session and the first 8 characters of the session's id"
 by = [
     "test:backend/tests/smoke/test_audit_inventory.py::test_the_inventory_is_exact",
     "test:backend/tests/integration/api/test_visual_editor_sign_in.py::test_a_save_is_one_experiment_change_by_the_editors_user",
@@ -699,21 +699,21 @@ by = [
 ]
 
 [[unit]]
-text = "experiment_preview_link_create | experiment | POST /experiments/{id}/visual/preview-links makes a visual experiment's preview link; new_value is {\"variant_id\", \"expires_at\"}, never the link or its token"
+text = "experiment_preview_link_create | experiment | POST /experiments/{id}/visual/preview-links (beta) makes a visual experiment's preview link; new_value is {\"variant_id\", \"expires_at\"}, never the link or its token"
 by = [
     "test:backend/tests/smoke/test_audit_inventory.py::test_the_inventory_is_exact",
     "test:backend/tests/integration/api/test_visual_preview_links_api.py::test_making_and_revoking_are_audited",
 ]
 
 [[unit]]
-text = "experiment_preview_links_revoke | experiment | DELETE /experiments/{id}/visual/preview-links ends the experiment's live preview links; new_value is {\"revoked\"}, how many were ended"
+text = "experiment_preview_links_revoke | experiment | DELETE /experiments/{id}/visual/preview-links (beta) ends the experiment's live preview links; new_value is {\"revoked\"}, how many were ended"
 by = [
     "test:backend/tests/smoke/test_audit_inventory.py::test_the_inventory_is_exact",
     "test:backend/tests/integration/api/test_visual_preview_links_api.py::test_making_and_revoking_are_audited",
 ]
 
 [[unit]]
-text = "visual_editor_session_opened | experiment | POST /visual-editor/sessions starts a visual editor session, the actor being the user who opened the editor link; new_value is {\"session_id\"}, never the session's token"
+text = "visual_editor_session_opened | experiment | POST /visual-editor/sessions (beta) starts a visual editor session, the actor being the user who opened the editor link; new_value is {\"session_id\"}, never the session's token"
 by = [
     "test:backend/tests/smoke/test_audit_inventory.py::test_the_inventory_is_exact",
     "test:backend/tests/integration/api/test_visual_editor_sign_in.py::test_each_case_writes_exactly_its_audit_entries",
@@ -721,7 +721,7 @@ by = [
 ]
 
 [[unit]]
-text = "visual_editor_session_closed | experiment | A visual editor session ends; new_value is {\"reason\", \"session_id\", \"session_user_id\"}. reason is reopened when POST /experiments/{id}/visual/editor-tickets opened the editor again, the actor being whoever opened it; ticket_reused when the session's editor link came back after it was used, the actor being system:visual-editor; signed_out for DELETE /visual-editor/sessions/current, the actor being the session's user; and started when the experiment starts, the actor being whoever started it with /start, or system:experiment-scheduler"
+text = "visual_editor_session_closed | experiment | A visual editor session ends; new_value is {\"reason\", \"session_id\", \"session_user_id\"}. reason is reopened when POST /experiments/{id}/visual/editor-tickets (beta) opened the editor again, the actor being whoever opened it; ticket_reused when the session's editor link came back after it was used, the actor being system:visual-editor; signed_out for DELETE /visual-editor/sessions/current (beta), the actor being the session's user; and started when the experiment starts, the actor being whoever started it with /start, or system:experiment-scheduler"
 by = [
     "test:backend/tests/smoke/test_audit_inventory.py::test_the_inventory_is_exact",
     "test:backend/tests/integration/api/test_visual_editor_sign_in.py::test_each_case_writes_exactly_its_audit_entries",
@@ -731,7 +731,7 @@ by = [
 ]
 
 [[unit]]
-text = "visual_editor_ticket_reused | experiment | An editor link that was already used came back to POST /visual-editor/tickets/claim or POST /visual-editor/sessions, which closes the editor it opened; the actor is system:visual-editor and new_value is {\"link_user_id\"}, the user who opened the link"
+text = "visual_editor_ticket_reused | experiment | An editor link that was already used came back to POST /visual-editor/tickets/claim (beta) or POST /visual-editor/sessions (beta), which closes the editor it opened; the actor is system:visual-editor and new_value is {\"link_user_id\"}, the user who opened the link"
 by = [
     "test:backend/tests/smoke/test_audit_inventory.py::test_the_inventory_is_exact",
     "test:backend/tests/integration/api/test_visual_editor_sign_in.py::test_each_case_writes_exactly_its_audit_entries",

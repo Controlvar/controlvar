@@ -53,8 +53,8 @@ checklist in [the deployment guide](deployment-guide.md#1-before-the-first-deplo
    serving before -- and hands you one rollback line that covers both.
 
 > **What has run against a real AWS account.** Deploy has run to success on a
-> staging account, most recently v0.31.0 on 2026-10-13 (UTC)
-> ([run](https://github.com/Controlvar/controlvar/actions/runs/38423251771)).
+> staging account, most recently v0.52.0 on 2026-12-22 (UTC)
+> ([run](https://github.com/Controlvar/controlvar/actions/runs/50976763282)).
 > On 2026-10-04 (UTC) and on 2026-10-11 (UTC) the Rollback workflow ran there end to end,
 > putting the API and the dashboard back on the previous release
 > ([run](https://github.com/Controlvar/controlvar/actions/runs/37217043185),
@@ -179,7 +179,7 @@ and a reason. The API is always rolled back.
 
 How to find the previous task definition, **with its image** — the revision
 list alone is not enough, because CloudFormation also registers into this
-family with a `bootstrap` image that may not exist in ECR (#82). A revision a
+family with a `bootstrap` image that may not exist in ECR. A revision a
 deploy registered names its image by digest (`…/backend@sha256:…`). The
 block sets `ENV=staging`; for production, change it to `ENV=prod`:
 

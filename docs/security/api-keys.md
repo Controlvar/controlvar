@@ -112,6 +112,9 @@ of users to an experiment, or one that links an anonymous id to a known id. Thes
 
 - `GET /api/v1/sdk/ruleset` (beta), which returns every feature flag's targeting rules, those of
   the key's environment, in the form a server-side SDK evaluates locally;
+- `GET /api/v1/sdk/relay/keys` (beta), the hash and expiry of each API key the server accepts in
+  the key's environment, which a [flag relay](../self-hosting/flag-relay.md) checks its
+  applications' keys against;
 - `POST /api/v1/tracking/evaluations` (beta), where a server-side SDK reports how many times
   it evaluated each flag locally, so safety monitoring can still compute each flag's error
   rate;

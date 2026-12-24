@@ -152,10 +152,8 @@ requests on to the API.
 says what it answers and what it forwards. `compose.yml` runs it as the
 `relay` service, from `ghcr.io/controlvar/controlvar-relay`, under the
 Compose profile `relay`: without that profile, `up` and `pull` leave it
-alone. That image is published from the release that turns its publishing
-on; until then the profile needs it built locally from a clone
-(`relay/Dockerfile`, from the repository root) under the name `compose.yml`
-gives it.
+alone. That image is published with each release from 0.51.0 on, at the
+release's version, which is the tag `compose.yml` names.
 
 Turn it on after the first start, because its key comes from the running
 server. Sign in and create an API key in the environment the relay serves,

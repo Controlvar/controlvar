@@ -155,5 +155,5 @@ not ready until it reaches the API.
 
 To turn it off, upgrade with `--set relay.enabled=false`, then delete the Secret.
 
-Until the release that publishes the relay's image, `relay.enabled=true` needs an image you
-built from `relay/Dockerfile`, tagged as `image.relay.repository` at the chart's `appVersion`.
+The relay's image is `image.relay.repository` at the chart's `appVersion`, published with each
+release from 0.51.0 on.

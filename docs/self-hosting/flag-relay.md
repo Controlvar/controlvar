@@ -12,8 +12,8 @@ forwards those, and `/health` says `ruleset_schema` `1`. A flag the server's rul
 server ([what stays with the server](../api/endpoints.md#the-flag-rulesets-second-format-beta)) is
 forwarded, so while the relay cannot reach the server it gets `502` or `504`. The relay runs from
 source, or beside the server in Docker Compose or the Helm chart, from the image
-`ghcr.io/controlvar/controlvar-relay`. That image is published from the release that turns its
-publishing on; until then, Docker Compose and the chart need it built locally from a clone.
+`ghcr.io/controlvar/controlvar-relay`. That image is published with each release from 0.51.0 on,
+signed, at the release's version.
 
 ## What it answers and forwards
 

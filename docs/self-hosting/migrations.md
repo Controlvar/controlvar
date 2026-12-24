@@ -2303,6 +2303,13 @@ From a release that carries `t449_identity_aliases`, whose own `down_revision`
 is `t1812_user_totp`, it includes that downgrade too, which drops every link
 between an anonymous id and a known id (see
 [`t449_identity_aliases`](#t449_identity_aliases-adds-the-identity-aliases-table)).
+From a release that carries
+[`t2011_flag_environments`](#t2011_flag_environments-adds-each-flags-staging-and-development-settings)
+or any later revision, core or modules, it includes each of their downgrades too, as each one's
+section says. Three refuse and change nothing: `t2012_flag_split` while any flag has a split or a
+rule value, `t2014_flag_prerequisites` while any flag requires another flag, and
+[`modules_0007_sso_client_secret`](#modules_0007_sso_client_secret-stores-oidc-client-secrets-encrypted)
+while a client secret cannot be opened with the deployment's `SECRET_KEY`.
 
 Do not edit `alembic_version` to make the older image start.
 
@@ -2397,6 +2404,11 @@ What this means for you:
   is backward-compatible for a rollback too, and undoing it drops every link
   between an anonymous id and a known id and keeps every assignment and event;
   an upgrade afterwards creates the table empty.
+  The core revisions from
+  [`t2011_flag_environments`](#t2011_flag_environments-adds-each-flags-staging-and-development-settings)
+  to [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)
+  (0.49.0 to 0.51.0) are backward-compatible for a rollback too, within the
+  limits each one's section gives, and undoing each loses what its section says.
   [`modules_0003_lower_is_better`](#modules_0003_lower_is_better-gives-each-warehouse-metric-source-a-direction)
   is backward-compatible for a rollback, and undoing it drops every warehouse
   metric source's lower-is-better setting; an upgrade afterwards sets each back

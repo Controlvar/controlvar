@@ -2358,13 +2358,13 @@ reason = "S7/C8: the OIDC subject; replaced by the probed value in the window, n
 [[keep]]
 path = "docs/_claims/docs/deployment/README.md.toml"
 literal = "evidence:https://github.com/getexperimently/experimently/"
-count = 8
+count = 6
 reason = "dated evidence is a record of a run and is never rewritten"
 
 [[keep]]
 path = "docs/_claims/docs/deployment/deployment-guide.md.toml"
 literal = "evidence:https://github.com/getexperimently/experimently/"
-count = 26
+count = 24
 reason = "dated evidence is a record of a run and is never rewritten"
 
 [[keep]]

@@ -4,7 +4,7 @@
 document = "docs/api/dimensional-analysis.md"
 
 [[unit]]
-text = "Dimensional Analysis & Segment Breakdown (Issue #28)"
+text = "Dimensional Analysis & Segment Breakdown"
 by = ["exempt:label"]
 
 [[unit]]

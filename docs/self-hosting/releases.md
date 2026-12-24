@@ -17,13 +17,15 @@ For version `X.Y.Z`, in the repository's GitHub Container Registry namespace:
 | `…/controlvar:full-X.Y.Z` | `linux/amd64` |
 | `…/controlvar-web:core-X.Y.Z` | `linux/amd64` |
 | `…/controlvar-web:full-X.Y.Z` | `linux/amd64` |
+| `…/controlvar-relay:X.Y.Z` | `linux/amd64` |
 
 A final release also moves `:core` and `:full` to point at it, and only once
 everything else in the release, including the chart below, has succeeded.
 A pre-release, a tag with a `-` in it such as `v1.2.0-rc.1`, publishes its
 versioned tags only: `:core` and `:full` stay on the newest final release.
+The flag relay's image (beta), published from 0.51.0 on, has its version tag only.
 
-Every image is built for `linux/amd64` only; #181 tracks an `arm64` build.
+Every image is built for `linux/amd64` only.
 
 Each image is scanned for stored credentials with trivy's secret scanner
 before it is pushed, and a finding stops that image and the release. The
@@ -54,7 +56,7 @@ asset only; it is not pushed to a chart registry.
 Every image is signed with [cosign][cosign] keyless — the signature is bound to
 the workflow's OIDC identity and recorded in Rekor, so there is no key to
 leak — and carries an SPDX SBOM as a Sigstore attestation. The same SBOMs are
-attached to the GitHub release.
+attached to the GitHub release, except the flag relay's.
 
 !!! note "The SBOMs describe `linux/amd64`"
 

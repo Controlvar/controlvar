@@ -26,7 +26,7 @@ curl -s http://localhost:8000/api/v1/modules
 A full deployment prints something like:
 
 ```json
-{"profile": "full", "modules": ["workspaces", "hipaa", "compliance", "sso", "rbac", "warehouse", "integrations", "counters", "etl", "split_url"], "version": "1.0.0"}
+{"profile": "full", "modules": ["workspaces", "hipaa", "compliance", "sso", "rbac", "warehouse", "integrations", "counters", "etl", "split_url"], "version": "..."}
 ```
 
 A core deployment answers `{"profile": "core", "modules": [], "version": "..."}`.
@@ -53,7 +53,7 @@ the dashboard checks:
 | --- | --- | --- |
 | Team workspaces | `workspaces` | Group users into teams, with workspace roles and email invites. Grouping only: workspace roles play no part in access to experiments and flags |
 | Custom roles | `rbac` | Roles beyond the built-in four, and permissions granted directly to a user, optionally until a date. Both add to what the user's built-in role allows |
-| SSO / SAML / OIDC | `sso` | SAML 2.0 and OIDC identity providers with just-in-time provisioning and role mapping |
+| SSO / SAML / OIDC | `sso` | SAML 2.0 and OIDC identity providers, Microsoft Entra ID among them (beta), with just-in-time provisioning and role mapping |
 | HIPAA | `hipaa` | PHI encryption, PHI access records stamped with a six-year retention (nothing deletes them), BAA records |
 | Compliance reporting | `compliance` | SOC 2 / ISO 27001 reports, signed audit exports |
 | Warehouse analytics | `warehouse` | Warehouse analysis (beta): run an experiment's analysis on tables in your own warehouse, under `/api/v1/warehouse/analysis`. Snowflake, BigQuery and Amazon Redshift are available ([Warehouse analytics](../api/warehouse-analytics.md)) |
