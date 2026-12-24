@@ -5,8 +5,9 @@
 #
 # One phase per subcommand, run in this order by the workflow:
 #
-#   cluster    kind cluster with ports 80/443 on the host, and ingress-nginx
-#              from a manifest pinned by sha256
+#   cluster    kind cluster with the Ingress on host port 80 and on 443 (or
+#              KIND_HTTPS_PORT), and ingress-nginx from a manifest pinned by
+#              sha256
 #   load       the PR's images, tagged as the chart's defaults, loaded into kind
 #   dry-run    the rendered chart accepted by the real API server (and its
 #              admission webhooks); an IP-literal or host:port Ingress host
@@ -48,7 +49,12 @@
 # Inputs (environment): PROFILE (core|full); API_IMAGE and WEB_IMAGE, the local
 # images to load; INGRESS_NGINX_MANIFEST_URL and INGRESS_NGINX_MANIFEST_SHA256;
 # KIND_NODE_IMAGE; optional KIND_CLUSTER, KIND_HOST (must resolve to
-# 127.0.0.1), CHART_KIND_WORK. For `previous`: optional PREVIOUS_VERSION. For
+# 127.0.0.1), CHART_KIND_WORK. For `cluster`: optional KIND_HTTPS_PORT, the
+# host port for the Ingress's 443: a number (default 443), or `free`, the
+# first free one from 8443, which the workflow passes because some runners
+# already hold 443 (#2637). Nothing here sends HTTPS through the Ingress. Host
+# port 80 is fixed: the guide's first-admin block reaches $PUBLIC_BASE_URL,
+# which carries no port. For `previous`: optional PREVIOUS_VERSION. For
 # `upgrade-previous`: PREVIOUS_VERSION. For `relay`: RELAY_IMAGE, the local
 # flag relay image.
 set -euo pipefail
@@ -107,8 +113,50 @@ sha256_of() {
 }
 
 # ---------------------------------------------------------------------------
+# free_host_port FROM: the first TCP port from FROM up to FROM+99 that a bind
+# on 0.0.0.0 accepts, the address kind's mapping binds: nothing on this host
+# holds it. Fails when there is none. The range sits below the kernel's
+# ephemeral ports, so an outgoing connection does not take it before kind
+# binds it.
+free_host_port() {
+    python3 - "$1" <<'PY'
+import socket
+import sys
+
+start = int(sys.argv[1])
+for port in range(start, start + 100):
+    with socket.socket() as probe:
+        try:
+            probe.bind(("0.0.0.0", port))
+        except OSError:
+            continue
+    print(port)
+    break
+else:
+    sys.exit(f"no free TCP port from {start} to {start + 99}")
+PY
+}
+
+# listeners PORT...: what listens on these host TCP ports, and which process
+# (through sudo, so that another user's process is named too). For the log
+# only: a host without ss or passwordless sudo says so and the phase goes on.
+listeners() {
+    local filter="" port
+    for port in "$@"; do
+        filter="${filter:+$filter or }sport = :$port"
+    done
+    sudo -n ss -ltnp "( $filter )" || true
+}
+
 do_cluster() {
     : "${KIND_NODE_IMAGE:?}" "${INGRESS_NGINX_MANIFEST_URL:?}" "${INGRESS_NGINX_MANIFEST_SHA256:?}"
+    local https_port=${KIND_HTTPS_PORT:-443}
+    say "what listens on host ports 80 and 443 now (#2637: some runners hold 443):"
+    listeners 80 443
+    if [ "$https_port" = free ]; then
+        https_port=$(free_host_port 8443)
+    fi
+    say "the Ingress on host port 80 (http) and $https_port (https)"
     cat >"$WORK/kind.yaml" <<EOF
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
@@ -126,10 +174,14 @@ nodes:
         hostPort: 80
         protocol: TCP
       - containerPort: 443
-        hostPort: 443
+        hostPort: $https_port
         protocol: TCP
 EOF
-    kind create cluster --name "$CLUSTER" --config "$WORK/kind.yaml" --wait 180s
+    if ! kind create cluster --name "$CLUSTER" --config "$WORK/kind.yaml" --wait 180s; then
+        say "kind create cluster failed; what listens on host ports 80 and $https_port:"
+        listeners 80 "$https_port"
+        fail "kind create cluster failed (the Ingress on host ports 80 and $https_port)"
+    fi
     kubectl get nodes -o wide
 
     curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors -o "$WORK/ingress-nginx.yaml" "$INGRESS_NGINX_MANIFEST_URL"
