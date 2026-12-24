@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "es2020",
+    "lib": ["es2020", "dom"],
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+    "typeRoots": ["../../../frontend/node_modules/@types"],
+    "baseUrl": ".",
+    "paths": {
+      "@playwright/test": ["../../../frontend/node_modules/@playwright/test"],
+      "@personas/fixture": ["../../../frontend/tests/e2e/personas/persona.fixture"],
+      "@personas/oracles": ["../../../frontend/tests/e2e/oracles/oracle"]
+    }
+  },
+  "include": ["*.ts", "selftest/**/*.ts"]
+}

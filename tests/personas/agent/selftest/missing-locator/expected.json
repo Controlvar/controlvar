@@ -1,0 +1,8 @@
+{
+  "lines": [
+    "F-1: BROKEN_REPRO: TimeoutError, not ORACLE[selftest.locator]",
+    "gate: 1 findings: 0 REPRODUCED, 0 NOT_REPRODUCED, 0 FLAKY, 1 BROKEN_REPRO, 0 NO_CANDIDATE"
+  ],
+  "lint": true,
+  "hook": null
+}

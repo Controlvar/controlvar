@@ -1,0 +1,12 @@
+{
+  "id": "F-1",
+  "kind": "bug",
+  "title": "selftest: a value that settles just after the first read",
+  "oracle_id": "selftest.race",
+  "oracle_kind": "api_state",
+  "candidate": "1.candidate.ts",
+  "expected": "Raced Demo",
+  "source": {"path": "accounts.md", "anchor": "renamed"},
+  "base_sha": "0000000000000000000000000000000000000000",
+  "failed_on_sha": "0000000000000000000000000000000000000000"
+}

@@ -1,0 +1,85 @@
+{
+  "errors": [],
+  "stats": {
+    "duration": 15975.332999999999,
+    "expected": 0,
+    "flaky": 0,
+    "skipped": 0,
+    "startTime": "2026-12-19T09:41:34.976Z",
+    "unexpected": 1
+  },
+  "suites": [
+    {
+      "column": 0,
+      "file": "1.candidate.ts",
+      "line": 0,
+      "specs": [
+        {
+          "column": 1,
+          "file": "1.candidate.ts",
+          "id": "3e946792df57096ee367-dbf66d9e8f59c2a2c3f4",
+          "line": 4,
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "candidates",
+              "projectName": "candidates",
+              "results": [
+                {
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "contentType": "text/markdown",
+                      "name": "error-context",
+                      "path": "/work/selftest/base/missing-locator/F-1/results/1.candidate.ts-selftest-a--bd10c-n-element-that-is-not-there-candidates/error-context.md"
+                    }
+                  ],
+                  "duration": 15494,
+                  "error": {
+                    "location": {
+                      "column": 64,
+                      "file": "/work/selftest/base/missing-locator/F-1/stage/1.candidate.ts",
+                      "line": 7
+                    },
+                    "message": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByTestId('selftest-no-such-element')\u001b[22m\n",
+                    "snippet": " \u001b[90m  5 |\u001b[39m   \u001b[36mawait\u001b[39m checkApiState(developer\u001b[33m.\u001b[39mapi\u001b[33m,\u001b[39m \u001b[32m\"selftest.signed-in\"\u001b[39m\u001b[33m,\u001b[39m { path\u001b[33m:\u001b[39m \u001b[32m\"/api/v1/auth/me\"\u001b[39m\u001b[33m,\u001b[39m pick\u001b[33m:\u001b[39m \u001b[32m\"role\"\u001b[39m }\u001b[33m,\u001b[39m \u001b[32m\"DEVELOPER\"\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m  6 |\u001b[39m   \u001b[36mawait\u001b[39m developer\u001b[33m.\u001b[39mpage\u001b[33m.\u001b[39mgoto(\u001b[32m\"/\"\u001b[39m)\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m  7 |\u001b[39m   \u001b[36mawait\u001b[39m developer\u001b[33m.\u001b[39mpage\u001b[33m.\u001b[39mgetByTestId(\u001b[32m\"selftest-no-such-element\"\u001b[39m)\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m    |\u001b[39m                                                                \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m  8 |\u001b[39m   \u001b[36mawait\u001b[39m checkApiState(developer\u001b[33m.\u001b[39mapi\u001b[33m,\u001b[39m \u001b[32m\"selftest.locator\"\u001b[39m\u001b[33m,\u001b[39m { path\u001b[33m:\u001b[39m \u001b[32m\"/api/v1/auth/me\"\u001b[39m\u001b[33m,\u001b[39m pick\u001b[33m:\u001b[39m \u001b[32m\"full_name\"\u001b[39m }\u001b[33m,\u001b[39m \u001b[32m\"Dev Demo\"\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m  9 |\u001b[39m })\u001b[33m;\u001b[39m\n \u001b[90m 10 |\u001b[39m",
+                    "stack": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByTestId('selftest-no-such-element')\u001b[22m\n\n    at /work/selftest/base/missing-locator/F-1/stage/1.candidate.ts:7:64"
+                  },
+                  "errorLocation": {
+                    "column": 64,
+                    "file": "/work/selftest/base/missing-locator/F-1/stage/1.candidate.ts",
+                    "line": 7
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "column": 64,
+                        "file": "/work/selftest/base/missing-locator/F-1/stage/1.candidate.ts",
+                        "line": 7
+                      },
+                      "message": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByTestId('selftest-no-such-element')\u001b[22m\n\n\n   5 |   await checkApiState(developer.api, \"selftest.signed-in\", { path: \"/api/v1/auth/me\", pick: \"role\" }, \"DEVELOPER\");\n   6 |   await developer.page.goto(\"/\");\n>  7 |   await developer.page.getByTestId(\"selftest-no-such-element\").click();\n     |                                                                ^\n   8 |   await checkApiState(developer.api, \"selftest.locator\", { path: \"/api/v1/auth/me\", pick: \"full_name\" }, \"Dev Demo\");\n   9 | });\n  10 |\n    at /work/selftest/base/missing-locator/F-1/stage/1.candidate.ts:7:64"
+                    }
+                  ],
+                  "parallelIndex": 0,
+                  "retry": 0,
+                  "startTime": "2026-12-19T09:41:35.329Z",
+                  "status": "failed",
+                  "stderr": [],
+                  "stdout": [],
+                  "workerIndex": 0
+                }
+              ],
+              "status": "unexpected",
+              "timeout": 120000
+            }
+          ],
+          "title": "selftest: a click on an element that is not there"
+        }
+      ],
+      "title": "1.candidate.ts"
+    }
+  ]
+}

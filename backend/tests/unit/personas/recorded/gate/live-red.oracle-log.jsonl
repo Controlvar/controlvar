@@ -1,0 +1,3 @@
+{"signin":"developer","at":1797673431758}
+{"id":"selftest.signed-in","kind":"api_state","pass":true,"expected":"dev@demo.com","actual":"dev@demo.com","helper":"checkApiState","auth":true}
+{"id":"selftest.wrong","kind":"api_state","pass":false,"expected":"ADMIN","actual":"DEVELOPER","helper":"checkApiState","auth":true}

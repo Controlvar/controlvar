@@ -1,0 +1,55 @@
+{
+  "errors": [],
+  "stats": {
+    "duration": 238.969,
+    "expected": 1,
+    "flaky": 0,
+    "skipped": 0,
+    "startTime": "2026-12-19T08:19:57.604Z",
+    "unexpected": 0
+  },
+  "suites": [
+    {
+      "column": 0,
+      "file": "1.candidate.ts",
+      "line": 0,
+      "specs": [
+        {
+          "column": 1,
+          "file": "1.candidate.ts",
+          "id": "3e946792df57096ee367-6e2b897081a61bae9d03",
+          "line": 3,
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "candidates",
+              "projectName": "candidates",
+              "results": [
+                {
+                  "annotations": [],
+                  "attachments": [],
+                  "duration": 2,
+                  "errors": [],
+                  "parallelIndex": 0,
+                  "retry": 0,
+                  "startTime": "2026-12-19T08:19:57.822Z",
+                  "status": "passed",
+                  "stderr": [],
+                  "stdout": [],
+                  "workerIndex": 0
+                }
+              ],
+              "status": "expected",
+              "timeout": 5000
+            }
+          ],
+          "title": "shape: passes"
+        }
+      ],
+      "title": "1.candidate.ts"
+    }
+  ]
+}

@@ -1,0 +1,89 @@
+{
+  "errors": [],
+  "stats": {
+    "duration": 252.727,
+    "expected": 2,
+    "flaky": 0,
+    "skipped": 0,
+    "startTime": "2026-12-19T08:19:56.868Z",
+    "unexpected": 0
+  },
+  "suites": [
+    {
+      "column": 0,
+      "file": "1.candidate.ts",
+      "line": 0,
+      "specs": [
+        {
+          "column": 1,
+          "file": "1.candidate.ts",
+          "id": "3e946792df57096ee367-4c9d774e88e4ecf7eee8",
+          "line": 3,
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "candidates",
+              "projectName": "candidates",
+              "results": [
+                {
+                  "annotations": [],
+                  "attachments": [],
+                  "duration": 2,
+                  "errors": [],
+                  "parallelIndex": 0,
+                  "retry": 0,
+                  "startTime": "2026-12-19T08:19:57.091Z",
+                  "status": "passed",
+                  "stderr": [],
+                  "stdout": [],
+                  "workerIndex": 0
+                }
+              ],
+              "status": "expected",
+              "timeout": 5000
+            }
+          ],
+          "title": "shape: one of two"
+        },
+        {
+          "column": 1,
+          "file": "1.candidate.ts",
+          "id": "3e946792df57096ee367-5b03d4bd2b7a74bec6a4",
+          "line": 7,
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "candidates",
+              "projectName": "candidates",
+              "results": [
+                {
+                  "annotations": [],
+                  "attachments": [],
+                  "duration": 1,
+                  "errors": [],
+                  "parallelIndex": 0,
+                  "retry": 0,
+                  "startTime": "2026-12-19T08:19:57.106Z",
+                  "status": "passed",
+                  "stderr": [],
+                  "stdout": [],
+                  "workerIndex": 0
+                }
+              ],
+              "status": "expected",
+              "timeout": 5000
+            }
+          ],
+          "title": "shape: two of two"
+        }
+      ],
+      "title": "1.candidate.ts"
+    }
+  ]
+}

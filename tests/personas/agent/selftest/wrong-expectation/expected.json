@@ -1,0 +1,9 @@
+{
+  "lines": [
+    "F-1: REPRODUCED: 2 of 2 red at ORACLE[selftest.wrong]",
+    "F-1: kind question: expected \"ADMIN\" not in the cited anchor",
+    "gate: 1 findings: 1 REPRODUCED, 0 NOT_REPRODUCED, 0 FLAKY, 0 BROKEN_REPRO, 0 NO_CANDIDATE"
+  ],
+  "lint": true,
+  "hook": null
+}

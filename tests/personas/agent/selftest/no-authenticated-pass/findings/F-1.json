@@ -1,0 +1,12 @@
+{
+  "id": "F-1",
+  "kind": "bug",
+  "title": "selftest: a candidate whose first oracle fails",
+  "oracle_id": "selftest.first",
+  "oracle_kind": "api_state",
+  "candidate": "1.candidate.ts",
+  "expected": "VIEWER",
+  "source": {"path": "accounts.md", "anchor": "roles"},
+  "base_sha": "0000000000000000000000000000000000000000",
+  "failed_on_sha": "0000000000000000000000000000000000000000"
+}
