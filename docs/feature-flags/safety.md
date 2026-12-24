@@ -352,7 +352,8 @@ The dashboard shows the same check. The flag's page has a **Safety check** secti
 fall in the last 15 minutes), with each metric's value beside its threshold, and a line saying how
 many error reports in the window were sent with keys that do not count. **Admin → Safety** (for
 superusers) lists the first 100 flags under **Flag Safety Status** as *healthy*, *warning* or
-*critical*, with its error rate and how many reports were not counted.
+*critical*, with its error rate and how many reports were not counted. It offers **Roll back** for
+a flag that is on and in warning or critical.
 
 ---
 
@@ -438,8 +439,9 @@ Every rollback (automatic or manual) is stored in the `safety_rollback_records` 
 `target_percentage`, `success`, `executed_by_user_id`, `created_at`). `safety_config_id` is the flag's
 own safety configuration, or null for a flag that has none and is checked against the global defaults: a
 rollback does not give such a flag a configuration, so it stays on the defaults. The rollback response includes the
-record's id as `rollback_record_id`. No endpoint lists the records, and the dashboard lists only the
-manual rollbacks made in the current browser session, so query the table for automatic ones. A
+record's id as `rollback_record_id`. No endpoint lists the records, and **Admin → Safety** lists
+only the rollbacks made on that page since it was opened, so query the table, or read the flag's
+`safety_rollback` audit entries, for the others. A
 rollout guardrail's rollback is recorded with trigger type `guardrail`, and its `trigger_reason`
 names the guardrail and the schedule; its `safety_rollback` audit entry is written by
 `system:rollout-scheduler`.
@@ -447,6 +449,10 @@ names the guardrail and the schedule; its `safety_rollback` audit entry is writt
 ---
 
 ## Manual Rollback
+
+In the dashboard a superuser rolls a flag back to 0% with **Roll back to 0%** on the flag's page in
+Production, offered while Production requires approval and the flag is on, or with **Roll back** in
+**Admin → Safety**, offered while the flag is on and in warning or critical.
 
 Requires a superuser. Roll a flag down to a percentage from 0 to 100 (default `0`; any
 other value answers 422), with a reason. The

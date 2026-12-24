@@ -340,9 +340,9 @@ required)` and shows **Approval required** beside it, and Production's page says
 
 ### What is never held
 
-Safety rollbacks apply at once: the safety monitor's, and a superuser's from **Admin → Safety**. So
-does an active schedule's time-based stage. A production request filed before a rollback then
-fails when it is approved, and the rollback stands.
+Safety rollbacks apply at once: the safety monitor's, and a superuser's, from the flag's page or
+**Admin → Safety**. So does an active schedule's time-based stage. A production request filed
+before a rollback then fails when it is approved, and the rollback stands.
 
 ### The API
 
@@ -382,9 +382,13 @@ request that waited (**Cancel request**), or the next change to that flag answer
 
 ### Turning a flag off in an emergency
 
-A superuser rolls the flag back to 0% in **Admin → Safety**, or turns approval off. Where
-Production requires approval, the on and off routes and the stable `PUT` refuse everyone,
-superusers included.
+A superuser turns the flag off at once with **Roll back to 0%** on the flag's page in Production, or
+turns approval off. The rollback needs no approval, is recorded in the flag's audit history and
+turns the flag off for every user. Its global rollout percentage goes to 0%, so the flag comes back
+at 0% when it is turned on again. Through the API it is the
+[manual rollback](safety.md#manual-rollback). **Admin → Safety** offers **Roll back** only for a
+flag that is on and in warning or critical. Where Production requires approval, the on and off
+routes and the stable `PUT` refuse everyone, superusers included.
 
 ## Upgrading to 0.51.0
 

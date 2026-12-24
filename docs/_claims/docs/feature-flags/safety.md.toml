@@ -648,6 +648,13 @@ by = [
 ]
 
 [[unit]]
+text = "It offers Roll back for a flag that is on and in warning or critical."
+by = [
+    'test:frontend/src/tests/admin/SafetyStatusCard.test.tsx::"Roll back" button is visible for critical/warning only and reports the flag id',
+    'test:frontend/src/tests/admin/SafetyStatusCard.test.tsx::an inactive %s flag shows "Off" as text and no Roll back button',
+]
+
+[[unit]]
 text = "Auto-Rollback"
 by = ["exempt:label"]
 
@@ -891,10 +898,14 @@ by = [
 ]
 
 [[unit]]
-text = "No endpoint lists the records, and the dashboard lists only the manual rollbacks made in the current browser session, so query the table for automatic ones."
+text = "No endpoint lists the records, and Admin → Safety lists only the rollbacks made on that page since it was opened, so query the table, or read the flag's safety_rollback audit entries, for the others."
 by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
-    "test:frontend/src/tests/admin/SafetyDashboard.test.tsx::says automatic rollbacks are not listed under the session table",
+    "test:frontend/src/tests/admin/SafetyDashboard.test.tsx::says only the rollbacks made on this page since it was opened are listed under the session table",
+    "test:frontend/src/tests/admin/SafetyDashboard.test.tsx::shows success, records the rollback and re-checks flags",
+    "test:frontend/src/tests/admin/SafetyDashboard.test.tsx::a rollback made on an earlier visit is not listed: the list starts empty each time the page is opened",
+    "test:backend/tests/integration/services/test_audit_service_sites.py::test_manual_rollback_is_recorded_by_the_calling_user",
+    "test:backend/tests/integration/services/test_audit_service_sites.py::test_monitor_rollback_is_recorded_by_the_safety_monitor",
 ]
 
 [[unit]]
@@ -904,6 +915,17 @@ by = ["test:backend/tests/integration/services/test_rollout_guardrails_tick.py::
 [[unit]]
 text = "Manual Rollback"
 by = ["exempt:label"]
+
+[[unit]]
+text = "In the dashboard a superuser rolls a flag back to 0% with Roll back to 0% on the flag's page in Production, offered while Production requires approval and the flag is on, or with Roll back in Admin → Safety, offered while the flag is on and in warning or critical."
+by = [
+    "test:frontend/src/tests/pages/feature-flag-rollback.test.tsx::a superuser sees Roll back to 0%, described by its note, and not the note for others",
+    "test:frontend/src/tests/pages/feature-flag-rollback.test.tsx::nothing is offered while Production does not require approval: the switch turns it off",
+    "test:frontend/src/tests/pages/feature-flag-rollback.test.tsx::nothing is offered for a flag that is off or archived",
+    'test:frontend/src/tests/admin/SafetyStatusCard.test.tsx::"Roll back" button is visible for critical/warning only and reports the flag id',
+    'test:frontend/src/tests/admin/SafetyStatusCard.test.tsx::an inactive %s flag shows "Off" as text and no Roll back button',
+    "test:frontend/src/tests/admin/withAdminGuard.test.tsx::refuses a non-superuser by default, whatever their role",
+]
 
 [[unit]]
 text = "Roll a flag down to a percentage from 0 to 100 (default 0; any other value answers 422), with a reason."

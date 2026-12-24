@@ -994,10 +994,11 @@ text = "What is never held"
 by = ["exempt:label"]
 
 [[unit]]
-text = "Safety rollbacks apply at once: the safety monitor's, and a superuser's from Admin → Safety."
+text = "Safety rollbacks apply at once: the safety monitor's, and a superuser's, from the flag's page or Admin → Safety."
 by = [
     "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_the_safety_monitor_rolls_back_a_protected_production_at_once",
     "test:backend/tests/integration/api/test_flag_approval_refusals.py::test_a_superusers_rollback_applies_in_a_protected_production",
+    "test:frontend/src/tests/pages/feature-flag-rollback.test.tsx::sends exactly one POST with percentage=0, then reads the flag again, which reads Off",
 ]
 
 [[unit]]
@@ -1116,8 +1117,39 @@ text = "Turning a flag off in an emergency"
 by = ["exempt:label"]
 
 [[unit]]
-text = "A superuser rolls the flag back to 0% in Admin → Safety, or turns approval off."
-by = ["test:backend/tests/integration/api/test_flag_approval_procedures.py::test_a_superusers_rollback_to_zero_turns_a_flag_off_where_the_routes_refuse"]
+text = "A superuser turns the flag off at once with Roll back to 0% on the flag's page in Production, or turns approval off."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_procedures.py::test_a_superusers_rollback_to_zero_turns_a_flag_off_where_the_routes_refuse",
+    "test:frontend/src/tests/pages/feature-flag-rollback.test.tsx::a superuser sees Roll back to 0%, described by its note, and not the note for others",
+    "test:frontend/src/tests/pages/feature-flag-rollback.test.tsx::sends exactly one POST with percentage=0, then reads the flag again, which reads Off",
+]
+
+[[unit]]
+text = "The rollback needs no approval, is recorded in the flag's audit history and turns the flag off for every user."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_procedures.py::test_a_superusers_rollback_to_zero_turns_a_flag_off_where_the_routes_refuse",
+    "test:backend/tests/integration/services/test_audit_service_sites.py::test_manual_rollback_is_recorded_by_the_calling_user",
+    "test:backend/tests/integration/api/test_rollback_to_zero_off.py::test_p1_a_rule_matched_user_is_off_after_a_rollback_to_0",
+]
+
+[[unit]]
+text = "Its global rollout percentage goes to 0%, so the flag comes back at 0% when it is turned on again."
+by = [
+    "test:backend/tests/integration/api/test_rollback_to_zero_off.py::test_p1_a_rule_matched_user_is_off_after_a_rollback_to_0",
+    "test:backend/tests/integration/api/test_rollback_to_zero_off.py::test_p11_the_documented_restore_steps_restore_every_user",
+    "journey:feature-flag-safety#turn-on",
+]
+
+[[unit]]
+text = "Through the API it is the manual rollback."
+by = ["test:frontend/src/tests/pages/feature-flag-rollback.test.tsx::sends exactly one POST with percentage=0, then reads the flag again, which reads Off"]
+
+[[unit]]
+text = "Admin → Safety offers Roll back only for a flag that is on and in warning or critical."
+by = [
+    'test:frontend/src/tests/admin/SafetyStatusCard.test.tsx::"Roll back" button is visible for critical/warning only and reports the flag id',
+    'test:frontend/src/tests/admin/SafetyStatusCard.test.tsx::an inactive %s flag shows "Off" as text and no Roll back button',
+]
 
 [[unit]]
 text = "Where Production requires approval, the on and off routes and the stable PUT refuse everyone, superusers included."

@@ -121,9 +121,70 @@ export function requestPromotionText(target: FlagEnvironment): string {
 export const PAUSE_APPROVAL_NOTE =
   'A paused schedule can be resumed only after a superuser turns approval off for Production.';
 
-/** On the flag page while Production requires approval: the one way to turn a flag off at once. */
+/**
+ * On the flag page in Production while Production requires approval, for a
+ * user who may change flags and is not a superuser: who can turn it off at once.
+ */
 export const EMERGENCY_OFF_NOTE =
-  'To turn this flag off at once, a superuser can roll it back to 0% in Admin → Safety. A rollback can only lower the percentage or turn the flag off.';
+  'To turn this flag off at once, ask a superuser to roll it back to 0% on this page. A rollback needs no approval.';
+
+// ---------------------------------------------------------------------------
+// Words: the flag page's emergency rollback (EmergencyRollback). It is the
+// manual rollback, `POST /api/v1/safety/feature-flags/{id}/rollback` with
+// `percentage=0`: a superuser's, never held for approval. "Recorded" is the
+// `safety_rollback` audit entry it writes on the flag, by the caller
+// (test_audit_service_sites.py::test_manual_rollback_is_recorded_by_the_calling_user).
+// The label below is the only place its name is written in this file, so the
+// docs test that holds the guide's bold names to it reads the label itself.
+// ---------------------------------------------------------------------------
+
+/** Beside the control, for a superuser. */
+export const ROLL_BACK_NOTE =
+  "To turn this flag off at once, roll it back to 0%. A rollback needs no approval and is recorded in the flag's history.";
+
+/** The control, and the docs' name for it. */
+export const ROLL_BACK_LABEL = 'Roll back to 0%';
+
+/** The confirmation's heading (the Safety page's own). */
+export const ROLL_BACK_TITLE = 'Confirm Rollback';
+
+/**
+ * What a rollback to 0% does (`execute_rollback`): INACTIVE, the global
+ * percentage 0, every ACTIVE schedule paused. It says nothing about a
+ * schedule the flag may not have.
+ */
+export const ROLL_BACK_EFFECT =
+  "The flag will be turned off for every user, including users matched by a targeting rule. They get the flag's off value. Its global rollout percentage goes to 0%. Any active rollout schedule of the flag is paused.";
+
+/** Turning it on again, while Production requires approval. */
+export const ROLL_BACK_TURN_ON =
+  'To serve it again, request turning it on. Once that is approved, the flag comes back at 0%, so at first only users matched by a targeting rule are served.';
+
+/**
+ * While a request waits in Production: approving it later fails as stale
+ * (409), because the rollback changes `is_active` and `rollout_percentage`.
+ */
+export const ROLL_BACK_PENDING = 'The change waiting for approval fails if it is approved after this rollback.';
+
+/** The rollback answered `success: true`. */
+export function rolledBackText(name: string): string {
+  return `${name} is off for every user. Turning it on again needs an approved request, and it comes back at 0%.`;
+}
+
+/** Only when the answer's `details.paused_schedules` names one or more (#2615's rule). */
+export function pausedSchedulesText(count: number): string {
+  return count === 1
+    ? 'Its active rollout schedule is now paused.'
+    : `Its ${count} active rollout schedules are now paused.`;
+}
+
+/** After a rollback, while a request waits in Production. */
+export const ROLLED_BACK_PENDING = 'The change waiting for approval now fails if it is approved.';
+
+/** A 403, a network failure or another error: nothing is claimed about the flag. */
+export function rollBackFailedText(message: string): string {
+  return `Rollback failed: ${message}`;
+}
 
 /** Approve's confirm. */
 export function approveConfirmText(environment: FlagEnvironment): string {
