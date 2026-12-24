@@ -356,6 +356,7 @@ by = [
 text = "An ADMIN also sees every holdout there, and creates, edits, activates and ends them; a new holdout's size starts at 5% in the dashboard."
 by = [
     "test:frontend/src/tests/pages/holdouts.test.tsx::%s reads /holdout/all once, and sees every holdout and the active one",
+    "test:frontend/src/tests/pages/holdouts.test.tsx::an ADMIN sees all 150 holdouts of two pages, and the active one on the second",
     "test:frontend/src/tests/pages/holdouts.test.tsx::defaults to 5% and not activated, says what the size means, and sends exactly that",
     "test:frontend/src/tests/pages/holdouts.test.tsx::activating asks first, naming the holdout it ends; then PUT is_active: true, a re-read, and one Active",
     "test:frontend/src/tests/pages/holdouts.test.tsx::ending asks first, then PUT is_active: false, and none is active",

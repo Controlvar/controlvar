@@ -115,6 +115,7 @@ const CORE_CALLS = [
   'services/featureFlags.ts GET /api/v1/environments/{environment}/feature-flag-settings',
   'services/featureFlags.ts GET /api/v1/feature-flags/',
   'services/featureFlags.ts GET /api/v1/rollout-schedules/',
+  'services/holdouts.ts GET /api/v1/holdout/all',
   'services/holdouts.ts GET /api/v1/holdout/{holdout_id}/results',
   'services/metricLibrary.ts GET /api/v1/metric-library',
   'services/metricLibrary.ts GET /api/v1/metric-library/uses',
@@ -127,7 +128,7 @@ const CORE_CALLS = [
 ];
 const FULL_CALLS = [...CORE_CALLS, 'modules/frontend/src/services/sso.ts GET /api/v1/auth/sso/login'].sort();
 const EXPECTED_CALLS = PROFILE === 'core' ? [...CORE_CALLS].sort() : FULL_CALLS;
-const EXPECTED_COUNT = PROFILE === 'core' ? 22 : 23;
+const EXPECTED_COUNT = PROFILE === 'core' ? 23 : 24;
 
 /**
  * Calls the matcher reads as more than one operation, and the one each means
