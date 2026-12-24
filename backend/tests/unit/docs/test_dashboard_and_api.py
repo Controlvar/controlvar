@@ -282,7 +282,7 @@ WITNESSES: Dict[str, str] = {
     "Erase one app user's data": ("app-user-erase"),
     "Delete a rollout schedule": ("rollout-schedule-delete"),
     "Configure single sign-on": ("sso-config-page"),
-    "Edit a page with the visual editor": ("visual-editor-page"),
+    "Edit a page with the visual editor (beta)": ("visual-editor-page"),
     "Read audit statistics and the live stream of audit entries": ("audit-stats-page"),
     # #2216, #2217, #1932: API only today. The id is the one the screen would
     # carry; a screen that ships flips its row to Dashboard.

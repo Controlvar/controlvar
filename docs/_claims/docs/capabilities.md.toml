@@ -549,7 +549,7 @@ by = [
 ]
 
 [[unit]]
-text = "Visual experiments: text, images and styles changed on a page of your site in the visual editor, with no code."
+text = "Visual experiments (beta): text, images and styles changed on a page of your site in the visual editor, with no code."
 by = [
     "test:frontend/src/tests/visual-editor/panel-changes.test.tsx::Edit text builds exactly its change, and the preview carries it",
     "test:frontend/src/tests/visual-editor/panel-changes.test.tsx::Style builds one change of the fields that have a value",

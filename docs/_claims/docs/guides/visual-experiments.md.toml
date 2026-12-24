@@ -1,7 +1,7 @@
 document = "docs/guides/visual-experiments.md"
 
 [[unit]]
-text = "Visual experiments"
+text = "Visual experiments (beta)"
 by = ["exempt:label"]
 
 [[unit]]

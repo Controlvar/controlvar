@@ -359,7 +359,7 @@ text = "Configure single sign-on | API only | SSO guide"
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
-text = "Edit a page with the visual editor | Dashboard | Visual experiments"
+text = "Edit a page with the visual editor (beta) | Dashboard | Visual experiments"
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]

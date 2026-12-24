@@ -11,6 +11,8 @@ function boxClass(invalid: boolean): string {
 /** The Visual card and its step's words (#1545). */
 export const VISUAL_STEP_COPY = {
   label: 'Visual',
+  /** The badge beside the card's name: the visual editor is beta. */
+  beta: 'Beta',
   description:
     'Change text, images and styles on a page of your site in the visual editor. Your developer adds one line to the site once.',
   name: 'Name',

@@ -1,7 +1,8 @@
 /**
  * Guided setup's Visual card (#1545).
  *
- * - The card is the last choice of the Type step, in both profiles. Choosing
+ * - The card is the last choice of the Type step, in both profiles, and its
+ *   name carries a Beta badge (the visual editor is beta). Choosing
  *   it replaces the later steps with one, "Name it and choose the page": the
  *   name, the page and a note, then [Create and open the editor].
  * - The create request is an A/B experiment with a control and Variant B at
@@ -215,8 +216,18 @@ describe('the Visual card', () => {
     open(FULL);
     expect(radioValues()).toEqual(['a_b', 'mv', 'bandit', 'split_url', 'visual']);
     const card = screen.getByTestId('wizard-type-visual').closest('label') as HTMLElement;
-    expect(card.textContent).toBe(`${VISUAL_STEP_COPY.label}${VISUAL_STEP_COPY.description}`);
+    expect(card.textContent).toBe(`${VISUAL_STEP_COPY.label}${VISUAL_STEP_COPY.beta}${VISUAL_STEP_COPY.description}`);
     expect(card.textContent?.toLowerCase()).not.toMatch(/selector|dom|css|wysiwyg|payload|inject/);
+  });
+
+  it('carries a Beta badge beside its name, the badge of the CUPED results heading', () => {
+    open();
+    const card = screen.getByTestId('wizard-type-visual').closest('label') as HTMLElement;
+    const badge = screen.getByTestId('wizard-type-visual-beta');
+    expect(card).toContainElement(badge);
+    expect(badge.textContent).toBe('Beta');
+    expect(badge.parentElement?.textContent).toBe(`${VISUAL_STEP_COPY.label}Beta`);
+    expect(badge.className).toBe('rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900');
   });
 
   it('replaces the later steps with one: the name, the page and the note', () => {
