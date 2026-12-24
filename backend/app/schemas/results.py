@@ -491,6 +491,169 @@ class MetricResult(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# The decision of an experiment with decision criteria (#2598)
+# ---------------------------------------------------------------------------
+
+
+class DecisionTargetEffect(BaseModel):
+    """The smallest effect worth shipping, in the lead metric's improvement
+    direction."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    kind: Literal["relative", "absolute"] = Field(
+        ...,
+        description=(
+            "relative: a fraction of the control's mean (0.05 is +5%); "
+            "absolute: the lead metric's own unit (a share for a conversion "
+            "metric, 0.005 is half a percentage point)."
+        ),
+    )
+    value: float = Field(..., gt=0, description="The size, above 0.")
+
+
+class DecisionCriteriaRead(BaseModel):
+    """The criteria the decision was made against, as stored with the
+    experiment (``decision_criteria``)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    target_effect: Optional[DecisionTargetEffect] = Field(
+        None,
+        description=(
+            "The target effect, or null: then a treatment reaches it by being "
+            "significantly better than the control."
+        ),
+    )
+    min_runtime_days: int = Field(
+        ...,
+        ge=0,
+        le=365,
+        description="The minimum runtime in calendar days, pauses included.",
+    )
+
+
+class DecisionReason(BaseModel):
+    """One check behind the decision.
+
+    ``observed``, ``required`` and ``interval`` are in ``unit``. For
+    ``effect`` they are the difference, treatment minus control (with a
+    relative target, as a fraction of the control's mean), so for a metric
+    where lower is better ``required`` is below 0.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    code: Literal["sample_ratio", "guardrail", "runtime", "sample_size", "effect"] = (
+        Field(
+            ...,
+            description=(
+                "sample_ratio: the assignment split; guardrail: one guardrail "
+                "of the experiment's metrics; runtime: the minimum runtime; "
+                "sample_size: every variant at the lead metric's minimum "
+                "sample size; effect: one treatment against the target."
+            ),
+        )
+    )
+    status: Literal["met", "not_met", "not_assessed"] = Field(
+        ...,
+        description=(
+            "not_assessed: the check could not be made (an effect that "
+            "sequential testing does not compare, or no interval to read)."
+        ),
+    )
+    metric_id: Optional[UUID] = Field(
+        None, description="The metric the check reads, where it reads one."
+    )
+    variant_id: Optional[UUID] = Field(
+        None,
+        description=(
+            "The treatment of an effect, or the variant with the fewest users "
+            "for sample_size."
+        ),
+    )
+    observed: Optional[float] = Field(None, description="What was measured.")
+    required: Optional[float] = Field(
+        None, description="What the check needs, in the same unit."
+    )
+    missing: Optional[str] = Field(
+        None,
+        description="What is missing, in words; null when the check is met.",
+    )
+    unit: Optional[
+        Literal["relative", "absolute", "days", "users", "p_value", "percent"]
+    ] = Field(None, description="The unit of observed, required and interval.")
+    interval: Optional[tuple[float, float]] = Field(
+        None,
+        description=(
+            "An effect's interval of the difference, treatment minus control; "
+            "with sequential testing, the results' "
+            "sequential_testing.confidence_sequence."
+        ),
+    )
+    interval_source: Optional[Literal["fixed_horizon", "always_valid"]] = Field(
+        None,
+        description=(
+            "fixed_horizon: the metric result's interval; always_valid: the "
+            "sequential analysis's confidence sequence."
+        ),
+    )
+    ready_at: Optional[datetime] = Field(
+        None,
+        description=(
+            "runtime: when a running experiment reaches its minimum runtime (UTC)."
+        ),
+    )
+    checked_at: Optional[datetime] = Field(
+        None, description="guardrail: when the guardrail was last checked (UTC)."
+    )
+    sentence: str = Field(..., description="The check in one sentence.")
+
+
+class DecisionBlock(BaseModel):
+    """How an experiment with decision criteria was decided.
+
+    The verdict is the summary's ``recommendation`` and the deciding reason's
+    sentence its ``recommendation_reason``. Null for an experiment without
+    criteria, whose recommendation is the engine's own.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    criteria: Optional[DecisionCriteriaRead] = Field(
+        None,
+        description=(
+            "The criteria decided against; null when the stored criteria "
+            "cannot be read (the verdict is then INCONCLUSIVE)."
+        ),
+    )
+    verdict: RecommendationAction = Field(
+        ..., description="Equals the summary's recommendation."
+    )
+    variant_id: Optional[UUID] = Field(
+        None, description="The variant to ship, for SHIP_VARIANT; else null."
+    )
+    deciding_reason: Optional[int] = Field(
+        None,
+        ge=0,
+        description=(
+            "The index in reasons of the check that decided the verdict; null "
+            "when the decision could not be made."
+        ),
+    )
+    evaluated_at: datetime = Field(
+        ..., description="When the decision was made (UTC): the results' computed_at."
+    )
+    reasons: List[DecisionReason] = Field(
+        default_factory=list,
+        description=(
+            "Every check, in this order: sample_ratio, each guardrail, runtime, "
+            "sample_size, each treatment's effect."
+        ),
+    )
+
+
+# ---------------------------------------------------------------------------
 # ExperimentSummary
 # ---------------------------------------------------------------------------
 
@@ -549,6 +712,14 @@ class ExperimentSummary(BaseModel):
     recommendation_reason: str = Field(
         ...,
         description=("Human-readable explanation of why this recommendation was made."),
+    )
+    decision: Optional[DecisionBlock] = Field(
+        None,
+        description=(
+            "For an experiment with decision criteria, how the recommendation "
+            "was decided from them. Null without criteria, and for a "
+            "segment's results."
+        ),
     )
 
 

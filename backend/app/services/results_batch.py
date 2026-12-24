@@ -5,8 +5,8 @@ The results of several experiments, read together, for the data export (#1817).
 and variant of one experiment, so an export that needs every experiment's
 results ran about 18 statements for each of them. ``results_many`` reads what
 a group of experiments needs together and then runs that same computation once
-per experiment: ``_BatchedAnalysisService`` overrides the seven methods it
-reads the database with, and nothing else. Every answer is the one
+per experiment: ``_BatchedAnalysisService`` overrides the methods it reads
+the database with, and nothing else. Every answer is the one
 ``get_experiment_results(id, include_bayesian=False)`` gives, but for the last
 digits of a number computed from per-user sums of inexact values.
 
@@ -36,9 +36,18 @@ there is nothing to read:
 
 An experiment expected to read more than ``RESULTS_BATCH_ROW_LIMIT`` rows is
 computed by ``AnalysisService`` with its own reads, and so is an experiment
-with a metric that has a conversion window (#1934): its rows are not read
+with a metric that has a conversion window (#1934), or with decision criteria
+and sequential testing on (#2598; ``computed_alone``): its rows are not read
 here, it is a part of its own whatever its weight (``sub_groups``), and
-``_BatchedAnalysisService`` refuses a window (``WindowNotBatched``).
+``_BatchedAnalysisService`` refuses a window (``WindowNotBatched``) and a
+sequential block (``SequentialNotBatched``).
+
+An experiment with decision criteria is decided from them, which reads its
+guardrails: ``load_group`` reads those of every such experiment of the group
+that is read here in one more statement (``guardrail_rows``), in a savepoint,
+and none when the group has none. A database error in that read is rolled
+back to the savepoint: those experiments' guardrails count as not measured,
+and the rest of the export is computed as before.
 
 ``backend/tests/integration/api/test_export_api.py`` compares the results with
 those of each experiment read alone, so a change to one of these reads that is
@@ -60,6 +69,7 @@ from uuid import UUID
 
 from sqlalchemy import String, and_, any_, bindparam, func, or_
 from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload
 
 from backend.app.models.assignment import Assignment
@@ -101,6 +111,12 @@ class WindowNotBatched(RuntimeError):
     Not a ``ValueError``: ``_compute_group`` reads that as "no results" for
     the experiment, and this is a defect, which fails the export.
     """
+
+
+class SequentialNotBatched(RuntimeError):
+    """An experiment with decision criteria and sequential testing on reached
+    the batched reads, which do not compute a sequential analysis. A defect,
+    as ``WindowNotBatched`` is: it fails the export."""
 
 
 #: ``(events, value total)`` of one user: the value total is None when none of
@@ -154,12 +170,17 @@ class GroupReads:
 
     ``users`` is the assigned users and ``events`` the events of the
     experiment. ``rows`` holds the sub-group being computed, one at a time.
+    ``guardrails`` holds the guardrails of each experiment with decision
+    criteria that is read here, by experiment id (an experiment with none has
+    an empty list, and each has None when the read failed); an experiment not
+    in it was not read for them.
     """
 
     experiments: Dict[str, Experiment] = field(default_factory=dict)
     users: Dict[str, int] = field(default_factory=dict)
     events: Dict[str, int] = field(default_factory=dict)
     rows: EventRows = field(default_factory=EventRows)
+    guardrails: Dict[str, Optional[List[Any]]] = field(default_factory=dict)
 
     def weight(self, experiment_id: Any) -> int:
         """The event rows the experiment is expected to read at most.
@@ -194,6 +215,23 @@ def has_window(experiment: Experiment) -> bool:
     return any(
         windowed(metric_events(metric))
         for metric in experiment.metric_definitions or []
+    )
+
+
+def has_criteria(experiment: Experiment) -> bool:
+    """Whether the experiment stores decision criteria (#2598): its results
+    are decided from them, which reads its guardrails."""
+    return getattr(experiment, "decision_criteria", None) is not None
+
+
+def computed_alone(experiment: Experiment) -> bool:
+    """Whether the experiment's results are computed by ``AnalysisService``,
+    in a part of its own: it has a conversion window, or it has decision
+    criteria and sequential testing on, whose decision reads the sequential
+    analysis that the batched reads do not compute."""
+    return has_window(experiment) or (
+        has_criteria(experiment)
+        and bool(getattr(experiment, "sequential_testing_enabled", False))
     )
 
 
@@ -382,7 +420,47 @@ def load_group(db: Session, experiment_ids: Sequence[UUID]) -> GroupReads:
         return reads
     ids = [experiment.id for experiment in experiments]
     reads.users, reads.events = experiment_totals(db, ids)
+    decided = [e for e in experiments if has_criteria(e) and not computed_alone(e)]
+    if decided:
+        try:
+            # In a savepoint, as AnalysisService._guardrail_rows reads them: a
+            # read that fails is rolled back to it, and the session, which
+            # computes the rest of the export, stays usable.
+            with db.begin_nested():
+                reads.guardrails = guardrail_rows(db, decided)
+        except SQLAlchemyError as exc:
+            logger.warning(
+                "Export: the guardrails of %d experiments with decision criteria "
+                "could not be read (%s); they count as not measured",
+                len(decided),
+                type(exc).__name__,
+            )
+            reads.guardrails = {str(e.id): None for e in decided}
     return reads
+
+
+def guardrail_rows(
+    db: Session, experiments: Sequence[Experiment]
+) -> Dict[str, List[Any]]:
+    """The guardrails of these experiments' metrics, by experiment id, in
+    one statement (``experiment_guardrails.guardrails_of``, as
+    ``AnalysisService._guardrail_rows`` reads them; imported here: that
+    module imports the analysis service)."""
+    from backend.app.services.experiment_guardrails import guardrails_of
+
+    owner = {
+        str(metric.id): str(experiment.id)
+        for experiment in experiments
+        for metric in experiment.metric_definitions or []
+    }
+    found: Dict[str, List[Any]] = {str(e.id): [] for e in experiments}
+    rows = guardrails_of(
+        db,
+        [metric.id for e in experiments for metric in e.metric_definitions or []],
+    )
+    for metric_id, row in rows.items():
+        found[owner[str(metric_id)]].append(row)
+    return found
 
 
 def load_rows(db: Session, experiments: Sequence[Experiment]) -> EventRows:
@@ -437,15 +515,16 @@ def load_rows(db: Session, experiments: Sequence[Experiment]) -> EventRows:
 def sub_groups(reads: GroupReads, experiment_ids: Sequence[UUID]) -> List[List[UUID]]:
     """The group in order, split so that each part's weights stay within
     ``RESULTS_ROW_BUDGET``. An experiment over it is a part on its own, and
-    so is one with a conversion window (``has_window``), whatever its weight;
-    the part after it starts afresh."""
+    so is one ``computed_alone`` (a conversion window, or decision criteria
+    with sequential testing), whatever its weight; the part after it starts
+    afresh."""
     parts: List[List[UUID]] = []
     total = 0
     alone = False
     for experiment_id in experiment_ids:
         weight = reads.weight(experiment_id)
         experiment = reads.experiments.get(str(experiment_id))
-        own = experiment is not None and has_window(experiment)
+        own = experiment is not None and computed_alone(experiment)
         if not parts or own or alone or total + weight > RESULTS_ROW_BUDGET:
             parts.append([])
             total = 0
@@ -527,6 +606,26 @@ class _BatchedAnalysisService(AnalysisService):
             logger.warning("SRM check failed for experiment %s: %s", experiment.id, exc)
             return None
 
+    def _guardrail_rows(self, experiment: Experiment) -> Optional[List[Any]]:
+        """The guardrails ``load_group`` read for the experiment, or None
+        when that read failed (they then count as not measured). Raises
+        ``KeyError`` for one it did not read them for: the experiments asked
+        for and those read come from one session, so that is a defect, and
+        the experiment's decision fails closed (``INCONCLUSIVE``) rather than
+        count its guardrails as not measured."""
+        key = str(experiment.id)
+        if key not in self._reads.guardrails:
+            raise KeyError(f"the guardrails of experiment {key} were not read")
+        return self._reads.guardrails[key]
+
+    def sequential_block_for(self, experiment: Experiment) -> Any:
+        """Refused: ``computed_alone`` sends an experiment with decision
+        criteria and sequential testing to ``AnalysisService``."""
+        raise SequentialNotBatched(
+            "an experiment with decision criteria and sequential testing is "
+            "computed by AnalysisService"
+        )
+
 
 def results_many(
     db: Session, experiment_ids: Iterable[UUID]
@@ -557,11 +656,12 @@ def _compute_group(
         reads.rows = EventRows()
         service: AnalysisService
         first = reads.experiments.get(str(part[0]))
-        if (first is not None and has_window(first)) or (
+        if (first is not None and computed_alone(first)) or (
             reads.weight(part[0]) > RESULTS_BATCH_ROW_LIMIT
         ):
-            # Either is alone in its part: a window by sub_groups' rule, a
-            # weight over the limit because the limit is above the budget.
+            # Either is alone in its part: one computed alone by sub_groups'
+            # rule, a weight over the limit because the limit is above the
+            # budget.
             service = AnalysisService(db)
         else:
             service = _BatchedAnalysisService(db, reads)

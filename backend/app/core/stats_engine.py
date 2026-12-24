@@ -171,6 +171,12 @@ import numpy as np
 #: applied the stored value up to 1: above the limit every number of the
 #: analysis is the limit's, and ``can_stop`` can move either way.  At or
 #: below it, and every other answer, are 1.23.0's.
+#: 1.25.0 (#2598): an experiment with decision criteria is decided from them
+#: (``services/decision.py``): the results' ``summary.recommendation`` and
+#: ``recommendation_reason`` are the verdict, and ``summary.decision`` says how
+#: it was reached.  Without criteria ``summary.decision`` is null and every
+#: other answer is 1.24.0's; no number moves.  The internal confidence
+#: sequence carries the observed difference it is centred on (``point``).
 #:
 #: The rule: an engine-changing PR bumps ``ENGINE_VERSION`` to the next minor
 #: and appends it to ``RELEASED_ENGINE_VERSIONS`` ("frozen on main", in
@@ -182,7 +188,7 @@ import numpy as np
 #: path stamping ``engine_version`` returns, caches or persists: results and
 #: its snapshots, Bayesian, CUPED, sequential, and the bandit's state, history
 #: and status.  A revert of an engine-changing PR bumps again.
-ENGINE_VERSION: str = "1.24.0"
+ENGINE_VERSION: str = "1.25.0"
 
 #: Mask that keeps the derived seed inside the signed 64-bit range.
 _SEED_MASK = (1 << 63) - 1

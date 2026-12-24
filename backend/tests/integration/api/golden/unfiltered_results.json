@@ -5,7 +5,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.24.0",
+    "engine_version": "1.25.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -406,6 +406,7 @@
    "start_date": "2026-11-01T00:00:00",
    "status": "active",
    "summary": {
+    "decision": null,
     "duration_days": 15,
     "has_winner": false,
     "recommendation": "CONTINUE_TESTING",
@@ -421,7 +422,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.24.0",
+    "engine_version": "1.25.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -901,6 +902,7 @@
    "start_date": "2026-11-01T00:00:00",
    "status": "active",
    "summary": {
+    "decision": null,
     "duration_days": 15,
     "has_winner": false,
     "recommendation": "CONTINUE_TESTING",
@@ -916,7 +918,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.24.0",
+    "engine_version": "1.25.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -1317,6 +1319,7 @@
    "start_date": "2026-11-01T00:00:00",
    "status": "active",
    "summary": {
+    "decision": null,
     "duration_days": 15,
     "has_winner": false,
     "recommendation": "CONTINUE_TESTING",
@@ -1332,7 +1335,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.24.0",
+    "engine_version": "1.25.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -1733,6 +1736,7 @@
    "start_date": "2026-11-01T00:00:00",
    "status": "active",
    "summary": {
+    "decision": null,
     "duration_days": 15,
     "has_winner": false,
     "recommendation": "CONTINUE_TESTING",
@@ -1747,7 +1751,7 @@
    "analysis": "proportion",
    "decision": "CONTINUE",
    "decision_reason": null,
-   "engine_version": "1.24.0",
+   "engine_version": "1.25.0",
    "is_enabled": true,
    "metric_id": "19330000-0000-4000-8000-000000000021",
    "n_samples": 100000,
@@ -1789,7 +1793,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.24.0",
+    "engine_version": "1.25.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -2190,6 +2194,7 @@
    "start_date": "2026-11-01T00:00:00",
    "status": "active",
    "summary": {
+    "decision": null,
     "duration_days": 15,
     "has_winner": false,
     "recommendation": "CONTINUE_TESTING",
@@ -2240,5 +2245,5 @@
    "winsorization": null
   }
  },
- "engine_version": "1.24.0"
+ "engine_version": "1.25.0"
 }

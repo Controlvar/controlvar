@@ -12,7 +12,10 @@ id is, by exact string match, in one ID-list segment. These tests pin:
   ``summary.total_events`` (which also counts events from users with no
   assignment). Both are compared against the real ``AnalysisService`` on the
   same rows, so a change to the unfiltered computation that
-  ``backend/app/services/segment_results.py`` does not mirror fails here;
+  ``backend/app/services/segment_results.py`` does not mirror fails here. A
+  segment of an experiment with decision criteria is not decided from them
+  (#2598): its ``summary.decision`` is null and its recommendation is the
+  rule without them;
 * the sample ratio check of the members alone, and the whole experiment's
   failure overriding the recommendation;
 * membership is read once per request, as it is now, and nothing is cached,
@@ -939,6 +942,52 @@ def test_a_segment_of_every_assigned_user_answers_the_unfiltered_numbers(
         unfiltered["summary"]["total_events"] - 1
     )
     assert _compare(segment, unfiltered, masked=["summary.total_events"]) == []
+
+
+@pytest.mark.regression
+def test_a_segment_of_an_experiment_with_criteria_is_not_decided_from_them(
+    api, build, people
+):
+    """#2598: the experiment of the test above with decision criteria. Its
+    results are decided from them (keep the control: a fall of 95 points is
+    out of reach of both treatments), and the segment of every assigned user
+    is not: its
+    decision is null and its recommendation and reason are the ones the
+    results gave without criteria. Every other number still equals the
+    results'."""
+    world = fixture_m_all(build)
+    segment_id = build.segment(sorted(M_ALL_ASSIGNED))
+    viewer = people["viewer"]
+    url = f"/api/v1/results/{world.experiment_id}"
+    before = _get(api, url, viewer, use_cache="false")
+    build.db.query(Experiment).filter(Experiment.id == world.experiment_id).update(
+        {
+            Experiment.decision_criteria: {
+                "target_effect": {"kind": "absolute", "value": 0.95},
+                "min_runtime_days": 7,
+            }
+        },
+        synchronize_session=False,
+    )
+    build.db.commit()
+    decided = _get(api, url, viewer, use_cache="false")
+    segment = _get(api, _url(world.experiment_id, segment_id), viewer)
+
+    assert before["summary"]["decision"] is None
+    assert before["summary"]["recommendation"] == "SHIP_VARIANT"
+    assert decided["summary"]["recommendation"] == "KEEP_CONTROL"
+    assert decided["summary"]["decision"]["verdict"] == "KEEP_CONTROL"
+    assert segment["summary"]["decision"] is None
+    assert [
+        segment["summary"][key] for key in ("recommendation", "recommendation_reason")
+    ] == [before["summary"][key] for key in ("recommendation", "recommendation_reason")]
+    masked = [
+        "summary.total_events",
+        "summary.recommendation",
+        "summary.recommendation_reason",
+        "summary.decision",
+    ]
+    assert _compare(segment, decided, masked=masked) == []
 
 
 PRUNED = {

@@ -10,6 +10,7 @@ from uuid import UUID
 import numpy as np
 from scipy import stats
 from sqlalchemy import func
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload
 
 from backend.app.core.stats_engine import ENGINE_VERSION, as_of_bucket, derive_seed
@@ -29,6 +30,17 @@ from backend.app.schemas.bayesian import (
 from backend.app.schemas.tracking import VALUE_BOUND
 from backend.app.services.analysis_settings import resolve_analysis_settings
 from backend.app.services.bayesian_service import DEFAULT_N_SAMPLES, BayesianService
+from backend.app.services.decision import (
+    FAILED_REASON,
+    UNREADABLE_REASON,
+    CriteriaUnreadable,
+    DecisionInputs,
+    GuardrailState,
+    SequentialInterval,
+    decide,
+    failed_decision,
+    parse_criteria,
+)
 from backend.app.services.event_matching import (
     MetricEvents,
     _assigned_pairs,
@@ -51,7 +63,9 @@ from backend.app.services.mean_arms import (
     winsorization_without_arms,
 )
 from backend.app.services.segment_breakdown import segment_rows
+from backend.app.services.sequential_testing_service import ConfidenceSequence
 from backend.app.services.srm_service import (
+    _is_fixed_allocation,
     recommendation_under_srm,
     sample_ratio_check,
 )
@@ -426,6 +440,37 @@ class AnalysisService:
             )
             srm = None
 
+        # An experiment with decision criteria (#2598) is decided from them:
+        # the verdict replaces the recommendation and its reason, and
+        # ``summary["decision"]`` says how it was reached (services/decision.py).
+        # Without criteria nothing here runs, and the answer is the one above.
+        # With sequential testing on, its block is computed here, once, and the
+        # results route uses it (``sequential_testing`` below).
+        extra: Dict[str, Any] = {}
+        raw_criteria = getattr(experiment, "decision_criteria", None)
+        if raw_criteria is not None:
+            sequential_on = bool(
+                getattr(experiment, "sequential_testing_enabled", False)
+            )
+            interval = None
+            if sequential_on:
+                block, sequence = self.sequential_block_for(experiment)
+                extra["sequential_testing"] = block
+                interval = self._sequential_interval(experiment, sequence)
+            summary.update(
+                self._decided(
+                    experiment,
+                    raw_criteria,
+                    metrics,
+                    summary,
+                    sample_size_adequate,
+                    srm,
+                    computed_at,
+                    sequential_on,
+                    interval,
+                )
+            )
+
         return {
             "experiment_id": str(experiment_id),
             "experiment_name": experiment.name,
@@ -448,7 +493,147 @@ class AnalysisService:
             "bayesian_results": bayesian_results,
             # The sample-ratio check behind the recommendation, or None.
             "srm": srm,
+            # With criteria and sequential testing: the sequential block.
+            **extra,
         }
+
+    def _decided(
+        self,
+        experiment: Experiment,
+        raw_criteria: Any,
+        metrics: List[Dict[str, Any]],
+        summary: Dict[str, Any],
+        sample_size_adequate: bool,
+        srm: Optional[Dict[str, Any]],
+        computed_at: datetime,
+        sequential_on: bool,
+        interval: Optional[SequentialInterval],
+    ) -> Dict[str, Any]:
+        """The recommendation, its reason and ``decision`` for an experiment
+        with criteria. Fails closed: criteria that cannot be read (or criteria
+        on a bandit, which allocates adaptively) and a decision that raises
+        are each ``INCONCLUSIVE`` with a fixed reason."""
+        lead = self.lead_metric(experiment)
+        try:
+            criteria = parse_criteria(
+                raw_criteria,
+                proportion_lead=(
+                    lead is not None and metric_type_name(lead) not in MEAN_METRIC_TYPES
+                ),
+            )
+            if not _is_fixed_allocation(getattr(experiment, "optimization_type", None)):
+                raise CriteriaUnreadable("criteria on an adaptive allocation")
+        except Exception as exc:
+            logger.warning(
+                "Decision criteria of experiment %s cannot be read (%s); the "
+                "recommendation is INCONCLUSIVE",
+                experiment.id,
+                type(exc).__name__,
+            )
+            failed = failed_decision(UNREADABLE_REASON)
+            return {
+                "recommendation": failed.verdict,
+                "recommendation_reason": failed.sentence,
+                "decision": failed.block(None, computed_at),
+            }
+        try:
+            decision = decide(
+                DecisionInputs(
+                    criteria=criteria,
+                    status=str(getattr(experiment.status, "value", experiment.status)),
+                    start_date=experiment.start_date,
+                    end_date=experiment.end_date,
+                    now=computed_at,
+                    total_users=summary["total_users"],
+                    metrics=metrics,
+                    sample_size_adequate=sample_size_adequate,
+                    minimum_sample_size=int(
+                        getattr(lead, "minimum_sample_size", None) or 100
+                    ),
+                    srm=srm,
+                    guardrails=self._guardrail_states(experiment),
+                    sequential=sequential_on,
+                    interval=interval,
+                )
+            )
+        except Exception as exc:
+            logger.warning(
+                "Decision of experiment %s failed (%s); the recommendation is "
+                "INCONCLUSIVE",
+                experiment.id,
+                type(exc).__name__,
+            )
+            decision = failed_decision(FAILED_REASON)
+        return {
+            "recommendation": decision.verdict,
+            "recommendation_reason": decision.sentence,
+            "decision": decision.block(criteria, computed_at),
+        }
+
+    def _guardrail_states(
+        self, experiment: Experiment
+    ) -> Optional[List[GuardrailState]]:
+        """The guardrails of the experiment's metrics as ``decide`` reads them,
+        in the order the results list the metrics; None when the database
+        cannot read them (they then count as not measured): the read raises a
+        database error, or answers None (the export's batched read failed).
+        Any other exception is raised: the decision then fails closed."""
+        try:
+            rows = self._guardrail_rows(experiment)
+        except SQLAlchemyError as exc:
+            logger.warning(
+                "Guardrails of experiment %s could not be read (%s); they count "
+                "as not measured",
+                experiment.id,
+                type(exc).__name__,
+            )
+            return None
+        if rows is None:
+            return None
+        order = {
+            str(metric.id): (index, metric.name)
+            for index, metric in enumerate(self._ordered_metrics(experiment))
+        }
+        states = []
+        for row in rows:
+            index, name = order.get(str(row.metric_id), (len(order), "a metric"))
+            states.append(
+                (
+                    index,
+                    GuardrailState(
+                        metric_id=str(row.metric_id),
+                        metric_name=name,
+                        state=row.state,
+                        reason=row.reason,
+                        max_harm_percent=row.max_harm_percent,
+                        min_users=row.min_users,
+                        checked_at=row.checked_at,
+                        reading=row.reading,
+                    ),
+                )
+            )
+        return [state for _, state in sorted(states, key=lambda pair: pair[0])]
+
+    @staticmethod
+    def _sequential_interval(
+        experiment: Experiment, sequence: Optional[ConfidenceSequence]
+    ) -> Optional[SequentialInterval]:
+        """The sequence ``decide`` reads: its ends and observed difference, for
+        the treatment the sequential analysis compares, which the results
+        route's ``_sequential_variants`` chooses (imported here, as in
+        ``sequential_block_for``), so the decision names the arm the sequence
+        is for; None without one."""
+        from backend.app.api.v1.endpoints import results as results_endpoint
+
+        _, treatment = results_endpoint._sequential_variants(experiment)
+        if sequence is None or sequence.point is None or treatment is None:
+            return None
+        return SequentialInterval(
+            variant_id=str(treatment.id),
+            lower=sequence.lower,
+            upper=sequence.upper,
+            point=sequence.point,
+        )
 
     def get_experiment_results_many(
         self, experiment_ids: Iterable[UUID]
@@ -480,9 +665,12 @@ class AnalysisService:
     # What get_experiment_results reads from the database
     # ------------------------------------------------------------------
     # The five methods below, event_counts and value_totals are every read it
-    # makes with include_bayesian=False. results_batch.py overrides each of
-    # them with a read for several experiments at once; a read that goes
-    # through none of them runs once per experiment there.
+    # makes with include_bayesian=False, with two more for an experiment with
+    # decision criteria (#2598): _guardrail_rows, and sequential_block_for
+    # when it has sequential testing on. results_batch.py overrides each of
+    # them with a read for several experiments at once (sequential_block_for
+    # with a refusal: such an experiment is computed on its own); a read that
+    # goes through none of them runs once per experiment there.
 
     def _load_experiment(self, experiment_id: Union[str, UUID]) -> Optional[Experiment]:
         """The experiment with its variants and metrics, or None."""
@@ -544,6 +732,44 @@ class AnalysisService:
     def _sample_ratio_check(self, experiment: Experiment) -> Optional[Dict[str, Any]]:
         """The sample-ratio check, or None (``sample_ratio_check``)."""
         return sample_ratio_check(self.db, experiment.id)
+
+    def _guardrail_rows(self, experiment: Experiment) -> Optional[List[Any]]:
+        """The guardrails of the experiment's metrics (#2218), read only for
+        an experiment with decision criteria, through
+        ``experiment_guardrails.guardrails_of`` as every other reader does
+        (imported here: that module imports this one). In a savepoint, so a
+        read that fails leaves the request's session usable. Never None here;
+        the export's batched reads answer None for a read that failed."""
+        from backend.app.services.experiment_guardrails import guardrails_of
+
+        ids = [metric.id for metric in experiment.metric_definitions or []]
+        if not ids:
+            return []
+        with self.db.begin_nested():
+            return list(guardrails_of(self.db, ids).values())
+
+    def sequential_block_for(
+        self, experiment: Experiment
+    ) -> Tuple[Any, Optional[ConfidenceSequence]]:
+        """The results' ``sequential_testing`` block of an experiment with
+        decision criteria and sequential testing on, and the analysis's
+        confidence sequence (with the observed difference), computed once:
+        the results route uses this block and does not compute another.
+        ``(None, None)`` where the block is None.
+
+        The endpoint module is imported here, not at the top (it imports this
+        one), and ``_embedded_sequential`` is called as its attribute, so a
+        test that patches it there patches this call too. ``results_batch``
+        computes such an experiment on its own, with this method.
+        """
+        from backend.app.api.v1.endpoints import results as results_endpoint
+
+        got = results_endpoint._embedded_sequential(
+            experiment, self.db, with_interval=True
+        )
+        if not isinstance(got, tuple):
+            return None, None
+        return got
 
     # ------------------------------------------------------------------
     # Mapping to the analytics results schema (schemas/results.py)

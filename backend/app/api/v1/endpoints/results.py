@@ -111,6 +111,7 @@ from backend.app.services.segment_breakdown import (
     segment_rows,
 )
 from backend.app.services.sequential_testing_service import (
+    ConfidenceSequence,
     SequentialTestingService,
     analysed_tau_squared,
 )
@@ -679,6 +680,14 @@ def get_experiment_results(
         # --- P0 statistical credibility: sample-ratio mismatch ---
         srm_response = _srm_block(experiment_id, result.get("srm"))
 
+        # An experiment with decision criteria and sequential testing has its
+        # block computed by the service, which decided from it (#2598): it is
+        # used as it is, None included, and never computed again here.
+        if "sequential_testing" in result:
+            sequential = result["sequential_testing"]
+        else:
+            sequential = _embedded_sequential(experiment, db)
+
         response = ExperimentResultsResponse(
             experiment_id=result.get("experiment_id", str(experiment_id)),
             experiment_name=result.get("experiment_name", ""),
@@ -693,7 +702,7 @@ def get_experiment_results(
             computed_at=result.get("computed_at", datetime.now(timezone.utc)),
             summary=summary_data,
             metrics=metrics_data,
-            sequential_testing=_embedded_sequential(experiment, db),
+            sequential_testing=sequential,
             breakdown=breakdown_response,
             bayesian_results=result.get("bayesian_results"),
             srm=srm_response,
@@ -1683,7 +1692,20 @@ def _compute_sequential_response(
     experiment: Experiment, db: Session, alpha: Optional[float]
 ) -> SequentialTestingResponse:
     """
-    The sequential analysis of *experiment*, as ``/sequential`` serves it.
+    The sequential analysis of *experiment*, as ``/sequential`` serves it:
+    ``_sequential_analysis``'s response.
+    """
+    return _sequential_analysis(experiment, db, alpha)[0]
+
+
+def _sequential_analysis(
+    experiment: Experiment, db: Session, alpha: Optional[float]
+) -> Tuple[SequentialTestingResponse, Optional[ConfidenceSequence]]:
+    """
+    The sequential analysis of *experiment*, as ``/sequential`` serves it, and
+    the analysis's confidence sequence: the internal dataclass, which carries
+    the observed difference (``point``) that the response does not. The
+    decision for an experiment with criteria reads it (#2598).
 
     *alpha* is the per-request significance level; ``None`` uses the stored
     ``sequential_testing_config.alpha``, else 0.05.  It neither checks that
@@ -1825,7 +1847,7 @@ def _compute_sequential_response(
         # a ga label carries no notice, and these sentences must not create one.
         notice = " ".join([notice, *notices]) if notice else None
 
-    return SequentialTestingResponse(
+    response = SequentialTestingResponse(
         method=analysis.method.value,
         metric_id=metric.id if metric is not None else None,
         analysis="mean" if as_mean else "proportion",
@@ -1842,11 +1864,12 @@ def _compute_sequential_response(
         analysis_status=status,
         analysis_notice=notice,
     )
+    return response, analysis.confidence_sequence
 
 
 def _embedded_sequential(
-    experiment: Any, db: Session
-) -> Optional[SequentialTestingResponse]:
+    experiment: Any, db: Session, *, with_interval: bool = False
+) -> Any:
     """
     The ``sequential_testing`` block of a results response (#922).
 
@@ -1854,12 +1877,20 @@ def _embedded_sequential(
     when the analysis fails: a failure is logged as a warning and never turns
     the results request into an error.  It runs in a savepoint, so a failed
     query leaves the request's session usable.
+
+    With ``with_interval`` it answers ``(block, interval)``: the analysis's
+    ``ConfidenceSequence``, which carries the observed difference, beside the
+    block, both None where the block is.  ``AnalysisService.sequential_block_for``
+    asks for that for an experiment with decision criteria (#2598), and the
+    results route then reads the block from the service's result instead of
+    calling this again: one computation per request.
     """
+    nothing: Any = (None, None) if with_interval else None
     if not getattr(experiment, "sequential_testing_enabled", False):
-        return None
+        return nothing
     try:
         with db.begin_nested():
-            return _compute_sequential_response(experiment, db, alpha=None)
+            response, interval = _sequential_analysis(experiment, db, alpha=None)
     except Exception as exc:
         logger.warning(
             "Sequential analysis for results of experiment %s failed (%s); "
@@ -1867,7 +1898,8 @@ def _embedded_sequential(
             getattr(experiment, "id", None),
             type(exc).__name__,
         )
-        return None
+        return nothing
+    return (response, interval) if with_interval else response
 
 
 # ---------------------------------------------------------------------------

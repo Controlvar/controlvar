@@ -200,7 +200,10 @@ def test_this_revisions_sections_name_no_more_as_still_answered(path, heading):
         "(`jsonb`), how the experiment is to be judged, and `decision_record` "
         "(`jsonb`), the decision last recorded on it.",
         "Neither has a default, a check or an index.",
-        "Nothing reads or writes either yet",
+        "Nothing writes either yet: after the upgrade both are empty on every "
+        "experiment.",
+        "The results read `decision_criteria`, and an experiment whose criteria "
+        "are empty is answered as before; nothing reads `decision_record`.",
         "The previous release, 0.52.0, runs against this schema unchanged",
         "This upgrade waits at most 0.5 s for the lock it needs on `experiments`",
         "may wait up to 0.5 s while it waits for that lock",

@@ -2007,8 +2007,10 @@ Start the previous release straight after the downgrade.
 This revision adds two columns to `experiments`: `decision_criteria`
 (`jsonb`), how the experiment is to be judged, and `decision_record`
 (`jsonb`), the decision last recorded on it. Neither has a default, a check
-or an index. Nothing reads or writes either yet: after the upgrade both are
-empty on every experiment.
+or an index. Nothing writes either yet: after the upgrade both are empty on
+every experiment. The results read `decision_criteria`, and an experiment
+whose criteria are empty is answered as before; nothing reads
+`decision_record`.
 
 The previous release, 0.52.0, runs against this schema unchanged: it names
 neither column, an experiment it creates has neither, and an experiment it

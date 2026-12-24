@@ -129,12 +129,20 @@ class MSPRTResult:
 
 @dataclass
 class ConfidenceSequence:
-    """An always-valid confidence interval."""
+    """An always-valid confidence interval.
+
+    ``point`` is the observed difference the interval is centred on, before
+    any clipping to the range a difference can take; None when no data
+    bounds it. Internal only: the responses carry ``lower``, ``upper``,
+    ``width`` and ``sample_size``, never it. The decision for an experiment
+    with criteria reads it (``services/decision.py``, #2598).
+    """
 
     lower: float
     upper: float
     width: float
     sample_size: int
+    point: Optional[float] = None
 
 
 @dataclass
@@ -397,6 +405,7 @@ class SequentialTestingService:
             upper=upper,
             width=width,
             sample_size=sample_size,
+            point=delta_hat,
         )
 
     @staticmethod
@@ -989,5 +998,9 @@ def _mean_msprt(
     )
     lower, upper = delta - half_width, delta + half_width
     return msprt, ConfidenceSequence(
-        lower=lower, upper=upper, width=upper - lower, sample_size=n_c + n_t
+        lower=lower,
+        upper=upper,
+        width=upper - lower,
+        sample_size=n_c + n_t,
+        point=delta,
     )

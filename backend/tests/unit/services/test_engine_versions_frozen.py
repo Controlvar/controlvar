@@ -203,6 +203,11 @@ FROZEN_DIGESTS: Dict[str, str] = {
     # ENGINE_FINGERPRINTS moves (its dataset gains a stored tau^2 of 1 through
     # each entry point); the other tables carry 1.23.0's entries.
     "1.24.0": "618b8ea608a18a53d0c83e7e15e4c7c28a8f9ebb0669033f8f4aa144470d960b",
+    # 1.25.0 (#2598): an experiment with decision criteria is decided from
+    # them.  ENGINE_FINGERPRINTS moves (its dataset gains the verdict on fixed
+    # inputs, and each confidence sequence the observed difference); the
+    # other tables carry 1.24.0's entries.
+    "1.25.0": "c14d9e4a817a248cac4e0217bab336a09ddaf4960aeb17a992ddbcdd704a3555",
 }
 
 
@@ -235,6 +240,7 @@ FROZEN_VERSIONS: Tuple[str, ...] = (
     "1.22.0",
     "1.23.0",
     "1.24.0",
+    "1.25.0",
 )
 
 
