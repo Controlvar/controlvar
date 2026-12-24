@@ -2537,3 +2537,14 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "POST /api/v1/api-keys | #2608 | An expires_at sent with a zone (Z or an offset) is stored as that moment in UTC, whatever the database session's time zone; one with no zone is taken as UTC, as before. On a session that was not in UTC, such a value used to be stored and answered shifted by the session's offset. Deployments whose sessions run in UTC see no change. Expiries stored before the upgrade are not changed. The OpenAPI document does not change."
+by = [
+    "test:backend/tests/integration/api/test_api_key_expiry_utc.py::test_an_api_key_expiry_is_stored_and_echoed_as_its_utc_instant",
+    "test:backend/tests/integration/api/test_api_key_expiry_utc.py::test_an_api_key_expires_at_its_utc_instant",
+    "test:backend/tests/integration/api/test_api_key_expiry_utc.py::test_the_route_session_is_in_the_zone",
+    "test:backend/tests/integration/api/test_api_key_expiry_utc.py::test_an_api_key_expiry_is_still_timestamp_without_time_zone",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

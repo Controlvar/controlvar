@@ -20,6 +20,7 @@ from sqlalchemy.orm import relationship
 
 from backend.app.core.api_key_scopes import SCOPES_MAX_LENGTH
 from backend.app.core.database_config import get_schema_name
+from backend.app.models.column_types import UTCDateTime
 
 from .base import Base, BaseModel
 
@@ -52,7 +53,9 @@ class APIKey(Base, BaseModel):
     name = Column(String(100), nullable=False)
     description = Column(Text, nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)
-    expires_at = Column(DateTime, nullable=True)
+    # Naive UTC. A value with a zone is converted to UTC before it is bound,
+    # whatever the database session's time zone (UTCDateTime).
+    expires_at = Column(UTCDateTime, nullable=True)
     last_used_at = Column(DateTime, nullable=True)
 
     # Comma-separated scope names, read with backend.app.core.api_key_scopes.

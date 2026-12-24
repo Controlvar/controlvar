@@ -2400,10 +2400,12 @@ by = [
 ]
 
 [[unit]]
-text = "Its start and end dates are stored in UTC whatever the zone."
+text = "An experiment's start and end dates, and an API key's expiry, are stored in UTC whatever the zone."
 by = [
     "test:backend/tests/unit/models/test_rollout_stage_column_types.py::test_utc_datetime_is_on_exactly_the_listed_columns",
     "test:backend/tests/unit/models/test_rollout_stage_column_types.py::test_utc_datetime_binds_every_shape_as_naive_utc",
+    "test:backend/tests/integration/api/test_api_key_expiry_utc.py::test_an_api_key_expiry_is_stored_and_echoed_as_its_utc_instant",
+    "test:backend/tests/integration/api/test_api_key_expiry_utc.py::test_an_aware_expiry_written_through_the_model_is_stored_as_utc",
 ]
 
 [[unit]]

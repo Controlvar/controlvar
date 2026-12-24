@@ -1991,8 +1991,8 @@ Quick Start compose file's:
 
 The database server's `TimeZone` must be `UTC`, as it is in the bundled PostgreSQL of both
 compose files and the Helm chart. On another time zone, some times the API stores move by the
-zone's offset: an experiment's `updated_at`, for example. Its start and end dates are stored in
-UTC whatever the zone.
+zone's offset: an experiment's `updated_at`, for example. An experiment's start and end dates,
+and an API key's expiry, are stored in UTC whatever the zone.
 
 To see the bundled database's time zone:
 
