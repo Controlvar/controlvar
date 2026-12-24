@@ -14,7 +14,8 @@ decided only by a screen, a number decided only by the page it came from, a
 source that does not exist, a matrix row that is not an API operation.
 
 The catalogue carries no URL field: the base URL belongs to the job that runs
-a day, never to a card.
+a day, never to a card. The same holds for ``charters/*.yaml``, what a
+candidate-test session is asked to explore (``Charter``).
 """
 
 from __future__ import annotations
@@ -126,6 +127,35 @@ class Persona(_Strict):
     day: list[Step] = Field(min_length=1)
 
 
+class Charter(_Strict):
+    """What one candidate-test session is asked to explore, as one persona.
+
+    It reads as the sentence ``Explore <target> with <resources> to discover
+    <information>`` (``statement()``). There is no URL field, and ``extra`` is
+    forbidden, so a charter that names an address is refused by name: the
+    address of the stack belongs to the job that starts a session, never to a
+    charter. ``pilot`` marks the charters the first sessions may run; a job
+    that dispatches a session refuses one that is not. ``security`` says the
+    session's findings all go to private triage.
+    """
+
+    id: str = Field(pattern=r"^Q-[A-Z]+$")
+    persona: str = Field(pattern=r"^U-[A-Z]+$")
+    target: str = Field(min_length=1)
+    resources: str = Field(min_length=1)
+    information: str = Field(min_length=1)
+    # Strict: the gate reads a charter's ``security`` and fails closed on
+    # anything that is not a boolean, so "no" must not coerce to False here.
+    security: bool = Field(strict=True)
+    pilot: bool = Field(strict=True)
+
+    def statement(self) -> str:
+        return (
+            f"Explore {self.target} with {self.resources} "
+            f"to discover {self.information}"
+        )
+
+
 class Cell(_Strict):
     """What one role gets from one action: the dashboard's cell and the API's.
 
@@ -194,6 +224,14 @@ def parse_persona(data: Any, name: str = "persona") -> Persona:
     """Validate a card's shape; raises ``CatalogueError``."""
     try:
         return Persona.model_validate(data)
+    except ValueError as exc:
+        raise _shape_problems(Path(name), exc) from exc
+
+
+def parse_charter(data: Any, name: str = "charter") -> Charter:
+    """Validate a charter's shape; raises ``CatalogueError``."""
+    try:
+        return Charter.model_validate(data)
     except ValueError as exc:
         raise _shape_problems(Path(name), exc) from exc
 
@@ -370,6 +408,45 @@ def load_personas(directory: Path, root: Path) -> list[Persona]:
     if problems:
         raise CatalogueError("\n".join(problems))
     return personas
+
+
+def charter_problems(
+    charter: Charter, personas: list[Persona], file_name: str
+) -> list[str]:
+    """Every reason this charter is refused beyond its shape, as text."""
+    problems: list[str] = []
+    if file_name != f"{charter.id.lower()}.yaml":
+        problems.append(
+            f"{file_name}: charter id {charter.id} does not match the file name"
+        )
+    if charter.persona not in {p.id for p in personas}:
+        problems.append(f"{charter.id}: persona {charter.persona} has no card")
+    return problems
+
+
+def load_charters(directory: Path, personas: list[Persona]) -> list[Charter]:
+    """Every charter in *directory*, refused as a whole if any is unsound.
+
+    *personas* are the cards a charter may name (``load_personas``).
+    """
+    charters: list[Charter] = []
+    problems: list[str] = []
+    for path in sorted(directory.glob("*.yaml")):
+        try:
+            charter = parse_charter(_read_yaml(path), path.name)
+        except CatalogueError as exc:
+            problems.append(str(exc))
+            continue
+        problems.extend(charter_problems(charter, personas, path.name))
+        charters.append(charter)
+    seen: set[str] = set()
+    for charter in charters:
+        if charter.id in seen:
+            problems.append(f"{charter.id}: duplicate charter id")
+        seen.add(charter.id)
+    if problems:
+        raise CatalogueError("\n".join(problems))
+    return charters
 
 
 def load_matrix(path: Path, root: Path) -> Matrix:

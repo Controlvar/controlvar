@@ -1,0 +1,20 @@
+# A pilot charter: what one candidate-test session is asked to explore, as one
+# persona. It reads as "Explore <target> with <resources> to discover
+# <information>" (catalogue.Charter.statement). It names no address: the stack
+# a session runs against belongs to the job that starts the session.
+#
+# It judges whether the page, the export and the API agree with each other and
+# with the docs, never whether a statistical method is right.
+id: Q-DATA
+persona: U-DEV
+pilot: true
+security: false
+target: >-
+  results, CSV exports, audit entries and lists, concurrent edits in two tabs,
+  and cloning, deleting and archiving
+resources: >-
+  the dashboard signed in as U-DEV, the API read back through the oracle
+  helpers, and the docs copy
+information: >-
+  a number that differs between the page, the export and the API, a time shown
+  in the wrong zone, and a change with no audit entry
