@@ -868,6 +868,15 @@ text = "A rollout schedule's guardrail set to roll_back is breached, with enable
 by = ["test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_breach_rolls_the_flag_back_and_pauses_the_schedule"]
 
 [[unit]]
+text = "A triggered alert reaches an active alert hook (beta) that covers the flag, with enable_automatic_rollbacks on | Rollback to the hook's own rollback_percentage, trigger type alert_hook; with it off, the flag's active rollout schedules are paused and nothing is rolled back"
+by = [
+    "test:backend/tests/integration/api/test_alert_hook_receiver.py::test_an_alert_rolls_back_and_pauses_each_covered_flag",
+    "test:backend/tests/integration/api/test_alert_hook_receiver.py::test_with_automatic_rollbacks_off_it_only_pauses",
+    "test:backend/tests/integration/api/test_alert_hook_receiver.py::test_a_resolved_alert_changes_nothing_but_the_last_result",
+    "test:backend/tests/integration/api/test_alert_hook_receiver.py::test_an_inactive_hook_checks_everything_and_changes_nothing",
+]
+
+[[unit]]
 text = "Rollback History"
 by = ["exempt:label"]
 
@@ -963,6 +972,121 @@ by = [
 [[unit]]
 text = "It prints \"status\": \"inactive\" and \"rollout_percentage\": 0."
 by = ["docex:docs/feature-flags/safety.md#\"status\": \"inactive\""]
+
+[[unit]]
+text = "Alert Hooks (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "An alert hook lets an outside monitor, such as your error tracker's alerting, roll flags back."
+by = ["test:backend/tests/integration/api/test_alert_hook_receiver.py::test_an_alert_rolls_back_and_pauses_each_covered_flag"]
+
+[[unit]]
+text = "A superuser creates one through the API, POST /api/v1/safety/alert-hooks, with a unique name, the flags it covers and the rollback_percentage an alert rolls them back to: 0, the default, turns them off."
+by = [
+    "test:backend/tests/integration/api/test_alert_hook_management.py::test_create_answers_the_token_once",
+    "test:backend/tests/integration/api/test_alert_hook_management.py::test_a_taken_name_is_409",
+    "test:backend/tests/unit/schemas/test_alert_hook_schemas.py::test_create_defaults",
+    "test:backend/tests/integration/api/test_alert_hook_receiver.py::test_an_alert_rolls_back_and_pauses_each_covered_flag",
+]
+
+[[unit]]
+text = "A hook covers flags by key (flag_keys), by tag (tags: each flag whose tags hold one of them exactly, decided when an alert arrives), or both, and must cover at least one flag."
+by = [
+    "test:backend/tests/integration/api/test_alert_hook_tags.py::test_a_tag_covers_exactly_the_flags_whose_tags_hold_it",
+    "test:backend/tests/integration/api/test_alert_hook_tags.py::test_a_flag_tagged_later_is_covered_from_the_next_alert",
+    "test:backend/tests/integration/api/test_alert_hook_tags.py::test_a_flag_covered_by_key_and_by_tag_is_acted_on_once",
+    "test:backend/tests/integration/api/test_alert_hook_tags.py::test_a_hook_that_would_cover_no_flag_is_refused",
+]
+
+[[unit]]
+text = "It acts in production only."
+by = ["test:backend/tests/integration/api/test_alert_hook_management.py::test_create_refusals_say_why"]
+
+[[unit]]
+text = "The answer carries the hook's url_path and its token, shown this once; only the token's digest is kept."
+by = [
+    "test:backend/tests/integration/api/test_alert_hook_management.py::test_create_answers_the_token_once",
+    "test:backend/tests/integration/api/test_alert_hook_receiver.py::test_only_the_digest_is_stored",
+]
+
+[[unit]]
+text = "Your monitor sends each alert to url_path, with the token in the X-Controlvar-Alert-Token header and a body like this one:"
+by = [
+    "test:backend/tests/integration/api/test_alert_hook_receiver.py::test_an_alert_rolls_back_and_pauses_each_covered_flag",
+    "test:backend/tests/unit/middleware/test_alert_hook_rate_limit.py::test_the_header_is_the_one_the_receiver_reads",
+]
+
+[[unit]]
+text = "triggered rolls each flag the hook covers back to the hook's rollback_percentage and pauses the flag's active rollout schedules; the rollback's trigger type is alert_hook."
+by = ["test:backend/tests/integration/api/test_alert_hook_receiver.py::test_an_alert_rolls_back_and_pauses_each_covered_flag"]
+
+[[unit]]
+text = "While enable_automatic_rollbacks is off it rolls nothing back and only pauses the schedules."
+by = ["test:backend/tests/integration/api/test_alert_hook_receiver.py::test_with_automatic_rollbacks_off_it_only_pauses"]
+
+[[unit]]
+text = "resolved changes nothing: turning a flag back on is a person's step."
+by = ["test:backend/tests/integration/api/test_alert_hook_receiver.py::test_a_resolved_alert_changes_nothing_but_the_last_result"]
+
+[[unit]]
+text = "A copy of an alert the hook has acted on, with the same alert_id, changes nothing (a hook remembers its last 20 alert ids), and so does an alert to an inactive hook (is_active: false), which still records it."
+by = [
+    "test:backend/tests/integration/api/test_alert_hook_receiver.py::test_a_copy_changes_nothing_even_after_the_flag_is_turned_back_on",
+    "test:backend/tests/integration/services/test_alert_hook_act.py::test_twenty_ids_are_remembered",
+    "test:backend/tests/integration/api/test_alert_hook_receiver.py::test_an_inactive_hook_checks_everything_and_changes_nothing",
+]
+
+[[unit]]
+text = "When a flag cannot be changed the answer is 503: send the alert again to finish the rest."
+by = ["test:backend/tests/integration/services/test_alert_hook_act.py::test_a_held_flag_fails_alone_and_the_retry_finishes_it"]
+
+[[unit]]
+text = "What is refused:"
+by = ["exempt:label"]
+
+[[unit]]
+text = "A missing or wrong token, another hook's token, and an unknown hook all answer 401 with the same body."
+by = [
+    "test:backend/tests/integration/api/test_alert_hook_receiver.py::test_no_token_or_a_wrong_one_changes_nothing",
+    "test:backend/tests/integration/api/test_alert_hook_receiver.py::test_every_refusal_answers_alike",
+]
+
+[[unit]]
+text = "No sign-in or API key is read."
+by = ["test:backend/tests/integration/api/test_alert_hook_receiver.py::test_every_refusal_answers_alike"]
+
+[[unit]]
+text = "An alert with any field but status, alert_id and title answers 422: the flags and the percentage are the hook's, never the alert's."
+by = [
+    "test:backend/tests/unit/schemas/test_alert_hook_schemas.py::test_no_other_field_is_accepted",
+    "test:backend/tests/integration/api/test_alert_hook_receiver.py::test_a_body_not_in_the_form_is_refused_and_changes_nothing",
+]
+
+[[unit]]
+text = "A create or change that names a key no flag has, or would leave the hook covering no flag, answers 422, and so does an environment other than production on a create, or any environment on a change."
+by = [
+    "test:backend/tests/integration/api/test_alert_hook_management.py::test_an_unknown_key_is_named",
+    "test:backend/tests/integration/api/test_alert_hook_tags.py::test_a_hook_that_would_cover_no_flag_is_refused",
+    "test:backend/tests/integration/api/test_alert_hook_tags.py::test_patch_refusals_in_words",
+    "test:backend/tests/integration/api/test_alert_hook_management.py::test_create_refusals_say_why",
+    "test:backend/tests/unit/schemas/test_alert_hook_schemas.py::test_an_update_never_moves_the_environment_or_takes_null",
+]
+
+[[unit]]
+text = "A name another hook has answers 409."
+by = ["test:backend/tests/integration/api/test_alert_hook_management.py::test_a_taken_name_is_409"]
+
+[[unit]]
+text = "Every alert hook route but the alert itself needs the superuser flag, to read as well as to change; any other signed-in user gets 403."
+by = [
+    "test:backend/tests/integration/api/test_alert_hook_management.py::test_only_a_superuser_manages_hooks",
+    "test:backend/tests/integration/api/test_alert_hook_management.py::test_signed_out_callers_are_refused",
+]
+
+[[unit]]
+text = "The routes are under Safety Monitoring in the API reference."
+by = ["exempt:navigation"]
 
 [[unit]]
 text = "Re-Enabling After Rollback"

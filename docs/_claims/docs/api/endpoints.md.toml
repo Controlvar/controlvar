@@ -4631,6 +4631,10 @@ text = "See Safety Monitoring."
 by = ["exempt:navigation"]
 
 [[unit]]
+text = "Alert Hooks (beta) says what an alert does."
+by = ["exempt:navigation"]
+
+[[unit]]
 text = "Audience Segments"
 by = ["exempt:label"]
 

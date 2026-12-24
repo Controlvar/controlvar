@@ -116,6 +116,11 @@ step: [Guided examples](https://docs.controlvar.com/guides/guided-examples/).
 - **Sample Size Calculations**: Automatic power analysis
 - **Results**: events are stored in PostgreSQL and the API computes results from them
 - **Advanced Feature Flags**: Targeting, gradual rollouts, and automated safety monitoring
+- **Flag delivery and release workflow**: multi-way flags, prerequisites, environments with
+  approvals (beta), and a flag relay (beta) that answers flag checks beside your applications
+- **Guardrails and a metric library (beta)**: a metric's guardrail alerts or pauses the experiment,
+  a rollout schedule's alerts or rolls the flag back; library metrics are defined once and picked
+  per experiment
 - **Enhanced Rules Engine**: 20+ operators including semantic versioning, geo-distance, time windows
 - **RBAC**: 4-tier role system (Admin, Developer, Analyst, Viewer)
 - **Audit Trail**: creating, changing and deleting flags and experiments, and flag toggles, are

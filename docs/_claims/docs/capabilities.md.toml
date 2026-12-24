@@ -519,3 +519,115 @@ by = [
     "test:modules/backend/tests/unit/services/test_sso_settings_checks_and_messages.py::test_role_mapping_keys_match_exactly_and_default_to_empty",
     "test:modules/backend/tests/integration/sso/test_saml_sign_in.py::test_a_mapped_group_sets_a_new_accounts_role",
 ]
+
+[[unit]]
+text = "Winsorization: every results view of a revenue, count, duration or custom metric caps each user's total at the percentile you choose before it compares the variants."
+by = [
+    "test:backend/tests/unit/services/test_winsorization_of_a_mean.py::test_every_view_reads_the_capped_values",
+    "test:backend/tests/integration/api/test_winsorized_mean_every_view.py::test_every_view_reads_one_set_of_capped_values",
+]
+
+[[unit]]
+text = "Traffic coverage (beta): an experiment enrols a share of its eligible users, from 1 to 100%, set through the API."
+by = [
+    "test:backend/tests/unit/api/test_documented_limits.py::test_an_experiments_traffic_coverage_is_beta_api_only_and_only_raised_once_running",
+    "test:backend/tests/integration/api/test_experiment_coverage_assignment.py::test_outside_coverage_is_the_control_with_reason_coverage_and_nothing_recorded",
+]
+
+[[unit]]
+text = "Guardrails (beta): a metric's harm threshold, checked while the experiment runs, that alerts or pauses the experiment when a treatment does worse than the control."
+by = [
+    "test:backend/tests/unit/services/test_guardrail_writes.py::test_the_field_is_beta_and_its_defaults_are_the_table_s",
+    "test:backend/tests/integration/services/test_experiment_guardrails_tick.py::test_a_conversion_harm_pauses_the_experiment_once_and_says_so",
+]
+
+[[unit]]
+text = "Metric library (beta): metrics you define once and pick when you create an experiment."
+by = [
+    "test:frontend/src/tests/pages/metric-library.test.tsx::creates with exactly the fields typed, trimmed, then opens the new library metric",
+    "test:frontend/src/tests/pages/experiment-new-library.test.tsx::the single-page form sends the six copied fields and the link",
+]
+
+[[unit]]
+text = "Visual experiments: text, images and styles changed on a page of your site in the visual editor, with no code."
+by = [
+    "test:frontend/src/tests/visual-editor/panel-changes.test.tsx::Edit text builds exactly its change, and the preview carries it",
+    "test:frontend/src/tests/visual-editor/panel-changes.test.tsx::Style builds one change of the fields that have a value",
+]
+
+[[unit]]
+text = "Multi-way flags: a string, number or JSON flag serves one of 3 to 10 values by weight, or a targeting rule's own value."
+by = [
+    "test:backend/tests/unit/schemas/test_flag_split_write.py::test_a_create_accepts_a_split_of_three_to_ten_values",
+    "test:backend/tests/unit/services/test_flag_split_serving.py::test_the_exact_distribution_over_10000_ids",
+]
+
+[[unit]]
+text = "Flag prerequisites: a flag is on for a user only while each flag it requires gives that user what it requires."
+by = [
+    "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_every_route_answers_every_user_alike",
+    "test:backend/tests/integration/api/test_flag_prerequisite_evaluation.py::test_an_unmet_value_flag_serves_its_off_value",
+]
+
+[[unit]]
+text = "Approvals (beta): in an environment that requires approval, a change to what it serves waits until another user approves it."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_a_change_is_held_exactly_when_an_approval_would_store_it",
+    "test:backend/tests/integration/api/test_flag_approval_requests.py::test_who_may_approve_and_reject",
+]
+
+[[unit]]
+text = "Rollout guardrails (beta): a schedule's harm thresholds on conversion metrics, checked while it runs, that alert or roll the flag back."
+by = [
+    "test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test_create_stores_the_guardrails_and_every_answer_carries_them",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_a_breach_rolls_the_flag_back_and_pauses_the_schedule",
+    "test:backend/tests/integration/services/test_rollout_guardrails_tick.py::test_an_alert_only_guardrail_changes_nothing",
+]
+
+[[unit]]
+text = "Alert hooks (beta): an alert from your own monitoring rolls back the flags a hook covers."
+by = ["test:backend/tests/integration/api/test_alert_hook_receiver.py::test_an_alert_rolls_back_and_pauses_each_covered_flag"]
+
+[[unit]]
+text = "Moving flags in and out (beta): flags and segments exported as one document, LaunchDarkly and Unleash exports converted, and an import that dry runs first."
+by = [
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_an_export_imports_unchanged_then_into_an_empty_install_byte_for_byte",
+    "test:backend/tests/integration/api/test_flag_document_import_api.py::test_a_dry_run_and_an_apply_list_the_same_rows",
+    "test:backend/tests/integration/api/test_flag_document_convert_api.py::test_a_converted_document_dry_runs_applies_and_is_then_unchanged",
+    "test:backend/tests/integration/api/test_flag_document_convert_api.py::test_a_converted_unleash_document_dry_runs_applies_and_is_then_unchanged",
+]
+
+[[unit]]
+text = "Flag relay (beta): answers your applications' flag checks beside them from the server's ruleset, also while it cannot reach the server."
+by = [
+    "test:relay/tests/test_answers.py::test_every_vector_case_is_answered_locally_or_forwarded_once",
+    "test:relay/tests/test_store.py::test_a_relay_restarted_while_the_server_is_down_answers_from_its_files",
+]
+
+[[unit]]
+text = "Linking a visitor's ids (beta): once your backend links an anonymous id to a known one, both get the same assignment in each experiment."
+by = [
+    "test:backend/tests/integration/api/test_identity_alias_route.py::test_a_link_is_stored_once_and_answered_again_with_created_false",
+    "test:backend/tests/integration/api/test_experiment_coverage_assignment.py::test_after_the_link_every_id_gets_the_known_ids_answer",
+]
+
+[[unit]]
+text = "Data retention (beta): EVENT_AND_ASSIGNMENT_RETENTION_DAYS deletes the assignments and events of experiments that ended long enough ago, and is off by default."
+by = [
+    "test:backend/tests/unit/core/test_event_and_assignment_retention_setting.py::test_set_the_tick_deletes_the_due_rows_and_records_the_counts",
+    "test:backend/tests/integration/database/test_experiment_retention.py::test_only_the_due_experiments_events_and_assignments_go",
+]
+
+[[unit]]
+text = "Two-step sign-in: with local sign-in, an account can turn on a second step, a code from an authenticator app or a recovery code after the password."
+by = [
+    "test:backend/tests/integration/api/test_two_factor_sign_in_api.py::test_sign_in_asks_for_a_code_and_a_code_is_used_once",
+    "test:backend/tests/integration/api/test_two_factor_sign_in_api.py::test_a_recovery_code_signs_in_once",
+]
+
+[[unit]]
+text = "Erasing one app user's data (beta): a superuser deletes everything Controlvar stores under one user_id your app sent."
+by = [
+    "test:backend/tests/integration/api/test_app_user_erase_api.py::test_nothing_of_the_user_remains_in_any_table",
+    "test:backend/tests/unit/services/test_app_user_erase_inventory.py::test_every_table_is_classified",
+]

@@ -2596,7 +2596,13 @@ GET  /api/v1/safety/feature-flags/{flag_id}/config        — Per-flag safety co
 POST /api/v1/safety/feature-flags/{flag_id}/config        — Create/update per-flag config (rollback_percentage 0–100, else 422; 0 = off)
 GET  /api/v1/safety/feature-flags/{flag_id}/check         — Run the safety check now
 POST /api/v1/safety/feature-flags/{flag_id}/rollback      — Manual rollback (?percentage=0&reason=...; percentage 0–100, else 422; 0 = off for every user, schedule paused) (superuser)
+POST /api/v1/safety/alerts/{hook_id}                      — An outside monitor's alert to an alert hook: the hook's token in X-Controlvar-Alert-Token, no sign-in (401 alike for every wrong token or id)
+POST /api/v1/safety/alert-hooks                           — Create an alert hook (beta; superuser); the answer shows its token once
+GET  /api/v1/safety/alert-hooks[/{hook_id}]               — List the alert hooks, or read one (beta; superuser)
+PATCH|DELETE /api/v1/safety/alert-hooks/{hook_id}         — Change or delete an alert hook (beta; superuser)
 ```
+
+[Alert Hooks (beta)](../feature-flags/safety.md#alert-hooks-beta) says what an alert does.
 
 ---
 

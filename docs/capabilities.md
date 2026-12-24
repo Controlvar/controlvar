@@ -11,6 +11,11 @@ What Controlvar does not do is in [Limitations](getting-started/limitations.md),
 - [Sequential testing](api/sequential-testing.md) (beta): mSPRT with always-valid confidence intervals, so you can read results at any time.
 - [Bayesian analysis](api/bayesian.md): each variant's chance to be best, the expected loss of choosing it, and a stopping recommendation.
 - [CUPED](api/cuped.md) (beta): narrower intervals from each user's pre-experiment history, for conversion and mean metrics, on the results page and through the API.
+- [Winsorization](api/cuped.md#winsorization): every results view of a revenue, count, duration or custom metric caps each user's total at the percentile you choose before it compares the variants.
+- [Traffic coverage](api/endpoints.md#traffic-coverage-beta) (beta): an experiment enrols a share of its eligible users, from 1 to 100%, set through the API.
+- [Guardrails](guides/user-guide.md#guardrails-beta) (beta): a metric's harm threshold, checked while the experiment runs, that alerts or pauses the experiment when a treatment does worse than the control.
+- [Metric library](guides/user-guide.md#metric-library-beta) (beta): metrics you define once and pick when you create an experiment.
+- [Visual experiments](guides/visual-experiments.md): text, images and styles changed on a page of your site in the visual editor, with no code.
 - [Sample size planning](statistics/power-analysis.md): the Power Calculator and guided setup before an experiment, and the results page's Sample Size tab during it.
 - [Multi-armed bandits](api/multi-armed-bandit.md): new users go more often to the variants that perform better.
 - [Mutual exclusion groups and a global holdout](api/mutual-exclusion-groups.md): a user joins at most one experiment of a group, and the holdout keeps a share of new users out of every experiment (its results are beta).
@@ -30,7 +35,14 @@ What Controlvar does not do is in [Limitations](getting-started/limitations.md),
 - [Rollout percentage](feature-flags/create.md): a flag is on for a share of users, and a targeting rule can give the users it matches their own share.
 - [Flag environments](feature-flags/environments.md) (beta): a flag has its own settings in production, staging and development, and a promotion copies its status, rollout percentage, targeting rules and split from one into another.
 - [Environment API keys](feature-flags/environments.md#keys-and-environments) (beta): an API key belongs to one environment and is answered that environment's flags; experiments and event tracking take production keys only.
+- [Multi-way flags](feature-flags/multi-way.md): a string, number or JSON flag serves one of 3 to 10 values by weight, or a targeting rule's own value.
+- [Flag prerequisites](feature-flags/create.md#optional-require-other-flags): a flag is on for a user only while each flag it requires gives that user what it requires.
+- [Approvals](feature-flags/environments.md#approvals-beta) (beta): in an environment that requires approval, a change to what it serves waits until another user approves it.
 - [Rollout schedules](feature-flags/rollouts.md): a flag's percentage raised in stages, each started at its date or by hand.
+- [Rollout guardrails](feature-flags/rollouts.md#guardrails-beta) (beta): a schedule's harm thresholds on conversion metrics, checked while it runs, that alert or roll the flag back.
+- [Alert hooks](feature-flags/safety.md#alert-hooks-beta) (beta): an alert from your own monitoring rolls back the flags a hook covers.
+- [Moving flags in and out](feature-flags/moving-flags.md) (beta): flags and segments exported as one document, LaunchDarkly and Unleash exports converted, and an import that dry runs first.
+- [Flag relay](self-hosting/flag-relay.md) (beta): answers your applications' flag checks beside them from the server's ruleset, also while it cannot reach the server.
 - [Safety monitoring](feature-flags/safety.md): each active flag's error rate and latency checked against your thresholds, and an automatic rollback on a breach when you turn that on.
 - [Turning a flag off](feature-flags/kill-switch.md): the server answers off from the next evaluation, and each SDK once its cached answer expires.
 - [Stale flags](feature-flags/stale-flags.md): the flag list marks a flag that looks ready to remove, and says why; listing changes no flag.
@@ -42,6 +54,7 @@ What Controlvar does not do is in [Limitations](getting-started/limitations.md),
 - [Targeting rules](Enhanced_Rules_Engine_Reference.md): more than 20 operators, including semantic versions, geo-distance and time windows, answered the same way for flags and experiments.
 - [Experiment eligibility](api/endpoints.md#assign-user-to-experiment): a new user whom the global holdout, an exclusion group or the experiment's targeting keeps out gets the control variant, and nothing is recorded for them.
 - [Segments](guides/segments.md): a named group of users, by rules or by an uploaded list of user ids, that a flag or an experiment can target (adding and removing ids is beta).
+- [Linking a visitor's ids](guides/identity.md) (beta): once your backend links an anonymous id to a known one, both get the same assignment in each experiment.
 
 ## SDKs and the MCP server
 
@@ -74,6 +87,7 @@ What Controlvar does not do is in [Limitations](getting-started/limitations.md),
 - [Upgrading Docker Compose](https://github.com/Controlvar/controlvar/blob/main/deploy/compose/README.md): move a running stack to a newer release and keep its database; CI rehearses it from the previous release's images.
 - [Demo mode](getting-started/environment-setup.md#demo-mode): `DEMO_MODE=true` makes the API read-only for a public demo install, off by default.
 - [Monitoring](self-hosting/monitoring.md): Prometheus metrics at `/metrics`, structured logs and health probes.
+- [Data retention](self-hosting/data-retention.md) (beta): `EVENT_AND_ASSIGNMENT_RETENTION_DAYS` deletes the assignments and events of experiments that ended long enough ago, and is off by default.
 
 ## Security, roles and audit
 
@@ -82,6 +96,8 @@ What Controlvar does not do is in [Limitations](getting-started/limitations.md),
 - [Audit log](api/audit-logging.md): the changes people make through the API to flags, experiments, segments, rollout schedules, API keys, users and settings, and no API edits or deletes an entry.
 - [Signed audit events and compliance reports](api/compliance.md) (full profile): HMAC-signed events, SOC 2 and ISO 27001 reports, and an audit export.
 - [API keys](security/api-keys.md): shown once and stored hashed, with scopes for local evaluation and the MCP server.
+- [Two-step sign-in](auth/two-factor.md): with local sign-in, an account can turn on a second step, a code from an authenticator app or a recovery code after the password.
+- [Erasing one app user's data](api/erase-user-data.md) (beta): a superuser deletes everything Controlvar stores under one `user_id` your app sent.
 - [Single sign-on](auth/sso.md) (full profile): SAML 2.0 and OIDC providers, Microsoft Entra ID among them (beta), with an account created at a user's first sign-in and roles mapped from the provider's groups.
 - [HIPAA module](hipaa/overview.md) (full profile): PHI encryption, a PHI access log and BAA records.
 - [Workspaces](workspaces/overview.md) (full profile): users grouped into teams; a workspace role does not decide access to experiments and flags.
