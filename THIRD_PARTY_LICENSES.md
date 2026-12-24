@@ -351,7 +351,7 @@ Resolved with `license-checker-rseidelsohn --production`.
 | `cookie` | 0.7.2 |
 | `cookie-signature` | 1.2.2 |
 | `cors` | 2.8.6 |
-| `cross-spawn` | 7.0.6 |
+| `cross-spawn` | 7.1.2 |
 | `debug` | 4.4.3 |
 | `depd` | 2.0.0 |
 | `dunder-proto` | 1.0.1 |
