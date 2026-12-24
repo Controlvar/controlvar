@@ -15,7 +15,7 @@ What Controlvar does not do is in [Limitations](getting-started/limitations.md),
 - [Traffic coverage](api/endpoints.md#traffic-coverage-beta) (beta): an experiment enrols a share of its eligible users, from 1 to 100%, set through the API.
 - [Guardrails](guides/user-guide.md#guardrails-beta) (beta): a metric's harm threshold, checked while the experiment runs, that alerts or pauses the experiment when a treatment does worse than the control.
 - [Metric library](guides/user-guide.md#metric-library-beta) (beta): metrics you define once and pick when you create an experiment.
-- [Visual experiments](guides/visual-experiments.md): text, images and styles changed on a page of your site in the visual editor, with no code.
+- [Visual experiments](guides/visual-experiments.md) (beta): text, images and styles changed on a page of your site in the visual editor, with no code.
 - [Sample size planning](statistics/power-analysis.md): the Power Calculator and guided setup before an experiment, and the results page's Sample Size tab during it.
 - [Multi-armed bandits](api/multi-armed-bandit.md): new users go more often to the variants that perform better.
 - [Mutual exclusion groups and a global holdout](api/mutual-exclusion-groups.md): a user joins at most one experiment of a group, and the holdout keeps a share of new users out of every experiment (its results are beta).

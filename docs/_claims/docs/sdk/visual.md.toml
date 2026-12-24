@@ -1,7 +1,7 @@
 document = "docs/sdk/visual.md"
 
 [[unit]]
-text = "Visual experiments: the browser script"
+text = "Visual experiments: the browser script (beta)"
 by = ["exempt:label"]
 
 [[unit]]

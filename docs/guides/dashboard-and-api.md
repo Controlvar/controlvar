@@ -93,7 +93,7 @@ The list under the table says why some of these stay API only.
 | Erase one app user's data | API only | [Erase one app user's data](../api/erase-user-data.md) |
 | Delete a rollout schedule | API only | [Gradual rollouts](../feature-flags/rollouts.md) |
 | Configure single sign-on | API only | [SSO guide](../auth/sso.md) |
-| Edit a page with the visual editor | Dashboard | [Visual experiments](visual-experiments.md) |
+| Edit a page with the visual editor (beta) | Dashboard | [Visual experiments](visual-experiments.md) |
 | Read audit statistics and the live stream of audit entries | API only | [Audit logging](../api/audit-logging.md) |
 | Export flags and segments, and import them (beta) | API only | [Moving flags in and out](../feature-flags/moving-flags.md) |
 | Create and manage alert hooks (beta) | API only | [Safety monitoring](../feature-flags/safety.md#alert-hooks-beta) |
