@@ -706,7 +706,7 @@ Resolved with `license-checker-rseidelsohn --production`.
 | `core-js-compat` | 3.50.0 |
 | `core-util-is` | 1.0.3 |
 | `cosmiconfig` | 5.2.1 |
-| `cross-spawn` | 7.0.6 |
+| `cross-spawn` | 7.1.2 |
 | `dayjs` | 1.11.23 |
 | `debug` | 2.6.9 |
 | `debug` | 4.4.3 |
