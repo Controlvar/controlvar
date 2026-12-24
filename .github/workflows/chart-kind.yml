@@ -243,7 +243,15 @@ jobs:
       - name: Record the tools and image build time
         run: bash scripts/chart_kind.sh time tools-and-images "$BUILD_START"
 
+      # Some runners already hold host port 443 (#2637). Nothing in this job
+      # sends HTTPS through the Ingress, so its 443 goes to the first free
+      # host port from 8443; 80 stays, since the guide's first-admin block
+      # reaches PUBLIC_BASE_URL, which carries no port. The phase prints what
+      # listens on 80 and 443 first, and on 80 and the chosen port if
+      # creating the cluster fails.
       - name: kind cluster and ingress-nginx
+        env:
+          KIND_HTTPS_PORT: free
         run: bash scripts/chart_kind.sh cluster
 
       - name: Load this pull request's images

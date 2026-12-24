@@ -5,8 +5,9 @@ Most of what the recipe does needs Docker, Caddy and a real box, and the
 This file pins what can be checked without them:
 
 * ``probe.py``, against a stub of the demo (plain HTTP, and HTTPS with a
-  throwaway CA, through ``--connect`` as the box uses it): every check passes
-  on a correct demo, and each one fails on the defect it exists for.
+  throwaway CA, through ``--connect`` as the box uses it, and with
+  ``--connect-port`` as the CI job does): every check passes on a correct
+  demo, and each one fails on the defect it exists for.
 * One reset time: the timer is the source; every ``HH:MM UTC`` in the recipe
   says the same.
 * The overlay: log rotation on every service, the seed service's shape, the
@@ -17,7 +18,8 @@ This file pins what can be checked without them:
   stay active).
 * ``demo-probe.yml`` says UP or DOWN and nothing else, opens no issue, and is
   dark until DEMO_URL is set; ``demo-box.yml`` runs on everything Compose
-  Production runs on, plus the recipe.
+  Production runs on, plus the recipe, and its Caddy takes ports nothing
+  holds.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import ssl
 import subprocess
 import sys
@@ -435,6 +438,29 @@ class TestProbe:
         assert rc == 1
         assert "is not https" in out
 
+    def test_connect_port_moves_the_port_and_keeps_the_host_header(
+        self, stub, tmp_path
+    ):
+        """The CI boot job's Caddy serves on a free port (#2637): a URL with
+        no port reaches the stub only through --connect-port, and every
+        request still names its host without a port, as on the box."""
+        args = [
+            "--env-file",
+            str(_env_file(tmp_path, "http://demo.test")),
+            "--connect",
+            "127.0.0.1",
+            "--connect-port",
+            str(stub.port),
+            *RESET_CHECKS,
+        ]
+        rc, out = run_probe(args)
+        assert rc == 0, out
+        assert set(stub.hosts_seen) == {
+            "demo.test",
+            "shoplab.demo.test",
+            "streampulse.demo.test",
+        }
+
 
 # ---------------------------------------------------------------------------
 # HTTPS, as on the box: a CA the probe is told to trust (--cafile), one
@@ -563,6 +589,28 @@ class TestProbeOverTls:
         rc, out = run_probe(self._args(server, None, tmp_path, "health"))
         assert rc == 1
         assert "CERTIFICATE_VERIFY_FAILED" in out
+
+    @pytest.mark.parametrize("tls_stub", [30], indirect=True)
+    def test_every_check_passes_over_https_on_another_port(self, tls_stub, tmp_path):
+        """The Demo box job's shape: https://<host> with no port, the
+        address from --connect, the port from --connect-port, the CA from
+        --cafile."""
+        server, ca = tls_stub
+        args = [
+            "--env-file",
+            str(_env_file(tmp_path, "https://demo.test")),
+            "--connect",
+            "127.0.0.1",
+            "--connect-port",
+            str(server.port),
+            "--cafile",
+            str(ca),
+            *RESET_CHECKS,
+            "tls",
+        ]
+        rc, out = run_probe(args)
+        assert rc == 0, out
+        assert "demo.test" in server.hosts_seen
 
 
 # ---------------------------------------------------------------------------
@@ -792,6 +840,19 @@ class TestTheBoxScripts:
         assert proc.returncode == 143, (proc.returncode, stderr)
         assert calls[-1].endswith(" stop web shoplab streampulse"), calls
         assert not (box.state / "last-reset").exists()
+
+    def test_demo_probe_port_reaches_the_probe(self, box, tmp_path):
+        """lib.sh passes DEMO_PROBE_PORT to the probe as --connect-port: with
+        a URL that has no port, a reset passes only through it. Unset, as on
+        the box, the probe keeps the URL's port (every other test here)."""
+        env_file = _env_file(tmp_path, "http://demo.test")
+        result = box.run(
+            "reset.sh", DEMO_ENV_FILE=str(env_file), DEMO_PROBE_PORT=str(box.stub.port)
+        )
+        assert result.returncode == 0, result.stderr
+        assert (box.state / "last-reset").exists()
+        assert box.stub.hosts_seen
+        assert all(":" not in host for host in box.stub.hosts_seen), box.stub.hosts_seen
 
     def test_the_overlay_names_the_project_close_falls_back_on(self):
         lib = (DEMO / "lib.sh").read_text()
@@ -1218,6 +1279,34 @@ class TestDemoBoxWorkflow:
                     # A Caddy path matcher without * is exact.
                     hit = path.lower() == matcher.lower()
                 assert not hit, f"{path} is redirected by `redir {matcher}`"
+
+    def test_caddys_ports_are_never_ones_already_held(self, tmp_path):
+        """Some runners hold 443 (#2637), so the Caddy step takes the first
+        free port from each start. Its chooser, run as the step runs it, skips
+        a port that something listens on."""
+        step = next(
+            s
+            for s in self.wf["jobs"]["demo-box"]["steps"]
+            if s.get("name") == "Start Caddy with the recipe's Caddyfile"
+        )
+        found = re.search(r"<<'PY'\n(.*?)\nPY\n", step["run"], re.S)
+        assert found, "no chooser in the Caddy step"
+        chooser = tmp_path / "chooser.py"
+        chooser.write_text(found.group(1))
+        with socket.socket() as held:
+            held.bind(("127.0.0.1", 0))
+            held.listen()
+            port = held.getsockname()[1]
+            result = subprocess.run(
+                [sys.executable, str(chooser), str(port), str(port)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        assert result.returncode == 0, result.stderr
+        chosen = [int(p) for p in result.stdout.split()]
+        assert len(chosen) == 2
+        assert all(port < p < port + 100 for p in chosen), chosen
 
     def test_the_refusal_step_comes_after_everything_that_needs_no_demo_mode(self):
         """A build without demo mode stops at the refusal step; what comes

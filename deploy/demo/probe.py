@@ -2,7 +2,8 @@
 """Probe the read-only demo box. Standard library only.
 
     probe.py [--env-file deploy/demo/.env] [--demo-url URL] [--connect ADDR]
-             [--cafile PEM] [--timeout SECONDS] CHECK [CHECK ...]
+             [--connect-port PORT] [--cafile PEM] [--timeout SECONDS]
+             CHECK [CHECK ...]
 
 Runs each named check once, in the order given, and prints one line per check.
 The exit status says what the demo did:
@@ -56,6 +57,11 @@ with its output discarded.
 --connect sends every request to ADDR instead of the address the host name
 resolves to, keeping the name for TLS and the Host header (curl's --resolve):
 the box probes itself through Caddy on 127.0.0.1.
+
+--connect-port sends every request to PORT instead of the URL's port, keeping
+the URL's host and port in the Host header and the name for TLS (curl's
+--connect-to): the CI boot job's Caddy serves HTTPS on a free port, because
+some runners already hold 443. The box does not use it.
 """
 
 from __future__ import annotations
@@ -124,6 +130,7 @@ class Probe:
     connect: Optional[str] = None
     cafile: Optional[str] = None
     timeout: float = 10.0
+    connect_port: Optional[int] = None
     _token: Optional[str] = field(default=None, repr=False)
 
     # -- transport -----------------------------------------------------------
@@ -145,7 +152,7 @@ class Probe:
             raise CheckFailed(f"not an http(s) URL: {url}")
         host = parts.hostname
         port = parts.port or (443 if parts.scheme == "https" else 80)
-        address = (self.connect or host, port)
+        address = (self.connect or host, self.connect_port or port)
         sock = socket.create_connection(address, timeout=self.timeout)
         try:
             cert = None
@@ -448,6 +455,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         "--demo-url", help="the dashboard URL (default: PUBLIC_BASE_URL)"
     )
     parser.add_argument("--connect", help="send every request to this address")
+    parser.add_argument(
+        "--connect-port",
+        type=int,
+        help="send every request to this port instead of the URL's",
+    )
     parser.add_argument("--cafile", help="also trust this CA certificate (PEM)")
     parser.add_argument("--timeout", type=float, default=10.0)
     parser.add_argument("checks", nargs="*", metavar="CHECK")
@@ -468,7 +480,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not demo_url:
         return usage_error("no --demo-url and no PUBLIC_BASE_URL in --env-file")
 
-    probe = Probe(demo_url, settings, args.connect, args.cafile, args.timeout)
+    probe = Probe(
+        demo_url,
+        settings,
+        args.connect,
+        args.cafile,
+        args.timeout,
+        connect_port=args.connect_port,
+    )
     failed = wrong = 0
     for name in args.checks:
         try:

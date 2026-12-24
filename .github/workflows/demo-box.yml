@@ -200,13 +200,46 @@ jobs:
           echo "$!" > "$RUNNER_TEMP/sampler.pid"
 
       # The box's /etc/caddy/Caddyfile is one `import` line; here the import
-      # sits under global options that swap Let's Encrypt for Caddy's own CA.
+      # sits under global options that swap Let's Encrypt for Caddy's own CA
+      # and move Caddy off 80 and 443. Caddy runs on the host's network, and
+      # some runners already hold 443 (#2637): it serves HTTPS on the first
+      # free port from 8443 and its HTTP->HTTPS redirect on the first free one
+      # from 8880. Every request below sends the HTTPS port, DEMO_PROBE_PORT
+      # (curl --connect-to, the probe's --connect-port through lib.sh); the
+      # URL, Host header and TLS name stay the demo's. What listens on 80 and
+      # 443 is printed first, and on the chosen ports if the job fails.
       - name: Start Caddy with the recipe's Caddyfile
         run: |
           set -euo pipefail
+          sudo -n ss -ltnp '( sport = :80 or sport = :443 )' || true
+          # For each start, the first TCP port from it up to start+99 that a
+          # bind on 0.0.0.0 accepts: nothing on this host holds it. Both
+          # ranges sit below the kernel's ephemeral ports and clear of the
+          # stack's own (8080, 3200, 3300, Caddy's admin 2019).
+          ports=$(python3 - 8880 8443 <<'PY'
+          import socket
+          import sys
+
+          def free(start):
+              for port in range(start, start + 100):
+                  with socket.socket() as probe:
+                      try:
+                          probe.bind(("0.0.0.0", port))
+                      except OSError:
+                          continue
+                  return port
+              sys.exit(f"no free TCP port from {start} to {start + 99}")
+
+          print(*(free(int(start)) for start in sys.argv[1:]))
+          PY
+          )
+          read -r http_port https_port <<<"$ports"
+          echo "Caddy: HTTP on $http_port, HTTPS on $https_port"
+          echo "DEMO_PROBE_PORT=$https_port" >> "$GITHUB_ENV"
+          echo "DEMO_CADDY_PORTS=$http_port $https_port" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/caddy"
-          printf '{\n\tlocal_certs\n\tskip_install_trust\n}\nimport /etc/caddy/demo.Caddyfile\n' \
-            > "$RUNNER_TEMP/caddy/Caddyfile"
+          printf '{\n\tlocal_certs\n\tskip_install_trust\n\thttp_port %s\n\thttps_port %s\n}\nimport /etc/caddy/demo.Caddyfile\n' \
+            "$http_port" "$https_port" > "$RUNNER_TEMP/caddy/Caddyfile"
           mounts=(-v "$RUNNER_TEMP/caddy/Caddyfile:/etc/caddy/Caddyfile:ro"
                   -v "$GITHUB_WORKSPACE/deploy/demo/Caddyfile:/etc/caddy/demo.Caddyfile:ro")
           docker run --rm "${mounts[@]}" "$CADDY_IMAGE" \
@@ -297,7 +330,8 @@ jobs:
           api_image=$(demo_api_image)
           for host in "${DEMO_HOST}" "shoplab.${DEMO_HOST}" "streampulse.${DEMO_HOST}"; do
             code=$(docker run --rm --add-host "${host}:host-gateway" --entrypoint curl "$api_image" \
-              -sk -o /dev/null -w '%{http_code}' "https://${host}/login")
+              -sk -o /dev/null -w '%{http_code}' \
+              --connect-to "${host}:443:${host}:${DEMO_PROBE_PORT}" "https://${host}/login")
             if [ "$code" != "403" ]; then
               echo "::error::an address outside DEMO_ALLOW_FROM got $code from ${host}, expected 403"
               exit 1
@@ -308,7 +342,7 @@ jobs:
           echo "::add-mask::$key"
           head -c 20000 /dev/zero | tr '\0' 'a' > big.body
           code=$(curl -sS -o /dev/null -w '%{http_code}' \
-            --resolve "${DEMO_HOST}:443:127.0.0.1" --cacert "$DEMO_PROBE_CAFILE" \
+            --connect-to "${DEMO_HOST}:443:127.0.0.1:${DEMO_PROBE_PORT}" --cacert "$DEMO_PROBE_CAFILE" \
             -H 'Content-Type: application/json' -H "X-API-Key: $key" \
             --data-binary @big.body "https://${DEMO_HOST}/api/v1/tracking/batch")
           if [ "$code" != "413" ]; then
@@ -317,7 +351,7 @@ jobs:
           fi
           echo "ok  tracking body over 16 KB: 413"
           code=$(curl -sS -o /dev/null -w '%{http_code}' \
-            --resolve "${DEMO_HOST}:443:127.0.0.1" --cacert "$DEMO_PROBE_CAFILE" \
+            --connect-to "${DEMO_HOST}:443:127.0.0.1:${DEMO_PROBE_PORT}" --cacert "$DEMO_PROBE_CAFILE" \
             -H "X-API-Key: $key" "https://${DEMO_HOST}/api/v1/feature-flags/user/probe")
           if [ "$code" != "404" ]; then
             echo "::error::/api/v1/feature-flags/user/* got $code, expected 404"
@@ -382,7 +416,7 @@ jobs:
               for path in /login /api/v1/auth/config; do
                 name=$(printf %s "$path" | tr -c "a-z0-9\n" _)
                 out=$(curl -s -D "$0/h$name" -o "$0/b$name" -w "%{http_code} %{content_type}" \
-                  --resolve "${DEMO_HOST}:443:127.0.0.1" --cacert "$DEMO_PROBE_CAFILE" \
+                  --connect-to "${DEMO_HOST}:443:127.0.0.1:${DEMO_PROBE_PORT}" --cacert "$DEMO_PROBE_CAFILE" \
                   "https://${DEMO_HOST}${path}" || echo "000 -")
                 echo "$path $out" >> "$0/codes.txt"
                 case "$out" in 503*) cp "$0/h$name" "$0/h503$name"; cp "$0/b$name" "$0/b503$name" ;; esac
@@ -428,7 +462,7 @@ jobs:
           INSERT INTO api_keys SELECT * FROM k;
           SQL
           code=$(curl -sS -o /dev/null -w '%{http_code}' \
-            --resolve "${DEMO_HOST}:443:127.0.0.1" --cacert "$DEMO_PROBE_CAFILE" \
+            --connect-to "${DEMO_HOST}:443:127.0.0.1:${DEMO_PROBE_PORT}" --cacert "$DEMO_PROBE_CAFILE" \
             -H "X-API-Key: $sentinel_key" \
             "https://${DEMO_HOST}/api/v1/feature-flags/evaluate/reset_sentinel?user_id=sentinel")
           if [ "$code" != "200" ]; then
@@ -452,7 +486,7 @@ jobs:
             exit 1
           fi
           code=$(curl -sS -o /dev/null -w '%{http_code}' \
-            --resolve "${DEMO_HOST}:443:127.0.0.1" --cacert "$DEMO_PROBE_CAFILE" \
+            --connect-to "${DEMO_HOST}:443:127.0.0.1:${DEMO_PROBE_PORT}" --cacert "$DEMO_PROBE_CAFILE" \
             -H "X-API-Key: $SENTINEL_KEY" \
             "https://${DEMO_HOST}/api/v1/feature-flags/evaluate/shoplab_new_search?user_id=sentinel")
           if [ "$code" != "401" ]; then
@@ -525,6 +559,8 @@ jobs:
               sys.exit(f"peak memory {peak / 2**30:.2f} GiB is not under 3.5 GiB")
           PY
 
+      # And what listens on 80, 443 and Caddy's two ports (#2637): a bind that
+      # still fails names its holder.
       - name: Container logs (on failure)
         if: failure()
         run: |
@@ -532,6 +568,9 @@ jobs:
           dc ps -a || true
           dc logs --no-color --tail=200 || true
           docker logs --tail=100 demo-caddy || true
+          filter="sport = :80 or sport = :443"
+          for port in ${DEMO_CADDY_PORTS:-}; do filter="$filter or sport = :$port"; done
+          sudo -n ss -ltnp "( $filter )" || true
 
       - name: Tear down
         if: always()

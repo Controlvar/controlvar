@@ -90,14 +90,20 @@ demo_lock() {
 
 # Through Caddy on this host. DEMO_PROBE_CAFILE adds a CA to trust (the CI
 # boot job's Caddy issues its own certificates); unset on the box.
-# DEMO_PROBE_TIMEOUT is each request's limit in seconds (default 10).
+# DEMO_PROBE_PORT is the port Caddy serves HTTPS on (the CI boot job's Caddy
+# takes a free one, since some runners hold 443); unset on the box, which
+# probes 443. DEMO_PROBE_TIMEOUT is each request's limit in seconds (default
+# 10).
 demo_probe() {
-    local ca=()
+    local ca=() port=()
     if [ -n "${DEMO_PROBE_CAFILE:-}" ]; then
         ca=(--cafile "$DEMO_PROBE_CAFILE")
     fi
+    if [ -n "${DEMO_PROBE_PORT:-}" ]; then
+        port=(--connect-port "$DEMO_PROBE_PORT")
+    fi
     python3 "$DEMO_RECIPE/probe.py" --env-file "$DEMO_ENV_FILE" --connect 127.0.0.1 \
-        --timeout "${DEMO_PROBE_TIMEOUT:-10}" "${ca[@]}" "$@"
+        --timeout "${DEMO_PROBE_TIMEOUT:-10}" "${ca[@]}" "${port[@]}" "$@"
 }
 
 # The probe, and once more after the login limit's window (10 a minute per
