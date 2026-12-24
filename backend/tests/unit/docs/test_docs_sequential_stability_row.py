@@ -15,6 +15,10 @@ operations naming all three operations, and bumps ``ENGINE_VERSION``.
   literal in the same way (the engine moved on to 1.25.0, #2598).  Its
   numbers come from ``test_sequential_large_tau.py`` (``EXACT``,
   ``STORED_APPLIED``, ``CONVERSION_MOVED``, the limits and the band).
+* #2627's row names engine 1.26.0, keyed the same way, and every field of
+  the sequential block that moves when an experiment's days stop at its end
+  date, the live stream's ``days_running`` too, and says the results serve no
+  answer cached before the upgrade.
 
 So a row left at another engine version, a number edited on the page alone,
 or a re-pinned count the row does not follow fails here.
@@ -40,6 +44,8 @@ STABILITY_PAGE = REPO_ROOT / "docs" / "api" / "stability.md"
 ENGINE_OF_2513 = "1.23.0"
 #: The engine #2514's row shipped in.
 ENGINE_OF_2514 = "1.24.0"
+#: The engine #2627's row shipped in.
+ENGINE_OF_2627 = "1.26.0"
 
 #: The three operations whose sequential analysis #2513 and #2514 changed.
 OPERATIONS = (
@@ -261,3 +267,31 @@ def test_the_power_counts_at_a_large_tau_squared_are_the_regression_files():
     assert large.STORED[name] == 1.0
     assert now == large.EXACT[name][0] >= large.POWER_FLOOR[name]
     assert stored == large.STORED_APPLIED[name][0]
+
+
+# ---------------------------------------------------------------------------
+# #2627 (engine 1.26.0)
+# ---------------------------------------------------------------------------
+
+#: What moves when an ended experiment's days stop at its end date: the five
+#: fields of the sequential block, and the live stream's days.
+FIELDS_OF_2627 = (
+    "`at_risk`",
+    "`long_running_risk.actual_duration_days`",
+    "`risk_ratio`",
+    "`long_running_risk.is_at_risk`",
+    "`long_running_risk.recommendation`",
+    "`days_running`",
+)
+
+
+def test_one_row_names_the_engine_2627_shipped_in_and_the_three_operations():
+    _names_the_three_operations(
+        _row(ENGINE_OF_2627), f"#2627 (engine {ENGINE_OF_2627})"
+    )
+
+
+def test_the_2627_row_names_every_field_that_moved_and_the_cache():
+    row = _row(ENGINE_OF_2627)
+    assert [field for field in FIELDS_OF_2627 if field not in row] == []
+    assert "`/results` serves no answer cached before the upgrade." in row

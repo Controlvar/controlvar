@@ -87,6 +87,7 @@ def _experiment(
     experiment.start_date = datetime.now(timezone.utc) - timedelta(
         days=started_days_ago
     )
+    experiment.end_date = None
     return experiment
 
 

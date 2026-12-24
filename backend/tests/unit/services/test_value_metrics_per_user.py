@@ -559,6 +559,10 @@ VALUE_RESULTS_FINGERPRINTS: Dict[str, str] = {
     # 1.25.0: an experiment with decision criteria is decided from them
     # (#2598); no fixture here has criteria, so 1.24.0's entries.
     "1.25.0": "91e20f3464393510a306f69a8dc1df666e5a49a7124005f376559a71e00da685",
+    # 1.26.0: the sequential analysis and the live stream count an
+    # experiment's days to its end date once it has passed (#2627); no entry
+    # here moves, so 1.25.0's entries.
+    "1.26.0": "91e20f3464393510a306f69a8dc1df666e5a49a7124005f376559a71e00da685",
 }
 
 

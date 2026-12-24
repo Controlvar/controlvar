@@ -208,6 +208,10 @@ FROZEN_DIGESTS: Dict[str, str] = {
     # inputs, and each confidence sequence the observed difference); the
     # other tables carry 1.24.0's entries.
     "1.25.0": "c14d9e4a817a248cac4e0217bab336a09ddaf4960aeb17a992ddbcdd704a3555",
+    # 1.26.0 (#2627) changes only the days the sequential analysis and the
+    # live stream count for an experiment whose end date has passed, which no
+    # pin table runs: its entries are 1.25.0's, so its digest is too.
+    "1.26.0": "c14d9e4a817a248cac4e0217bab336a09ddaf4960aeb17a992ddbcdd704a3555",
 }
 
 
@@ -241,6 +245,7 @@ FROZEN_VERSIONS: Tuple[str, ...] = (
     "1.23.0",
     "1.24.0",
     "1.25.0",
+    "1.26.0",
 )
 
 

@@ -2646,3 +2646,21 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "GET /api/v1/results/{experiment_id}/sequential, GET /api/v1/results/{experiment_id}, GET /api/v1/experiments/{experiment_id}/results | #2627 (engine 1.26.0) | The sequential analysis (/sequential, and sequential_testing in the results) counts an experiment's days as summary.duration_days does: the full days from start_date to now, or to end_date once that has passed, and 0 while start_date is still ahead or not set. It counted to now whatever the end_date, so an ended experiment kept counting: one that ran 35 days and ended 11 days earlier read 46 of its 30 expected days, more than 1.5 times, so at_risk and long_running_risk.is_at_risk were true and long_running_risk.recommendation said it had exceeded 1.5x its expected duration. It now reads 35: long_running_risk.actual_duration_days and risk_ratio stop at the end date, and at_risk, is_at_risk and recommendation are worked out from them as before, so that experiment is on track and not at risk. recommended_action is the mSPRT's own decision and does not change. An experiment with no end_date, or one whose end_date is still ahead, reads as before. The live results stream's days_running counts the same days, where it also counted to now; it is still null without a start_date. /results serves no answer cached before the upgrade. The OpenAPI documents change only in the four engine_version defaults."
+by = [
+    "test:backend/tests/integration/api/test_results_ended_experiment_days.py::test_an_ended_experiment_counts_its_days_to_its_end_date",
+    "test:backend/tests/unit/services/test_live_and_sequential_days_run.py::test_an_ended_experiment_is_not_at_risk_of_running_long",
+    "test:backend/tests/unit/services/test_live_and_sequential_days_run.py::test_the_live_days_of_an_ended_experiment_stop_at_its_end_date",
+    "test:backend/tests/unit/services/test_live_and_sequential_days_run.py::test_both_count_the_days_as_the_summary_does",
+    "test:backend/tests/unit/services/test_days_run.py::test_the_days_at_the_edges",
+    "test:backend/tests/unit/api/test_sequential_contract.py::test_long_running_inconclusive_is_at_risk_and_continue",
+    "test:backend/tests/integration/api/test_unfiltered_results_pinned.py::test_only_the_engine_version_moved_from_1_25_0",
+    "test:backend/tests/integration/api/test_unfiltered_results_pinned.py::test_the_unfiltered_answers_are_byte_identical",
+    "test:backend/tests/unit/services/test_engine_fingerprint.py::test_engine_output_matches_the_fingerprint_for_this_version",
+    "test:backend/tests/unit/services/test_engine_versions_frozen.py",
+    "test:backend/tests/unit/scripts/test_openapi_dump_and_stability.py::test_the_results_cache_key_names_the_engine_and_a_finished_answer_lasts_a_day",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
