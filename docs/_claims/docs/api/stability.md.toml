@@ -2548,3 +2548,20 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "POST /api/v1/tracking/track, POST /api/v1/tracking/batch, POST /api/v1/tracking/events | #2599 | An event whose event_type or event_name starts with reserved:: is refused, where it was stored: /track and /events answer 422 with the detail Invalid event: event_type must not start with 'reserved::'; event names that start with it are reserved (naming event_name instead when only the name starts with it), and /batch reports the entry in errors with the same sentence, without the Invalid event: prefix, and stores the others. The comparison is exact, on the name as sent: a name with reserved:: anywhere but at its start, or in another letter case, is stored as before. Nothing is stored for a refused event, no event_id claim either, and events already stored are not changed. The OpenAPI document does not change. See Track Event."
+by = [
+    "test:backend/tests/unit/services/test_reserved_event_names.py::test_the_prefix_is_the_published_one",
+    "test:backend/tests/unit/services/test_reserved_event_names.py::test_an_event_name_that_starts_with_the_prefix_is_refused",
+    "test:backend/tests/unit/services/test_reserved_event_names.py::test_an_event_type_that_starts_with_the_prefix_is_refused",
+    "test:backend/tests/unit/services/test_reserved_event_names.py::test_the_type_is_named_when_the_type_and_the_name_both_start_with_it",
+    "test:backend/tests/unit/services/test_one_event_builder.py::test_build_event_is_the_only_construction_of_an_event",
+    "test:backend/tests/integration/api/test_tracking_reserved_event_names.py::test_track_refuses_a_reserved_name_and_stores_nothing",
+    "test:backend/tests/integration/api/test_tracking_reserved_event_names.py::test_track_refuses_a_reserved_name_sent_with_an_event_id",
+    "test:backend/tests/integration/api/test_tracking_reserved_event_names.py::test_events_by_ids_refuses_a_reserved_name_and_stores_nothing",
+    "test:backend/tests/integration/api/test_tracking_reserved_event_names.py::test_batch_reports_each_reserved_entry_and_stores_the_others",
+    "test:backend/tests/integration/api/test_tracking_reserved_event_names.py::test_a_name_that_does_not_start_with_the_prefix_is_stored_as_sent",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

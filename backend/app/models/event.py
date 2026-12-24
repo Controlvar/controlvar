@@ -24,6 +24,13 @@ class EventType(str, Enum):
     CUSTOM = "custom"  # Custom event type
 
 
+#: Event names that start with this are reserved: ``EventService.build_event``
+#: refuses an event whose ``event_type`` or ``event_name`` starts with it,
+#: compared exactly (case-sensitive, on the value as it would be stored). Part
+#: of the tracking API's public contract: do not change it.
+RESERVED_EVENT_NAME_PREFIX = "reserved::"
+
+
 def normalize_event_timestamp(value: Any) -> str:
     """Return ``value`` as a UTC ISO-8601 string in one canonical format.
 

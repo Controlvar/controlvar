@@ -2595,6 +2595,16 @@ by = [
 ]
 
 [[unit]]
+text = "Event names that start with reserved:: are reserved: an event whose event_type or event_name starts with it (compared exactly, case-sensitive) is refused, with 422 from /tracking/track and /tracking/events and an entry in errors from /tracking/batch, and nothing is stored for it."
+by = [
+    "test:backend/tests/unit/services/test_reserved_event_names.py::test_the_prefix_is_the_published_one",
+    "test:backend/tests/integration/api/test_tracking_reserved_event_names.py::test_track_refuses_a_reserved_name_and_stores_nothing",
+    "test:backend/tests/integration/api/test_tracking_reserved_event_names.py::test_events_by_ids_refuses_a_reserved_name_and_stores_nothing",
+    "test:backend/tests/integration/api/test_tracking_reserved_event_names.py::test_batch_reports_each_reserved_entry_and_stores_the_others",
+    "test:backend/tests/integration/api/test_tracking_reserved_event_names.py::test_a_name_that_does_not_start_with_the_prefix_is_stored_as_sent",
+]
+
+[[unit]]
 text = "Event limits: metadata may nest at most 64 levels, every JSON object and array a level and the object itself the first, so {\"a\": {\"b\": 1}} is 2 levels."
 by = [
     "test:backend/tests/integration/api/test_tracking_edge_timestamp_and_metadata_depth.py::test_over_deep_metadata_is_refused_and_nothing_is_stored",

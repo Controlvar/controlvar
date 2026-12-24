@@ -1573,6 +1573,10 @@ A 422 names positions and fields, never the ids that were sent.
   missing, `null` and `""` mean none. An event sent again with the same `event_id`, user,
   experiment, flag and event name is not stored again; see
   [How events count](../guides/how-events-count.md#sending-an-event-again).
+  Event names that start with `reserved::` are reserved: an event whose `event_type` or
+  `event_name` starts with it (compared exactly, case-sensitive) is refused, with 422 from
+  `/tracking/track` and `/tracking/events` and an entry in `errors` from `/tracking/batch`,
+  and nothing is stored for it.
 - **Event limits**: `metadata` may nest at most 64 levels,
   every JSON object and array a level and the object itself the first, so `{"a": {"b": 1}}` is 2
   levels. `/tracking/track`, `/tracking/batch` and `/tracking/events` also hold it to 16,384 bytes
