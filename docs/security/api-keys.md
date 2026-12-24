@@ -84,8 +84,9 @@ The request takes:
   list answers `422` (see [Scopes](#scopes));
 - `environment`, the flag environment the key works in: `production` (the default), `staging`
   or `development`. It can't be changed later, and `mcp:read` is for production keys;
-- `expires_at`, an ISO 8601 time after which the key stops working. Leave it out for a
-  key that doesn't expire.
+- `expires_at`, an ISO 8601 time after which the key stops working. With a zone, `Z` or an
+  offset such as `-08:00`, it is that moment; with none, UTC. Responses give it in UTC with
+  no zone. Leave it out for a key that doesn't expire.
 
 ### Scopes
 

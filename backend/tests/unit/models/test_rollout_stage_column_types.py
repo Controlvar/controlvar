@@ -40,6 +40,7 @@ UTC_DATETIME_COLUMNS = {
     ("rollout_stages", "completed_date"),
     ("rollout_stages", "updated_at"),
     ("rollout_stages", "started_at"),
+    ("api_keys", "expires_at"),
 }
 
 

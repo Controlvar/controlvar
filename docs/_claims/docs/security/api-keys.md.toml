@@ -210,6 +210,21 @@ by = [
 ]
 
 [[unit]]
+text = "With a zone, Z or an offset such as -08:00, it is that moment; with none, UTC."
+by = [
+    "test:backend/tests/integration/api/test_api_key_expiry_utc.py::test_an_api_key_expiry_is_stored_and_echoed_as_its_utc_instant",
+    "test:backend/tests/integration/api/test_api_key_expiry_utc.py::test_an_api_key_expires_at_its_utc_instant",
+    "test:backend/tests/integration/api/test_api_key_expiry_utc.py::test_the_route_session_is_in_the_zone",
+    "test:backend/tests/integration/api/test_api_key_expiry_utc.py::test_the_expiry_is_utc_whatever_the_process_zone",
+]
+
+[[unit]]
+text = "Responses give it in UTC with no zone."
+by = [
+    "test:backend/tests/integration/api/test_api_key_expiry_utc.py::test_an_api_key_expiry_is_stored_and_echoed_as_its_utc_instant",
+]
+
+[[unit]]
 text = "Leave it out for a key that doesn't expire."
 by = [
     "test:backend/tests/integration/api/test_api_keys_api.py::TestCreate::test_create_with_expiry",
