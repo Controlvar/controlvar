@@ -226,6 +226,8 @@ CONTROL_NAMES: Tuple[Tuple[str, str], ...] = (
     ("Request promotion to Production", DASHBOARD_FILE),
     ("Approval requests (n pending)", DASHBOARD_FILE),
     ("Cancel request", "components/feature-flags/PendingApprovalBanner.tsx"),
+    ("Roll back to 0%", DASHBOARD_FILE),
+    ("Roll back", "components/admin/safety/SafetyStatusCard.tsx"),
     ("Require approval for flag changes", "pages/admin/environments.tsx"),
     ("Who can approve", "pages/admin/environments.tsx"),
     ("Admins and superusers", "pages/admin/environments.tsx"),

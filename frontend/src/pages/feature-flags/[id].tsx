@@ -92,7 +92,8 @@ import type { SafetyCheckResponse } from '@/types/safety';
 import { PageTitle } from '@/components/PageTitle';
 import { formatSafetyMetricValue } from '@/components/admin/safety/SafetyStatusCard';
 import { FlagSafetyConfig } from '@/components/admin/safety/FlagSafetyConfig';
-import { canChangeFlagSafetyConfig } from '@/components/admin/safety/access';
+import { canChangeFlagSafetyConfig, canRollBackFlag } from '@/components/admin/safety/access';
+import { EmergencyRollback } from '@/components/feature-flags/EmergencyRollback';
 import { FlagToggle } from '@/components/feature-flags/FlagToggle';
 import {
   ARCHIVED_LABEL,
@@ -295,6 +296,8 @@ function FlagInEnvironment({
   const flagLevelRefusal = approvalEnvironments.length > 0 ? flagLevelRefusalText(approvalEnvironments) : null;
   const rolloutRefusal = requiresApproval(policy, 'production') ? ROLLOUT_REFUSED : null;
   const [pendingRequest, setPendingRequest] = useState<ApprovalRequest | null>(null);
+  // Moves to read the pending request again (after a rollback, which leaves it pending).
+  const [pendingReads, setPendingReads] = useState(0);
   // Said in a polite status after a change was sent for approval, or a request cancelled.
   const [approvalStatus, setApprovalStatus] = useState('');
   const [cancelling, setCancelling] = useState(false);
@@ -537,6 +540,20 @@ function FlagInEnvironment({
     [loadSchedules],
   );
 
+  /**
+   * Roll back to 0% answered: read the flag (now off, at 0%, when it
+   * succeeded), its schedules (an active one is paused) and its waiting
+   * request (still pending; approving it now fails) again.
+   */
+  const afterRollback = useCallback(
+    async (flagId: string) => {
+      setChangeCount((n) => n + 1);
+      setPendingReads((n) => n + 1);
+      await afterRolloutChange(flagId, { flagMoved: true });
+    },
+    [afterRolloutChange],
+  );
+
   useEffect(() => {
     if (!id || !environment) return;
     let cancelled = false;
@@ -606,7 +623,7 @@ function FlagInEnvironment({
     return () => {
       cancelled = true;
     };
-  }, [id, environment, approvalHere]);
+  }, [id, environment, approvalHere, pendingReads]);
 
   /**
    * A change was filed for approval and nothing was applied: say so, show the
@@ -994,6 +1011,16 @@ function FlagInEnvironment({
   // In Production the banner says what a change here reaches; a user who
   // cannot change the flag, or a read-only demo, is not editing.
   const showProductionBanner = production && canChange && !demo;
+  // Roll back to 0%: a superuser's emergency off while Production requires
+  // approval, where the switch can only file a request. On the Production view
+  // only, because a rollback changes Production whatever view the page shows:
+  // `requiresApproval(policy, 'production')` is true on the Staging view too,
+  // where the button would turn Production off from another environment's page.
+  // The route takes a superuser and no role, so a user who may change flags
+  // but is not one gets the note instead, while there is something to turn off.
+  const rollBackOffered = production && approvalHere && isFlagOn(flag) && canRollBackFlag(auth?.user) && !demo;
+  const askSuperuserNote =
+    production && approvalHere && isFlagOn(flag) && canChange && !demo && !canRollBackFlag(auth?.user);
   /** An archive or unarchive has landed: the pill, the switch and the note follow it. */
   const handleStatusChange = (change: FlagStatusChange) => {
     setToggleError(null);
@@ -1031,11 +1058,19 @@ function FlagInEnvironment({
         </div>
 
         {showProductionBanner && <ProductionBanner approval={approvalHere} />}
-        {production && approvalHere && canChange && !demo && (
+        {askSuperuserNote && (
           <p className="mb-4 text-sm text-slate-700" data-testid="approval-emergency-off">
             {EMERGENCY_OFF_NOTE}
           </p>
         )}
+        <EmergencyRollback
+          flagId={flag.id}
+          flagName={flag.name}
+          offered={rollBackOffered}
+          pending={requestBlocked}
+          onAnswered={afterRollback}
+          fallbackFocus={requestToggleButton}
+        />
         {approvalHere && environment && pendingRequest && pendingRequest.status === 'pending' && (
           <PendingApprovalBanner
             request={pendingRequest}

@@ -469,11 +469,23 @@ describe('SafetyDashboard rollback dialog: keyboard and screen reader (#629)', (
     expect(screen.getAllByTestId('rollback-button')).toHaveLength(1);
   });
 
-  it('says automatic rollbacks are not listed under the session table', async () => {
+  it('says only the rollbacks made on this page since it was opened are listed under the session table', async () => {
     render(<SafetyDashboard />);
-    expect(await screen.findByTestId('rollback-history-automatic-note')).toHaveTextContent(
-      'Automatic rollbacks are not listed here. Find them in the Audit Log under Safety rollback.',
+    expect((await screen.findByTestId('rollback-history-automatic-note')).textContent).toBe(
+      'Only rollbacks made on this page since it was opened are listed here: not automatic ones, ' +
+        "and not those made on a flag's page. Find them in the Audit Log under Safety rollback.",
     );
+  });
+
+  it('a rollback made on an earlier visit is not listed: the list starts empty each time the page is opened', async () => {
+    const { unmount } = await openRollbackModalForSecondFlag();
+    fireEvent.click(screen.getByTestId('rollback-confirm-button'));
+    expect(await screen.findByTestId('rollback-history-row')).toHaveTextContent('Payments redesign');
+    unmount();
+    render(<SafetyDashboard />);
+    await waitFor(() => expect(screen.getAllByTestId('safety-status-card')).toHaveLength(2));
+    expect(screen.getByTestId('rollback-history-table')).toBeInTheDocument();
+    expect(screen.queryByTestId('rollback-history-row')).not.toBeInTheDocument();
   });
 });
 
