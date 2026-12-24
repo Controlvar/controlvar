@@ -29,6 +29,9 @@ class UTCDateTime(TypeDecorator):
       late east of it (#1462). The scheduler measures a stage's duration from
       ``started_at`` (#1528), and from ``updated_at`` for a stage that a release
       without ``started_at`` started.
+    - ``api_keys.expires_at``: an expiry sent with ``Z`` or an offset was
+      stored and served back shifted by the session's offset, and the key
+      stopped being accepted at the shifted time, not at the one sent (#2608).
 
     Every bound value is converted here to naive UTC, the stored form,
     whatever the session's zone; a naive value is taken to be UTC already. An

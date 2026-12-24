@@ -20,6 +20,7 @@ Covers:
 from __future__ import annotations
 
 import base64
+import json
 import time
 import uuid
 from typing import Any, Dict
@@ -430,13 +431,14 @@ class TestSsoUrlIsHttpsWhenSaved:
         create_sso_config(db, _okta_data("HTTPS://org.okta.example/oauth2/default"))
         db.commit.assert_called_once()
 
+    # azure_ad is not here: its sso_url is its tenant's issuer, checked by
+    # its own rule when it is saved (unit/sso/test_entra_id_token.py).
     @pytest.mark.parametrize(
         "provider",
         [
             SSOProviderType.GOOGLE,
             SSOProviderType.GITHUB,
             SSOProviderType.MICROSOFT,
-            SSOProviderType.AZURE_AD,
             SSOProviderType.ONELOGIN,
         ],
     )
@@ -1454,6 +1456,116 @@ class TestVerifyIDToken:
         assert "MARKER" not in exc_info.value.detail
 
 
+def _hand_built(claims: Dict[str, Any]) -> str:
+    """An ID token built by hand, so that a claim can hold any JSON value."""
+
+    def part(data: bytes) -> str:
+        return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+    head = part(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
+    return f"{head}.{part(json.dumps(claims).encode())}.{part(b'not-checked')}"
+
+
+class TestAnAnswerThatCannotBeReadIsRefused:
+    """An ID token or a token answer the checks cannot read is refused with a
+    400, as a wrong value is, for okta and google alike."""
+
+    ISSUERS = {
+        "okta": "https://org.okta.com/oauth2/default",
+        "google": "https://accounts.google.com",
+    }
+
+    def config(self, provider: str) -> MagicMock:
+        if provider == "okta":
+            return _oidc_config(SSOProviderType.OKTA, self.ISSUERS["okta"])
+        return _oidc_config(SSOProviderType.GOOGLE)
+
+    def token(self, provider: str, case: str) -> str:
+        iss = self.ISSUERS[provider]
+        if case == "readable":
+            return _hand_built(_claims(iss=iss))
+        if case == "id-token-lone-surrogate":
+            return _hand_built(_claims(iss=iss)) + "\ud800"
+        if case == "iss-list":
+            return _hand_built(_claims(iss=[iss]))
+        if case == "iss-object":
+            return _hand_built(_claims(iss={"iss": iss}))
+        assert case == "nonce-lone-surrogate"
+        return _hand_built(_claims(iss=iss, nonce="\ud800"))
+
+    @pytest.mark.parametrize("provider", ["okta", "google"])
+    def test_the_hand_built_token_is_accepted_when_its_values_are_right(self, provider):
+        claims = sso_service.verify_id_token(
+            self.config(provider), provider, self.token(provider, "readable"), "n-1"
+        )
+        assert claims["iss"] == self.ISSUERS[provider]
+
+    @pytest.mark.regression
+    @pytest.mark.parametrize("provider", ["okta", "google"])
+    @pytest.mark.parametrize(
+        ("case", "reason"),
+        [
+            ("id-token-lone-surrogate", "malformed"),
+            ("iss-list", "iss"),
+            ("iss-object", "iss"),
+            ("nonce-lone-surrogate", "nonce"),
+        ],
+    )
+    def test_an_id_token_that_cannot_be_read_is_refused(self, provider, case, reason):
+        with pytest.raises(HTTPException) as exc_info:
+            sso_service.verify_id_token(
+                self.config(provider), provider, self.token(provider, case), "n-1"
+            )
+        assert exc_info.value.status_code == 400
+        assert exc_info.value.detail == f"OIDC ID token was not accepted ({reason})"
+
+    @staticmethod
+    def answer_with(monkeypatch, body: Any) -> None:
+        """The token endpoint answers 200 with ``body`` as its JSON, through
+        ``requests.post``, below the exchange."""
+        import requests
+
+        class Answer:
+            is_redirect = False
+
+            def raise_for_status(self) -> None:
+                return None
+
+            def json(self) -> Any:
+                return body
+
+        monkeypatch.setattr(sso_service, "_AUTHLIB_AVAILABLE", False)
+        monkeypatch.setattr(requests, "post", lambda *args, **kwargs: Answer())
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("provider", ["okta", "google"])
+    async def test_a_token_answer_that_is_an_object_is_returned(
+        self, provider, monkeypatch
+    ):
+        self.answer_with(monkeypatch, {"access_token": "t", "id_token": "i"})
+        answer = await exchange_oidc_code(
+            self.config(provider), "code", "https://app/cb", code_verifier="v" * 43
+        )
+        assert answer == {"access_token": "t", "id_token": "i"}
+
+    @pytest.mark.regression
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("provider", ["okta", "google"])
+    @pytest.mark.parametrize(
+        "body", [["access_token"], "access_token", None], ids=["list", "string", "null"]
+    )
+    async def test_a_token_answer_that_is_not_an_object_is_a_failed_exchange(
+        self, provider, body, monkeypatch
+    ):
+        self.answer_with(monkeypatch, body)
+        with pytest.raises(HTTPException) as exc_info:
+            await exchange_oidc_code(
+                self.config(provider), "code", "https://app/cb", code_verifier="v" * 43
+            )
+        assert exc_info.value.status_code == 400
+        assert exc_info.value.detail == "OIDC token exchange failed"
+
+
 class TestExpectedIssuers:
     """The per-provider table in the C2n spec."""
 
@@ -1462,15 +1574,35 @@ class TestExpectedIssuers:
             _oidc_config(SSOProviderType.GOOGLE), "google", {}
         ) == {"https://accounts.google.com", "accounts.google.com"}
 
-    @pytest.mark.parametrize("provider", ["microsoft", "azure_ad"])
-    def test_microsoft_is_per_tenant(self, provider):
-        tid = "9188040d-6c67-4c5b-b112-36a304b66dad"
-        assert sso_service.expected_issuers(
-            _oidc_config(SSOProviderType(provider)), provider, {"tid": tid}
-        ) == {f"https://login.microsoftonline.com/{tid}/v2.0"}
+    @pytest.mark.parametrize(
+        "tid", [None, "configured", "9188040d-6c67-4c5b-b112-36a304b66dad", "other"]
+    )
+    def test_azure_ad_is_the_configured_tenants_whatever_the_token_says(self, tid):
+        """The tenant comes from the configuration's ``sso_url``, never from
+        the token's own ``tid``."""
+        tenant = str(uuid.uuid4())
+        tid = {"configured": tenant, "other": str(uuid.uuid4())}.get(tid, tid)
+        cfg = _oidc_config(
+            SSOProviderType.AZURE_AD, f"https://login.microsoftonline.com/{tenant}/v2.0"
+        )
+        assert sso_service.expected_issuers(cfg, "azure_ad", {"tid": tid}) == {
+            f"https://login.microsoftonline.com/{tenant}/v2.0"
+        }
 
-    @pytest.mark.parametrize("tid", [None, "", "common", "../x", "9188040D-6C67"])
+    @pytest.mark.parametrize(
+        "tid",
+        [
+            None,
+            "",
+            "common",
+            "../x",
+            "9188040D-6C67",
+            "9188040d-6c67-4c5b-b112-36a304b66dad",
+        ],
+    )
     def test_microsoft_without_a_tenant_accepts_nothing(self, tid):
+        """``microsoft`` (the ``common`` endpoint) names no tenant, so no
+        issuer, whatever the token's ``tid``."""
         cfg = _oidc_config(SSOProviderType.MICROSOFT)
         assert sso_service.expected_issuers(cfg, "microsoft", {"tid": tid}) == set()
 
@@ -1665,8 +1797,9 @@ class TestVerifiedEmail:
         )
         assert info["email"] == "bob@acme.com"
 
+    # azure_ad has its own branch: unit/sso/test_entra_id_token.py.
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("provider", ["microsoft", "azure_ad", "onelogin", "saml"])
+    @pytest.mark.parametrize("provider", ["microsoft", "onelogin", "saml"])
     async def test_other_providers_are_refused(self, provider):
         with pytest.raises(HTTPException) as exc_info:
             await sso_service.verified_email(

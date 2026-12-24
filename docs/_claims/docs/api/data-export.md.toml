@@ -232,8 +232,11 @@ text = "end_date | string | ISO 8601 end date, or empty"
 by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,status,experiment_type,start_date,end_date,duration_days,total_assignments,total_events,winner_variant,recommendation"]
 
 [[unit]]
-text = "duration_days | float | Days between start and end, or empty"
-by = ["docex:docs/api/data-export.md#experiment_id,experiment_name,status,experiment_type,start_date,end_date,duration_days,total_assignments,total_events,winner_variant,recommendation"]
+text = "duration_days | float | Days between start_date and end_date, empty if either is: for an experiment whose end date is still ahead, its scheduled length, not the days it has run (summary.duration_days in /results)"
+by = [
+    "docex:docs/api/data-export.md#experiment_id,experiment_name,status,experiment_type,start_date,end_date,duration_days,total_assignments,total_events,winner_variant,recommendation",
+    "test:backend/tests/unit/services/test_days_run.py::test_the_export_keeps_the_days_between_start_and_end_date",
+]
 
 [[unit]]
 text = "total_assignments | integer | Total user assignments to this experiment"

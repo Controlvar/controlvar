@@ -2504,3 +2504,47 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "GET /api/v1/results/{experiment_id}, GET /api/v1/experiments/{experiment_id}/results, GET /api/v1/results/{experiment_id}/segments/{segment_id} (beta) | #2583 (duration) | summary.duration_days counts the full days from start_date to when the results are computed, or to end_date if that is earlier, and is 0 while start_date is still ahead. It counted to end_date whenever one was set, so an experiment whose end_date was still ahead read its scheduled length: one started 3 days earlier, with its end scheduled 14 days after its start, read 14, where it now reads 3. A start_date still ahead read the scheduled length, or a negative number with no end_date. An experiment with no end_date, or one whose end_date has passed, reads as before: a completed one, and one archived since #2598 (archive), among them. Days spent paused count, as before. An experiment an earlier version archived while it ran, with its scheduled end_date still ahead, now reads the days to now until that date passes. This change does not move the engine version: an answer cached under the same engine version before the upgrade can be served for up to 300 s for an active experiment, up to 24 h for any other status. The OpenAPI document does not change."
+by = [
+    "test:backend/tests/integration/api/test_results_days_running.py::test_a_running_experiment_with_a_scheduled_end_reads_the_days_it_has_run",
+    "test:backend/tests/integration/api/test_results_days_running.py::test_an_experiment_with_no_end_date_reads_the_days_to_now",
+    "test:backend/tests/integration/api/test_results_days_running.py::test_a_completed_experiment_reads_the_days_to_its_end_date",
+    "test:backend/tests/integration/api/test_results_days_running.py::test_an_active_experiment_whose_end_date_has_passed_reads_to_its_end_date",
+    "test:backend/tests/integration/api/test_results_days_running.py::test_a_start_date_still_ahead_reads_0",
+    "test:backend/tests/integration/api/test_results_days_running.py::test_an_experiment_archived_while_running_by_an_earlier_version_reads_to_now",
+    "test:backend/tests/integration/api/test_results_days_running.py::test_the_days_are_floored",
+    "test:backend/tests/integration/api/test_results_days_running.py::test_now_is_the_utc_now_whatever_the_process_time_zone",
+    "test:backend/tests/unit/services/test_days_run.py::test_every_shape_of_the_dates_gives_the_same_days",
+    "test:backend/tests/unit/services/test_days_run.py::test_the_days_at_the_edges",
+    "test:backend/tests/integration/api/test_archive_records_end_date.py::test_an_experiment_archived_on_day_3_of_14_reads_as_ended_on_day_3",
+    "test:backend/tests/unit/scripts/test_openapi_dump_and_stability.py::test_the_results_cache_key_names_the_engine_and_a_finished_answer_lasts_a_day",
+    "test:backend/tests/unit/api/test_results_cache_while_active.py::test_an_active_experiments_answer_is_cached_for_300_seconds",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
+
+[[unit]]
+text = "GET /api/v1/results/{experiment_id}/daily, GET /api/v1/experiments/{experiment_id}/daily-results | #2583 (daily series) | The days run from the UTC day of the experiment's start to the UTC day of its end_date once that is at or before now, otherwise to today's, so an end_date still ahead is no longer the last day. This narrows the #2382 row above, under which the days ran to the UTC day of the end whenever there was one: an experiment whose end_date was still ahead listed every day up to it, each day after today with no assignments, so one started 3 days earlier, with its end scheduled 14 days after its start, listed 15 days, where it now lists 4, the last of them today. A paused one lists the same 4. An experiment with no end_date, or one whose end_date has passed, lists the same days as before. This change does not move the engine version: with CACHE_ENABLED on, a /daily-results answer cached under the same engine version before the upgrade can be served for up to 1 h. The OpenAPI document does not change."
+by = [
+    "test:backend/tests/integration/api/test_results_daily_series_ends_today.py::test_the_daily_series_of_a_running_experiment_ends_today",
+    "test:backend/tests/integration/api/test_results_daily_series_ends_today.py::test_the_daily_series_of_an_active_experiment_whose_end_date_has_passed_ends_on_that_day",
+    "test:backend/tests/integration/api/test_results_daily_series_ends_today.py::test_the_last_cumulative_day_is_today_and_holds_what_the_results_report",
+    "test:backend/tests/integration/api/test_results_daily_series_ends_today.py::test_the_daily_series_ends_on_the_utc_today_whatever_the_process_time_zone",
+    "test:backend/tests/integration/api/test_daily_series_utc_days.py::test_an_answer_cached_under_the_same_engine_version_is_served_for_an_hour",
+    "test:backend/tests/unit/api/test_experiment_cache_scope.py::test_an_entry_is_kept_for_an_hour",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
+
+[[unit]]
+text = "POST /api/v1/api-keys | #2608 | An expires_at sent with a zone (Z or an offset) is stored as that moment in UTC, whatever the database session's time zone; one with no zone is taken as UTC, as before. On a session that was not in UTC, such a value used to be stored and answered shifted by the session's offset. Deployments whose sessions run in UTC see no change. Expiries stored before the upgrade are not changed. The OpenAPI document does not change."
+by = [
+    "test:backend/tests/integration/api/test_api_key_expiry_utc.py::test_an_api_key_expiry_is_stored_and_echoed_as_its_utc_instant",
+    "test:backend/tests/integration/api/test_api_key_expiry_utc.py::test_an_api_key_expires_at_its_utc_instant",
+    "test:backend/tests/integration/api/test_api_key_expiry_utc.py::test_the_route_session_is_in_the_zone",
+    "test:backend/tests/integration/api/test_api_key_expiry_utc.py::test_an_api_key_expiry_is_still_timestamp_without_time_zone",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

@@ -116,7 +116,8 @@ def _naive(moment: Optional[datetime]) -> Optional[datetime]:
 def utc_days(start: datetime, end: datetime) -> List[str]:
     """Every UTC day (``YYYY-MM-DD``) from ``start``'s to ``end``'s, both
     included, or ``[]`` when ``end`` is before ``start``: the days of the
-    daily series (#2382).
+    daily series (#2382), whose ``end`` is ``run_until``'s, so it runs to the
+    end date's day once it is at or before now, otherwise today's.
 
     A naive value is taken to be UTC and an aware one is converted to UTC
     (``_naive``), so neither the process's local zone nor the time of day
@@ -130,6 +131,44 @@ def utc_days(start: datetime, end: datetime) -> List[str]:
         (first.date() + timedelta(days=n)).isoformat()
         for n in range((last.date() - first.date()).days + 1)
     ]
+
+
+def run_until(end: Optional[datetime], now: datetime) -> datetime:
+    """When an experiment's run is counted to: ``end`` once it is at or
+    before ``now``, otherwise ``now``, so an end date still ahead is never
+    taken for the end of the run.
+
+    Both are taken as UTC, a naive value as UTC and an aware one converted
+    (``_naive``), so naive and aware values can be mixed; the answer is naive
+    UTC.
+    """
+    end, now = _naive(end), _naive(now)
+    if end is not None and end <= now:
+        return end
+    return now
+
+
+def days_run(experiment: Any, now: datetime) -> Optional[int]:
+    """``summary.duration_days``: the whole days, floored, from the
+    experiment's ``start_date`` to ``run_until(end_date, now)``, and 0 while
+    ``start_date`` is still ahead. None without a ``start_date``, or with a
+    date that cannot be read.
+
+    Days spent paused count: nothing stored says when an experiment was
+    paused. ``now`` is the moment the results are computed at.
+    """
+    if not experiment.start_date:
+        return None
+    try:
+        start = _naive(AnalysisService._parse_dt(experiment.start_date))
+        end = (
+            AnalysisService._parse_dt(experiment.end_date)
+            if experiment.end_date
+            else None
+        )
+        return max(0, (run_until(end, now) - start).days)
+    except (ValueError, TypeError):
+        return None
 
 
 def open_window_time(experiment: Any, computed_at: datetime) -> Optional[datetime]:
@@ -878,6 +917,10 @@ class AnalysisService:
         """
         Calculate overall summary statistics for an experiment.
 
+        ``duration_days`` is ``days_run(experiment, now)``: the whole days
+        from the start date to now, or to the end date once that has passed,
+        never to an end date still ahead.
+
         Args:
             experiment: Experiment model object
 
@@ -888,20 +931,7 @@ class AnalysisService:
         start_date = experiment.start_date
         end_date = experiment.end_date
 
-        # Calculate experiment duration in days
-        if start_date:
-            try:
-                start_dt = self._parse_dt(experiment.start_date)
-                end_dt = (
-                    self._parse_dt(experiment.end_date)
-                    if experiment.end_date
-                    else datetime.now(timezone.utc)
-                )
-                duration_days = (end_dt - start_dt).days
-            except (ValueError, TypeError):
-                duration_days = None
-        else:
-            duration_days = None
+        duration_days = days_run(experiment, datetime.now(timezone.utc))
 
         total_users, total_events, total_conversions = self._experiment_totals(
             experiment
@@ -926,11 +956,12 @@ class AnalysisService:
         """
         Get daily results for an experiment or specific metric.
 
-        One entry per UTC day from the start date's to the end date's (or
-        today's; ``utc_days``), each with one entry per metric, in the order
-        the results list them, and in it one per variant: ``assignments``
-        (users assigned that day, from its 00:00 UTC up to the next day's,
-        whatever the session's time zone),
+        One entry per UTC day from the start date's to the end date's once it
+        is at or before now, otherwise today's (``run_until``, ``utc_days``):
+        an end date still ahead is not listed.  Each day has one entry per
+        metric, in the order the results list them, and in it one per
+        variant: ``assignments`` (users assigned that day, from its 00:00 UTC
+        up to the next day's, whatever the session's time zone),
         ``conversions`` (users whose first conversion falls on it) and
         ``conversion_rate`` (the one over the other, in percent; 0 with no
         assignments).  Each metric carries ``analysis``, as ``/results``
@@ -985,13 +1016,9 @@ class AnalysisService:
             return []
 
         start_dt = self._parse_dt(experiment.start_date)
-        end_dt = (
-            self._parse_dt(experiment.end_date)
-            if experiment.end_date
-            else datetime.now(timezone.utc)
-        )
+        end_dt = self._parse_dt(experiment.end_date) if experiment.end_date else None
 
-        dates = utc_days(start_dt, end_dt)
+        dates = utc_days(start_dt, run_until(end_dt, datetime.now(timezone.utc)))
 
         # In the order the results list them (the primary first, then by
         # name), filtered to metric_id when one is given.
