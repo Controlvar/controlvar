@@ -85,6 +85,40 @@ describe('FeatureFlagsService.list', () => {
   });
 });
 
+describe('FeatureFlagsService.listAllPages and listAll', () => {
+  const page = (n: number, from = 0) => Array.from({ length: n }, (_, i) => ({ id: `f${from + i}` }));
+  const LIST = `${BASE}/api/v1/feature-flags`;
+
+  it('reads pages of 100 with the filter until a short page, and answers them as one list', async () => {
+    mockOk({ items: page(100), total: 150, skip: 0, limit: 100, stale_days: 30, evaluations_seen: true });
+    mockOk({ items: page(50, 100), total: 150, skip: 100, limit: 100, stale_days: 30, evaluations_seen: false });
+    const res = await FeatureFlagsService.listAllPages({ status: 'archived', stale: true });
+    expect(res.items.map((f) => f.id)).toEqual(page(150).map((f) => f.id));
+    // `total`, `stale_days` and `evaluations_seen` are the last page's.
+    expect(res).toMatchObject({ total: 150, skip: 0, limit: 150, stale_days: 30, evaluations_seen: false });
+    expect(mockFetch.mock.calls.map(([url]) => url)).toEqual([
+      `${LIST}?status=ARCHIVED&skip=0&limit=100&stale=true`,
+      `${LIST}?status=ARCHIVED&skip=100&limit=100&stale=true`,
+    ]);
+  });
+
+  it("rejects with the failed page's error, and reads no page after it", async () => {
+    mockOk({ items: page(100), total: 150 });
+    mockError(500, 'Server Error');
+    const err = await FeatureFlagsService.listAllPages().catch((e) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.status).toBe(500);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('listAll is every flag, with no filter', async () => {
+    mockOk({ items: page(100), total: 100 });
+    mockOk({ items: [], total: 100 });
+    expect(await FeatureFlagsService.listAll()).toEqual(page(100));
+    expect(mockFetch.mock.calls.map(([url]) => url)).toEqual([`${LIST}?skip=0&limit=100`, `${LIST}?skip=100&limit=100`]);
+  });
+});
+
 describe('FeatureFlagsService.get', () => {
   it('calls the correct URL', async () => {
     mockOk({ id: 'f1' });
