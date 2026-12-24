@@ -514,8 +514,12 @@ def resolve_routes(
     async def chosen(self: Any, scope: Any, receive: Any, send: Any) -> None:
         context = effective(scope) if effective is not None else None
         if context is not None and getattr(context, "original_route", None) is self:
-            raise _Chosen(context.path, context.methods)
-        raise _Chosen(self.path, getattr(self, "methods", None))
+            raise _Chosen(
+                getattr(context, "path_format", context.path), context.methods
+            )
+        raise _Chosen(
+            getattr(self, "path_format", self.path), getattr(self, "methods", None)
+        )
 
     async def receive() -> Dict[str, Any]:
         return {"type": "http.request", "body": b"", "more_body": False}
