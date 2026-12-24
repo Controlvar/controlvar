@@ -491,6 +491,45 @@ def test_the_router_names_the_route_that_answered():
     }
 
 
+@pytest.mark.parametrize("shape", ["added-directly", "on-an-included-router"])
+def test_a_route_with_a_path_converter_is_labelled_as_the_document_names_it(shape):
+    """A ``{user_id:path}`` route has the compiled path ``{user_id:path}`` but
+    the document names the operation ``{user_id}``; the label is the latter.
+
+    The two shapes reach the two places that build the label: a route added
+    with ``app.get`` is labelled from the route itself, a route of an included
+    router from FastAPI's effective route context."""
+    from fastapi import APIRouter, FastAPI
+
+    app = FastAPI()
+    if shape == "added-directly":
+
+        @app.get("/api/v1/files/{user_id:path}")
+        def read(user_id: str):  # pragma: no cover - never called
+            return {}
+
+    else:
+        router = APIRouter()
+
+        @router.get("/files/{user_id:path}")
+        def read_included(user_id: str):  # pragma: no cover - never called
+            return {}
+
+        app.include_router(router, prefix="/api/v1")
+
+    document_operations = {
+        f"{method.upper()} {path}"
+        for path, item in app.openapi()["paths"].items()
+        for method in item
+    }
+    assert document_operations == {"GET /api/v1/files/{user_id}"}
+
+    resolved = fuzz_check.resolve_routes(
+        app, [("GET", "/api/v1/files/a/b"), ("GET", "/api/v1/files/c")]
+    )
+    assert set(resolved.values()) == document_operations
+
+
 @pytest.mark.regression
 def test_a_probe_counts_against_the_route_that_answered_not_its_label(tmp_path):
     """The first runs counted the 500 of a DELETE probe sent to
