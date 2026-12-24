@@ -5,7 +5,6 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { refusal } from "../../../tests/personas/agent/candidate-env";
 
 /**
  * The candidate gate's Playwright config (tests/personas/agent/
@@ -30,6 +29,14 @@ const AGENT = resolve(__dirname, "..", "..", "..", "tests", "personas", "agent")
 const FRONTEND = resolve(__dirname, "..", "..");
 const CLI = join(FRONTEND, "node_modules", "@playwright", "test", "cli.js");
 const CONFIG = join(AGENT, "candidates.config.ts");
+// Loaded at run time, not imported: the dashboard image copies only frontend/,
+// and `next build` type-checks every .ts file under it (tsconfig.json's
+// include), so an import from outside frontend/ fails that build with TS2307.
+// candidate-env.ts is type-checked with the rest of tests/personas/agent by the
+// last test in this file.
+const { refusal } = require(join(AGENT, "candidate-env")) as {
+  refusal: (env: Readonly<Record<string, string | undefined>>) => string | null;
+};
 
 interface Case {
   name: string;
