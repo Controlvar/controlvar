@@ -191,6 +191,7 @@ universe = [
     "sdk/react/README.md",
     "sdk/ruby/README.md",
     "sdk/visual/README.md",
+    "tests/personas/agent/BRIEF.md",
     "tests/sdk-contract/README.md",
 ]
 
