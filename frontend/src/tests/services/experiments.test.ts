@@ -87,6 +87,40 @@ describe('ExperimentsService.list', () => {
   });
 });
 
+describe('ExperimentsService.listAllPages', () => {
+  const page = (n: number, from = 0) => Array.from({ length: n }, (_, i) => ({ id: `e${from + i}` }));
+  const LIST = `${BASE}/api/v1/experiments`;
+
+  it('reads pages of 100 with the status until a short page, and answers them as one list', async () => {
+    mockOk({ items: page(100), total: 150, skip: 0, limit: 100 });
+    mockOk({ items: page(50, 100), total: 150, skip: 100, limit: 100 });
+    const res = await ExperimentsService.listAllPages({ status: 'archived' });
+    expect(res.items.map((e) => e.id)).toEqual(page(150).map((e) => e.id));
+    expect(res).toMatchObject({ total: 150, skip: 0, limit: 150 });
+    expect(mockFetch.mock.calls.map(([url]) => url)).toEqual([
+      `${LIST}?status_filter=archived&skip=0&limit=100`,
+      `${LIST}?status_filter=archived&skip=100&limit=100`,
+    ]);
+  });
+
+  it('with no status reads every experiment, and reads one more page after a full one', async () => {
+    mockOk({ items: page(100), total: 100 });
+    mockOk({ items: [], total: 100 });
+    const res = await ExperimentsService.listAllPages();
+    expect(res.items).toEqual(page(100));
+    expect(mockFetch.mock.calls.map(([url]) => url)).toEqual([`${LIST}?skip=0&limit=100`, `${LIST}?skip=100&limit=100`]);
+  });
+
+  it("rejects with the failed page's error, and reads no page after it", async () => {
+    mockOk({ items: page(100), total: 250 });
+    mockError(500, 'Server Error');
+    const err = await ExperimentsService.listAllPages().catch((e) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.status).toBe(500);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('ExperimentsService.get', () => {
   it('calls the correct URL', async () => {
     mockOk({ id: 'abc' });
