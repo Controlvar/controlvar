@@ -68,6 +68,8 @@
 
 .phone {
   width: 390px;
+  /* On a screen narrower than the phone (the page keeps a 16px gutter) it shrinks to fit. */
+  max-width: 100%;
   height: 780px;
   border-radius: 48px;
   background: #0b0f19;

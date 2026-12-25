@@ -70,13 +70,13 @@ export default function StreamPulseApp({ apiKey = API_KEY, apiUrl = API_URL, ini
         </div>
       )}
 
-      <main className="mx-auto grid max-w-7xl gap-6 px-4 py-6 lg:grid-cols-[auto_minmax(0,1fr)]">
+      <main className="mx-auto grid max-w-7xl gap-6 px-4 py-6 grid-cols-[minmax(0,1fr)] lg:grid-cols-[auto_minmax(0,1fr)]">
         <EventLogProvider key={device.device_id}>
           <ExperimentationProvider key={providerKey} config={config} user={user}>
             <div className="flex justify-center lg:justify-start">
               <PhoneFrame device={device} screen={screen} onScreenChange={setScreen} />
             </div>
-            <div className="grid content-start gap-4 xl:grid-cols-2">
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4 xl:grid-cols-2">
               <DevicePanel device={device} onChange={setDevice} />
               <ControlvarPanel onRefresh={refresh} />
             </div>
