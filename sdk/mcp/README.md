@@ -19,6 +19,10 @@ It offers six tools:
 It changes no flag, experiment or setting. Each `evaluate_feature_flag` call is recorded as one
 evaluation of the flag, as an SDK's is.
 
+`get_experiment_results` returns the results as the API serves them. For an experiment with
+decision criteria, `summary.recommendation` is the verdict from them and `summary.decision` lists
+every check behind it, and the tool's description asks the assistant to check that decision.
+
 ## Install
 
 To install it and add it to your MCP client, follow

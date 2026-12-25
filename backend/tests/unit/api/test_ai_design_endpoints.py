@@ -202,6 +202,38 @@ class TestInterpretEndpoint:
                 "stop_futility",
             }
 
+    def test_interpret_reads_no_experiment_so_not_its_decision_criteria(
+        self, client_with_developer
+    ):
+        """#2598: the handler takes the path's id, the body and the signed-in
+        user, and no database session, so it reads no experiment, no results
+        and no decision criteria: the same body answers the same for any id,
+        and its recommendation can differ from the results' verdict."""
+        import inspect
+
+        from backend.app.api.v1.endpoints.ai_design import interpret_results
+
+        assert list(inspect.signature(interpret_results).parameters) == [
+            "experiment_id",
+            "body",
+            "current_user",
+        ]
+        answers = []
+        for experiment_id in ("exp-with-criteria", "exp-without"):
+            response = client_with_developer.post(
+                f"/api/v1/ai/interpret/{experiment_id}",
+                json={
+                    "experiment_id": experiment_id,
+                    "variant_name": "video_hero",
+                    "p_value": 0.02,
+                    "relative_improvement_pct": 31.4,
+                },
+            )
+            assert response.status_code == 200
+            answers.append(response.json())
+        assert answers[0] == answers[1]
+        assert answers[0]["recommendation"] == "ship"
+
 
 # ---------------------------------------------------------------------------
 # GET /api/v1/ai/sample-size

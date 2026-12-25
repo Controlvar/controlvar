@@ -75,6 +75,18 @@ by = [
 ]
 
 [[unit]]
+text = "get_experiment_results returns the results as the API serves them."
+by = ["test:sdk/mcp/__tests__/tools.test.ts::get_experiment and get_experiment_results: the answer as served, on the checked routes"]
+
+[[unit]]
+text = "For an experiment with decision criteria, summary.recommendation is the verdict from them and summary.decision lists every check behind it, and the tool's description asks the assistant to check that decision."
+by = [
+    "test:backend/tests/unit/services/test_decision.py::test_the_service_writes_the_verdict_and_not_the_engine_s",
+    "test:backend/tests/unit/services/test_decision.py::test_the_block_is_what_the_schema_answers",
+    "test:sdk/mcp/__tests__/surface.test.ts::get_experiment_results asks for srm, sample_size_adequate and summary.decision",
+]
+
+[[unit]]
 text = "Install"
 by = ["exempt:label"]
 
