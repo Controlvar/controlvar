@@ -4525,6 +4525,160 @@
         "title": "DecisionReason",
         "type": "object"
       },
+      "DecisionRecord": {
+        "description": "A recorded decision, with the verdict the results answered when it was\nrecorded.",
+        "properties": {
+          "choice": {
+            "description": "As sent.",
+            "enum": [
+              "ship",
+              "keep_control"
+            ],
+            "title": "Choice",
+            "type": "string"
+          },
+          "computed_at": {
+            "description": "When those results were computed (UTC).",
+            "format": "date-time",
+            "title": "Computed At",
+            "type": "string"
+          },
+          "criteria": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionCriteriaRead"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "summary.decision.criteria: the criteria the verdict was decided against; null for an experiment without criteria."
+          },
+          "engine_version": {
+            "description": "The statistics engine version of those results.",
+            "title": "Engine Version",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "As sent, or null.",
+            "title": "Note"
+          },
+          "reasons": {
+            "description": "summary.decision.reasons: every check behind the verdict; empty for an experiment without criteria.",
+            "items": {
+              "$ref": "#/components/schemas/DecisionReason"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "recorded_at": {
+            "description": "When the decision was recorded (UTC).",
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "recorded_by": {
+            "description": "The id of the user who recorded it.",
+            "format": "uuid",
+            "title": "Recorded By",
+            "type": "string"
+          },
+          "variant_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The treatment to ship, for ship; else null.",
+            "title": "Variant Id"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/RecommendationAction",
+            "description": "The results' summary.recommendation when the decision was recorded: the same answer GET /api/v1/experiments/{experiment_id}/results gave at that moment, a cached one included."
+          },
+          "verdict_variant_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a SHIP_VARIANT verdict, the variant it ships (summary.decision.variant_id with criteria, else summary.winning_variant_id); else null.",
+            "title": "Verdict Variant Id"
+          }
+        },
+        "required": [
+          "choice",
+          "verdict",
+          "engine_version",
+          "computed_at",
+          "recorded_at",
+          "recorded_by"
+        ],
+        "title": "DecisionRecord",
+        "type": "object"
+      },
+      "DecisionRecordRequest": {
+        "additionalProperties": false,
+        "description": "A decision to record: ship one treatment, or keep the control.",
+        "properties": {
+          "choice": {
+            "description": "ship: ship the treatment named by variant_id. keep_control: keep the control (also how a roll-back is recorded).",
+            "enum": [
+              "ship",
+              "keep_control"
+            ],
+            "title": "Choice",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why, at most 1000 characters. Stored as sent, and as the audit entry's reason.",
+            "title": "Note"
+          },
+          "variant_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The treatment to ship: one of the experiment's variants that is not its control. Required for ship; null or left out for keep_control.",
+            "title": "Variant Id"
+          }
+        },
+        "required": [
+          "choice"
+        ],
+        "title": "DecisionRecordRequest",
+        "type": "object"
+      },
       "DecisionTargetEffect": {
         "description": "The smallest effect worth shipping, in the lead metric's improvement\ndirection.",
         "properties": {
@@ -26052,6 +26206,112 @@
           "Experiments",
           "Experiments"
         ]
+      }
+    },
+    "/api/v1/experiments/{experiment_id}/decision": {
+      "post": {
+        "description": "Record a decision on an experiment (beta): ship one treatment, or keep the\ncontrol.\n\nRecording changes nothing else: not the experiment's status, its\nvariants' traffic, who is assigned, or what the results answer. To stop\nthe experiment, complete it; a roll-back is recorded as `keep_control`.\n\nThe record holds the decision with the verdict the results answer at that\nmoment, read as `GET /api/v1/experiments/{experiment_id}/results` reads\nit: the experiment's stored settings, and the cached answer while there is\none. That is `verdict` (the results' `summary.recommendation`), the\nvariant it ships, the decision criteria and reasons of `summary.decision`\n(null and empty for an experiment without criteria), the engine version\nand when those results were computed. When the results cannot be\ncomputed, nothing is recorded and the answer is the results' own 500.\n\nThe record is stored as the experiment's latest decision, replacing any\nearlier one, and written to the audit log as `experiment_decision`, with\nthe note as the entry's reason; the two are written together or not at\nall. The experiment's own responses do not carry it.\n\nThe same permission as complete and archive: READ and UPDATE on\nexperiments, whoever created it.\n\nReturns:\n    DecisionRecord: The decision as recorded\n\nRaises:\n    HTTPException 400: If the experiment is a draft or archived\n    HTTPException 403: If the caller's role does not hold READ and UPDATE on experiments\n    HTTPException 404: If the experiment does not exist\n    HTTPException 422: If the body is not valid, or variant_id is not one of\n        the experiment's treatments\n    HTTPException 500: If the results cannot be computed, or the record\n        cannot be written; nothing is recorded",
+        "operationId": "record_experiment_decision_api_v1_experiments__experiment_id__decision_post",
+        "parameters": [
+          {
+            "description": "The ID of the experiment to record a decision on",
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "description": "The ID of the experiment to record a decision on",
+              "format": "uuid",
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "skip_cache",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Skip Cache",
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionRecordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionRecord"
+                }
+              }
+            },
+            "description": "Returns the decision as recorded, with the verdict at that moment"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Not authenticated"
+                }
+              }
+            },
+            "description": "Authentication failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "You don't have permission to view experiments"
+                }
+              }
+            },
+            "description": "Permission denied"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Could not list the experiments (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
+                }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
+              }
+            },
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Record a decision (beta)",
+        "tags": [
+          "Experiments",
+          "Experiments"
+        ],
+        "x-stability": "beta"
       }
     },
     "/api/v1/experiments/{experiment_id}/metadata": {

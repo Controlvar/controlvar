@@ -109,6 +109,13 @@ ROUTES = {
     "delete_active": ("DELETE", "?experiment_key={id}", None, ExperimentStatus.ACTIVE),
     "schedule_active": ("PUT", "/schedule", _schedule_body, ExperimentStatus.ACTIVE),
     "update_active": ("PUT", "", {"name": "renamed"}, ExperimentStatus.ACTIVE),
+    # #2598 (beta): recording a decision, admitted as complete and archive are.
+    "decision": (
+        "POST",
+        "/decision",
+        {"choice": "keep_control"},
+        ExperimentStatus.ACTIVE,
+    ),
 }
 
 
@@ -157,6 +164,7 @@ EXPECTED = {
     # The same for an update outside DRAFT (#602), except that the superuser
     # passes the non-draft guard and renames it.
     "update_active": {**_row(400), "superuser": 200},
+    "decision": CHANGE_ROW,
 }
 
 NOT_DRAFT = "Cannot delete experiments that are not in DRAFT status"
@@ -409,11 +417,11 @@ def _without_read(monkeypatch, column):
 
 
 def test_the_matrix_is_the_size_it_says():
-    """17 routes by 11 callers, and 3 by 11 with the cache on."""
-    assert len(ROUTES) == len(EXPECTED) == 17
+    """18 routes by 11 callers, and 3 by 11 with the cache on."""
+    assert len(ROUTES) == len(EXPECTED) == 18
     assert all(list(cells) == COLUMNS for cells in EXPECTED.values())
     assert len(COLUMNS) == 11
-    assert len(CELLS) == 187
+    assert len(CELLS) == 198
     assert len(CACHED_CELLS) == 33
     assert set(DELETE_ACTIVE_DETAIL) == set(CALLERS)
     assert set(UPDATE_ACTIVE_DETAIL) == set(CALLERS) - {"superuser"}
@@ -463,6 +471,14 @@ def _assert_effect(db_session, row, experiment_id, response, caller, owner):
             else ExperimentStatus.ARCHIVED
         )
         assert stored.status == expected, (response.status_code, stored.status)
+    elif row == "decision":
+        # A record only for a caller admitted, by that caller; never a
+        # status change.
+        recorded = stored.decision_record is not None
+        assert recorded == (response.status_code == 200), response.status_code
+        if recorded:
+            assert stored.decision_record["recorded_by"] == str(caller.id)
+        assert stored.status == ExperimentStatus.ACTIVE
     elif row in ("schedule", "schedule_active", "delete", "delete_active"):
         # A refusal changes nothing.
         assert stored is not None

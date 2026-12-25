@@ -33,7 +33,7 @@ from starlette.concurrency import run_in_threadpool
 
 from backend.app.api import deps, experiment_cache
 from backend.app.api.error_examples import detail_response, server_error_response
-from backend.app.api.off_loop_route import OffLoopRoute
+from backend.app.api.off_loop_route import OffLoopRoute, release_request_sessions
 from backend.app.api.query_params import MAX_OFFSET, describe_as_int64
 from backend.app.api.read_scope import get_current_reader
 from backend.app.api.segment_rules import (
@@ -71,6 +71,11 @@ from backend.app.models.user import User, UserRole
 from backend.app.schemas.decision_criteria import (
     DecisionCriteriaDefaults,
     default_criteria,
+)
+from backend.app.schemas.decision_record import (
+    DECISION_STATUS_REFUSED,
+    DecisionRecord,
+    DecisionRecordRequest,
 )
 from backend.app.schemas.experiment import (
     GUARDRAIL_ON_BANDIT_REFUSED,
@@ -111,6 +116,12 @@ from backend.app.services.audit_service import (
     record_experiment_change,
 )
 from backend.app.services.decision import CriteriaUnreadable, parse_criteria
+from backend.app.services.decision_record import (
+    audit_value,
+    record_from_results,
+    ship_target_problem,
+    stored_record,
+)
 from backend.app.services.experiment_guardrails import guardrails_of
 from backend.app.services.experiment_service import (
     END_DATE_PASSED,
@@ -2785,6 +2796,174 @@ async def unarchive_experiment(
             e,
             "Experiment unarchive",
             "Could not unarchive the experiment",
+            db=db,
+            logger=logger,
+        )
+
+
+# #2598: recording a decision (beta). This block, to the clone route, and its
+# two modules (schemas/decision_record.py, services/decision_record.py) are
+# what decision_criteria_tree.py takes out to stand for the release before it.
+@router.post(
+    "/{experiment_id}/decision",
+    response_model=DecisionRecord,
+    summary="Record a decision (beta)",
+    response_description="Returns the decision as recorded, with the verdict at that moment",
+    openapi_extra={"x-stability": "beta"},
+)
+async def record_experiment_decision(
+    decision: DecisionRecordRequest,
+    experiment_id: UUID = Path(
+        ..., description="The ID of the experiment to record a decision on"
+    ),
+    db: Session = Depends(deps.get_db),
+    current_user: User = Depends(deps.get_current_active_user),
+    cache_control: Dict[str, Any] = Depends(deps.get_cache_control),
+) -> DecisionRecord:
+    """
+    Record a decision on an experiment (beta): ship one treatment, or keep the
+    control.
+
+    Recording changes nothing else: not the experiment's status, its
+    variants' traffic, who is assigned, or what the results answer. To stop
+    the experiment, complete it; a roll-back is recorded as `keep_control`.
+
+    The record holds the decision with the verdict the results answer at that
+    moment, read as `GET /api/v1/experiments/{experiment_id}/results` reads
+    it: the experiment's stored settings, and the cached answer while there is
+    one. That is `verdict` (the results' `summary.recommendation`), the
+    variant it ships, the decision criteria and reasons of `summary.decision`
+    (null and empty for an experiment without criteria), the engine version
+    and when those results were computed. When the results cannot be
+    computed, nothing is recorded and the answer is the results' own 500.
+
+    The record is stored as the experiment's latest decision, replacing any
+    earlier one, and written to the audit log as `experiment_decision`, with
+    the note as the entry's reason; the two are written together or not at
+    all. The experiment's own responses do not carry it.
+
+    The same permission as complete and archive: READ and UPDATE on
+    experiments, whoever created it.
+
+    Returns:
+        DecisionRecord: The decision as recorded
+
+    Raises:
+        HTTPException 400: If the experiment is a draft or archived
+        HTTPException 403: If the caller's role does not hold READ and UPDATE on experiments
+        HTTPException 404: If the experiment does not exist
+        HTTPException 422: If the body is not valid, or variant_id is not one of
+            the experiment's treatments
+        HTTPException 500: If the results cannot be computed, or the record
+            cannot be written; nothing is recorded
+    """
+    # The work, the results' computation among it, runs in one worker trip
+    # (#1738), after the request's session has given its connection back, as
+    # OffLoopRoute does for a synchronous handler.
+    release_request_sessions()
+    record = await run_in_threadpool(
+        _record_decision, experiment_id, decision, current_user, db
+    )
+    # The write moved the experiment's updated_at: drop its cached detail.
+    await _invalidate_experiment_cache(cache_control, experiment_id)
+    return record
+
+
+def _refuse_decision(experiment: Experiment, decision: DecisionRecordRequest) -> None:
+    """400 for a draft or archived experiment; 422 at ``variant_id`` for a
+    ship target that is not one of the experiment's treatments."""
+    if experiment.status in (ExperimentStatus.DRAFT, ExperimentStatus.ARCHIVED):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=DECISION_STATUS_REFUSED.format(status=experiment.status.value),
+        )
+    problem = ship_target_problem(experiment.variants, decision.variant_id)
+    if problem is not None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=[
+                {"loc": ["body", "variant_id"], "msg": problem, "type": "value_error"}
+            ],
+        )
+
+
+def _record_decision(
+    experiment_id: UUID,
+    decision: DecisionRecordRequest,
+    current_user: User,
+    db: Session,
+) -> DecisionRecord:
+    """The work of ``POST /experiments/{experiment_id}/decision`` on *db*: the
+    checks, the verdict read from the results, then the record and its audit
+    entry, committed together."""
+    try:
+        experiment = db.query(Experiment).filter(Experiment.id == experiment_id).first()
+        if not experiment:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Experiment not found"
+            )
+
+        # READ and UPDATE on experiments; who created it is not considered
+        experiment = deps.get_experiment_change_access(experiment, current_user)
+        _refuse_decision(experiment, decision)
+
+        # The verdict at this moment: what GET /experiments/{id}/results
+        # answers now, from the results route's own function with the
+        # experiment's stored settings, its cache and its snapshot rule. What
+        # it raises is the answer, and nothing is recorded.
+        results = results_endpoints.get_experiment_results(
+            experiment_id=experiment_id,
+            confidence_level=None,
+            correction_method=None,
+            use_cache=True,
+            breakdown=None,
+            db=db,
+            current_user=None,
+        )
+
+        # The row again, for update: the status checked is the one the record
+        # is written on, and two records sent at once are written in turn.
+        experiment = _read_row_for_update(db, experiment_id)
+        if experiment is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Experiment not found"
+            )
+        _refuse_decision(experiment, decision)
+
+        record = record_from_results(
+            results,
+            decision,
+            recorded_by=current_user.id,
+            recorded_at=datetime.now(timezone.utc),
+        )
+        experiment.decision_record = stored_record(record)
+        # The record and its entry are kept or lost together (#1042).
+        with AuditService.audit_with_change(
+            db,
+            action=ActionType.EXPERIMENT_DECISION,
+            entity_type=EntityType.EXPERIMENT,
+            entity_id=experiment.id,
+        ):
+            AuditService.record(
+                db,
+                actor=current_user,
+                action=ActionType.EXPERIMENT_DECISION,
+                entity_type=EntityType.EXPERIMENT,
+                entity_id=experiment.id,
+                entity_name=experiment.name,
+                after=audit_value(record),
+                reason=record.note,
+            )
+        db.commit()
+        return record
+    except HTTPException:
+        _end_transaction_on_refusal(db)
+        raise
+    except Exception as e:
+        raise unexpected_failure(
+            e,
+            "Experiment decision",
+            "Could not record the decision",
             db=db,
             logger=logger,
         )

@@ -2688,3 +2688,16 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "POST /api/v1/experiments/{experiment_id}/decision (beta), GET /api/v1/audit-logs/, GET /api/v1/audit-logs/export (beta) | #2598 (recording a decision) | Additive. The new beta operation records a decision on an experiment, ship one treatment or keep the control, with the verdict the results answer at that moment, as the experiment's latest decision and as an experiment_decision audit entry. It changes no status and no traffic, and no experiment response carries the record. The audit log lists those entries, and action_type=experiment_decision, which answered 400, now filters them. No stable operation's request or response changes: the OpenAPI documents gain only the new operation and its DecisionRecordRequest and DecisionRecord schemas, in both snapshots. See Record a decision."
+by = [
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_ship_is_stored_and_audited_with_the_verdict_the_results_answer",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_the_cached_answer_is_the_verdict_recorded",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_recording_changes_no_status_no_traffic_and_no_assignment",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_the_audit_log_lists_the_entry_by_its_action_type",
+    "test:backend/tests/unit/services/test_decision_columns_have_no_reader.py::test_only_the_create_and_the_update_take_the_criteria_and_nothing_the_record",
+    "test:backend/tests/smoke/test_audit_action_types_json.py::test_the_list_matches_what_this_profile_writes",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

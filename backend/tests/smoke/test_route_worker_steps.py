@@ -80,13 +80,15 @@ MODULE_ASYNC_FIRST: set = set()
 CORE_ASYNC_FIRST: set = set()
 
 #: Routes whose ``async`` handler takes a worker trip itself while a ``get_db``
-#: is in its dependency tree. Eighteen of the core nineteen close their
+#: is in its dependency tree. Eighteen of the core twenty close their
 #: session first (the SDK routes, the relay's key list (#2212), the visual
 #: page route (#1545) and the experiment results routes); ``/tracking/alias``
 #: releases the request's sessions first, and takes one trip for the whole
-#: link, whose advisory locks can wait for another request's (#449); the
-#: module three release the request's sessions first (the warehouse routes
-#: that wait on the warehouse).
+#: link, whose advisory locks can wait for another request's (#449);
+#: recording a decision (#2598) releases them first too, and takes one trip
+#: for the results it reads and the record it writes; the module three
+#: release the request's sessions first (the warehouse routes that wait on
+#: the warehouse).
 CORE_HANDLER_TRIPS = {
     ("GET", "/api/v1/sdk/ruleset"),
     ("GET", "/api/v1/sdk/relay/keys"),
@@ -107,6 +109,7 @@ CORE_HANDLER_TRIPS = {
     ("GET", "/api/v1/experiments/{experiment_id}/results"),
     ("GET", "/api/v1/experiments/{experiment_id}/daily-results"),
     ("GET", "/api/v1/experiments/{experiment_id}/segmented-results/{segment_by}"),
+    ("POST", "/api/v1/experiments/{experiment_id}/decision"),
 }
 MODULE_HANDLER_TRIPS = {
     ("POST", "/api/v1/warehouse/analysis/connections/{connection_id}/test"),

@@ -807,7 +807,7 @@ by = ["exempt:label"]
 
 [[unit]]
 text = "Headers: Authorization: Bearer {token}"
-count = 22
+count = 23
 by = [
     "test:backend/tests/unit/api/test_api_key_is_not_a_sign_in.py::test_a_route_outside_the_sdk_and_mcp_read_sets_refuses_a_request_that_carries_only_an_api_key",
     "test:backend/tests/integration/api/test_mcp_read_scope_api.py::test_a_valid_bearer_does_not_read_the_key",
@@ -4192,6 +4192,140 @@ by = [
 text = "Errors: 400 as above, 403 without permission to change experiments, 404 for an unknown experiment"
 by = [
     "test:backend/tests/integration/api/test_experiment_unarchive.py::test_an_unknown_experiment_is_404",
+    "test:backend/tests/integration/api/test_experiment_access_by_role.py::test_status_by_route_and_caller",
+]
+
+[[unit]]
+text = "Record a decision (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Endpoint: POST /api/v1/experiments/{experiment_id}/decision"
+by = [
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+    "test:backend/tests/smoke/test_experiment_routes_classified.py::test_the_inventory_is_exactly_this",
+]
+
+[[unit]]
+text = "Description: Record a decision on an experiment: ship one treatment, or keep the control."
+by = [
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_ship_is_stored_and_audited_with_the_verdict_the_results_answer",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_without_criteria_the_record_has_no_criteria_and_no_reasons",
+]
+
+[[unit]]
+text = "Recording changes nothing else: not the experiment's status, its variants' traffic or who is assigned."
+by = ["test:backend/tests/integration/api/test_experiment_decision_record.py::test_recording_changes_no_status_no_traffic_and_no_assignment"]
+
+[[unit]]
+text = "To stop the experiment, complete it."
+by = [
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_recording_changes_no_status_no_traffic_and_no_assignment",
+    "test:backend/tests/integration/api/test_complete_after_early_start.py::test_a_start_pause_resume_and_complete_with_no_schedule_are_unchanged",
+]
+
+[[unit]]
+text = "Body: {\"choice\": \"ship\", \"variant_id\": \"<treatment id>\", \"note\": \"<why>\"}."
+by = ["test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_ship_is_stored_and_audited_with_the_verdict_the_results_answer"]
+
+[[unit]]
+text = "choice is ship or keep_control."
+by = [
+    "test:backend/tests/unit/services/test_decision_record.py::test_the_request_refuses",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_body_the_schema_refuses_answers_422_and_stores_nothing",
+]
+
+[[unit]]
+text = "variant_id is required for ship and is null or left out for keep_control."
+by = [
+    "test:backend/tests/unit/services/test_decision_record.py::test_a_ship_names_a_variant_and_keep_control_names_none",
+    "test:backend/tests/unit/services/test_decision_record.py::test_the_request_refuses",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_body_the_schema_refuses_answers_422_and_stores_nothing",
+]
+
+[[unit]]
+text = "note is optional, at most 1,000 characters."
+by = [
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_note_of_1000_characters_is_kept_whole",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_body_the_schema_refuses_answers_422_and_stores_nothing",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_without_criteria_the_record_has_no_criteria_and_no_reasons",
+]
+
+[[unit]]
+text = "The verdict at that moment: the record carries the verdict the results answer when it is recorded, read as GET /api/v1/experiments/{experiment_id}/results reads it, a cached answer included: verdict (the results' summary.recommendation), verdict_variant_id (the variant a SHIP_VARIANT verdict ships), the criteria and reasons of summary.decision (null and empty for an experiment without decision criteria), engine_version and computed_at."
+by = [
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_ship_is_stored_and_audited_with_the_verdict_the_results_answer",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_the_cached_answer_is_the_verdict_recorded",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_without_criteria_the_record_has_no_criteria_and_no_reasons",
+    "test:backend/tests/unit/services/test_decision_record.py::test_the_record_copies_the_verdict_of_the_results",
+    "test:backend/tests/unit/services/test_decision_record.py::test_without_criteria_a_ship_verdict_names_the_winner",
+    "test:backend/tests/unit/services/test_decision_record.py::test_a_verdict_that_is_not_a_ship_names_no_variant",
+]
+
+[[unit]]
+text = "Stored: as the experiment's latest decision, replacing any earlier one, and as an experiment_decision entry in the audit log, whose reason is the note."
+by = [
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_second_decision_replaces_the_first_and_each_is_audited",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_ship_is_stored_and_audited_with_the_verdict_the_results_answer",
+]
+
+[[unit]]
+text = "The two are written together or not at all."
+by = ["test:backend/tests/integration/api/test_experiment_decision_record.py::test_an_entry_that_cannot_be_written_keeps_no_record"]
+
+[[unit]]
+text = "The experiment's own responses do not carry the record."
+by = ["test:backend/tests/unit/services/test_decision_columns_have_no_reader.py::test_only_the_create_and_the_update_take_the_criteria_and_nothing_the_record"]
+
+[[unit]]
+text = "Refused: a draft or archived experiment answers 400 Cannot record a decision for experiments in <status> status."
+by = ["test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_draft_or_archived_experiment_is_refused"]
+
+[[unit]]
+text = "A variant_id that is the control or none of the experiment's variants answers 422 at [\"body\", \"variant_id\"]."
+by = [
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_ship_target_that_is_not_a_treatment_is_refused",
+    "test:backend/tests/unit/services/test_decision_record.py::test_the_ship_target_is_a_treatment_of_the_experiment",
+]
+
+[[unit]]
+text = "A key the body does not name, a note over 1,000 characters, and NUL or an unpaired surrogate in the note answer 422."
+by = [
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_body_the_schema_refuses_answers_422_and_stores_nothing",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_unstorable_note_is_refused_with_the_fixed_message",
+]
+
+[[unit]]
+text = "When the results cannot be computed, the answer is their own 500, Could not compute the experiment's results."
+by = ["test:backend/tests/integration/api/test_experiment_decision_record.py::test_results_that_cannot_be_computed_record_nothing"]
+
+[[unit]]
+text = "A refusal records nothing."
+by = [
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_draft_or_archived_experiment_is_refused",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_ship_target_that_is_not_a_treatment_is_refused",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_body_the_schema_refuses_answers_422_and_stores_nothing",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_results_that_cannot_be_computed_record_nothing",
+]
+
+[[unit]]
+text = "Permissions: the same as complete and archive: ADMIN and DEVELOPER, superusers, and in the full profile anyone whose custom role or direct grant gives experiment (update); anyone else gets 403"
+by = [
+    "test:backend/tests/integration/api/test_experiment_access_by_role.py::test_status_by_route_and_caller",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_custom_role_records_a_decision_only_with_update",
+]
+
+[[unit]]
+text = "Response: 200 OK, the decision as recorded"
+by = [
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_ship_is_stored_and_audited_with_the_verdict_the_results_answer",
+]
+
+[[unit]]
+text = "Errors: 400 and 422 as above, 403 without permission to change experiments, 404 for an unknown experiment"
+by = [
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_an_unknown_experiment_is_404",
     "test:backend/tests/integration/api/test_experiment_access_by_role.py::test_status_by_route_and_caller",
 ]
 

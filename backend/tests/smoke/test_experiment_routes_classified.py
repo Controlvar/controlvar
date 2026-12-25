@@ -90,6 +90,8 @@ CORE_ROUTES = {
     ("POST", f"{E}/{{experiment_id}}/unarchive"): CHANGE_UPDATE,
     ("POST", f"{E}/{{experiment_id}}/metadata"): CHANGE_UPDATE,
     ("POST", f"{E}/{{experiment_id}}/clone"): CLONE,
+    # #2598 (beta): recording a decision, as complete and archive admit.
+    ("POST", f"{E}/{{experiment_id}}/decision"): CHANGE_UPDATE,
     ("PUT", f"{E}/{{experiment_id}}/schedule"): CHANGE_UPDATE,
     ("DELETE", f"{E}/{{experiment_id}}"): CHANGE_DELETE,
     ("GET", f"{E}/{{experiment_id}}/split-url/preview"): ROLE_ONLY,
@@ -175,8 +177,8 @@ EXPORT_AND_INTERACTION_ROUTES = {
 }
 EXPORT_AND_INTERACTION_PREFIXES = ("/api/v1/export/", "/api/v1/interactions/")
 
-CORE_COUNT = 57  # 55 HTTP + 1 WebSocket selected, and the explicit entry
-FULL_COUNT = 62
+CORE_COUNT = 58  # 56 HTTP + 1 WebSocket selected, and the explicit entry
+FULL_COUNT = 63
 
 
 def _full_profile() -> bool:

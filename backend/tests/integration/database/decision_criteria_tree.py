@@ -7,7 +7,11 @@ criteria (#2598, ``WRITERS`` in ``test_decision_columns_have_no_reader.py``):
 the request and response fields and their schema module
 (``schemas/decision_criteria.py``, removed), the service's stored form, copy
 and answer of them, and the routes' refusals, defaults route, cache clearing,
-entry in ``FIXED_AFTER_DRAFT`` and the docstrings that name the field. Without
+entry in ``FIXED_AFTER_DRAFT`` and the docstrings that name the field. And
+what records a decision (``RECORD_WRITERS`` there): ``POST
+/api/v1/experiments/{experiment_id}/decision``, its block in the experiments
+route module and its imports, and its two modules (``schemas`` and
+``services/decision_record.py``, removed). Without
 them the copy names neither column in any statement and answers neither, as
 the release before them did. Besides those, only the assignment and tracking
 paths' deferrals of the two columns name them (``WITHOUT_DECISION_COLUMNS``
@@ -35,7 +39,11 @@ from pathlib import Path
 REVISION = "t2598_decision_criteria"
 
 #: The files under ``backend/app`` that the writes added, removed whole.
-ADDED_FILES = (("schemas", "decision_criteria.py"),)
+ADDED_FILES = (
+    ("schemas", "decision_criteria.py"),
+    ("schemas", "decision_record.py"),
+    ("services", "decision_record.py"),
+)
 
 #: The files under ``backend/app``: what is removed from each, or replaced
 #: where a pattern comes with its replacement.
@@ -142,6 +150,34 @@ ADDED = {
                 r'(?m)^(        )if fields_sent & \{"metrics", "decision_criteria"\}:\n'
             ),
             r'\1if "metrics" in fields_sent:\n',
+        ),
+        # Recording a decision: its imports, and its block, from its comment
+        # to the clone route.
+        (
+            re.compile(
+                r"(?m)^from backend\.app\.api\.off_loop_route import "
+                r"OffLoopRoute, release_request_sessions\n"
+            ),
+            "from backend.app.api.off_loop_route import OffLoopRoute\n",
+        ),
+        re.compile(
+            r"(?m)^from backend\.app\.schemas\.decision_record import \(\n"
+            r"    DECISION_STATUS_REFUSED,\n"
+            r"    DecisionRecord,\n"
+            r"    DecisionRecordRequest,\n"
+            r"\)\n"
+        ),
+        re.compile(
+            r"(?m)^from backend\.app\.services\.decision_record import \(\n"
+            r"    audit_value,\n"
+            r"    record_from_results,\n"
+            r"    ship_target_problem,\n"
+            r"    stored_record,\n"
+            r"\)\n"
+        ),
+        re.compile(
+            r"(?ms)^# #2598: recording a decision \(beta\)\..*?"
+            r'(?=^@router\.post\(\n    "/\{experiment_id\}/clone",\n)'
         ),
     ),
 }

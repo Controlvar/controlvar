@@ -1394,6 +1394,7 @@ FAILING = [
     "change it",
     "pause it",
     "clone it",
+    "record a decision",
     "a user's assignments",
     "an error report that names an experiment",
 ]
@@ -1465,6 +1466,13 @@ def test_the_experiment_routes_answer_500_and_the_sdk_routes_are_answered_on_the
             f"{experiment}/results",
             signed_in,
             None,
+        ],
+        # #2598: it loads the experiment's full row.
+        "record a decision": [
+            "POST",
+            f"{experiment}/decision",
+            signed_in,
+            {"choice": "keep_control"},
         ],
         "assign": [
             "POST",

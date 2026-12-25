@@ -14,6 +14,7 @@
   "environment_policy_update",
   "experiment_complete",
   "experiment_create",
+  "experiment_decision",
   "experiment_delete",
   "experiment_pause",
   "experiment_preview_link_create",

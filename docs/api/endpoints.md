@@ -1134,6 +1134,40 @@ just stored.
 - **Errors**: 400 as above, 403 without permission to change experiments, 404 for an
   unknown experiment
 
+### Record a decision (beta)
+- **Endpoint**: `POST /api/v1/experiments/{experiment_id}/decision`
+- **Description**: Record a decision on an experiment: ship one treatment, or keep
+  the control. Recording changes nothing else: not the experiment's status, its
+  variants' traffic or who is assigned. To stop the experiment, complete it.
+- **Body**: `{"choice": "ship", "variant_id": "<treatment id>", "note": "<why>"}`.
+  `choice` is `ship` or `keep_control`. `variant_id` is required for `ship` and is
+  `null` or left out for `keep_control`. `note` is optional, at most 1,000
+  characters.
+- **The verdict at that moment**: the record carries the verdict the results answer
+  when it is recorded, read as `GET /api/v1/experiments/{experiment_id}/results`
+  reads it, a cached answer included: `verdict` (the results'
+  `summary.recommendation`), `verdict_variant_id` (the variant a `SHIP_VARIANT`
+  verdict ships), the `criteria` and `reasons` of `summary.decision` (`null` and
+  empty for an experiment without decision criteria), `engine_version` and
+  `computed_at`.
+- **Stored**: as the experiment's latest decision, replacing any earlier one, and as
+  an `experiment_decision` entry in the audit log, whose `reason` is the note. The
+  two are written together or not at all. The experiment's own responses do not
+  carry the record.
+- **Refused**: a draft or archived experiment answers 400 `Cannot record a decision
+  for experiments in <status> status`. A `variant_id` that is the control or none of
+  the experiment's variants answers 422 at `["body", "variant_id"]`. A key the body
+  does not name, a note over 1,000 characters, and NUL or an unpaired surrogate in
+  the note answer 422. When the results cannot be computed, the answer is their own
+  500, `Could not compute the experiment's results`. A refusal records nothing.
+- **Headers**: Authorization: Bearer {token}
+- **Permissions**: the same as complete and archive: ADMIN and DEVELOPER, superusers,
+  and in the full profile anyone whose custom role or direct grant gives
+  `experiment (update)`; anyone else gets 403
+- **Response**: 200 OK, the decision as recorded
+- **Errors**: 400 and 422 as above, 403 without permission to change experiments,
+  404 for an unknown experiment
+
 ### Metric library (beta)
 
 A library metric is a metric defined once, to be copied into experiments: its

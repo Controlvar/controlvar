@@ -41,9 +41,9 @@ the modules head), in each profile, and run the documented commands. Then:
 8. offline (``--sql``), both directions refuse and emit no DDL;
 9. this release, still running against the downgraded schema, in each
    profile, answers 500 to what loads every column of an experiment (the
-   experiment routes, both results routes, a user's assignments, an error
-   report that names an experiment and, in a full-profile image, split URL
-   assignment), and assigning users (one, a batch, a new user placed through
+   experiment routes, recording a decision among them, both results routes,
+   a user's assignments, an error report that names an experiment and, in a
+   full-profile image, split URL assignment), and assigning users (one, a batch, a new user placed through
    a mutual exclusion group), event tracking (one event, a batch), flag
    evaluation and the ruleset are still answered, whether the run undoes this
    revision alone or ``t2213_metric_library`` too;
@@ -1142,6 +1142,9 @@ FAILING = [
     "change it",
     "pause it",
     "clone it",
+    # #2598: recording a decision loads the full row, and writes a dropped
+    # column.
+    "record a decision",
     # ``AssignmentService.get_user_assignments`` loads each experiment's full
     # row for its name.
     "a user's assignments",
@@ -1242,6 +1245,14 @@ def test_the_experiment_routes_answer_500_and_the_sdk_routes_are_answered_on_the
             f"{experiment}/results",
             signed_in,
             None,
+        ],
+        # #2598: the record it writes before the downgrade is dropped with
+        # the column, and is read by nothing else asked here.
+        "record a decision": [
+            "POST",
+            f"{experiment}/decision",
+            signed_in,
+            {"choice": "keep_control"},
         ],
         "assign": [
             "POST",

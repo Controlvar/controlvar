@@ -4124,10 +4124,11 @@ text = "After the upgrade both are empty on every experiment."
 by = ["test:backend/tests/integration/database/test_decision_criteria_migration.py::test_an_earlier_database_gains_both_columns_and_no_data"]
 
 [[unit]]
-text = "A create or a draft's update that sends decision_criteria writes it, and a clone copies it; nothing writes decision_record yet."
+text = "A create or a draft's update that sends decision_criteria writes it, and a clone copies it; recording a decision (POST /api/v1/experiments/{experiment_id}/decision, beta) alone writes decision_record."
 by = [
     "test:backend/tests/unit/services/test_decision_columns_have_no_reader.py::test_only_the_readers_and_the_writers_name_the_columns",
     "test:backend/tests/unit/services/test_decision_columns_have_no_reader.py::test_in_the_writers_only_these_functions_name_the_criteria",
+    "test:backend/tests/unit/services/test_decision_columns_have_no_reader.py::test_one_function_assigns_the_recorded_decision",
     "test:backend/tests/unit/services/test_decision_columns_have_no_reader.py::test_only_the_create_and_the_update_take_the_criteria_and_nothing_the_record",
     "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_create_stores_both_keys_and_answers_them",
     "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_draft_put_sets_changes_and_clears_the_criteria",

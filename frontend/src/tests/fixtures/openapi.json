@@ -507,6 +507,12 @@
         "summary": "Get daily experiment results"
       }
     },
+    "/api/v1/experiments/{experiment_id}/decision": {
+      "post": {
+        "operationId": "record_experiment_decision_api_v1_experiments__experiment_id__decision_post",
+        "summary": "Record a decision (beta)"
+      }
+    },
     "/api/v1/experiments/{experiment_id}/metadata": {
       "post": {
         "operationId": "update_experiment_metadata_api_v1_experiments__experiment_id__metadata_post",
