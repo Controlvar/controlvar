@@ -166,8 +166,9 @@ MCP_TOOLS = [
             "`recommendation` is the verdict from those criteria and "
             "`recommendation_reason` the sentence of the check that decided it, and "
             "each of the decision's `reasons` is one check, with its `status` (met, "
-            "not_met or not_assessed), what is `missing` and a `sentence`. A "
-            "significant variant is not a winner while a check is not met. Without "
+            "not_met or not_assessed), what is `missing` and a `sentence`. "
+            "`has_winner` does not wait for the checks: do not call a variant the "
+            "winner, or recommend shipping it, while a check is not met. Without "
             "criteria, `decision` is null."
         ),
         parameters={"experiment_id": dict(_EXPERIMENT_ID)},
