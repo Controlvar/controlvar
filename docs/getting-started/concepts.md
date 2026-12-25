@@ -65,6 +65,10 @@ A revenue, count, duration or custom metric's p-value comes from a permutation t
 
 **Important**: statistical significance does not tell you the effect is large or meaningful. Always check effect size alongside p-value.
 
+### Decision Criteria
+
+An experiment's decision criteria (beta) say in advance how it is judged: a **target effect**, the smallest lift worth shipping, or none, and a **minimum runtime** in days. With them, the results recommend shipping a treatment only once every check is met: the sample ratio matches the split, no guardrail is breached or unmeasured, the minimum runtime has passed, every variant has the primary metric's minimum sample size, and the treatment is significant with its estimate at or above the target. The target is not the minimum detectable effect, which sizes the planned sample. See [Decision criteria](../guides/user-guide.md#decision-criteria).
+
 ---
 
 ## Variants
@@ -224,6 +228,7 @@ Your SDK client is initialized with an API key, which is stored in the database 
 | **Conversion rate** | Fraction of users who completed a defined action |
 | **Covariate** | In CUPED, the pre-experiment data used to adjust a result: here, whether the user sent the metric's event before being assigned |
 | **CUPED** | Controlled-experiment Using Pre-Experiment Data; a variance reduction technique |
+| **Decision criteria** | How an experiment's results are judged (beta): a target effect, or none, and a minimum runtime in days |
 | **Effect size** | The magnitude of the difference between variants |
 | **Experiment** | A controlled test that assigns users to variants and measures outcomes |
 | **Feature flag** | A runtime configuration key that controls feature visibility |
@@ -233,12 +238,14 @@ Your SDK client is initialized with an API key, which is stored in the database 
 | **MAB** | Multi-Armed Bandit; an adaptive experiment that shifts traffic toward better-performing variants |
 | **MDE** | Minimum Detectable Effect; the smallest improvement worth measuring |
 | **Metric** | A measurable outcome used to evaluate experiment results |
+| **Minimum runtime** | The fewest whole calendar days an experiment with decision criteria runs before it can be decided, pauses included |
 | **Mutual exclusion group** | A set of experiments configured so users are enrolled in at most one at a time |
 | **p-value** | Probability of observing results as extreme as these if there were no true effect |
 | **Primary metric** | The single metric that determines the ship/no-ship decision |
 | **Rollout percentage** | Fraction of users for whom a feature flag is enabled |
 | **Segment** | A subset of users defined by shared attributes |
 | **Statistical significance** | p-value below the chosen alpha threshold |
+| **Target effect** | The smallest lift worth shipping; with decision criteria, a treatment ships only when its estimate reaches it |
 | **Targeting rule** | An attribute-based condition that determines experiment eligibility |
 | **Traffic weight** | The share of an experiment's users a variant gets; the weights add up to 100% |
 | **Treatment** | A non-control variant in an experiment |

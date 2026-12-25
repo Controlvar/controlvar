@@ -8,7 +8,8 @@ simulator rely on:
 - the demo users (same as ``seed_demo_data.py``; ``admin@demo.com`` owns everything)
 - 4 ACTIVE experiments with stable ``key`` values, variants and Metric rows
   (A/B with sequential + Bayesian, a Thompson-sampling bandit, a multivariate
-  test, and a CUPED + Bayesian A/B test)
+  test, and a CUPED + Bayesian A/B test); the hero banner and the buy button
+  have decision criteria, so their results are decided from them (#2598)
 - 2 ACTIVE feature flags (one with a rollout schedule + safety config)
 - the ``shoplab-storefront`` API key, written to ``demo/shoplab/.api_key`` and
   ``demo/shoplab/.env.local`` (both gitignored)
@@ -75,6 +76,7 @@ from backend.app.models.rollout_schedule import (
 )
 from backend.app.models.safety import FeatureFlagSafetyConfig
 from backend.app.schemas.bayesian import BayesianConfig
+from backend.app.schemas.decision_criteria import DecisionCriteria
 from backend.app.schemas.experiment import SequentialTestingConfigInput
 from backend.app.schemas.variance_reduction import (
     VarianceReductionConfig,
@@ -165,6 +167,13 @@ PDP_BUTTON_TEXT = {
 # A metric's expected_effect is a RELATIVE lift: 0.25 means 12% -> 15%. The
 # primary metric's is the effect the results page plans the sample for, so
 # backend/tests/unit/scripts/test_seed_planned_effects.py pins each plan.
+#
+# ``decision_criteria`` (#2598), where a spec has it, is stored as a create
+# through the API stores it (``DecisionCriteria``, both keys). The hero banner
+# has a target of +10%, below the +20% its hypothesis expects; the buy button
+# has what the dashboard's guided setup sends, a 7-day minimum and no target.
+# The bandit cannot have criteria, and the checkout flow has none, so its
+# results answer as before.
 EXPERIMENTS: List[Dict[str, Any]] = [
     {
         "key": "shoplab_hero_banner",
@@ -176,6 +185,10 @@ EXPERIMENTS: List[Dict[str, Any]] = [
         "sequential": True,
         "bayesian": True,
         "cuped": False,
+        "decision_criteria": {
+            "target_effect": {"kind": "relative", "value": 0.10},
+            "min_runtime_days": 7,
+        },
         "variants": [
             {
                 "name": "control",
@@ -281,6 +294,7 @@ EXPERIMENTS: List[Dict[str, Any]] = [
         "sequential": True,
         "bayesian": False,
         "cuped": False,
+        "decision_criteria": {"target_effect": None, "min_runtime_days": 7},
         "variants": [
             {
                 "name": "control",
@@ -435,6 +449,15 @@ def _legacy_metrics_json(spec: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _decision_criteria(spec: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The spec's decision criteria as a create through the API stores them,
+    or None without."""
+    raw = spec.get("decision_criteria")
+    if raw is None:
+        return None
+    return DecisionCriteria.model_validate(raw).model_dump(mode="json")
+
+
 def _write_env_line(path: Path, name: str, value: Optional[str]) -> None:
     """Create/replace the ``name=`` line in ``path`` (or drop it when value is None)."""
     lines = path.read_text().splitlines() if path.exists() else []
@@ -481,6 +504,7 @@ def seed_experiments(db, admin_user) -> Dict[str, Experiment]:
             targeting_rules={},
             metrics=_legacy_metrics_json(spec),
             tags=["shoplab", "demo"],
+            decision_criteria=_decision_criteria(spec),
         )
         if spec["sequential"]:
             exp.sequential_testing_enabled = True

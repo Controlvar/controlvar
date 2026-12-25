@@ -391,6 +391,82 @@ results carry none, a line says it could not be computed. The method is describe
 | **CONTINUE TESTING** | Not enough data yet | Wait for more data before deciding |
 | **INCONCLUSIVE** | These results cannot support a decision, and more data will not change that: the sample-ratio check failed, or the experiment is completed or archived with no assignments stored, with no significant difference, or with a significantly better variant but not every variant at the minimum sample size. The reason says which | Do not ship on these results. After a failed check, find and fix the cause of the uneven split, then run the experiment again. For an ended experiment, clone it to test again, and if its assignments have been deleted, use the results you saved |
 
+For an experiment with decision criteria, the recommendation is the verdict from them, as
+[Decision criteria](#decision-criteria) says: SHIP VARIANT only once every check is met, and
+KEEP CONTROL also when a guardrail is breached or every treatment is below the target.
+
+#### Decision criteria
+
+An experiment's decision criteria (beta) say how its results are judged: a target effect, the
+smallest lift worth shipping, or none, and a minimum runtime in whole days. They are set through
+the API, as `decision_criteria` on a create or on a draft's `PUT`
+([Decision criteria](../api/endpoints.md#decision-criteria-beta)): a key left out takes its
+default, no target and 7 days, and both are stored. Once the experiment has left draft they cannot
+be changed, a clone copies them, and a bandit cannot have them. An experiment without them is
+decided as before, and its results' `summary.decision` is `null`.
+
+With them, `summary.recommendation` is the verdict from the criteria,
+`summary.recommendation_reason` the sentence of the check that decided it, and `summary.decision`
+lists every check: the sample ratio, each guardrail, the runtime, the users and each treatment's
+effect, with what was measured, what is needed, what is missing and a sentence.
+`GET /api/v1/results/{experiment_id}`, its alias `GET /api/v1/experiments/{experiment_id}/results`
+(which the MCP server reads), the export and the report give that one verdict.
+
+The first rule that holds decides:
+
+1. The sample-ratio check fails: `INCONCLUSIVE`, whatever the other checks say.
+2. A guardrail is breached: `KEEP_CONTROL`, to roll back.
+3. The runtime is below the minimum: `CONTINUE_TESTING`, with the days left and when they are
+   up, for example "Runtime: 3 of 7 days; 4 more days, from 2026-11-09 00:00 UTC."
+4. Every treatment is below the target: `KEEP_CONTROL`. With a target, a treatment is below it
+   when even the best end of its interval falls short of it; with none, when it is significantly
+   worse than the control.
+5. The sample-ratio check could not be computed while users are assigned: `CONTINUE_TESTING`.
+6. A variant has fewer users than the primary metric's minimum sample size: `CONTINUE_TESTING`.
+7. A guardrail is not measured yet: `CONTINUE_TESTING`.
+8. A treatment reaches the target: `SHIP_VARIANT`. It is significant and improving, and its
+   estimate is at or above the target; with no target, any significant improvement is enough.
+9. Otherwise `CONTINUE_TESTING`: the interval still includes the target.
+
+The runtime counts whole calendar days from the start to now, or to the end date once it has
+passed, pauses included, and it is not met while no user is assigned. Once the experiment is
+completed or archived, a verdict that would continue testing is what an ended experiment answers
+without criteria, usually `INCONCLUSIVE`, and a runtime cut short says so: "Runtime: this
+experiment ran 3 of 7 days before it ended."
+
+With sequential testing on, the first treatment's effect is read from its always-valid confidence
+sequence, a relative target being that share of the control's observed mean, and each other
+treatment is not assessed: "Sequential testing compares the control with the first treatment
+only." Such an experiment with three or more variants is `INCONCLUSIVE` once it ends undecided.
+
+A saved segment's results are not decided from the criteria: their `summary.decision` is `null`.
+Criteria that cannot be read, and a decision that cannot be computed, are `INCONCLUSIVE` with a
+fixed reason. `has_winner` and `winning_variant_id` keep their meaning, so a significantly better
+variant is reported as the winner before every check is met; it is not recommended for shipping
+until then.
+
+**Choosing a target.** A relative target is a share of the control's value
+(`{"kind": "relative", "value": 0.05}` is +5%); an absolute one is in the primary metric's unit
+(0.02 is 2 points for a conversion metric). Set it below the lift you expect: a variant whose true
+lift is exactly the target ships about half the time, and more users do not change that, because
+its estimate falls below the target the other half.
+
+**A worked example.** An A/B test on Purchase starts on Monday 2 November 2026 at 00:00 UTC, with
+a target of +5% and a 7-day minimum. Its control converts at 12% and `one_page` at 13% (+8.3%)
+throughout:
+
+| Read on | Users per arm | Bought (control, one_page) | Verdict | Its sentence |
+|---|---|---|---|---|
+| 5 November, 12:00 UTC | 3,000 | 360, 390 | `CONTINUE_TESTING` | Runtime: 3 of 7 days; 4 more days, from 2026-11-09 00:00 UTC. |
+| 9 November, 00:00 UTC | 7,000 | 840, 910 | `CONTINUE_TESTING` | one_page is not decided: +8.3% (interval -0.8 to +18.3%); the interval still includes the target. |
+| 16 November, 00:00 UTC | 14,000 | 1,680, 1,820 | `SHIP_VARIANT` | one_page reaches the target: +8.3% (interval +1.8 to +15.3%), significant, against the target of +5.0%. |
+
+On 5 November the effect is not decided either (-5.2 to +23.9%), but the runtime comes first. Had
+`one_page` bought 1,640 of 14,000 (11.7%), even the best end of its interval, +4.1%, would fall
+short of the target, and the verdict would be `KEEP_CONTROL`.
+
+To roll back, complete the experiment: from then on every user gets the control variant.
+
 #### Metric Comparison Table
 
 For each metric and variant pair:
