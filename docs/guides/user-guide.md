@@ -465,7 +465,21 @@ On 5 November the effect is not decided either (-5.2 to +23.9%), but the runtime
 `one_page` bought 1,640 of 14,000 (11.7%), even the best end of its interval, +4.1%, would fall
 short of the target, and the verdict would be `KEEP_CONTROL`.
 
-To roll back, complete the experiment: from then on every user gets the control variant.
+To roll back, record Keep control and complete the experiment: from then on every user gets the
+control variant.
+
+#### Recording a decision
+
+Once the experiment has started, record what you decided with
+`POST /api/v1/experiments/{experiment_id}/decision` (beta): `{"choice": "ship", "variant_id":
+"<a treatment's id>"}`, or `{"choice": "keep_control"}` with no `variant_id`, each with an
+optional `note` of up to 1,000 characters. ADMIN and DEVELOPER users, and custom roles that may
+change experiments, can record one. A draft or archived experiment answers 400, and a
+`variant_id` that is not one of the experiment's treatments 422. Recording changes nobody's
+traffic and not the experiment's status: ship the variant in your code, and to roll back, complete
+the experiment as well. Each record writes one audit entry, `experiment_decision`, with the note as
+its reason, and the choice, the variant, the verdict, the criteria and the state of each check at
+that moment (each check's code and status, counted by status when they would not fit).
 
 #### Metric Comparison Table
 

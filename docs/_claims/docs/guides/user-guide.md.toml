@@ -1528,10 +1528,55 @@ text = "Had one_page bought 1,640 of 14,000 (11.7%), even the best end of its in
 by = ["test:backend/tests/unit/services/test_decision_worked_example.py::test_day_14_keeps_the_control_when_the_best_end_falls_short"]
 
 [[unit]]
-text = "To roll back, complete the experiment: from then on every user gets the control variant."
+text = "To roll back, record Keep control and complete the experiment: from then on every user gets the control variant."
 by = [
     "test:backend/tests/integration/api/test_tracking_assign_not_running.py::test_each_status_answers_an_enrolled_and_a_new_user",
     "test:backend/tests/integration/api/test_tracking_assign_not_running.py::test_a_resumed_experiment_answers_enrolled_users_with_their_variant",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_second_decision_replaces_the_first_and_each_is_audited",
+]
+
+[[unit]]
+text = "Recording a decision"
+by = ["exempt:label"]
+
+[[unit]]
+text = "Once the experiment has started, record what you decided with POST /api/v1/experiments/{experiment_id}/decision (beta): {\"choice\": \"ship\", \"variant_id\": \"<a treatment's id>\"}, or {\"choice\": \"keep_control\"} with no variant_id, each with an optional note of up to 1,000 characters."
+by = [
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_ship_is_stored_and_audited_with_the_verdict_the_results_answer",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_second_decision_replaces_the_first_and_each_is_audited",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_paused_or_completed_experiment_takes_a_decision",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_body_the_schema_refuses_answers_422_and_stores_nothing",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_note_of_1000_characters_is_kept_whole",
+]
+
+[[unit]]
+text = "ADMIN and DEVELOPER users, and custom roles that may change experiments, can record one."
+by = [
+    "test:backend/tests/integration/api/test_experiment_access_by_role.py::test_status_by_route_and_caller",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_custom_role_records_a_decision_only_with_update",
+]
+
+[[unit]]
+text = "A draft or archived experiment answers 400, and a variant_id that is not one of the experiment's treatments 422."
+by = [
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_draft_or_archived_experiment_is_refused",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_ship_target_that_is_not_a_treatment_is_refused",
+]
+
+[[unit]]
+text = "Recording changes nobody's traffic and not the experiment's status: ship the variant in your code, and to roll back, complete the experiment as well."
+by = [
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_recording_changes_no_status_no_traffic_and_no_assignment",
+    "test:backend/tests/integration/api/test_tracking_assign_not_running.py::test_each_status_answers_an_enrolled_and_a_new_user",
+]
+
+[[unit]]
+text = "Each record writes one audit entry, experiment_decision, with the note as its reason, and the choice, the variant, the verdict, the criteria and the state of each check at that moment (each check's code and status, counted by status when they would not fit)."
+by = [
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_a_ship_is_stored_and_audited_with_the_verdict_the_results_answer",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_the_audit_value_of_the_answer_is_the_entry",
+    "test:backend/tests/unit/services/test_decision_record.py::test_the_audit_value_holds_every_field_but_the_note",
+    "test:backend/tests/unit/services/test_decision_record.py::test_reasons_that_would_not_fit_are_counted_and_the_verdict_is_stored",
 ]
 
 [[unit]]
