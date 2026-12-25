@@ -925,7 +925,7 @@ export default function ExperimentDetailPage() {
                                 tabIndex={0}
                                 role="group"
                                 aria-label={`Configuration of ${variant.name}`}
-                                className="max-h-40 max-w-xs overflow-auto whitespace-pre-wrap break-all rounded bg-slate-50 p-2 font-mono text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                                className="max-h-40 min-w-[14rem] max-w-xs overflow-auto whitespace-pre-wrap break-normal rounded bg-slate-50 p-2 font-mono text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600"
                                 data-testid={`variant-configuration-view-${index}`}
                               >
                                 {configuration}

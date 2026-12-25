@@ -130,6 +130,18 @@ describe('the variants table', () => {
     await show();
     expect(screen.getByTestId('variant-configuration-view-1')).toHaveAttribute('tabindex', '0');
   });
+
+  // #2614: `break-all` broke a word at any letter ("Build Better Product" then "s"),
+  // and in a 90 px phone cell every few letters. The block wraps at spaces only
+  // (`break-normal`: a long word scrolls inside its own box, which has a width
+  // of its own to scroll in), and the cell keeps room for a line to be read.
+  it('wraps a configuration at spaces and JSON punctuation only, never inside a word', async () => {
+    await show();
+    const view = screen.getByTestId('variant-configuration-view-1');
+    expect(view).toHaveClass('whitespace-pre-wrap', 'break-normal', 'overflow-auto', 'min-w-[14rem]');
+    expect(view).not.toHaveClass('break-all');
+    expect(view).not.toHaveClass('break-words');
+  });
 });
 
 describe('the header rows', () => {

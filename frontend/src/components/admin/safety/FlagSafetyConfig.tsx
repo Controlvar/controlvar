@@ -20,6 +20,23 @@ export const MONITORED_METRICS: ReadonlyArray<{ name: string; unit: string }> = 
 ];
 
 const COMPARISONS = ['greater_than', 'less_than', 'equal_to'];
+
+/**
+ * What the Comparison select shows for each stored value (#2614). The stored
+ * value is what is saved; the label is only what the reader sees. A value the
+ * API holds that is not one of these is shown as stored.
+ */
+export const COMPARISON_LABELS: Record<string, string> = {
+  greater_than: 'greater than',
+  less_than: 'less than',
+  equal_to: 'equal to',
+};
+
+/**
+ * The thresholds' grid: the third column (Comparison) keeps at least 10rem, so
+ * its select shows "greater than" whole beside two thresholds (#2614).
+ */
+export const METRIC_GRID = 'mt-2 grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(10rem,1fr)]';
 const MONITORED_NAMES = new Set(MONITORED_METRICS.map((m) => m.name));
 
 export const READ_ONLY_REASON = "Only a superuser can change a flag's safety configuration.";
@@ -309,7 +326,7 @@ export function FlagSafetyConfig({ flagId, canEdit }: FlagSafetyConfigProps) {
               </legend>
               <p className="text-xs text-slate-700" id={`${id}-unit`}>Thresholds in: {unit}</p>
               {rowError && <p className="text-sm text-red-700">{rowError}</p>}
-              <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className={METRIC_GRID} data-testid={`safety-config-grid-${name}`}>
                 {(['warning', 'critical'] as const).map((kind) => {
                   const errKey = `${name}.${kind}_threshold`;
                   const err = fieldErrors[errKey];
@@ -349,7 +366,7 @@ export function FlagSafetyConfig({ flagId, canEdit }: FlagSafetyConfigProps) {
                     data-testid={`safety-config-${name}-comparison`}
                   >
                     {comparisons.map((c) => (
-                      <option key={c} value={c}>{c}</option>
+                      <option key={c} value={c}>{COMPARISON_LABELS[c] ?? c}</option>
                     ))}
                   </select>
                 </div>
