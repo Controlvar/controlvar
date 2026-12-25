@@ -167,6 +167,10 @@ ENGINE_FINGERPRINTS: Dict[str, str] = {
     # difference it is centred on (``point``); no number of the earlier
     # outputs moves.
     "1.25.0": "8d9740209f2a2579bae1f1638cbdaafb24f96914862d4ad5015e38a33d2a9b1e",
+    # 1.26.0 (#2627): the sequential analysis and the live stream count an
+    # experiment's days to its end date once it has passed; the routes count
+    # them, and this dataset hands the analysis its days: 1.25.0's.
+    "1.26.0": "8d9740209f2a2579bae1f1638cbdaafb24f96914862d4ad5015e38a33d2a9b1e",
 }
 
 # Two ids where the control sorts AFTER the treatment, so an engine that

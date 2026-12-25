@@ -53,6 +53,7 @@ def _make_experiment(
     exp.status = status
     exp.variants = variants or []
     exp.start_date = start_date
+    exp.end_date = None
     exp.metric_definitions = metric_definitions or []
     return exp
 

@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from backend.app.core.scheduler_tick import run_in_worker
+from backend.app.services.analysis_service import days_run
 from backend.app.services.mean_arms import (
     prepare_mean_arms,
     reads_values,
@@ -140,14 +141,10 @@ class ResultsStreamingService:
         else:
             status_str = str(status_val)
 
-        # Compute days running
-        days_running: Optional[int] = None
-        if experiment.start_date:
-            start = experiment.start_date
-            if start.tzinfo is None:
-                start = start.replace(tzinfo=timezone.utc)
-            delta = datetime.now(timezone.utc) - start
-            days_running = max(0, delta.days)
+        # The whole days from the start to now, or to the end date once it has
+        # passed, as the results' summary.duration_days counts them: an ended
+        # experiment stops counting at its end (#2627).  None without a start.
+        days_running = days_run(experiment, datetime.now(timezone.utc))
 
         # Build variant results
         extras: Dict[str, Any] = {}

@@ -63,6 +63,7 @@ from backend.app.services.analysis_service import (
     DAILY_MEAN_RETRY_AFTER_SECONDS,
     AnalysisService,
     DailyMeanBusy,
+    days_run,
 )
 from backend.app.services.analysis_settings import resolve_analysis_settings
 from backend.app.services.analysis_snapshot_service import record_snapshot
@@ -1757,16 +1758,11 @@ def _sequential_analysis(
             f"used {analysed_tau}, the most it applies to this metric."
         )
 
-    # Calculate duration
-    actual_days = 0
-    if experiment.start_date:
-        delta = (
-            datetime.now(timezone.utc)
-            - experiment.start_date.replace(tzinfo=timezone.utc)
-            if experiment.start_date.tzinfo is None
-            else datetime.now(timezone.utc) - experiment.start_date
-        )
-        actual_days = max(0, delta.days)
+    # The whole days from the start to now, or to the end date once it has
+    # passed, as the results' summary.duration_days counts them, so an ended
+    # experiment is not read as running long (#2627); 0 without a start.
+    days = days_run(experiment, datetime.now(timezone.utc))
+    actual_days = 0 if days is None else days
 
     # Run sequential analysis
     service = SequentialTestingService()
