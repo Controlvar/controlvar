@@ -34,7 +34,8 @@ SCANNED = ("backend/app", "backend/lambda", "backend/scripts")
 #: core -> module crossing for ``backend/tests/smoke/test_core_boundary.py``.
 MODULES_APP = "/".join(("modules", "backend", "app"))
 SUFFIXES = {".py", ".json", ".sql"}
-#: The only files that name the table, the column or the model.
+#: The only files that name the table, the column or the model, and the
+#: revisions that change the table.
 ALLOWED = {
     "backend/app/models/library_metric.py",
     "backend/app/models/experiment.py",
@@ -48,6 +49,10 @@ ALLOWED = {
     "backend/app/api/v1/endpoints/metric_library.py",
     "backend/app/services/experiment_service.py",
     "backend/app/services/audit_service.py",
+    # #2599's revision, which adds four columns and three checks to
+    # library_metrics.
+    "backend/app/db/migrations/versions/"
+    "t2599_metric_kinds_delay_lookback_and_activation_event.py",
 }
 #: Files a reader would most likely be added to, which the scan must read: the
 #: results routes (``/results`` and the experiment's own results routes) and,

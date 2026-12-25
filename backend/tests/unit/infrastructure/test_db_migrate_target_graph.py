@@ -48,11 +48,12 @@ pytestmark = pytest.mark.skipif(
 #: ``t1934_metric_window`` (#1934), ``t2013_flag_approvals`` (#2013),
 #: ``t2014_flag_prerequisites`` (#2014), ``t1932_experiment_coverage``
 #: (#1932), ``t2218_guardrails`` (#2218), ``t2217_alert_hooks`` (#2217),
-#: ``t2213_metric_library`` (#2213) or ``t2598_decision_criteria`` (#2598) it
-#: undoes those too, as the documents now say; ``t2213_metric_library``
-#: (#2598, the self-hosting page's command for undoing
-#: ``t2598_decision_criteria`` alone), ``t2217_alert_hooks`` (#2213, the same
-#: for ``t2213_metric_library``), ``t2218_guardrails`` (#2217, the
+#: ``t2213_metric_library`` (#2213), ``t2598_decision_criteria`` (#2598) or
+#: ``t2599_metric_kinds`` (#2599) it undoes those too, as the documents now
+#: say; ``t2598_decision_criteria`` (#2599, the self-hosting page's command
+#: for undoing ``t2599_metric_kinds`` alone), ``t2213_metric_library``
+#: (#2598, the same for ``t2598_decision_criteria``), ``t2217_alert_hooks``
+#: (#2213, the same for ``t2213_metric_library``), ``t2218_guardrails`` (#2217, the
 #: same for ``t2217_alert_hooks``),
 #: ``t1932_experiment_coverage`` (#2218, the same for ``t2218_guardrails``),
 #: ``t2014_flag_prerequisites`` (#1932, the same for
@@ -75,20 +76,28 @@ pytestmark = pytest.mark.skipif(
 #: the documents that name a target must say what the downgrades it runs drop
 #: (``test_documented_downgrade_targets.py``).
 NAMED_DOWNGRADES = {
-    "t2213_metric_library": ["t2598_decision_criteria"],
-    "t2217_alert_hooks": ["t2598_decision_criteria", "t2213_metric_library"],
+    "t2598_decision_criteria": ["t2599_metric_kinds"],
+    "t2213_metric_library": ["t2599_metric_kinds", "t2598_decision_criteria"],
+    "t2217_alert_hooks": [
+        "t2599_metric_kinds",
+        "t2598_decision_criteria",
+        "t2213_metric_library",
+    ],
     "t2218_guardrails": [
+        "t2599_metric_kinds",
         "t2598_decision_criteria",
         "t2213_metric_library",
         "t2217_alert_hooks",
     ],
     "t1932_experiment_coverage": [
+        "t2599_metric_kinds",
         "t2598_decision_criteria",
         "t2213_metric_library",
         "t2217_alert_hooks",
         "t2218_guardrails",
     ],
     "t2014_flag_prerequisites": [
+        "t2599_metric_kinds",
         "t2598_decision_criteria",
         "t2213_metric_library",
         "t2217_alert_hooks",
@@ -96,6 +105,7 @@ NAMED_DOWNGRADES = {
         "t1932_experiment_coverage",
     ],
     "t2013_flag_approvals": [
+        "t2599_metric_kinds",
         "t2598_decision_criteria",
         "t2213_metric_library",
         "t2217_alert_hooks",
@@ -104,6 +114,7 @@ NAMED_DOWNGRADES = {
         "t2014_flag_prerequisites",
     ],
     "t1934_metric_window": [
+        "t2599_metric_kinds",
         "t2598_decision_criteria",
         "t2213_metric_library",
         "t2217_alert_hooks",
@@ -113,6 +124,7 @@ NAMED_DOWNGRADES = {
         "t2013_flag_approvals",
     ],
     "t2012_flag_split": [
+        "t2599_metric_kinds",
         "t2598_decision_criteria",
         "t2213_metric_library",
         "t2217_alert_hooks",
@@ -123,6 +135,7 @@ NAMED_DOWNGRADES = {
         "t1934_metric_window",
     ],
     "t2011_flag_environments": [
+        "t2599_metric_kinds",
         "t2598_decision_criteria",
         "t2213_metric_library",
         "t2217_alert_hooks",
@@ -134,6 +147,7 @@ NAMED_DOWNGRADES = {
         "t2012_flag_split",
     ],
     "t449_identity_aliases": [
+        "t2599_metric_kinds",
         "t2598_decision_criteria",
         "t2213_metric_library",
         "t2217_alert_hooks",
@@ -146,6 +160,7 @@ NAMED_DOWNGRADES = {
         "t2011_flag_environments",
     ],
     "t1812_user_totp": [
+        "t2599_metric_kinds",
         "t2598_decision_criteria",
         "t2213_metric_library",
         "t2217_alert_hooks",
@@ -159,6 +174,7 @@ NAMED_DOWNGRADES = {
         "t449_identity_aliases",
     ],
     "4955571d232c": [
+        "t2599_metric_kinds",
         "t2598_decision_criteria",
         "t2213_metric_library",
         "t2217_alert_hooks",
@@ -173,6 +189,7 @@ NAMED_DOWNGRADES = {
         "t1812_user_totp",
     ],
     "c448_balance_within": [
+        "t2599_metric_kinds",
         "t2598_decision_criteria",
         "t2213_metric_library",
         "t2217_alert_hooks",
@@ -188,6 +205,7 @@ NAMED_DOWNGRADES = {
         "4955571d232c",
     ],
     "7b6b4b4fe246": [
+        "t2599_metric_kinds",
         "t2598_decision_criteria",
         "t2213_metric_library",
         "t2217_alert_hooks",
@@ -207,6 +225,7 @@ NAMED_DOWNGRADES = {
     # on", "Going one further", "Going further", "Going further still",
     # "Further again" and "Further still".
     "85dd4796bb8b": [
+        "t2599_metric_kinds",
         "t2598_decision_criteria",
         "t2213_metric_library",
         "t2217_alert_hooks",
@@ -224,6 +243,7 @@ NAMED_DOWNGRADES = {
         "7b6b4b4fe246",
     ],
     "607c51a59bf5": [
+        "t2599_metric_kinds",
         "t2598_decision_criteria",
         "t2213_metric_library",
         "t2217_alert_hooks",
@@ -242,6 +262,7 @@ NAMED_DOWNGRADES = {
         "85dd4796bb8b",
     ],
     "4c2c09a2b3e8": [
+        "t2599_metric_kinds",
         "t2598_decision_criteria",
         "t2213_metric_library",
         "t2217_alert_hooks",
@@ -261,6 +282,7 @@ NAMED_DOWNGRADES = {
         "607c51a59bf5",
     ],
     "37dcb2969766": [
+        "t2599_metric_kinds",
         "t2598_decision_criteria",
         "t2213_metric_library",
         "t2217_alert_hooks",
@@ -281,6 +303,7 @@ NAMED_DOWNGRADES = {
         "4c2c09a2b3e8",
     ],
     "d29a479daafe": [
+        "t2599_metric_kinds",
         "t2598_decision_criteria",
         "t2213_metric_library",
         "t2217_alert_hooks",
@@ -302,6 +325,7 @@ NAMED_DOWNGRADES = {
         "37dcb2969766",
     ],
     "806901fb7735": [
+        "t2599_metric_kinds",
         "t2598_decision_criteria",
         "t2213_metric_library",
         "t2217_alert_hooks",
@@ -324,6 +348,7 @@ NAMED_DOWNGRADES = {
         "d29a479daafe",
     ],
     "1ab99332f0ba": [
+        "t2599_metric_kinds",
         "t2598_decision_criteria",
         "t2213_metric_library",
         "t2217_alert_hooks",
@@ -514,10 +539,10 @@ def test_the_branch_point_also_unapplies_the_modules_branch():
     """Backs the help text: "a core id at or below a7b8c9d0e1f2 also unapplies
     the modules branch"."""
     plan = _downgrade_plan(_script(), BRANCH_POINT)
-    # The twenty-seven core revisions above it (through
-    # t2598_decision_criteria, #2598) and the modules branch's seven (through
+    # The twenty-eight core revisions above it (through
+    # t2599_metric_kinds, #2599) and the modules branch's seven (through
     # modules_0007_sso_client_secret).
-    assert len(plan) == 34, plan
+    assert len(plan) == 35, plan
     assert [r for r in plan if r.startswith(MODULES_PREFIX)] == [
         "modules_0007_sso_client_secret",
         "modules_0006_saml_requests",

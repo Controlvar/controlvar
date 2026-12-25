@@ -32,14 +32,16 @@ _UNIQUE_VIOLATION = "23505"
 #: "checkout" are two names.
 NAME_UNIQUE_CONSTRAINT = "mutual_exclusion_groups_name_key"
 
-#: An experiment's decision criteria and its recorded decision (#2598), left
-#: out of the experiment rows an assignment loads here to place a new user in
-#: a group, as ``assignment_service.WITHOUT_DECISION_COLUMNS`` leaves them out
-#: of the rest of the assignment and tracking paths (the same two options,
-#: written out again: that module imports this one).
+#: An experiment's decision criteria and its recorded decision (#2598), and
+#: its activation event (#2599), left out of the experiment rows an assignment
+#: loads here to place a new user in a group, as
+#: ``assignment_service.WITHOUT_DECISION_COLUMNS`` leaves them out of the rest
+#: of the assignment and tracking paths (the same options, written out again:
+#: that module imports this one).
 _WITHOUT_DECISION_COLUMNS = (
     defer(Experiment.decision_criteria, raiseload=True),
     defer(Experiment.decision_record, raiseload=True),
+    defer(Experiment.activation_event_name, raiseload=True),
 )
 
 

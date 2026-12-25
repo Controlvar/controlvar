@@ -249,9 +249,12 @@ NOT_COPIED = {
 # change copies it, and moves it to ``CLONED_ANALYSIS_FIELDS``, where an
 # analysis setting is deep-copied.
 # ``test_the_decision_criteria_are_only_ever_copied`` holds that it can go
-# nowhere else: never ``NOT_COPIED``, and never ``COPIED_ELSEWHERE``.
+# nowhere else: never ``NOT_COPIED``, and never ``COPIED_ELSEWHERE``. #2599's
+# activation event likewise: a clone counts the same users as its source
+# (``test_the_activation_event_is_only_ever_copied``).
 NOT_SET_YET = {
     "decision_criteria": "no request sets it yet; a clone is to copy it (#2598)",
+    "activation_event_name": "no request sets it yet; a clone is to copy it (#2599)",
 }
 
 
@@ -314,6 +317,25 @@ def test_the_decision_criteria_are_only_ever_copied():
             ("CLONED_ANALYSIS_FIELDS", CLONED_ANALYSIS_FIELDS),
         )
         if "decision_criteria" in home
+    ]
+    assert len(homes) == 1, homes
+
+
+@pytest.mark.regression
+def test_the_activation_event_is_only_ever_copied():
+    """#2599: a clone counts the same users as its source, so its activation
+    event is copied. It is in ``NOT_SET_YET`` while no request can set it,
+    and then in ``CLONED_ANALYSIS_FIELDS``; never not copied, nor copied
+    outside that list."""
+    assert "activation_event_name" not in NOT_COPIED
+    assert "activation_event_name" not in COPIED_ELSEWHERE
+    homes = [
+        name
+        for name, home in (
+            ("NOT_SET_YET", NOT_SET_YET),
+            ("CLONED_ANALYSIS_FIELDS", CLONED_ANALYSIS_FIELDS),
+        )
+        if "activation_event_name" in home
     ]
     assert len(homes) == 1, homes
 

@@ -21,7 +21,7 @@ the modules head), in each profile, and run the documented commands. Then:
    schema; what it creates stores NULL in both, and what is stored stays
    through its changes;
 4. the previous release's ``bootstrap`` and ``alembic upgrade heads`` refuse a
-   database at this release's heads, name this revision, and tell nobody to
+   database this revision migrated, name this revision, and tell nobody to
    remove a row of ``alembic_version``; nothing is recorded or changed;
 5. the statements each direction runs, captured online: the upgrade's two
    ALTERs straight between the bound and the reset, the downgrade's two; and
@@ -47,7 +47,8 @@ the modules head), in each profile, and run the documented commands. Then:
    a mutual exclusion group), event tracking (one event, a batch), flag
    evaluation and the ruleset are still answered, whether the run undoes this
    revision alone or ``t2213_metric_library`` too;
-10. ``alembic heads`` names exactly this revision and the modules head.
+10. ``alembic heads`` names exactly the tree's core head (since #2599,
+    ``t2599_metric_kinds``) and the modules head.
 """
 
 from __future__ import annotations
@@ -68,6 +69,9 @@ from backend.tests.integration.database.decision_criteria_tree import (
     without_the_decision_columns,
 )
 from backend.tests.integration.database.lock_capture import until_the_pid_waits
+from backend.tests.integration.database.metric_kinds_tree import (
+    without_the_metric_kinds,
+)
 from backend.tests.integration.database.test_flag_environments_migration import (
     _captured,
     _columns,
@@ -111,11 +115,19 @@ PARENT = "t2213_metric_library"
 #: downgrade first, then the parent's.
 BELOW_THE_PARENT = "t2217_alert_hooks"
 #: The core head of this tree.
-CORE_HEAD = "t2598_decision_criteria"
+CORE_HEAD = "t2599_metric_kinds"
 MODULES_HEAD = tree_profiles.MODULES_HEAD
 #: 0.53.0's entry in the lock map: its start heads, 0.52.0's, and the
 #: revisions one run of it applies.
 RELEASE = release("0.53.0")
+#: The revision after this one in 0.53.0's run (#2599): ``upgrade heads`` runs
+#: it next, and what it adds is dropped at the start with this revision's.
+LATER = "t2599_metric_kinds"
+#: What ``t2599_metric_kinds`` adds to ``metrics`` and to ``library_metrics``
+#: (its checks go with the columns); its column on ``experiments`` is not one
+#: of 0.52.0's, so the start drops it with this revision's.
+LATER_METRIC_COLUMNS = ("kind", "definition", "delay_hours", "lookback_hours")
+LATER_EXPERIMENT_COLUMN = "activation_event_name"
 
 PARENT_ROWS = {CORE: {PARENT}, FULL: {PARENT, MODULES_HEAD}}
 BELOW_THE_PARENT_ROWS = {
@@ -186,13 +198,16 @@ def _decisions(engine, schema: str) -> dict:
 
 
 def _stored(engine, schema: str) -> list[str]:
-    """Every row of ``experiments``, every column but the two, as JSON text."""
+    """Every row of ``experiments``, every column but the two and the
+    activation event that ``t2599_metric_kinds`` adds after them in the same
+    run (its own test holds that column), as JSON text."""
     with engine.connect() as conn:
         return sorted(
             json.dumps(row, sort_keys=True)
             for row in conn.execute(
                 text(
                     f"SELECT to_jsonb(e) - '{CRITERIA}' - '{RECORD}' "
+                    f"- '{LATER_EXPERIMENT_COLUMN}' "
                     f'FROM "{schema}".{TABLE} e'
                 )
             ).scalars()
@@ -286,19 +301,29 @@ COLUMNS_AT_THE_START = frozenset(
 def _to_the_start(engine, profile, schema) -> None:
     """Turn a bootstrapped *schema* into what 0.52.0 left: ``experiments``
     with 0.52.0's columns and no other, 0.53.0's start heads."""
-    assert set(RELEASE.declared) == {REVISION}, (
+    assert set(RELEASE.declared) == {REVISION, LATER}, (
         f"0.53.0's run now applies {sorted(RELEASE.declared)}: drop what each of "
         "them adds, here, before the start is stamped"
     )
     assert PARENT in RELEASE.start_heads
     assert len(COLUMNS_AT_THE_START) == 34
     assert not set(COLUMNS) & COLUMNS_AT_THE_START
+    assert LATER_EXPERIMENT_COLUMN not in COLUMNS_AT_THE_START
     present = {row[0] for row in _columns(engine, schema, TABLE)}
     with engine.begin() as conn:
         for column in sorted(present - COLUMNS_AT_THE_START):
             conn.execute(
                 text(f'ALTER TABLE "{schema}".{TABLE} DROP COLUMN IF EXISTS {column}')
             )
+        # ``t2599_metric_kinds``' columns on the two metric tables, which the
+        # same run adds after this revision; their checks go with them.
+        for table in ("metrics", "library_metrics"):
+            for column in LATER_METRIC_COLUMNS:
+                conn.execute(
+                    text(
+                        f'ALTER TABLE "{schema}".{table} DROP COLUMN IF EXISTS {column}'
+                    )
+                )
     _stamp(engine, schema, _start_rows(profile))
     assert {row[0] for row in _columns(engine, schema, TABLE)} == COLUMNS_AT_THE_START
     assert _decision_columns(engine, schema) == {}
@@ -395,7 +420,8 @@ def test_an_earlier_database_gains_both_columns_and_no_data(
 ):
     """Existing experiments are unchanged: both columns are NULL on each, every
     other column of every row is what it was, and autogenerate finds nothing to
-    add. Only this revision runs."""
+    add. This revision runs, and then ``t2599_metric_kinds``, the rest of
+    0.53.0's run."""
     tree = _at_the_start(test_db, profile, scratch_schema, tmp_path)
     keys = [
         _insert_experiment(test_db, scratch_schema, status=status)
@@ -408,7 +434,8 @@ def test_an_earlier_database_gains_both_columns_and_no_data(
     assert upgrade.returncode == 0, upgrade.stderr[-3000:]
     _report(profile, "after upgrade heads", test_db, scratch_schema)
     assert re.findall(r"Running upgrade (\S+) -> (\S+),", upgrade.stderr) == [
-        (PARENT, REVISION)
+        (PARENT, REVISION),
+        (REVISION, LATER),
     ]
     assert _rows(test_db, scratch_schema) == ROWS[profile]
     assert _decision_columns(test_db, scratch_schema) == dict.fromkeys(
@@ -450,14 +477,27 @@ def test_an_upgraded_database_and_a_bootstrapped_one_have_the_same_experiments_t
 # 3-4. The previous release on this schema
 # ---------------------------------------------------------------------------
 def _previous_release(profile: str, tmp_path) -> Path:
-    """Release N-1: a copy of this tree without the revision and the two
-    columns."""
+    """Release N-1, 0.52.0: a copy of this tree without the revision and the
+    two columns, and without ``t2599_metric_kinds`` and its columns, which
+    0.53.0 adds after them."""
     destination = tmp_path / "release-n-minus-1"
     if profile == FULL:
         tree = tree_profiles.full_tree(destination)
     else:
         tree = tree_profiles.core_tree(destination)
+    without_the_metric_kinds(tree)
     without_the_decision_columns(tree)
+    return tree
+
+
+def _upgraded_to_this_revision(test_db, profile, schema, tmp_path):
+    """A schema that 0.53.0's start upgraded to this revision and no further:
+    ``alembic_version`` names this revision, as the previous release is to
+    find it."""
+    tree = _at_the_start(test_db, profile, schema, tmp_path)
+    upgrade = tree_profiles.alembic(tree, schema, "upgrade", REVISION)
+    assert upgrade.returncode == 0, upgrade.stderr[-3000:]
+    assert _rows(test_db, schema) == REVISION_ROWS[profile]
     return tree
 
 
@@ -571,8 +611,10 @@ def test_the_previous_release_refuses_to_migrate_this_database_and_names_the_rev
     its bootstrap and its raw ``alembic upgrade heads`` each exit non-zero,
     name this revision as one it has no file for, say to leave
     ``alembic_version`` as it is, and advise removing no row. Nothing is
-    recorded or changed."""
-    _at_head(test_db, profile, UPGRADED, scratch_schema, tmp_path)
+    recorded or changed. The database is at this revision, so that it is this
+    revision the refusal names (``test_metric_kinds_migration.py`` holds the
+    same for the next one)."""
+    _upgraded_to_this_revision(test_db, profile, scratch_schema, tmp_path)
     key = _insert_experiment(test_db, scratch_schema)
     _set_decisions(test_db, scratch_schema, key)
     release_n_minus_1 = _previous_release(profile, tmp_path)
@@ -1326,6 +1368,6 @@ def test_alembic_heads_are_this_revision_and_the_modules_head(profile, tmp_path)
 
 @pytest.mark.regression
 def test_the_tree_pins_this_revision_as_the_core_head():
-    assert tree_profiles.CORE_HEAD == CORE_HEAD == REVISION
+    assert tree_profiles.CORE_HEAD == CORE_HEAD
     assert re.fullmatch(r"[a-z0-9_]{1,32}", REVISION)
     assert RELEASE.declared[REVISION] == 0.5

@@ -91,7 +91,8 @@ docker compose exec api python -m alembic -c backend/app/db/alembic.ini history
 Output, for example:
 
 ```text
-t2213_metric_library -> t2598_decision_criteria (head), Decision criteria: how each experiment is judged, and the decision recorded on it
+t2598_decision_criteria -> t2599_metric_kinds (head), Metric kinds: a kind, definition, delay and lookback per metric, and an activation event
+t2213_metric_library -> t2598_decision_criteria, Decision criteria: how each experiment is judged, and the decision recorded on it
 t2217_alert_hooks -> t2213_metric_library, Metric library: the library_metrics table, and each metric's link to one
 t2218_guardrails -> t2217_alert_hooks, Alert hooks: the table through which an outside alert rolls flags back
 t1932_experiment_coverage -> t2218_guardrails, Guardrails: the table of harm thresholds on experiment metrics and rollout schedules
@@ -130,7 +131,7 @@ docker compose exec api python -m alembic -c backend/app/db/alembic.ini current
 Output, for a full install (a core install prints the first line only):
 
 ```text
-t2598_decision_criteria (head)
+t2599_metric_kinds (head)
 modules_0007_sso_client_secret (head)
 ```
 
@@ -576,10 +577,16 @@ drops `metrics.library_metric_id` and the table `library_metrics`: every
 metric's link to a library metric and every library metric (see
 [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
 
-Past `t2598_decision_criteria` it first runs that revision's downgrade,
+Past `t2598_decision_criteria` it also runs that revision's downgrade,
 which drops `experiments.decision_criteria` and `experiments.decision_record`:
 every experiment's decision criteria and every recorded decision (see
 [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
+
+Past `t2599_metric_kinds` it first runs that revision's downgrade, which
+drops `experiments.activation_event_name` and the `kind`, `definition`,
+`delay_hours` and `lookback_hours` of `metrics` and `library_metrics`: every
+experiment's activation event and every metric's and library metric's kind,
+definition, delay and lookback (see [`t2599_metric_kinds`](#t2599_metric_kinds-adds-metric-kinds-windows-and-an-activation-event)).
 
 ### `d29a479daafe` records who each global holdout covers
 
@@ -710,10 +717,16 @@ From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
-From a release that carries `t2598_decision_criteria`, it first runs that
+From a release that carries `t2598_decision_criteria`, it also runs that
 revision's downgrade, which drops `experiments.decision_criteria` and
 `experiments.decision_record`, every experiment's decision criteria and every
 recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
+From a release that carries `t2599_metric_kinds`, it first runs that
+revision's downgrade, which drops `experiments.activation_event_name` and the
+`kind`, `definition`, `delay_hours` and `lookback_hours` of `metrics` and
+`library_metrics`, every experiment's activation event and every metric's and
+library metric's kind, definition, delay and lookback (see
+[`t2599_metric_kinds`](#t2599_metric_kinds-adds-metric-kinds-windows-and-an-activation-event)).
 
 ### `4c2c09a2b3e8` keeps rollback records without a safety configuration
 
@@ -828,10 +841,16 @@ From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
-From a release that carries `t2598_decision_criteria`, it first runs that
+From a release that carries `t2598_decision_criteria`, it also runs that
 revision's downgrade, which drops `experiments.decision_criteria` and
 `experiments.decision_record`, every experiment's decision criteria and every
 recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
+From a release that carries `t2599_metric_kinds`, it first runs that
+revision's downgrade, which drops `experiments.activation_event_name` and the
+`kind`, `definition`, `delay_hours` and `lookback_hours` of `metrics` and
+`library_metrics`, every experiment's activation event and every metric's and
+library metric's kind, definition, delay and lookback (see
+[`t2599_metric_kinds`](#t2599_metric_kinds-adds-metric-kinds-windows-and-an-activation-event)).
 
 ### `85dd4796bb8b` stores an event sent again with its event_id once
 
@@ -943,10 +962,16 @@ From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
-From a release that carries `t2598_decision_criteria`, it first runs that
+From a release that carries `t2598_decision_criteria`, it also runs that
 revision's downgrade, which drops `experiments.decision_criteria` and
 `experiments.decision_record`, every experiment's decision criteria and every
 recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
+From a release that carries `t2599_metric_kinds`, it first runs that
+revision's downgrade, which drops `experiments.activation_event_name` and the
+`kind`, `definition`, `delay_hours` and `lookback_hours` of `metrics` and
+`library_metrics`, every experiment's activation event and every metric's and
+library metric's kind, definition, delay and lookback (see
+[`t2599_metric_kinds`](#t2599_metric_kinds-adds-metric-kinds-windows-and-an-activation-event)).
 
 On Helm, run the same command in an API pod with `kubectl exec`. Once the
 database is at the previous release's heads, start the previous release. The
@@ -1044,10 +1069,16 @@ From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
-From a release that carries `t2598_decision_criteria`, it first runs that
+From a release that carries `t2598_decision_criteria`, it also runs that
 revision's downgrade, which drops `experiments.decision_criteria` and
 `experiments.decision_record`, every experiment's decision criteria and every
 recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
+From a release that carries `t2599_metric_kinds`, it first runs that
+revision's downgrade, which drops `experiments.activation_event_name` and the
+`kind`, `definition`, `delay_hours` and `lookback_hours` of `metrics` and
+`library_metrics`, every experiment's activation event and every metric's and
+library metric's kind, definition, delay and lookback (see
+[`t2599_metric_kinds`](#t2599_metric_kinds-adds-metric-kinds-windows-and-an-activation-event)).
 
 On Helm, run the same command in an API pod with `kubectl exec`. The upgrade
 cannot be emitted as SQL (`--sql`).
@@ -1121,10 +1152,16 @@ From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
-From a release that carries `t2598_decision_criteria`, it first runs that
+From a release that carries `t2598_decision_criteria`, it also runs that
 revision's downgrade, which drops `experiments.decision_criteria` and
 `experiments.decision_record`, every experiment's decision criteria and every
 recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
+From a release that carries `t2599_metric_kinds`, it first runs that
+revision's downgrade, which drops `experiments.activation_event_name` and the
+`kind`, `definition`, `delay_hours` and `lookback_hours` of `metrics` and
+`library_metrics`, every experiment's activation event and every metric's and
+library metric's kind, definition, delay and lookback (see
+[`t2599_metric_kinds`](#t2599_metric_kinds-adds-metric-kinds-windows-and-an-activation-event)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1192,10 +1229,16 @@ From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
-From a release that carries `t2598_decision_criteria`, it first runs that
+From a release that carries `t2598_decision_criteria`, it also runs that
 revision's downgrade, which drops `experiments.decision_criteria` and
 `experiments.decision_record`, every experiment's decision criteria and every
 recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
+From a release that carries `t2599_metric_kinds`, it first runs that
+revision's downgrade, which drops `experiments.activation_event_name` and the
+`kind`, `definition`, `delay_hours` and `lookback_hours` of `metrics` and
+`library_metrics`, every experiment's activation event and every metric's and
+library metric's kind, definition, delay and lookback (see
+[`t2599_metric_kinds`](#t2599_metric_kinds-adds-metric-kinds-windows-and-an-activation-event)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1273,10 +1316,16 @@ From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
-From a release that carries `t2598_decision_criteria`, it first runs that
+From a release that carries `t2598_decision_criteria`, it also runs that
 revision's downgrade, which drops `experiments.decision_criteria` and
 `experiments.decision_record`, every experiment's decision criteria and every
 recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
+From a release that carries `t2599_metric_kinds`, it first runs that
+revision's downgrade, which drops `experiments.activation_event_name` and the
+`kind`, `definition`, `delay_hours` and `lookback_hours` of `metrics` and
+`library_metrics`, every experiment's activation event and every metric's and
+library metric's kind, definition, delay and lookback (see
+[`t2599_metric_kinds`](#t2599_metric_kinds-adds-metric-kinds-windows-and-an-activation-event)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1385,10 +1434,16 @@ From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
-From a release that carries `t2598_decision_criteria`, it first runs that
+From a release that carries `t2598_decision_criteria`, it also runs that
 revision's downgrade, which drops `experiments.decision_criteria` and
 `experiments.decision_record`, every experiment's decision criteria and every
 recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
+From a release that carries `t2599_metric_kinds`, it first runs that
+revision's downgrade, which drops `experiments.activation_event_name` and the
+`kind`, `definition`, `delay_hours` and `lookback_hours` of `metrics` and
+`library_metrics`, every experiment's activation event and every metric's and
+library metric's kind, definition, delay and lookback (see
+[`t2599_metric_kinds`](#t2599_metric_kinds-adds-metric-kinds-windows-and-an-activation-event)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1482,10 +1537,16 @@ From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
-From a release that carries `t2598_decision_criteria`, it first runs that
+From a release that carries `t2598_decision_criteria`, it also runs that
 revision's downgrade, which drops `experiments.decision_criteria` and
 `experiments.decision_record`, every experiment's decision criteria and every
 recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
+From a release that carries `t2599_metric_kinds`, it first runs that
+revision's downgrade, which drops `experiments.activation_event_name` and the
+`kind`, `definition`, `delay_hours` and `lookback_hours` of `metrics` and
+`library_metrics`, every experiment's activation event and every metric's and
+library metric's kind, definition, delay and lookback (see
+[`t2599_metric_kinds`](#t2599_metric_kinds-adds-metric-kinds-windows-and-an-activation-event)).
 
 A downgrade that also undoes `t2011_flag_environments` is one run. It holds
 `feature_flags` while it waits for `api_keys`, and an SDK request reads
@@ -1567,10 +1628,16 @@ From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
-From a release that carries `t2598_decision_criteria`, it first runs that
+From a release that carries `t2598_decision_criteria`, it also runs that
 revision's downgrade, which drops `experiments.decision_criteria` and
 `experiments.decision_record`, every experiment's decision criteria and every
 recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
+From a release that carries `t2599_metric_kinds`, it first runs that
+revision's downgrade, which drops `experiments.activation_event_name` and the
+`kind`, `definition`, `delay_hours` and `lookback_hours` of `metrics` and
+`library_metrics`, every experiment's activation event and every metric's and
+library metric's kind, definition, delay and lookback (see
+[`t2599_metric_kinds`](#t2599_metric_kinds-adds-metric-kinds-windows-and-an-activation-event)).
 
 A downgrade that also undoes `t2012_flag_split` is one run: while that revision
 refuses, nothing of either is changed, and the windows stay.
@@ -1658,10 +1725,16 @@ From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
-From a release that carries `t2598_decision_criteria`, it first runs that
+From a release that carries `t2598_decision_criteria`, it also runs that
 revision's downgrade, which drops `experiments.decision_criteria` and
 `experiments.decision_record`, every experiment's decision criteria and every
 recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
+From a release that carries `t2599_metric_kinds`, it first runs that
+revision's downgrade, which drops `experiments.activation_event_name` and the
+`kind`, `definition`, `delay_hours` and `lookback_hours` of `metrics` and
+`library_metrics`, every experiment's activation event and every metric's and
+library metric's kind, definition, delay and lookback (see
+[`t2599_metric_kinds`](#t2599_metric_kinds-adds-metric-kinds-windows-and-an-activation-event)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1726,10 +1799,16 @@ From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
-From a release that carries `t2598_decision_criteria`, it first runs that
+From a release that carries `t2598_decision_criteria`, it also runs that
 revision's downgrade, which drops `experiments.decision_criteria` and
 `experiments.decision_record`, every experiment's decision criteria and every
 recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
+From a release that carries `t2599_metric_kinds`, it first runs that
+revision's downgrade, which drops `experiments.activation_event_name` and the
+`kind`, `definition`, `delay_hours` and `lookback_hours` of `metrics` and
+`library_metrics`, every experiment's activation event and every metric's and
+library metric's kind, definition, delay and lookback (see
+[`t2599_metric_kinds`](#t2599_metric_kinds-adds-metric-kinds-windows-and-an-activation-event)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1792,10 +1871,16 @@ From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
-From a release that carries `t2598_decision_criteria`, it first runs that
+From a release that carries `t2598_decision_criteria`, it also runs that
 revision's downgrade, which drops `experiments.decision_criteria` and
 `experiments.decision_record`, every experiment's decision criteria and every
 recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
+From a release that carries `t2599_metric_kinds`, it first runs that
+revision's downgrade, which drops `experiments.activation_event_name` and the
+`kind`, `definition`, `delay_hours` and `lookback_hours` of `metrics` and
+`library_metrics`, every experiment's activation event and every metric's and
+library metric's kind, definition, delay and lookback (see
+[`t2599_metric_kinds`](#t2599_metric_kinds-adds-metric-kinds-windows-and-an-activation-event)).
 
 A downgrade that also undoes an earlier revision is one run. It takes
 `experiments` first and holds it until it commits, so assignment, event
@@ -1811,6 +1896,10 @@ come before those.
 From a release that carries `t2598_decision_criteria`, that revision takes
 `experiments` first, waiting at most 0.5 s for it, and holds it through all
 of them.
+From a release that carries `t2599_metric_kinds`, that revision takes
+`experiments` first instead, waiting at most 0.5 s for it, then waits at
+most 0.5 s for `metrics` and at most 0.25 s for `library_metrics`, and holds
+`experiments` through all of them.
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1887,10 +1976,16 @@ From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
-From a release that carries `t2598_decision_criteria`, it first runs that
+From a release that carries `t2598_decision_criteria`, it also runs that
 revision's downgrade, which drops `experiments.decision_criteria` and
 `experiments.decision_record`, every experiment's decision criteria and every
 recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
+From a release that carries `t2599_metric_kinds`, it first runs that
+revision's downgrade, which drops `experiments.activation_event_name` and the
+`kind`, `definition`, `delay_hours` and `lookback_hours` of `metrics` and
+`library_metrics`, every experiment's activation event and every metric's and
+library metric's kind, definition, delay and lookback (see
+[`t2599_metric_kinds`](#t2599_metric_kinds-adds-metric-kinds-windows-and-an-activation-event)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1921,10 +2016,16 @@ From a release that carries `t2213_metric_library`, it also runs that
 revision's downgrade, which drops `metrics.library_metric_id` and
 `library_metrics`, every metric's link to a library metric and every
 library metric (see [`t2213_metric_library`](#t2213_metric_library-adds-the-metric-library)).
-From a release that carries `t2598_decision_criteria`, it first runs that
+From a release that carries `t2598_decision_criteria`, it also runs that
 revision's downgrade, which drops `experiments.decision_criteria` and
 `experiments.decision_record`, every experiment's decision criteria and every
 recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
+From a release that carries `t2599_metric_kinds`, it first runs that
+revision's downgrade, which drops `experiments.activation_event_name` and the
+`kind`, `definition`, `delay_hours` and `lookback_hours` of `metrics` and
+`library_metrics`, every experiment's activation event and every metric's and
+library metric's kind, definition, delay and lookback (see
+[`t2599_metric_kinds`](#t2599_metric_kinds-adds-metric-kinds-windows-and-an-activation-event)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -1969,10 +2070,16 @@ direction can be emitted as SQL (`--sql`). This revision's own `down_revision`
 is `t2217_alert_hooks`, and, from a release that carries no later revision,
 `docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2217_alert_hooks`
 undoes this revision alone.
-From a release that carries `t2598_decision_criteria`, it first runs that
+From a release that carries `t2598_decision_criteria`, it also runs that
 revision's downgrade, which drops `experiments.decision_criteria` and
 `experiments.decision_record`, every experiment's decision criteria and every
 recorded decision (see [`t2598_decision_criteria`](#t2598_decision_criteria-adds-the-decision-criteria-columns)).
+From a release that carries `t2599_metric_kinds`, it first runs that
+revision's downgrade, which drops `experiments.activation_event_name` and the
+`kind`, `definition`, `delay_hours` and `lookback_hours` of `metrics` and
+`library_metrics`, every experiment's activation event and every metric's and
+library metric's kind, definition, delay and lookback (see
+[`t2599_metric_kinds`](#t2599_metric_kinds-adds-metric-kinds-windows-and-an-activation-event)).
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -2018,10 +2125,15 @@ changes keeps what is stored in them.
 
 This upgrade waits at most 0.5 s for the lock it needs on `experiments`,
 behind any session that has read that table and not ended its transaction,
-an assignment among them. Assignment and every other read of `experiments`
-may wait up to 0.5 s while it waits for that lock. A session that holds
-`experiments` for longer stops the upgrade, every revision of it, with
-nothing applied: run it again. A deadlock stops it the same way.
+an assignment among them. It then holds that lock until the upgrade commits,
+and 0.53.0's upgrade runs `t2599_metric_kinds` after it, whose waits for
+`metrics` and `library_metrics` come inside that hold: assignment and every
+other read of `experiments` may wait up to 1.25 s in all, 0.5 s while this
+revision waits for its lock and 0.75 s while `t2599_metric_kinds` waits for
+its two (see [`t2599_metric_kinds`](#t2599_metric_kinds-adds-metric-kinds-windows-and-an-activation-event)).
+A session that holds `experiments` for longer stops the upgrade, every
+revision of it, with nothing applied: run it again. A deadlock stops it the
+same way.
 
 **The downgrade drops both columns.** `t2598_decision_criteria`'s downgrade
 drops `experiments.decision_record`, every recorded decision, then
@@ -2030,14 +2142,25 @@ experiment stays. It does not refuse, and nothing restores them: an upgrade
 afterwards adds both columns empty. It waits at most 0.5 s for `experiments`;
 a lock that cannot be taken within its bound, or a deadlock, stops it with
 nothing changed, and it is run again. Neither direction can be emitted as SQL
-(`--sql`). This revision's own `down_revision` is `t2213_metric_library`, so
+(`--sql`). This revision's own `down_revision` is `t2213_metric_library`, and,
+from a release that carries no later revision,
 `docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2213_metric_library`
 undoes this revision alone.
+From a release that carries `t2599_metric_kinds`, it first runs that
+revision's downgrade, which drops `experiments.activation_event_name` and the
+`kind`, `definition`, `delay_hours` and `lookback_hours` of `metrics` and
+`library_metrics`, every experiment's activation event and every metric's and
+library metric's kind, definition, delay and lookback (see
+[`t2599_metric_kinds`](#t2599_metric_kinds-adds-metric-kinds-windows-and-an-activation-event)).
 
 A downgrade that also undoes an earlier revision is one run, and this
-revision's downgrade is its first step: it takes `experiments` and holds it
-until the run commits, so assignment, event tracking that names an experiment
-and the dashboard's experiment pages wait through every later wait of the run.
+revision's downgrade is its first step when the release carries no later
+revision: it takes `experiments` and holds it until the run commits, so
+assignment, event tracking that names an experiment and the dashboard's
+experiment pages wait through every later wait of the run. From a release that
+carries `t2599_metric_kinds`, that revision takes `experiments` first instead,
+waiting at most 0.5 s for it, then waits at most 0.5 s for `metrics` and at
+most 0.25 s for `library_metrics`, and holds `experiments` through all of them.
 
 On Helm, run the same command in an API pod with `kubectl exec`.
 
@@ -2058,6 +2181,86 @@ assignment (`POST /api/v1/tracking/split-url/assign`).
 `POST /api/v1/tracking/track`, `POST /api/v1/tracking/batch`,
 `GET /api/v1/feature-flags/evaluate/{key}` and `GET /api/v1/sdk/ruleset` are
 still answered. Start the previous release straight after the downgrade.
+
+### `t2599_metric_kinds` adds metric kinds, windows and an activation event
+
+This revision adds four columns to `metrics` and to `library_metrics`: `kind`
+(`varchar(20)`), what kind of metric it is, `definition` (`jsonb`), the events
+a metric of more than one event reads, and `delay_hours` and `lookback_hours`
+(`integer`), two windows in hours. It adds `activation_event_name`
+(`varchar(100)`) to `experiments`. None has a default or an index. Each of the
+two metric tables gets three checks: a delay is empty or a whole number of
+hours from 1 to 8760, a lookback likewise, and a lookback is never stored with
+a conversion window (`check_metric_delay`, `check_metric_lookback` and
+`check_metric_lookback_without_conversion_window` on `metrics`;
+`check_library_metric_delay`, `check_library_metric_lookback` and
+`check_library_metric_lookback_without_conversion_window` on
+`library_metrics`). No existing check changes, and `metric_type` gains no
+value. Nothing reads or writes any of the new columns yet: after the upgrade
+every one is empty on every row, and every experiment and metric is answered
+as before.
+
+The previous release, 0.52.0, runs against this schema unchanged: it names
+none of the columns, what it creates has none, and what it changes keeps what
+is stored in them.
+
+This upgrade waits for three locks, each with its own bound: at most 0.5 s for
+`experiments`, then at most 0.5 s for `metrics`, then at most 0.25 s for
+`library_metrics`, each behind any session that has read that table and not
+ended its transaction: 1.25 s in all. Its waits run inside
+`t2598_decision_criteria`'s hold: 0.53.0's upgrade runs that revision first, in
+the same transaction, and it keeps `experiments` until the upgrade commits, so
+there this revision waits for nothing on `experiments`. Assignment and every
+other read of `experiments` may wait up to 1.25 s in all: 0.5 s
+while `t2598_decision_criteria` waits for its lock, then 0.5 s while this
+revision waits for `metrics` and 0.25 s while it waits for `library_metrics`.
+From a database already at `t2598_decision_criteria`, the most is the same
+1.25 s. A session that holds any of the three tables for longer stops the
+upgrade, every revision of it, `t2598_decision_criteria` among them, with
+nothing applied: run it again. A deadlock stops it the same way.
+
+**The downgrade drops every column it added.** `t2599_metric_kinds`'s
+downgrade drops `experiments.activation_event_name`, every experiment's
+activation event, then `lookback_hours`, `delay_hours`, `definition` and
+`kind` from `metrics` and from `library_metrics`, with the three checks on
+each, every metric's and library metric's lookback, delay, definition and
+kind. Every experiment, metric and library metric stays. It does not refuse,
+and nothing restores them: an upgrade afterwards adds every column empty. It
+waits at most 0.5 s for `experiments`, then at most 0.5 s for `metrics`, then
+at most 0.25 s for `library_metrics`; a lock that cannot be taken within its
+bound, or a deadlock, stops it with nothing changed, and it is run again.
+Neither direction can be emitted as SQL (`--sql`). This revision's own
+`down_revision` is `t2598_decision_criteria`, so
+`docker compose exec api python -m alembic -c backend/app/db/alembic.ini downgrade t2598_decision_criteria`
+undoes this revision alone.
+
+A downgrade that also undoes an earlier revision is one run, and this
+revision's downgrade is its first step: it takes `experiments` and holds it
+until the run commits, so assignment, event tracking that names an experiment
+and the dashboard's experiment pages wait through every later wait of the run.
+
+On Helm, run the same command in an API pod with `kubectl exec`.
+
+Downgrading the database first, with this release still running, is the only
+order under Docker Compose and Helm
+([An Older Image Against a Newer Database](#an-older-image-against-a-newer-database)).
+Once the downgrade has committed, plan for every request that reads an
+experiment, a metric or a library metric to answer `500` until the API is
+rolled back: this release answers `500` to the experiment list, to reading,
+creating, changing, pausing or cloning an experiment, to computing its results
+through `GET /api/v1/results/{experiment_id}` or
+`GET /api/v1/experiments/{experiment_id}/results` (do not count on a cached
+answer), to a user's assignments (`GET /api/v1/tracking/assignments/{user_id}`),
+to an error report that names an experiment (`POST /api/v1/tracking/errors`
+with an `experiment_key`) and, in a full-profile image, to split URL
+assignment (`POST /api/v1/tracking/split-url/assign`). The metric library's
+routes answer `500` too.
+`POST /api/v1/tracking/assign`, `POST /api/v1/tracking/assign/batch`,
+`POST /api/v1/tracking/track`, `POST /api/v1/tracking/batch`,
+`GET /api/v1/feature-flags/evaluate/{key}` and `GET /api/v1/sdk/ruleset` are
+still answered. Nothing in this release writes the new columns, so the
+downgrade loses only what was stored in them some other way. Start the
+previous release straight after the downgrade.
 
 Roll back to a specific revision:
 

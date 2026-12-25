@@ -446,14 +446,35 @@ def test_a_metric_s_library_link_is_hashed_only_when_set():
     ids=["variant", "metric"],
 )
 def test_every_row_column_is_classified_for_the_etag(model, columns):
-    """A new variant or metric column fails here until it joins the etag or
-    is named as one that is not part of a design."""
+    """A new variant or metric column fails here until it joins the etag, is
+    named as one that is not part of a design, or, while no request can set
+    it, is named in ``NOT_HASHED_YET``."""
     table = {column.name for column in model.__table__.columns}
-    classified = set(columns) | visual.NOT_DESIGN_ROW_COLUMNS
+    not_yet = NOT_HASHED_YET.get(model, set())
+    classified = set(columns) | visual.NOT_DESIGN_ROW_COLUMNS | not_yet
     assert table - classified == set(), "classify these columns for the etag"
     assert classified - table == set(), "these are not columns"
     assert set(columns) & visual.NOT_DESIGN_ROW_COLUMNS == set()
+    assert not_yet & (set(columns) | visual.NOT_DESIGN_ROW_COLUMNS) == set()
     assert len(set(columns)) == len(columns)
+
+
+#: Row columns that are part of a metric's design but that no request can set
+#: yet, so the etag does not hash them yet: #2599's kind, definition, delay and
+#: lookback. ``test_a_column_not_hashed_yet_is_no_field_a_write_sets`` fails
+#: the day ``MetricBase`` takes one; that change hashes it when set
+#: (``DESIGN_METRIC_COLUMNS_WHEN_SET``), so a design whose metrics have none
+#: keeps its etag.
+NOT_HASHED_YET = {Metric: {"kind", "definition", "delay_hours", "lookback_hours"}}
+
+
+@pytest.mark.regression
+def test_a_column_not_hashed_yet_is_no_field_a_write_sets():
+    for model, columns in NOT_HASHED_YET.items():
+        table = {column.name for column in model.__table__.columns}
+        assert columns <= table, sorted(columns - table)
+    sent = sorted(NOT_HASHED_YET[Metric] & set(MetricBase.model_fields))
+    assert sent == [], f"a write sets it now, so the etag must hash it: {sent}"
 
 
 @pytest.mark.parametrize(
@@ -510,6 +531,9 @@ NOT_DESIGN = {
     # the decision recorded once results are in. Nothing writes either yet.
     "decision_criteria": "analysis",
     "decision_record": "a result",
+    # #2599: which users the results count (from their activation event),
+    # like the decision criteria above. Nothing writes it yet.
+    "activation_event_name": "analysis",
 }
 
 

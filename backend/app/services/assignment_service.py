@@ -66,12 +66,15 @@ LAZY_VARIANTS_WITHOUT_VISUAL_CHANGES = defaultload(Experiment.variants).defer(
 #: run the statements they ran before the two columns existed, and they still
 #: answer while this release meets a database downgraded below the revision
 #: that adds them. ``raiseload``: a read of either on those paths raises
-#: instead of loading it. ``mutual_exclusion_service`` writes the same two
+#: instead of loading it. ``mutual_exclusion_service`` writes the same
 #: options for the rows it loads for an assignment (it cannot import them from
-#: here: this module imports it).
+#: here: this module imports it). #2599's activation event, which no
+#: assignment or event reads either, is left out the same way, so those paths
+#: still answer on a database downgraded below ``t2599_metric_kinds``.
 WITHOUT_DECISION_COLUMNS = (
     defer(Experiment.decision_criteria, raiseload=True),
     defer(Experiment.decision_record, raiseload=True),
+    defer(Experiment.activation_event_name, raiseload=True),
 )
 
 # Eligibility reasons returned by ``assign_user`` / ``check_eligibility``.

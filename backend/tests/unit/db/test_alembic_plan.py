@@ -46,11 +46,14 @@ CORE_VERSIONS = REPO_ROOT / "backend" / "app" / "db" / "migrations" / "versions"
 
 pytestmark = pytest.mark.unit
 
-#: The core chain's head: each experiment's decision criteria and recorded
-#: decision (#2598).
-CORE_HEAD = "t2598_decision_criteria"
-#: The metric library's table, and each metric's link to one (#2213), the
+#: The core chain's head: each metric's kind, definition, delay and lookback,
+#: and each experiment's activation event (#2599).
+CORE_HEAD = "t2599_metric_kinds"
+#: Each experiment's decision criteria and recorded decision (#2598), the
 #: revision before it.
+DECISION_CRITERIA = "t2598_decision_criteria"
+#: The metric library's table, and each metric's link to one (#2213), the
+#: revision before that.
 METRIC_LIBRARY = "t2213_metric_library"
 #: The alert hooks table (#2217), the revision before that.
 ALERT_HOOKS = "t2217_alert_hooks"
@@ -213,6 +216,7 @@ CORE_PLAN = [
     GUARDRAILS,
     ALERT_HOOKS,
     METRIC_LIBRARY,
+    DECISION_CRITERIA,
     CORE_HEAD,
 ]
 
@@ -221,7 +225,7 @@ CORE_PLAN = [
 #: whole reason the edge exists, and before the core marker and everything the
 #: core chain adds after it.
 FULL_PLAN = [
-    *CORE_PLAN[:-27],
+    *CORE_PLAN[:-28],
     *MODULES_BRANCH_PLAN,
     CORE_MARKER,
     SDK_COUNTERS,
@@ -249,6 +253,7 @@ FULL_PLAN = [
     GUARDRAILS,
     ALERT_HOOKS,
     METRIC_LIBRARY,
+    DECISION_CRITERIA,
     CORE_HEAD,
 ]
 
@@ -398,9 +403,9 @@ def test_unapplying_the_branch_is_one_revision_and_modules_at_base_is_all_of_the
     assert _downgrade_plan(script, UNAPPLY_WHOLE_MODULES_BRANCH) == list(
         reversed(MODULES_BRANCH_PLAN)
     )
-    # 58: the 51 core revisions (through t2598_decision_criteria, #2598) and the
+    # 59: the 52 core revisions (through t2599_metric_kinds, #2599) and the
     # branch's 7.
-    assert len(_downgrade_plan(script, "modules@base")) == len(FULL_PLAN) == 58
+    assert len(_downgrade_plan(script, "modules@base")) == len(FULL_PLAN) == 59
 
 
 #: A command line, not a mention of one: the three documents all warn about

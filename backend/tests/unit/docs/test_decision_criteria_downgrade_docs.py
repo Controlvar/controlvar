@@ -9,7 +9,8 @@ wait the upgrade puts on readers of ``experiments``, that the run keeps
 ``experiments`` through every later wait, what the release still serving
 answers once the downgrade has committed (for the workflow, inside its clause
 about this revision), and that every section about an earlier revision that
-names ``t2213_metric_library`` also says this one is undone first.
+names ``t2213_metric_library`` also says this one is undone too (before it;
+since #2599, ``t2599_metric_kinds`` is undone first).
 
 Undoing it adds to what fails there. Each paragraph about what the release
 still serving answers tells the operator to plan for every request that reads
@@ -127,13 +128,18 @@ NO_LONGER = (
     "still answered), and t2217_alert_hooks undoes it alone",
 )
 #: What a downgrade run that crosses this revision does to readers of
-#: ``experiments``.
+#: ``experiments``: its first step from a release that carries no later
+#: revision (``t2599_metric_kinds``, #2599, takes ``experiments`` first from
+#: one that does).
 HOLDS = (
-    "this revision's downgrade is its first step: it takes `experiments` and "
-    "holds it until the run commits, so assignment, event tracking that names an "
-    "experiment and the dashboard's experiment pages wait through every later "
-    "wait of the run."
+    "this revision's downgrade is its first step when the release carries no "
+    "later revision: it takes `experiments` and holds it until the run commits, "
+    "so assignment, event tracking that names an experiment and the dashboard's "
+    "experiment pages wait through every later wait of the run."
 )
+#: The later revision of 0.53.0 (#2599), whose downgrade runs first from a
+#: release that carries it.
+LATER = "t2599_metric_kinds"
 
 RUNBOOK_SECTION = "Rolling back past the decision criteria"
 PAGE_SECTION = "`t2598_decision_criteria` adds the decision criteria columns"
@@ -206,7 +212,13 @@ def test_this_revisions_sections_name_no_more_as_still_answered(path, heading):
         "are empty is answered as before; nothing reads `decision_record`.",
         "The previous release, 0.52.0, runs against this schema unchanged",
         "This upgrade waits at most 0.5 s for the lock it needs on `experiments`",
-        "may wait up to 0.5 s while it waits for that lock",
+        # #2599: the waits of t2599_metric_kinds, which 0.53.0's upgrade runs
+        # next, come inside this revision's hold.
+        "It then holds that lock until the upgrade commits, and 0.53.0's upgrade "
+        f"runs `{LATER}` after it, whose waits for `metrics` and `library_metrics` "
+        "come inside that hold: assignment and every other read of `experiments` "
+        "may wait up to 1.25 s in all, 0.5 s while this revision waits for its "
+        f"lock and 0.75 s while `{LATER}` waits for its two",
         "stops the upgrade, every revision of it, with nothing applied: run it again.",
         "The downgrade drops both columns.",
         f"`{REVISION}`'s downgrade drops `{RECORD}`, every recorded decision, then "
@@ -225,13 +237,14 @@ def test_the_migrations_pages_section_says_it_too(said):
 
 def test_the_migrations_pages_command_is_inline_and_undoes_this_revision_alone():
     """The section's command names this revision's ``down_revision``, in a
-    sentence: the section adds no fenced block. The page's generic commands
-    follow it under the same heading level; they are not its own."""
-    (section,) = [
+    sentence, from a release that carries no later revision: the section adds
+    no fenced block. The page's generic commands follow
+    ``t2599_metric_kinds``' section now (#2599), the next one."""
+    (own,) = [
         s for s in _sections(MIGRATIONS_PAGE) if s.startswith(f"### {PAGE_SECTION}\n")
     ]
-    own, generic, _ = section.partition("Roll back to a specific revision:")
-    assert generic, "the generic commands moved"
+    assert "Roll back to a specific revision:" not in own
+    assert "from a release that carries no later revision" in _flat(own)
     assert "```" not in own and "~~~" not in own
     commands = re.findall(
         r"`docker compose exec api python -m alembic -c backend/app/db/alembic\.ini "
@@ -239,7 +252,10 @@ def test_the_migrations_pages_command_is_inline_and_undoes_this_revision_alone()
         _flat(own),
     )
     assert commands == [PARENT]
-    assert unapplied(_script(), PARENT) == [REVISION]
+    # From this tree, which carries t2599_metric_kinds (#2599), the command
+    # undoes that revision first; from a release that carries no later
+    # revision, this one alone (the section says so).
+    assert unapplied(_script(), PARENT) == [LATER, REVISION]
 
 
 def test_the_runbooks_target_bullet_says_it_for_this_revision():
@@ -275,15 +291,17 @@ def test_the_runbooks_target_bullet_says_it_for_this_revision():
 
 
 #: The sentence each earlier section carries, after the one about
-#: ``t2213_metric_library`` (whose downgrade is no longer the first).
+#: ``t2213_metric_library`` (whose downgrade is no longer the first). Since
+#: #2599 it is "also runs": ``t2599_metric_kinds``' sentence, after it, says
+#: "first runs" (``test_metric_kinds_downgrade_docs.py``).
 FROM_THIS_RELEASE = (
-    f"From a release that carries `{REVISION}`, it first runs that revision's "
+    f"From a release that carries `{REVISION}`, it also runs that revision's "
     f"downgrade, which drops `{CRITERIA}` and `{RECORD}`, {LOST}"
 )
 FROM_THE_PARENT = f"From a release that carries `{PARENT}`, it also runs that"
 
 
-def test_every_section_that_names_t2213_says_this_revision_is_undone_first():
+def test_every_section_that_names_t2213_says_this_revision_is_undone_too():
     sections = [_flat(section) for section in _sections(MIGRATIONS_PAGE)]
     naming = [s for s in sections if FROM_THE_PARENT in s]
     assert len(naming) == 15, len(naming)
@@ -293,9 +311,10 @@ def test_every_section_that_names_t2213_says_this_revision_is_undone_first():
     flat = _flat(MIGRATIONS_PAGE.read_text(encoding="utf-8"))
     assert flat.count(FROM_THIS_RELEASE) == 16
     assert f"From a release that carries `{PARENT}`, it first runs" not in flat
+    assert f"From a release that carries `{REVISION}`, it first runs" not in flat
     assert f"Past `{PARENT}` it first runs" not in flat
     assert (
-        f"Past `{REVISION}` it first runs that revision's downgrade, which drops "
+        f"Past `{REVISION}` it also runs that revision's downgrade, which drops "
         f"`{CRITERIA}` and `{RECORD}`: {LOST}"
     ) in flat
     parent = _section(MIGRATIONS_PAGE, f"`{PARENT}` adds the metric library")
@@ -364,9 +383,9 @@ def test_the_workflows_help_says_what_the_downgrade_drops():
     # The parent's clause names this revision first, in what it adds to what
     # fails; this revision's own clause is the one that undoes it.
     _, found, rest = description.partition(
-        f"from a release that carries {REVISION} it first undoes that too"
+        f"from a release that carries {REVISION} it also undoes that,"
     )
-    assert found, "the clause about this revision is gone, or is not the first"
+    assert found, "the clause about this revision is gone"
     clause, undone, _ = rest.partition(f"{PARENT} undoes it alone")
     assert undone, "the clause about this revision is gone"
     assert f"drops {CRITERIA} and {RECORD}, {LOST}, keeps every experiment" in clause
@@ -396,7 +415,7 @@ def test_the_workflows_help_says_what_the_downgrade_drops():
     ) in parent, parent
     text = DB_MIGRATE.read_text(encoding="utf-8")
     assert (
-        f"from a release that carries {REVISION} first undoes that, dropping "
+        f"from a release that carries {REVISION} also undoes that, dropping "
         f"{CRITERIA} and {RECORD}, {LOST}"
     ) in text
 

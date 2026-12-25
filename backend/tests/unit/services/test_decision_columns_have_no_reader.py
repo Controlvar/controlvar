@@ -20,7 +20,9 @@ The assignment and tracking paths leave both columns out of every experiment
 row they load (``assignment_service.WITHOUT_DECISION_COLUMNS``, and the same
 options in ``mutual_exclusion_service``), so no read of either is added there.
 Those two files may name a column only inside ``defer(Experiment.<column>,
-raiseload=True)``; any other mention there is a reader too.
+raiseload=True)``; any other mention there is a reader too. A later revision
+that names ``t2598_decision_criteria`` as its parent
+(``NAMES_THE_REVISION_ID``, #2599's) is read with that id taken out.
 
 It reads text, so it does not see a name built at run time, nor a generic
 copy of every column (``BaseModel.to_dict``). An experiment's answer is built
@@ -74,6 +76,13 @@ DEFER_ONLY = {
 DEFERRED = re.compile(
     r"(?<![\w.])defer\(Experiment\.decision_(?:criteria|record), raiseload=True\)"
 )
+#: Later revisions that name ``t2598_decision_criteria``, the revision's id,
+#: as their parent: with the id taken out, they must name neither column.
+NAMES_THE_REVISION_ID = {
+    "backend/app/db/migrations/versions/"
+    "t2599_metric_kinds_delay_lookback_and_activation_event.py",
+}
+REVISION_ID = "t2598_decision_criteria"
 #: Files a reader or a writer would most likely be added to, which the scan
 #: must read: the results route and the analysis service (the verdict), the
 #: experiment service and schemas (create, update, clone), the export and, in
@@ -114,6 +123,8 @@ def _named(name: str, text: str, pattern: re.Pattern = NAME) -> bool:
     that file is allowed."""
     if name in DEFER_ONLY:
         text = DEFERRED.sub("", text)
+    if name in NAMES_THE_REVISION_ID:
+        text = text.replace(REVISION_ID, "")
     return bool(pattern.search(text))
 
 

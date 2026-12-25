@@ -107,10 +107,13 @@ REVISION = "t1934_metric_window"
 PREVIOUS_CORE_HEAD = "t2012_flag_split"
 FLAG_ENVIRONMENTS = "t2011_flag_environments"
 RELEASED_CORE_HEAD = "t449_identity_aliases"
-#: The core head of this tree: ``t2598_decision_criteria`` (#2598), whose
-#: downgrade drops ``experiments.decision_criteria`` and
+#: The core head of this tree: ``t2599_metric_kinds`` (#2599), whose
+#: downgrade drops ``experiments.activation_event_name`` and four columns of
+#: each of ``metrics`` and ``library_metrics``, after
+#: ``t2598_decision_criteria`` (#2598), whose downgrade drops
+#: ``experiments.decision_criteria`` and
 #: ``experiments.decision_record``.
-CORE_HEAD = "t2598_decision_criteria"
+CORE_HEAD = "t2599_metric_kinds"
 MODULES_HEAD = tree_profiles.MODULES_HEAD
 
 PREVIOUS_ROWS = {
@@ -129,6 +132,9 @@ REVISION_ROWS = {CORE: {REVISION}, FULL: {REVISION, MODULES_HEAD}}
 TABLE = "metrics"
 COLUMN = "conversion_window_hours"
 CHECK = "check_metric_conversion_window"
+#: ``t2599_metric_kinds``' check that names this revision's column (#2599): a
+#: lookback is never stored with a conversion window.
+LATER_CHECK = "check_metric_lookback_without_conversion_window"
 #: The column after either path: (``format_type``, NOT NULL, default).
 EXPECTED_COLUMN = ("integer", False, None)
 #: The check after either path, as PostgreSQL prints it.
@@ -807,9 +813,14 @@ def test_the_downgrade_drops_the_column_and_every_window_and_nothing_else(
     _report(profile, "after the downgrade", test_db, scratch_schema)
     assert f"Running downgrade {REVISION} -> {PREVIOUS_CORE_HEAD}" in down.stderr
     assert _rows(test_db, scratch_schema) == PREVIOUS_ROWS[profile]
+    # The bootstrapped schema also has ``t2599_metric_kinds``' check that
+    # names this column (#2599), which a database at this revision does not:
+    # PostgreSQL drops it with the column. From a release that carries that
+    # revision, its own downgrade drops the check first.
+    assert LATER_CHECK in {c[0] for c in constraints}
     assert _definition(test_db, scratch_schema) == (
         {name: column for name, column in columns.items() if name != COLUMN},
-        {c for c in constraints if c[0] != CHECK},
+        {c for c in constraints if c[0] not in (CHECK, LATER_CHECK)},
         indexes,
     )
     assert _stored(test_db, scratch_schema) == rows
@@ -985,7 +996,8 @@ def test_this_release_from_its_heads_answers_500_to_flag_reads_below_this_revisi
     test_db, scratch_schema, tmp_path
 ):
     """A downgrade below this revision from this release's heads undoes
-    ``t2598_decision_criteria`` (#2598), ``t2213_metric_library`` (#2213),
+    ``t2599_metric_kinds`` (#2599), ``t2598_decision_criteria`` (#2598),
+    ``t2213_metric_library`` (#2213),
     ``t2217_alert_hooks`` (#2217),
     ``t2218_guardrails`` (#2218), ``t1932_experiment_coverage`` (#1932),
     ``t2014_flag_prerequisites`` and ``t2013_flag_approvals`` first, in the
@@ -1026,7 +1038,8 @@ def test_this_release_from_its_heads_answers_500_to_flag_reads_below_this_revisi
     assert down.returncode == 0, down.stderr[-3000:]
     undone = re.findall(r"Running downgrade (\S+) -> (\S+),", down.stderr)
     assert undone == [
-        (CORE_HEAD, "t2213_metric_library"),
+        (CORE_HEAD, "t2598_decision_criteria"),
+        ("t2598_decision_criteria", "t2213_metric_library"),
         ("t2213_metric_library", "t2217_alert_hooks"),
         ("t2217_alert_hooks", "t2218_guardrails"),
         ("t2218_guardrails", "t1932_experiment_coverage"),
