@@ -24,9 +24,11 @@ Order, and what must be true before each step:
    storyboard's ``setup`` made through the API off camera, the
    browser, the overlay self-test (C1), the code cards against the recorded
    tree, the scenes (with the storyboard's traffic and its results warmed off
-   camera between them), gate 10 (the end state), and the capture directory
-   (``write_capture``). The stack comes down in a ``finally``, and nothing
-   labelled may be left. A storyboard's exclusion group (video 9's) is made
+   camera between them, and a made experiment's decision criteria cleared
+   through ``offcamera.send``: ``clear_decision_criteria``), gate 10 (the end
+   state), and the capture directory (``write_capture``). The stack comes
+   down in a ``finally``, and nothing labelled may be left. A storyboard's
+   exclusion group (video 9's) is made
    in the setup through ``offcamera.send``, with exact statuses, and so are
    video 11's flags, then dated back in the stack's own Postgres
    (``make_flags``; S1 of the V11-V13 plan) and judged before the first frame.
@@ -1454,6 +1456,15 @@ def record(
                         read_keys=read_keys,
                         log=log,
                         incident=incident,
+                        clear=lambda name: clear_decision_criteria(
+                            stack.api_url,
+                            token,
+                            name,
+                            log=log,
+                            keep=lambda answer: redaction.register_credentials(
+                                answer, redactor
+                            ),
+                        ),
                     )
                     log(f"scene {scene.id}")
                     shown = with_traffic_minutes(scene, users.report)
@@ -1742,13 +1753,16 @@ def before_scene(
     read_keys: List[str],
     log: Callable[[str], None],
     incident: Any = None,
+    clear: Optional[Callable[[str], Any]] = None,
 ) -> None:
     """Everything that runs off camera before *scene*, in this order: the
     storyboard's traffic (started, finished, or run: both), its results asked
     for, then its ``off_camera`` list: an app's seed, the visitor the scene
     is filmed as (``Director.set_visitor``: the app's init script the first
-    time, the declared switch after), or a step of video 4's incident
-    (``incident.Incident.step``: the rollout script, the crashes, the wait)."""
+    time, the declared switch after), a made experiment's decision criteria
+    removed (*clear*, ``clear_decision_criteria``; refused when none is
+    given), or a step of video 4's incident (``incident.Incident.step``: the
+    rollout script, the crashes, the wait)."""
     if scene.traffic in ("start", "run"):
         users.start()
     if scene.traffic in ("finish", "run"):
@@ -1768,6 +1782,15 @@ def before_scene(
             server = stack.seed_app(item.seed, history=item.history)
             if server is not None:
                 keep_private(server, redactor, stack.children, read_keys)
+            continue
+        if isinstance(item, storyboard.ClearDecisionCriteria):
+            if clear is None:
+                raise StackError(
+                    f"scene {scene.id}: clear_decision_criteria is given nothing"
+                    " to run it (before_scene's clear)"
+                )
+            director.where = f"scene {scene.id}, off camera"
+            clear(item.clear_decision_criteria)
             continue
         if incident is None:
             raise StackError(
@@ -2122,6 +2145,91 @@ def warm_results(api_url: str, token: str, name: str) -> None:
         f"/api/v1/results/{ident}/sample-size",
     ):
         _api(api_url + path, token)
+
+
+def clear_decision_criteria(
+    api_url: str,
+    token: str,
+    name: str,
+    *,
+    log: Callable[[str], None],
+    keep: Callable[[Any], None],
+    send: Optional[Callable[..., Tuple[int, Any]]] = None,
+) -> Dict[str, Any]:
+    """Off camera, before its scene: the decision criteria of the experiment
+    the video made (``storyboard.ClearDecisionCriteria``), removed while it is
+    a draft. Its id is ``experiment_id``'s, the lookup the director opens the
+    page with, so the experiment cleared is the one filmed. Then, through
+    ``offcamera.send`` when no *send* is given (exact statuses, no redirect):
+
+    1. ``GET /api/v1/experiments/{id}``, exactly 200: a draft whose
+       ``decision_criteria`` is an object with something in it, or refused:
+       with nothing to clear, the departure the scene states would be false;
+    2. ``PUT /api/v1/experiments/{id}`` with ``{"decision_criteria": null}``,
+       exactly 200: the same id, still a draft, and the key present and null,
+       or refused (an answer without the key did not clear anything).
+
+    Each answer goes to *keep* (the run's redactor), as the setup's do, and is
+    never recorded whole; one line goes to *log*. Returns the criteria removed.
+    """
+    from showcase.capture import offcamera
+
+    send = send or offcamera.send
+    ident = experiment_id(api_url, token, name)
+    path = f"/api/v1/experiments/{ident}"
+    where = f"clear_decision_criteria {name!r}"
+    try:
+        _status, draft = send(api_url, token, "GET", path, None, 200)
+    except offcamera.CallRefused as error:
+        raise StackError(f"{where}: {error}") from None
+    keep(draft)
+    if not isinstance(draft, dict) or draft.get("status") != "draft":
+        got = draft.get("status") if isinstance(draft, dict) else draft
+        raise StackError(
+            f"{where}: it is {str(got)[:200]!r}, not a draft: its decision"
+            " criteria are fixed once it starts"
+        )
+    criteria = draft.get("decision_criteria")
+    if not isinstance(criteria, dict) or not criteria:
+        raise StackError(
+            f"{where}: it has no decision criteria to clear"
+            f" ({str(criteria)[:200]}): the departure the scene states would be"
+            " false"
+        )
+    try:
+        _status, cleared = send(
+            api_url, token, "PUT", path, {"decision_criteria": None}, 200
+        )
+    except offcamera.CallRefused as error:
+        raise StackError(f"{where}: {error}") from None
+    keep(cleared)
+    if (
+        not isinstance(cleared, dict)
+        or str(cleared.get("id")) != ident
+        or cleared.get("status") != "draft"
+    ):
+        got = (
+            {key: cleared.get(key) for key in ("id", "status")}
+            if isinstance(cleared, dict)
+            else cleared
+        )
+        raise StackError(
+            f"{where}: the PUT was answered with {str(got)[:200]}, not the draft"
+            f" {ident}"
+        )
+    if "decision_criteria" not in cleared:
+        raise StackError(
+            f"{where}: the PUT's answer has no decision_criteria: the API did not"
+            " take the change, so nothing was cleared"
+        )
+    if cleared["decision_criteria"] is not None:
+        raise StackError(
+            f"{where}: the PUT's answer still holds decision criteria"
+            f" {str(cleared['decision_criteria'])[:200]}"
+        )
+    were = json.dumps(criteria, sort_keys=True)[:200]
+    log(f"decision criteria cleared off camera for {name!r} (were {were})")
+    return criteria
 
 
 # ---------------------------------------------------------------------------
