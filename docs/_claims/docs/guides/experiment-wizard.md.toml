@@ -112,11 +112,12 @@ by = [
 ]
 
 [[unit]]
-text = "4. Estimate | How results will be judged (the confidence level and the correction, saved with the experiment), then, optionally, the minimum detectable effect (saved with the experiment), how many users each variant needs and roughly how many days that takes"
+text = "4. Estimate | How results will be judged (the confidence level and the correction, saved with the experiment), the decision criteria (saved with the experiment), then, optionally, the minimum detectable effect (saved with the experiment), how many users each variant needs and roughly how many days that takes"
 by = [
     "journey:experiment-wizard#variants-next",
     "journey:experiment-wizard#calculate",
     "test:frontend/src/tests/pages/experiment-new-guided.test.tsx::typed without an estimate: saved on the primary metric only, and Review says so",
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::offers the two fields at their defaults, after the analysis settings and outside their fieldset",
 ]
 
 [[unit]]
@@ -510,3 +511,30 @@ by = [
 [[unit]]
 text = "A baseline that the effect would raise to 100% or more is refused with a 422."
 by = ["test:backend/tests/unit/api/test_sample_size_one_formula.py::test_a_treatment_rate_of_100_percent_or_more_is_refused"]
+
+[[unit]]
+text = "After the analysis settings, Decision criteria (beta) offers Smallest lift worth shipping (%), empty by default, and Run for at least (days), 7 by default, with the metrics' guardrails listed read-only (Decision criteria)."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::offers the two fields at their defaults, after the analysis settings and outside their fieldset",
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::lists the guardrails set on the metrics, read-only",
+]
+
+[[unit]]
+text = "They are sent as decision_criteria, and the Review step's Decision criteria row says them in one sentence."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::defaults: no target, 7 days, said on Review and sent",
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::a typed lift and days: a relative target as a fraction, said on Review",
+]
+
+[[unit]]
+text = "Next refuses a value the API would refuse, at its field."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::refuses a target the API would refuse at its field, and Next stays",
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::refuses days that are not a whole number from 0 to 365",
+]
+
+[[unit]]
+text = "A bandit has none, and a line says so."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::a bandit has none: a line says so, and no field is offered",
+]

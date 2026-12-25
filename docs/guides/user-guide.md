@@ -165,6 +165,20 @@ experiment and cannot be changed after it starts. For what each setting does, se
 The single-page form has the same settings in a collapsed **Analysis settings** section,
 whose title shows the current values.
 
+After them, **Decision criteria (beta)** sets the experiment's
+[decision criteria](#decision-criteria), saved with it and fixed once it starts:
+
+- **Smallest lift worth shipping (%)**: the target, empty by default. Empty, any significant
+  improvement can ship once the other checks are met. Set, a variant ships when it is significant
+  and its measured lift reaches it. A variant whose true lift is exactly this ships about half the
+  time however long the test runs, so set it below the lift you expect.
+- **Run for at least (days)**: 7 by default; whole calendar days from the start, pauses included,
+  from 0 to 365.
+
+The metrics' guardrails are listed under them, read-only, or None. **Next** refuses a value the API
+would refuse, at its field. A bandit has no decision criteria, and a line says so. The single-page
+form shows the same fields in a section of their own.
+
 Then, optionally, the estimate. Enter your baseline conversion rate and the smallest change
 worth detecting — a *relative* change, so 5% on a 12% baseline means 12% → 12.6% — and press
 **Calculate estimate**. With two variants, at 80% power and 95% confidence that example needs 47,036 users per
@@ -191,7 +205,11 @@ Check the summary, including each variant's configuration and the **Analysis** r
 use **Edit** to go back to any step, then press **Create Experiment**.
 The **Sample size** row says exactly what is saved: the minimum detectable effect, if you
 entered one, and nothing else from the estimate.
-The experiment is created as a draft and you land on its page.
+The **Decision criteria** row says the criteria in one sentence, for example "At least 7 days; no
+target: any significant improvement on Conversion can ship once the other checks are met." for a
+primary metric named Conversion.
+The experiment is created as a draft and you land on its page. If the server's answer did not
+carry the decision criteria sent, the draft's page says they were not saved.
 
 **Then: start the experiment**
 
@@ -311,6 +329,22 @@ of the recommendation; see [Experiment Summary Card](#experiment-summary-card).
 
 #### Experiment Summary Card
 
+For an experiment with [decision criteria](#decision-criteria), a **Decision** section takes the
+place of the recommendation and its reason, and the card works out nothing itself: it shows the
+API's verdict and sentences. Its first line is the verdict with the sentence of the check that
+decided it, and ", and N more" when other checks are not met either, for example "Continue testing:
+Enough users: video_hero 1,973 of 2,000 per variant (27 more)." A count follows, such as "3 of 4
+checks met", then each check not met with its state in words (Not met or Not measured yet), its
+sentence and what is missing, as in "Missing: 27 more users in video_hero". A runtime not met says
+when it will be, and a guardrail's check when it was last checked. The checks met are folded under
+"The N checks met". A ship names the winner; while the verdict is Continue testing, a significantly
+better variant is named as in "Leading: video_hero (not a winner until every check is met)". A
+**Criteria:** line says the criteria on the metric they judge, for example "Criteria: At least 7
+days; a variant ships at a lift of at least 0.5 percentage points on Checkout." The planned sample
+card is then labelled "Planned sample (for the planned effect)". A variant given 0% of the traffic
+is named, with why the decision cannot be reached. An experiment without criteria, and a saved
+segment, keep the card described below.
+
 Shows at a glance:
 - **Status**: Active / Completed
 - **Duration**: Whole days from the start to now, or to the end date if it has passed; paused
@@ -405,8 +439,10 @@ KEEP CONTROL also when a guardrail is breached or every treatment is below the t
 #### Decision criteria
 
 An experiment's decision criteria (beta) say how its results are judged: a target effect, the
-smallest lift worth shipping, or none, and a minimum runtime in whole days. They are set through
-the API, as `decision_criteria` on a create or on a draft's `PUT`
+smallest lift worth shipping, or none, and a minimum runtime in whole days. In the dashboard,
+guided setup and the single-page form set them under **Decision criteria (beta)**, and a draft's
+page shows the same fields with **Save decision criteria**; once the experiment has started, it
+shows them in words. Through the API they are `decision_criteria` on a create or on a draft's `PUT`
 ([Decision criteria](../api/endpoints.md#decision-criteria-beta)): a key left out takes its
 default, no target and 7 days, and both are stored. Once the experiment has left draft they cannot
 be changed, a clone copies them, and a bandit cannot have them. An experiment without them is
@@ -598,7 +634,8 @@ their total, over the users assigned that day.
 #### Sample Size
 
 The **Sample Size** tab shows the planned sample size: how many users each variant needs to
-detect the smallest lift you care about, and how far the experiment has got.
+detect the smallest lift you care about, and how far the experiment has got. It labels that
+number "Planned sample (for the planned effect)".
 
 **Calculated from.** Every number the plan uses is shown, with where it came from:
 
@@ -782,6 +819,8 @@ GET /api/v1/results/{experiment_id}/sequential
 The experiment's own page says whether sequential testing is on.
 
 The platform uses **mSPRT** (mixture Sequential Probability Ratio Test). When `recommended_action` is `stop_for_effect`, it is safe to stop: there is an effect, but it may be a harm, so the sign of the confidence sequence and the metric's `lower_is_better` decide whether to ship. An experiment running well past its expected duration is flagged `at_risk`; that is advisory, not a reason to conclude there is no effect. See the [Sequential Testing Guide](../api/sequential-testing.md) for details.
+
+For an experiment with [decision criteria](#decision-criteria), the tab's stopping banner adds "The decision also needs: …" with what the checks other than the effect still miss, in the API's words.
 
 ---
 

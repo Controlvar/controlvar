@@ -13,7 +13,7 @@ experiment in five steps:
 | 1. Type | A/B Test, Multivariate, Bandit, Split URL (full profile) or Visual; Visual replaces the steps below with one |
 | 2. Details | Name, key, description, hypothesis, and the metrics (each with its own name), one of them primary |
 | 3. Variants | The variants, their traffic split (it must add up to exactly 100%), which one is the control, whether to [balance the split within groups](balance-within-groups.md#in-the-dashboard), and optional targeting rules |
-| 4. Estimate | How results will be judged (the confidence level and the correction, saved with the experiment), then, optionally, the minimum detectable effect (saved with the experiment), how many users each variant needs and roughly how many days that takes |
+| 4. Estimate | How results will be judged (the confidence level and the correction, saved with the experiment), the decision criteria (saved with the experiment), then, optionally, the minimum detectable effect (saved with the experiment), how many users each variant needs and roughly how many days that takes |
 | 5. Review | Everything as it will be sent; **Create Experiment** creates it as a draft |
 
 - **Next** checks only the step you are on; **Back** never checks anything. The step
@@ -52,6 +52,12 @@ experiment in five steps:
   changed once the experiment leaves draft. The Review step's **Analysis** row then ends
   **CUPED (beta) on** or, say, **Winsorization at the 95th percentile**, as does the
   single-page form's **Analysis settings** summary.
+- After the analysis settings, **Decision criteria (beta)** offers **Smallest lift worth shipping
+  (%)**, empty by default, and **Run for at least (days)**, 7 by default, with the metrics'
+  guardrails listed read-only ([Decision criteria](user-guide.md#decision-criteria)). They are
+  sent as `decision_criteria`, and the Review step's **Decision criteria** row says them in one
+  sentence. **Next** refuses a value the API would refuse, at its field. A bandit has none, and a
+  line says so.
 - The rest of the step is the estimate. Its **minimum detectable effect** is saved with
   the experiment, as the primary metric's `expected_effect` (10% is saved as `0.1`), and
   the results page's **Planned sample** plans the sample for it; leave it blank and the
