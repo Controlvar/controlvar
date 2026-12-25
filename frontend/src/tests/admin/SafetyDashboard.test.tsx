@@ -294,14 +294,25 @@ describe('SafetyDashboard', () => {
     expect(screen.getByTestId('rollback-modal-flag-name')).toHaveTextContent('Payments redesign');
   });
 
-  it('says the rollback turns the flag off for every user and pauses its schedule (#629)', async () => {
+  it('says the rollback turns the flag off for every user and pauses an active schedule if there is one (#629, #2615)', async () => {
     await openRollbackModalForSecondFlag();
     expect(screen.getByTestId('rollback-modal-effect')).toHaveTextContent(
       'The flag will be turned off for every user, including users matched by a targeting ' +
-        "rule. They get the flag's off value. Its rollout schedule is paused. To serve " +
-        "it again, turn it on from the flag's page.",
+        "rule. They get the flag's off value. If it has an active rollout schedule, that " +
+        "schedule is paused. To serve it again, turn it on from the flag's page.",
     );
     expect(screen.getByTestId('rollback-modal')).not.toHaveTextContent(/stays active/i);
+  });
+
+  // #2615: the page lists flags and their safety checks, not their rollout schedules, so
+  // it cannot know whether this flag has one. The sentence is conditional for every flag
+  // and never states a schedule as a fact ("Its rollout schedule is paused" was shown on
+  // a flag with none).
+  it('does not state a rollout schedule as a fact, for a flag whose schedules the page does not know', async () => {
+    await openRollbackModalForSecondFlag();
+    const effect = screen.getByTestId('rollback-modal-effect');
+    expect(effect).toHaveTextContent(/If it has an active rollout schedule, that schedule is paused/);
+    expect(effect).not.toHaveTextContent(/Its rollout schedule is paused/);
   });
 
   it('confirming rollback calls AdminService.rollbackFlag with the id and reason', async () => {
@@ -493,8 +504,8 @@ describe('SafetyDashboard rollback dialog on the shared Dialog (#369)', () => {
   const appRoot = () => document.getElementById(APP_ROOT_ID) as HTMLElement;
   const EFFECT =
     'The flag will be turned off for every user, including users matched by a targeting rule. ' +
-    "They get the flag's off value. Its rollout schedule is paused. To serve it again, turn " +
-    "it on from the flag's page.";
+    "They get the flag's off value. If it has an active rollout schedule, that schedule is paused. " +
+    "To serve it again, turn it on from the flag's page.";
 
   it('opens as a modal dialog named "Confirm Rollback" and described by what the rollback does', async () => {
     await openRollbackModalForSecondFlag();

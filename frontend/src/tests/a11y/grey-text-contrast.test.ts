@@ -290,10 +290,14 @@ describe("the experiment page's header terms", () => {
   it('the note under the header is slate-500 or darker', () => {
     const source = fs.readFileSync(path.join(SRC, PAGE), 'utf8');
     const tags = Array.from(source.matchAll(/<p\b[^>]*data-testid="experiment-api-settings-note"[^>]*>/g));
-    expect(tags).toHaveLength(1);
-    const shades = Array.from(tags[0][0].matchAll(/\btext-slate-(\d+)\b/g)).map((m) => Number(m[1]));
-    expect(shades).toHaveLength(1);
-    expect(shades[0]).toBeGreaterThanOrEqual(500);
+    // Two tags: the note with the Clone sentence, and the one for a role with no Clone button (#2615).
+    // Only one is ever on the page; both are held to the same shade.
+    expect(tags).toHaveLength(2);
+    for (const tag of tags) {
+      const shades = Array.from(tag[0].matchAll(/\btext-slate-(\d+)\b/g)).map((m) => Number(m[1]));
+      expect(shades).toHaveLength(1);
+      expect(shades[0]).toBeGreaterThanOrEqual(500);
+    }
   });
 });
 
