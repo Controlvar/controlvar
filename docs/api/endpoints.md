@@ -85,12 +85,13 @@ on for that user: `"new_dashboard_ui": true` and `"beta_features": true`.
      `/api/v1/experiments/{experiment_id}` needs the role's READ on experiments (all four
      roles hold it); who owns the experiment is not considered. ADMIN and DEVELOPER may create
      experiments, clone any experiment, and update, start, pause, complete, archive,
-     unarchive or annotate (`metadata`) any experiment, schedule any experiment, and
+     unarchive or annotate (`metadata`) any experiment, schedule any experiment, record a
+     decision on any experiment (beta), and
      delete any experiment in DRAFT. ANALYST and VIEWER change no experiment by their role, including
      one they own. In the full profile a custom role or direct grant can add these:
      `experiment (create)` creates and clones, `experiment (update)` updates, starts,
-     pauses, completes, archives, unarchives, annotates and schedules, and
-     `experiment (delete)` deletes a draft
+     pauses, completes, archives, unarchives, annotates, schedules and records a decision
+     (beta), and `experiment (delete)` deletes a draft
 
 2. **Superusers**:
    - Can access all user data

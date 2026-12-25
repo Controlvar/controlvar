@@ -709,6 +709,15 @@ by = [
 ]
 
 [[unit]]
+text = "experiment_decision | experiment | POST /experiments/{id}/decision (beta) records a decision. reason is the note; new_value holds the choice, the variant, the verdict at that moment and the variant it ships, the decision criteria, each check in brief (counted by status when they would not fit), the engine version and when the results were computed"
+by = [
+    "test:backend/tests/smoke/test_audit_inventory.py::test_the_inventory_is_exact",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_the_audit_log_lists_the_entry_by_its_action_type",
+    "test:backend/tests/integration/api/test_experiment_decision_record.py::test_the_audit_value_of_the_answer_is_the_entry",
+    "test:backend/tests/unit/services/test_decision_record.py",
+]
+
+[[unit]]
 text = "experiment_preview_link_create | experiment | POST /experiments/{id}/visual/preview-links (beta) makes a visual experiment's preview link; new_value is {\"variant_id\", \"expires_at\"}, never the link or its token"
 by = [
     "test:backend/tests/smoke/test_audit_inventory.py::test_the_inventory_is_exact",
