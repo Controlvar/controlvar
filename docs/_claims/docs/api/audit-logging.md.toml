@@ -216,7 +216,7 @@ text = "Parameter | Type | Description"
 by = ["exempt:label"]
 
 [[unit]]
-text = "entity_type | string | feature_flag, experiment, user, role, permission, safety_config, rollout_schedule, api_key, holdout, mutual_exclusion_group, segment, library_metric, app_user, environment, data_retention"
+text = "entity_type | string | feature_flag, experiment, user, role, permission, safety_config, rollout_schedule, api_key, holdout, mutual_exclusion_group, segment, library_metric, app_user, environment, data_retention, alert_hook"
 by = ["test:backend/tests/unit/services/test_audit_log_rules.py::test_the_entity_types"]
 
 [[unit]]
