@@ -22,7 +22,9 @@ import {
   RECORD_TRAFFIC_NOTE,
   RecordDecisionPanel,
   decisionErrorCopy,
+  verdictWords,
 } from '@/components/results/ResultsDashboard/RecordDecisionPanel';
+import { VERDICT_WORDS } from '@/components/results/ResultsDashboard/DecisionCard';
 import { ApiError, apiFetch } from '@/services/api';
 import type { DecisionBlock, ExperimentResultsResponse } from '@/types/results';
 import type { DecisionRecord } from '@/services/experimentDecision';
@@ -673,5 +675,14 @@ describe('axe', () => {
     fireEvent.click(save());
     await screen.findByTestId('record-decision-recorded');
     expect(await violations(panel)).toEqual([]);
+  });
+});
+
+describe('the verdict in words', () => {
+  it('is the decision card’s own, so the panel and the card cannot drift apart', () => {
+    for (const verdict of ['KEEP_CONTROL', 'CONTINUE_TESTING', 'INCONCLUSIVE'] as const) {
+      expect(verdictWords(verdict, null)).toBe(VERDICT_WORDS[verdict]);
+    }
+    expect(verdictWords('SHIP_VARIANT', 'video_hero')).toBe(`${VERDICT_WORDS.SHIP_VARIANT} video_hero`);
   });
 });
