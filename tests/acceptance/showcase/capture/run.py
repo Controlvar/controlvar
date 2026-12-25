@@ -2198,7 +2198,7 @@ def clear_decision_criteria(
         )
     try:
         _status, cleared = send(
-            api_url, token, "PUT", path, {"decision_criteria": None}, 200
+            api_url, token, "PUT", path, {}, 200
         )
     except offcamera.CallRefused as error:
         raise StackError(f"{where}: {error}") from None
