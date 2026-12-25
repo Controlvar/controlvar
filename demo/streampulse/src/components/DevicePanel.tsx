@@ -61,7 +61,7 @@ export default function DevicePanel({ device, onChange }: Props) {
         </span>
       </div>
 
-      <fieldset className="mb-4">
+      <fieldset className="mb-4 min-w-0">
         <legend className="label">Presets</legend>
         <div className="grid gap-1">
           {DEVICE_PRESETS.map((p) => {
@@ -81,7 +81,7 @@ export default function DevicePanel({ device, onChange }: Props) {
                   onChange={() => onChange(p.device)}
                   className="accent-pulse-600"
                 />
-                <span>{p.label}</span>
+                <span className="min-w-0 break-words">{p.label}</span>
               </label>
             );
           })}
