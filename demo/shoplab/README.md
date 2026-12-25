@@ -27,10 +27,12 @@ made-up products with gradient artwork.
 The seed gives two experiments
 [decision criteria](../../docs/guides/user-guide.md#decision-criteria), so their results are
 decided from them: the hero banner a 7-day minimum and a target of +10%, the buy button a 7-day
-minimum and no target. With the seed's history each is still testing, held by the users:
-`video_hero` has 1,973 of the 2,000 the hero banner's primary metric needs per variant, and
-`green_buy_now` 959 of the buy button's 4,000. The bandit cannot have criteria, and the checkout
-flow has none, so its results answer as before.
+minimum and no target. Right after seeding, before the simulator's traffic adds users, each is
+still testing, held by the users: `video_hero` has 1,973 of the 2,000 the hero banner's primary
+metric needs per variant, and `green_buy_now` 959 of the buy button's 4,000. The bandit cannot
+have criteria, and the checkout flow has none, so its results answer as before. The seed skips an
+experiment that already exists, so a demo database seeded by an earlier version gets the criteria
+only when it is seeded again after `--reset`.
 
 The landing page test is not seeded: create `shoplab_landing_page` as a split URL test whose
 control page is `/promo` and whose redesign is `/promo-b`, both on ShopLab's own origin

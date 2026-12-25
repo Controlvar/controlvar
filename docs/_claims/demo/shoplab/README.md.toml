@@ -120,7 +120,7 @@ by = [
 ]
 
 [[unit]]
-text = "With the seed's history each is still testing, held by the users: video_hero has 1,973 of the 2,000 the hero banner's primary metric needs per variant, and green_buy_now 959 of the buy button's 4,000."
+text = "Right after seeding, before the simulator's traffic adds users, each is still testing, held by the users: video_hero has 1,973 of the 2,000 the hero banner's primary metric needs per variant, and green_buy_now 959 of the buy button's 4,000."
 by = [
     "test:backend/tests/integration/api/test_shoplab_seeded_decisions.py::test_the_hero_banner_waits_for_27_more_users_in_video_hero",
     "test:backend/tests/integration/api/test_shoplab_seeded_decisions.py::test_the_buy_button_waits_for_its_fewest_arm",
@@ -132,6 +132,13 @@ by = [
     "test:backend/tests/unit/scripts/test_seed_decision_criteria.py::test_the_hero_banner_and_the_buy_button_have_criteria_and_the_others_none",
     "test:backend/tests/unit/scripts/test_seed_decision_criteria.py::test_the_experiments_with_criteria_are_not_bandits",
     "test:backend/tests/integration/api/test_shoplab_seeded_decisions.py::test_the_experiments_without_criteria_answer_as_before",
+]
+
+[[unit]]
+text = "The seed skips an experiment that already exists, so a demo database seeded by an earlier version gets the criteria only when it is seeded again after --reset."
+by = [
+    "test:backend/tests/unit/scripts/test_seed_planned_effects.py::test_a_seed_run_on_a_seeded_database_leaves_its_metrics_as_they_are",
+    "test:backend/tests/integration/api/test_shoplab_seeded_decisions.py::test_the_hero_banner_waits_for_27_more_users_in_video_hero",
 ]
 
 [[unit]]
