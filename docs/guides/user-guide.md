@@ -334,15 +334,16 @@ place of the recommendation and its reason, and the card works out nothing itsel
 API's verdict and sentences. Its first line is the verdict with the sentence of the check that
 decided it, and ", and N more" when other checks are not met either, for example "Continue testing:
 Enough users: video_hero 1,973 of 2,000 per variant (27 more)." A count follows, such as "3 of 4
-checks met", then each check not met with its state in words (Not met or Not measured yet), its
+checks met", then each check not met with its state in words (Not met or Not assessed), its
 sentence and what is missing, as in "Missing: 27 more users in video_hero". A runtime not met says
 when it will be, and a guardrail's check when it was last checked. The checks met are folded under
-"The N checks met". A ship names the winner; while the verdict is Continue testing, a significantly
-better variant is named as in "Leading: video_hero (not a winner until every check is met)". A
-**Criteria:** line says the criteria on the metric they judge, for example "Criteria: At least 7
-days; a variant ships at a lift of at least 0.5 percentage points on Checkout." The planned sample
-card is then labelled "Planned sample (for the planned effect)". A variant given 0% of the traffic
-is named, with why the decision cannot be reached. An experiment without criteria, and a saved
+a line that counts them, for example "The 3 checks met". A ship names the winner; while the
+verdict is Continue testing, a significantly better variant is named as in "Leading: video_hero
+(not a winner until every check is met)". A **Criteria:** line says the criteria on the metric
+they judge, for example "Criteria: At least 7 days; a variant ships at a lift of at least 0.5
+percentage points on Checkout." The planned sample card is then labelled "Planned sample (for the
+planned effect)". While the verdict is Continue testing, a variant given 0% of the traffic is
+named, with why the decision cannot be reached. An experiment without criteria, and a saved
 segment, keep the card described below.
 
 Shows at a glance:

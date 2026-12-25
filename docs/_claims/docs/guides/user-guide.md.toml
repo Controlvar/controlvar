@@ -2808,7 +2808,7 @@ by = [
 ]
 
 [[unit]]
-text = "Its first line is the verdict with the sentence of the check that decided it, and \", and N more\" when other checks are not met either, for example \"Continue testing: Enough users: video_hero 1,973 of 2,000 per variant (27 more).\" A count follows, such as \"3 of 4 checks met\", then each check not met with its state in words (Not met or Not measured yet), its sentence and what is missing, as in \"Missing: 27 more users in video_hero\"."
+text = "Its first line is the verdict with the sentence of the check that decided it, and \", and N more\" when other checks are not met either, for example \"Continue testing: Enough users: video_hero 1,973 of 2,000 per variant (27 more).\" A count follows, such as \"3 of 4 checks met\", then each check not met with its state in words (Not met or Not assessed), its sentence and what is missing, as in \"Missing: 27 more users in video_hero\"."
 by = [
     "test:frontend/src/tests/components/DecisionCard.test.tsx::names the reason the API says decided, with its number, first",
     "test:frontend/src/tests/components/DecisionCard.test.tsx::counts the other checks not met: \"and 1 more\"",
@@ -2823,7 +2823,7 @@ by = [
 ]
 
 [[unit]]
-text = "The checks met are folded under \"The N checks met\"."
+text = "The checks met are folded under a line that counts them, for example \"The 3 checks met\"."
 by = [
     "test:frontend/src/tests/components/DecisionCard.test.tsx::a \"Decision\" heading, the checks as lists, the met ones in a details the keyboard reaches",
 ]
@@ -2843,9 +2843,10 @@ by = [
 ]
 
 [[unit]]
-text = "A variant given 0% of the traffic is named, with why the decision cannot be reached."
+text = "While the verdict is Continue testing, a variant given 0% of the traffic is named, with why the decision cannot be reached."
 by = [
     "test:frontend/src/tests/components/DecisionCard.test.tsx::says why a variant given 0% of the traffic keeps the decision from being reached",
+    "test:frontend/src/tests/components/DecisionCard.test.tsx::says nothing of the 0% variant once a verdict is reached (a breached guardrail keeps the control)",
 ]
 
 [[unit]]
