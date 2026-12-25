@@ -224,6 +224,25 @@ describe('on a draft, for whoever may change it', () => {
     ]);
   });
 
+  it('a lead of a type this dashboard does not know: no unit and no bound guessed (#2611)', () => {
+    render(
+      <ExperimentDecisionCriteriaSection
+        experiment={experiment({
+          metrics: [{ ...CONVERSION, metric_type: 'ratio' }, GUARDED],
+          decision_criteria: { target_effect: { kind: 'absolute', value: 0.02 }, min_runtime_days: 7 },
+        })}
+        mayChange
+        onSaved={jest.fn()}
+      />,
+    );
+    expect(screen.getByTestId('decision-settings-stored')).toHaveTextContent(
+      'Saved now: At least 7 days; a variant ships at a lift of at least 0.02 on Checkout (newer than this dashboard).',
+    );
+    expect(screen.getByTestId('decision-settings-stored')).not.toHaveTextContent(/percentage points/);
+    setValue('decision-settings-target', '2');
+    expect(screen.queryByTestId('decision-settings-target-error')).toBeNull();
+  });
+
   it('has no axe violations (colour contrast is not computable in jsdom)', async () => {
     const { container } = render(
       <ExperimentDecisionCriteriaSection experiment={experiment()} mayChange onSaved={jest.fn()} />,

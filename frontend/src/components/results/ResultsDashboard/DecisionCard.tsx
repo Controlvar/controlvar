@@ -8,6 +8,7 @@ import {
 import { WinnerIndicator } from '@/components/results/shared/WinnerIndicator';
 import { shownTime } from '@/components/guardrails/GuardrailState';
 import { criteriaSentence } from '@/components/experiments/decisionCriteria';
+import { isKnownAnalysis } from '@/components/results/shared/resultFormat';
 
 /**
  * The decision of an experiment with decision criteria (#2598), at the top of
@@ -173,7 +174,12 @@ export function DecisionCard({ decision, results, zeroArms = [] }: DecisionCardP
       {decision.criteria && (
         <p className="text-sm text-slate-700" data-testid="decision-criteria-line">
           <span className="font-medium text-slate-900">Criteria:</span>{' '}
-          {criteriaSentence(decision.criteria, lead?.metric_name ?? null, lead?.analysis !== 'mean')}
+          {criteriaSentence(
+            decision.criteria,
+            lead?.metric_name ?? null,
+            // An analysis this dashboard does not know: no unit is guessed (#2611).
+            lead && !isKnownAnalysis(lead) ? null : lead?.analysis !== 'mean',
+          )}
         </p>
       )}
       {/* Only while the decision waits: a verdict already reached (a breached

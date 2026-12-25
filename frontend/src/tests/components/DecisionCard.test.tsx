@@ -193,6 +193,17 @@ describe('the page shows the API’s words, one verdict', () => {
     expect(screen.queryByTestId('decision-criteria-line')).toBeNull();
   });
 
+  it('a lead analysed in a way this dashboard does not know: the criteria guess no unit (#2611)', () => {
+    const c = serverCase('ship');
+    c.results.metrics = c.results.metrics.map((m) => ({ ...m, analysis: 'ratio' as unknown as 'proportion' }));
+    render(<ExperimentSummary experiment={c.results} plannedSample={null} zeroArms={c.zero_arms} />);
+    const line = screen.getByTestId('decision-criteria-line');
+    expect(line).toHaveTextContent(
+      /^Criteria: At least 7 days; a variant ships at a lift of at least 0\.005 on Checkout \(newer than this dashboard\)\.$/,
+    );
+    expect(line).not.toHaveTextContent(/percentage points|own unit/);
+  });
+
   it('shows the criteria beside the metric they judge', () => {
     renderCase('ship');
     expect(screen.getByTestId('decision-criteria-line')).toHaveTextContent(

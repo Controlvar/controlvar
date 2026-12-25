@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { isApiError } from '@/services/api';
 import { ExperimentsService } from '@/services/experiments';
-import { Experiment, ExperimentMetric } from '@/types/experiments';
+import { Experiment, ExperimentMetric, isKnownMetricType } from '@/types/experiments';
 import { demoRefusalMessage } from '@/utils/demoMode';
 import { isMeanMetricType, metricGuardrailLine } from '@/utils/guardrails';
 import { ERROR_COPY, errorCopy } from '@/components/experiments/ExperimentManageSection';
@@ -154,7 +154,14 @@ export function ExperimentDecisionCriteriaSection({
   const bandit = experiment.experiment_type === 'bandit';
   const editable = mayChange && isDraft && !bandit;
   const lead = leadMetricOf(experiment.metrics ?? []);
-  const proportion = lead !== undefined && !isMeanMetricType(String(lead.metric_type));
+  // A metric type this dashboard does not know (a newer server's): no unit,
+  // and no bound that depends on it, is guessed (#2611).
+  const proportion =
+    lead === undefined
+      ? false
+      : isKnownMetricType(String(lead.metric_type))
+        ? !isMeanMetricType(String(lead.metric_type))
+        : null;
 
   const start = criteriaFormFromStored(stored);
   const form: CriteriaFormState = {

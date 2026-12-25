@@ -22,7 +22,7 @@
  *   target above 0, at most 10 (+1,000%) when relative, and when absolute at
  *   most 1 for a conversion lead metric (a share of users), else at most 1e9.
  */
-import type { DecisionCriteria } from '@/types/experiments';
+import { NEWER_READ_ONLY, type DecisionCriteria } from '@/types/experiments';
 
 // --- the API's defaults and bounds ---------------------------------------------
 
@@ -131,9 +131,11 @@ export interface CriteriaProblems {
 /**
  * What the API would refuse in the form, field by field. `proportionLead`:
  * the primary metric (else the first) is a conversion metric, so an absolute
- * target is a share of users, at most 1.
+ * target is a share of users, at most 1. Null: a metric type this dashboard
+ * does not know (a newer server's); no bound that depends on it is guessed,
+ * and the server judges the value.
  */
-export function criteriaProblems(form: CriteriaFormState, proportionLead: boolean): CriteriaProblems {
+export function criteriaProblems(form: CriteriaFormState, proportionLead: boolean | null): CriteriaProblems {
   const daysText = form.daysText.trim();
   const days = /^\d+$/.test(daysText) ? Number(daysText) : null;
   const daysProblem = days === null || days > MAX_RUNTIME_DAYS ? DAYS_PROBLEM : null;
@@ -157,7 +159,7 @@ export function criteriaProblems(form: CriteriaFormState, proportionLead: boolea
 }
 
 /** The first problem, the target's before the days', or null. */
-export function criteriaProblem(form: CriteriaFormState, proportionLead: boolean): string | null {
+export function criteriaProblem(form: CriteriaFormState, proportionLead: boolean | null): string | null {
   const problems = criteriaProblems(form, proportionLead);
   return problems.target ?? problems.days;
 }
@@ -167,7 +169,7 @@ export function criteriaProblem(form: CriteriaFormState, proportionLead: boolean
  * problem. A relative lift typed in percent is sent as a fraction, rounded to
  * 12 significant digits (5 -> 0.05, 28.6 -> 0.286).
  */
-export function buildCriteria(form: CriteriaFormState, proportionLead: boolean): DecisionCriteria | null {
+export function buildCriteria(form: CriteriaFormState, proportionLead: boolean | null): DecisionCriteria | null {
   if (criteriaProblem(form, proportionLead) !== null) return null;
   const typed = form.targetText.trim();
   const value = typed === '' ? null : Number(typed);
@@ -209,12 +211,13 @@ export function runtimeWords(days: number): string {
 
 /**
  * The target in words, on the lead metric. `proportion`: the lead metric is a
- * conversion metric, so an absolute target is a share of users.
+ * conversion metric, so an absolute target is a share of users. Null: a lead
+ * this dashboard does not know (#2611's rule: say so, never guess a unit).
  */
 export function targetWords(
   target: DecisionCriteria['target_effect'],
   metricName: string | null,
-  proportion: boolean,
+  proportion: boolean | null,
 ): string {
   const on = metricName ? ` on ${metricName}` : '';
   if (target === null) {
@@ -222,6 +225,9 @@ export function targetWords(
   }
   if (target.kind === 'relative') {
     return `a variant ships at a lift of at least +${plain(target.value * 100)}%${on}`;
+  }
+  if (proportion === null) {
+    return `a variant ships at a lift of at least ${plain(target.value)}${on} ${NEWER_READ_ONLY}`;
   }
   if (proportion) {
     return `a variant ships at a lift of at least ${plain(target.value * 100)} percentage points${on}`;
@@ -233,7 +239,7 @@ export function targetWords(
 export function criteriaSentence(
   criteria: DecisionCriteria,
   metricName: string | null,
-  proportion: boolean,
+  proportion: boolean | null,
 ): string {
   const runtime = runtimeWords(criteria.min_runtime_days);
   return `${runtime.charAt(0).toUpperCase()}${runtime.slice(1)}; ${targetWords(
