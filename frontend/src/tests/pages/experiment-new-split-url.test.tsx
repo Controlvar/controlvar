@@ -508,9 +508,9 @@ describe('A/B bodies are byte for byte the same on the full profile', () => {
     open(view);
     chooseType(view, 'bandit');
     setValue('optimization-type', 'ucb1');
-    expect(await createAb(view)).toBe(
-      JSON.stringify({ ...JSON.parse(AB_LITERAL), experiment_type: 'bandit', optimization_type: 'ucb1' }),
-    );
+    // A bandit sends no decision criteria (#2598).
+    const { decision_criteria: _criteria, ...ab } = JSON.parse(AB_LITERAL);
+    expect(await createAb(view)).toBe(JSON.stringify({ ...ab, experiment_type: 'bandit', optimization_type: 'ucb1' }));
   });
 
   it.each(VIEWS)('%s: Split URL with both pages typed, then back to A/B, sends AB_LITERAL', async (view) => {

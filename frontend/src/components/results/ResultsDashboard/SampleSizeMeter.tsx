@@ -133,6 +133,13 @@ const GUIDE_ONLY_TEXT: Record<SampleSizeGuideOnlyReason, string> = {
 
 const MDE_PROBLEM_HIGH = 'Enter a minimum detectable effect below 100%.';
 
+/**
+ * What the planned sample is called on this tab, and on the summary card
+ * beside a decision (#2598): it is sized to detect the planned effect, while
+ * the decision's "Enough users" check counts against the metric's own minimum.
+ */
+export const PLANNED_SAMPLE_FOR_EFFECT = 'Planned sample (for the planned effect)';
+
 /** 0.1234 -> "12.34%", trailing zeros dropped. */
 export function pct(value: number, digits = 2): string {
   return `${Number((value * 100).toFixed(digits))}%`;
@@ -363,7 +370,7 @@ export function SampleSizeMeter({
         ? 'Set when this experiment was created.'
         : data.mde_source === 'request'
           ? 'Entered by you.'
-          : 'Default — no effect was saved with this experiment. Change it to the smallest lift worth shipping.';
+          : 'Default — no effect was saved with this experiment. Change it to see the plan for another effect.';
 
   const percentDone = required ? Math.round((current / required) * 100) : 0;
   const clamped = Math.max(0, Math.min(percentDone, 100));
@@ -640,6 +647,11 @@ export function SampleSizeMeter({
           </p>
         ) : (
           <>
+            {/* Named for the effect it is planned for (#2598): the decision's own
+                user count is its "Enough users" check on the Overview. */}
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-600" data-testid="sample-size-planned-label">
+              {PLANNED_SAMPLE_FOR_EFFECT}
+            </p>
             <p className="text-sm text-slate-800" data-testid="sample-size-required">
               <span className="font-semibold">{required.toLocaleString()} users per variant</span> (
               {(required * variants).toLocaleString()} in total across {variants} variants) at{' '}

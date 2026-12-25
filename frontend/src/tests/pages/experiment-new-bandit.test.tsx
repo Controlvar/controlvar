@@ -254,7 +254,10 @@ describe('the Optimization algorithm', () => {
 
 describe('the create request', () => {
   it('the literal is the A/B literal with experiment_type bandit and optimization_type appended, nothing else', () => {
-    const fromAb = JSON.stringify({ ...JSON.parse(AB_LITERAL), experiment_type: 'bandit', optimization_type: 'ucb1' });
+    // A bandit sends no decision criteria (#2598): the A/B literal without them.
+    const { decision_criteria: criteria, ...ab } = JSON.parse(AB_LITERAL);
+    expect(criteria).toEqual({ target_effect: null, min_runtime_days: 7 });
+    const fromAb = JSON.stringify({ ...ab, experiment_type: 'bandit', optimization_type: 'ucb1' });
     expect(BANDIT_LITERAL).toBe(fromAb);
   });
 

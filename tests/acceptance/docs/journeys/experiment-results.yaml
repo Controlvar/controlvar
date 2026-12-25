@@ -20,6 +20,14 @@
 # exact 400/400 split) follow from the chosen counts by arithmetic and are
 # written in the expectations.
 #
+# Guided setup saves decision criteria with the draft (#2598): a 7-day minimum
+# and no target. The journey checks that the draft stored them, then clears
+# them through the API while it is a draft (the guide says so), so its results
+# answer as an experiment without criteria does: the page's recommendation
+# (Ship Variant) and the API's SHIP_VARIANT below are today's rule, which a
+# 7-day minimum would hold back on a run that takes minutes. The decision card
+# a wizard-made experiment shows is held by the dashboard's own tests.
+#
 # Then the two results states "Reading Results" promises that this population
 # cannot show, each on a 50/50 experiment of its own, created through the API
 # and sent its users the same way:
@@ -439,6 +447,35 @@ steps:
       experiment-id:
         path: items.0.id
     fail: the experiment just created is not the one draft the API finds by its name
+  - id: criteria-stored
+    doc: creating-an-experiment
+    do:
+      api:
+        method: GET
+        path: /api/v1/experiments/{{experiment-id}}
+        as: admin
+    expect:
+      status: 200
+      json:
+        status: draft
+        decision_criteria.min_runtime_days: 7
+        decision_criteria.target_effect: null
+    fail: guided setup did not save its decision criteria with the draft, a 7-day minimum and no target
+  - id: criteria-cleared
+    doc: reading-results
+    do:
+      api:
+        method: PUT
+        path: /api/v1/experiments/{{experiment-id}}
+        as: admin
+        body:
+          decision_criteria: null
+    expect:
+      status: 200
+      json:
+        status: draft
+        decision_criteria: null
+    fail: a draft's decision criteria cannot be cleared through the API, so its results would not answer as an experiment without criteria does
   - id: sequential-on
     doc: sequential-testing-stop-experiments-early
     do:

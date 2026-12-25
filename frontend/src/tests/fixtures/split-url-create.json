@@ -22,6 +22,7 @@
         ],
         "confidence_level": 0.95,
         "correction_method": "benjamini_hochberg",
+        "decision_criteria": { "target_effect": null, "min_runtime_days": 7 },
         "split_url_config": {
           "variants": [
             { "name": "Control", "url": "https://shop.example.com/checkout", "traffic_allocation": 50 },
@@ -51,6 +52,7 @@
         ],
         "confidence_level": 0.95,
         "correction_method": "benjamini_hochberg",
+        "decision_criteria": { "target_effect": null, "min_runtime_days": 7 },
         "split_url_config": {
           "variants": [
             { "name": "Control", "url": "https://shop.example.com", "traffic_allocation": 50 },

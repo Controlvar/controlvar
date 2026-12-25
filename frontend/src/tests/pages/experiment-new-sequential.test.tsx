@@ -130,7 +130,10 @@ async function createThroughGuided(bayesian: boolean, seq: boolean): Promise<Rec
   return body;
 }
 
-/** The eleven keys experiment-new-guided.test.tsx pins for this request. */
+/**
+ * The keys experiment-new-guided.test.tsx pins for this request: eleven, and
+ * `decision_criteria`, which every create but a bandit's sends since #2598.
+ */
 const ELEVEN_KEYS = [
   'name',
   'key',
@@ -142,6 +145,7 @@ const ELEVEN_KEYS = [
   'metrics',
   'confidence_level',
   'correction_method',
+  'decision_criteria',
   'bayesian_enabled',
 ];
 

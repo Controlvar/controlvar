@@ -14,6 +14,8 @@ import {
   buildCreatePayload,
   checkVariants,
   configurationProblems,
+  decisionCriteriaOf,
+  decisionCriteriaProblem,
   ExperimentFormAction,
   ExperimentFormState,
   formExperimentTypes,
@@ -57,6 +59,8 @@ import { describeSettings } from '@/components/results/shared/analysisSettings';
 import { CreateError, footMessage } from './createErrors';
 import { TargetingProblems } from './TargetingProblems';
 import { RulesSummary } from '@/components/experiments/RulesSummary';
+import { DecisionCriteriaFields, focusDecisionCriteriaField } from './DecisionCriteriaFields';
+import { BANDIT_CRITERIA_LINE, criteriaSentence, DEFAULT_CRITERIA } from '@/components/experiments/decisionCriteria';
 
 export const NEW_EXPERIMENT_PATH = '/experiments/new';
 
@@ -284,6 +288,10 @@ export function Wizard({
       // A variance reduction value the API would refuse (#2281): its field takes focus.
       const varianceProblem = step === 'estimate' ? createVarianceReductionProblem(varianceReductionOf(state)) : null;
       if (varianceProblem && varianceReductionProblem(state) === problem) focusVarianceReductionField(varianceProblem.field);
+      // A decision criterion the API would refuse (#2598): its field takes focus.
+      if (step === 'estimate' && decisionCriteriaProblem(state) === problem) {
+        focusDecisionCriteriaField(decisionCriteriaOf(state));
+      }
       // A conversion window or a guardrail field that cannot be saved: it takes focus.
       const fieldProblem = step === 'details' ? metricFieldProblem(state) : null;
       if (fieldProblem && fieldProblem.message === problem) {
@@ -597,6 +605,15 @@ export function Wizard({
                 revealProblems={revealBayesian}
               />
               <VarianceReductionFields value={varianceReductionOf(state)} dispatch={dispatch} />
+              {/* Decision criteria (#2598): after the analysis settings' fieldset, never inside it. */}
+              <div className="border-t border-slate-200 pt-4">
+                <DecisionCriteriaFields
+                  value={decisionCriteriaOf(state)}
+                  dispatch={dispatch}
+                  metrics={state.metrics}
+                  bandit={bandit}
+                />
+              </div>
               {/* Saved settings above; the estimate below, whose effect is saved. */}
               <section
                 aria-labelledby="wizard-estimate-heading"
@@ -754,6 +771,9 @@ export function Wizard({
                   {reviewVarianceReduction(payload.variance_reduction_config)}
                 </p>
               </ReviewRow>
+              <ReviewRow title="Decision criteria" onEdit={() => goTo(3)} editLabel="Edit decision criteria">
+                <p data-testid="review-decision-criteria">{reviewDecisionCriteria(payload)}</p>
+              </ReviewRow>
               <ReviewRow title="Sample size" onEdit={() => goTo(3)} editLabel="Edit sample size">
                 <p data-testid="review-estimate">
                   {reviewSampleSize(
@@ -871,6 +891,17 @@ export function reviewSampleSize(plannedEffect: number | undefined, perVariant: 
     `${perVariant.toLocaleString('en-US')} users per variant to detect a ${effect} lift. ` +
     `The ${effect} is saved; the rest of the estimate is not.`
   );
+}
+
+/**
+ * The Review step's decision criteria row (#2598): exactly what the create
+ * sends, on the primary metric (else the first); a bandit sends none.
+ */
+export function reviewDecisionCriteria(payload: CreateExperimentRequest): string {
+  if (payload.experiment_type === 'bandit') return BANDIT_CRITERIA_LINE;
+  const criteria = payload.decision_criteria ?? DEFAULT_CRITERIA;
+  const lead = payload.metrics.find((m) => m.is_primary) ?? payload.metrics[0];
+  return criteriaSentence(criteria, lead?.name || null, lead?.metric_type === 'conversion');
 }
 
 /**

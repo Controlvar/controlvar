@@ -326,6 +326,8 @@ describe('buildCreatePayload', () => {
       ],
       confidence_level: 0.95,
       correction_method: 'benjamini_hochberg',
+      // #2598: the decision criteria at their defaults.
+      decision_criteria: { target_effect: null, min_runtime_days: 7 },
     });
   });
 
@@ -341,7 +343,8 @@ describe('buildCreatePayload', () => {
   });
 
   it('sends exactly these ten keys and nothing else', () => {
-    // toEqual ignores keys whose value is undefined; this does not.
+    // toEqual ignores keys whose value is undefined; this does not. Ten, and
+    // decision_criteria, which every create but a bandit's sends since #2598.
     expect(Object.keys(buildCreatePayload(pageTestState())).sort()).toEqual(
       [
         'name',
@@ -354,6 +357,7 @@ describe('buildCreatePayload', () => {
         'metrics',
         'confidence_level',
         'correction_method',
+        'decision_criteria',
       ].sort(),
     );
   });

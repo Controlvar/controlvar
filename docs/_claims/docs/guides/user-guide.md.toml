@@ -1023,6 +1023,21 @@ by = [
 ]
 
 [[unit]]
+text = "The recorded walkthrough of this section makes its experiment in guided setup, then clears its decision criteria through the API while it is a draft (PUT /api/v1/experiments/{experiment_id} with {\"decision_criteria\": null}), so its results page shows the recommendation as for an experiment without criteria."
+by = [
+    "journey:experiment-results#criteria-cleared",
+    "journey:experiment-results#results-page",
+]
+
+[[unit]]
+text = "An experiment made in guided setup keeps its criteria, a 7-day minimum and no target unless you change them, and its results page shows a decision card in place of the recommendation; see Experiment Summary Card."
+by = [
+    "journey:experiment-results#criteria-stored",
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::defaults: no target, 7 days, said on Review and sent",
+    "test:frontend/src/tests/components/DecisionCard.test.tsx::names the reason the API says decided, with its number, first",
+]
+
+[[unit]]
 text = "Experiment Summary Card"
 by = ["exempt:label"]
 
@@ -1326,7 +1341,7 @@ by = [
 ]
 
 [[unit]]
-text = "They are set through the API, as decision_criteria on a create or on a draft's PUT (Decision criteria): a key left out takes its default, no target and 7 days, and both are stored."
+text = "Through the API they are decision_criteria on a create or on a draft's PUT (Decision criteria): a key left out takes its default, no target and 7 days, and both are stored."
 by = [
     "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_create_stores_both_keys_and_answers_them",
     "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_draft_put_sets_changes_and_clears_the_criteria",
@@ -2706,3 +2721,163 @@ by = ["exempt:navigation"]
 [[unit]]
 text = "Issues: https://github.com/Controlvar/controlvar/issues"
 by = ["exempt:navigation"]
+
+[[unit]]
+text = "After them, Decision criteria (beta) sets the experiment's decision criteria, saved with it and fixed once it starts:"
+by = [
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::offers the two fields at their defaults, after the analysis settings and outside their fieldset",
+    "test:frontend/src/tests/components/ExperimentDecisionCriteriaSection.test.tsx::once %s: the criteria in words, fixed",
+]
+
+[[unit]]
+text = "Smallest lift worth shipping (%): the target, empty by default."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::offers the two fields at their defaults, after the analysis settings and outside their fieldset",
+]
+
+[[unit]]
+text = "Empty, any significant improvement can ship once the other checks are met."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::explains the target as the plan says, and the days",
+    "test:backend/tests/unit/services/test_decision.py::test_no_target_and_no_minimum_is_today_s_verdict",
+]
+
+[[unit]]
+text = "Set, a variant ships when it is significant and its measured lift reaches it."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::explains the target as the plan says, and the days",
+    "test:backend/tests/unit/services/test_decision.py::test_a_treatment_above_the_target_ships",
+]
+
+[[unit]]
+text = "A variant whose true lift is exactly this ships about half the time however long the test runs, so set it below the lift you expect."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::explains the target as the plan says, and the days",
+    "test:backend/tests/unit/services/test_decision_worked_example.py::test_a_true_lift_exactly_at_the_target_ships_about_half_the_time",
+]
+
+[[unit]]
+text = "Run for at least (days): 7 by default; whole calendar days from the start, pauses included, from 0 to 365."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::offers the two fields at their defaults, after the analysis settings and outside their fieldset",
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::explains the target as the plan says, and the days",
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::refuses days that are not a whole number from 0 to 365",
+    "test:backend/tests/unit/services/test_decision.py::test_elapsed_days_are_whole_calendar_days",
+]
+
+[[unit]]
+text = "The metrics' guardrails are listed under them, read-only, or None."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::lists the guardrails set on the metrics, read-only",
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::says None when no metric has a guardrail",
+]
+
+[[unit]]
+text = "Next refuses a value the API would refuse, at its field."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::refuses a target the API would refuse at its field, and Next stays",
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::refuses days that are not a whole number from 0 to 365",
+]
+
+[[unit]]
+text = "A bandit has no decision criteria, and a line says so."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::a bandit has none: a line says so, and no field is offered",
+]
+
+[[unit]]
+text = "The single-page form shows the same fields in a section of their own."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::the single-page form shows the fields in a section of their own and sends them",
+]
+
+[[unit]]
+text = "The Decision criteria row says the criteria in one sentence, for example \"At least 7 days; no target: any significant improvement on Conversion can ship once the other checks are met.\" for a primary metric named Conversion."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::defaults: no target, 7 days, said on Review and sent",
+]
+
+[[unit]]
+text = "If the server's answer did not carry the decision criteria sent, the draft's page says they were not saved."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::an answer without the criteria: the draft’s page says they were not saved",
+]
+
+[[unit]]
+text = "For an experiment with decision criteria, a Decision section takes the place of the recommendation and its reason, and the card works out nothing itself: it shows the API's verdict and sentences."
+by = [
+    "test:frontend/src/tests/components/DecisionCard.test.tsx::%s: every reason’s sentence, word for word, and no pill",
+    "test:frontend/src/tests/components/DecisionCard.test.tsx::a \"Decision\" heading, the checks as lists, the met ones in a details the keyboard reaches",
+]
+
+[[unit]]
+text = "Its first line is the verdict with the sentence of the check that decided it, and \", and N more\" when other checks are not met either, for example \"Continue testing: Enough users: video_hero 1,973 of 2,000 per variant (27 more).\" A count follows, such as \"3 of 4 checks met\", then each check not met with its state in words (Not met or Not assessed), its sentence and what is missing, as in \"Missing: 27 more users in video_hero\"."
+by = [
+    "test:frontend/src/tests/components/DecisionCard.test.tsx::names the reason the API says decided, with its number, first",
+    "test:frontend/src/tests/components/DecisionCard.test.tsx::counts the other checks not met: \"and 1 more\"",
+    "test:frontend/src/tests/components/DecisionCard.test.tsx::the three words",
+]
+
+[[unit]]
+text = "A runtime not met says when it will be, and a guardrail's check when it was last checked."
+by = [
+    "test:frontend/src/tests/components/DecisionCard.test.tsx::rendered on another day, the runtime row is the server’s sentence and ready_at is a time",
+    "test:frontend/src/tests/components/DecisionCard.test.tsx::guardrail rows show when they were checked",
+]
+
+[[unit]]
+text = "The checks met are folded under a line that counts them, for example \"The 3 checks met\"."
+by = [
+    "test:frontend/src/tests/components/DecisionCard.test.tsx::a \"Decision\" heading, the checks as lists, the met ones in a details the keyboard reaches",
+]
+
+[[unit]]
+text = "A ship names the winner; while the verdict is Continue testing, a significantly better variant is named as in \"Leading: video_hero (not a winner until every check is met)\"."
+by = [
+    "test:frontend/src/tests/components/DecisionCard.test.tsx::a ship names its variant, shows the winner, and counts nothing more",
+    "test:frontend/src/tests/components/DecisionCard.test.tsx::names the reason the API says decided, with its number, first",
+]
+
+[[unit]]
+text = "A Criteria: line says the criteria on the metric they judge, for example \"Criteria: At least 7 days; a variant ships at a lift of at least 0.5 percentage points on Checkout.\" The planned sample card is then labelled \"Planned sample (for the planned effect)\"."
+by = [
+    "test:frontend/src/tests/components/DecisionCard.test.tsx::shows the criteria beside the metric they judge",
+    "test:frontend/src/tests/components/DecisionCard.test.tsx::labels the planned sample for the effect it plans",
+]
+
+[[unit]]
+text = "While the verdict is Continue testing, a variant given 0% of the traffic is named, with why the decision cannot be reached."
+by = [
+    "test:frontend/src/tests/components/DecisionCard.test.tsx::says why a variant given 0% of the traffic keeps the decision from being reached",
+    "test:frontend/src/tests/components/DecisionCard.test.tsx::says nothing of the 0% variant once a verdict is reached (a breached guardrail keeps the control)",
+]
+
+[[unit]]
+text = "An experiment without criteria, and a saved segment, keep the card described below."
+by = [
+    "test:frontend/src/tests/components/DecisionCard.test.tsx::a results answer with decision null keeps the pill and the reason",
+    "test:frontend/src/tests/components/DecisionCard.test.tsx::a saved segment keeps its own line, even if an answer carried a decision",
+]
+
+[[unit]]
+text = "In the dashboard, guided setup and the single-page form set them under Decision criteria (beta), and a draft's page shows the same fields with Save decision criteria; once the experiment has started, it shows them in words."
+by = [
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::defaults: no target, 7 days, said on Review and sent",
+    "test:frontend/src/tests/pages/experiment-new-decision-criteria.test.tsx::the single-page form shows the fields in a section of their own and sends them",
+    "test:frontend/src/tests/components/ExperimentDecisionCriteriaSection.test.tsx::the same fields, from what is stored, with the guardrails listed read-only",
+    "test:frontend/src/tests/components/ExperimentDecisionCriteriaSection.test.tsx::a save sends decision_criteria whole, and says so once the answer carries them",
+    "test:frontend/src/tests/components/ExperimentDecisionCriteriaSection.test.tsx::once %s: the criteria in words, fixed",
+]
+
+[[unit]]
+text = "It labels that number \"Planned sample (for the planned effect)\"."
+by = [
+    "test:frontend/src/tests/components/SampleSizeMeter.test.tsx::labels the planned sample for the planned effect, and never calls it the smallest lift worth shipping",
+]
+
+[[unit]]
+text = "For an experiment with decision criteria, the tab's stopping banner adds \"The decision also needs: …\" with what the checks other than the effect still miss, in the API's words."
+by = [
+    "test:frontend/src/tests/components/DecisionCard.test.tsx::the checks other than the effect that are not met, in the API’s words",
+    "test:frontend/src/tests/components/DecisionCard.test.tsx::the banner says it, after its own call; without criteria it says nothing more",
+]

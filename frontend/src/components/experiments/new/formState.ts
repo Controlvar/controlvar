@@ -52,6 +52,15 @@ import {
   sequentialConfigProblems,
 } from '@/components/experiments/sequentialSettings';
 import {
+  buildCriteria,
+  criteriaProblems,
+  CriteriaFormState,
+  DAYS_LABEL,
+  DEFAULT_CRITERIA,
+  DEFAULT_CRITERIA_FORM,
+  TARGET_LABEL,
+} from '@/components/experiments/decisionCriteria';
+import {
   BANDIT_NO_GUARDRAIL,
   MetricGuardrailField,
   metricGuardrailForm,
@@ -249,6 +258,15 @@ export interface ExperimentFormState {
    */
   varianceReduction?: VarianceReductionFormState;
   /**
+   * Decision criteria (beta, #2598): the target lift and the minimum runtime,
+   * as typed (`decisionCriteria.ts`). Absent until the user changes one, and
+   * removed when both are back at their defaults (no target, 7 days), so the
+   * starting state is the one before it existed. Read it with
+   * `decisionCriteriaOf`. Sent as `decision_criteria`, both keys filled, for
+   * every type but a bandit.
+   */
+  decisionCriteria?: CriteriaFormState;
+  /**
    * The minimum detectable effect typed on guided setup's Estimate step, in
    * percent and RELATIVE (10 means 5% -> 5.5%), as typed. When usable it is
    * saved as the primary metric's `expected_effect` (10 -> 0.1), and the
@@ -442,6 +460,39 @@ function withVarianceReduction(state: ExperimentFormState, next: VarianceReducti
     next.lookback === DEFAULT_VARIANCE_REDUCTION_FORM.lookback &&
     next.percentile === DEFAULT_VARIANCE_REDUCTION_FORM.percentile;
   return atDefaults ? rest : { ...rest, varianceReduction: next };
+}
+
+// --- decision criteria (beta, #2598) ------------------------------------------
+
+/** The criteria fields as they stand: the defaults (no target, 7 days) until the user changes one. */
+export function decisionCriteriaOf(state: Pick<ExperimentFormState, 'decisionCriteria'>): CriteriaFormState {
+  return state.decisionCriteria ?? DEFAULT_CRITERIA_FORM;
+}
+
+/**
+ * The first problem with the decision criteria, in the words shown where Next
+ * or Create is refused, or null. Nothing for a bandit: it has no criteria,
+ * and none are sent. The form types a relative lift, which has no bound that
+ * depends on the metric.
+ */
+export function decisionCriteriaProblem(
+  state: Pick<ExperimentFormState, 'decisionCriteria' | 'type'>,
+): string | null {
+  if (state.type === 'bandit') return null;
+  const problems = criteriaProblems(decisionCriteriaOf(state), false);
+  if (problems.target) return `${TARGET_LABEL}: ${problems.target}`;
+  if (problems.days) return `${DAYS_LABEL}: ${problems.days}`;
+  return null;
+}
+
+/** A changed pair of fields, or none at all when both are back at the defaults (as typed). */
+function withDecisionCriteria(state: ExperimentFormState, next: CriteriaFormState): ExperimentFormState {
+  const { decisionCriteria: _previous, ...rest } = state;
+  const atDefaults =
+    next.targetText === DEFAULT_CRITERIA_FORM.targetText &&
+    next.daysText === DEFAULT_CRITERIA_FORM.daysText &&
+    next.kind === DEFAULT_CRITERIA_FORM.kind;
+  return atDefaults ? rest : { ...rest, decisionCriteria: next };
 }
 
 // --- a bandit's algorithm (#1956) --------------------------------------------
@@ -809,7 +860,8 @@ export type FormStep = (typeof FORM_STEPS)[number];
  * `type` always has a valid value and cannot fail. `estimate` fails on an
  * Advanced Bayesian setting the API would refuse (#442), on an Advanced
  * sequential setting the API would refuse (#2282), on a variance
- * reduction value the API would refuse (#2281), and on a minimum detectable
+ * reduction value the API would refuse (#2281), on a decision criterion the
+ * API would refuse (#2598), and on a minimum detectable
  * effect that is typed but cannot be saved (blank is fine; the rest of the
  * estimate is not sent). `review` is the whole-form check, and every
  * other message is one `validateForm` can return. The single-page form does
@@ -829,6 +881,7 @@ export function validateStep(step: FormStep, state: ExperimentFormState): string
         bayesianConfigProblem(state) ??
         sequentialConfigProblem(state) ??
         varianceReductionProblem(state) ??
+        decisionCriteriaProblem(state) ??
         plannedEffectProblem(state.plannedEffectPct)
       );
     case 'review':
@@ -839,7 +892,8 @@ export function validateStep(step: FormStep, state: ExperimentFormState): string
         balanceSplitProblem(state) ??
         bayesianConfigProblem(state) ??
         sequentialConfigProblem(state) ??
-        varianceReductionProblem(state)
+        varianceReductionProblem(state) ??
+        decisionCriteriaProblem(state)
       );
   }
 }
@@ -871,7 +925,8 @@ export function maxReachableStep(state: ExperimentFormState): number {
  * experiment (#1961) is the same body with `experiment_type: "split_url"`, no
  * `balance_within`, no `optimization_type`, and `split_url_config` last. No other
  * type carries `optimization_type`, not even "fixed": the A/B and
- * multivariate bodies are byte for byte the ones sent before
+ * multivariate bodies are the ones sent before plus `decision_criteria`
+ * (#2598), which every type but a bandit carries, both keys filled
  * (experiment-new-ab-body.test.tsx).
  */
 export function buildCreatePayload(state: ExperimentFormState): CreateExperimentRequest {
@@ -924,6 +979,11 @@ export function buildCreatePayload(state: ExperimentFormState): CreateExperiment
     confidence_level: state.confidenceLevel,
     correction_method: state.correctionMethod,
   };
+  // Decision criteria (#2598): always, both keys filled, right after the two
+  // settings above, except for a bandit, which the API refuses them on.
+  // Validation refuses a field with a problem before this is called.
+  const criteria = type === 'bandit' ? null : buildCriteria(decisionCriteriaOf(state), false);
+  if (criteria) payload.decision_criteria = criteria;
   if (state.bayesianEnabled) {
     payload.bayesian_enabled = true;
     // Only a change is sent: with all five at their defaults the API stores the defaults itself.
@@ -986,7 +1046,10 @@ export function visualStepProblem(state: Pick<ExperimentFormState, 'name' | 'vis
  * editor asks for who can join, the split and the metrics, on the page), and
  * one page, which is also the page the editor opens. The page is sent as
  * typed, trimmed: the API decides whether it can be one. No key is sent, so
- * the API makes one from the name.
+ * the API makes one from the name. Like every create of guided setup but a
+ * bandit's, it carries `decision_criteria` (#2598), at the defaults (no
+ * target, 7 days): the step asks nothing about judging, and the draft's page
+ * offers the fields.
  */
 export function buildVisualCreatePayload(
   state: Pick<ExperimentFormState, 'name' | 'visualPage'>,
@@ -1001,6 +1064,7 @@ export function buildVisualCreatePayload(
     ],
     metrics: [],
     visual_config: { version: 1, editor_url: page, pages: [{ match: 'exact', url: page }] },
+    decision_criteria: { ...DEFAULT_CRITERIA },
   };
 }
 
@@ -1268,6 +1332,7 @@ export type ExperimentFormAction =
   | { type: 'setVarianceReductionMethod'; method: CreateMethod }
   | { type: 'setVarianceReductionField'; field: 'lookback' | 'percentile'; value: string }
   | { type: 'setPlannedEffect'; plannedEffectPct: string }
+  | { type: 'setDecisionCriteriaField'; field: 'targetText' | 'daysText'; value: string }
   | { type: 'setBalanceOn'; on: boolean }
   | { type: 'setBalanceGroupBy'; groupBy: BalanceFormState['groupBy'] }
   | { type: 'setBalanceCustomKey'; customKey: string }
@@ -1342,6 +1407,8 @@ export function experimentFormReducer(
       return withVarianceReduction(state, { ...varianceReductionOf(state), method: action.method });
     case 'setVarianceReductionField':
       return withVarianceReduction(state, { ...varianceReductionOf(state), [action.field]: action.value });
+    case 'setDecisionCriteriaField':
+      return withDecisionCriteria(state, { ...decisionCriteriaOf(state), [action.field]: action.value });
     case 'setPlannedEffect':
       return { ...state, plannedEffectPct: action.plannedEffectPct };
 

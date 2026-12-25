@@ -7,7 +7,7 @@ import {
 } from '@/types/results';
 import { WinnerIndicator } from '@/components/results/shared/WinnerIndicator';
 import { SRM_QUALIFIER } from './SrmNotice';
-import { pct } from './SampleSizeMeter';
+import { pct, PLANNED_SAMPLE_FOR_EFFECT } from './SampleSizeMeter';
 import {
   comparisonsOf,
   correctionName,
@@ -27,6 +27,7 @@ import {
 import { LeadWithInterval } from '@/components/results/shared/IntervalText';
 import { percentileOrdinal } from '@/components/results/MetricComparison/MetricComparisonTable';
 import { windowSummaryLine } from '@/utils/conversionWindow';
+import { DecisionCard } from './DecisionCard';
 
 interface ExperimentSummaryProps {
   experiment: ExperimentResultsResponse;
@@ -49,6 +50,12 @@ interface ExperimentSummaryProps {
    * variant: a decision is made on the results for all users.
    */
   segment?: SummarySegment;
+  /**
+   * The variants the experiment gives 0% of its traffic, by name (#2598): the
+   * decision card says they keep it from being reached. Empty or absent when
+   * none, or when the experiment could not be read.
+   */
+  zeroArms?: string[];
 }
 
 /** The saved segment a summary card shows results for (#1933). */
@@ -261,8 +268,12 @@ export function ExperimentSummary({
   onOpenSampleSize,
   plannedSample,
   segment,
+  zeroArms,
 }: ExperimentSummaryProps) {
   const { summary } = experiment;
+  // An experiment with decision criteria shows its decision in place of the
+  // pill (#2598); one without them, and every saved segment, keep today's card.
+  const decision = segment ? null : (summary.decision ?? null);
   const planned = plannedSampleStatus(plannedSample);
   const plannedEffect = plannedEffectSentence(plannedSample);
   const rec = segment
@@ -289,13 +300,15 @@ export function ExperimentSummary({
     }
   }
 
-  // Under a saved segment there is no winner and no leading variant.
+  // Under a saved segment there is no winner and no leading variant; with a
+  // decision, the decision card says both.
   const isWinner =
     !segment &&
+    !decision &&
     summary.recommendation === 'SHIP_VARIANT' &&
     summary.has_winner &&
     winnerName !== '';
-  const isLeading = !segment && !isWinner && summary.has_winner && winnerName !== '';
+  const isLeading = !segment && !decision && !isWinner && summary.has_winner && winnerName !== '';
 
   return (
     <div
@@ -320,14 +333,18 @@ export function ExperimentSummary({
             </p>
           )}
         </div>
-        {/* Recommendation pill */}
-        <span
-          className={`inline-flex px-3 py-1.5 rounded-lg text-sm font-semibold ${rec.className}`}
-          data-testid="recommendation-pill"
-        >
-          {rec.label}
-        </span>
+        {/* Recommendation pill; with a decision, the decision card below replaces it. */}
+        {!decision && (
+          <span
+            className={`inline-flex px-3 py-1.5 rounded-lg text-sm font-semibold ${rec.className}`}
+            data-testid="recommendation-pill"
+          >
+            {rec.label}
+          </span>
+        )}
       </div>
+
+      {decision && <DecisionCard decision={decision} results={experiment} zeroArms={zeroArms} />}
 
       {/* Stats grid */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -351,7 +368,19 @@ export function ExperimentSummary({
             detail={planned.detail}
             testId="planned-sample"
           />
+        ) : decision ? (
+          // Beside a decision (#2598), named for the effect it plans: the
+          // decision's own user count is its "Enough users" check.
+          <Stat
+            label={PLANNED_SAMPLE_FOR_EFFECT}
+            value={planned.value}
+            valueClass={planned.valueClass}
+            detail={planned.detail}
+            testId="planned-sample"
+          />
         ) : (
+          // Without criteria, today's card, word for word (the showcase's
+          // card text is held to this literal).
           <Stat
             label="Planned sample"
             value={planned.value}
@@ -416,6 +445,8 @@ export function ExperimentSummary({
           {SEGMENT_NO_RECOMMENDATION}
         </p>
       ) : (
+        // With a decision, its sentence opens the decision card instead.
+        !decision &&
         summary.recommendation_reason && (
           <p className="text-sm text-slate-700" data-testid="recommendation-reason">
             {summary.recommendation_reason}

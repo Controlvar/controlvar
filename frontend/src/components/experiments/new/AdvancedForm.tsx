@@ -2,12 +2,14 @@ import React from 'react';
 import Link from 'next/link';
 import { TargetingRuleBuilder } from '@/components/targeting';
 import {
+  decisionCriteriaOf,
   ExperimentFormAction,
   ExperimentFormState,
   metricFieldProblem,
   sequentialConfigOf,
   varianceReductionOf,
 } from './formState';
+import { DecisionCriteriaFields } from './DecisionCriteriaFields';
 import { BasicInfoFields } from './BasicInfoFields';
 import { BANDIT_ALLOCATION_LINE, ExperimentTypeField } from './ExperimentTypeField';
 import { VariantsEditor } from './VariantsEditor';
@@ -167,6 +169,16 @@ export function AdvancedForm({
           </div>
         </div>
       </details>
+
+      {/* Decision criteria (#2598): sent with every create but a bandit's, so never collapsed. */}
+      <section className="bg-white rounded-lg border border-slate-200 p-6" data-testid="decision-criteria-section">
+        <DecisionCriteriaFields
+          value={decisionCriteriaOf(state)}
+          dispatch={dispatch}
+          metrics={state.metrics}
+          bandit={state.type === 'bandit'}
+        />
+      </section>
 
       {/* Targeting Rules */}
       <section className="bg-white rounded-lg border border-slate-200 p-6 space-y-4" data-testid="targeting-section">

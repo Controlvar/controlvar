@@ -16,6 +16,8 @@ import {
   configurationProblems,
   createInitialFormState,
   banditGuardrailProblem,
+  decisionCriteriaOf,
+  decisionCriteriaProblem,
   experimentFormReducer,
   metricFieldProblem,
   sequentialConfigProblem,
@@ -28,6 +30,9 @@ import {
 import { leaveEditorNotice, sendToEditor } from '@/components/experiments/OpenVisualEditor';
 import { openEmptyWindow } from '@/utils/newWindow';
 import { focusVarianceReductionField } from '@/components/experiments/new/AnalysisSettingsFields';
+import { focusDecisionCriteriaField } from '@/components/experiments/new/DecisionCriteriaFields';
+import { sameCriteria } from '@/components/experiments/decisionCriteria';
+import { leaveCriteriaNotice } from '@/components/experiments/ExperimentDecisionCriteriaSection';
 import { createVarianceReductionProblem } from '@/components/experiments/varianceReduction';
 import { useModule } from '@/contexts/ModulesContext';
 import { MODULES } from '@/services/modules';
@@ -146,6 +151,15 @@ export default function NewExperimentPage() {
       return;
     }
 
+    // A decision criterion the API would refuse (#2598): said where the view
+    // shows it, its field takes focus, and nothing is sent.
+    const criteriaProblem = decisionCriteriaProblem(state);
+    if (criteriaProblem) {
+      setError({ message: criteriaProblem });
+      focusDecisionCriteriaField(decisionCriteriaOf(state));
+      return;
+    }
+
     // A blank condition ("+ Add Group" starts with one) would be refused by
     // the API; say so at the rules before sending anything.
     const targeting = checkTargeting(state.rules);
@@ -165,6 +179,7 @@ export default function NewExperimentPage() {
     setIsSubmitting(true);
     let createdId: string;
     let sentKey: string | undefined;
+    let criteriaKept = true;
     try {
       // No login redirect on a 401: that would discard every answer. The
       // session copy says what to do instead, and the answers stay.
@@ -172,6 +187,11 @@ export default function NewExperimentPage() {
       sentKey = payload.key;
       const created = await ExperimentsService.create(payload, { redirectOn401: false });
       createdId = created.id;
+      // The echo check (#2598): the answer must carry the criteria sent. An
+      // older server ignores them and answers none.
+      criteriaKept =
+        payload.decision_criteria === undefined ||
+        sameCriteria(payload.decision_criteria, created.decision_criteria);
     } catch (err) {
       setError(
         describeCreateError(err, sentKey, view, {
@@ -185,8 +205,10 @@ export default function NewExperimentPage() {
     }
 
     // Created. Nothing below may report a failure to create, and nothing may
-    // ask whether to leave: the answers are saved.
+    // ask whether to leave: the answers are saved. Criteria the answer did not
+    // carry are said on the draft's page, where they can be set again.
     guardArmedRef.current = false;
+    leaveCriteriaNotice(criteriaKept ? null : createdId);
     const target = `/experiments/${createdId}`;
     let moved = false;
     try {
@@ -212,9 +234,15 @@ export default function NewExperimentPage() {
     submittingRef.current = true;
     setIsSubmitting(true);
     let createdId: string;
+    let criteriaKept = true;
     try {
-      const created = await ExperimentsService.create(buildVisualCreatePayload(state), { redirectOn401: false });
+      const payload = buildVisualCreatePayload(state);
+      const created = await ExperimentsService.create(payload, { redirectOn401: false });
       createdId = created.id;
+      // The same echo check as the form's create (#2598).
+      criteriaKept =
+        payload.decision_criteria === undefined ||
+        sameCriteria(payload.decision_criteria, created.decision_criteria);
     } catch (err) {
       win?.close();
       setError(describeCreateError(err, undefined, 'guided'));
@@ -225,6 +253,7 @@ export default function NewExperimentPage() {
 
     // Created: as after any create, nothing below reports a failure to create.
     guardArmedRef.current = false;
+    leaveCriteriaNotice(criteriaKept ? null : createdId);
     const page = (state.visualPage ?? '').trim();
     leaveEditorNotice(createdId, win === null ? { kind: 'blocked' } : await sendToEditor(win, createdId, page));
     const target = `/experiments/${createdId}`;
