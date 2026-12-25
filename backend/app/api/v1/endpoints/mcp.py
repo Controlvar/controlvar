@@ -167,9 +167,10 @@ MCP_TOOLS = [
             "`recommendation_reason` the sentence of the check that decided it, and "
             "each of the decision's `reasons` is one check, with its `status` (met, "
             "not_met or not_assessed), what is `missing` and a `sentence`. "
-            "`has_winner` does not wait for the checks: do not call a variant the "
-            "winner, or recommend shipping it, while a check is not met. Without "
-            "criteria, `decision` is null."
+            "`has_winner` does not wait for the checks: recommend shipping only when "
+            "`recommendation` is SHIP_VARIANT, and only the variant it ships "
+            "(`decision.variant_id`); while it is anything else, do not call any "
+            "variant the winner. Without criteria, `decision` is null."
         ),
         parameters={"experiment_id": dict(_EXPERIMENT_ID)},
     ),

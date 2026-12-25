@@ -392,8 +392,10 @@ results carry none, a line says it could not be computed. The method is describe
 | **INCONCLUSIVE** | These results cannot support a decision, and more data will not change that: the sample-ratio check failed, or the experiment is completed or archived with no assignments stored, with no significant difference, or with a significantly better variant but not every variant at the minimum sample size. The reason says which | Do not ship on these results. After a failed check, find and fix the cause of the uneven split, then run the experiment again. For an ended experiment, clone it to test again, and if its assignments have been deleted, use the results you saved |
 
 For an experiment with decision criteria, the recommendation is the verdict from them, as
-[Decision criteria](#decision-criteria) says: SHIP VARIANT only once every check is met, and
-KEEP CONTROL also when a guardrail is breached or every treatment is below the target.
+[Decision criteria](#decision-criteria) says: SHIP VARIANT only once every check of the treatment
+it ships is met (with several treatments, another treatment's effect may still be not met or not
+assessed), and KEEP CONTROL also when a guardrail is breached or every treatment is below the
+target.
 
 #### Decision criteria
 
@@ -442,8 +444,8 @@ only." Such an experiment with three or more variants is `INCONCLUSIVE` once it 
 A saved segment's results are not decided from the criteria: their `summary.decision` is `null`.
 Criteria that cannot be read, and a decision that cannot be computed, are `INCONCLUSIVE` with a
 fixed reason. `has_winner` and `winning_variant_id` keep their meaning, so a significantly better
-variant is reported as the winner before every check is met; it is not recommended for shipping
-until then.
+variant is reported as the winner before its checks are met; it is not recommended for shipping
+until they are.
 
 **Choosing a target.** A relative target is a share of the control's value
 (`{"kind": "relative", "value": 0.05}` is +5%); an absolute one is in the primary metric's unit

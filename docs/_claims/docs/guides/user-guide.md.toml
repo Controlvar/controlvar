@@ -1305,8 +1305,10 @@ by = [
 ]
 
 [[unit]]
-text = "For an experiment with decision criteria, the recommendation is the verdict from them, as Decision criteria says: SHIP VARIANT only once every check is met, and KEEP CONTROL also when a guardrail is breached or every treatment is below the target."
+text = "For an experiment with decision criteria, the recommendation is the verdict from them, as Decision criteria says: SHIP VARIANT only once every check of the treatment it ships is met (with several treatments, another treatment's effect may still be not met or not assessed), and KEEP CONTROL also when a guardrail is breached or every treatment is below the target."
 by = [
+    "test:backend/tests/unit/services/test_decision_ships_one_variant.py::test_a_fixed_horizon_decision_ships_t1_while_t2_is_not_met",
+    "test:backend/tests/unit/services/test_decision_ships_one_variant.py::test_a_sequential_decision_ships_the_first_treatment_while_the_others_are_not_assessed",
     "test:backend/tests/unit/services/test_decision.py::test_the_verdict_and_its_reasons_agree",
     "test:backend/tests/unit/services/test_decision.py::test_a_breached_guardrail_keeps_the_control_to_roll_back",
     "test:backend/tests/unit/services/test_decision.py::test_a_treatment_below_the_target_keeps_the_control_with_its_reason",
@@ -1469,8 +1471,9 @@ by = [
 ]
 
 [[unit]]
-text = "has_winner and winning_variant_id keep their meaning, so a significantly better variant is reported as the winner before every check is met; it is not recommended for shipping until then."
+text = "has_winner and winning_variant_id keep their meaning, so a significantly better variant is reported as the winner before its checks are met; it is not recommended for shipping until they are."
 by = [
+    "test:backend/tests/unit/services/test_decision_ships_one_variant.py::test_a_fixed_horizon_decision_ships_t1_while_t2_is_not_met",
     "test:backend/tests/unit/services/test_decision.py::test_the_service_writes_the_verdict_and_not_the_engine_s",
     "test:backend/tests/integration/api/test_shoplab_seeded_decisions.py::test_the_hero_banner_waits_for_27_more_users_in_video_hero",
 ]

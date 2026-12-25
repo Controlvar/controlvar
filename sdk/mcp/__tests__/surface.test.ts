@@ -95,7 +95,15 @@ describe("Q1: tools/list and instructions are exactly tools.json", () => {
     // #2598: with decision criteria the verdict and its checks are in the
     // summary's decision; a model told only of srm would call a winner early.
     const results = TOOLS_JSON.tools.find((tool: any) => tool.name === "get_experiment_results");
-    for (const name of ["`srm`", "`sample_size_adequate`", "`summary.decision`", "`recommendation_reason`", "`reasons`"]) {
+    // A decision ships one variant: the description names which one.
+    for (const name of [
+      "`srm`",
+      "`sample_size_adequate`",
+      "`summary.decision`",
+      "`recommendation_reason`",
+      "`reasons`",
+      "`decision.variant_id`",
+    ]) {
       expect(results.description).toContain(name);
     }
   });
