@@ -54,6 +54,7 @@ import {
   criteriaProblems,
   CriteriaFormState,
   DAYS_LABEL,
+  DEFAULT_CRITERIA,
   DEFAULT_CRITERIA_FORM,
   TARGET_LABEL,
 } from '@/components/experiments/decisionCriteria';
@@ -1033,7 +1034,10 @@ export function visualStepProblem(state: Pick<ExperimentFormState, 'name' | 'vis
  * editor asks for who can join, the split and the metrics, on the page), and
  * one page, which is also the page the editor opens. The page is sent as
  * typed, trimmed: the API decides whether it can be one. No key is sent, so
- * the API makes one from the name.
+ * the API makes one from the name. Like every create of guided setup but a
+ * bandit's, it carries `decision_criteria` (#2598), at the defaults (no
+ * target, 7 days): the step asks nothing about judging, and the draft's page
+ * offers the fields.
  */
 export function buildVisualCreatePayload(
   state: Pick<ExperimentFormState, 'name' | 'visualPage'>,
@@ -1048,6 +1052,7 @@ export function buildVisualCreatePayload(
     ],
     metrics: [],
     visual_config: { version: 1, editor_url: page, pages: [{ match: 'exact', url: page }] },
+    decision_criteria: { ...DEFAULT_CRITERIA },
   };
 }
 

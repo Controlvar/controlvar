@@ -368,9 +368,21 @@ export function ExperimentSummary({
             detail={planned.detail}
             testId="planned-sample"
           />
-        ) : (
+        ) : decision ? (
+          // Beside a decision (#2598), named for the effect it plans: the
+          // decision's own user count is its "Enough users" check.
           <Stat
-            label={decision ? PLANNED_SAMPLE_FOR_EFFECT : 'Planned sample'}
+            label={PLANNED_SAMPLE_FOR_EFFECT}
+            value={planned.value}
+            valueClass={planned.valueClass}
+            detail={planned.detail}
+            testId="planned-sample"
+          />
+        ) : (
+          // Without criteria, today's card, word for word (the showcase's
+          // card text is held to this literal).
+          <Stat
+            label="Planned sample"
             value={planned.value}
             valueClass={planned.valueClass}
             detail={planned.detail}

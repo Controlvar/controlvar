@@ -10,7 +10,7 @@
  *  - Nothing is counted from the browser's clock: rendered on another day,
  *    the runtime row still reads the server's sentence, and `ready_at` is a
  *    time.
- *  - Each check's state is in words: Met, Not met, Not measured yet.
+ *  - Each check's state is in words: Met, Not met, Not assessed.
  *  - An experiment without criteria, and a saved segment, keep today's card.
  */
 import React from 'react';
@@ -80,6 +80,22 @@ describe('the page shows the API’s words, one verdict', () => {
     expect(screen.getByTestId('experiment-summary')).not.toHaveTextContent('Ship Variant');
     // Its sentence opens the card; it is not said again below.
     expect(screen.queryByTestId('recommendation-reason')).toBeNull();
+  });
+
+  it.each(CASE_IDS)('%s: the card reads the same on two days, so nothing on it counts from the clock', (id) => {
+    // Whatever its wording, a count made from Date.now() differs between these.
+    const textOn = (day: Date) => {
+      jest.setSystemTime(day);
+      const c = serverCase(id);
+      const view = render(<ExperimentSummary experiment={c.results} plannedSample={null} zeroArms={c.zero_arms} />);
+      const text = screen.getByTestId('decision-card').textContent;
+      view.unmount();
+      return text;
+    };
+    const first = textOn(ANOTHER_DAY);
+    const second = textOn(new Date('2027-02-03T18:15:00Z'));
+    expect(first).not.toBeNull();
+    expect(second).toBe(first);
   });
 
   it('names the reason the API says decided, with its number, first', () => {
@@ -157,9 +173,11 @@ describe('the page shows the API’s words, one verdict', () => {
 
   it('guardrail rows show when they were checked', () => {
     renderCase('guardrail_breached');
+    // The API's sentence opens with the verdict's words: said once.
     expect(screen.getByTestId('decision-verdict')).toHaveTextContent(
-      /^Keep control: Keep control \(roll back\): the guardrail on Refunds is breached/,
+      /^Keep control \(roll back\): the guardrail on Refunds is breached/,
     );
+    expect(screen.getByTestId('decision-verdict')).not.toHaveTextContent(/Keep control: Keep control/);
     expect(screen.getByTestId('decision-reason-checked-at')).toHaveTextContent(
       `Checked ${new Date('2026-11-09T11:50:00Z').toLocaleString()}`,
     );
@@ -191,6 +209,15 @@ describe('the page shows the API’s words, one verdict', () => {
     );
   });
 
+  it('says nothing of the 0% variant once a verdict is reached (a breached guardrail keeps the control)', () => {
+    const c = renderCase('zero_arm_and_breach');
+    expect(c.zero_arms).toEqual(['v2']);
+    expect(screen.queryByTestId('decision-zero-arm')).toBeNull();
+    expect(screen.getByTestId('decision-verdict')).toHaveTextContent(
+      /^Keep control \(roll back\): the guardrail on Refunds is breached: .*, and 2 more\.$/,
+    );
+  });
+
   it('the sample ratio that cannot be checked reads the API’s own causes', () => {
     renderCase('sample_ratio_not_checked');
     expect(screen.getByTestId('decision-verdict')).toHaveTextContent(
@@ -210,7 +237,7 @@ describe('words, not colour', () => {
     const c = renderCase(id);
     const rows = screen.queryAllByTestId('decision-reason');
     expect(rows).toHaveLength(decisionOf(c).reasons.length);
-    const words = { met: 'Met', not_met: 'Not met', not_assessed: 'Not measured yet' } as const;
+    const words = { met: 'Met', not_met: 'Not met', not_assessed: 'Not assessed' } as const;
     for (const row of rows) {
       const status = row.getAttribute('data-status') as keyof typeof words;
       expect(within(row).getByTestId('decision-reason-state').textContent).toBe(words[status]);
@@ -218,10 +245,11 @@ describe('words, not colour', () => {
   });
 
   it('the three words', () => {
-    expect(STATE_WORDS).toEqual({ met: 'Met', not_met: 'Not met', not_assessed: 'Not measured yet' });
+    // `not_assessed`: a check not made, which may never be (the second treatment here).
+    expect(STATE_WORDS).toEqual({ met: 'Met', not_met: 'Not met', not_assessed: 'Not assessed' });
     renderCase('sequential_three_variants');
     const states = screen.getAllByTestId('decision-reason-state').map((el) => el.textContent);
-    expect(states).toEqual(['Not measured yet', 'Met', 'Met', 'Met', 'Met']);
+    expect(states).toEqual(['Not assessed', 'Met', 'Met', 'Met', 'Met']);
     expect(screen.getByTestId('decision-count')).toHaveTextContent('4 of 5 checks met');
   });
 

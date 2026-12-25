@@ -24,6 +24,8 @@ import {
 import {
   CRITERIA_LEGEND,
   CRITERIA_NOT_SAVED_CREATE,
+  DEFAULT_CRITERIA,
+  DEFAULT_CRITERIA_FORM,
   DAYS_HELP,
   DAYS_LABEL,
   DAYS_PROBLEM,
@@ -265,6 +267,19 @@ describe('the create request and the Review step', () => {
     expect(screen.getByTestId('form-error')).toHaveTextContent(`${DAYS_LABEL}: ${DAYS_PROBLEM}`);
     expect(document.activeElement).toBe(screen.getByTestId('decision-min-days'));
     expect(mockedApiFetch.mock.calls.filter(([, o]) => o?.method === 'POST')).toHaveLength(0);
+  });
+});
+
+describe('the defaults', () => {
+  it('the form starts from DEFAULT_CRITERIA, which a backend test holds to the server’s', () => {
+    // backend/tests/unit/scripts/test_decision_fixtures.py reads
+    // decisionCriteria.ts and compares DEFAULT_CRITERIA with default_criteria().
+    expect(DEFAULT_CRITERIA_FORM).toEqual({
+      targetText: '',
+      daysText: String(DEFAULT_CRITERIA.min_runtime_days),
+      kind: 'relative',
+    });
+    expect(DEFAULT_CRITERIA.target_effect).toBeNull();
   });
 });
 

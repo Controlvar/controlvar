@@ -152,6 +152,25 @@ describe('on a draft, for whoever may change it', () => {
     expect(screen.queryByTestId('decision-settings-saved')).toBeNull();
   });
 
+  it('the echo check, wired as the page wires it: the answer replaces the experiment, and the error stays', async () => {
+    // [id].tsx: `onSaved` puts the answer in the page's state, which renders the
+    // section again with it. An answer without the field (an older server
+    // behind a rolling deploy) must not take the section, and its error, away.
+    function PageLike({ initial }: { initial: Experiment }) {
+      const [current, setCurrent] = React.useState(initial);
+      const onSaved = React.useCallback((updated: Experiment) => setCurrent(updated), []);
+      return <ExperimentDecisionCriteriaSection experiment={current} mayChange onSaved={onSaved} />;
+    }
+    answering(undefined);
+    render(<PageLike initial={experiment()} />);
+    setValue('decision-settings-days', '10');
+    fireEvent.click(screen.getByTestId('decision-settings-save'));
+    await waitFor(() => expect(screen.getByTestId('decision-settings-error')).toHaveTextContent(CRITERIA_NOT_SAVED));
+    expect(screen.getByTestId('decision-settings-error')).toHaveAttribute('role', 'alert');
+    expect(screen.queryByTestId('decision-settings-saved')).toBeNull();
+    expect(screen.getByTestId('decision-settings-stored')).toHaveTextContent(`Saved now: ${CRITERIA_NONE}`);
+  });
+
   it('the echo check: an answer with other criteria than sent is an error too', async () => {
     answering({ target_effect: { kind: 'relative', value: 0.05 }, min_runtime_days: 7 });
     render(<ExperimentDecisionCriteriaSection experiment={experiment()} mayChange onSaved={jest.fn()} />);

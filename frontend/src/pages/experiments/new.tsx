@@ -234,9 +234,15 @@ export default function NewExperimentPage() {
     submittingRef.current = true;
     setIsSubmitting(true);
     let createdId: string;
+    let criteriaKept = true;
     try {
-      const created = await ExperimentsService.create(buildVisualCreatePayload(state), { redirectOn401: false });
+      const payload = buildVisualCreatePayload(state);
+      const created = await ExperimentsService.create(payload, { redirectOn401: false });
       createdId = created.id;
+      // The same echo check as the form's create (#2598).
+      criteriaKept =
+        payload.decision_criteria === undefined ||
+        sameCriteria(payload.decision_criteria, created.decision_criteria);
     } catch (err) {
       win?.close();
       setError(describeCreateError(err, undefined, 'guided'));
@@ -247,6 +253,7 @@ export default function NewExperimentPage() {
 
     // Created: as after any create, nothing below reports a failure to create.
     guardArmedRef.current = false;
+    leaveCriteriaNotice(criteriaKept ? null : createdId);
     const page = (state.visualPage ?? '').trim();
     leaveEditorNotice(createdId, win === null ? { kind: 'blocked' } : await sendToEditor(win, createdId, page));
     const target = `/experiments/${createdId}`;

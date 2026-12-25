@@ -96,8 +96,13 @@ def _guardrail(
     checked_minutes_ago: Optional[int],
     reading: Optional[Dict[str, Any]] = None,
 ) -> GuardrailState:
+    """A guardrail state as ``decide()`` reads it, built in memory. Nothing
+    here reads or writes a table or an experiment's columns: the inventory
+    tests (test_guardrails_revision.py, test_decision_columns_have_no_reader.py)
+    scan this directory, so the metric's seed is its name and the criteria
+    are ``decide()``'s own ``Criteria``."""
     return GuardrailState(
-        metric_id=_id(case, "guardrail-metric"),
+        metric_id=_id(case, "refunds-metric"),
         metric_name="Refunds",
         state=state,
         reason=reason,
@@ -342,6 +347,37 @@ CASES: List[Case] = [
                 ("v2", False, 0, 0, 0),
             ],
             criteria=NO_TARGET_7_DAYS,
+        ),
+    ),
+    (
+        "zero_arm_and_breach",
+        "The same 0% third variant, with a breached guardrail: Keep control (roll back), "
+        "a verdict the empty arm does not hold back",
+        lambda c: _results(
+            c,
+            arms=[
+                ("control", True, 120, 12, 50),
+                ("treatment", False, 120, 30, 50),
+                ("v2", False, 0, 0, 0),
+            ],
+            criteria=NO_TARGET_7_DAYS,
+            guardrails=[
+                _guardrail(
+                    c,
+                    "breached",
+                    None,
+                    checked_minutes_ago=10,
+                    reading={
+                        "treatments": [
+                            {
+                                "variant_name": "treatment",
+                                "breached": True,
+                                "relative_difference_percent": 40.0,
+                            }
+                        ]
+                    },
+                )
+            ],
         ),
     ),
     (

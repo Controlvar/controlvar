@@ -1236,7 +1236,7 @@
               {
                 "code": "guardrail",
                 "status": "not_met",
-                "metric_id": "4c5d132a-d1bc-51ef-8b87-e4780ff9be00",
+                "metric_id": "10f30447-9d2f-52bb-9666-e3558ffc433b",
                 "variant_id": null,
                 "observed": 60.0,
                 "required": 5.0,
@@ -1449,7 +1449,7 @@
               {
                 "code": "guardrail",
                 "status": "not_met",
-                "metric_id": "40bdb6ee-2d0d-58af-826b-1ad0103d6626",
+                "metric_id": "9d0852c7-0684-513e-8f58-1525e236393f",
                 "variant_id": null,
                 "observed": null,
                 "required": 5.0,
@@ -2165,6 +2165,260 @@
           "observed": {
             "42d53762-90da-5edf-af73-d9fe2377c8bd": 120,
             "71ace10a-1076-54f8-a765-d1bb1a2f9a83": 120
+          }
+        }
+      },
+      "zero_arms": [
+        "v2"
+      ]
+    },
+    "zero_arm_and_breach": {
+      "what": "The same 0% third variant, with a breached guardrail: Keep control (roll back), a verdict the empty arm does not hold back",
+      "results": {
+        "experiment_id": "c4c846e5-e29b-576a-8287-16aec6ff0394",
+        "experiment_name": "Decision card: zero_arm_and_breach",
+        "status": "active",
+        "start_date": "2026-11-01T00:00:00Z",
+        "end_date": null,
+        "confidence_level": 0.95,
+        "correction_method": "none",
+        "sample_size_adequate": false,
+        "computed_at": "2026-11-09T12:00:00Z",
+        "summary": {
+          "total_users": 240,
+          "total_events": 42,
+          "total_conversions": 42,
+          "duration_days": 8,
+          "has_winner": true,
+          "winning_variant_id": "9804e065-dfe7-511d-9fc2-74baaa587638",
+          "recommendation": "KEEP_CONTROL",
+          "recommendation_reason": "Keep control (roll back): the guardrail on Refunds is breached: treatment is worse than the control (+40.0%) by more than the 5% it allows.",
+          "decision": {
+            "criteria": {
+              "target_effect": null,
+              "min_runtime_days": 7
+            },
+            "verdict": "KEEP_CONTROL",
+            "variant_id": null,
+            "deciding_reason": 1,
+            "evaluated_at": "2026-11-09T12:00:00Z",
+            "reasons": [
+              {
+                "code": "sample_ratio",
+                "status": "met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 1.0,
+                "required": null,
+                "missing": null,
+                "unit": "p_value",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Sample ratio: the assignment split matches the traffic allocation (p = 1)."
+              },
+              {
+                "code": "guardrail",
+                "status": "not_met",
+                "metric_id": "689d7abd-c23d-575e-be8f-32a2b6b105ca",
+                "variant_id": null,
+                "observed": 40.0,
+                "required": 5.0,
+                "missing": "no treatment worse than the control by more than 5% on Refunds",
+                "unit": "percent",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": "2026-11-09T11:50:00Z",
+                "sentence": "Keep control (roll back): the guardrail on Refunds is breached: treatment is worse than the control (+40.0%) by more than the 5% it allows."
+              },
+              {
+                "code": "runtime",
+                "status": "met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 8.0,
+                "required": 7.0,
+                "missing": null,
+                "unit": "days",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Runtime: 8 days, at least the 7 days needed."
+              },
+              {
+                "code": "sample_size",
+                "status": "not_met",
+                "metric_id": "10b45fcf-ca7c-5a00-b0d8-f99705a1f1d3",
+                "variant_id": "df90d0bf-204d-51c0-ba93-fe7548b44adb",
+                "observed": 0.0,
+                "required": 100.0,
+                "missing": "100 more users in v2",
+                "unit": "users",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Enough users: v2 0 of 100 per variant (100 more)."
+              },
+              {
+                "code": "effect",
+                "status": "met",
+                "metric_id": "10b45fcf-ca7c-5a00-b0d8-f99705a1f1d3",
+                "variant_id": "9804e065-dfe7-511d-9fc2-74baaa587638",
+                "observed": 0.15,
+                "required": 0.0,
+                "missing": null,
+                "unit": "absolute",
+                "interval": [
+                  0.05411511924490729,
+                  0.24422353705358912
+                ],
+                "interval_source": "fixed_horizon",
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "treatment is significantly better than the control: +15.00 points (interval +5.41 to +24.42 points)."
+              },
+              {
+                "code": "effect",
+                "status": "not_met",
+                "metric_id": "10b45fcf-ca7c-5a00-b0d8-f99705a1f1d3",
+                "variant_id": "df90d0bf-204d-51c0-ba93-fe7548b44adb",
+                "observed": null,
+                "required": 0.0,
+                "missing": "a significant difference from the control",
+                "unit": "absolute",
+                "interval": null,
+                "interval_source": "fixed_horizon",
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "v2: no significant difference from the control yet: no difference measured yet."
+              }
+            ]
+          }
+        },
+        "metrics": [
+          {
+            "metric_id": "10b45fcf-ca7c-5a00-b0d8-f99705a1f1d3",
+            "metric_name": "Checkout",
+            "metric_type": "conversion",
+            "is_primary": true,
+            "lower_is_better": false,
+            "analysis": "proportion",
+            "winsorization": null,
+            "conversion_window_hours": null,
+            "variants": [
+              {
+                "variant_id": "f3ab5a58-d819-510a-8bef-819ffc5e7a7d",
+                "variant_name": "control",
+                "is_control": true,
+                "sample_size": 120,
+                "conversions": 12,
+                "mean": 0.1,
+                "std_dev": 0.30000000000000004,
+                "confidence_interval": [
+                  0.04632417568848529,
+                  0.15367582431151472
+                ],
+                "p_value": null,
+                "adjusted_p_value": null,
+                "is_significant": false,
+                "effect_size": null,
+                "effect_size_label": null,
+                "relative_improvement_pct": null,
+                "power": null,
+                "statistical_test_used": null,
+                "absolute_difference": null,
+                "absolute_difference_ci": null,
+                "relative_improvement_pct_ci": null,
+                "incremental_impact": null,
+                "incremental_impact_ci": null,
+                "open_window_users": null
+              },
+              {
+                "variant_id": "9804e065-dfe7-511d-9fc2-74baaa587638",
+                "variant_name": "treatment",
+                "is_control": false,
+                "sample_size": 120,
+                "conversions": 30,
+                "mean": 0.25,
+                "std_dev": 0.4330127018922193,
+                "confidence_interval": [
+                  0.1725256209619298,
+                  0.3274743790380702
+                ],
+                "p_value": 0.0035155998892628373,
+                "adjusted_p_value": null,
+                "is_significant": true,
+                "effect_size": 0.40369644240331326,
+                "effect_size_label": "small",
+                "relative_improvement_pct": 150.0,
+                "power": 0.8784061452188843,
+                "statistical_test_used": "fisher_exact",
+                "absolute_difference": 0.15,
+                "absolute_difference_ci": [
+                  0.05411511924490729,
+                  0.24422353705358912
+                ],
+                "relative_improvement_pct_ci": [
+                  36.06988100980699,
+                  360.44168870212053
+                ],
+                "incremental_impact": 18.0,
+                "incremental_impact_ci": [
+                  6.493814309388875,
+                  29.306824446430696
+                ],
+                "open_window_users": null
+              },
+              {
+                "variant_id": "df90d0bf-204d-51c0-ba93-fe7548b44adb",
+                "variant_name": "v2",
+                "is_control": false,
+                "sample_size": 0,
+                "conversions": 0,
+                "mean": 0.0,
+                "std_dev": null,
+                "confidence_interval": [
+                  0.0,
+                  0.0
+                ],
+                "p_value": 1.0,
+                "adjusted_p_value": null,
+                "is_significant": false,
+                "effect_size": null,
+                "effect_size_label": null,
+                "relative_improvement_pct": -100.0,
+                "power": null,
+                "statistical_test_used": "fisher_exact",
+                "absolute_difference": null,
+                "absolute_difference_ci": null,
+                "relative_improvement_pct_ci": null,
+                "incremental_impact": null,
+                "incremental_impact_ci": null,
+                "open_window_users": null
+              }
+            ],
+            "has_significant_result": true,
+            "winning_variant_id": "9804e065-dfe7-511d-9fc2-74baaa587638"
+          }
+        ],
+        "sequential_testing": null,
+        "breakdown": null,
+        "bayesian_results": null,
+        "srm": {
+          "chi2": 0.0,
+          "p_value": 1.0,
+          "warning": false,
+          "expected": {
+            "f3ab5a58-d819-510a-8bef-819ffc5e7a7d": 120.0,
+            "9804e065-dfe7-511d-9fc2-74baaa587638": 120.0
+          },
+          "observed": {
+            "f3ab5a58-d819-510a-8bef-819ffc5e7a7d": 120,
+            "9804e065-dfe7-511d-9fc2-74baaa587638": 120
           }
         }
       },

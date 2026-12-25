@@ -25,11 +25,16 @@ import { criteriaSentence } from '@/components/experiments/decisionCriteria';
 
 export const DECISION_HEADING = 'Decision';
 
-/** Each check's state, in words. */
+/**
+ * Each check's state, in words: the API's three states. `not_assessed` is a
+ * check that was not made, and some never will be (a second treatment under
+ * sequential testing, a sample ratio with one variant given traffic), so it
+ * does not promise a measurement.
+ */
 export const STATE_WORDS: Record<DecisionReason['status'], string> = {
   met: 'Met',
   not_met: 'Not met',
-  not_assessed: 'Not measured yet',
+  not_assessed: 'Not assessed',
 };
 
 /** The verdict, in words; a ship names its variant. */
@@ -77,7 +82,9 @@ function variantName(results: ExperimentResultsResponse, id: string | null): str
  * that decided it, then how many other checks are not met ("and 2 more"). A
  * ship names its variant and counts nothing more. With no deciding reason (the
  * criteria could not be read, or the decision could not be computed) the
- * summary's own reason is said.
+ * summary's own reason is said. A sentence that already opens with the
+ * verdict's words ("Keep control (roll back): …") is said once, not after
+ * them again.
  */
 export function verdictLine(decision: DecisionBlock, results: ExperimentResultsResponse): string {
   const shipped = decision.verdict === 'SHIP_VARIANT' ? variantName(results, decision.variant_id) : null;
@@ -89,7 +96,8 @@ export function verdictLine(decision: DecisionBlock, results: ExperimentResultsR
     decision.verdict === 'SHIP_VARIANT'
       ? 0
       : decision.reasons.filter((r, i) => i !== at && r.status !== 'met').length;
-  return `${label}: ${sentence}${more > 0 ? `, and ${more} more` : ''}.`;
+  const said = sentence.toLowerCase().startsWith(label.toLowerCase()) ? sentence : `${label}: ${sentence}`;
+  return `${said}${more > 0 ? `, and ${more} more` : ''}.`;
 }
 
 /** The metric the checks were made on, by the reasons' metric id; else the results' first. */
@@ -168,7 +176,9 @@ export function DecisionCard({ decision, results, zeroArms = [] }: DecisionCardP
           {criteriaSentence(decision.criteria, lead?.metric_name ?? null, lead?.analysis !== 'mean')}
         </p>
       )}
-      {zeroArms.length > 0 && (
+      {/* Only while the decision waits: a verdict already reached (a breached
+          guardrail keeps the control) is not held back by the empty arm. */}
+      {zeroArms.length > 0 && decision.verdict === 'CONTINUE_TESTING' && (
         <p className="text-sm text-slate-700" data-testid="decision-zero-arm">
           {zeroArmLine(zeroArms)}
         </p>

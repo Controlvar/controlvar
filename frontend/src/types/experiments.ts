@@ -376,9 +376,9 @@ export interface CreateExperimentRequest {
    */
   split_url_config?: { variants: Array<{ name: string; url: string; traffic_allocation: number }> };
   /**
-   * Beta (#2598). Sent by both views of the new-experiment form, both keys
-   * filled, for an A/B, multivariate or split URL experiment; never for a
-   * bandit (the API refuses criteria on one), nor by the Visual card.
+   * Beta (#2598). Sent by both views of the new-experiment form and by guided
+   * setup's Visual card (at the defaults), both keys filled; never for a
+   * bandit, which the API refuses criteria on.
    */
   decision_criteria?: DecisionCriteria;
 }

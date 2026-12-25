@@ -144,6 +144,10 @@ export function ExperimentDecisionCriteriaSection({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [notice, setNotice] = useState(() => noticeFor(experiment.id));
+  // Whether an answer carried the field: a save whose answer drops it (an
+  // older server behind a rolling deploy) replaces the page's experiment, and
+  // the section must stay to say so.
+  const [seen] = useState(() => experiment.decision_criteria !== undefined);
 
   const stored = experiment.decision_criteria ?? null;
   const isDraft = experiment.status === 'draft';
@@ -200,8 +204,9 @@ export function ExperimentDecisionCriteriaSection({
     }
   };
 
-  // An answer without the field (a server older than it) shows nothing, unless a create's notice waits.
-  if (experiment.decision_criteria === undefined && !notice) return null;
+  // A server older than the field shows nothing, unless a create's notice or
+  // a save's error waits, or an earlier answer carried the field.
+  if (experiment.decision_criteria === undefined && !notice && !error && !seen) return null;
 
   const view = stored ? criteriaSentence(stored, lead?.name ?? null, proportion) : CRITERIA_NONE;
 

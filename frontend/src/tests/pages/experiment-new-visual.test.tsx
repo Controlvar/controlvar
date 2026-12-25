@@ -33,6 +33,8 @@ import { OPEN_EDITOR_COPY } from '@/components/experiments/OpenVisualEditor';
 import { makeRouter } from './helpers/apiMock';
 import { AB_LITERAL, AB_NAME } from './helpers/abCreateBody';
 import { visualDraft } from './helpers/visualExperiment';
+import { ExperimentDecisionCriteriaSection } from '@/components/experiments/ExperimentDecisionCriteriaSection';
+import { CRITERIA_NOT_SAVED_CREATE } from '@/components/experiments/decisionCriteria';
 
 jest.mock('@/services/api', () => ({
   ...jest.requireActual('@/services/api'),
@@ -79,12 +81,16 @@ const READ = '/api/v1/experiments/visual/page-origins';
 const MINT = `/api/v1/experiments/${CREATED}/visual/editor-tickets`;
 const NOTE = 'You choose who can join, the split and what to measure in the editor, on your page.';
 
-/** The Visual card's create request, written out by hand. */
+/**
+ * The Visual card's create request, written out by hand. Since #2598 it ends
+ * with the decision criteria at their defaults, as every create of guided
+ * setup but a bandit's does.
+ */
 const VISUAL_LITERAL =
   '{"name":"Homepage headline","experiment_type":"a_b","variants":[{"name":"Control","is_control":true,' +
   '"traffic_allocation":50},{"name":"Variant B","is_control":false,"traffic_allocation":50}],"metrics":[],' +
   '"visual_config":{"version":1,"editor_url":"https://shop.example.com/","pages":[{"match":"exact",' +
-  '"url":"https://shop.example.com/"}]}}';
+  '"url":"https://shop.example.com/"}]},"decision_criteria":{"target_effect":null,"min_runtime_days":7}}';
 
 type Call = { path: string; method: string; json?: unknown; query?: Record<string, unknown> };
 let calls: Call[];
@@ -550,5 +556,42 @@ describe('accessibility', () => {
     expect(screen.getByTestId('visual-create-error')).toBeInTheDocument();
     expect(await violations()).toEqual([]);
     view.unmount();
+  });
+});
+
+// --- #2598: the decision criteria and their echo check -------------------------
+
+describe('the decision criteria of a visual experiment', () => {
+  const DEFAULTS = { target_effect: null, min_runtime_days: 7 };
+
+  async function createVisual() {
+    open();
+    opening(recordingWindow().win);
+    toVisualStep();
+    fillStep();
+    click('wizard-create-visual');
+    await settle();
+    expect(creates()).toHaveLength(1);
+  }
+
+  it('sends the defaults, and an answer without them leaves the notice on the draft page', async () => {
+    await createVisual();
+    expect((creates()[0].json as { decision_criteria?: unknown }).decision_criteria).toEqual(DEFAULTS);
+    render(<ExperimentDecisionCriteriaSection experiment={visualDraft({ id: CREATED })} mayChange onSaved={jest.fn()} />);
+    expect(screen.getByTestId('decision-settings-not-saved-on-create').textContent).toBe(CRITERIA_NOT_SAVED_CREATE);
+  });
+
+  it('an answer that echoes them leaves no notice', async () => {
+    createAnswer = async () => ({ id: CREATED, status: 'draft', decision_criteria: { ...DEFAULTS } });
+    await createVisual();
+    render(
+      <ExperimentDecisionCriteriaSection
+        experiment={visualDraft({ id: CREATED, decision_criteria: { ...DEFAULTS } })}
+        mayChange
+        onSaved={jest.fn()}
+      />,
+    );
+    expect(screen.getByTestId('experiment-decision-criteria-section')).toBeInTheDocument();
+    expect(screen.queryByTestId('decision-settings-not-saved-on-create')).toBeNull();
   });
 });
