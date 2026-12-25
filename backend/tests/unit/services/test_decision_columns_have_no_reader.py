@@ -13,7 +13,11 @@ either are:
 * ``READERS``: the results computation (``analysis_service.py``), the verdict
   it applies (``decision.py``), the data export's batched results
   (``results_batch.py``) and the results' response schema
-  (``schemas/results.py``, which answers the criteria decided against). None
+  (``schemas/results.py``, which answers the criteria decided against); and
+  the audit log (``audit_service.py``), whose ``AUDIT_VALUE_FIELDS`` lists
+  them, so an experiment's create, clone and delete entries, and a draft
+  update's entry when they change, hold their value. The audit service names
+  them nowhere but in that list, at module level (``AUDIT_SERVICE``). None
   of them assigns the criteria (``decision_criteria =``).
 * ``WRITERS``: the three routes that write the criteria and what they write
   through. ``POST /api/v1/experiments/`` and ``PUT
@@ -88,13 +92,19 @@ ALLOWED = {
     "backend/app/db/migrations/versions/"
     "t2598_decision_criteria_and_decision_record_columns.py",
 }
-#: The files that read the criteria for the results, and write nothing.
+#: The files that read the criteria, and write nothing: for the results, and
+#: for the audit log, which records their value (AUDIT_SERVICE).
 READERS = {
     "backend/app/services/analysis_service.py",
     "backend/app/services/decision.py",
     "backend/app/services/results_batch.py",
     "backend/app/schemas/results.py",
+    "backend/app/services/audit_service.py",
 }
+#: The audit service lists the criteria in ``AUDIT_VALUE_FIELDS`` (#2598), so
+#: that an entry records their value; every entry reads them through that
+#: list, and no function there names them.
+AUDIT_SERVICE = "backend/app/services/audit_service.py"
 #: The files the create, the draft's update and the clone write through, and
 #: in each, the only functions and classes that may name a column
 #: (``<module>`` is everything outside them: imports, constants, comments).
@@ -376,6 +386,14 @@ def test_no_reader_writes_the_criteria():
     column declaration is the one assignment, and it is not a reader.)"""
     writing = sorted(name for name in READERS if WRITE.search(_text(name)))
     assert writing == [], writing
+
+
+def test_the_audit_service_names_the_criteria_only_in_its_list_of_values():
+    """``audit_service.py`` is a reader for one reason: ``AUDIT_VALUE_FIELDS``
+    lists the criteria, at module level. A function there that names them
+    (a reader of its own) fails here."""
+    assert AUDIT_SERVICE in READERS
+    assert scopes_naming(_text(AUDIT_SERVICE)) == {"<module>"}
 
 
 @pytest.mark.parametrize(

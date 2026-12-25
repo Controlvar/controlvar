@@ -541,6 +541,7 @@ by = [
     "test:backend/tests/integration/api/test_audit_route_events.py::test_flag_update_records_only_what_changed",
     "test:backend/tests/integration/api/test_audit_route_events.py::test_flag_create",
     "test:backend/tests/integration/api/test_audit_route_events.py::test_flag_delete",
+    "test:backend/tests/integration/api/test_audit_decision_criteria.py::test_a_draft_put_of_only_the_criteria_records_old_and_new",
 ]
 
 [[unit]]
@@ -574,6 +575,15 @@ by = [
     "test:backend/tests/integration/api/test_audit_analysis_settings.py::test_a_draft_put_of_an_analysis_setting_is_named_in_its_entry",
     "test:backend/tests/integration/api/test_audit_analysis_settings.py::test_a_create_and_a_delete_record_whether_the_analyses_are_on",
     "test:backend/tests/integration/api/test_audit_route_events.py::test_experiment_create_update_delete",
+]
+
+[[unit]]
+text = "An experiment's decision criteria (decision_criteria, beta) are stored as a value, as the experiment stores them, with a key the request left out at its default: in its create entry (a clone's too) and its delete entry, and before and after in the entry of a draft's update that changes them, also to null."
+by = [
+    "test:backend/tests/integration/api/test_audit_decision_criteria.py::test_a_create_and_a_delete_record_the_criteria_as_stored",
+    "test:backend/tests/integration/api/test_audit_decision_criteria.py::test_a_clone_records_the_criteria_it_copied",
+    "test:backend/tests/integration/api/test_audit_decision_criteria.py::test_a_draft_put_of_only_the_criteria_records_old_and_new",
+    "test:backend/tests/integration/api/test_audit_decision_criteria.py::test_an_update_that_does_not_change_the_criteria_records_none_of_them",
 ]
 
 [[unit]]
