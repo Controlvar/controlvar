@@ -423,6 +423,7 @@ def test_every_off_camera_step_has_its_kind_and_the_other_videos_are_unchanged()
         storyboard.Story,
         storyboard.Crashes,
         storyboard.WaitForRollback,
+        storyboard.ClearDecisionCriteria,
     }
     v6 = storyboard.load(run.board_path("06-shoplab-ab-test"))
     assert storyboard.required_departures(v6) == [
