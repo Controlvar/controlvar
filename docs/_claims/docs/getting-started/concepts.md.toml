@@ -232,6 +232,36 @@ text = "Always check effect size alongside p-value."
 by = ["exempt:theory"]
 
 [[unit]]
+text = "Decision Criteria"
+by = ["exempt:label"]
+
+[[unit]]
+text = "An experiment's decision criteria (beta) say in advance how it is judged: a target effect, the smallest lift worth shipping, or none, and a minimum runtime in days."
+by = [
+    "test:backend/tests/unit/schemas/test_decision_criteria_schema.py::test_the_bounds_and_keys_are_the_readers",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_create_stores_both_keys_and_answers_them",
+]
+
+[[unit]]
+text = "With them, the results recommend shipping a treatment only once every check is met: the sample ratio matches the split, no guardrail is breached or unmeasured, the minimum runtime has passed, every variant has the primary metric's minimum sample size, and the treatment is significant with its estimate at or above the target."
+by = [
+    "test:backend/tests/unit/services/test_decision.py::test_the_verdict_and_its_reasons_agree",
+    "test:backend/tests/unit/services/test_decision.py::test_a_treatment_above_the_target_ships",
+    "test:backend/tests/integration/api/test_shoplab_seeded_decisions.py::test_the_hero_banner_waits_for_27_more_users_in_video_hero",
+]
+
+[[unit]]
+text = "The target is not the minimum detectable effect, which sizes the planned sample."
+by = [
+    "test:backend/tests/integration/api/test_planned_sample_effect.py::test_the_planned_sample_uses_the_primary_metrics_planned_effect",
+    "test:backend/tests/unit/services/test_decision.py::test_a_relative_target_is_a_fraction_of_the_control",
+]
+
+[[unit]]
+text = "See Decision criteria."
+by = ["exempt:navigation"]
+
+[[unit]]
 text = "Variants"
 by = ["exempt:label"]
 
@@ -726,6 +756,13 @@ text = "CUPED | Controlled-experiment Using Pre-Experiment Data; a variance redu
 by = ["exempt:theory"]
 
 [[unit]]
+text = "Decision criteria | How an experiment's results are judged (beta): a target effect, or none, and a minimum runtime in days"
+by = [
+    "test:backend/tests/unit/schemas/test_decision_criteria_schema.py::test_the_bounds_and_keys_are_the_readers",
+    "test:backend/tests/unit/services/test_decision.py::test_criteria_that_read",
+]
+
+[[unit]]
 text = "Effect size | The magnitude of the difference between variants"
 by = ["exempt:theory"]
 
@@ -772,6 +809,14 @@ text = "Metric | A measurable outcome used to evaluate experiment results"
 by = ["exempt:theory"]
 
 [[unit]]
+text = "Minimum runtime | The fewest whole calendar days an experiment with decision criteria runs before it can be decided, pauses included"
+by = [
+    "test:backend/tests/unit/services/test_decision.py::test_elapsed_days_are_whole_calendar_days",
+    "test:backend/tests/unit/services/test_decision.py::test_the_runtime_rows",
+    "test:backend/tests/unit/services/test_decision.py::test_the_days_left_are_exact",
+]
+
+[[unit]]
 text = "Mutual exclusion group | A set of experiments configured so users are enrolled in at most one at a time"
 by = ["test:backend/tests/integration/api/test_tracking_api.py::TestAssignEligibility::test_mutual_exclusion_assigns_each_user_to_exactly_one_experiment"]
 
@@ -794,6 +839,13 @@ by = ["exempt:theory"]
 [[unit]]
 text = "Statistical significance | p-value below the chosen alpha threshold"
 by = ["exempt:theory"]
+
+[[unit]]
+text = "Target effect | The smallest lift worth shipping; with decision criteria, a treatment ships only when its estimate reaches it"
+by = [
+    "test:backend/tests/unit/services/test_decision.py::test_a_treatment_above_the_target_ships",
+    "test:backend/tests/unit/services/test_decision.py::test_an_interval_across_the_target_is_not_decided_yet",
+]
 
 [[unit]]
 text = "Targeting rule | An attribute-based condition that determines experiment eligibility"

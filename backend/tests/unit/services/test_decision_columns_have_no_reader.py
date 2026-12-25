@@ -1,6 +1,6 @@
 """Who reads and who writes an experiment's decision criteria and its recorded
 decision (#2598): the results' verdict reads the criteria; a create, a
-draft's update and a clone write them; ``POST
+draft's update, a clone and the ShopLab demo seed write them; ``POST
 /api/v1/experiments/{experiment_id}/decision`` alone writes the recorded
 decision, and nothing reads it.
 
@@ -22,9 +22,11 @@ either are:
   refuse what the schema cannot judge alone and clear the cached results
   (``endpoints/experiments.py``); the experiment service stores them, copies
   them on ``POST /api/v1/experiments/{experiment_id}/clone`` and answers them
-  (``experiment_service.py``). In those files the name is pinned to the
-  functions and classes that do that (``WRITER_SCOPES``), so a write added to
-  another function there (a lifecycle change, say) fails too.
+  (``experiment_service.py``). The ShopLab demo seed writes them too, on the
+  two experiments it gives criteria, validated by the create's schema
+  (``backend/scripts/seed_shoplab.py``). In those files the name is pinned to
+  the functions and classes that do that (``WRITER_SCOPES``), so a write added
+  to another function there (a lifecycle change, say) fails too.
 * ``RECORD_WRITERS``: recording a decision. ``POST
   /api/v1/experiments/{experiment_id}/decision`` (``endpoints/experiments.py``)
   takes and answers the schemas of ``schemas/decision_record.py`` and builds
@@ -133,6 +135,8 @@ WRITER_SCOPES = {
         "DecisionCriteriaDefaults",
         "default_criteria",
     },
+    # Recording a decision (RECORD_SCOPES): its request and answer schemas,
+    # and what builds the record and its audit entry.
     "backend/app/schemas/decision_record.py": {
         "<module>",
         "DecisionRecordRequest",
@@ -143,6 +147,14 @@ WRITER_SCOPES = {
         "record_from_results",
         "stored_record",
         "audit_value",
+    },
+    "backend/scripts/seed_shoplab.py": {
+        # The schema's import, and the two criteria in the catalogue.
+        "<module>",
+        # Each spec's criteria, through the create's schema.
+        "_decision_criteria",
+        # The experiment row it inserts.
+        "seed_experiments",
     },
 }
 WRITERS = set(WRITER_SCOPES)

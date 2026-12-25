@@ -161,7 +161,14 @@ MCP_TOOLS = [
             "interval, the p-value and whether it is significant, plus a summary and "
             "recommendation. Before stating a conclusion, check `srm` (a sample-ratio "
             "mismatch: users were not split as configured, so the comparison cannot "
-            "be trusted) and `sample_size_adequate` (false: too few users yet)."
+            "be trusted) and `sample_size_adequate` (false: too few users yet). For "
+            "an experiment with decision criteria, check `summary.decision` too: "
+            "`recommendation` is the verdict from those criteria and "
+            "`recommendation_reason` the sentence of the check that decided it, and "
+            "each of the decision's `reasons` is one check, with its `status` (met, "
+            "not_met or not_assessed), what is `missing` and a `sentence`. A "
+            "significant variant is not a winner while a check is not met. Without "
+            "criteria, `decision` is null."
         ),
         parameters={"experiment_id": dict(_EXPERIMENT_ID)},
     ),

@@ -112,6 +112,29 @@ by = [
 ]
 
 [[unit]]
+text = "The seed gives two experiments decision criteria, so their results are decided from them: the hero banner a 7-day minimum and a target of +10%, the buy button a 7-day minimum and no target."
+by = [
+    "test:backend/tests/unit/scripts/test_seed_decision_criteria.py::test_the_hero_banner_and_the_buy_button_have_criteria_and_the_others_none",
+    "test:backend/tests/integration/api/test_shoplab_seeded_decisions.py::test_the_hero_banner_waits_for_27_more_users_in_video_hero",
+    "test:backend/tests/integration/api/test_shoplab_seeded_decisions.py::test_the_buy_button_waits_for_its_fewest_arm",
+]
+
+[[unit]]
+text = "With the seed's history each is still testing, held by the users: video_hero has 1,973 of the 2,000 the hero banner's primary metric needs per variant, and green_buy_now 959 of the buy button's 4,000."
+by = [
+    "test:backend/tests/integration/api/test_shoplab_seeded_decisions.py::test_the_hero_banner_waits_for_27_more_users_in_video_hero",
+    "test:backend/tests/integration/api/test_shoplab_seeded_decisions.py::test_the_buy_button_waits_for_its_fewest_arm",
+]
+
+[[unit]]
+text = "The bandit cannot have criteria, and the checkout flow has none, so its results answer as before."
+by = [
+    "test:backend/tests/unit/scripts/test_seed_decision_criteria.py::test_the_hero_banner_and_the_buy_button_have_criteria_and_the_others_none",
+    "test:backend/tests/unit/scripts/test_seed_decision_criteria.py::test_the_experiments_with_criteria_are_not_bandits",
+    "test:backend/tests/integration/api/test_shoplab_seeded_decisions.py::test_the_experiments_without_criteria_answer_as_before",
+]
+
+[[unit]]
 text = "The landing page test is not seeded: create shoplab_landing_page as a split URL test whose control page is /promo and whose redesign is /promo-b, both on ShopLab's own origin (http://localhost:3200/promo and http://localhost:3200/promo-b), with newsletter_signup as its primary metric, and set CONTROLVAR_SERVER_API_KEY (step 2)."
 by = [
     "test:backend/tests/unit/scripts/test_demo_apps_catalogues.py::test_shoplab_seeds_four_experiments_of_the_kinds_its_pages_show",

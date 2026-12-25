@@ -236,9 +236,12 @@ test.describe("Journey: RBAC", () => {
         // The seeded experiment is in no group, which the experiment itself
         // says; the holdout needs the role.
         await expect(page.getByTestId("experiment-exclusion-group")).toHaveText("None");
-        await expect(page.getByTestId("experiment-holdout-refused")).toHaveText(
+        // A short value, with the permission sentence as plain text under it, always shown (#2615).
+        await expect(page.getByTestId("experiment-holdout-refused-value")).toHaveText("Not shown to your role");
+        await expect(page.getByTestId("experiment-holdout-refused-explanation")).toHaveText(
           "Seeing this needs permission to create experiments, which the ADMIN and DEVELOPER roles have.",
         );
+        await expect(page.getByTestId("experiment-holdout-refused-explanation")).toBeVisible();
         await expect(page.getByTestId("experiment-holdout")).toHaveCount(0);
 
         await experiments.viewResults();
