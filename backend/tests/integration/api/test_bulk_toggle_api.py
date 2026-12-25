@@ -16,13 +16,21 @@ The stream endpoint returns Server-Sent Events (text/event-stream).
 We only verify status code and content-type; we do not consume the stream body.
 """
 
+import logging
 import uuid
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
+from sqlalchemy import text
+from sqlalchemy.orm import Session, sessionmaker
 
-from backend.app.models.feature_flag import FeatureFlag, FeatureFlagStatus
+from backend.app.models.audit_log import AuditLog
+from backend.app.models.feature_flag import (
+    ARCHIVED_FLAG_DETAIL,
+    FeatureFlag,
+    FeatureFlagStatus,
+    flag_status_name,
+)
 from backend.app.models.user import User, UserRole
 from backend.tests.integration.helpers import unique_flag_key
 
@@ -376,3 +384,286 @@ class TestAuditLogStream:
         assert "data:" in body, (
             f"SSE body should contain 'data:' lines, got: {body[:200]}"
         )
+
+
+# ---------------------------------------------------------------------------
+# Ids that are not UUIDs, in a list with real flags (#2504)
+# ---------------------------------------------------------------------------
+
+BULK_TOGGLE = "/api/v1/feature-flags/bulk-toggle"
+BULK_LOGGER = "backend.app.api.v1.endpoints.bulk_toggle"
+SCHEMA = "test_experimentation"
+#: Key prefix of the flags the tests below make; their teardown removes them.
+PREFIX = "bt2504"
+NOT_A_FLAG_ID = "Not a valid feature flag id"
+NOT_FOUND = "Feature flag not found"
+
+#: action -> (success of each id of the issue's list, the archived flag's
+#: error, the status each active flag ends in)
+MIXED = {
+    "enable": ([True, False, False, False, True], ARCHIVED_FLAG_DETAIL, "ACTIVE"),
+    "disable": ([True, False, False, True, True], None, "INACTIVE"),
+    "archive": ([True, False, False, True, True], None, "ARCHIVED"),
+}
+
+
+def _odd_hyphen(value: uuid.UUID) -> str:
+    """The UUID's hex digits with one hyphen, after the first."""
+    return value.hex[0] + "-" + value.hex[1:]
+
+
+#: name -> (the id sent after a real flag, the error of its result)
+NO_FLAG = {
+    "letters": (lambda: "abc", NOT_A_FLAG_ID),
+    "empty": (lambda: "", NOT_A_FLAG_ID),
+    "4000-characters": (lambda: "x" * 4000, NOT_A_FLAG_ID),
+    "nul": (lambda: "\u0000", NOT_A_FLAG_ID),
+    "space-before-a-uuid": (lambda: " " + str(uuid.uuid4()), NOT_A_FLAG_ID),
+    "urn-of-an-unknown-uuid": (lambda: f"urn:uuid:{uuid.uuid4()}", NOT_FOUND),
+    "odd-hyphen-unknown-uuid": (lambda: _odd_hyphen(uuid.uuid4()), NOT_FOUND),
+}
+
+#: name -> the id of a real flag as sent, spelled other than canonically
+SPELLINGS = {
+    "urn": lambda flag_id: f"urn:uuid:{flag_id}",
+    "odd-hyphen": _odd_hyphen,
+}
+
+
+@pytest.fixture
+def fresh(test_db):
+    """A session of the test's own, opened per read, never the request's."""
+    factory = sessionmaker(bind=test_db, expire_on_commit=False)
+
+    def open_session():
+        session = factory()
+        session.execute(text(f"SET search_path TO {SCHEMA}"))
+        return session
+
+    return open_session
+
+
+@pytest.fixture
+def _cleanup_2504(db_session):
+    """Remove the flags the tests below make (by key prefix) and those flags'
+    audit entries; nothing else."""
+    yield
+    s = db_session
+    s.rollback()
+    flag_ids = [
+        r.id
+        for r in s.query(FeatureFlag.id).filter(FeatureFlag.key.like(f"{PREFIX}-%"))
+    ]
+    if flag_ids:
+        s.query(AuditLog).filter(AuditLog.entity_id.in_(flag_ids)).delete(
+            synchronize_session=False
+        )
+        s.query(FeatureFlag).filter(FeatureFlag.id.in_(flag_ids)).delete(
+            synchronize_session=False
+        )
+    s.commit()
+
+
+def _flag(make_feature_flag, status: FeatureFlagStatus) -> FeatureFlag:
+    return make_feature_flag(
+        key=unique_flag_key(PREFIX), name=f"{PREFIX} flag", status=status
+    )
+
+
+def _send(client: TestClient, flag_ids: list, action: str):
+    return client.post(
+        BULK_TOGGLE,
+        json={"flag_ids": flag_ids, "action": action, "reason": "bt2504"},
+    )
+
+
+def _stored(fresh, flag_id) -> tuple:
+    """(status, ids of its audit entries) as the database holds them, read in
+    a session of the test's own."""
+    session = fresh()
+    try:
+        status = (
+            session.query(FeatureFlag.status).filter(FeatureFlag.id == flag_id).scalar()
+        )
+        entries = [
+            str(row.id)
+            for row in session.query(AuditLog.id)
+            .filter(AuditLog.entity_id == flag_id)
+            .order_by(AuditLog.timestamp)
+        ]
+        return (flag_status_name(status) if status is not None else None, entries)
+    finally:
+        session.close()
+
+
+def _bulk_errors(caplog) -> list:
+    """The bulk route's ERROR records, as their messages."""
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == BULK_LOGGER and r.levelno >= logging.ERROR
+    ]
+
+
+@pytest.mark.integration
+@pytest.mark.requires_db
+@pytest.mark.usefixtures("_cleanup_2504")
+class TestBulkToggleIdsThatAreNotUuids:
+    """An id that is not a UUID is a failed result of its own, and the flags
+    around it are processed (#2504). As a DEVELOPER who is not a superuser;
+    every status and entry is read back in a session of the test's own."""
+
+    @pytest.mark.regression
+    @pytest.mark.parametrize("action", list(MIXED))
+    def test_a_mixed_list_reports_each_id_and_saves_the_rest(
+        self, developer_client, make_feature_flag, fresh, caplog, action
+    ):
+        """The issue's list: an active flag, a UUID that matches no flag,
+        ``abc``, an archived flag and a second active flag. It answered 500
+        and saved nothing."""
+        first = _flag(make_feature_flag, FeatureFlagStatus.ACTIVE)
+        archived = _flag(make_feature_flag, FeatureFlagStatus.ARCHIVED)
+        second = _flag(make_feature_flag, FeatureFlagStatus.ACTIVE)
+        unknown = str(uuid.uuid4())
+        sent = [str(first.id), unknown, "abc", str(archived.id), str(second.id)]
+        success, archived_error, active_ends = MIXED[action]
+        caplog.set_level(logging.INFO)
+
+        response = _send(developer_client, sent, action)
+
+        assert response.status_code == 200, response.text
+        data = response.json()
+        results = data["results"]
+        assert (data["total"], data["succeeded"], data["failed"]) == (
+            5,
+            sum(success),
+            5 - sum(success),
+        )
+        assert [r["flag_id"] for r in results] == sent
+        assert [r["success"] for r in results] == success
+        assert [r["flag_key"] for r in results] == [
+            first.key,
+            "unknown",
+            "unknown",
+            archived.key,
+            second.key,
+        ]
+        assert [r["error"] for r in results] == [
+            None,
+            NOT_FOUND,
+            NOT_A_FLAG_ID,
+            archived_error,
+            None,
+        ]
+
+        first_stored = _stored(fresh, first.id)
+        archived_stored = _stored(fresh, archived.id)
+        second_stored = _stored(fresh, second.id)
+        assert first_stored[0] == active_ends
+        assert second_stored[0] == active_ends
+        assert archived_stored[0] == "ARCHIVED"
+        assert len(first_stored[1]) == 1
+        assert len(second_stored[1]) == 1
+        assert len(archived_stored[1]) == (1 if success[3] else 0)
+        assert data["audit_log_ids"] == (
+            first_stored[1] + archived_stored[1] + second_stored[1]
+        )
+        assert _stored(fresh, uuid.UUID(unknown)) == (None, [])
+        assert _bulk_errors(caplog) == []
+
+    @pytest.mark.regression
+    def test_a_flag_before_an_id_that_is_not_a_uuid_is_changed(
+        self, developer_client, make_feature_flag, fresh
+    ):
+        flag = _flag(make_feature_flag, FeatureFlagStatus.INACTIVE)
+
+        response = _send(developer_client, [str(flag.id), "abc"], "enable")
+
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert [(r["flag_id"], r["success"]) for r in data["results"]] == [
+            (str(flag.id), True),
+            ("abc", False),
+        ]
+        status, entries = _stored(fresh, flag.id)
+        assert status == "ACTIVE"
+        assert len(entries) == 1
+        assert data["audit_log_ids"] == entries
+
+    @pytest.mark.regression
+    def test_a_flag_after_an_id_that_is_not_a_uuid_is_changed(
+        self, developer_client, make_feature_flag, fresh
+    ):
+        """It answered 200 with the flag reported failed and left unchanged."""
+        flag = _flag(make_feature_flag, FeatureFlagStatus.INACTIVE)
+
+        response = _send(developer_client, ["abc", str(flag.id)], "enable")
+
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert [(r["flag_id"], r["success"]) for r in data["results"]] == [
+            ("abc", False),
+            (str(flag.id), True),
+        ]
+        status, entries = _stored(fresh, flag.id)
+        assert status == "ACTIVE"
+        assert len(entries) == 1
+        assert data["audit_log_ids"] == entries
+
+    @pytest.mark.regression
+    @pytest.mark.parametrize("name", list(NO_FLAG))
+    def test_an_id_that_names_no_flag_fails_alone(
+        self, developer_client, make_feature_flag, fresh, caplog, name
+    ):
+        """The id after a real flag gets its own failed result, with its text
+        echoed; the flag is changed and saved."""
+        make_id, error = NO_FLAG[name]
+        flag = _flag(make_feature_flag, FeatureFlagStatus.INACTIVE)
+        sent = make_id()
+        caplog.set_level(logging.INFO)
+
+        response = _send(developer_client, [str(flag.id), sent], "enable")
+
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert (data["total"], data["succeeded"], data["failed"]) == (2, 1, 1)
+        assert data["results"][0]["success"] is True
+        assert data["results"][1] == {
+            "flag_id": sent,
+            "flag_key": "unknown",
+            "success": False,
+            "error": error,
+            "old_status": None,
+            "new_status": None,
+        }
+        assert "request ID" not in response.text
+        assert _bulk_errors(caplog) == []
+        status, entries = _stored(fresh, flag.id)
+        assert status == "ACTIVE"
+        assert len(entries) == 1
+        assert data["audit_log_ids"] == entries
+
+    @pytest.mark.regression
+    @pytest.mark.parametrize("spelling", list(SPELLINGS))
+    def test_a_flag_id_in_another_uuid_spelling_finds_the_flag(
+        self, developer_client, make_feature_flag, fresh, spelling
+    ):
+        flag = _flag(make_feature_flag, FeatureFlagStatus.INACTIVE)
+        sent = SPELLINGS[spelling](flag.id)
+        assert sent != str(flag.id)
+
+        response = _send(developer_client, [sent], "enable")
+
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert (data["total"], data["succeeded"], data["failed"]) == (1, 1, 0)
+        result = data["results"][0]
+        assert (result["flag_id"], result["flag_key"], result["success"]) == (
+            str(flag.id),
+            flag.key,
+            True,
+        )
+        status, entries = _stored(fresh, flag.id)
+        assert status == "ACTIVE"
+        assert len(entries) == 1
+        assert data["audit_log_ids"] == entries
