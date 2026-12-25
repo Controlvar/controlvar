@@ -52,7 +52,8 @@ stand-in pages where Playwright is not installed. What it does, in order:
   check runs again; at every cue end the focus check does.
 * A scene marked ``signed_in`` signs the demo admin in off camera first, through
   the login page; a ``results_of`` scene opens that experiment's results page,
-  its id looked up off camera.
+  its id looked up off camera, and an ``experiment_of`` scene the experiment's
+  own page (``/experiments/<id>``) the same way.
 * A native <select> is never clicked (C9): its list would open, and a
   screencast never draws it. A ``choose`` step moves the cursor to it, presses,
   sets the option without opening it, and holds the closed select on the new
@@ -693,7 +694,8 @@ class Director:
         self.listed_rows: Optional[int] = None
         #: Card scenes: a still page is their point (gate 11's freeze and black).
         self.still_spans: List[Tuple[int, int]] = []
-        #: An experiment's id by its name, for ``results_of`` scenes (off camera).
+        #: An experiment's id by its name, for ``results_of`` and
+        #: ``experiment_of`` scenes (off camera).
         self.resolve = resolve
         #: Texts a beat's ``record`` kept at its cue's start, by name (gate 10).
         self.readings: Dict[str, str] = {}
@@ -1989,6 +1991,13 @@ class Director:
             if self.resolve is None:
                 raise CaptureFailed("gate 12", f"{self.where}: no experiment lookup")
             self.page.goto(f"{self.dashboard}/results/{self.resolve(scene.results_of)}")
+            self.settle()
+        elif scene.experiment_of is not None:
+            if self.resolve is None:
+                raise CaptureFailed("gate 12", f"{self.where}: no experiment lookup")
+            self.page.goto(
+                f"{self.dashboard}/experiments/{self.resolve(scene.experiment_of)}"
+            )
             self.settle()
         elif scene.flag_of is not None:
             if self.resolve_flag is None:
