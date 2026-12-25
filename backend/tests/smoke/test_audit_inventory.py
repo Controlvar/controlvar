@@ -229,6 +229,10 @@ INVENTORY = {
     ("POST", f"{V1}/experiments/{{experiment_id}}/complete"): Audited(
         A.EXPERIMENT_COMPLETE
     ),
+    # #2598 (beta): written with the record, or neither is kept.
+    ("POST", f"{V1}/experiments/{{experiment_id}}/decision"): Audited(
+        A.EXPERIMENT_DECISION
+    ),
     ("POST", f"{V1}/experiments/{{experiment_id}}/metadata"): EXP_UPDATE,
     ("POST", f"{V1}/experiments/{{experiment_id}}/pause"): Audited(A.EXPERIMENT_PAUSE),
     ("PUT", f"{V1}/experiments/{{experiment_id}}/schedule"): EXP_UPDATE,
@@ -426,7 +430,7 @@ def test_the_inventory_is_exact():
         f"unclassified: {sorted(found - set(INVENTORY))}; "
         f"gone: {sorted(set(INVENTORY) - found)}"
     )
-    assert len(INVENTORY) == 138
+    assert len(INVENTORY) == 139
 
 
 #: Where a flag's settings per environment are changed (#2011).

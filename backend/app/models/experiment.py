@@ -216,8 +216,10 @@ class Experiment(Base, BaseModel):
     # update that sends ``decision_criteria`` writes it, and a clone copies
     # it; ``none_as_null``: Python ``None`` (left out, or null sent) is stored
     # as SQL NULL, never as JSON ``null``. The results read it
-    # (``services/decision.py`` decides from it). Nothing writes or reads
-    # ``decision_record`` yet. ``t2598_decision_criteria`` adds them.
+    # (``services/decision.py`` decides from it). ``POST
+    # /api/v1/experiments/{id}/decision`` alone writes ``decision_record``,
+    # the latest decision recorded, and nothing reads it.
+    # ``t2598_decision_criteria`` adds them.
     decision_criteria = Column(JSONB(none_as_null=True), nullable=True)
     decision_record = Column(JSONB, nullable=True)
 

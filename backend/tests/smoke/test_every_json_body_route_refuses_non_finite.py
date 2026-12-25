@@ -13,7 +13,7 @@ and the counts are pinned per profile, so a walk that sees fewer routes fails
 instead of passing on fewer. The profile is decided as the application decides
 it: whether ``modules`` imports.
 
-* JSON-body operations: 99 in the core profile, 129 in the full one (#537
+* JSON-body operations: 100 in the core profile, 130 in the full one (#537
   removed the three the deprecated wizard routes had; #2042 added
   ``POST /api/v1/admin/app-users/erase``; #1545
   gave ``POST /api/v1/experiments/{experiment_id}/start`` an optional one, and
@@ -40,7 +40,8 @@ it: whether ``modules`` imports.
   ``PATCH /api/v1/safety/alert-hooks/{hook_id}``; #2213 added the
   metric library's ``POST /api/v1/metric-library`` and
   ``PATCH /api/v1/metric-library/{id}``; #2216 added
-  ``POST /api/v1/feature-flags/import``). A new
+  ``POST /api/v1/feature-flags/import``; #2598 added
+  ``POST /api/v1/experiments/{experiment_id}/decision``). A new
   route with a JSON body changes the count here: it is refused like the others
   (this test sends it the probe), and the number is bumped.
 * Form-body operations, named: FastAPI reads them with ``request.form()``, so
@@ -68,8 +69,8 @@ from backend.app.main import app
 
 pytestmark = [pytest.mark.smoke]
 
-CORE_JSON_BODY_COUNT = 99
-FULL_JSON_BODY_COUNT = 129
+CORE_JSON_BODY_COUNT = 100
+FULL_JSON_BODY_COUNT = 130
 
 FORM_OPERATIONS = {("POST", "/api/v1/auth/token")}
 MODULE_FORM_OPERATIONS = {("POST", "/api/v1/auth/sso/saml/{config_id}/acs")}

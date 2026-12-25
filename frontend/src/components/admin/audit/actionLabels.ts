@@ -109,6 +109,7 @@ export const ACTIONS: Readonly<Record<string, { label: string; group: ActionGrou
   alert_hook_create: { label: 'Alert hook created', group: 'Safety' },
   alert_hook_update: { label: 'Alert hook changed', group: 'Safety' },
   alert_hook_delete: { label: 'Alert hook deleted', group: 'Safety' },
+  experiment_decision: { label: 'Decision recorded', group: 'Experiments' },
 };
 
 /** The label for an action type; an unknown type (an older entry) shows as itself. */

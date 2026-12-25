@@ -1,7 +1,8 @@
 """Who reads and who writes an experiment's decision criteria and its recorded
 decision (#2598): the results' verdict reads the criteria; a create, a
-draft's update and a clone write them; nothing reads or writes the recorded
-decision yet.
+draft's update and a clone write them; ``POST
+/api/v1/experiments/{experiment_id}/decision`` alone writes the recorded
+decision, and nothing reads it.
 
 ``t2598_decision_criteria`` adds ``experiments.decision_criteria`` and
 ``experiments.decision_record``; ``Experiment`` declares them. Besides the
@@ -24,10 +25,17 @@ either are:
   (``experiment_service.py``). In those files the name is pinned to the
   functions and classes that do that (``WRITER_SCOPES``), so a write added to
   another function there (a lifecycle change, say) fails too.
+* ``RECORD_WRITERS``: recording a decision. ``POST
+  /api/v1/experiments/{experiment_id}/decision`` (``endpoints/experiments.py``)
+  takes and answers the schemas of ``schemas/decision_record.py`` and builds
+  the record with ``services/decision_record.py``; those three files are the
+  only ones besides the model and the revision that name ``decision_record``
+  (``RECORD_SCOPES`` names the functions and classes in each), and one
+  function in the application assigns it: the route's ``_record_decision``
+  (``RECORD_ASSIGNED``). The experiment's responses do not carry it.
 
-No file but the model and the revision names ``decision_record``. The names
-are matched as ``decision_?criteria`` and ``decision_?record`` in any case,
-so ``DecisionCriteria`` counts too.
+The names are matched as ``decision_?criteria`` and ``decision_?record`` in
+any case, so ``DecisionCriteria`` and ``DecisionRecord`` count too.
 
 The assignment and tracking paths leave both columns out of every experiment
 row they load (``assignment_service.WITHOUT_DECISION_COLUMNS``, and the same
@@ -43,8 +51,9 @@ and the clone copies ``CLONED_ANALYSIS_FIELDS``. What can reach those is
 pinned by the request bodies themselves:
 ``test_only_the_create_and_the_update_take_the_criteria_and_nothing_the_record``
 reads the application's OpenAPI document, so exactly two operations take
-``decision_criteria`` in their body, the clone takes no body, and no schema
-of any operation names ``decision_record``.
+``decision_criteria`` in their body, the clone takes no body, no schema of
+any operation has a ``decision_record`` property, and the one operation that
+takes a decision to record is ``POST .../decision``.
 """
 
 from __future__ import annotations
@@ -63,6 +72,8 @@ RECORD = re.compile(r"decision_?record", re.IGNORECASE)
 #: An assignment to the criteria: an attribute set, a keyword or a column
 #: value. ``==`` is a comparison, not one.
 WRITE = re.compile(r"decision_criteria\s*=(?!=)")
+#: The same for the recorded decision.
+RECORD_WRITE = re.compile(r"decision_record\s*=(?!=)")
 SCANNED = ("backend/app", "backend/lambda", "backend/scripts")
 #: Scanned too where the tree has ``modules/`` (a core tree has none). Built
 #: from parts: a single string literal spelling a path under the modules is a
@@ -98,6 +109,10 @@ WRITER_SCOPES = {
         "update_experiment",
         # Clears the cached results when the criteria are sent.
         "_apply_experiment_update",
+        # Recording a decision (RECORD_SCOPES).
+        "record_experiment_decision",
+        "_refuse_decision",
+        "_record_decision",
     },
     "backend/app/services/experiment_service.py": {
         # The import, the stored form (_ANALYSIS_CONFIG_SCHEMAS) and the
@@ -118,8 +133,47 @@ WRITER_SCOPES = {
         "DecisionCriteriaDefaults",
         "default_criteria",
     },
+    "backend/app/schemas/decision_record.py": {
+        "<module>",
+        "DecisionRecordRequest",
+        "DecisionRecord",
+    },
+    "backend/app/services/decision_record.py": {
+        "<module>",
+        "record_from_results",
+        "stored_record",
+        "audit_value",
+    },
 }
 WRITERS = set(WRITER_SCOPES)
+#: The files that name the recorded decision, besides the model and the
+#: revision, and in each the only functions and classes that may: the route
+#: (its handler, its refusals and its work), the request and answer schemas,
+#: and what builds the record and its audit entry.
+RECORD_SCOPES = {
+    "backend/app/api/v1/endpoints/experiments.py": {
+        # The import of the two schemas.
+        "<module>",
+        "record_experiment_decision",
+        "_refuse_decision",
+        "_record_decision",
+    },
+    "backend/app/schemas/decision_record.py": {
+        "<module>",
+        "DecisionRecordRequest",
+        "DecisionRecord",
+    },
+    "backend/app/services/decision_record.py": {
+        "<module>",
+        "record_from_results",
+        "stored_record",
+        "audit_value",
+    },
+}
+RECORD_WRITERS = set(RECORD_SCOPES)
+#: The one place in the scanned files, besides the model's column, that
+#: assigns the recorded decision: (file, function).
+RECORD_ASSIGNED = {("backend/app/api/v1/endpoints/experiments.py", "_record_decision")}
 #: Files that may name a column only to leave it out of a row they load, in
 #: exactly this form; with every such mention taken out, the rest of the file
 #: must name neither column.
@@ -189,10 +243,11 @@ def naming_the_columns(roots=None, pattern: re.Pattern = NAME) -> set[str]:
     return {name for name in scanned_files(roots) if _named(name, _text(name), pattern)}
 
 
-def scopes_naming(source: str) -> set[str]:
+def scopes_naming(source: str, pattern: re.Pattern = NAME) -> set[str]:
     """The functions (``name``, ``Class.method``) and classes (``Class``, its
-    own statements) of *source* whose text, decorators included, names a
-    column, and ``<module>`` when what is outside all of them does."""
+    own statements) of *source* whose text, decorators included, matches
+    *pattern* (by default: names a column), and ``<module>`` when what is
+    outside all of them does."""
     lines = source.splitlines(keepends=True)
     tree = ast.parse(source)
     found: set[str] = set()
@@ -217,26 +272,70 @@ def scopes_naming(source: str) -> set[str]:
                 if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     lines_of = span(child)
                     inner.update(lines_of)
-                    if NAME.search(text_of(lines_of)):
+                    if pattern.search(text_of(lines_of)):
                         found.add(f"{node.name}.{child.name}")
-            if NAME.search(text_of(n for n in whole if n not in inner)):
+            if pattern.search(text_of(n for n in whole if n not in inner)):
                 found.add(node.name)
-        elif NAME.search(text_of(whole)):
+        elif pattern.search(text_of(whole)):
             found.add(node.name)
     rest = (n for n in range(1, len(lines) + 1) if n not in taken)
-    if NAME.search(text_of(rest)):
+    if pattern.search(text_of(rest)):
         found.add("<module>")
+    return found
+
+
+def assigning_the_record(roots=None) -> set:
+    """(file, function) for each function of the scanned files, the model and
+    the revision left out, that assigns the recorded decision; a file that is
+    not Python counts whole, as ``<file>``."""
+    found = set()
+    for name in scanned_files(roots) - ALLOWED:
+        text = _text(name)
+        if not RECORD_WRITE.search(text):
+            continue
+        if not name.endswith(".py"):
+            found.add((name, "<file>"))
+            continue
+        found |= {(name, scope) for scope in scopes_naming(text, RECORD_WRITE)}
     return found
 
 
 def test_only_the_readers_and_the_writers_name_the_columns():
     assert naming_the_columns() == ALLOWED | READERS | WRITERS
-    assert naming_the_columns(pattern=RECORD) == ALLOWED
+    assert naming_the_columns(pattern=RECORD) == ALLOWED | RECORD_WRITERS
 
 
 def test_in_the_writers_only_these_functions_name_the_criteria():
     for name, expected in WRITER_SCOPES.items():
         assert scopes_naming(_text(name)) == expected, name
+
+
+def test_in_the_record_writers_only_these_functions_name_the_record():
+    """Recording a decision is the route and the two modules it uses, and in
+    them only these functions and classes name ``decision_record``."""
+    for name, expected in RECORD_SCOPES.items():
+        assert scopes_naming(_text(name), RECORD) == expected, name
+
+
+def test_one_function_assigns_the_recorded_decision():
+    """The route's ``_record_decision`` is the one writer of the recorded
+    decision: a second assignment anywhere in the scanned files (a lifecycle
+    route clearing it, a scheduler, a script) fails here."""
+    assert assigning_the_record() == RECORD_ASSIGNED
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        "experiment.decision_record = {}",
+        "Experiment(decision_record={})",
+        "values(decision_record = None)",
+    ],
+)
+def test_a_write_of_the_record_is_found(write):
+    assert RECORD_WRITE.search(write), write
+    assert not RECORD_WRITE.search("if experiment.decision_record == other:")
+    assert scopes_naming(f"def f():\n    {write}\n", RECORD_WRITE) == {"f"}
 
 
 def test_a_scope_is_found_where_the_name_is():
@@ -329,8 +428,8 @@ def test_the_scan_reads_the_files_it_must():
     """Without this, a scan that read nothing, or skipped the files a reader
     or a writer would be added to, would pass."""
     read = scanned_files()
-    assert ALLOWED | READERS | WRITERS <= naming_the_columns()
-    for name in ALLOWED | READERS | WRITERS:
+    assert ALLOWED | READERS | WRITERS | RECORD_WRITERS <= naming_the_columns()
+    for name in ALLOWED | READERS | WRITERS | RECORD_WRITERS:
         assert (REPO_ROOT / name).is_file(), name
     must = {
         name
@@ -350,8 +449,10 @@ def test_only_the_create_and_the_update_take_the_criteria_and_nothing_the_record
     """From the application's own OpenAPI document: the operations whose
     request body has a ``decision_criteria`` property are exactly the create
     and the update; the clone has no body; no schema of any operation has a
-    ``decision_record`` property, so no route takes or answers one; and the
-    experiment answers carry the criteria."""
+    ``decision_record`` property, so no experiment answer carries the
+    recorded decision; the one operation whose body is a decision to record
+    is ``POST .../decision``; and the experiment answers carry the
+    criteria."""
     document = _openapi()
     schemas = document["components"]["schemas"]
 
@@ -361,16 +462,21 @@ def test_only_the_create_and_the_update_take_the_criteria_and_nothing_the_record
         return set(target.get("properties", {}))
 
     taking = set()
+    deciding = set()
     for path, item in document["paths"].items():
         for method, operation in item.items():
             body = operation.get("requestBody") or {}
             for media in body.get("content", {}).values():
-                if "decision_criteria" in properties(media.get("schema", {})):
+                schema = media.get("schema", {})
+                if "decision_criteria" in properties(schema):
                     taking.add((method.upper(), path))
+                if schema.get("$ref", "").endswith("/DecisionRecordRequest"):
+                    deciding.add((method.upper(), path))
     assert taking == {
         ("POST", "/api/v1/experiments/"),
         ("PUT", "/api/v1/experiments/{experiment_id}"),
     }
+    assert deciding == {("POST", "/api/v1/experiments/{experiment_id}/decision")}
     clone = document["paths"]["/api/v1/experiments/{experiment_id}/clone"]["post"]
     assert "requestBody" not in clone
     with_record = sorted(

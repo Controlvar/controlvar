@@ -208,7 +208,9 @@ def test_this_revisions_sections_name_no_more_as_still_answered(path, heading):
         "Neither has a default, a check or an index.",
         "After the upgrade both are empty on every experiment.",
         "A create or a draft's update that sends `decision_criteria` writes it, "
-        "and a clone copies it; nothing writes `decision_record` yet.",
+        "and a clone copies it; recording a decision (`POST "
+        "/api/v1/experiments/{experiment_id}/decision`, beta) alone writes "
+        "`decision_record`.",
         "The results read `decision_criteria`, and an experiment whose criteria "
         "are empty is answered as before; nothing reads `decision_record`.",
         "The previous release, 0.52.0, runs against this schema unchanged",

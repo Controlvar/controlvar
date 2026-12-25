@@ -95,6 +95,10 @@ class ActionType(str, Enum):
     # entry each time its state and reason change to one of these.
     GUARDRAIL_BREACHED = "guardrail_breached"
     GUARDRAIL_NOT_MEASURED = "guardrail_not_measured"
+    # A decision recorded on an experiment (#2598): ship a treatment or keep
+    # the control, with the results' verdict at that moment. It changes no
+    # status and no traffic.
+    EXPERIMENT_DECISION = "experiment_decision"
 
     # User Actions
     USER_CREATE = "user_create"
@@ -303,6 +307,7 @@ class AuditLog(Base, BaseModel):
             ActionType.VISUAL_EDITOR_TICKET_REUSED: "used a visual editor link twice",
             ActionType.GUARDRAIL_BREACHED: "found a guardrail breached",
             ActionType.GUARDRAIL_NOT_MEASURED: "could not measure a guardrail",
+            ActionType.EXPERIMENT_DECISION: "recorded a decision",
             ActionType.USER_CREATE: "created",
             ActionType.USER_UPDATE: "updated",
             ActionType.USER_DELETE: "deleted",
