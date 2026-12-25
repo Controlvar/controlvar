@@ -19,6 +19,10 @@ in ``assignment_service.py``, and ``_WITHOUT_DECISION_COLUMNS`` in
 ``mutual_exclusion_service.py``): each is emptied, so every query that spreads
 it takes the options it took before the columns existed.
 
+The audit log records the criteria as a value (``AUDIT_VALUE_FIELDS`` in
+``services/audit_service.py``, a reader in that test); the release before
+did not, so that entry is removed too.
+
 Each pattern is a whole statement (a field, an entry, a function, a
 docstring paragraph) and is found exactly once; if one is not found, the test
 that uses this says so rather than testing the wrong tree. A pattern given
@@ -104,6 +108,14 @@ ADDED = {
         re.compile(
             r"(?m)^            # #2598: the criteria as stored, or None\.\n"
             r'            "decision_criteria": experiment\.decision_criteria,\n'
+        ),
+    ),
+    # The audit log's value field, with its comment.
+    ("services", "audit_service.py"): (
+        re.compile(
+            r"(?m)^        # #2598 \(beta\): how the experiment is to be judged, .*\n"
+            r"(?:        # .*\n)+"
+            r'        "decision_criteria",\n'
         ),
     ),
     ("api", "v1", "endpoints", "experiments.py"): (

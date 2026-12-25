@@ -309,6 +309,10 @@ and a visual experiment's pages, goals and page changes (`visual_config`,
 address or password, is named in `new_value.changed_fields`.
 Whether sequential testing and Bayesian analysis are on (`sequential_testing_enabled`,
 `bayesian_enabled`) is stored as a value, in an experiment's create and delete entries too.
+An experiment's decision criteria (`decision_criteria`, beta) are stored as a value, as the
+experiment stores them, with a key the request left out at its default: in its create entry
+(a clone's too) and its delete entry, and before and after in the entry of a draft's update
+that changes them, also to `null`.
 No entry holds a password, a token, any part of an API key, or a request body.
 
 | Action Type | Entity | Written when |

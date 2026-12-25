@@ -81,6 +81,11 @@ AUDIT_VALUE_FIELDS: Dict[EntityType, Tuple[str, ...]] = {
         "sequential_testing_enabled",
         "bayesian_enabled",
         "coverage_percentage",
+        # #2598 (beta): how the experiment is to be judged, an object of two
+        # bounded keys and no free text, recorded as stored (a key the request
+        # left out holds its default). By name only, a create entry would not
+        # hold it at all.
+        "decision_criteria",
     ),
     EntityType.USER: ("username", "role", "is_active", "is_superuser"),
     EntityType.API_KEY: ("name", "scopes", "expires_at", "user_id", "environment"),
