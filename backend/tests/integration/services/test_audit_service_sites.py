@@ -3,8 +3,8 @@
 The service sites, on Postgres: the experiment scheduler, the rollout
 scheduler, safety rollback (manual and monitor), Cognito's first sign-in and
 Cognito group role sync. Each test reads back, in a session of its own, only
-the rows for the entities it created (the schedulers see the whole shared
-database).
+the rows for the entities it created, and judges only the notifications for
+them (the schedulers see the whole shared database).
 
 * G3: each change writes exactly one entry with the right action, entity and
   actor, and ``audit_events_v2`` does not move. An automatic change is
@@ -582,6 +582,19 @@ def _rollout_tick(db_session):
     return scheduler._notification_service
 
 
+def _advanced(notifications, flag_id):
+    """The stage-advance notifications one tick sent for *flag_id*.
+
+    The tick sweeps every active schedule in the shared database, so it also
+    advances and announces any schedule an earlier test left active; only
+    this flag's notifications are the test's to judge."""
+    return [
+        c.kwargs
+        for c in notifications.notify_rollout_advanced.call_args_list
+        if c.kwargs.get("feature_flag_id") == str(flag_id)
+    ]
+
+
 def _flag_state(fresh, flag_id, stage_id=None):
     s = fresh()
     try:
@@ -609,10 +622,19 @@ def test_stage_start_is_recorded_by_the_rollout_scheduler(fresh, db_session):
     _no_canary(row)
 
 
+@pytest.mark.regression
 def test_a_refused_entry_keeps_neither_the_stage_start_nor_the_entry(
     fresh, db_session, caplog
 ):
-    """Fail-closed: the rollout does not widen unrecorded; the next tick retries."""
+    """Fail-closed: the rollout does not widen unrecorded; the next tick retries.
+
+    The tick also advances every other due schedule in the shared database,
+    so the test judges only its own flag's notifications. An older due
+    schedule on a neighbour flag stands for one an earlier test left active:
+    the same tick advances and announces it, and that does not fail the test
+    (it used to: ``assert_not_called`` on every notification of the tick)."""
+    neighbour_id = _flag(fresh, percentage=0)
+    _schedule(fresh, neighbour_id, target=40)
     flag_id = _flag(fresh, percentage=0)
     _, stage_id = _schedule(fresh, flag_id, target=25)
     notifications = None
@@ -620,14 +642,26 @@ def test_a_refused_entry_keeps_neither_the_stage_start_nor_the_entry(
         notifications = _rollout_tick(db_session)
     assert _flag_state(fresh, flag_id, stage_id)[::2] == (0, RolloutStageStatus.PENDING)
     assert _rows(fresh, flag_id) == []
-    notifications.notify_rollout_advanced.assert_not_called()
+    assert _advanced(notifications, flag_id) == []
+    # The neighbour's stage started and was announced in the same tick.
+    assert _advanced(notifications, neighbour_id) == [
+        {
+            "feature_flag_id": str(neighbour_id),
+            "stage_name": "stage 1",
+            "new_percentage": 40,
+        }
+    ]
 
-    _rollout_tick(db_session)
+    notifications = _rollout_tick(db_session)
     assert _flag_state(fresh, flag_id, stage_id)[::2] == (
         25,
         RolloutStageStatus.IN_PROGRESS,
     )
     _one(fresh, flag_id, "feature_flag_update", email=ROLLOUT_SCHEDULER)
+    # The retry is announced, by the same matcher that found nothing above.
+    assert _advanced(notifications, flag_id) == [
+        {"feature_flag_id": str(flag_id), "stage_name": "stage 1", "new_percentage": 25}
+    ]
 
 
 def _guarded_schedule(fresh, flag_id):
