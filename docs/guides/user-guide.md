@@ -302,6 +302,13 @@ Which events count, and which do not, is on [How events count](how-events-count.
 **Refresh results** computes the results on screen again from the data stored now, and the line
 beside it shows when they were computed.
 
+The recorded walkthrough of this section makes its experiment in guided setup, then clears its
+decision criteria through the API while it is a draft (`PUT /api/v1/experiments/{experiment_id}`
+with `{"decision_criteria": null}`), so its results page shows the recommendation as for an
+experiment without criteria. An experiment made in guided setup keeps its criteria, a 7-day
+minimum and no target unless you change them, and its results page shows a decision card in place
+of the recommendation; see [Experiment Summary Card](#experiment-summary-card).
+
 #### Experiment Summary Card
 
 Shows at a glance:

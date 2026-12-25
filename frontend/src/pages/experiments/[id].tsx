@@ -10,6 +10,7 @@ import { ExperimentManageSection } from '@/components/experiments/ExperimentMana
 import { ExperimentNotesSection } from '@/components/experiments/ExperimentNotesSection';
 import { ExperimentVarianceReductionSection } from '@/components/experiments/ExperimentVarianceReductionSection';
 import { ExperimentSequentialSection } from '@/components/experiments/ExperimentSequentialSection';
+import { ExperimentDecisionCriteriaSection } from '@/components/experiments/ExperimentDecisionCriteriaSection';
 import { LibraryMetricLines, useLibraryLinks } from '@/components/experiments/LibraryMetricLines';
 import { TargetingSection } from '@/components/experiments/TargetingSection';
 import { VisualPagesSection, type VisualSectionStatus } from '@/components/experiments/VisualPagesSection';
@@ -1012,6 +1013,8 @@ export default function ExperimentDetailPage() {
         <ExperimentVarianceReductionSection experiment={experiment} mayChange={mayChange} onSaved={onSaved} />
 
         <ExperimentSequentialSection experiment={experiment} mayChange={mayChange} onSaved={onSaved} />
+
+        <ExperimentDecisionCriteriaSection experiment={experiment} mayChange={mayChange} onSaved={onSaved} />
 
         <TargetingSection
           experiment={experiment}

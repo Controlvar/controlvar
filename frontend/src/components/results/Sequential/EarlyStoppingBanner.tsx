@@ -39,6 +39,13 @@ interface EarlyStoppingBannerProps {
    * say "the variant", as they always did.
    */
   arms?: SequentialArms | null;
+  /**
+   * For an experiment with decision criteria (#2598): "The decision also
+   * needs: …", the checks other than the effect that are not met, in the
+   * API's words. The banner is about the effect alone; this says what else
+   * the decision waits for. Null or absent: nothing is added.
+   */
+  decisionAlsoNeeds?: string | null;
 }
 
 /** The two arms the analysis compared, by name. */
@@ -175,6 +182,7 @@ export function EarlyStoppingBanner({
   lowerIsBetter,
   srmWarning,
   arms,
+  decisionAlsoNeeds,
 }: EarlyStoppingBannerProps) {
   let direction: ChangeDirection | null = null;
   let config: BannerConfig;
@@ -207,6 +215,11 @@ export function EarlyStoppingBanner({
             <p className="text-xs mt-1 font-medium" data-testid="sequential-srm-qualifier">
               <span aria-hidden="true">⚠ </span>
               {SRM_QUALIFIER}
+            </p>
+          )}
+          {decisionAlsoNeeds && (
+            <p className="text-xs mt-1 font-medium" data-testid="sequential-decision-also-needs">
+              {decisionAlsoNeeds}
             </p>
           )}
           {msprtResult && (

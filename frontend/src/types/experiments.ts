@@ -184,6 +184,25 @@ export interface Experiment {
    * start whose version is not the stored one.
    */
   design_etag?: string | null;
+  /**
+   * Beta (#2598): how the results judge this experiment, as stored, both keys
+   * always present; null when it has none. Absent from a server older than
+   * the field, which ignores the criteria a create or an update sends, so the
+   * forms compare it with what they sent (`sameCriteria`).
+   */
+  decision_criteria?: DecisionCriteria | null;
+}
+
+/**
+ * `decision_criteria` (beta, #2598): a target effect in the lead metric's
+ * improvement direction (`relative`: a fraction of the control's value, 0.05
+ * is +5%; `absolute`: in the metric's unit, a share of users for a conversion
+ * metric), or null for none; and the fewest whole calendar days the
+ * experiment runs before it can be decided, 0 to 365.
+ */
+export interface DecisionCriteria {
+  target_effect: { kind: 'relative' | 'absolute'; value: number } | null;
+  min_runtime_days: number;
 }
 
 /** `VariantBase` (create payload) */
@@ -356,6 +375,12 @@ export interface CreateExperimentRequest {
    * experiment variant, with the same name and allocation, and the page as typed.
    */
   split_url_config?: { variants: Array<{ name: string; url: string; traffic_allocation: number }> };
+  /**
+   * Beta (#2598). Sent by both views of the new-experiment form, both keys
+   * filled, for an A/B, multivariate or split URL experiment; never for a
+   * bandit (the API refuses criteria on one), nor by the Visual card.
+   */
+  decision_criteria?: DecisionCriteria;
 }
 
 /** `ExperimentListResponse` (offset pagination: `skip`/`limit`). */

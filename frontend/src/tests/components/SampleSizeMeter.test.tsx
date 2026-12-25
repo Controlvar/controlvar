@@ -81,7 +81,7 @@ describe('SampleSizeMeter', () => {
       );
       expect(screen.getByLabelText('Minimum detectable effect, relative (%)')).toHaveValue('13.7');
       expect(screen.getByTestId('sample-size-mde-source')).toHaveTextContent(
-        'Default — no effect was saved with this experiment. Change it to the smallest lift worth shipping.'
+        'Default — no effect was saved with this experiment. Change it to see the plan for another effect.'
       );
       expect(screen.getByLabelText('Power')).toHaveDisplayValue('95%');
       expect(screen.getByLabelText('Significance (two-sided)')).toHaveDisplayValue('10%');
@@ -97,11 +97,11 @@ describe('SampleSizeMeter', () => {
       ['experiment', 'Set when this experiment was created. 5% means 12% → 12.6%, not 17%.'],
       [
         'default',
-        'Default — no effect was saved with this experiment. Change it to the smallest lift worth shipping. 5% means 12% → 12.6%, not 17%.',
+        'Default — no effect was saved with this experiment. Change it to see the plan for another effect. 5% means 12% → 12.6%, not 17%.',
       ],
       [
         undefined,
-        'Default — no effect was saved with this experiment. Change it to the smallest lift worth shipping. 5% means 12% → 12.6%, not 17%.',
+        'Default — no effect was saved with this experiment. Change it to see the plan for another effect. 5% means 12% → 12.6%, not 17%.',
       ],
     ] as const)('says where the effect came from (mde_source %p)', (source, text) => {
       const data: SampleSizeResult = { ...observed, mde: 0.1, mde_source: source };
@@ -188,6 +188,17 @@ describe('SampleSizeMeter', () => {
       const bar = screen.getByRole('progressbar');
       expect(bar).toHaveAttribute('aria-valuenow', '40');
       expect(bar).toHaveAttribute('aria-label', 'Planned sample: 40%');
+    });
+
+    // #2598: the planned sample is named for the effect it plans, apart from the
+    // decision's "Enough users" check, and the planned effect is no longer
+    // called "the smallest lift worth shipping" (that is the decision's target).
+    it('labels the planned sample for the planned effect, and never calls it the smallest lift worth shipping', () => {
+      const { container } = render(<SampleSizeMeter data={{ ...observed, mde_source: 'default' }} onRecalculate={jest.fn()} />);
+      expect(screen.getByTestId('sample-size-planned-label')).toHaveTextContent(
+        /^Planned sample \(for the planned effect\)$/,
+      );
+      expect(container.textContent).not.toMatch(/worth shipping/);
     });
 
     it('says "Planned sample reached" and caps the bar at 100%', () => {

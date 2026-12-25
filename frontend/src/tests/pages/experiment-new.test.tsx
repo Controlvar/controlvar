@@ -145,6 +145,8 @@ describe('NewExperimentPage', () => {
       ],
       confidence_level: 0.95,
       correction_method: 'benjamini_hochberg',
+      // #2598: the decision criteria at their defaults.
+      decision_criteria: { target_effect: null, min_runtime_days: 7 },
     });
   });
 

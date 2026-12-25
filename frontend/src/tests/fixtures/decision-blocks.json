@@ -1,0 +1,2597 @@
+{
+  "generated_by": "python -m backend.scripts.generate_decision_fixtures",
+  "decided_at": "2026-11-09T12:00:00Z",
+  "cases": {
+    "enough_users": {
+      "what": "Running, 9 days of 7, the treatment significantly better, held by the metric's 2,000 users per variant: video_hero 1,973 of 2,000 (27 more)",
+      "results": {
+        "experiment_id": "08f23639-db43-56bf-a8b6-29300c2a2c19",
+        "experiment_name": "Decision card: enough_users",
+        "status": "active",
+        "start_date": "2026-11-01T00:00:00Z",
+        "end_date": null,
+        "confidence_level": 0.95,
+        "correction_method": "none",
+        "sample_size_adequate": false,
+        "computed_at": "2026-11-09T12:00:00Z",
+        "summary": {
+          "total_users": 4000,
+          "total_events": 570,
+          "total_conversions": 570,
+          "duration_days": 8,
+          "has_winner": true,
+          "winning_variant_id": "9708d45f-1c12-5cb7-972a-67195a03b3dc",
+          "recommendation": "CONTINUE_TESTING",
+          "recommendation_reason": "Enough users: video_hero 1,973 of 2,000 per variant (27 more).",
+          "decision": {
+            "criteria": {
+              "target_effect": null,
+              "min_runtime_days": 7
+            },
+            "verdict": "CONTINUE_TESTING",
+            "variant_id": null,
+            "deciding_reason": 2,
+            "evaluated_at": "2026-11-09T12:00:00Z",
+            "reasons": [
+              {
+                "code": "sample_ratio",
+                "status": "met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 0.39320751955611155,
+                "required": null,
+                "missing": null,
+                "unit": "p_value",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Sample ratio: the assignment split matches the traffic allocation (p = 0.39)."
+              },
+              {
+                "code": "runtime",
+                "status": "met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 8.0,
+                "required": 7.0,
+                "missing": null,
+                "unit": "days",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Runtime: 8 days, at least the 7 days needed."
+              },
+              {
+                "code": "sample_size",
+                "status": "not_met",
+                "metric_id": "0794af28-539f-5c51-9e76-2af8105480f8",
+                "variant_id": "9708d45f-1c12-5cb7-972a-67195a03b3dc",
+                "observed": 1973.0,
+                "required": 2000.0,
+                "missing": "27 more users in video_hero",
+                "unit": "users",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Enough users: video_hero 1,973 of 2,000 per variant (27 more)."
+              },
+              {
+                "code": "effect",
+                "status": "met",
+                "metric_id": "0794af28-539f-5c51-9e76-2af8105480f8",
+                "variant_id": "9708d45f-1c12-5cb7-972a-67195a03b3dc",
+                "observed": 0.048856404079643506,
+                "required": 0.0,
+                "missing": null,
+                "unit": "absolute",
+                "interval": [
+                  0.027199922321628888,
+                  0.07055807044397092
+                ],
+                "interval_source": "fixed_horizon",
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "video_hero is significantly better than the control: +4.89 points (interval +2.72 to +7.06 points)."
+              }
+            ]
+          }
+        },
+        "metrics": [
+          {
+            "metric_id": "0794af28-539f-5c51-9e76-2af8105480f8",
+            "metric_name": "Checkout",
+            "metric_type": "conversion",
+            "is_primary": true,
+            "lower_is_better": false,
+            "analysis": "proportion",
+            "winsorization": null,
+            "conversion_window_hours": null,
+            "variants": [
+              {
+                "variant_id": "a3842b74-d02b-531d-b130-5ec2f7158ec1",
+                "variant_name": "control",
+                "is_control": true,
+                "sample_size": 2027,
+                "conversions": 240,
+                "mean": 0.11840157868771584,
+                "std_dev": 0.32308303089449386,
+                "confidence_interval": [
+                  0.10433672025893653,
+                  0.13246643711649514
+                ],
+                "p_value": null,
+                "adjusted_p_value": null,
+                "is_significant": false,
+                "effect_size": null,
+                "effect_size_label": null,
+                "relative_improvement_pct": null,
+                "power": null,
+                "statistical_test_used": null,
+                "absolute_difference": null,
+                "absolute_difference_ci": null,
+                "relative_improvement_pct_ci": null,
+                "incremental_impact": null,
+                "incremental_impact_ci": null,
+                "open_window_users": null
+              },
+              {
+                "variant_id": "9708d45f-1c12-5cb7-972a-67195a03b3dc",
+                "variant_name": "video_hero",
+                "is_control": false,
+                "sample_size": 1973,
+                "conversions": 330,
+                "mean": 0.16725798276735934,
+                "std_dev": 0.37320604224470033,
+                "confidence_interval": [
+                  0.15079027259949457,
+                  0.18372569293522412
+                ],
+                "p_value": 1.1023182565728137e-05,
+                "adjusted_p_value": null,
+                "is_significant": true,
+                "effect_size": 0.14010405260772574,
+                "effect_size_label": "negligible",
+                "relative_improvement_pct": 41.263304612265564,
+                "power": 0.9932464514685078,
+                "statistical_test_used": "fisher_exact",
+                "absolute_difference": 0.048856404079643506,
+                "absolute_difference_ci": [
+                  0.027199922321628888,
+                  0.07055807044397092
+                ],
+                "relative_improvement_pct_ci": [
+                  21.08179889595725,
+                  64.80133095900872
+                ],
+                "incremental_impact": 96.39368524913664,
+                "incremental_impact_ci": [
+                  53.6654467405738,
+                  139.21107298595462
+                ],
+                "open_window_users": null
+              }
+            ],
+            "has_significant_result": true,
+            "winning_variant_id": "9708d45f-1c12-5cb7-972a-67195a03b3dc"
+          }
+        ],
+        "sequential_testing": null,
+        "breakdown": null,
+        "bayesian_results": null,
+        "srm": {
+          "chi2": 0.729,
+          "p_value": 0.39320751955611155,
+          "warning": false,
+          "expected": {
+            "a3842b74-d02b-531d-b130-5ec2f7158ec1": 2000.0,
+            "9708d45f-1c12-5cb7-972a-67195a03b3dc": 2000.0
+          },
+          "observed": {
+            "a3842b74-d02b-531d-b130-5ec2f7158ec1": 2027,
+            "9708d45f-1c12-5cb7-972a-67195a03b3dc": 1973
+          }
+        }
+      },
+      "zero_arms": []
+    },
+    "runtime_pending": {
+      "what": "Running 3 days of 7: '4 more days', with ready_at",
+      "results": {
+        "experiment_id": "be71608c-471b-52d8-a4ed-4941c1bc3fe8",
+        "experiment_name": "Decision card: runtime_pending",
+        "status": "active",
+        "start_date": "2026-11-06T00:00:00Z",
+        "end_date": null,
+        "confidence_level": 0.95,
+        "correction_method": "none",
+        "sample_size_adequate": true,
+        "computed_at": "2026-11-09T12:00:00Z",
+        "summary": {
+          "total_users": 20000,
+          "total_events": 2300,
+          "total_conversions": 2300,
+          "duration_days": 3,
+          "has_winner": true,
+          "winning_variant_id": "c69d614d-d548-59d2-857d-1e369cba3d19",
+          "recommendation": "CONTINUE_TESTING",
+          "recommendation_reason": "Runtime: 3 of 7 days; 4 more days, from 2026-11-13 00:00 UTC.",
+          "decision": {
+            "criteria": {
+              "target_effect": null,
+              "min_runtime_days": 7
+            },
+            "verdict": "CONTINUE_TESTING",
+            "variant_id": null,
+            "deciding_reason": 1,
+            "evaluated_at": "2026-11-09T12:00:00Z",
+            "reasons": [
+              {
+                "code": "sample_ratio",
+                "status": "met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 1.0,
+                "required": null,
+                "missing": null,
+                "unit": "p_value",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Sample ratio: the assignment split matches the traffic allocation (p = 1)."
+              },
+              {
+                "code": "runtime",
+                "status": "not_met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 3.0,
+                "required": 7.0,
+                "missing": "4 more days",
+                "unit": "days",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": "2026-11-13T00:00:00Z",
+                "checked_at": null,
+                "sentence": "Runtime: 3 of 7 days; 4 more days, from 2026-11-13 00:00 UTC."
+              },
+              {
+                "code": "sample_size",
+                "status": "met",
+                "metric_id": "91315126-25e6-57ff-9cb9-1c96f99a059a",
+                "variant_id": "5a95fc76-435f-5e4a-ae75-2dce8d8ccabb",
+                "observed": 10000.0,
+                "required": 100.0,
+                "missing": null,
+                "unit": "users",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Enough users: every variant has at least 100."
+              },
+              {
+                "code": "effect",
+                "status": "met",
+                "metric_id": "91315126-25e6-57ff-9cb9-1c96f99a059a",
+                "variant_id": "c69d614d-d548-59d2-857d-1e369cba3d19",
+                "observed": 0.03,
+                "required": 0.0,
+                "missing": null,
+                "unit": "absolute",
+                "interval": [
+                  0.02116761045278473,
+                  0.03883991800383979
+                ],
+                "interval_source": "fixed_horizon",
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "treatment is significantly better than the control: +3.00 points (interval +2.12 to +3.88 points)."
+              }
+            ]
+          }
+        },
+        "metrics": [
+          {
+            "metric_id": "91315126-25e6-57ff-9cb9-1c96f99a059a",
+            "metric_name": "Checkout",
+            "metric_type": "conversion",
+            "is_primary": true,
+            "lower_is_better": false,
+            "analysis": "proportion",
+            "winsorization": null,
+            "conversion_window_hours": null,
+            "variants": [
+              {
+                "variant_id": "5a95fc76-435f-5e4a-ae75-2dce8d8ccabb",
+                "variant_name": "control",
+                "is_control": true,
+                "sample_size": 10000,
+                "conversions": 1000,
+                "mean": 0.1,
+                "std_dev": 0.30000000000000004,
+                "confidence_interval": [
+                  0.09412010804637984,
+                  0.10587989195362017
+                ],
+                "p_value": null,
+                "adjusted_p_value": null,
+                "is_significant": false,
+                "effect_size": null,
+                "effect_size_label": null,
+                "relative_improvement_pct": null,
+                "power": null,
+                "statistical_test_used": null,
+                "absolute_difference": null,
+                "absolute_difference_ci": null,
+                "relative_improvement_pct_ci": null,
+                "incremental_impact": null,
+                "incremental_impact_ci": null,
+                "open_window_users": null
+              },
+              {
+                "variant_id": "c69d614d-d548-59d2-857d-1e369cba3d19",
+                "variant_name": "treatment",
+                "is_control": false,
+                "sample_size": 10000,
+                "conversions": 1300,
+                "mean": 0.13,
+                "std_dev": 0.33630343441600474,
+                "confidence_interval": [
+                  0.12340857380667503,
+                  0.13659142619332498
+                ],
+                "p_value": 3.235695089976696e-11,
+                "adjusted_p_value": null,
+                "is_significant": true,
+                "effect_size": 0.09422485965996452,
+                "effect_size_label": "negligible",
+                "relative_improvement_pct": 30.0,
+                "power": 0.9999987165322947,
+                "statistical_test_used": "fisher_exact",
+                "absolute_difference": 0.03,
+                "absolute_difference_ci": [
+                  0.02116761045278473,
+                  0.03883991800383979
+                ],
+                "relative_improvement_pct_ci": [
+                  20.289865217178548,
+                  40.49215924788816
+                ],
+                "incremental_impact": 300.0,
+                "incremental_impact_ci": [
+                  211.6761045278473,
+                  388.3991800383979
+                ],
+                "open_window_users": null
+              }
+            ],
+            "has_significant_result": true,
+            "winning_variant_id": "c69d614d-d548-59d2-857d-1e369cba3d19"
+          }
+        ],
+        "sequential_testing": null,
+        "breakdown": null,
+        "bayesian_results": null,
+        "srm": {
+          "chi2": 0.0,
+          "p_value": 1.0,
+          "warning": false,
+          "expected": {
+            "5a95fc76-435f-5e4a-ae75-2dce8d8ccabb": 10000.0,
+            "c69d614d-d548-59d2-857d-1e369cba3d19": 10000.0
+          },
+          "observed": {
+            "5a95fc76-435f-5e4a-ae75-2dce8d8ccabb": 10000,
+            "c69d614d-d548-59d2-857d-1e369cba3d19": 10000
+          }
+        }
+      },
+      "zero_arms": []
+    },
+    "keep_below_target": {
+      "what": "Fixture A against a target of +6 points: every treatment below it, Keep control",
+      "results": {
+        "experiment_id": "8aee7ade-4aeb-5380-95c3-663238173b04",
+        "experiment_name": "Decision card: keep_below_target",
+        "status": "active",
+        "start_date": "2026-11-01T00:00:00Z",
+        "end_date": null,
+        "confidence_level": 0.95,
+        "correction_method": "none",
+        "sample_size_adequate": true,
+        "computed_at": "2026-11-09T12:00:00Z",
+        "summary": {
+          "total_users": 20000,
+          "total_events": 2300,
+          "total_conversions": 2300,
+          "duration_days": 8,
+          "has_winner": true,
+          "winning_variant_id": "d69d40d3-b058-51b0-83e7-9ac1e7d0d6cc",
+          "recommendation": "KEEP_CONTROL",
+          "recommendation_reason": "treatment is below the target: +3.00 points (interval +2.12 to +3.88 points); even the best end of the interval, +3.88 points, falls short of the target of +6.00 points.",
+          "decision": {
+            "criteria": {
+              "target_effect": {
+                "kind": "absolute",
+                "value": 0.06
+              },
+              "min_runtime_days": 7
+            },
+            "verdict": "KEEP_CONTROL",
+            "variant_id": null,
+            "deciding_reason": 3,
+            "evaluated_at": "2026-11-09T12:00:00Z",
+            "reasons": [
+              {
+                "code": "sample_ratio",
+                "status": "met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 1.0,
+                "required": null,
+                "missing": null,
+                "unit": "p_value",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Sample ratio: the assignment split matches the traffic allocation (p = 1)."
+              },
+              {
+                "code": "runtime",
+                "status": "met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 8.0,
+                "required": 7.0,
+                "missing": null,
+                "unit": "days",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Runtime: 8 days, at least the 7 days needed."
+              },
+              {
+                "code": "sample_size",
+                "status": "met",
+                "metric_id": "abf3ceb0-9307-50bb-b12b-c5c90e50640c",
+                "variant_id": "e0704cbd-1539-5b27-8c12-acaab87b008c",
+                "observed": 10000.0,
+                "required": 100.0,
+                "missing": null,
+                "unit": "users",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Enough users: every variant has at least 100."
+              },
+              {
+                "code": "effect",
+                "status": "not_met",
+                "metric_id": "abf3ceb0-9307-50bb-b12b-c5c90e50640c",
+                "variant_id": "d69d40d3-b058-51b0-83e7-9ac1e7d0d6cc",
+                "observed": 0.03,
+                "required": 0.06,
+                "missing": "the target of +6.00 points at the interval's best end, which is +3.88 points",
+                "unit": "absolute",
+                "interval": [
+                  0.02116761045278473,
+                  0.03883991800383979
+                ],
+                "interval_source": "fixed_horizon",
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "treatment is below the target: +3.00 points (interval +2.12 to +3.88 points); even the best end of the interval, +3.88 points, falls short of the target of +6.00 points."
+              }
+            ]
+          }
+        },
+        "metrics": [
+          {
+            "metric_id": "abf3ceb0-9307-50bb-b12b-c5c90e50640c",
+            "metric_name": "Checkout",
+            "metric_type": "conversion",
+            "is_primary": true,
+            "lower_is_better": false,
+            "analysis": "proportion",
+            "winsorization": null,
+            "conversion_window_hours": null,
+            "variants": [
+              {
+                "variant_id": "e0704cbd-1539-5b27-8c12-acaab87b008c",
+                "variant_name": "control",
+                "is_control": true,
+                "sample_size": 10000,
+                "conversions": 1000,
+                "mean": 0.1,
+                "std_dev": 0.30000000000000004,
+                "confidence_interval": [
+                  0.09412010804637984,
+                  0.10587989195362017
+                ],
+                "p_value": null,
+                "adjusted_p_value": null,
+                "is_significant": false,
+                "effect_size": null,
+                "effect_size_label": null,
+                "relative_improvement_pct": null,
+                "power": null,
+                "statistical_test_used": null,
+                "absolute_difference": null,
+                "absolute_difference_ci": null,
+                "relative_improvement_pct_ci": null,
+                "incremental_impact": null,
+                "incremental_impact_ci": null,
+                "open_window_users": null
+              },
+              {
+                "variant_id": "d69d40d3-b058-51b0-83e7-9ac1e7d0d6cc",
+                "variant_name": "treatment",
+                "is_control": false,
+                "sample_size": 10000,
+                "conversions": 1300,
+                "mean": 0.13,
+                "std_dev": 0.33630343441600474,
+                "confidence_interval": [
+                  0.12340857380667503,
+                  0.13659142619332498
+                ],
+                "p_value": 3.235695089976696e-11,
+                "adjusted_p_value": null,
+                "is_significant": true,
+                "effect_size": 0.09422485965996452,
+                "effect_size_label": "negligible",
+                "relative_improvement_pct": 30.0,
+                "power": 0.9999987165322947,
+                "statistical_test_used": "fisher_exact",
+                "absolute_difference": 0.03,
+                "absolute_difference_ci": [
+                  0.02116761045278473,
+                  0.03883991800383979
+                ],
+                "relative_improvement_pct_ci": [
+                  20.289865217178548,
+                  40.49215924788816
+                ],
+                "incremental_impact": 300.0,
+                "incremental_impact_ci": [
+                  211.6761045278473,
+                  388.3991800383979
+                ],
+                "open_window_users": null
+              }
+            ],
+            "has_significant_result": true,
+            "winning_variant_id": "d69d40d3-b058-51b0-83e7-9ac1e7d0d6cc"
+          }
+        ],
+        "sequential_testing": null,
+        "breakdown": null,
+        "bayesian_results": null,
+        "srm": {
+          "chi2": 0.0,
+          "p_value": 1.0,
+          "warning": false,
+          "expected": {
+            "e0704cbd-1539-5b27-8c12-acaab87b008c": 10000.0,
+            "d69d40d3-b058-51b0-83e7-9ac1e7d0d6cc": 10000.0
+          },
+          "observed": {
+            "e0704cbd-1539-5b27-8c12-acaab87b008c": 10000,
+            "d69d40d3-b058-51b0-83e7-9ac1e7d0d6cc": 10000
+          }
+        }
+      },
+      "zero_arms": []
+    },
+    "ship": {
+      "what": "Fixture A against a target of +0.5 points: Ship the treatment, every check met",
+      "results": {
+        "experiment_id": "00365d78-0659-5dd6-a949-0d37e25e39b1",
+        "experiment_name": "Decision card: ship",
+        "status": "active",
+        "start_date": "2026-11-01T00:00:00Z",
+        "end_date": null,
+        "confidence_level": 0.95,
+        "correction_method": "none",
+        "sample_size_adequate": true,
+        "computed_at": "2026-11-09T12:00:00Z",
+        "summary": {
+          "total_users": 20000,
+          "total_events": 2300,
+          "total_conversions": 2300,
+          "duration_days": 8,
+          "has_winner": true,
+          "winning_variant_id": "093340e6-bd7f-5b60-8470-262bcbdb63ad",
+          "recommendation": "SHIP_VARIANT",
+          "recommendation_reason": "treatment reaches the target: +3.00 points (interval +2.12 to +3.88 points), significant, against the target of +0.50 points.",
+          "decision": {
+            "criteria": {
+              "target_effect": {
+                "kind": "absolute",
+                "value": 0.005
+              },
+              "min_runtime_days": 7
+            },
+            "verdict": "SHIP_VARIANT",
+            "variant_id": "093340e6-bd7f-5b60-8470-262bcbdb63ad",
+            "deciding_reason": 3,
+            "evaluated_at": "2026-11-09T12:00:00Z",
+            "reasons": [
+              {
+                "code": "sample_ratio",
+                "status": "met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 1.0,
+                "required": null,
+                "missing": null,
+                "unit": "p_value",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Sample ratio: the assignment split matches the traffic allocation (p = 1)."
+              },
+              {
+                "code": "runtime",
+                "status": "met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 8.0,
+                "required": 7.0,
+                "missing": null,
+                "unit": "days",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Runtime: 8 days, at least the 7 days needed."
+              },
+              {
+                "code": "sample_size",
+                "status": "met",
+                "metric_id": "042b00de-d278-50c2-aeb5-569bf5d13ede",
+                "variant_id": "9241d76b-dd69-5363-b97f-a4b242392e68",
+                "observed": 10000.0,
+                "required": 100.0,
+                "missing": null,
+                "unit": "users",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Enough users: every variant has at least 100."
+              },
+              {
+                "code": "effect",
+                "status": "met",
+                "metric_id": "042b00de-d278-50c2-aeb5-569bf5d13ede",
+                "variant_id": "093340e6-bd7f-5b60-8470-262bcbdb63ad",
+                "observed": 0.03,
+                "required": 0.005,
+                "missing": null,
+                "unit": "absolute",
+                "interval": [
+                  0.02116761045278473,
+                  0.03883991800383979
+                ],
+                "interval_source": "fixed_horizon",
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "treatment reaches the target: +3.00 points (interval +2.12 to +3.88 points), significant, against the target of +0.50 points."
+              }
+            ]
+          }
+        },
+        "metrics": [
+          {
+            "metric_id": "042b00de-d278-50c2-aeb5-569bf5d13ede",
+            "metric_name": "Checkout",
+            "metric_type": "conversion",
+            "is_primary": true,
+            "lower_is_better": false,
+            "analysis": "proportion",
+            "winsorization": null,
+            "conversion_window_hours": null,
+            "variants": [
+              {
+                "variant_id": "9241d76b-dd69-5363-b97f-a4b242392e68",
+                "variant_name": "control",
+                "is_control": true,
+                "sample_size": 10000,
+                "conversions": 1000,
+                "mean": 0.1,
+                "std_dev": 0.30000000000000004,
+                "confidence_interval": [
+                  0.09412010804637984,
+                  0.10587989195362017
+                ],
+                "p_value": null,
+                "adjusted_p_value": null,
+                "is_significant": false,
+                "effect_size": null,
+                "effect_size_label": null,
+                "relative_improvement_pct": null,
+                "power": null,
+                "statistical_test_used": null,
+                "absolute_difference": null,
+                "absolute_difference_ci": null,
+                "relative_improvement_pct_ci": null,
+                "incremental_impact": null,
+                "incremental_impact_ci": null,
+                "open_window_users": null
+              },
+              {
+                "variant_id": "093340e6-bd7f-5b60-8470-262bcbdb63ad",
+                "variant_name": "treatment",
+                "is_control": false,
+                "sample_size": 10000,
+                "conversions": 1300,
+                "mean": 0.13,
+                "std_dev": 0.33630343441600474,
+                "confidence_interval": [
+                  0.12340857380667503,
+                  0.13659142619332498
+                ],
+                "p_value": 3.235695089976696e-11,
+                "adjusted_p_value": null,
+                "is_significant": true,
+                "effect_size": 0.09422485965996452,
+                "effect_size_label": "negligible",
+                "relative_improvement_pct": 30.0,
+                "power": 0.9999987165322947,
+                "statistical_test_used": "fisher_exact",
+                "absolute_difference": 0.03,
+                "absolute_difference_ci": [
+                  0.02116761045278473,
+                  0.03883991800383979
+                ],
+                "relative_improvement_pct_ci": [
+                  20.289865217178548,
+                  40.49215924788816
+                ],
+                "incremental_impact": 300.0,
+                "incremental_impact_ci": [
+                  211.6761045278473,
+                  388.3991800383979
+                ],
+                "open_window_users": null
+              }
+            ],
+            "has_significant_result": true,
+            "winning_variant_id": "093340e6-bd7f-5b60-8470-262bcbdb63ad"
+          }
+        ],
+        "sequential_testing": null,
+        "breakdown": null,
+        "bayesian_results": null,
+        "srm": {
+          "chi2": 0.0,
+          "p_value": 1.0,
+          "warning": false,
+          "expected": {
+            "9241d76b-dd69-5363-b97f-a4b242392e68": 10000.0,
+            "093340e6-bd7f-5b60-8470-262bcbdb63ad": 10000.0
+          },
+          "observed": {
+            "9241d76b-dd69-5363-b97f-a4b242392e68": 10000,
+            "093340e6-bd7f-5b60-8470-262bcbdb63ad": 10000
+          }
+        }
+      },
+      "zero_arms": []
+    },
+    "straddles": {
+      "what": "Fixture A against a target of +3.5 points: the interval still includes the target",
+      "results": {
+        "experiment_id": "a90595ff-6f67-59a3-a5b1-5fea27763f99",
+        "experiment_name": "Decision card: straddles",
+        "status": "active",
+        "start_date": "2026-11-01T00:00:00Z",
+        "end_date": null,
+        "confidence_level": 0.95,
+        "correction_method": "none",
+        "sample_size_adequate": true,
+        "computed_at": "2026-11-09T12:00:00Z",
+        "summary": {
+          "total_users": 20000,
+          "total_events": 2300,
+          "total_conversions": 2300,
+          "duration_days": 8,
+          "has_winner": true,
+          "winning_variant_id": "02906d53-3c8d-5b85-a8fe-74276e1a716f",
+          "recommendation": "CONTINUE_TESTING",
+          "recommendation_reason": "treatment is not decided: +3.00 points (interval +2.12 to +3.88 points); the interval still includes the target.",
+          "decision": {
+            "criteria": {
+              "target_effect": {
+                "kind": "absolute",
+                "value": 0.035
+              },
+              "min_runtime_days": 7
+            },
+            "verdict": "CONTINUE_TESTING",
+            "variant_id": null,
+            "deciding_reason": 3,
+            "evaluated_at": "2026-11-09T12:00:00Z",
+            "reasons": [
+              {
+                "code": "sample_ratio",
+                "status": "met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 1.0,
+                "required": null,
+                "missing": null,
+                "unit": "p_value",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Sample ratio: the assignment split matches the traffic allocation (p = 1)."
+              },
+              {
+                "code": "runtime",
+                "status": "met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 8.0,
+                "required": 7.0,
+                "missing": null,
+                "unit": "days",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Runtime: 8 days, at least the 7 days needed."
+              },
+              {
+                "code": "sample_size",
+                "status": "met",
+                "metric_id": "69464bed-02e1-5c2b-bd07-671a652a7ca2",
+                "variant_id": "cf6538c1-d9cc-5b58-b6e6-8d61c416e9c3",
+                "observed": 10000.0,
+                "required": 100.0,
+                "missing": null,
+                "unit": "users",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Enough users: every variant has at least 100."
+              },
+              {
+                "code": "effect",
+                "status": "not_met",
+                "metric_id": "69464bed-02e1-5c2b-bd07-671a652a7ca2",
+                "variant_id": "02906d53-3c8d-5b85-a8fe-74276e1a716f",
+                "observed": 0.03,
+                "required": 0.035,
+                "missing": "the interval still includes the target",
+                "unit": "absolute",
+                "interval": [
+                  0.02116761045278473,
+                  0.03883991800383979
+                ],
+                "interval_source": "fixed_horizon",
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "treatment is not decided: +3.00 points (interval +2.12 to +3.88 points); the interval still includes the target."
+              }
+            ]
+          }
+        },
+        "metrics": [
+          {
+            "metric_id": "69464bed-02e1-5c2b-bd07-671a652a7ca2",
+            "metric_name": "Checkout",
+            "metric_type": "conversion",
+            "is_primary": true,
+            "lower_is_better": false,
+            "analysis": "proportion",
+            "winsorization": null,
+            "conversion_window_hours": null,
+            "variants": [
+              {
+                "variant_id": "cf6538c1-d9cc-5b58-b6e6-8d61c416e9c3",
+                "variant_name": "control",
+                "is_control": true,
+                "sample_size": 10000,
+                "conversions": 1000,
+                "mean": 0.1,
+                "std_dev": 0.30000000000000004,
+                "confidence_interval": [
+                  0.09412010804637984,
+                  0.10587989195362017
+                ],
+                "p_value": null,
+                "adjusted_p_value": null,
+                "is_significant": false,
+                "effect_size": null,
+                "effect_size_label": null,
+                "relative_improvement_pct": null,
+                "power": null,
+                "statistical_test_used": null,
+                "absolute_difference": null,
+                "absolute_difference_ci": null,
+                "relative_improvement_pct_ci": null,
+                "incremental_impact": null,
+                "incremental_impact_ci": null,
+                "open_window_users": null
+              },
+              {
+                "variant_id": "02906d53-3c8d-5b85-a8fe-74276e1a716f",
+                "variant_name": "treatment",
+                "is_control": false,
+                "sample_size": 10000,
+                "conversions": 1300,
+                "mean": 0.13,
+                "std_dev": 0.33630343441600474,
+                "confidence_interval": [
+                  0.12340857380667503,
+                  0.13659142619332498
+                ],
+                "p_value": 3.235695089976696e-11,
+                "adjusted_p_value": null,
+                "is_significant": true,
+                "effect_size": 0.09422485965996452,
+                "effect_size_label": "negligible",
+                "relative_improvement_pct": 30.0,
+                "power": 0.9999987165322947,
+                "statistical_test_used": "fisher_exact",
+                "absolute_difference": 0.03,
+                "absolute_difference_ci": [
+                  0.02116761045278473,
+                  0.03883991800383979
+                ],
+                "relative_improvement_pct_ci": [
+                  20.289865217178548,
+                  40.49215924788816
+                ],
+                "incremental_impact": 300.0,
+                "incremental_impact_ci": [
+                  211.6761045278473,
+                  388.3991800383979
+                ],
+                "open_window_users": null
+              }
+            ],
+            "has_significant_result": true,
+            "winning_variant_id": "02906d53-3c8d-5b85-a8fe-74276e1a716f"
+          }
+        ],
+        "sequential_testing": null,
+        "breakdown": null,
+        "bayesian_results": null,
+        "srm": {
+          "chi2": 0.0,
+          "p_value": 1.0,
+          "warning": false,
+          "expected": {
+            "cf6538c1-d9cc-5b58-b6e6-8d61c416e9c3": 10000.0,
+            "02906d53-3c8d-5b85-a8fe-74276e1a716f": 10000.0
+          },
+          "observed": {
+            "cf6538c1-d9cc-5b58-b6e6-8d61c416e9c3": 10000,
+            "02906d53-3c8d-5b85-a8fe-74276e1a716f": 10000
+          }
+        }
+      },
+      "zero_arms": []
+    },
+    "sample_ratio_mismatch": {
+      "what": "10,000 against 8,500 on a 50/50 split: Inconclusive on the sample ratio",
+      "results": {
+        "experiment_id": "021627f3-e153-57de-8da3-0d9934139cd6",
+        "experiment_name": "Decision card: sample_ratio_mismatch",
+        "status": "active",
+        "start_date": "2026-11-01T00:00:00Z",
+        "end_date": null,
+        "confidence_level": 0.95,
+        "correction_method": "none",
+        "sample_size_adequate": true,
+        "computed_at": "2026-11-09T12:00:00Z",
+        "summary": {
+          "total_users": 18500,
+          "total_events": 2105,
+          "total_conversions": 2105,
+          "duration_days": 8,
+          "has_winner": true,
+          "winning_variant_id": "22a23220-d455-51bb-abea-1a66befe6f58",
+          "recommendation": "INCONCLUSIVE",
+          "recommendation_reason": "Sample-ratio mismatch: the observed assignment split does not match the configured traffic allocation (p = 2.8e-28), so these results cannot be trusted until the cause is found.",
+          "decision": {
+            "criteria": {
+              "target_effect": {
+                "kind": "absolute",
+                "value": 0.005
+              },
+              "min_runtime_days": 7
+            },
+            "verdict": "INCONCLUSIVE",
+            "variant_id": null,
+            "deciding_reason": 0,
+            "evaluated_at": "2026-11-09T12:00:00Z",
+            "reasons": [
+              {
+                "code": "sample_ratio",
+                "status": "not_met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 2.793410829050157e-28,
+                "required": null,
+                "missing": "an assignment split that matches the traffic allocation",
+                "unit": "p_value",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Sample-ratio mismatch: the observed assignment split does not match the configured traffic allocation (p = 2.8e-28), so these results cannot be trusted until the cause is found."
+              },
+              {
+                "code": "runtime",
+                "status": "met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 8.0,
+                "required": 7.0,
+                "missing": null,
+                "unit": "days",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Runtime: 8 days, at least the 7 days needed."
+              },
+              {
+                "code": "sample_size",
+                "status": "met",
+                "metric_id": "2be28c77-cf33-5ff9-8768-1c077bb2c877",
+                "variant_id": "22a23220-d455-51bb-abea-1a66befe6f58",
+                "observed": 8500.0,
+                "required": 100.0,
+                "missing": null,
+                "unit": "users",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Enough users: every variant has at least 100."
+              },
+              {
+                "code": "effect",
+                "status": "met",
+                "metric_id": "2be28c77-cf33-5ff9-8768-1c077bb2c877",
+                "variant_id": "22a23220-d455-51bb-abea-1a66befe6f58",
+                "observed": 0.03,
+                "required": 0.005,
+                "missing": null,
+                "unit": "absolute",
+                "interval": [
+                  0.020771221345908645,
+                  0.03929178590108416
+                ],
+                "interval_source": "fixed_horizon",
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "treatment reaches the target: +3.00 points (interval +2.08 to +3.93 points), significant, against the target of +0.50 points."
+              }
+            ]
+          }
+        },
+        "metrics": [
+          {
+            "metric_id": "2be28c77-cf33-5ff9-8768-1c077bb2c877",
+            "metric_name": "Checkout",
+            "metric_type": "conversion",
+            "is_primary": true,
+            "lower_is_better": false,
+            "analysis": "proportion",
+            "winsorization": null,
+            "conversion_window_hours": null,
+            "variants": [
+              {
+                "variant_id": "a70e631c-3246-50cd-9087-c87b6d0916f0",
+                "variant_name": "control",
+                "is_control": true,
+                "sample_size": 10000,
+                "conversions": 1000,
+                "mean": 0.1,
+                "std_dev": 0.30000000000000004,
+                "confidence_interval": [
+                  0.09412010804637984,
+                  0.10587989195362017
+                ],
+                "p_value": null,
+                "adjusted_p_value": null,
+                "is_significant": false,
+                "effect_size": null,
+                "effect_size_label": null,
+                "relative_improvement_pct": null,
+                "power": null,
+                "statistical_test_used": null,
+                "absolute_difference": null,
+                "absolute_difference_ci": null,
+                "relative_improvement_pct_ci": null,
+                "incremental_impact": null,
+                "incremental_impact_ci": null,
+                "open_window_users": null
+              },
+              {
+                "variant_id": "22a23220-d455-51bb-abea-1a66befe6f58",
+                "variant_name": "treatment",
+                "is_control": false,
+                "sample_size": 8500,
+                "conversions": 1105,
+                "mean": 0.13,
+                "std_dev": 0.33630343441600474,
+                "confidence_interval": [
+                  0.12285059449102066,
+                  0.13714940550897936
+                ],
+                "p_value": 1.8565549619487956e-10,
+                "adjusted_p_value": null,
+                "is_significant": true,
+                "effect_size": 0.09422485965996452,
+                "effect_size_label": "negligible",
+                "relative_improvement_pct": 30.0,
+                "power": 0.9999952206147911,
+                "statistical_test_used": "fisher_exact",
+                "absolute_difference": 0.03,
+                "absolute_difference_ci": [
+                  0.020771221345908645,
+                  0.03929178590108416
+                ],
+                "relative_improvement_pct_ci": [
+                  19.943033829207813,
+                  40.892570987668805
+                ],
+                "incremental_impact": 255.0,
+                "incremental_impact_ci": [
+                  176.55538144022347,
+                  333.98018015921537
+                ],
+                "open_window_users": null
+              }
+            ],
+            "has_significant_result": true,
+            "winning_variant_id": "22a23220-d455-51bb-abea-1a66befe6f58"
+          }
+        ],
+        "sequential_testing": null,
+        "breakdown": null,
+        "bayesian_results": null,
+        "srm": {
+          "chi2": 121.62162162162163,
+          "p_value": 2.793410829050157e-28,
+          "warning": true,
+          "expected": {
+            "a70e631c-3246-50cd-9087-c87b6d0916f0": 9250.0,
+            "22a23220-d455-51bb-abea-1a66befe6f58": 9250.0
+          },
+          "observed": {
+            "a70e631c-3246-50cd-9087-c87b6d0916f0": 10000,
+            "22a23220-d455-51bb-abea-1a66befe6f58": 8500
+          }
+        }
+      },
+      "zero_arms": []
+    },
+    "guardrail_breached": {
+      "what": "Fixture A with a breached guardrail: Keep control (roll back), with checked_at",
+      "results": {
+        "experiment_id": "df76acbf-5703-5629-af03-ff5b721ebc47",
+        "experiment_name": "Decision card: guardrail_breached",
+        "status": "active",
+        "start_date": "2026-11-01T00:00:00Z",
+        "end_date": null,
+        "confidence_level": 0.95,
+        "correction_method": "none",
+        "sample_size_adequate": true,
+        "computed_at": "2026-11-09T12:00:00Z",
+        "summary": {
+          "total_users": 20000,
+          "total_events": 2300,
+          "total_conversions": 2300,
+          "duration_days": 8,
+          "has_winner": true,
+          "winning_variant_id": "9c572765-0fe3-5773-a58c-9ffd2c80aab7",
+          "recommendation": "KEEP_CONTROL",
+          "recommendation_reason": "Keep control (roll back): the guardrail on Refunds is breached: treatment is worse than the control (+60.0%) by more than the 5% it allows.",
+          "decision": {
+            "criteria": {
+              "target_effect": {
+                "kind": "absolute",
+                "value": 0.005
+              },
+              "min_runtime_days": 7
+            },
+            "verdict": "KEEP_CONTROL",
+            "variant_id": null,
+            "deciding_reason": 1,
+            "evaluated_at": "2026-11-09T12:00:00Z",
+            "reasons": [
+              {
+                "code": "sample_ratio",
+                "status": "met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 1.0,
+                "required": null,
+                "missing": null,
+                "unit": "p_value",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Sample ratio: the assignment split matches the traffic allocation (p = 1)."
+              },
+              {
+                "code": "guardrail",
+                "status": "not_met",
+                "metric_id": "4c5d132a-d1bc-51ef-8b87-e4780ff9be00",
+                "variant_id": null,
+                "observed": 60.0,
+                "required": 5.0,
+                "missing": "no treatment worse than the control by more than 5% on Refunds",
+                "unit": "percent",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": "2026-11-09T11:50:00Z",
+                "sentence": "Keep control (roll back): the guardrail on Refunds is breached: treatment is worse than the control (+60.0%) by more than the 5% it allows."
+              },
+              {
+                "code": "runtime",
+                "status": "met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 8.0,
+                "required": 7.0,
+                "missing": null,
+                "unit": "days",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Runtime: 8 days, at least the 7 days needed."
+              },
+              {
+                "code": "sample_size",
+                "status": "met",
+                "metric_id": "32ec7e37-15a6-5551-98db-3385d9309498",
+                "variant_id": "c95349b0-0a9f-5da1-99b1-fbf3eecff2fc",
+                "observed": 10000.0,
+                "required": 100.0,
+                "missing": null,
+                "unit": "users",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Enough users: every variant has at least 100."
+              },
+              {
+                "code": "effect",
+                "status": "met",
+                "metric_id": "32ec7e37-15a6-5551-98db-3385d9309498",
+                "variant_id": "9c572765-0fe3-5773-a58c-9ffd2c80aab7",
+                "observed": 0.03,
+                "required": 0.005,
+                "missing": null,
+                "unit": "absolute",
+                "interval": [
+                  0.02116761045278473,
+                  0.03883991800383979
+                ],
+                "interval_source": "fixed_horizon",
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "treatment reaches the target: +3.00 points (interval +2.12 to +3.88 points), significant, against the target of +0.50 points."
+              }
+            ]
+          }
+        },
+        "metrics": [
+          {
+            "metric_id": "32ec7e37-15a6-5551-98db-3385d9309498",
+            "metric_name": "Checkout",
+            "metric_type": "conversion",
+            "is_primary": true,
+            "lower_is_better": false,
+            "analysis": "proportion",
+            "winsorization": null,
+            "conversion_window_hours": null,
+            "variants": [
+              {
+                "variant_id": "c95349b0-0a9f-5da1-99b1-fbf3eecff2fc",
+                "variant_name": "control",
+                "is_control": true,
+                "sample_size": 10000,
+                "conversions": 1000,
+                "mean": 0.1,
+                "std_dev": 0.30000000000000004,
+                "confidence_interval": [
+                  0.09412010804637984,
+                  0.10587989195362017
+                ],
+                "p_value": null,
+                "adjusted_p_value": null,
+                "is_significant": false,
+                "effect_size": null,
+                "effect_size_label": null,
+                "relative_improvement_pct": null,
+                "power": null,
+                "statistical_test_used": null,
+                "absolute_difference": null,
+                "absolute_difference_ci": null,
+                "relative_improvement_pct_ci": null,
+                "incremental_impact": null,
+                "incremental_impact_ci": null,
+                "open_window_users": null
+              },
+              {
+                "variant_id": "9c572765-0fe3-5773-a58c-9ffd2c80aab7",
+                "variant_name": "treatment",
+                "is_control": false,
+                "sample_size": 10000,
+                "conversions": 1300,
+                "mean": 0.13,
+                "std_dev": 0.33630343441600474,
+                "confidence_interval": [
+                  0.12340857380667503,
+                  0.13659142619332498
+                ],
+                "p_value": 3.235695089976696e-11,
+                "adjusted_p_value": null,
+                "is_significant": true,
+                "effect_size": 0.09422485965996452,
+                "effect_size_label": "negligible",
+                "relative_improvement_pct": 30.0,
+                "power": 0.9999987165322947,
+                "statistical_test_used": "fisher_exact",
+                "absolute_difference": 0.03,
+                "absolute_difference_ci": [
+                  0.02116761045278473,
+                  0.03883991800383979
+                ],
+                "relative_improvement_pct_ci": [
+                  20.289865217178548,
+                  40.49215924788816
+                ],
+                "incremental_impact": 300.0,
+                "incremental_impact_ci": [
+                  211.6761045278473,
+                  388.3991800383979
+                ],
+                "open_window_users": null
+              }
+            ],
+            "has_significant_result": true,
+            "winning_variant_id": "9c572765-0fe3-5773-a58c-9ffd2c80aab7"
+          }
+        ],
+        "sequential_testing": null,
+        "breakdown": null,
+        "bayesian_results": null,
+        "srm": {
+          "chi2": 0.0,
+          "p_value": 1.0,
+          "warning": false,
+          "expected": {
+            "c95349b0-0a9f-5da1-99b1-fbf3eecff2fc": 10000.0,
+            "9c572765-0fe3-5773-a58c-9ffd2c80aab7": 10000.0
+          },
+          "observed": {
+            "c95349b0-0a9f-5da1-99b1-fbf3eecff2fc": 10000,
+            "9c572765-0fe3-5773-a58c-9ffd2c80aab7": 10000
+          }
+        }
+      },
+      "zero_arms": []
+    },
+    "guardrail_not_measured": {
+      "what": "Fixture A with a guardrail checked with too few users: held on it",
+      "results": {
+        "experiment_id": "6827cb4e-22b2-5975-904a-c838c41e7474",
+        "experiment_name": "Decision card: guardrail_not_measured",
+        "status": "active",
+        "start_date": "2026-11-01T00:00:00Z",
+        "end_date": null,
+        "confidence_level": 0.95,
+        "correction_method": "none",
+        "sample_size_adequate": true,
+        "computed_at": "2026-11-09T12:00:00Z",
+        "summary": {
+          "total_users": 20000,
+          "total_events": 2300,
+          "total_conversions": 2300,
+          "duration_days": 8,
+          "has_winner": true,
+          "winning_variant_id": "59f4aeda-df02-5b9d-a960-d9f4c9712976",
+          "recommendation": "CONTINUE_TESTING",
+          "recommendation_reason": "Guardrail on Refunds: not measured yet (610 of 1,000 users in each group so far).",
+          "decision": {
+            "criteria": {
+              "target_effect": {
+                "kind": "absolute",
+                "value": 0.005
+              },
+              "min_runtime_days": 7
+            },
+            "verdict": "CONTINUE_TESTING",
+            "variant_id": null,
+            "deciding_reason": 1,
+            "evaluated_at": "2026-11-09T12:00:00Z",
+            "reasons": [
+              {
+                "code": "sample_ratio",
+                "status": "met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 1.0,
+                "required": null,
+                "missing": null,
+                "unit": "p_value",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Sample ratio: the assignment split matches the traffic allocation (p = 1)."
+              },
+              {
+                "code": "guardrail",
+                "status": "not_met",
+                "metric_id": "40bdb6ee-2d0d-58af-826b-1ad0103d6626",
+                "variant_id": null,
+                "observed": null,
+                "required": 5.0,
+                "missing": "a measured check of the guardrail on Refunds",
+                "unit": "percent",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": "2026-11-09T11:56:00Z",
+                "sentence": "Guardrail on Refunds: not measured yet (610 of 1,000 users in each group so far)."
+              },
+              {
+                "code": "runtime",
+                "status": "met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 8.0,
+                "required": 7.0,
+                "missing": null,
+                "unit": "days",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Runtime: 8 days, at least the 7 days needed."
+              },
+              {
+                "code": "sample_size",
+                "status": "met",
+                "metric_id": "abaf2a07-90c2-5004-b20c-d8ac96a1316a",
+                "variant_id": "dcb023c7-4e69-595a-a5e5-d64921446ab8",
+                "observed": 10000.0,
+                "required": 100.0,
+                "missing": null,
+                "unit": "users",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Enough users: every variant has at least 100."
+              },
+              {
+                "code": "effect",
+                "status": "met",
+                "metric_id": "abaf2a07-90c2-5004-b20c-d8ac96a1316a",
+                "variant_id": "59f4aeda-df02-5b9d-a960-d9f4c9712976",
+                "observed": 0.03,
+                "required": 0.005,
+                "missing": null,
+                "unit": "absolute",
+                "interval": [
+                  0.02116761045278473,
+                  0.03883991800383979
+                ],
+                "interval_source": "fixed_horizon",
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "treatment reaches the target: +3.00 points (interval +2.12 to +3.88 points), significant, against the target of +0.50 points."
+              }
+            ]
+          }
+        },
+        "metrics": [
+          {
+            "metric_id": "abaf2a07-90c2-5004-b20c-d8ac96a1316a",
+            "metric_name": "Checkout",
+            "metric_type": "conversion",
+            "is_primary": true,
+            "lower_is_better": false,
+            "analysis": "proportion",
+            "winsorization": null,
+            "conversion_window_hours": null,
+            "variants": [
+              {
+                "variant_id": "dcb023c7-4e69-595a-a5e5-d64921446ab8",
+                "variant_name": "control",
+                "is_control": true,
+                "sample_size": 10000,
+                "conversions": 1000,
+                "mean": 0.1,
+                "std_dev": 0.30000000000000004,
+                "confidence_interval": [
+                  0.09412010804637984,
+                  0.10587989195362017
+                ],
+                "p_value": null,
+                "adjusted_p_value": null,
+                "is_significant": false,
+                "effect_size": null,
+                "effect_size_label": null,
+                "relative_improvement_pct": null,
+                "power": null,
+                "statistical_test_used": null,
+                "absolute_difference": null,
+                "absolute_difference_ci": null,
+                "relative_improvement_pct_ci": null,
+                "incremental_impact": null,
+                "incremental_impact_ci": null,
+                "open_window_users": null
+              },
+              {
+                "variant_id": "59f4aeda-df02-5b9d-a960-d9f4c9712976",
+                "variant_name": "treatment",
+                "is_control": false,
+                "sample_size": 10000,
+                "conversions": 1300,
+                "mean": 0.13,
+                "std_dev": 0.33630343441600474,
+                "confidence_interval": [
+                  0.12340857380667503,
+                  0.13659142619332498
+                ],
+                "p_value": 3.235695089976696e-11,
+                "adjusted_p_value": null,
+                "is_significant": true,
+                "effect_size": 0.09422485965996452,
+                "effect_size_label": "negligible",
+                "relative_improvement_pct": 30.0,
+                "power": 0.9999987165322947,
+                "statistical_test_used": "fisher_exact",
+                "absolute_difference": 0.03,
+                "absolute_difference_ci": [
+                  0.02116761045278473,
+                  0.03883991800383979
+                ],
+                "relative_improvement_pct_ci": [
+                  20.289865217178548,
+                  40.49215924788816
+                ],
+                "incremental_impact": 300.0,
+                "incremental_impact_ci": [
+                  211.6761045278473,
+                  388.3991800383979
+                ],
+                "open_window_users": null
+              }
+            ],
+            "has_significant_result": true,
+            "winning_variant_id": "59f4aeda-df02-5b9d-a960-d9f4c9712976"
+          }
+        ],
+        "sequential_testing": null,
+        "breakdown": null,
+        "bayesian_results": null,
+        "srm": {
+          "chi2": 0.0,
+          "p_value": 1.0,
+          "warning": false,
+          "expected": {
+            "dcb023c7-4e69-595a-a5e5-d64921446ab8": 10000.0,
+            "59f4aeda-df02-5b9d-a960-d9f4c9712976": 10000.0
+          },
+          "observed": {
+            "dcb023c7-4e69-595a-a5e5-d64921446ab8": 10000,
+            "59f4aeda-df02-5b9d-a960-d9f4c9712976": 10000
+          }
+        }
+      },
+      "zero_arms": []
+    },
+    "ended_short": {
+      "what": "Completed on day 3 of 7: Inconclusive, 'ran 3 of 7 days'",
+      "results": {
+        "experiment_id": "9679b53c-baf0-5018-828c-2f63fde39541",
+        "experiment_name": "Decision card: ended_short",
+        "status": "completed",
+        "start_date": "2026-11-01T00:00:00Z",
+        "end_date": "2026-11-04T00:00:00Z",
+        "confidence_level": 0.95,
+        "correction_method": "none",
+        "sample_size_adequate": true,
+        "computed_at": "2026-11-09T12:00:00Z",
+        "summary": {
+          "total_users": 20000,
+          "total_events": 2300,
+          "total_conversions": 2300,
+          "duration_days": 3,
+          "has_winner": true,
+          "winning_variant_id": "bd786805-cf24-5208-ba10-44824fb7a9e1",
+          "recommendation": "INCONCLUSIVE",
+          "recommendation_reason": "Runtime: this experiment ran 3 of 7 days before it ended.",
+          "decision": {
+            "criteria": {
+              "target_effect": null,
+              "min_runtime_days": 7
+            },
+            "verdict": "INCONCLUSIVE",
+            "variant_id": null,
+            "deciding_reason": 1,
+            "evaluated_at": "2026-11-09T12:00:00Z",
+            "reasons": [
+              {
+                "code": "sample_ratio",
+                "status": "met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 1.0,
+                "required": null,
+                "missing": null,
+                "unit": "p_value",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Sample ratio: the assignment split matches the traffic allocation (p = 1)."
+              },
+              {
+                "code": "runtime",
+                "status": "not_met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 3.0,
+                "required": 7.0,
+                "missing": "ran 3 of 7 days",
+                "unit": "days",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Runtime: this experiment ran 3 of 7 days before it ended."
+              },
+              {
+                "code": "sample_size",
+                "status": "met",
+                "metric_id": "23e65b96-d374-5784-8ae6-a7338bddb6e9",
+                "variant_id": "47394173-eb3b-54f2-bfc3-bc322158e279",
+                "observed": 10000.0,
+                "required": 100.0,
+                "missing": null,
+                "unit": "users",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Enough users: every variant has at least 100."
+              },
+              {
+                "code": "effect",
+                "status": "met",
+                "metric_id": "23e65b96-d374-5784-8ae6-a7338bddb6e9",
+                "variant_id": "bd786805-cf24-5208-ba10-44824fb7a9e1",
+                "observed": 0.03,
+                "required": 0.0,
+                "missing": null,
+                "unit": "absolute",
+                "interval": [
+                  0.02116761045278473,
+                  0.03883991800383979
+                ],
+                "interval_source": "fixed_horizon",
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "treatment is significantly better than the control: +3.00 points (interval +2.12 to +3.88 points)."
+              }
+            ]
+          }
+        },
+        "metrics": [
+          {
+            "metric_id": "23e65b96-d374-5784-8ae6-a7338bddb6e9",
+            "metric_name": "Checkout",
+            "metric_type": "conversion",
+            "is_primary": true,
+            "lower_is_better": false,
+            "analysis": "proportion",
+            "winsorization": null,
+            "conversion_window_hours": null,
+            "variants": [
+              {
+                "variant_id": "47394173-eb3b-54f2-bfc3-bc322158e279",
+                "variant_name": "control",
+                "is_control": true,
+                "sample_size": 10000,
+                "conversions": 1000,
+                "mean": 0.1,
+                "std_dev": 0.30000000000000004,
+                "confidence_interval": [
+                  0.09412010804637984,
+                  0.10587989195362017
+                ],
+                "p_value": null,
+                "adjusted_p_value": null,
+                "is_significant": false,
+                "effect_size": null,
+                "effect_size_label": null,
+                "relative_improvement_pct": null,
+                "power": null,
+                "statistical_test_used": null,
+                "absolute_difference": null,
+                "absolute_difference_ci": null,
+                "relative_improvement_pct_ci": null,
+                "incremental_impact": null,
+                "incremental_impact_ci": null,
+                "open_window_users": null
+              },
+              {
+                "variant_id": "bd786805-cf24-5208-ba10-44824fb7a9e1",
+                "variant_name": "treatment",
+                "is_control": false,
+                "sample_size": 10000,
+                "conversions": 1300,
+                "mean": 0.13,
+                "std_dev": 0.33630343441600474,
+                "confidence_interval": [
+                  0.12340857380667503,
+                  0.13659142619332498
+                ],
+                "p_value": 3.235695089976696e-11,
+                "adjusted_p_value": null,
+                "is_significant": true,
+                "effect_size": 0.09422485965996452,
+                "effect_size_label": "negligible",
+                "relative_improvement_pct": 30.0,
+                "power": 0.9999987165322947,
+                "statistical_test_used": "fisher_exact",
+                "absolute_difference": 0.03,
+                "absolute_difference_ci": [
+                  0.02116761045278473,
+                  0.03883991800383979
+                ],
+                "relative_improvement_pct_ci": [
+                  20.289865217178548,
+                  40.49215924788816
+                ],
+                "incremental_impact": 300.0,
+                "incremental_impact_ci": [
+                  211.6761045278473,
+                  388.3991800383979
+                ],
+                "open_window_users": null
+              }
+            ],
+            "has_significant_result": true,
+            "winning_variant_id": "bd786805-cf24-5208-ba10-44824fb7a9e1"
+          }
+        ],
+        "sequential_testing": null,
+        "breakdown": null,
+        "bayesian_results": null,
+        "srm": {
+          "chi2": 0.0,
+          "p_value": 1.0,
+          "warning": false,
+          "expected": {
+            "47394173-eb3b-54f2-bfc3-bc322158e279": 10000.0,
+            "bd786805-cf24-5208-ba10-44824fb7a9e1": 10000.0
+          },
+          "observed": {
+            "47394173-eb3b-54f2-bfc3-bc322158e279": 10000,
+            "bd786805-cf24-5208-ba10-44824fb7a9e1": 10000
+          }
+        }
+      },
+      "zero_arms": []
+    },
+    "unreadable": {
+      "what": "Stored criteria that cannot be read: Inconclusive with the fixed reason, no checks",
+      "results": {
+        "experiment_id": "d1014362-68b3-52f2-8be3-4b5e508c31f4",
+        "experiment_name": "Decision card: unreadable",
+        "status": "active",
+        "start_date": "2026-11-01T00:00:00Z",
+        "end_date": null,
+        "confidence_level": 0.95,
+        "correction_method": "none",
+        "sample_size_adequate": true,
+        "computed_at": "2026-11-09T12:00:00Z",
+        "summary": {
+          "total_users": 20000,
+          "total_events": 2300,
+          "total_conversions": 2300,
+          "duration_days": 8,
+          "has_winner": true,
+          "winning_variant_id": "72f2dbc8-60fe-5da4-9e3c-203314036065",
+          "recommendation": "INCONCLUSIVE",
+          "recommendation_reason": "The decision criteria stored with this experiment cannot be read, so no decision is made from them. Set them again, or clone the experiment.",
+          "decision": {
+            "criteria": null,
+            "verdict": "INCONCLUSIVE",
+            "variant_id": null,
+            "deciding_reason": null,
+            "evaluated_at": "2026-11-09T12:00:00Z",
+            "reasons": []
+          }
+        },
+        "metrics": [
+          {
+            "metric_id": "5084e94e-cf15-596f-8b19-88650448e062",
+            "metric_name": "Checkout",
+            "metric_type": "conversion",
+            "is_primary": true,
+            "lower_is_better": false,
+            "analysis": "proportion",
+            "winsorization": null,
+            "conversion_window_hours": null,
+            "variants": [
+              {
+                "variant_id": "77acf5c3-2b53-5810-aac4-45f3c345e558",
+                "variant_name": "control",
+                "is_control": true,
+                "sample_size": 10000,
+                "conversions": 1000,
+                "mean": 0.1,
+                "std_dev": 0.30000000000000004,
+                "confidence_interval": [
+                  0.09412010804637984,
+                  0.10587989195362017
+                ],
+                "p_value": null,
+                "adjusted_p_value": null,
+                "is_significant": false,
+                "effect_size": null,
+                "effect_size_label": null,
+                "relative_improvement_pct": null,
+                "power": null,
+                "statistical_test_used": null,
+                "absolute_difference": null,
+                "absolute_difference_ci": null,
+                "relative_improvement_pct_ci": null,
+                "incremental_impact": null,
+                "incremental_impact_ci": null,
+                "open_window_users": null
+              },
+              {
+                "variant_id": "72f2dbc8-60fe-5da4-9e3c-203314036065",
+                "variant_name": "treatment",
+                "is_control": false,
+                "sample_size": 10000,
+                "conversions": 1300,
+                "mean": 0.13,
+                "std_dev": 0.33630343441600474,
+                "confidence_interval": [
+                  0.12340857380667503,
+                  0.13659142619332498
+                ],
+                "p_value": 3.235695089976696e-11,
+                "adjusted_p_value": null,
+                "is_significant": true,
+                "effect_size": 0.09422485965996452,
+                "effect_size_label": "negligible",
+                "relative_improvement_pct": 30.0,
+                "power": 0.9999987165322947,
+                "statistical_test_used": "fisher_exact",
+                "absolute_difference": 0.03,
+                "absolute_difference_ci": [
+                  0.02116761045278473,
+                  0.03883991800383979
+                ],
+                "relative_improvement_pct_ci": [
+                  20.289865217178548,
+                  40.49215924788816
+                ],
+                "incremental_impact": 300.0,
+                "incremental_impact_ci": [
+                  211.6761045278473,
+                  388.3991800383979
+                ],
+                "open_window_users": null
+              }
+            ],
+            "has_significant_result": true,
+            "winning_variant_id": "72f2dbc8-60fe-5da4-9e3c-203314036065"
+          }
+        ],
+        "sequential_testing": null,
+        "breakdown": null,
+        "bayesian_results": null,
+        "srm": {
+          "chi2": 0.0,
+          "p_value": 1.0,
+          "warning": false,
+          "expected": {
+            "77acf5c3-2b53-5810-aac4-45f3c345e558": 10000.0,
+            "72f2dbc8-60fe-5da4-9e3c-203314036065": 10000.0
+          },
+          "observed": {
+            "77acf5c3-2b53-5810-aac4-45f3c345e558": 10000,
+            "72f2dbc8-60fe-5da4-9e3c-203314036065": 10000
+          }
+        }
+      },
+      "zero_arms": []
+    },
+    "zero_arm": {
+      "what": "A third variant given 0% of the traffic: held on its 0 of 100 users",
+      "results": {
+        "experiment_id": "ecd02e00-9f41-5372-b488-7ac33a3c6fde",
+        "experiment_name": "Decision card: zero_arm",
+        "status": "active",
+        "start_date": "2026-11-01T00:00:00Z",
+        "end_date": null,
+        "confidence_level": 0.95,
+        "correction_method": "none",
+        "sample_size_adequate": false,
+        "computed_at": "2026-11-09T12:00:00Z",
+        "summary": {
+          "total_users": 240,
+          "total_events": 42,
+          "total_conversions": 42,
+          "duration_days": 8,
+          "has_winner": true,
+          "winning_variant_id": "71ace10a-1076-54f8-a765-d1bb1a2f9a83",
+          "recommendation": "CONTINUE_TESTING",
+          "recommendation_reason": "Enough users: v2 0 of 100 per variant (100 more).",
+          "decision": {
+            "criteria": {
+              "target_effect": null,
+              "min_runtime_days": 7
+            },
+            "verdict": "CONTINUE_TESTING",
+            "variant_id": null,
+            "deciding_reason": 2,
+            "evaluated_at": "2026-11-09T12:00:00Z",
+            "reasons": [
+              {
+                "code": "sample_ratio",
+                "status": "met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 1.0,
+                "required": null,
+                "missing": null,
+                "unit": "p_value",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Sample ratio: the assignment split matches the traffic allocation (p = 1)."
+              },
+              {
+                "code": "runtime",
+                "status": "met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 8.0,
+                "required": 7.0,
+                "missing": null,
+                "unit": "days",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Runtime: 8 days, at least the 7 days needed."
+              },
+              {
+                "code": "sample_size",
+                "status": "not_met",
+                "metric_id": "481c8589-0c4a-5b9d-9812-aa7d928255f0",
+                "variant_id": "9bdf10b5-2e25-5ece-aa18-89db72608bf2",
+                "observed": 0.0,
+                "required": 100.0,
+                "missing": "100 more users in v2",
+                "unit": "users",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Enough users: v2 0 of 100 per variant (100 more)."
+              },
+              {
+                "code": "effect",
+                "status": "met",
+                "metric_id": "481c8589-0c4a-5b9d-9812-aa7d928255f0",
+                "variant_id": "71ace10a-1076-54f8-a765-d1bb1a2f9a83",
+                "observed": 0.15,
+                "required": 0.0,
+                "missing": null,
+                "unit": "absolute",
+                "interval": [
+                  0.05411511924490729,
+                  0.24422353705358912
+                ],
+                "interval_source": "fixed_horizon",
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "treatment is significantly better than the control: +15.00 points (interval +5.41 to +24.42 points)."
+              },
+              {
+                "code": "effect",
+                "status": "not_met",
+                "metric_id": "481c8589-0c4a-5b9d-9812-aa7d928255f0",
+                "variant_id": "9bdf10b5-2e25-5ece-aa18-89db72608bf2",
+                "observed": null,
+                "required": 0.0,
+                "missing": "a significant difference from the control",
+                "unit": "absolute",
+                "interval": null,
+                "interval_source": "fixed_horizon",
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "v2: no significant difference from the control yet: no difference measured yet."
+              }
+            ]
+          }
+        },
+        "metrics": [
+          {
+            "metric_id": "481c8589-0c4a-5b9d-9812-aa7d928255f0",
+            "metric_name": "Checkout",
+            "metric_type": "conversion",
+            "is_primary": true,
+            "lower_is_better": false,
+            "analysis": "proportion",
+            "winsorization": null,
+            "conversion_window_hours": null,
+            "variants": [
+              {
+                "variant_id": "42d53762-90da-5edf-af73-d9fe2377c8bd",
+                "variant_name": "control",
+                "is_control": true,
+                "sample_size": 120,
+                "conversions": 12,
+                "mean": 0.1,
+                "std_dev": 0.30000000000000004,
+                "confidence_interval": [
+                  0.04632417568848529,
+                  0.15367582431151472
+                ],
+                "p_value": null,
+                "adjusted_p_value": null,
+                "is_significant": false,
+                "effect_size": null,
+                "effect_size_label": null,
+                "relative_improvement_pct": null,
+                "power": null,
+                "statistical_test_used": null,
+                "absolute_difference": null,
+                "absolute_difference_ci": null,
+                "relative_improvement_pct_ci": null,
+                "incremental_impact": null,
+                "incremental_impact_ci": null,
+                "open_window_users": null
+              },
+              {
+                "variant_id": "71ace10a-1076-54f8-a765-d1bb1a2f9a83",
+                "variant_name": "treatment",
+                "is_control": false,
+                "sample_size": 120,
+                "conversions": 30,
+                "mean": 0.25,
+                "std_dev": 0.4330127018922193,
+                "confidence_interval": [
+                  0.1725256209619298,
+                  0.3274743790380702
+                ],
+                "p_value": 0.0035155998892628373,
+                "adjusted_p_value": null,
+                "is_significant": true,
+                "effect_size": 0.40369644240331326,
+                "effect_size_label": "small",
+                "relative_improvement_pct": 150.0,
+                "power": 0.8784061452188843,
+                "statistical_test_used": "fisher_exact",
+                "absolute_difference": 0.15,
+                "absolute_difference_ci": [
+                  0.05411511924490729,
+                  0.24422353705358912
+                ],
+                "relative_improvement_pct_ci": [
+                  36.06988100980699,
+                  360.44168870212053
+                ],
+                "incremental_impact": 18.0,
+                "incremental_impact_ci": [
+                  6.493814309388875,
+                  29.306824446430696
+                ],
+                "open_window_users": null
+              },
+              {
+                "variant_id": "9bdf10b5-2e25-5ece-aa18-89db72608bf2",
+                "variant_name": "v2",
+                "is_control": false,
+                "sample_size": 0,
+                "conversions": 0,
+                "mean": 0.0,
+                "std_dev": null,
+                "confidence_interval": [
+                  0.0,
+                  0.0
+                ],
+                "p_value": 1.0,
+                "adjusted_p_value": null,
+                "is_significant": false,
+                "effect_size": null,
+                "effect_size_label": null,
+                "relative_improvement_pct": -100.0,
+                "power": null,
+                "statistical_test_used": "fisher_exact",
+                "absolute_difference": null,
+                "absolute_difference_ci": null,
+                "relative_improvement_pct_ci": null,
+                "incremental_impact": null,
+                "incremental_impact_ci": null,
+                "open_window_users": null
+              }
+            ],
+            "has_significant_result": true,
+            "winning_variant_id": "71ace10a-1076-54f8-a765-d1bb1a2f9a83"
+          }
+        ],
+        "sequential_testing": null,
+        "breakdown": null,
+        "bayesian_results": null,
+        "srm": {
+          "chi2": 0.0,
+          "p_value": 1.0,
+          "warning": false,
+          "expected": {
+            "42d53762-90da-5edf-af73-d9fe2377c8bd": 120.0,
+            "71ace10a-1076-54f8-a765-d1bb1a2f9a83": 120.0
+          },
+          "observed": {
+            "42d53762-90da-5edf-af73-d9fe2377c8bd": 120,
+            "71ace10a-1076-54f8-a765-d1bb1a2f9a83": 120
+          }
+        }
+      },
+      "zero_arms": [
+        "v2"
+      ]
+    },
+    "sample_ratio_not_checked": {
+      "what": "A treatment given 0% of the traffic: the sample ratio cannot be checked",
+      "results": {
+        "experiment_id": "fdc337b9-4199-5ef8-845d-1be28f00e844",
+        "experiment_name": "Decision card: sample_ratio_not_checked",
+        "status": "active",
+        "start_date": "2026-11-01T00:00:00Z",
+        "end_date": null,
+        "confidence_level": 0.95,
+        "correction_method": "none",
+        "sample_size_adequate": false,
+        "computed_at": "2026-11-09T12:00:00Z",
+        "summary": {
+          "total_users": 400,
+          "total_events": 40,
+          "total_conversions": 40,
+          "duration_days": 8,
+          "has_winner": false,
+          "winning_variant_id": null,
+          "recommendation": "CONTINUE_TESTING",
+          "recommendation_reason": "Sample ratio: not checked, so no variant is shipped: the check could not be computed, or fewer than two variants have a traffic allocation above 0.",
+          "decision": {
+            "criteria": {
+              "target_effect": null,
+              "min_runtime_days": 7
+            },
+            "verdict": "CONTINUE_TESTING",
+            "variant_id": null,
+            "deciding_reason": 0,
+            "evaluated_at": "2026-11-09T12:00:00Z",
+            "reasons": [
+              {
+                "code": "sample_ratio",
+                "status": "not_assessed",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": null,
+                "required": null,
+                "missing": "a sample-ratio check",
+                "unit": "p_value",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Sample ratio: not checked, so no variant is shipped: the check could not be computed, or fewer than two variants have a traffic allocation above 0."
+              },
+              {
+                "code": "runtime",
+                "status": "met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 8.0,
+                "required": 7.0,
+                "missing": null,
+                "unit": "days",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Runtime: 8 days, at least the 7 days needed."
+              },
+              {
+                "code": "sample_size",
+                "status": "not_met",
+                "metric_id": "1fbe3aad-238d-51b6-bbf7-31db53719991",
+                "variant_id": "fb72c44b-52bb-5239-b7db-9634151d3e57",
+                "observed": 0.0,
+                "required": 100.0,
+                "missing": "100 more users in treatment",
+                "unit": "users",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Enough users: treatment 0 of 100 per variant (100 more)."
+              },
+              {
+                "code": "effect",
+                "status": "not_met",
+                "metric_id": "1fbe3aad-238d-51b6-bbf7-31db53719991",
+                "variant_id": "fb72c44b-52bb-5239-b7db-9634151d3e57",
+                "observed": null,
+                "required": 0.0,
+                "missing": "a significant difference from the control",
+                "unit": "absolute",
+                "interval": null,
+                "interval_source": "fixed_horizon",
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "treatment: no significant difference from the control yet: no difference measured yet."
+              }
+            ]
+          }
+        },
+        "metrics": [
+          {
+            "metric_id": "1fbe3aad-238d-51b6-bbf7-31db53719991",
+            "metric_name": "Checkout",
+            "metric_type": "conversion",
+            "is_primary": true,
+            "lower_is_better": false,
+            "analysis": "proportion",
+            "winsorization": null,
+            "conversion_window_hours": null,
+            "variants": [
+              {
+                "variant_id": "70eb430b-6fc6-57bc-8445-6aaf1895631c",
+                "variant_name": "control",
+                "is_control": true,
+                "sample_size": 400,
+                "conversions": 40,
+                "mean": 0.1,
+                "std_dev": 0.30000000000000004,
+                "confidence_interval": [
+                  0.0706005402318992,
+                  0.12939945976810083
+                ],
+                "p_value": null,
+                "adjusted_p_value": null,
+                "is_significant": false,
+                "effect_size": null,
+                "effect_size_label": null,
+                "relative_improvement_pct": null,
+                "power": null,
+                "statistical_test_used": null,
+                "absolute_difference": null,
+                "absolute_difference_ci": null,
+                "relative_improvement_pct_ci": null,
+                "incremental_impact": null,
+                "incremental_impact_ci": null,
+                "open_window_users": null
+              },
+              {
+                "variant_id": "fb72c44b-52bb-5239-b7db-9634151d3e57",
+                "variant_name": "treatment",
+                "is_control": false,
+                "sample_size": 0,
+                "conversions": 0,
+                "mean": 0.0,
+                "std_dev": null,
+                "confidence_interval": [
+                  0.0,
+                  0.0
+                ],
+                "p_value": 1.0,
+                "adjusted_p_value": null,
+                "is_significant": false,
+                "effect_size": null,
+                "effect_size_label": null,
+                "relative_improvement_pct": -100.0,
+                "power": null,
+                "statistical_test_used": "fisher_exact",
+                "absolute_difference": null,
+                "absolute_difference_ci": null,
+                "relative_improvement_pct_ci": null,
+                "incremental_impact": null,
+                "incremental_impact_ci": null,
+                "open_window_users": null
+              }
+            ],
+            "has_significant_result": false,
+            "winning_variant_id": null
+          }
+        ],
+        "sequential_testing": null,
+        "breakdown": null,
+        "bayesian_results": null,
+        "srm": null
+      },
+      "zero_arms": [
+        "treatment"
+      ]
+    },
+    "sequential_three_variants": {
+      "what": "Sequential testing with two treatments: the first ships on its sequence, the second is not assessed",
+      "results": {
+        "experiment_id": "11014b3a-1281-5e57-9a5c-d0995d9d00ba",
+        "experiment_name": "Decision card: sequential_three_variants",
+        "status": "active",
+        "start_date": "2026-11-01T00:00:00Z",
+        "end_date": null,
+        "confidence_level": 0.95,
+        "correction_method": "none",
+        "sample_size_adequate": true,
+        "computed_at": "2026-11-09T12:00:00Z",
+        "summary": {
+          "total_users": 12000,
+          "total_events": 1350,
+          "total_conversions": 1350,
+          "duration_days": 8,
+          "has_winner": true,
+          "winning_variant_id": "6e898b57-5feb-5467-9afb-22acd7bac2d0",
+          "recommendation": "SHIP_VARIANT",
+          "recommendation_reason": "one_page is better than the control: +3.00 points (always-valid interval +1.20 to +4.80 points).",
+          "decision": {
+            "criteria": {
+              "target_effect": null,
+              "min_runtime_days": 7
+            },
+            "verdict": "SHIP_VARIANT",
+            "variant_id": "6e898b57-5feb-5467-9afb-22acd7bac2d0",
+            "deciding_reason": 3,
+            "evaluated_at": "2026-11-09T12:00:00Z",
+            "reasons": [
+              {
+                "code": "sample_ratio",
+                "status": "met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 0.30472238513845823,
+                "required": null,
+                "missing": null,
+                "unit": "p_value",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Sample ratio: the assignment split matches the traffic allocation (p = 0.3)."
+              },
+              {
+                "code": "runtime",
+                "status": "met",
+                "metric_id": null,
+                "variant_id": null,
+                "observed": 8.0,
+                "required": 7.0,
+                "missing": null,
+                "unit": "days",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Runtime: 8 days, at least the 7 days needed."
+              },
+              {
+                "code": "sample_size",
+                "status": "met",
+                "metric_id": "2c470163-1125-5606-ad83-4a5f45ba8d99",
+                "variant_id": "c14b636f-6647-551f-a7cc-4c1692cb69f2",
+                "observed": 4000.0,
+                "required": 100.0,
+                "missing": null,
+                "unit": "users",
+                "interval": null,
+                "interval_source": null,
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "Enough users: every variant has at least 100."
+              },
+              {
+                "code": "effect",
+                "status": "met",
+                "metric_id": "2c470163-1125-5606-ad83-4a5f45ba8d99",
+                "variant_id": "6e898b57-5feb-5467-9afb-22acd7bac2d0",
+                "observed": 0.03,
+                "required": 0.0,
+                "missing": null,
+                "unit": "absolute",
+                "interval": [
+                  0.012,
+                  0.048
+                ],
+                "interval_source": "always_valid",
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "one_page is better than the control: +3.00 points (always-valid interval +1.20 to +4.80 points)."
+              },
+              {
+                "code": "effect",
+                "status": "not_assessed",
+                "metric_id": "2c470163-1125-5606-ad83-4a5f45ba8d99",
+                "variant_id": "61163377-9b46-5640-84e2-3a2233f83bd3",
+                "observed": null,
+                "required": null,
+                "missing": "a comparison with the control",
+                "unit": null,
+                "interval": null,
+                "interval_source": "always_valid",
+                "ready_at": null,
+                "checked_at": null,
+                "sentence": "two_step: Sequential testing compares the control with the first treatment only."
+              }
+            ]
+          }
+        },
+        "metrics": [
+          {
+            "metric_id": "2c470163-1125-5606-ad83-4a5f45ba8d99",
+            "metric_name": "Checkout",
+            "metric_type": "conversion",
+            "is_primary": true,
+            "lower_is_better": false,
+            "analysis": "proportion",
+            "winsorization": null,
+            "conversion_window_hours": null,
+            "variants": [
+              {
+                "variant_id": "c14b636f-6647-551f-a7cc-4c1692cb69f2",
+                "variant_name": "control",
+                "is_control": true,
+                "sample_size": 4000,
+                "conversions": 400,
+                "mean": 0.1,
+                "std_dev": 0.30000000000000004,
+                "confidence_interval": [
+                  0.09070307451543158,
+                  0.10929692548456843
+                ],
+                "p_value": null,
+                "adjusted_p_value": null,
+                "is_significant": false,
+                "effect_size": null,
+                "effect_size_label": null,
+                "relative_improvement_pct": null,
+                "power": null,
+                "statistical_test_used": null,
+                "absolute_difference": null,
+                "absolute_difference_ci": null,
+                "relative_improvement_pct_ci": null,
+                "incremental_impact": null,
+                "incremental_impact_ci": null,
+                "open_window_users": null
+              },
+              {
+                "variant_id": "6e898b57-5feb-5467-9afb-22acd7bac2d0",
+                "variant_name": "one_page",
+                "is_control": false,
+                "sample_size": 4000,
+                "conversions": 520,
+                "mean": 0.13,
+                "std_dev": 0.33630343441600474,
+                "confidence_interval": [
+                  0.11957804010009987,
+                  0.14042195989990014
+                ],
+                "p_value": 2.9755972101240682e-05,
+                "adjusted_p_value": null,
+                "is_significant": true,
+                "effect_size": 0.09422485965996452,
+                "effect_size_label": "negligible",
+                "relative_improvement_pct": 30.0,
+                "power": 0.9878987655447231,
+                "statistical_test_used": "fisher_exact",
+                "absolute_difference": 0.03,
+                "absolute_difference_ci": [
+                  0.016030465703150296,
+                  0.043988252175578724
+                ],
+                "relative_improvement_pct_ci": [
+                  14.987786028042759,
+                  46.96742392216633
+                ],
+                "incremental_impact": 120.0,
+                "incremental_impact_ci": [
+                  64.12186281260118,
+                  175.9530087023149
+                ],
+                "open_window_users": null
+              },
+              {
+                "variant_id": "61163377-9b46-5640-84e2-3a2233f83bd3",
+                "variant_name": "two_step",
+                "is_control": false,
+                "sample_size": 4000,
+                "conversions": 430,
+                "mean": 0.1075,
+                "std_dev": 0.3097478813486865,
+                "confidence_interval": [
+                  0.09790099009366107,
+                  0.11709900990633892
+                ],
+                "p_value": 0.28765361754876956,
+                "adjusted_p_value": null,
+                "is_significant": false,
+                "effect_size": 0.024599090963792647,
+                "effect_size_label": "negligible",
+                "relative_improvement_pct": 7.5,
+                "power": 0.1960397634423008,
+                "statistical_test_used": "fisher_exact",
+                "absolute_difference": 0.007499999999999993,
+                "absolute_difference_ci": [
+                  -0.005874883960265141,
+                  0.02088184740755636
+                ],
+                "relative_improvement_pct_ci": [
+                  -5.494781000679428,
+                  22.279997647688177
+                ],
+                "incremental_impact": 29.99999999999997,
+                "incremental_impact_ci": [
+                  -23.499535841060563,
+                  83.52738963022543
+                ],
+                "open_window_users": null
+              }
+            ],
+            "has_significant_result": true,
+            "winning_variant_id": "6e898b57-5feb-5467-9afb-22acd7bac2d0"
+          }
+        ],
+        "sequential_testing": null,
+        "breakdown": null,
+        "bayesian_results": null,
+        "srm": {
+          "chi2": 2.3767082590612003,
+          "p_value": 0.30472238513845823,
+          "warning": false,
+          "expected": {
+            "c14b636f-6647-551f-a7cc-4c1692cb69f2": 4080.0,
+            "6e898b57-5feb-5467-9afb-22acd7bac2d0": 3960.0,
+            "61163377-9b46-5640-84e2-3a2233f83bd3": 3960.0
+          },
+          "observed": {
+            "c14b636f-6647-551f-a7cc-4c1692cb69f2": 4000,
+            "6e898b57-5feb-5467-9afb-22acd7bac2d0": 4000,
+            "61163377-9b46-5640-84e2-3a2233f83bd3": 4000
+          }
+        }
+      },
+      "zero_arms": []
+    }
+  }
+}

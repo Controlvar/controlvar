@@ -26,6 +26,8 @@ interface SequentialMonitorProps {
    * the tab says that it tests only the treatment it names.
    */
   variantCount?: number;
+  /** "The decision also needs: …" for the stopping banner (#2598); null or absent: nothing. */
+  decisionAlsoNeeds?: string | null;
 }
 
 /** An interval bound: a signed amount for a mean, else as it always was. */
@@ -39,6 +41,7 @@ export function SequentialMonitor({
   srmWarning,
   meanLabel,
   variantCount,
+  decisionAlsoNeeds,
 }: SequentialMonitorProps) {
   const boundary = data.msprt_result?.boundary ?? 1 / 0.05; // default 20
   const asMean = data.analysis === 'mean';
@@ -89,6 +92,7 @@ export function SequentialMonitor({
         lowerIsBetter={lowerIsBetter}
         srmWarning={srmWarning}
         arms={arms}
+        decisionAlsoNeeds={decisionAlsoNeeds}
       />
 
       {/* Evidence ratio chart */}

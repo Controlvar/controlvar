@@ -40,6 +40,7 @@ import {
 } from '@/components/results/shared/resultFormat';
 import { SequentialTestingResponse } from '@/types/sequential';
 import { ExperimentSummary } from './ExperimentSummary';
+import { decisionAlsoNeeds } from './DecisionCard';
 import { SrmNotice } from './SrmNotice';
 import { ConversionWindowNotices } from './ConversionWindowNotice';
 import { ResultsRefresh } from './ResultsRefresh';
@@ -125,6 +126,27 @@ interface ExperimentReading {
    * the website details. False when the experiment could not be read.
    */
   visual: boolean;
+  /**
+   * The variants given 0% of the traffic, by name (#2598): the decision card
+   * says they keep its checks from being met. Empty when none, or when the
+   * experiment could not be read.
+   */
+  zeroArms: string[];
+}
+
+/**
+ * The names of the variants with no share of the traffic: an allocation of 0
+ * or less, or null, which the server reads as 0. An answer without the field
+ * names none.
+ */
+function zeroArmsOf(variants: { name?: string; traffic_allocation?: number | null }[] | undefined): string[] {
+  return (variants ?? [])
+    .filter(
+      (v) =>
+        typeof v.name === 'string' &&
+        (v.traffic_allocation === null || (typeof v.traffic_allocation === 'number' && v.traffic_allocation <= 0)),
+    )
+    .map((v) => v.name as string);
 }
 
 /** The method of the experiment's `variance_reduction_config`, when it uses CUPED. */
@@ -236,6 +258,7 @@ async function readExperiment(experimentId: string): Promise<ExperimentReading> 
     const cupedMethod = cupedMethodOf(experiment?.variance_reduction_config);
     const variantNames = variantNamesOf(experiment?.variants);
     const visual = experiment ? isVisualExperiment(experiment) : false;
+    const zeroArms = zeroArmsOf(experiment?.variants);
     if (experiment?.correction_method && typeof experiment.confidence_level === 'number') {
       return {
         settings: {
@@ -251,6 +274,7 @@ async function readExperiment(experimentId: string): Promise<ExperimentReading> 
         cupedMethod,
         variantNames,
         visual,
+        zeroArms,
       };
     }
     return {
@@ -264,6 +288,7 @@ async function readExperiment(experimentId: string): Promise<ExperimentReading> 
       cupedMethod,
       variantNames,
       visual,
+      zeroArms,
     };
   } catch {
     // Fall through: the results request goes without settings.
@@ -279,6 +304,7 @@ async function readExperiment(experimentId: string): Promise<ExperimentReading> 
     cupedMethod: null,
     variantNames: {},
     visual: false,
+    zeroArms: [],
   };
 }
 
@@ -528,6 +554,8 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
   const [variantNames, setVariantNames] = useState<Record<string, string>>({});
   // #1545: a visual experiment's Breakdowns tab offers the website details.
   const [visual, setVisual] = useState(false);
+  // #2598: the variants with no share of the traffic, for the decision card.
+  const [zeroArms, setZeroArms] = useState<string[]>([]);
   const cuped = useCupedResults(experimentId, cupedMethod !== null && activeTab === 'cuped');
 
   const fetchSampleSize = useCallback(async (overrides: SampleSizeOverrides = {}) => {
@@ -579,6 +607,7 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
         setCupedMethod(reading.cupedMethod);
         setVariantNames(reading.variantNames);
         setVisual(reading.visual);
+        setZeroArms(reading.zeroArms);
         return settings
           ? ResultsService.getResults(experimentId, settings)
           : ResultsService.getResults(experimentId);
@@ -916,6 +945,7 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
             stored={stored}
             onOpenSampleSize={() => setActiveTab('sample-size')}
             plannedSample={plannedSample}
+            zeroArms={zeroArms}
           />
           <SrmNotice srm={results.srm} metrics={results.metrics} />
           <ConversionWindowNotices results={results} />
@@ -1180,6 +1210,7 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
               {...sequentialMetricProps(sequential, lowerIsBetter, metricReadings)}
               srmWarning={results.srm?.warning === true}
               variantCount={results.metrics[0]?.variants.length}
+              decisionAlsoNeeds={decisionAlsoNeeds(results.summary.decision)}
             />
           </section>
         )}

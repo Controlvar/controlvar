@@ -241,6 +241,8 @@ const PARITY_LITERAL = {
   ],
   confidence_level: 0.9,
   correction_method: 'bonferroni',
+  // #2598: the decision criteria typed, a +5% lift (0.05) and 14 days.
+  decision_criteria: { target_effect: { kind: 'relative', value: 0.05 }, min_runtime_days: 14 },
   bayesian_enabled: true,
 };
 
@@ -249,6 +251,8 @@ function chooseAnalysisSettings() {
   setValue('analysis-confidence', '0.9');
   setValue('analysis-correction', 'bonferroni');
   fireEvent.click(screen.getByTestId('analysis-bayesian'));
+  setValue('decision-target', '5');
+  setValue('decision-min-days', '14');
 }
 
 async function createThroughAdvanced(): Promise<unknown> {
@@ -303,6 +307,7 @@ describe('guided setup sends exactly the request the single-page form sends', ()
 
   it('sends the eleven keys of the create request and nothing else', async () => {
     const guided = (await createThroughGuided()) as Record<string, unknown>;
+    // Eleven, and decision_criteria, which every create but a bandit's sends since #2598.
     expect(Object.keys(guided).sort()).toEqual(
       [
         'name',
@@ -315,6 +320,7 @@ describe('guided setup sends exactly the request the single-page form sends', ()
         'metrics',
         'confidence_level',
         'correction_method',
+        'decision_criteria',
         'bayesian_enabled',
       ].sort(),
     );
