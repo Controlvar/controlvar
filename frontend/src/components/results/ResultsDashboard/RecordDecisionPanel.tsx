@@ -4,6 +4,7 @@ import { ExperimentResultsResponse, RecommendationAction, VariantResult } from '
 import { InlineConfirm } from '@/components/ui/InlineConfirm';
 import { itemHistoryHref } from '@/components/audit/ItemHistoryLink';
 import { computedAtText } from './ConversionWindowNotice';
+import { VERDICT_WORDS } from './DecisionCard';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useEffectivePermissions } from '@/contexts/EffectivePermissionsContext';
 import { isApiError } from '@/services/api';
@@ -70,14 +71,7 @@ export const DECISION_ERROR_COPY = {
 /** The value of the "Keep control" radio; every other radio's value is a variant id. */
 const KEEP = 'keep_control';
 
-/** The verdict in words, as the decision card says it; a ship names its variant. */
-const VERDICT_WORDS: Record<RecommendationAction, string> = {
-  SHIP_VARIANT: 'Ship',
-  KEEP_CONTROL: 'Keep control',
-  CONTINUE_TESTING: 'Continue testing',
-  INCONCLUSIVE: 'Inconclusive',
-};
-
+/** The verdict in the decision card's own words (its `VERDICT_WORDS`); a ship names its variant. */
 export function verdictWords(verdict: RecommendationAction, variantName: string | null): string {
   return verdict === 'SHIP_VARIANT' && variantName ? `Ship ${variantName}` : VERDICT_WORDS[verdict];
 }
