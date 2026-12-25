@@ -1843,9 +1843,19 @@ def _sequential_analysis(
         # a ga label carries no notice, and these sentences must not create one.
         notice = " ".join([notice, *notices]) if notice else None
 
+    # The arms the counts above were read for (_get_sequential_data asks the
+    # same helper about the same loaded experiment). The response names them;
+    # test_the_response_names_the_arms_it_compares holds the names to the
+    # counts.
+    control_variant, treatment_variant = _sequential_variants(experiment)
+
     response = SequentialTestingResponse(
         method=analysis.method.value,
         metric_id=metric.id if metric is not None else None,
+        control_variant_id=control_variant.id if control_variant else None,
+        control_variant_name=control_variant.name if control_variant else None,
+        treatment_variant_id=treatment_variant.id if treatment_variant else None,
+        treatment_variant_name=treatment_variant.name if treatment_variant else None,
         analysis="mean" if as_mean else "proportion",
         winsorization=winsorization,
         msprt_result=msprt_data,

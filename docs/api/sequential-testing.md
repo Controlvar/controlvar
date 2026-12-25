@@ -201,8 +201,10 @@ analysis with nothing to weigh: `lambda_ratio` is `1` and the interval is `[-1, 
 
 Returns the full sequential analysis for an experiment, on its primary metric: the control
 against the treatment created first, so an experiment with three or more variants compares
-only that one, and the same one on every call. It takes
-one optional query parameter, `alpha`: the significance level for this request, above 0
+only that one, and the same one on every call. The response names the two:
+`control_variant_id` and `control_variant_name`, `treatment_variant_id` and
+`treatment_variant_name`. Each pair is null when the experiment has no such variant.
+It takes one optional query parameter, `alpha`: the significance level for this request, above 0
 and at most 0.2, which overrides the stored `sequential_testing_config.alpha` (default
 `0.05`); a value outside the range answers `422`. Anyone who may view the experiment can read it. It answers `404` with
 `"Sequential testing is not enabled for this experiment"` when it is off, and
@@ -312,8 +314,9 @@ For example, 10% against 13% and 10% against 7% at 10,000 users per arm both ans
 mirror images, because the variance is larger at 13%). With a higher-is-better
 metric the first is a win and the second is a harm. The dashboard's banner follows this
 table for a conversion metric: it reads "Ready to stop" in green only for a change in the
-better direction, "Stop — the variant is significantly worse" in red for the other, and a
-neutral message when the interval includes 0. It follows it for a mean metric too when
+better direction, "Stop" in red for the other, each naming the treatment and the control
+the response names ("the variant" when it does not name both), and a neutral message
+when the interval includes 0. It follows it for a mean metric too when
 the response says `"analysis": "mean"`, and shows the interval as amounts per user.
 
 An older server compared every metric as the share of users who sent its event and does
@@ -326,7 +329,8 @@ direction unknown" and leaves the call to you.
 `GET /api/v1/results/{experiment_id}` and `GET /api/v1/experiments/{experiment_id}/results`
 carry the same analysis as `sequential_testing`, computed by the same code as
 `/sequential` without `alpha`: the primary metric, the control against the treatment
-created first, at the stored `sequential_testing_config.alpha`. The `alpha` parameter
+created first, named by the same four fields, at the stored
+`sequential_testing_config.alpha`. The `alpha` parameter
 exists only on `/sequential`, and the results routes' `confidence_level` and
 `correction_method` do not change this block. It is `null` when sequential testing is
 off. It is also `null` when the analysis could not be computed: the API logs a warning

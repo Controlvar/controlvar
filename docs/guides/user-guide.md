@@ -688,6 +688,9 @@ Through the API:
 Standard A/B tests require a fixed sample size decided upfront. Sequential testing lets you monitor results continuously and stop as soon as you have enough evidence — without inflating your false positive rate.
 
 When sequential testing is on for an experiment, its results page has a **Sequential** tab.
+The tab names the variant it tests and the control. With three or more variants it tests
+only the earliest variant other than the control; the Overview compares each variant with
+the control.
 The API route is:
 ```text
 GET /api/v1/results/{experiment_id}/sequential

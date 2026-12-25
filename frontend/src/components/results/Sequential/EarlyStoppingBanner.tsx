@@ -32,6 +32,34 @@ interface EarlyStoppingBannerProps {
    * Bayesian panel carries (#1737). No threshold is applied here.
    */
   srmWarning?: boolean;
+  /**
+   * The names of the treatment and the control the analysis compared. With
+   * both, a stop for a better or a worse treatment names them; without either
+   * (an older server's answer, or one cached before the upgrade) the labels
+   * say "the variant", as they always did.
+   */
+  arms?: SequentialArms | null;
+}
+
+/** The two arms the analysis compared, by name. */
+export interface SequentialArms {
+  treatment: string;
+  control: string;
+}
+
+/**
+ * The arms a response names, or null unless it names both: a missing name
+ * (absent from an older server's answer, null in a results answer cached
+ * before the server named them, or an experiment with no such variant) leaves
+ * the tab worded as it was.
+ */
+export function sequentialArms(data: {
+  treatment_variant_name?: string | null;
+  control_variant_name?: string | null;
+}): SequentialArms | null {
+  const treatment = data.treatment_variant_name;
+  const control = data.control_variant_name;
+  return treatment && control ? { treatment, control } : null;
 }
 
 /**
@@ -107,6 +135,25 @@ const STOP_FOR_EFFECT_CONFIG: Record<ChangeDirection, BannerConfig> = {
   },
 };
 
+/** The stop-for-effect banner, naming the arms in its label when it knows them. */
+function stopForEffectConfig(direction: ChangeDirection, arms: SequentialArms | null): BannerConfig {
+  const config = STOP_FOR_EFFECT_CONFIG[direction];
+  if (!arms) return config;
+  if (direction === 'better') {
+    return {
+      ...config,
+      label: `Ready to stop — ${arms.treatment} is significantly better than ${arms.control}`,
+    };
+  }
+  if (direction === 'worse') {
+    return {
+      ...config,
+      label: `Stop — ${arms.treatment} is significantly worse than ${arms.control}`,
+    };
+  }
+  return config;
+}
+
 const ACTION_CONFIG: Record<
   Exclude<RecommendedAction, 'stop_for_effect'>,
   BannerConfig
@@ -127,12 +174,13 @@ export function EarlyStoppingBanner({
   confidenceSequence,
   lowerIsBetter,
   srmWarning,
+  arms,
 }: EarlyStoppingBannerProps) {
   let direction: ChangeDirection | null = null;
   let config: BannerConfig;
   if (recommendedAction === 'stop_for_effect') {
     direction = changeDirection(confidenceSequence, lowerIsBetter);
-    config = STOP_FOR_EFFECT_CONFIG[direction];
+    config = stopForEffectConfig(direction, arms ?? null);
   } else {
     config = ACTION_CONFIG[recommendedAction];
   }

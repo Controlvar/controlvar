@@ -2196,6 +2196,20 @@ by = [
 ]
 
 [[unit]]
+text = "The tab names the variant it tests and the control."
+by = [
+    "test:frontend/src/tests/components/ResultsDashboard.test.tsx::names the treatment the server compared, not the arm the Overview leads with",
+    "test:frontend/src/tests/components/SequentialMonitor.test.tsx::names both arms above the banner, outside its live region",
+]
+
+[[unit]]
+text = "With three or more variants it tests only the earliest variant other than the control; the Overview compares each variant with the control."
+by = [
+    "test:backend/tests/integration/api/test_sequential_treatment_arm.py::test_the_response_names_the_arms_it_compares",
+    "test:frontend/src/tests/components/ResultsDashboard.test.tsx::names the treatment the server compared, not the arm the Overview leads with",
+]
+
+[[unit]]
 text = "The API route is:"
 by = ["exempt:navigation"]
 

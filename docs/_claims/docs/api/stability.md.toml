@@ -2664,3 +2664,17 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "GET /api/v1/results/{experiment_id}/sequential, GET /api/v1/results/{experiment_id}, GET /api/v1/experiments/{experiment_id}/results | #2583 (sequential arms) | Additive. The sequential analysis (/sequential, and sequential_testing in the results) names the two arms it compared: control_variant_id and control_variant_name, the experiment's first control, and treatment_variant_id and treatment_variant_name, the variant other than the control created first, the only one an experiment with three or more variants is compared on. Each pair is null when the experiment has no such variant, and a two-variant experiment carries them too. They move no number, recommendation or engine version. An upgrade from 0.52.0 also moves the engine version, so /results serves no answer cached before it; an answer cached without the four fields would be served with them null. The OpenAPI documents change only in these four properties of SequentialTestingResponse. See Sequential Testing."
+by = [
+    "test:backend/tests/integration/api/test_sequential_treatment_arm.py::test_the_response_names_the_arms_it_compares",
+    "test:backend/tests/integration/api/test_sequential_treatment_arm.py::test_an_arm_the_experiment_lacks_is_named_null",
+    "test:backend/tests/integration/api/test_unfiltered_results_pinned.py::test_the_arm_fields_are_all_that_moved",
+    "test:backend/tests/integration/api/test_unfiltered_results_pinned.py::test_the_unfiltered_answers_are_byte_identical",
+    "test:backend/tests/unit/services/test_engine_fingerprint.py::test_engine_output_matches_the_fingerprint_for_this_version",
+    "test:backend/tests/unit/scripts/test_openapi_dump_and_stability.py::test_the_results_cache_key_names_the_engine_and_a_finished_answer_lasts_a_day",
+    "test:backend/tests/unit/schemas/test_sequential_schemas.py::test_a_results_answer_cached_before_the_arms_were_named_reads_them_as_null",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

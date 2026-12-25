@@ -72,6 +72,14 @@ METRIC_ID = "6f1e0b5a-3c2d-4e8f-9a01-00000000a001"
 #: control to be the first id would answer differently.
 CONTROL_ID = "ffffffff-3c2d-4e8f-9a01-0000000000c0"
 TREATMENT_ID = "00000000-3c2d-4e8f-9a01-0000000000a1"
+#: The sequential analysis's labels for the arms it compared (#2583
+#: (sequential arms)), which ``run_view`` sets aside.
+SEQUENTIAL_ARM_KEYS = (
+    "control_variant_id",
+    "control_variant_name",
+    "treatment_variant_id",
+    "treatment_variant_name",
+)
 
 #: The metric's event.
 EVENT = "purchase"
@@ -555,8 +563,10 @@ def run_view(
 ) -> Any:
     """``view`` on ``SHARE_IS_NOT_THE_MEAN``, as its route computes it, with
     the fields that are text rather than a computed answer (the analysis
-    notice, the heterogeneity warning's sentence) and the engine version set
-    aside.  Asserts that nothing unexpected was read.
+    notice, the heterogeneity warning's sentence, the sequential analysis's
+    arm labels, after checking they name this dataset's control and
+    treatment) and the engine version set aside.  Asserts that nothing
+    unexpected was read.
     ``variance_reduction_config`` is what the experiment stores (none by
     default)."""
     session = ViewsSession(experiment(dated=view == "daily"))
@@ -570,6 +580,10 @@ def run_view(
         ).model_dump(mode="json")
         output.pop("analysis_status")
         output.pop("analysis_notice")
+        # The arms it compared, by id and name (#2583 (sequential arms)):
+        # labels, set aside once they are checked to be this dataset's.
+        named = tuple(output.pop(key) for key in SEQUENTIAL_ARM_KEYS)
+        assert named == (CONTROL_ID, "Control", TREATMENT_ID, "Treatment"), named
     elif view == "bayesian":
         output = (
             AnalysisService(session)

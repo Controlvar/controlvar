@@ -60,6 +60,18 @@ export interface SequentialTestingResponse extends AnalysisStatusFields {
   /** The metric the analysis read. Absent from an older server's answer. */
   metric_id?: string | null;
   /**
+   * The control and the treatment the analysis compared, by id and name: the
+   * first control, and the variant other than the control created first (an
+   * experiment with three or more variants is compared on that one only).
+   * Null when the experiment has no such variant. Absent from an older
+   * server's answer, and null in a results answer cached before the server
+   * named them.
+   */
+  control_variant_id?: string | null;
+  control_variant_name?: string | null;
+  treatment_variant_id?: string | null;
+  treatment_variant_name?: string | null;
+  /**
    * How the arms are compared: `proportion` (a conversion metric's share of
    * users) or `mean` (a revenue, count, duration or custom metric's mean per
    * assigned user; the confidence sequence is then in the metric's unit).
