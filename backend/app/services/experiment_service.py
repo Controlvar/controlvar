@@ -26,6 +26,7 @@ from backend.app.models.experiment import (
     Variant,
 )
 from backend.app.schemas.bayesian import BayesianConfig
+from backend.app.schemas.decision_criteria import DecisionCriteria
 from backend.app.schemas.experiment import (
     ExperimentCreate,
     ExperimentUpdate,
@@ -414,10 +415,13 @@ COVARIATE_METRIC_REMOVED_MESSAGE = (
 
 
 # The JSONB analysis-configuration columns and the schema each one holds.
+# #2598's decision criteria among them: a key an update leaves out of them
+# (its ``model_dump(exclude_unset=True)`` drops it) is stored with its default.
 _ANALYSIS_CONFIG_SCHEMAS: Dict[str, type] = {
     "bayesian_config": BayesianConfig,
     "sequential_testing_config": SequentialTestingConfigInput,
     "variance_reduction_config": VarianceReductionConfig,
+    "decision_criteria": DecisionCriteria,
 }
 
 
@@ -676,6 +680,9 @@ CLONED_ANALYSIS_FIELDS = (
     # #448: the clone balances within the same groups; its block-order key is
     # its own (made on insert), and its groups start from their first place.
     "balance_within",
+    # #2598: a clone is judged as its source is, with the same
+    # optimization_type above; never with the decision recorded on it.
+    "decision_criteria",
 )
 
 
@@ -1907,6 +1914,8 @@ class ExperimentService:
             "confidence_level": experiment.confidence_level,
             # #1932: the stored traffic coverage (see Issue #197 above).
             "coverage_percentage": experiment.coverage_percentage,
+            # #2598: the criteria as stored, or None.
+            "decision_criteria": experiment.decision_criteria,
         }
 
         # Add variants if loaded

@@ -3754,8 +3754,10 @@ text = "A refusal because of the experiment's state is a 400 whose detail names 
 by = ["test:backend/tests/integration/api/test_experiment_update_refusals.py::test_a_role_without_update_gets_403_before_any_state_check"]
 
 [[unit]]
-text = "Outside draft, only a superuser may change an experiment's other fields (Cannot update experiments in active status), apart from targeting_rules on a paused experiment and coverage_percentage on an active or paused one, each sent on its own by any role that may update experiments (Traffic coverage), and variants, metrics, correction_method, confidence_level, balance_within, variance_reduction_config, sequential_testing_enabled, sequential_testing_config, bayesian_enabled, bayesian_config and optimization_type cannot be changed by anyone, even to the value already stored (Cannot update variants for experiments in active status); a request that includes several is refused naming the first of them in that order."
+text = "Outside draft, only a superuser may change an experiment's other fields (Cannot update experiments in active status), apart from targeting_rules on a paused experiment and coverage_percentage on an active or paused one, each sent on its own by any role that may update experiments (Traffic coverage), and variants, metrics, correction_method, confidence_level, balance_within, variance_reduction_config, sequential_testing_enabled, sequential_testing_config, bayesian_enabled, bayesian_config, optimization_type and decision_criteria cannot be changed by anyone, even to the value already stored (Cannot update variants for experiments in active status); a request that includes several is refused naming the first of them in that order."
 by = [
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_superuser_cannot_change_the_criteria_once_out_of_draft",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_the_guard_order_for_a_body_with_a_fixed_field_and_criteria",
     "test:backend/tests/integration/api/test_experiment_targeting_by_state.py::test_superuser_still_changes_other_fields_when_not_draft",
     "test:backend/tests/integration/api/test_experiment_update_refusals.py::test_a_state_refusal_answers_400_with_its_detail",
     "test:backend/tests/integration/api/test_experiment_correction_settings_api.py::test_a_superuser_cannot_change_the_settings_once_out_of_draft",
@@ -3978,6 +3980,123 @@ by = [
     "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_raise_does_not_change_an_experiment_just_completed",
     "test:backend/tests/integration/api/test_experiment_coverage_changes.py::test_a_drafts_change_with_another_field_does_not_land_once_started",
 ]
+
+[[unit]]
+text = "Decision criteria (beta)"
+by = ["exempt:label"]
+
+[[unit]]
+text = "decision_criteria, sent on create or on a draft's PUT, says how the experiment's results are judged: an object with target_effect, null or {\"kind\": \"relative\", \"value\": 0.05} (kind relative or absolute), and min_runtime_days, a whole number of days."
+by = [
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_create_stores_both_keys_and_answers_them",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_draft_put_sets_changes_and_clears_the_criteria",
+    "test:backend/tests/unit/schemas/test_decision_criteria_schema.py::test_the_bounds_and_keys_are_the_readers",
+]
+
+[[unit]]
+text = "The results decide from it and say how in summary.decision."
+by = [
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_create_stores_both_keys_and_answers_them",
+    "test:backend/tests/unit/schemas/test_decision_criteria_schema.py::test_what_the_schema_takes_the_reader_reads",
+]
+
+[[unit]]
+text = "A key left out is stored with its default, no target and a 7-day minimum, which GET /api/v1/experiments/decision-defaults (beta) answers to any role that may read experiments."
+by = [
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_create_stores_both_keys_and_answers_them",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_the_defaults_route_serves_what_an_empty_object_stores",
+    "test:backend/tests/unit/schemas/test_decision_criteria_schema.py::test_the_defaults_are_no_target_and_seven_days",
+    "test:backend/tests/smoke/test_experiment_routes_classified.py::test_the_inventory_is_exactly_this",
+]
+
+[[unit]]
+text = "Left out or null on a create, the experiment has none, and its results answer as they do without them."
+by = ["test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_create_without_criteria_stores_sql_null"]
+
+[[unit]]
+text = "Every experiment response carries it as stored, null when there are none, and a clone copies it with the experiment's optimization_type."
+by = [
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_create_without_criteria_stores_sql_null",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_draft_put_sets_changes_and_clears_the_criteria",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_clone_of_a_running_experiment_copies_the_criteria_never_the_record",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_clone_takes_no_body_so_it_copies_the_allocation_with_the_criteria",
+    "test:backend/tests/unit/services/test_clone_keeps_analysis_settings.py::test_a_clone_keeps_every_analysis_setting",
+]
+
+[[unit]]
+text = "A relative target is a fraction of the control's mean (0.05 is +5%); an absolute one is in the lead metric's unit, a share of users for a conversion metric (0.02 is 2 percentage points)."
+by = [
+    "test:backend/tests/unit/services/test_decision.py::test_a_relative_target_is_a_fraction_of_the_control",
+    "test:backend/tests/unit/services/test_decision.py::test_a_treatment_above_the_target_ships",
+    "test:backend/tests/unit/services/test_decision.py::test_an_absolute_target_above_1_reads_for_a_mean",
+]
+
+[[unit]]
+text = "min_runtime_days that is not a whole number from 0 to 365 (true, 7.0, -1, 366) | 422 at [\"body\", \"decision_criteria\", \"min_runtime_days\"]"
+by = [
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_create_with_a_refused_value_answers_422_and_stores_nothing",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_draft_put_with_a_refused_value_answers_422_and_changes_nothing",
+]
+
+[[unit]]
+text = "target_effect.value that is not a number above 0 (0, -0.02, true, \"0.05\", NaN, an infinity), a relative one above 10, or an absolute one above 1e9 | 422 at [\"body\", \"decision_criteria\", \"target_effect\", \"value\"]"
+by = [
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_create_with_a_refused_value_answers_422_and_stores_nothing",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_draft_put_with_a_refused_value_answers_422_and_changes_nothing",
+    "test:backend/tests/unit/schemas/test_decision_criteria_schema.py::test_what_the_schema_refuses_answers_422_inside_the_criteria",
+]
+
+[[unit]]
+text = "A key it does not name, at either level | 422 at that key, extra_forbidden"
+by = [
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_create_with_a_refused_value_answers_422_and_stores_nothing",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_draft_put_with_a_refused_value_answers_422_and_changes_nothing",
+]
+
+[[unit]]
+text = "An absolute target_effect.value above 1 when the lead metric is a conversion metric, on create, or on a draft's PUT that sends the criteria or new metrics | 422 at [\"body\", \"decision_criteria\"]"
+by = [
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_an_absolute_target_above_1_is_refused_for_a_conversion_lead_only",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_new_metrics_whose_lead_the_stored_criteria_cannot_judge_are_refused",
+    "test:backend/tests/unit/schemas/test_decision_criteria_schema.py::test_the_route_holds_an_absolute_target_to_the_lead_metric",
+]
+
+[[unit]]
+text = "Criteria on a bandit, on create, or on a draft's PUT that sends them | 422 at [\"body\", \"decision_criteria\"]: A bandit experiment cannot have decision criteria. Send decision_criteria: null with the bandit, or keep optimization_type fixed."
+by = [
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_bandit_cannot_be_created_with_criteria",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_criteria_sent_to_a_draft_bandit_are_refused",
+]
+
+[[unit]]
+text = "A bandit optimization_type, sent without decision_criteria to a draft that has criteria | The same 422, at [\"body\", \"optimization_type\"]"
+by = ["test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_draft_with_criteria_cannot_be_made_a_bandit"]
+
+[[unit]]
+text = "decision_criteria, even the stored value or null, once the experiment has left draft | 400 Cannot update decision_criteria for experiments in <status> status"
+by = [
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_superuser_cannot_change_the_criteria_once_out_of_draft",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_developer_meets_the_refusal_of_every_change_outside_draft_first",
+]
+
+[[unit]]
+text = "A refused request stores nothing."
+by = [
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_create_with_a_refused_value_answers_422_and_stores_nothing",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_draft_put_with_a_refused_value_answers_422_and_changes_nothing",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_superuser_cannot_change_the_criteria_once_out_of_draft",
+]
+
+[[unit]]
+text = "On a draft, null removes them, and a bandit sent with decision_criteria: null is taken."
+by = [
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_draft_put_sets_changes_and_clears_the_criteria",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_bandit_sent_with_null_criteria_is_a_bandit_without_them",
+]
+
+[[unit]]
+text = "A PUT that sends them clears the experiment's cached results, so the next read is decided from the criteria just stored."
+by = ["test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_put_that_sends_the_criteria_clears_the_cached_results"]
 
 [[unit]]
 text = "Unarchive Experiment (beta)"
@@ -4561,6 +4680,7 @@ by = ["test:backend/tests/integration/api/test_rollout_guardrail_writes.py::test
 [[unit]]
 text = "Sent | Answer"
 by = ["exempt:label"]
+count = 2
 
 [[unit]]
 text = "action pause | 422: A rollout schedule's guardrail can alert or roll back; pause is an experiment's."

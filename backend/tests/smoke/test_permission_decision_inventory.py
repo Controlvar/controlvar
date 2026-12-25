@@ -202,6 +202,14 @@ DECIDER_CALLS = {
         "check_permission",
         "ResourceType.EXPERIMENT, Action.CREATE",
     ),
+    # #2598 (beta): the default decision criteria, to a role that may read
+    # experiments.
+    (
+        E + "experiments.py",
+        "get_decision_defaults",
+        "check_permission",
+        "ResourceType.EXPERIMENT, Action.READ",
+    ),
     (
         E + "experiments.py",
         "get_experiment",

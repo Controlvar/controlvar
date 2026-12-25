@@ -212,11 +212,13 @@ class Experiment(Base, BaseModel):
 
     # #2598: how the experiment is to be judged (``decision_criteria``: a
     # target effect and a minimum runtime) and the decision last recorded on
-    # it (``decision_record``). Both NULL on every row, with no default:
-    # nothing writes either yet. The results read ``decision_criteria``
-    # (``services/decision.py`` decides from it); nothing reads
-    # ``decision_record``. ``t2598_decision_criteria`` adds them.
-    decision_criteria = Column(JSONB, nullable=True)
+    # it (``decision_record``). Both with no default. A create or a draft's
+    # update that sends ``decision_criteria`` writes it, and a clone copies
+    # it; ``none_as_null``: Python ``None`` (left out, or null sent) is stored
+    # as SQL NULL, never as JSON ``null``. The results read it
+    # (``services/decision.py`` decides from it). Nothing writes or reads
+    # ``decision_record`` yet. ``t2598_decision_criteria`` adds them.
+    decision_criteria = Column(JSONB(none_as_null=True), nullable=True)
     decision_record = Column(JSONB, nullable=True)
 
     # #2599: the event that is to start counting a user in the results (an

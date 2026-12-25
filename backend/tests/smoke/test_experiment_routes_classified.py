@@ -75,6 +75,8 @@ CORE_ROUTES = {
     ("GET", f"{E}/"): ROLE_ONLY,
     ("POST", f"{E}/"): ROLE_ONLY,
     ("GET", f"{E}/analysis/sample-size"): AUTHENTICATED,
+    # #2598 (beta): READ on experiments; it serves constants.
+    ("GET", f"{E}/decision-defaults"): ROLE_ONLY,
     ("POST", f"{E}/schedules/process"): SUPERUSER,
     ("GET", f"{E}/{{experiment_id}}"): READ,
     ("GET", f"{E}/{{experiment_id}}/results"): READ,
@@ -173,8 +175,8 @@ EXPORT_AND_INTERACTION_ROUTES = {
 }
 EXPORT_AND_INTERACTION_PREFIXES = ("/api/v1/export/", "/api/v1/interactions/")
 
-CORE_COUNT = 56  # 54 HTTP + 1 WebSocket selected, and the explicit entry
-FULL_COUNT = 61
+CORE_COUNT = 57  # 55 HTTP + 1 WebSocket selected, and the explicit entry
+FULL_COUNT = 62
 
 
 def _full_profile() -> bool:

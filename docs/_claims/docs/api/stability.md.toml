@@ -2623,3 +2623,26 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "POST /api/v1/experiments/, GET /api/v1/experiments/, GET/PUT /api/v1/experiments/{experiment_id}, PUT /api/v1/experiments/{experiment_id}/schedule, POST /api/v1/experiments/{experiment_id}/start, POST /api/v1/experiments/{experiment_id}/pause, POST /api/v1/experiments/{experiment_id}/complete, POST /api/v1/experiments/{experiment_id}/archive, POST /api/v1/experiments/{experiment_id}/clone, POST /api/v1/experiments/{experiment_id}/unarchive (beta), GET /api/v1/experiments/decision-defaults (beta) | #2598 (decision criteria) | Additive. The experiment schemas gain decision_criteria (beta), how the results judge the experiment: a target effect, or none, and a minimum runtime in days. A create or a draft's PUT sets it; a key left out takes its default (no target, 7 days), and both keys are stored. Left out or null on a create, it is null, and the results answer as before. Every response carries it as stored, and a clone copies it with the experiment's optimization_type. A value outside its bounds (a minimum runtime that is not a whole number from 0 to 365; a target that is not a number above 0, a relative one above 10, an absolute one above 1e9, or above 1 when the lead metric is a conversion metric; a key it does not name), and criteria on a bandit, answer 422 at [\"body\", \"decision_criteria\"] or inside it, and nothing is stored; a bandit optimization_type sent to a draft that has criteria answers the same 422 at [\"body\", \"optimization_type\"]. Once the experiment has left draft, a PUT that includes it, even the stored value or null, answers 400 Cannot update decision_criteria for experiments in <status> status; it comes after #2532's optimization_type in the order the 400 names fields. On a draft, null removes them, and a PUT that sends them clears the experiment's cached results. A request without it is answered as before, plus the key. The new beta operation GET /api/v1/experiments/decision-defaults answers the defaults. The OpenAPI documents change in ExperimentCreate, ExperimentUpdate, ExperimentResponse and ExperimentDetailResponse, which gain the property, in the new DecisionCriteria, TargetEffect and DecisionCriteriaDefaults schemas, and in the descriptions of the create, update and clone operations, in both snapshots. See Decision criteria."
+by = [
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_create_without_criteria_stores_sql_null",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_create_stores_both_keys_and_answers_them",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_the_defaults_route_serves_what_an_empty_object_stores",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_create_with_a_refused_value_answers_422_and_stores_nothing",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_an_absolute_target_above_1_is_refused_for_a_conversion_lead_only",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_bandit_cannot_be_created_with_criteria",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_criteria_sent_to_a_draft_bandit_are_refused",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_draft_with_criteria_cannot_be_made_a_bandit",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_draft_put_sets_changes_and_clears_the_criteria",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_draft_put_with_a_refused_value_answers_422_and_changes_nothing",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_superuser_cannot_change_the_criteria_once_out_of_draft",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_the_guard_order_for_a_body_with_a_fixed_field_and_criteria",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_clone_of_a_running_experiment_copies_the_criteria_never_the_record",
+    "test:backend/tests/integration/api/test_decision_criteria_writes.py::test_a_put_that_sends_the_criteria_clears_the_cached_results",
+    "test:backend/tests/unit/api/test_experiment_update_fields_classified.py::test_the_routes_list_is_in_this_order_without_repeats",
+    "test:backend/tests/smoke/test_experiment_routes_classified.py::test_the_inventory_is_exactly_this",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

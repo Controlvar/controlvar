@@ -206,8 +206,9 @@ def test_this_revisions_sections_name_no_more_as_still_answered(path, heading):
         "(`jsonb`), how the experiment is to be judged, and `decision_record` "
         "(`jsonb`), the decision last recorded on it.",
         "Neither has a default, a check or an index.",
-        "Nothing writes either yet: after the upgrade both are empty on every "
-        "experiment.",
+        "After the upgrade both are empty on every experiment.",
+        "A create or a draft's update that sends `decision_criteria` writes it, "
+        "and a clone copies it; nothing writes `decision_record` yet.",
         "The results read `decision_criteria`, and an experiment whose criteria "
         "are empty is answered as before; nothing reads `decision_record`.",
         "The previous release, 0.52.0, runs against this schema unchanged",

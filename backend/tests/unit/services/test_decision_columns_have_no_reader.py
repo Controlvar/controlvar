@@ -1,20 +1,33 @@
-"""Who reads an experiment's decision criteria and its recorded decision
-(#2598): only the results' verdict reads the criteria, and nothing writes
-either or reads the recorded decision yet.
+"""Who reads and who writes an experiment's decision criteria and its recorded
+decision (#2598): the results' verdict reads the criteria; a create, a
+draft's update and a clone write them; nothing reads or writes the recorded
+decision yet.
 
 ``t2598_decision_criteria`` adds ``experiments.decision_criteria`` and
 ``experiments.decision_record``; ``Experiment`` declares them. Besides the
 model and the revision, the only files of the core application, its Lambda
 functions, its scripts or, in a full tree, the modules' application that name
-either are ``READERS``: the results computation (``analysis_service.py``),
-the verdict it applies (``decision.py``), the data export's batched results
-(``results_batch.py``) and the results' response schema
-(``schemas/results.py``, which answers the criteria decided against). They
-name ``decision_criteria`` only: no file but the model and the revision names
-``decision_record``. None of them assigns the criteria (``decision_criteria
-=``), so no request can set them. The names are matched as
-``decision_?criteria`` and ``decision_?record`` in any case, so
-``DecisionCriteria`` counts too.
+either are:
+
+* ``READERS``: the results computation (``analysis_service.py``), the verdict
+  it applies (``decision.py``), the data export's batched results
+  (``results_batch.py``) and the results' response schema
+  (``schemas/results.py``, which answers the criteria decided against). None
+  of them assigns the criteria (``decision_criteria =``).
+* ``WRITERS``: the three routes that write the criteria and what they write
+  through. ``POST /api/v1/experiments/`` and ``PUT
+  /api/v1/experiments/{experiment_id}`` take them in their request schemas
+  (``schemas/experiment.py``, ``schemas/decision_criteria.py``); the routes
+  refuse what the schema cannot judge alone and clear the cached results
+  (``endpoints/experiments.py``); the experiment service stores them, copies
+  them on ``POST /api/v1/experiments/{experiment_id}/clone`` and answers them
+  (``experiment_service.py``). In those files the name is pinned to the
+  functions and classes that do that (``WRITER_SCOPES``), so a write added to
+  another function there (a lifecycle change, say) fails too.
+
+No file but the model and the revision names ``decision_record``. The names
+are matched as ``decision_?criteria`` and ``decision_?record`` in any case,
+so ``DecisionCriteria`` counts too.
 
 The assignment and tracking paths leave both columns out of every experiment
 row they load (``assignment_service.WITHOUT_DECISION_COLUMNS``, and the same
@@ -25,15 +38,18 @@ that names ``t2598_decision_criteria`` as its parent
 (``NAMES_THE_REVISION_ID``, #2599's) is read with that id taken out.
 
 It reads text, so it does not see a name built at run time, nor a generic
-copy of every column (``BaseModel.to_dict``). An experiment's answer is built
-field by field (``ExperimentService._experiment_to_dict``) and validated with
-the schemas in ``schemas/experiment.py``;
-``test_no_response_or_request_schema_has_either_field`` holds that none of
-those has either field.
+write: the update stores each field its request sent (a ``setattr`` loop),
+and the clone copies ``CLONED_ANALYSIS_FIELDS``. What can reach those is
+pinned by the request bodies themselves:
+``test_only_the_create_and_the_update_take_the_criteria_and_nothing_the_record``
+reads the application's OpenAPI document, so exactly two operations take
+``decision_criteria`` in their body, the clone takes no body, and no schema
+of any operation names ``decision_record``.
 """
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -59,13 +75,51 @@ ALLOWED = {
     "backend/app/db/migrations/versions/"
     "t2598_decision_criteria_and_decision_record_columns.py",
 }
-#: The files that read the criteria, and nothing else names either column.
+#: The files that read the criteria for the results, and write nothing.
 READERS = {
     "backend/app/services/analysis_service.py",
     "backend/app/services/decision.py",
     "backend/app/services/results_batch.py",
     "backend/app/schemas/results.py",
 }
+#: The files the create, the draft's update and the clone write through, and
+#: in each, the only functions and classes that may name a column
+#: (``<module>`` is everything outside them: imports, constants, comments).
+WRITER_SCOPES = {
+    "backend/app/api/v1/endpoints/experiments.py": {
+        # The import of the defaults' schema, FIXED_AFTER_DRAFT and the two
+        # refusal texts.
+        "<module>",
+        "_criteria_problem",
+        "_refuse_criteria_create",
+        "_refuse_criteria_update",
+        "create_experiment",
+        "get_decision_defaults",
+        "update_experiment",
+        # Clears the cached results when the criteria are sent.
+        "_apply_experiment_update",
+    },
+    "backend/app/services/experiment_service.py": {
+        # The import, the stored form (_ANALYSIS_CONFIG_SCHEMAS) and the
+        # clone's copy (CLONED_ANALYSIS_FIELDS).
+        "<module>",
+        # The answer of every experiment route.
+        "ExperimentService._experiment_to_dict",
+    },
+    "backend/app/schemas/experiment.py": {
+        "<module>",
+        "ExperimentCreate",
+        "ExperimentUpdate",
+        "ExperimentResponse",
+    },
+    "backend/app/schemas/decision_criteria.py": {
+        "<module>",
+        "DecisionCriteria",
+        "DecisionCriteriaDefaults",
+        "default_criteria",
+    },
+}
+WRITERS = set(WRITER_SCOPES)
 #: Files that may name a column only to leave it out of a row they load, in
 #: exactly this form; with every such mention taken out, the rest of the file
 #: must name neither column.
@@ -85,8 +139,8 @@ NAMES_THE_REVISION_ID = {
 REVISION_ID = "t2598_decision_criteria"
 #: Files a reader or a writer would most likely be added to, which the scan
 #: must read: the results route and the analysis service (the verdict), the
-#: experiment service and schemas (create, update, clone), the export and, in
-#: a full tree, the warehouse analysis's SQL.
+#: experiment service and schemas (create, update, clone), the export, the
+#: experiment scheduler and, in a full tree, the warehouse analysis's SQL.
 MUST_READ = {
     "backend/app/api/v1/endpoints/results.py",
     "backend/app/api/v1/endpoints/experiments.py",
@@ -94,6 +148,7 @@ MUST_READ = {
     "backend/app/services/experiment_service.py",
     "backend/app/services/export_service.py",
     "backend/app/schemas/experiment.py",
+    "backend/app/core/scheduler.py",
     "/".join((MODULES_APP, "services", "warehouse_query_builder.py")),
 }
 
@@ -134,9 +189,75 @@ def naming_the_columns(roots=None, pattern: re.Pattern = NAME) -> set[str]:
     return {name for name in scanned_files(roots) if _named(name, _text(name), pattern)}
 
 
-def test_only_the_verdict_reads_the_criteria_and_nothing_names_the_record():
-    assert naming_the_columns() == ALLOWED | READERS
+def scopes_naming(source: str) -> set[str]:
+    """The functions (``name``, ``Class.method``) and classes (``Class``, its
+    own statements) of *source* whose text, decorators included, names a
+    column, and ``<module>`` when what is outside all of them does."""
+    lines = source.splitlines(keepends=True)
+    tree = ast.parse(source)
+    found: set[str] = set()
+    taken: set[int] = set()
+
+    def span(node) -> range:
+        first = min([node.lineno, *(d.lineno for d in node.decorator_list)])
+        return range(first, node.end_lineno + 1)
+
+    def text_of(numbers) -> str:
+        return "".join(lines[n - 1] for n in numbers)
+
+    definitions = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+    for node in tree.body:
+        if not isinstance(node, definitions):
+            continue
+        whole = span(node)
+        taken.update(whole)
+        if isinstance(node, ast.ClassDef):
+            inner: set[int] = set()
+            for child in node.body:
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    lines_of = span(child)
+                    inner.update(lines_of)
+                    if NAME.search(text_of(lines_of)):
+                        found.add(f"{node.name}.{child.name}")
+            if NAME.search(text_of(n for n in whole if n not in inner)):
+                found.add(node.name)
+        elif NAME.search(text_of(whole)):
+            found.add(node.name)
+    rest = (n for n in range(1, len(lines) + 1) if n not in taken)
+    if NAME.search(text_of(rest)):
+        found.add("<module>")
+    return found
+
+
+def test_only_the_readers_and_the_writers_name_the_columns():
+    assert naming_the_columns() == ALLOWED | READERS | WRITERS
     assert naming_the_columns(pattern=RECORD) == ALLOWED
+
+
+def test_in_the_writers_only_these_functions_name_the_criteria():
+    for name, expected in WRITER_SCOPES.items():
+        assert scopes_naming(_text(name)) == expected, name
+
+
+def test_a_scope_is_found_where_the_name_is():
+    """The scope walk, on a made-up file: a method, a class field, a function
+    by its decorator, and a comment at module level, each found; a function
+    that does not name a column is not."""
+    source = (
+        "# names decision_record at module level\n"
+        "class A:\n"
+        "    decision_criteria: int = 0\n"
+        "    def m(self):\n"
+        "        return self.decision_criteria\n"
+        "    def n(self):\n"
+        "        return 1\n"
+        "@route(model=DecisionCriteriaDefaults)\n"
+        "def f():\n"
+        "    return 2\n"
+        "def g():\n"
+        "    return 3\n"
+    )
+    assert scopes_naming(source) == {"<module>", "A", "A.m", "f"}
 
 
 def test_no_reader_writes_the_criteria():
@@ -206,10 +327,10 @@ def test_the_name_is_the_columns_and_not_the_words():
 
 def test_the_scan_reads_the_files_it_must():
     """Without this, a scan that read nothing, or skipped the files a reader
-    would be added to, would pass."""
+    or a writer would be added to, would pass."""
     read = scanned_files()
-    assert ALLOWED | READERS <= naming_the_columns()
-    for name in ALLOWED | READERS:
+    assert ALLOWED | READERS | WRITERS <= naming_the_columns()
+    for name in ALLOWED | READERS | WRITERS:
         assert (REPO_ROOT / name).is_file(), name
     must = {
         name
@@ -219,22 +340,53 @@ def test_the_scan_reads_the_files_it_must():
     assert must <= read, sorted(must - read)
 
 
-def test_no_response_or_request_schema_has_either_field():
-    """Every experiment request and response schema, by its fields: none
-    carries either column, so no experiment route can set or answer one (the
-    results answer the criteria they decided against, in
-    ``summary.decision``)."""
-    from backend.app.schemas import experiment as schemas
+def _openapi() -> dict:
+    from backend.app.main import app
 
-    models = [
-        value
-        for value in vars(schemas).values()
-        if isinstance(value, type) and hasattr(value, "model_fields")
-    ]
-    assert len(models) > 10, len(models)
-    carrying = sorted(
-        model.__name__
-        for model in models
-        if any(NAME.fullmatch(field) for field in model.model_fields)
+    return app.openapi()
+
+
+def test_only_the_create_and_the_update_take_the_criteria_and_nothing_the_record():
+    """From the application's own OpenAPI document: the operations whose
+    request body has a ``decision_criteria`` property are exactly the create
+    and the update; the clone has no body; no schema of any operation has a
+    ``decision_record`` property, so no route takes or answers one; and the
+    experiment answers carry the criteria."""
+    document = _openapi()
+    schemas = document["components"]["schemas"]
+
+    def properties(schema: dict) -> set:
+        ref = schema.get("$ref")
+        target = schemas[ref.split("/")[-1]] if ref else schema
+        return set(target.get("properties", {}))
+
+    taking = set()
+    for path, item in document["paths"].items():
+        for method, operation in item.items():
+            body = operation.get("requestBody") or {}
+            for media in body.get("content", {}).values():
+                if "decision_criteria" in properties(media.get("schema", {})):
+                    taking.add((method.upper(), path))
+    assert taking == {
+        ("POST", "/api/v1/experiments/"),
+        ("PUT", "/api/v1/experiments/{experiment_id}"),
+    }
+    clone = document["paths"]["/api/v1/experiments/{experiment_id}/clone"]["post"]
+    assert "requestBody" not in clone
+    with_record = sorted(
+        name
+        for name, schema in schemas.items()
+        if "decision_record" in schema.get("properties", {})
     )
-    assert carrying == [], carrying
+    assert with_record == []
+    with_criteria = sorted(
+        name
+        for name, schema in schemas.items()
+        if "decision_criteria" in schema.get("properties", {})
+    )
+    assert with_criteria == [
+        "ExperimentCreate",
+        "ExperimentDetailResponse",
+        "ExperimentResponse",
+        "ExperimentUpdate",
+    ]
