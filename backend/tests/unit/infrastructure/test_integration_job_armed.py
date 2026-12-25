@@ -13,7 +13,7 @@ the editable install for the core-tree tests. The workflow is read with the
 duplicate-key-refusing loader from ``test_docs_only_gate.py``, so a second
 ``env:`` or ``run:`` key cannot hide the one GitHub reads.
 
-The suite runs in four shards (the ``shard`` job, #869) behind a summary job
+The suite runs in five shards (the ``shard`` job, #869; five since #2665) behind a summary job
 that keeps the required check name ``integration-tests``. The second half of
 this file pins that shape, because each way it can go wrong is green:
 
@@ -68,7 +68,7 @@ JOB = "shard"
 #: The job that reports the required check `integration-tests`.
 SUMMARY = "integration-tests"
 SUITE = "backend/tests/integration/"
-SHARDS = [1, 2, 3, 4]
+SHARDS = [1, 2, 3, 4, 5]
 SHARD_ENV = ("EXPERIMENTLY_TEST_SHARD", "EXPERIMENTLY_TEST_SHARD_REPORT")
 SHARD_SPEC = "${{ matrix.shard }}/${{ strategy.job-total }}"
 REPORT = "${{ runner.temp }}/shard-integration-${{ matrix.shard }}.json"
@@ -491,7 +491,9 @@ def test_a_shard_gets_60_minutes():
     on two main commits (shards 1, 2 and 4: 35.9, 37.0 and 27.4) and 42.5 on a
     pull request, and another pull request's shard 3 was cancelled at the
     45-minute limit at 96%. Earlier, 23 of 28 attempts between
-    2026-11-24 and 2026-11-25 finished in 19.6 to 29.8 minutes."""
+    2026-11-24 and 2026-11-25 finished in 19.6 to 29.8 minutes. On 2026-12-25,
+    with four shards, shard 3 took a median 57.0 minutes (#2665); the suite
+    then went to five shards rather than a longer limit."""
     assert _job().get("timeout-minutes") == 60, _job().get("timeout-minutes")
 
 
@@ -760,7 +762,7 @@ TREE = {
 
 
 def _shard_reports(tmp_path: Path, env: Dict[str, str] | None = None) -> Path:
-    """Four real shard sessions over a tree at backend/tests/integration, with
+    """One real shard session per shard over a tree at backend/tests/integration, with
     the reports laid out as download-artifact writes them: one directory per
     artifact under $RUNNER_TEMP/shard-reports. No `-p no:` flag, as in CI."""
     root = tmp_path / "tree"
@@ -833,11 +835,11 @@ def _run_checker(tmp_path: Path, temp: Path) -> subprocess.CompletedProcess:
     return _run_step(_summary_step(CHECKER_STEP), work, {"RUNNER_TEMP": str(temp)})
 
 
-def test_the_checker_step_passes_four_real_shards(tmp_path):
+def test_the_checker_step_passes_every_real_shard(tmp_path):
     done = _run_checker(tmp_path, _shard_reports(tmp_path))
     assert done.returncode == 0, done.stdout + done.stderr
     assert (
-        "backend/tests/integration: 4 shards, 33 collected, each ran exactly once"
+        f"backend/tests/integration: {len(SHARDS)} shards, 33 collected, each ran exactly once"
         in done.stdout
     )
 
@@ -848,7 +850,7 @@ def test_the_checker_step_refuses_a_missing_shard(tmp_path):
         path.unlink()
     done = _run_checker(tmp_path, temp)
     assert done.returncode == 1, done.stdout + done.stderr
-    assert "shard(s) [3] of 4 have no report" in done.stdout
+    assert f"shard(s) [3] of {len(SHARDS)} have no report" in done.stdout
 
 
 def test_the_checker_step_refuses_any_other_skip(tmp_path):
