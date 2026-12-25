@@ -27,7 +27,8 @@ browser and recorded like a page). A scene is a list of beats; a beat is
   for its clips as well (``showcase.capture.voiced``).
 
 A scene opens a page (``open``), an experiment's results page by the
-experiment's name (``results_of``, its id looked up off camera), or draws a
+experiment's name (``results_of``, its id looked up off camera), the
+experiment's own page the same way (``experiment_of``), or draws a
 card: one documented command, lines quoted from a page of the docs (``code``,
 checked against the recorded tree), or one headline. ``traffic`` starts or
 finishes the storyboard's simulated users off camera before the scene, or
@@ -61,6 +62,20 @@ back by itself. That card says the gap the cut hides, measured
 (``{rollback_minutes}``, nowhere else), and the end state's ``rollback`` names
 what gate 10/4 holds the platform and the page to. A dashboard scene may open
 a flag's page by the flag's name (``flag_of``), its id looked up off camera.
+
+A video that makes an experiment in guided setup and films its winner
+minutes after Start clears the experiment's decision criteria off camera
+between the two (#2667): guided setup saves default criteria with every
+experiment it makes (#2656, a minimum run time of 7 days), and an experiment
+with criteria is decided by them, so one started minutes before is not called
+a winner. The step, ``clear_decision_criteria`` (the experiment's name), is
+off-camera setup, stated on screen (D84). It runs at most once, names the
+experiment the end state makes, and is on the scene that opens that
+experiment's own page (``experiment_of``, so the page is loaded after the
+change); the scene before it ends on the create beat, whose exit is exactly
+a click on ``wizard-create`` and a wait for ``action-start`` (``CREATE_EXIT``:
+the draft's page has loaded before that scene ends), and no scene before it
+clicks ``action-start`` (a started experiment's criteria cannot be cleared).
 
 Three steps work a form control the way a person would be seen to: ``choose``
 changes a native <select> to one of its options without opening it (a
@@ -104,7 +119,8 @@ segment the setup does not make or a reading no beat records (or both a
 segment and a rule, or neither; values that do not fit their type or are
 equal; an answer its reason does not give, ``FlagEnd``), an incident step
 other than ``story: 2`` or out of order, or ``{rollback_minutes}`` anywhere but
-the card after the wait, and a narration ``narration.board_problems`` refuses
+the card after the wait, a ``clear_decision_criteria`` that is not placed as
+above, and a narration ``narration.board_problems`` refuses
 (every problem at once). Caption text
 never comes from the page or the run: ``compile_cues`` is a pure function of
 the file, so the cue list is the same on every run (gate 13a).
@@ -515,8 +531,36 @@ class WaitForRollback(_Strict):
     wait_for_rollback: RollbackWait
 
 
+class ClearDecisionCriteria(_Strict):
+    """Off camera: the decision criteria of the experiment the video made,
+    removed while it is still a draft (#2667), by the experiment's name.
+
+    The run reads the draft first (it must hold criteria, or the departure
+    the scene states would be false), then sends ``{"decision_criteria":
+    null}`` and refuses any answer but the draft with the key present and
+    null (``run.clear_decision_criteria``). Where it may stand is refused at
+    load (``Storyboard``); the scene states it as off-camera setup (D84)."""
+
+    clear_decision_criteria: str = Field(min_length=1, max_length=100)
+
+
+#: Guided setup's Create button, and the Start button on the draft's own page
+#: (frontend/src/components/experiments/new/Wizard.tsx; ``action-${action}``
+#: in frontend/src/pages/experiments/[id].tsx).
+CREATE_TESTID = "wizard-create"
+START_TESTID = "action-start"
+#: The exit of the create beat before a ``clear_decision_criteria`` scene,
+#: exactly: the click that makes the draft, then a wait for the draft's page.
+CREATE_EXIT: Tuple[Any, ...] = (
+    Click(click=Locator(testid=CREATE_TESTID)),
+    WaitFor(wait_for=Locator(testid=START_TESTID)),
+)
+
+
 #: What may run off camera before a scene: a closed list.
-OffCamera = Union[SeedApp, Visitor, Story, Crashes, WaitForRollback]
+OffCamera = Union[
+    SeedApp, Visitor, Story, Crashes, WaitForRollback, ClearDecisionCriteria
+]
 #: Video 4's incident, off camera, by each step's name in the storyboard.
 INCIDENT_KINDS: Dict[type, str] = {
     Story: "story",
@@ -579,6 +623,9 @@ class Scene(_Strict):
     #: Open this feature flag's page, by the flag's name; the id is looked up
     #: off camera, as ``results_of`` does.
     flag_of: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    #: Open this experiment's own page, by the experiment's name; the id is
+    #: looked up off camera, as ``results_of`` does.
+    experiment_of: Optional[str] = Field(default=None, min_length=1, max_length=100)
     card: Optional[Card] = None
     #: Sign in as the demo admin off camera before the scene.
     signed_in: bool = False
@@ -591,18 +638,26 @@ class Scene(_Strict):
 
     @model_validator(mode="after")
     def _page_or_card(self) -> "Scene":
-        openers = (self.open, self.results_of, self.flag_of, self.card)
+        openers = (
+            self.open,
+            self.results_of,
+            self.flag_of,
+            self.experiment_of,
+            self.card,
+        )
         if sum(x is not None for x in openers) != 1:
             raise ValueError(
-                "a scene opens a page, opens an experiment's results or a flag's"
-                " page, or draws a card: exactly one, not both"
+                "a scene opens a page, opens an experiment's results, an"
+                " experiment's page or a flag's page, or draws a card: exactly"
+                " one, not both"
             )
         if self.app != "dashboard" and (
             self.open is None or self.signed_in or self.warm_results
         ):
             raise ValueError(
-                f"a {self.app} scene opens a page of the app; results, cards,"
-                " signing in and warm results are the dashboard's"
+                f"a {self.app} scene opens a page of the app; results, experiment"
+                " and flag pages, cards, signing in and warm results are the"
+                " dashboard's"
             )
         visitors = [item for item in self.off_camera if isinstance(item, Visitor)]
         if visitors:
@@ -1989,6 +2044,60 @@ class Storyboard(_Strict):
             )
         return self
 
+    @model_validator(mode="after")
+    def _criteria_cleared_between_create_and_start(self) -> "Storyboard":
+        """``clear_decision_criteria`` (#2667), refused at load unless it runs
+        once, names the experiment the end state makes, is on the scene that
+        opens that experiment's own page (``experiment_of``), follows a scene
+        whose last beat's exit is exactly ``CREATE_EXIT``, and no scene before
+        it clicks ``action-start``. Nothing for a storyboard without it."""
+        placed = [
+            (index, item.clear_decision_criteria)
+            for index, scene in enumerate(self.scenes)
+            for item in scene.off_camera
+            if isinstance(item, ClearDecisionCriteria)
+        ]
+        if not placed:
+            return self
+        if len(placed) > 1:
+            raise ValueError(
+                f"clear_decision_criteria runs {len(placed)} times: once, between"
+                " the create beat and the start"
+            )
+        index, name = placed[0]
+        scene = self.scenes[index]
+        made = self.end_state.experiment
+        if made is None or made.name != name:
+            raise ValueError(
+                f"scene {scene.id} clears the decision criteria of {name!r}: only"
+                " the experiment the video makes (end_state.experiment:"
+                f" {made.name if made is not None else None!r})"
+            )
+        if scene.experiment_of != name:
+            raise ValueError(
+                f"scene {scene.id} clears the decision criteria of {name!r} off"
+                " camera, so it opens that experiment's page (experiment_of:"
+                f" {name!r}), loaded after the change"
+            )
+        previous = self.scenes[index - 1] if index > 0 else None
+        if previous is None or tuple(previous.beats[-1].exit) != CREATE_EXIT:
+            raise ValueError(
+                f"scene {scene.id} clears the decision criteria between create"
+                " and start: the scene before it ends on the create beat, whose"
+                f" exit is exactly a click on {CREATE_TESTID} and a wait_for"
+                f" {START_TESTID}"
+            )
+        for earlier in self.scenes[:index]:
+            for beat in earlier.beats:
+                for step in [*beat.before, *beat.steps, *beat.exit]:
+                    if isinstance(step, Click) and step.click.testid == START_TESTID:
+                        raise ValueError(
+                            f"scene {earlier.id} clicks {START_TESTID} before scene"
+                            f" {scene.id} clears the decision criteria: a started"
+                            " experiment's criteria cannot be cleared"
+                        )
+        return self
+
     def _visitors_in_order(self) -> None:
         """T178 condition 5 and PE condition 3: the visitors an app is filmed as.
 
@@ -2253,11 +2362,12 @@ def required_departures(board: Storyboard) -> List[Tuple[str, str]]:
       (``masks``; S7 of plan v2.2): the tool replaces what the page draws.
 
     Off camera (``off_camera``, S7 of plan v2.2), each step by what it is: an
-    app's seed, a visitor and ``story`` (the demo's rollout script, run by the
-    tool) are off-camera setup; ``crashes`` is simulated traffic, the devices'
-    crashes the tool sends; ``wait_for_rollback`` is a time skip, on the card it
-    runs before, which says how long the cut hides. A shortened scheduler
-    interval is stated as its override's statement (``overrides``).
+    app's seed, a visitor, ``story`` (the demo's rollout script, run by the
+    tool) and ``clear_decision_criteria`` (a made experiment's criteria
+    removed, #2667) are off-camera setup; ``crashes`` is simulated traffic,
+    the devices' crashes the tool sends; ``wait_for_rollback`` is a time skip,
+    on the card it runs before, which says how long the cut hides. A shortened
+    scheduler interval is stated as its override's statement (``overrides``).
     """
     needed: List[Tuple[str, str]] = []
     running = False
@@ -2293,13 +2403,17 @@ def required_departures(board: Storyboard) -> List[Tuple[str, str]]:
 
 
 #: What each off-camera step is, as a departure from a new user's path (D84;
-#: S7 of plan v2.2). A closed table: a step with no row here cannot load.
+#: S7 of plan v2.2). A closed table, one row for each step of ``OffCamera``.
+#: Loading never reads it: a step with no row loads, and ``required_departures``
+#: then stops the run's preflight with a KeyError. A unit test holds its keys
+#: equal to the union's.
 OFF_CAMERA_KINDS: Dict[type, str] = {
     SeedApp: "off-camera setup",
     Visitor: "off-camera setup",
     Story: "off-camera setup",
     Crashes: "simulated traffic",
     WaitForRollback: "time skip",
+    ClearDecisionCriteria: "off-camera setup",
 }
 
 
