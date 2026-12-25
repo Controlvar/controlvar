@@ -31,6 +31,7 @@ from backend.app.services.audit_service import audit_snapshot
 from backend.app.services.event_matching import MetricEvents, metric_events
 from backend.app.services.experiment_service import ExperimentService
 from backend.app.services.library_metric_service import as_answer
+from backend.app.services.metric_definition import placeholder
 from backend.app.services.visual import design_document
 
 pytestmark = pytest.mark.unit
@@ -79,18 +80,79 @@ def test_each_kind_is_its_own_name():
         assert mk.KIND_TYPES[kind] == (kind,)
 
 
+STORED_KINDS_OF_LABELS = {
+    "conversion": mk.PROPORTION,
+    "revenue": mk.MEAN,
+    "count": mk.MEAN,
+    "duration": mk.MEAN,
+    "custom": mk.MEAN,
+}
+
+
 @pytest.mark.parametrize("enum", [StoredMetricType, ApiMetricType])
 def test_every_stored_type_is_a_proportion_or_a_mean(enum):
+    """Every label is a proportion or a mean; the API's types add retention
+    (#2599), which is stored as a conversion with its kind, never a label."""
     kinds = {member.value: mk.analysis_kind(_metric(member)) for member in enum}
-    assert kinds == {
-        "conversion": mk.PROPORTION,
-        "revenue": mk.MEAN,
-        "count": mk.MEAN,
-        "duration": mk.MEAN,
-        "custom": mk.MEAN,
-    }
+    expected = dict(STORED_KINDS_OF_LABELS)
+    if enum is ApiMetricType:
+        expected["retention"] = mk.RETENTION
+    assert kinds == expected
     # The same by name, as a string column or a request would carry it.
     assert {name: mk.kind_of_type(name) for name in kinds} == kinds
+
+
+@pytest.mark.parametrize("kind", [mk.RATIO, mk.FUNNEL, mk.RETENTION])
+def test_a_stored_kind_decides_over_its_label(kind):
+    """A row stores an existing label and its kind (#2599): the kind is what
+    it is analysed as, whatever the label; a kind this version does not know
+    is refused, never its label's."""
+    for label in ("conversion", "count"):
+        metric = _metric(label, kind=kind, definition={"event_name": "e"})
+        assert mk.analysis_kind(metric) == kind
+        assert mk.known_kind(metric) == kind
+    unknown = _metric("conversion", kind="mystery")
+    with pytest.raises(mk.MetricKindRefused) as refused:
+        mk.analysis_kind(unknown)
+    assert refused.value.unavailable_reason == mk.KIND_NOT_ANALYSED
+    assert mk.known_kind(unknown) is None
+
+
+def test_a_lost_definition_is_refused_with_its_own_reason():
+    """A placeholder with no definition (an older release dropped it) is
+    refused at every classification, with ``metric_definition_lost``; a
+    delayed conversion (kind null, its definition set) is a proportion."""
+    lost = _metric("conversion", placeholder(uuid.uuid4()), definition=None)
+    with pytest.raises(mk.MetricKindRefused) as refused:
+        mk.analysis_kind(lost)
+    assert refused.value.unavailable_reason == mk.DEFINITION_LOST
+    assert mk.known_kind(lost) is None
+    assert mk.single_event_name(lost) is None
+    delayed = _metric(
+        "conversion",
+        placeholder(uuid.uuid4()),
+        definition={"event_name": "purchase"},
+        delay_hours=24,
+    )
+    assert mk.analysis_kind(delayed) == mk.PROPORTION
+    assert mk.analysis_event_name(delayed) == "purchase"
+
+
+def test_results_kind_and_the_share_lead():
+    """The results compute a proportion, a mean and retention, and refuse
+    the rest; the criteria read a proportion and retention as a share."""
+    assert mk.results_kind(_metric("conversion")) == mk.PROPORTION
+    assert mk.results_kind(_metric("revenue")) == mk.MEAN
+    assert mk.results_kind(_metric("retention")) == mk.RETENTION
+    for name in ("ratio", "funnel", "mystery"):
+        with pytest.raises(mk.MetricKindRefused):
+            mk.results_kind(_metric(name))
+    assert mk.analysed_as_share(_metric("conversion")) is True
+    assert mk.analysed_as_share(_metric("retention")) is True
+    assert mk.analysed_as_share(_metric("count")) is False
+    assert mk.analysed_as_share(None) is False
+    with pytest.raises(mk.MetricKindRefused):
+        mk.analysed_as_share(_metric("ratio"))
 
 
 @pytest.mark.parametrize("name", UNKNOWN_NAMES)
@@ -172,6 +234,38 @@ def test_metric_events_reads_the_stored_name_unchanged():
     assert metric_events(None) is None
 
 
+def test_metric_events_carries_the_windows_and_refuses_an_unplaced_one():
+    """A delay and a lookback come with the events (#2599), and a retention
+    metric is marked; a lookback or retention whose experiment's counting
+    end is not recorded (paused) is refused with ``metric_window_not_computed``
+    rather than placed anywhere."""
+    running = SimpleNamespace(status="active", end_date=None)
+    paused = SimpleNamespace(status="paused", end_date=None)
+    delayed = _metric(
+        "conversion",
+        placeholder(uuid.uuid4()),
+        definition={"event_name": "purchase"},
+        delay_hours=48,
+        experiment=paused,
+    )
+    assert metric_events(delayed) == MetricEvents("purchase", None, delay=48)
+    looked = _metric("count", "open", lookback_hours=168, experiment=running)
+    events = metric_events(looked)
+    assert (events.lookback, events.until is not None) == (168, True)
+    looked.experiment = paused
+    with pytest.raises(mk.MetricKindRefused) as refused:
+        metric_events(looked)
+    assert refused.value.unavailable_reason == mk.WINDOW_NOT_COMPUTED
+    retained = _metric(
+        "retention",
+        "visit",
+        delay_hours=168,
+        experiment=running,
+    )
+    retained.conversion_window_hours = 24
+    assert metric_events(retained).retention is True
+
+
 # ---------------------------------------------------------------------------
 # No response path reads through the accessor
 # ---------------------------------------------------------------------------
@@ -235,7 +329,9 @@ RESPONSES = (
 DISPATCH_NAMES = {
     "analysis_kind",
     "known_kind",
+    "results_kind",
     "analysed_as_mean",
+    "analysed_as_share",
     "analysis_event_name",
     "single_event_name",
     "kind_of_type",

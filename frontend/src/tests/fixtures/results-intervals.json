@@ -12,8 +12,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "8473a804-8973-5d54-abd9-c8285bc8e940",
@@ -94,8 +97,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "5e739291-a779-5cfe-a9b4-9f82d3033ba7",
@@ -176,8 +182,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "mean",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "fbcc516d-f417-5e0d-a335-c9bc6ecb9df5",
@@ -258,8 +267,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "mean",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "b9dca02d-2bf1-5a2f-a411-a5a2547de0e0",
@@ -337,8 +349,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "mean",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "cfe51c44-11d5-54b9-a804-6f6298631e86",
@@ -416,8 +431,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "41bdfd6a-0a1f-5e3b-ac03-05e734e86729",
@@ -495,8 +513,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "9b12656f-205d-5b6a-9581-3653790c9f00",
@@ -577,8 +598,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "55805ad5-bc62-5c31-8072-fe52a78607bb",
@@ -659,8 +683,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "0fe1ba4c-1dba-5d02-891c-3f1c48630689",
@@ -732,8 +759,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "mean",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "742e2f69-f989-5ad4-8321-edbdb3a95fe6",
@@ -805,8 +835,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "8daa503f-c5e9-50d3-80dc-16696feb1a65",
@@ -923,8 +956,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "aecf8747-91da-5f98-9100-eae107fa8f39",
@@ -1005,8 +1041,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "e4896e70-0297-5716-add6-f6cf208f0ccd",
@@ -1087,8 +1126,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "4867b87a-60ad-5cee-8f4d-e9adc12580ff",
@@ -1169,8 +1211,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "bbfb411b-61fe-5d3b-b814-031784cee7c2",
@@ -1251,8 +1296,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "d3c72b21-1443-5cd8-b1b5-4c42e28eb40b",
@@ -1333,8 +1381,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "44ed5df3-5830-5fcf-8b63-97b0ffb0b630",
@@ -1451,8 +1502,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "0251a6dd-24c2-51f2-8f25-300611a9e396",
@@ -1533,8 +1587,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "mean",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "db9c0cd0-5e60-5947-8e4e-4e4d5b67947a",
@@ -1615,8 +1672,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "mean",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "7b72a879-fad4-50d8-852e-824f8fbdaaef",
@@ -1697,8 +1757,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "proportion",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "c389799f-dfa7-571c-aa9e-da85f368b1ed",
@@ -1779,8 +1842,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "mean",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "5f5553ae-779f-5e61-ae8c-117974f24f32",
@@ -1858,8 +1924,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "mean",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "b6398f16-09e4-5127-8e13-c51fc0cea7a1",
@@ -1931,8 +2000,11 @@
         "is_primary": true,
         "lower_is_better": false,
         "analysis": "mean",
+        "unavailable_reason": null,
         "winsorization": null,
         "conversion_window_hours": null,
+        "delay_hours": null,
+        "lookback_hours": null,
         "variants": [
           {
             "variant_id": "2e80a005-5f3a-5c65-a3b1-267562ca020d",

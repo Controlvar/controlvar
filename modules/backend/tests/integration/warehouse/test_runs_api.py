@@ -190,8 +190,9 @@ def test_proportion_results_equal_results_on_restricted_fixture(wh, lower):
     result: every variant's numbers, significance and winner (only the metric's
     id differs -- a warehouse source is not a platform metric), in either
     direction, the source and the platform metric marked alike (#1386).
-    /results also carries a metric's conversion window and each variant's
-    open_window_users (#1934), null here; a warehouse result carries neither."""
+    /results also carries a metric's conversion window, delay and lookback
+    (#2599) and each variant's open_window_users (#1934), null here; a
+    warehouse result carries none of them."""
     import json
 
     experiment = wh.experiment(end=ts(10))
@@ -217,6 +218,7 @@ def test_proportion_results_equal_results_on_restricted_fixture(wh, lower):
     assert warehouse.pop("metric_id") == ids["metric_source_id"]
     results.pop("metric_id")
     assert results.pop("conversion_window_hours") is None
+    assert (results.pop("delay_hours"), results.pop("lookback_hours")) == (None, None)
     for variant in results["variants"]:
         assert variant.pop("open_window_users") is None
     assert warehouse == results

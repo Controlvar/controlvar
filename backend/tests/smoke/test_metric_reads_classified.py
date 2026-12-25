@@ -54,14 +54,26 @@ under an alias counts as the function's own. A response
 so it may use none of the functions that raise for a kind (``RAISING``),
 directly or through a function that does.
 
+The indirect check follows one step from a response: a function it calls or
+passes on uncalled (``map(helper, ...)``), resolved to the file that defines
+it, the response's own file or the one it is imported from by name, and
+refused when that function uses a raising one. A function of the same name
+in another file is not the callee and is not refused (#2599).
+
 What the callers inventory cannot see: a use through a variable (``f =
 analysis_event_name`` in one function, ``f(m)`` in another: only the first is
 counted, against the first function), ``getattr(metric_kinds, name)`` with a
-computed name, a response reaching a raising function more than one call
-away (the indirect check follows one call, by the callee's name, so it can
-also refuse a same-named function elsewhere), a response not named in
-``RESPONSES`` and not classed ``RESPONSE``, and the same trees the read scan
-leaves out.
+computed name, a response reaching a raising function more than one step
+away, a callee reached through an object whose class is defined in a third
+file (``service.method()`` with ``service`` built elsewhere: resolved only
+when ``method`` is defined in the response's own file), a response not named
+in ``RESPONSES`` and not classed ``RESPONSE``, and the same trees the read
+scan leaves out.
+
+``metric_definition.py`` (#2599) is the stored definition itself: the
+placeholder, the public event and type a response shows, and the writes.
+Its reads are classed ``DEFINITION``; it never raises, so a response may use
+it.
 """
 
 from __future__ import annotations
@@ -112,8 +124,21 @@ DESIGN = "design etag, the stored row"
 #: library metric, a visual goal, the power calculator's request, a
 #: warehouse source.
 OTHER = "not an experiment metric's field"
+#: ``metric_definition.py`` (#2599): how a stored row's definition is read
+#: (the placeholder, the public event and type) and written. Never raises.
+DEFINITION = "the stored definition itself"
 
-CLASSES = (DISPATCH, LABEL, WITHIN_MEAN, FROZEN, RESPONSE, WRITE, DESIGN, OTHER)
+CLASSES = (
+    DISPATCH,
+    LABEL,
+    WITHIN_MEAN,
+    FROZEN,
+    RESPONSE,
+    WRITE,
+    DESIGN,
+    OTHER,
+    DEFINITION,
+)
 
 _R = "backend/app/api/v1/endpoints/"
 _S = "backend/app/services/"
@@ -133,7 +158,13 @@ INVENTORY: Dict[Key, Tuple[int, str]] = {
     (f"{_S}metric_kinds.py::stored_type_name", _MT, _H): (1, DISPATCH),
     (f"{_S}metric_kinds.py::analysis_kind", _MT, _TN): (1, DISPATCH),
     (f"{_S}metric_kinds.py::known_kind", _MT, _TN): (1, DISPATCH),
-    (f"{_S}metric_kinds.py::analysis_event_name", _EN, _H): (1, DISPATCH),
+    # The stored definition (#2599): the placeholder, the public event and
+    # type, the copy.
+    (f"{_S}metric_definition.py::_first_event", _EN, _D): (3, DEFINITION),
+    (f"{_S}metric_definition.py::copy_definition", _EN, _H): (1, DEFINITION),
+    (f"{_S}metric_definition.py::definition_lost", _EN, _H): (1, DEFINITION),
+    (f"{_S}metric_definition.py::public_event", _EN, _H): (1, DEFINITION),
+    (f"{_S}metric_definition.py::public_type", _MT, _H): (1, DEFINITION),
     # The frozen file: labels in each result, and metric_type_name itself.
     (f"{_S}sufficient_stats_analysis.py::binomial_metric_result", _MT, _A): (
         3,
@@ -163,34 +194,31 @@ INVENTORY: Dict[Key, Tuple[int, str]] = {
     (f"{_S}mean_arms.py::_read", _COUNT, _TS): (1, WITHIN_MEAN),
     (f"{_S}mean_arms.py::_value_map", _MT, _TN): (2, WITHIN_MEAN),
     (f"{_S}mean_arms.py::_value_map", _COUNT, _TS): (2, WITHIN_MEAN),
-    # Labels: the sample size plan's metric_type, the guardrail alert's.
+    # Labels: the sample size plan's metric_type.
     (f"{_R}results.py::get_sample_size_status", _MT, _G): (1, LABEL),
-    (f"{_S}experiment_guardrails.py::_record", _MT, _TN): (1, LABEL),
-    # Responses and the audit record: what is stored, never the accessor.
-    (f"{_S}experiment_service.py::ExperimentService._experiment_to_dict", _EN, _A): (
-        1,
-        RESPONSE,
-    ),
-    (f"{_S}experiment_service.py::ExperimentService._experiment_to_dict", _MT, _A): (
-        3,
-        RESPONSE,
-    ),
-    (f"{_S}library_metric_service.py::as_answer", _EN, _A): (1, RESPONSE),
-    (f"{_S}library_metric_service.py::as_answer", _MT, _A): (1, RESPONSE),
+    # Responses and the audit record: the public event and type
+    # (metric_definition), never the accessor. The audit's lists name the
+    # fields, read through the public event and type (#2599).
     (f"{_S}audit_service.py::<module>", _EN, _L): (2, RESPONSE),
     (f"{_S}audit_service.py::<module>", _MT, _L): (2, RESPONSE),
     # Writes, copies and a request's own validation.
-    (f"{_S}experiment_service.py::ExperimentService.clone_experiment", _EN, _A): (
-        1,
-        WRITE,
-    ),
     (f"{_S}experiment_service.py::ExperimentService.clone_experiment", _MT, _A): (
         1,
         WRITE,
     ),
     (f"{_S}experiment_service.py::_with_stored_metric_types", _MT, _D): (1, WRITE),
+    # #2599: the kind a sent type is stored with, and the event a new row's
+    # definition is written from (metric_definition.store).
+    (f"{_S}experiment_service.py::_stored_kinds", _MT, _D): (1, WRITE),
+    (f"{_S}experiment_service.py::_new_metric", _EN, _D): (1, WRITE),
+    # A bandit's lead it cannot optimise: the 422's location.
+    (f"{_R}experiments.py::_refuse_bandit_lead_create", _MT, _L): (1, WRITE),
+    (f"{_R}experiments.py::_refuse_bandit_lead_update", _MT, _L): (1, WRITE),
     (f"{_S}library_metric_service.py::create_library_metric", _EN, _A): (1, WRITE),
     (f"{_S}library_metric_service.py::create_library_metric", _MT, _A): (1, WRITE),
+    # A library metric's change: the public type and event it would have.
+    (f"{_S}library_metric_service.py::update_library_metric", _EN, _D): (2, WRITE),
+    (f"{_S}library_metric_service.py::update_library_metric", _MT, _D): (1, WRITE),
     (f"{_SC}library_metric.py::<module>", _EN, _L): (1, WRITE),
     (f"{_SC}library_metric.py::<module>", _MT, _L): (1, WRITE),
     (f"{_SC}experiment.py::MetricBase.mean_metric_guardrail_alerts_only", _MT, _D): (
@@ -438,7 +466,7 @@ def test_the_scan_reads_the_backend():
     files = list((REPO_ROOT / "backend" / "app").rglob("*.py"))
     assert len(files) > 100, f"backend/app holds {len(files)} files"
     found = scan()
-    assert (f"{_S}metric_kinds.py::analysis_event_name", "event_name", "helper") in (
+    assert (f"{_S}metric_definition.py::public_event", "event_name", "helper") in (
         found
     )
 
@@ -468,14 +496,22 @@ def test_every_entry_has_a_class():
 
 
 def test_the_dispatch_and_the_accessor_are_the_only_dispatch_reads():
+    """The accessor reads a metric's event through
+    ``metric_definition.public_event`` (#2599), whose reads are the stored
+    definition's own (``DEFINITION``), all in that one file."""
     dispatch = {key[0] for key, (_, why) in INVENTORY.items() if why == DISPATCH}
     assert dispatch == {
         f"{_S}metric_kinds.py::stored_type_name",
         f"{_S}metric_kinds.py::analysis_kind",
         f"{_S}metric_kinds.py::known_kind",
-        f"{_S}metric_kinds.py::analysis_event_name",
         f"{_S}metric_kinds.py::<module>",
     }
+    definition = {
+        key[0].split("::", 1)[0]
+        for key, (_, why) in INVENTORY.items()
+        if why == DEFINITION
+    }
+    assert definition == {f"{_S}metric_definition.py"}
 
 
 def test_the_scanner_sees_each_form():
@@ -521,7 +557,9 @@ DISPATCH_FUNCTIONS = (
     "kind_of_type",
     "analysis_kind",
     "known_kind",
+    "results_kind",
     "analysed_as_mean",
+    "analysed_as_share",
     "analysis_event_name",
     "single_event_name",
     "metric_events",
@@ -533,7 +571,9 @@ DISPATCH_FUNCTIONS = (
 RAISING = (
     "kind_of_type",
     "analysis_kind",
+    "results_kind",
     "analysed_as_mean",
+    "analysed_as_share",
     "analysis_event_name",
     "metric_events",
 )
@@ -580,7 +620,11 @@ CALLERS: Dict[CallerKey, Tuple[int, str]] = {
     (f"{METRIC_KINDS}::known_kind", _ST): (1, DISPATCH),
     (f"{METRIC_KINDS}::single_event_name", _AE): (1, DISPATCH),
     (f"{METRIC_KINDS}::single_event_name", _AK): (1, DISPATCH),
+    (f"{METRIC_KINDS}::results_kind", _AK): (1, DISPATCH),
+    (f"{METRIC_KINDS}::analysed_as_share", _AK): (1, DISPATCH),
     (f"{EVENT_MATCHING}::metric_events", _AE): (1, DISPATCH),
+    # A retention metric is marked as one (#2599).
+    (f"{EVENT_MATCHING}::metric_events", _AK): (1, DISPATCH),
     # The results routes.
     (f"{_R}results.py::_compute_dimensional_breakdown", _AM): (1, CLASSIFY),
     (f"{_R}results.py::_compute_dimensional_breakdown", _ME): (1, READ),
@@ -596,8 +640,10 @@ CALLERS: Dict[CallerKey, Tuple[int, str]] = {
     (f"{_R}results.py::get_sample_size_status", _AM): (1, CLASSIFY),
     (f"{_R}results.py::get_sample_size_status", _ME): (2, READ),
     # Decision criteria on a create and a draft's PUT: read with the lead's
-    # kind, a proportion's absolute target bounded by 1 (#2598).
-    (f"{_R}experiments.py::_criteria_problem", _AM): (1, CLASSIFY),
+    # kind, a share's absolute target bounded by 1 (#2598, #2599).
+    (f"{_R}experiments.py::_criteria_problem", "analysed_as_share"): (1, CLASSIFY),
+    # A bandit's lead it can optimise (#2599): a proportion or a mean.
+    (f"{_R}experiments.py::_bandit_lead_position", _MK): (1, CHECK),
     # The bandit's lead.
     (
         "backend/app/core/bandit_scheduler.py::BanditScheduler._primary_metric_events",
@@ -621,8 +667,25 @@ CALLERS: Dict[CallerKey, Tuple[int, str]] = {
         READ,
     ),
     (f"{_S}analysis_service.py::AnalysisService._daily_entries", _ME): (1, READ),
-    (f"{_S}analysis_service.py::AnalysisService._decided", _AM): (1, CLASSIFY),
+    (f"{_S}analysis_service.py::AnalysisService._decided", "analysed_as_share"): (
+        1,
+        CLASSIFY,
+    ),
+    # The results, per metric (#2599): each classified, then its window
+    # placed, before any event is read; a refused one answers its own entry.
+    (f"{_S}analysis_service.py::AnalysisService._results_plan", "results_kind"): (
+        1,
+        CLASSIFY,
+    ),
+    (f"{_S}analysis_service.py::AnalysisService._results_plan", _ME): (1, READ),
+    (f"{_S}analysis_service.py::AnalysisService._unavailable_raw", _SE): (1, CHECK),
     (f"{_S}analysis_service.py::AnalysisService._experiment_totals", _ME): (1, READ),
+    # The totals count only the metrics the results analyse (#2599); every
+    # other one is left out before its events are read.
+    (f"{_S}analysis_service.py::AnalysisService._experiment_totals", _MK): (
+        1,
+        CHECK,
+    ),
     (f"{_S}analysis_service.py::AnalysisService.calculate_metric_results", _AE): (
         1,
         READ,
@@ -639,10 +702,6 @@ CALLERS: Dict[CallerKey, Tuple[int, str]] = {
         1,
         CLASSIFY,
     ),
-    (f"{_S}analysis_service.py::AnalysisService.get_experiment_results", _AM): (
-        1,
-        CLASSIFY,
-    ),
     (f"{_S}analysis_service.py::AnalysisService.get_segmented_results", _AM): (
         1,
         CLASSIFY,
@@ -655,12 +714,13 @@ CALLERS: Dict[CallerKey, Tuple[int, str]] = {
         1,
         CLASSIFY,
     ),
-    # Experiment guardrails. The alert's wording reads the stored label.
+    # Experiment guardrails. The alert's wording reads the metric's kind
+    # (known_kind), never its stored label (#2599).
     (f"{_S}experiment_guardrails.py::_check_and_record", _AM): (1, CLASSIFY),
     (f"{_S}experiment_guardrails.py::measure", _AM): (1, CLASSIFY),
     (f"{_S}experiment_guardrails.py::newest_event_at", _ME): (1, READ),
     (f"{_S}experiment_guardrails.py::_record", _SE): (1, CHECK),
-    (f"{_S}experiment_guardrails.py::alert_text", _KT): (1, LABEL),
+    (f"{_S}experiment_guardrails.py::_record", _MK): (1, CHECK),
     # The interaction pair: proportions only.
     (
         f"{_S}interaction_detection_service.py::InteractionDetectionService._rows_for",
@@ -675,11 +735,13 @@ CALLERS: Dict[CallerKey, Tuple[int, str]] = {
     (f"{_S}mean_arms.py::prepare_daily_mean_arms", _ME): (1, READ),
     (f"{_S}mean_arms.py::prepare_mean_arms", _ME): (1, READ),
     (f"{_S}mean_arms.py::prepare_segment_mean_arms", _ME): (1, READ),
-    # The export's batched results: refused experiments are set aside first.
-    (f"{_S}results_batch.py::_analysable", _MK): (1, CHECK),
+    # The export's batched results: an experiment with a metric that is not
+    # a plain mean or proportion is computed alone first (#2599); the rest
+    # are read for plain experiments only.
+    (f"{_S}results_batch.py::_plain", _MK): (1, CHECK),
     (f"{_S}results_batch.py::_metric_events", _ME): (1, READ),
     (f"{_S}results_batch.py::_reads_legacy", _ME): (1, READ),
-    (f"{_S}results_batch.py::has_window", _ME): (1, READ),
+    (f"{_S}results_batch.py::_windowed", _ME): (1, READ),
     # The live stream and the segment view.
     (
         f"{_S}results_streaming_service.py::ResultsStreamingService._compute_variant_results",
@@ -759,14 +821,60 @@ def _function_node(tree: ast.AST, qualname: str) -> Optional[ast.AST]:
     return node
 
 
-def _called_names(node: ast.AST) -> Set[str]:
+def _imported_from(tree: ast.AST) -> Dict[str, Tuple[Set[str], str]]:
+    """``local name -> (display paths it may be imported from, its own
+    name)`` for each ``from module import name [as local]``: the module's own
+    file (a function or a class of it) and the submodule's (a module imported
+    by name)."""
+    found: Dict[str, Tuple[Set[str], str]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            base = node.module.replace(".", "/")
+            for alias in node.names:
+                paths = {f"{base}.py", f"{base}/__init__.py", f"{base}/{alias.name}.py"}
+                found[alias.asname or alias.name] = (paths, alias.name)
+    return found
+
+
+def _defined_names(tree: ast.AST) -> Set[str]:
+    """Every function and method name defined in the file, at any depth."""
     return {
-        name
-        for call in ast.walk(node)
-        if isinstance(call, ast.Call)
-        for name in [_called(call.func)]
-        if name is not None
+        node.name
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
     }
+
+
+def _base_name(node: ast.AST) -> Optional[str]:
+    """The name an attribute chain starts from: ``a`` in ``a.b.c`` and in
+    ``a(...).b``; None for anything else."""
+    while isinstance(node, (ast.Attribute, ast.Call)):
+        node = node.value if isinstance(node, ast.Attribute) else node.func
+    return node.id if isinstance(node, ast.Name) else None
+
+
+def _callees(node: ast.AST, path: str, tree: ast.AST) -> Set[Tuple[str, str]]:
+    """``(display path, name)`` of each function ``node`` calls or passes on
+    uncalled (a load of its name), resolved to the file that defines it: the
+    response's own file when it defines that name, else the file it is
+    imported from by name (directly, or as the attribute of a class or module
+    imported by name). A name resolved to neither is not counted."""
+    imported = _imported_from(tree)
+    defined = _defined_names(tree)
+    found: Set[Tuple[str, str]] = set()
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load):
+            if sub.id in defined:
+                found.add((path, sub.id))
+            paths, own = imported.get(sub.id, ((), sub.id))
+            found.update((candidate, own) for candidate in paths)
+        elif isinstance(sub, ast.Attribute) and isinstance(sub.ctx, ast.Load):
+            if sub.attr in defined:
+                found.add((path, sub.attr))
+            base = _base_name(sub.value)
+            paths, _ = imported.get(base, ((), None)) if base else ((), None)
+            found.update((candidate, sub.attr) for candidate in paths)
+    return found
 
 
 def response_problems(
@@ -775,14 +883,16 @@ def response_problems(
     files: Dict[str, str],
 ) -> List[str]:
     """Each response that uses a raising function, directly or through a
-    function (by its name) that uses one."""
+    function that uses one: one it calls or passes on uncalled, resolved to
+    the file that defines it (``_callees``), so a function of the same name
+    in another file is not taken for it."""
     problems = sorted(
         f"{fn} uses {name}"
         for (fn, name) in found
         if fn in responses and name in RAISING
     )
     raising_users = {
-        fn.split("::", 1)[1].rsplit(".", 1)[-1]
+        (fn.split("::", 1)[0], fn.split("::", 1)[1].rsplit(".", 1)[-1])
         for (fn, name) in found
         if name in RAISING and not fn.startswith(f"{METRIC_KINDS}::")
     }
@@ -790,11 +900,13 @@ def response_problems(
         path, qualname = response.split("::", 1)
         if path not in files:
             continue
-        node = _function_node(ast.parse(files[path]), qualname)
+        tree = ast.parse(files[path])
+        node = _function_node(tree, qualname)
         if node is None:
             problems.append(f"{response} is not defined")
             continue
-        through = sorted(_called_names(node) & raising_users)
+        callees = _callees(node, path, tree)
+        through = sorted({callee[1] for callee in callees if callee in raising_users})
         if through:
             problems.append(f"{response} calls {through}, which use a raising function")
     return problems
@@ -907,4 +1019,36 @@ def test_the_response_check_sees_a_direct_and_an_indirect_use():
     assert response_problems(found, (f"{plant}::fine",), files) == []
     assert response_problems(found, (f"{plant}::gone",), files) == [
         f"{plant}::gone is not defined"
+    ]
+
+
+def test_the_response_check_resolves_the_callee_and_sees_one_passed_uncalled():
+    """A harmless function of the same name as a raising user in another
+    file is not refused; the raising user imported by name is, under an
+    alias too; and one passed on uncalled (``map``) is refused like a call,
+    through a class imported by name (#2599, the carried gate items)."""
+    other = "backend/app/services/other.py"
+    answer = "backend/app/services/answer.py"
+    files = {
+        other: (
+            "def _summary(m):\n    return analysed_as_mean(m)\n"
+            "class Service:\n"
+            "    def compute(self, m):\n        return metric_events(m)\n"
+        ),
+        answer: (
+            "from backend.app.services.other import Service\n"
+            "from backend.app.services.other import _summary as their_summary\n"
+            "def _summary(m):\n    return m.name\n"
+            "def same_name(m):\n    return _summary(m)\n"
+            "def imported(m):\n    return their_summary(m)\n"
+            "def passed(ms):\n    return list(map(Service(None).compute, ms))\n"
+        ),
+    }
+    found = scan_callers(files)
+    assert response_problems(found, (f"{answer}::same_name",), files) == []
+    assert response_problems(found, (f"{answer}::imported",), files) == [
+        f"{answer}::imported calls ['_summary'], which use a raising function"
+    ]
+    assert response_problems(found, (f"{answer}::passed",), files) == [
+        f"{answer}::passed calls ['compute'], which use a raising function"
     ]

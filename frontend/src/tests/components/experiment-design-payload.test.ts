@@ -117,6 +117,8 @@ const FULL = experiment(
         action_result: null,
       },
       library_metric_id: 'lib-revenue',
+      delay_hours: null,
+      lookback_hours: null,
     }),
     metric({
       id: 'm-2',
@@ -132,6 +134,8 @@ const FULL = experiment(
       conversion_window_hours: 36,
       guardrail: null,
       library_metric_id: null,
+      delay_hours: null,
+      lookback_hours: null,
     }),
   ],
 );
@@ -195,6 +199,8 @@ describe('formStateFromExperiment', () => {
           event_value_path: 'amount',
           guardrail: GUARDRAIL,
           library_metric_id: 'lib-revenue',
+          delay_hours: null,
+          lookback_hours: null,
         },
       },
       {
@@ -216,6 +222,8 @@ describe('formStateFromExperiment', () => {
           event_value_path: 'count',
           guardrail: null,
           library_metric_id: null,
+          delay_hours: null,
+          lookback_hours: null,
         },
       },
     ]);
@@ -267,6 +275,8 @@ describe('buildDesignPayload', () => {
         conversion_window_hours: null,
         guardrail: null,
         library_metric_id: null,
+        delay_hours: null,
+        lookback_hours: null,
       },
     ]);
     expect(body.metrics[0]).not.toHaveProperty('aggregation_method');
@@ -307,6 +317,8 @@ describe('buildDesignPayload', () => {
       conversion_window_hours: null,
       guardrail: null,
       library_metric_id: null,
+      delay_hours: null,
+      lookback_hours: null,
     });
   });
 
@@ -501,6 +513,8 @@ describe('a row picked from the metric library (#2213)', () => {
       conversion_window_hours: 48,
       guardrail: null,
       library_metric_id: 'lib-refunds',
+      delay_hours: null,
+      lookback_hours: null,
     });
   });
 
@@ -529,5 +543,20 @@ describe('a row picked from the metric library (#2213)', () => {
   it('a stored linked metric is not a pick: a create made from it sends no link', () => {
     const state = formStateFromExperiment(FULL);
     expect(buildCreatePayload(state).metrics.every((m) => !('library_metric_id' in m))).toBe(true);
+  });
+});
+
+describe('a metric with a delay or a lookback (#2599)', () => {
+  it('goes back as read, and a metric added here sends neither', () => {
+    const delayed = experiment(FULL.variants, [
+      { ...FULL.metrics[0], delay_hours: 24 },
+      { ...FULL.metrics[1], conversion_window_hours: null, lookback_hours: 72 },
+    ]);
+    const body = buildDesignPayload(apply(formStateFromExperiment(delayed), [{ type: 'addMetric' }]));
+    expect(body.metrics.map((m) => [m.delay_hours, m.lookback_hours])).toEqual([
+      [24, null],
+      [null, 72],
+      [null, null],
+    ]);
   });
 });

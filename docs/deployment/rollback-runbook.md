@@ -696,8 +696,11 @@ every experiment's activation event, and the `kind`, `definition`,
 their checks: every metric's and library metric's kind, definition, delay and
 lookback. Every experiment, metric and library metric stays. It does not
 refuse, and nothing restores them: an upgrade afterwards adds every column
-empty. Nothing in the release that adds them writes them, so the downgrade
-loses only what was stored in them some other way. Once the downgrade has
+empty. The release that adds them writes none of them. From 0.54.0 they hold
+each metric's delay, lookback and retention, and the event of a metric with
+one of those, whose own `event_name` is then a reserved placeholder: the
+downgrade loses them, and such a metric counts no event in the previous
+release. Once the downgrade has
 committed, plan for every request that reads an experiment, a metric or a
 library metric to answer `500` until the API is rolled back: the release
 still serving answers `500` to the experiment list, to reading, creating,

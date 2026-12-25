@@ -36,8 +36,11 @@ there is nothing to read:
 
 An experiment expected to read more than ``RESULTS_BATCH_ROW_LIMIT`` rows is
 computed by ``AnalysisService`` with its own reads, and so is an experiment
-with a metric that has a conversion window (#1934), or with decision criteria
-and sequential testing on (#2598; ``computed_alone``): its rows are not read
+with a metric that has a conversion window (#1934), a delay or a lookback, or
+that is not a mean or a proportion (retention, a kind this version does not
+compute, a lost definition: #2599, answered per metric), or with decision
+criteria and sequential testing on (#2598; ``computed_alone``): its rows are
+not read
 here, it is a part of its own whatever its weight (``sub_groups``), and
 ``_BatchedAnalysisService`` refuses a window (``WindowNotBatched``) and a
 sequential block (``SequentialNotBatched``).
@@ -87,9 +90,9 @@ from backend.app.services.event_matching import (
     windowed,
 )
 from backend.app.services.metric_kinds import (
-    KIND_NOT_ANALYSED,
     MEAN,
     PROPORTION,
+    MetricKindRefused,
     known_kind,
 )
 from backend.app.services.srm_service import _is_fixed_allocation, compute_srm
@@ -179,10 +182,7 @@ class GroupReads:
     ``guardrails`` holds the guardrails of each experiment with decision
     criteria that is read here, by experiment id (an experiment with none has
     an empty list, and each has None when the read failed); an experiment not
-    in it was not read for them. ``refused`` is the ids of the experiments
-    with a metric of a kind the results do not analyse
-    (``metric_kinds.analysed_as_mean`` refuses it): nothing of theirs is
-    read, they are not in ``experiments``, and their results are None.
+    in it was not read for them.
     """
 
     experiments: Dict[str, Experiment] = field(default_factory=dict)
@@ -190,25 +190,30 @@ class GroupReads:
     events: Dict[str, int] = field(default_factory=dict)
     rows: EventRows = field(default_factory=EventRows)
     guardrails: Dict[str, Optional[List[Any]]] = field(default_factory=dict)
-    refused: List[str] = field(default_factory=list)
 
     def weight(self, experiment_id: Any) -> int:
         """The event rows the experiment is expected to read at most.
 
         One for each assigned user and each event name its metrics read, and
         one more for each user when it reads the legacy events. (It always
-        reads at least one of the two.)
+        reads at least one of the two.) None for an experiment
+        ``computed_alone``, whose rows are not read here: it is a part of its
+        own whatever its weight.
         """
         experiment = self.experiments.get(str(experiment_id))
-        if experiment is None:
+        if experiment is None or computed_alone(experiment):
             return 0
         reads = len(_event_names(experiment)) + (1 if _reads_legacy(experiment) else 0)
         return reads * self.users.get(str(experiment_id), 0)
 
 
-def _analysable(experiment: Experiment) -> bool:
-    """Whether every metric of the experiment is one the results analyse: a
-    mean or a proportion (what ``metric_kinds.analysed_as_mean`` answers)."""
+def _plain(experiment: Experiment) -> bool:
+    """Whether every metric of the experiment is a mean or a proportion
+    (``known_kind``), which the batched reads compute. An experiment with any
+    other metric (retention, a kind this version does not compute, a lost
+    definition: #2599) is computed alone, by ``AnalysisService``, which
+    answers each such metric in its own entry; none of its events is read
+    here."""
     return all(
         known_kind(metric) in (MEAN, PROPORTION)
         for metric in experiment.metric_definitions or []
@@ -228,13 +233,21 @@ def _event_names(experiment: Experiment) -> Set[str]:
     return {events.event_name for events in _metric_events(experiment)}
 
 
+def _windowed(metric: Any) -> bool:
+    """Whether the metric has a window (``event_matching.windowed``: a
+    conversion window, a delay or a lookback); a lookback with no end to place
+    it at counts, for ``AnalysisService`` answers it in its own entry."""
+    try:
+        return windowed(metric_events(metric))
+    except MetricKindRefused:
+        return True
+
+
 def has_window(experiment: Experiment) -> bool:
-    """Whether one of the experiment's metrics has a conversion window: its
-    results are computed by ``AnalysisService``, in a part of its own."""
-    return any(
-        windowed(metric_events(metric))
-        for metric in experiment.metric_definitions or []
-    )
+    """Whether one of the experiment's metrics has a conversion window, a
+    delay or a lookback (#1934, #2599): its results are computed by
+    ``AnalysisService``, in a part of its own."""
+    return any(_windowed(metric) for metric in experiment.metric_definitions or [])
 
 
 def has_criteria(experiment: Experiment) -> bool:
@@ -245,12 +258,17 @@ def has_criteria(experiment: Experiment) -> bool:
 
 def computed_alone(experiment: Experiment) -> bool:
     """Whether the experiment's results are computed by ``AnalysisService``,
-    in a part of its own: it has a conversion window, or it has decision
-    criteria and sequential testing on, whose decision reads the sequential
-    analysis that the batched reads do not compute."""
-    return has_window(experiment) or (
-        has_criteria(experiment)
-        and bool(getattr(experiment, "sequential_testing_enabled", False))
+    in a part of its own: a metric of it is not a mean or a proportion
+    (``_plain``), it has a window, or it has decision criteria and sequential
+    testing on, whose decision reads the sequential analysis that the batched
+    reads do not compute."""
+    return (
+        not _plain(experiment)
+        or has_window(experiment)
+        or (
+            has_criteria(experiment)
+            and bool(getattr(experiment, "sequential_testing_enabled", False))
+        )
     )
 
 
@@ -435,13 +453,9 @@ def load_group(db: Session, experiment_ids: Sequence[UUID]) -> GroupReads:
         .all()
     )
     # Each experiment's metrics are classified before any of their events is
-    # read: one with a kind the results do not analyse is set aside.
-    refused = [e for e in experiments if not _analysable(e)]
-    experiments = [e for e in experiments if e not in refused]
-    reads = GroupReads(
-        experiments={str(e.id): e for e in experiments},
-        refused=[str(e.id) for e in refused],
-    )
+    # read: one with a metric that is not a mean or a proportion is computed
+    # alone (computed_alone), and nothing of it is read here.
+    reads = GroupReads(experiments={str(e.id): e for e in experiments})
     if not reads.experiments:
         return reads
     ids = [experiment.id for experiment in experiments]
@@ -670,19 +684,13 @@ def _compute_group(
 ) -> None:
     """Add one group's results to ``results``.
 
-    An experiment ``load_group`` set aside (``GroupReads.refused``) has None,
-    with nothing of it read.  Only ``ValueError`` is caught (that experiment's
-    results are None).  A
+    Only ``ValueError`` is caught (that experiment's results are None).  A
     ``KeyError`` from ``EventRows.of`` is deliberately not: the keys asked for
     and the rows read come from the same ``metric_definitions`` in one
     session, so one is a defect, and it fails the whole export rather than one
     experiment.
     """
     reads = load_group(db, ids)
-    for key in reads.refused:
-        logger.info("Export: no results for experiment %s: %s", key, KIND_NOT_ANALYSED)
-        results[key] = None
-    ids = [i for i in ids if str(i) not in reads.refused]
     for part in sub_groups(reads, ids):
         # The last part's rows and counts go before the next part's are read.
         reads.rows = EventRows()

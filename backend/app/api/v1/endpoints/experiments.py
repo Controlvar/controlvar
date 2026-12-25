@@ -134,7 +134,14 @@ from backend.app.services.experiment_service import (
     record_end_date,
     unarchive_refusal,
 )
-from backend.app.services.metric_kinds import MetricKindRefused, analysed_as_mean
+from backend.app.services.metric_definition import definition_lost
+from backend.app.services.metric_kinds import (
+    MEAN,
+    PROPORTION,
+    MetricKindRefused,
+    analysed_as_share,
+    known_kind,
+)
 from backend.app.services.power_calculator_service import (
     SAMPLE_SIZE_NOT_FINITE_MESSAGE,
     TREATMENT_RATE_CEILING_MESSAGE,
@@ -629,6 +636,75 @@ def _refuse_guardrail_on_bandit_update(
         raise _guardrail_on_bandit(["optimization_type"])
 
 
+#: The 422 for a bandit whose lead metric the bandit does not optimise
+#: (#2599): it allocates by a conversion or a mean, never by retention.
+BANDIT_LEAD_KIND_REFUSED = (
+    "A bandit experiment's lead metric cannot be a retention metric: the "
+    "bandit allocates by a conversion, revenue, count, duration or custom "
+    "metric."
+)
+
+
+def _bandit_lead_refusal(loc: List[Any]) -> HTTPException:
+    """The 422 for a bandit's lead metric it cannot optimise, at *loc*."""
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail=[
+            {
+                "loc": ["body", *loc],
+                "msg": BANDIT_LEAD_KIND_REFUSED,
+                "type": "value_error",
+            }
+        ],
+    )
+
+
+def _bandit_lead_position(optimization_type: Any, metrics: Any) -> Optional[int]:
+    """The position in *metrics* of the lead metric when the experiment is a
+    bandit and the bandit cannot optimise its lead (``known_kind`` neither a
+    proportion nor a mean: retention, #2599), else None."""
+    if not _is_bandit(optimization_type):
+        return None
+    listed = list(metrics or [])
+    lead = AnalysisService.lead_metric(SimpleNamespace(metric_definitions=listed))
+    if lead is None or known_kind(lead) in (PROPORTION, MEAN):
+        return None
+    return next(i for i, metric in enumerate(listed) if metric is lead)
+
+
+def _refuse_bandit_lead_create(experiment_in: ExperimentCreate) -> None:
+    """Refuse a new bandit whose lead metric it cannot optimise: 422 at that
+    metric's ``metric_type``."""
+    position = _bandit_lead_position(
+        experiment_in.optimization_type, experiment_in.metrics
+    )
+    if position is not None:
+        raise _bandit_lead_refusal(["metrics", position, "metric_type"])
+
+
+def _refuse_bandit_lead_update(
+    experiment: Experiment, experiment_in: ExperimentUpdate, fields_sent
+) -> None:
+    """Refuse an update whose result is a bandit with a lead metric it cannot
+    optimise: at the lead's ``metric_type`` when the request sent the
+    metrics, else at ``optimization_type``. Only a request that sends
+    ``metrics`` or ``optimization_type`` is judged (both are in
+    ``FIXED_AFTER_DRAFT``)."""
+    if not fields_sent & {"metrics", "optimization_type"}:
+        return
+    if "optimization_type" in fields_sent:
+        optimization_type = experiment_in.optimization_type
+    else:
+        optimization_type = experiment.optimization_type
+    sent = "metrics" in fields_sent and experiment_in.metrics is not None
+    metrics = experiment_in.metrics if sent else experiment.metric_definitions
+    position = _bandit_lead_position(optimization_type, metrics)
+    if position is None:
+        return
+    loc = ["metrics", position, "metric_type"] if sent else ["optimization_type"]
+    raise _bandit_lead_refusal(loc)
+
+
 #: The 422 for decision criteria on a bandit experiment (#2598): the results
 #: of a bandit are not decided from criteria.
 DECISION_CRITERIA_ON_BANDIT = (
@@ -641,7 +717,16 @@ DECISION_CRITERIA_ON_BANDIT = (
 DECISION_CRITERIA_FOR_THE_LEAD = (
     "decision_criteria cannot be read with this experiment's lead metric: an "
     "absolute target_effect.value is a share of users when the lead metric is "
-    "a conversion metric, at most 1 (0.02 is 2 percentage points)."
+    "a conversion or retention metric, at most 1 (0.02 is 2 percentage points)."
+)
+#: The 422 for criteria whose lead metric the results do not decide from
+#: (#2599): a kind this version does not analyse, or a lost definition. On a
+#: create and a draft's PUT alike, at ``decision_criteria``, in the shape of
+#: every other criteria refusal.
+DECISION_CRITERIA_LEAD_NOT_DECIDED = (
+    "decision_criteria cannot be read with this experiment's lead metric: the "
+    "results do not decide from a metric of its kind, or from one whose "
+    "definition was lost."
 )
 
 
@@ -655,19 +740,23 @@ def _criteria_problem(
     (``DECISION_CRITERIA_FOR_THE_LEAD``). The schema has already held them to
     every other bound, so what is stored is what the results can read.
 
-    The lead is a proportion or a mean as ``metric_kinds.analysed_as_mean``
-    says (#2599); a lead of any other kind raises ``MetricKindRefused``,
-    which the app answers 422 on a create and on a draft's ``PUT`` alike."""
+    The lead is a share of users (a conversion or retention metric) or a mean
+    as ``metric_kinds.analysed_as_share`` says (#2599). A lead it refuses (a
+    kind the results do not decide from, or a lost definition) is
+    ``DECISION_CRITERIA_LEAD_NOT_DECIDED``: a refusal of the criteria, 422
+    on a create, on a draft's ``PUT`` and on the visual editor's design save
+    (``PATCH /api/v1/visual-editor/sessions/current/experiment``, which
+    reaches this through ``_apply_experiment_update``) alike, rather than a
+    view's sentence about what it analyses."""
     if _is_bandit(optimization_type):
         return DECISION_CRITERIA_ON_BANDIT
     lead = AnalysisService.lead_metric(
         SimpleNamespace(metric_definitions=list(metrics or []))
     )
     try:
-        parse_criteria(
-            criteria,
-            proportion_lead=(lead is not None and not analysed_as_mean(lead)),
-        )
+        parse_criteria(criteria, proportion_lead=analysed_as_share(lead))
+    except MetricKindRefused:
+        return DECISION_CRITERIA_LEAD_NOT_DECIDED
     except CriteriaUnreadable:
         return DECISION_CRITERIA_FOR_THE_LEAD
     return None
@@ -1153,8 +1242,10 @@ async def create_experiment(
 
     _reject_unroutable_split_url(getattr(experiment_in, "experiment_type", None))
 
-    # A bandit has no metric guardrail (#2218).
+    # A bandit has no metric guardrail (#2218), and optimises a lead metric
+    # it can count (#2599).
     _refuse_guardrail_on_bandit_create(experiment_in)
+    _refuse_bandit_lead_create(experiment_in)
 
     # Nor decision criteria, and the criteria can be read with the lead
     # metric (#2598).
@@ -1742,6 +1833,7 @@ async def _apply_experiment_update(
         # `optimization_type` was refused above (FIXED_AFTER_DRAFT), so this
         # answers on a draft only.
         _refuse_guardrail_on_bandit_update(db, experiment, experiment_in, fields_sent)
+        _refuse_bandit_lead_update(experiment, experiment_in, fields_sent)
 
         # Nor decision criteria, and the criteria can be read with the lead
         # metric, on the result too (#2598). Outside draft it judges nothing:
@@ -2146,6 +2238,12 @@ async def start_experiment(
                 detail="Experiment must have at least one metric defined",
             )
 
+        # A metric whose definition an older release lost has no event to
+        # count (#2599): 422 with unavailable_reason metric_definition_lost
+        # (the app's handler), until the metric is edited again.
+        if any(definition_lost(m) for m in experiment.metric_definitions):
+            raise MetricKindRefused.lost()
+
         # A split URL experiment whose configuration cannot split (#393).
         # Here, before the service: a check the service fails raises
         # ValueError, which the except below turns into a 500.
@@ -2193,8 +2291,9 @@ async def start_experiment(
         await results_endpoints.clear_cached_results(experiment_id)
 
         return ExperimentResponse.model_validate(started_experiment)
-    except HTTPException:
-        # Let deliberate 4xx responses through instead of wrapping them in a 500.
+    except (HTTPException, MetricKindRefused):
+        # Let deliberate 4xx responses through instead of wrapping them in a
+        # 500 (MetricKindRefused is the app handler's 422).
         raise
     except Exception as e:
         raise unexpected_failure(

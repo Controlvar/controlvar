@@ -47,6 +47,7 @@ from backend.app.models.experiment import (
 from backend.app.models.guardrail import Guardrail
 from backend.app.models.segment import Segment, SegmentMember, SegmentStatus
 from backend.app.services import experiment_guardrails
+from backend.app.services import metric_definition as md
 from backend.app.services import metric_kinds as mk
 from backend.app.services.guardrail_check import (
     CHECK_FAILED,
@@ -78,7 +79,16 @@ CONTROL = {
     "custom": 35.0 / USERS,
 }
 KIND = {t: ("proportion" if t == "conversion" else "mean") for t in CONTROL}
-REFUSED = ("ratio", "funnel", "retention", "mystery")
+#: Kinds no row of this version holds (a later version's, or none): read as
+#: the name. A retention metric and a lost definition are stored for real
+#: (``test_every_route_answers_or_refuses_a_stored_retention_metric``,
+#: ``test_every_route_answers_a_lost_definition_with_its_reason``).
+REFUSED = ("ratio", "funnel", "mystery")
+#: The routes that answer every metric of an experiment in one document: a
+#: metric they cannot analyse answers its own entry, the rest are answered
+#: (#2599, per metric). Every other route answers for one metric, or compares
+#: a mean or a proportion, and refuses with 422.
+PER_METRIC = ("results", "experiment results (MCP)")
 
 
 class _SharedSession:
@@ -398,6 +408,109 @@ def _read_as(monkeypatch, metric_id, name):
     monkeypatch.setattr(mk, "stored_type_name", stored)
 
 
+def _every_route_refuses(client, exp, pair, segment_id, reason, computes=()):
+    """Each route on an experiment whose one metric is refused with *reason*:
+    the per-metric routes answer 200 with that metric's entry carrying it (or,
+    for a kind in *computes*, compute it); the export lists the rows with no
+    results and the reason; the interaction pair answers
+    ``not_a_proportion_metric``; every other route answers 422 with *reason*.
+    Never a 500."""
+    for route, (path, params) in _routes(exp, pair, segment_id).items():
+        response = client.get(path, params=params)
+        body = response.json()
+        if route == "interaction pair":
+            assert response.status_code == 200, response.text
+            reasons = {r["unavailable_reason"] for r in _own_rows(body, exp)}
+            assert reasons == {"not_a_proportion_metric"}, (reason, body)
+        elif route in PER_METRIC:
+            assert response.status_code == 200, (route, response.text)
+            (entry,) = body["metrics"]
+            if route in computes:
+                assert entry["unavailable_reason"] is None, entry
+                assert entry["variants"], entry
+            else:
+                assert entry["unavailable_reason"] == reason, entry
+                assert entry["variants"] == [], entry
+                assert not entry["has_significant_result"], entry
+        elif route in ("export variants", "export report"):
+            assert response.status_code == 200, response.text
+            rows = (
+                body["variants"]
+                if route == "export report"
+                else [r for r in body if r["experiment_id"] == str(exp.id)]
+            )
+            if route in computes:
+                assert rows and all(r["conversions"] is not None for r in rows)
+            else:
+                assert rows and all(r["conversions"] is None for r in rows), rows
+                if route == "export variants":
+                    assert {r["unavailable_reason"] for r in rows} == {reason}
+        else:
+            assert response.status_code == 422, (route, reason, response.text)
+            assert body["unavailable_reason"] == expected_refusal(route, reason), (
+                route,
+                body,
+            )
+
+
+def expected_refusal(route, reason):
+    """A retention metric is a kind every route but the per-metric ones and
+    the export refuses as one it does not analyse."""
+    return "metric_kind_not_analysed" if reason == "retention" else reason
+
+
+@pytest.mark.regression
+def test_every_route_answers_or_refuses_a_stored_retention_metric(
+    admin_client, db_session, conversion_world
+):
+    """A retention metric stored as this version stores one (a conversion
+    with its kind, a delay and a window, the placeholder from its own id and
+    its event in its definition): the results, their MCP route and the export
+    compute it as a share of users; every other route refuses it."""
+    exp, pair, segment_id = conversion_world
+    metric = exp.metric_definitions[0]
+    metric.kind, metric.definition = "retention", {"event_name": "purchase"}
+    metric.delay_hours, metric.conversion_window_hours = 1, 1
+    metric.event_name = md.placeholder(metric.id)
+    db_session.commit()
+    computes = (
+        "results",
+        "experiment results (MCP)",
+        "export variants",
+        "export report",
+    )
+    _every_route_refuses(
+        admin_client, exp, pair, segment_id, "retention", computes=computes
+    )
+    results = admin_client.get(
+        f"/api/v1/results/{exp.id}", params={"use_cache": "false"}
+    ).json()
+    (entry,) = results["metrics"]
+    assert (entry["metric_type"], entry["analysis"]) == ("retention", "proportion")
+
+
+@pytest.mark.regression
+def test_every_route_answers_a_lost_definition_with_its_reason(
+    admin_client, db_session, conversion_world
+):
+    """A placeholder whose definition an older version dropped: the results
+    answer it in its own entry, the export says why its rows are empty, and
+    every other route refuses it with ``metric_definition_lost``."""
+    exp, pair, segment_id = conversion_world
+    metric = exp.metric_definitions[0]
+    metric.event_name = md.placeholder(uuid.uuid4())
+    db_session.commit()
+    _every_route_refuses(admin_client, exp, pair, segment_id, "metric_definition_lost")
+    # The primary metric decides nothing: never a ship or a keep.
+    summary = admin_client.get(
+        f"/api/v1/results/{exp.id}", params={"use_cache": "false"}
+    ).json()["summary"]
+    assert (summary["recommendation"], summary["has_winner"]) == (
+        "INCONCLUSIVE",
+        False,
+    )
+
+
 @pytest.mark.parametrize("name", REFUSED)
 def test_every_route_refuses_a_kind_it_does_not_analyse(
     admin_client,
@@ -410,25 +523,9 @@ def test_every_route_refuses_a_kind_it_does_not_analyse(
 ):
     exp, pair, segment_id = conversion_world
     _read_as(monkeypatch, exp.metric_definitions[0].id, name)
-    for route, (path, params) in _routes(exp, pair, segment_id).items():
-        response = admin_client.get(path, params=params)
-        body = response.json()
-        if route == "interaction pair":
-            assert response.status_code == 200, response.text
-            reasons = {r["unavailable_reason"] for r in _own_rows(body, exp)}
-            assert reasons == {"not_a_proportion_metric"}, (name, body)
-        elif route == "export variants":
-            assert response.status_code == 200, response.text
-            rows = [r for r in body if r["experiment_id"] == str(exp.id)]
-            assert rows and all(r["conversions"] is None for r in rows), rows
-        elif route == "export report":
-            assert response.status_code == 200, response.text
-            assert body["variants"] and all(
-                r["conversions"] is None for r in body["variants"]
-            ), body
-        else:
-            assert response.status_code == 422, (route, name, response.text)
-            assert body["unavailable_reason"] == "metric_kind_not_analysed", body
+    _every_route_refuses(
+        admin_client, exp, pair, segment_id, "metric_kind_not_analysed"
+    )
     caplog.clear()
     experiment_guardrails.run_guardrail_pass(db_session, datetime.now(timezone.utc))
     row = (

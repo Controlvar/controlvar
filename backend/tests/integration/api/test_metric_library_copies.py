@@ -22,7 +22,8 @@ On PostgreSQL through the real routes, with the results cache in a real Redis
            ``lower_is_better`` change.
 * Fits     on the database: each copied text column of ``library_metrics`` is
            no longer than ``metrics``' column, the type check's values are
-           ``MetricType``'s, and the two window checks print the same.
+           the labels ``MetricType``'s values are stored as (retention as a
+           conversion, #2599), and the two window checks print the same.
 """
 
 from __future__ import annotations
@@ -46,6 +47,7 @@ from backend.app.models.experiment import Experiment, ExperimentStatus
 from backend.app.models.library_metric import LibraryMetric
 from backend.app.schemas.experiment import MetricType
 from backend.app.schemas.library_metric import COPIED_FIELDS
+from backend.app.services.metric_definition import PUBLIC_TYPES
 from backend.tests.integration.api import test_unfiltered_results_pinned as pinned
 
 # The Redis the results cache uses, database 15, emptied; a run that requires
@@ -456,7 +458,11 @@ def test_every_library_value_fits_a_metric_s_column(db_session):
     for field in ("name", "event_name"):
         assert library[field] is not None and library[field] <= metrics[field], field
     type_check = _check(db_session, "library_metrics", "check_library_metric_type")
-    assert set(re.findall(r"'([a-z_]+)'", type_check)) == {m.value for m in MetricType}
+    # The labels the public types are stored as: retention is a conversion
+    # with its kind (#2599), so the stored labels are the types but retention.
+    stored = {label.value for label, _ in PUBLIC_TYPES.values()}
+    assert stored == {m.value for m in MetricType} - {"retention"}
+    assert set(re.findall(r"'([a-z_]+)'", type_check)) == stored
     # The labels of the enum metrics.metric_type is stored as, wherever it lives.
     labels = db_session.execute(
         text(
@@ -469,7 +475,7 @@ def test_every_library_value_fits_a_metric_s_column(db_session):
         ),
         {"s": SCHEMA},
     ).scalars()
-    assert {label.lower() for label in labels} == {m.value for m in MetricType}
+    assert {label.lower() for label in labels} == stored
     window = _check(db_session, "metrics", "check_metric_conversion_window")
     assert "8760" in window
     assert (

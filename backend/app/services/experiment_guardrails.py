@@ -95,13 +95,10 @@ from backend.app.services.mean_arms import prepare_mean_arms
 from backend.app.services.metric_kinds import (
     MEAN,
     analysed_as_mean,
-    kind_of_type,
+    known_kind,
     single_event_name,
 )
-from backend.app.services.sufficient_stats_analysis import (
-    BinomialVariant,
-    metric_type_name,
-)
+from backend.app.services.sufficient_stats_analysis import BinomialVariant
 
 logger = logging.getLogger(__name__)
 
@@ -336,7 +333,7 @@ def alert_text(
     experiment_name: str,
     metric_name: str,
     event_name: str,
-    metric_type: str,
+    kind: Optional[str],
     state: str,
     reason: Optional[str],
     reading: Optional[Mapping[str, Any]],
@@ -344,7 +341,11 @@ def alert_text(
     min_users: int,
     action_result: Optional[str],
 ) -> str:
-    """The alert for one guardrail check, as Slack and the webhook show it."""
+    """The alert for one guardrail check, as Slack and the webhook show it.
+
+    ``kind`` is how the metric is analysed (``metric_kinds.known_kind``), not
+    its stored label: a metric stored under an existing label with a kind of
+    its own (#2599) is described by its kind."""
     if state == BREACHED:
         reading = reading or {}
         breached = next(
@@ -370,9 +371,8 @@ def alert_text(
             f"“{experiment_name}”: "
             + _not_measured_sentence(reason, reading, event_name, min_users)
         )
-    # A reading exists only for a metric the check classified (``measure``),
-    # so the type is one ``kind_of_type`` knows.
-    if reading and kind_of_type(metric_type) == MEAN:
+    # A reading exists only for a metric the check classified (``measure``).
+    if reading and kind == MEAN:
         text_ += (
             " Users, and the largest single user's share of the group's total: "
             + ", ".join(
@@ -793,7 +793,7 @@ def _record(
                 experiment_name=experiment.name,
                 metric_name=metric.name,
                 event_name=single_event_name(metric),
-                metric_type=metric_type_name(metric),
+                kind=known_kind(metric),
                 state=state,
                 reason=reason,
                 reading=reading,

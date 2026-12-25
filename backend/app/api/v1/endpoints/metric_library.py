@@ -185,6 +185,8 @@ def create_library_metric(
         row = library.create_library_metric(db, data)
     except library.LibraryMetricNameTaken:
         raise _name_taken() from None
+    except library.LibraryMetricRefused as refused:
+        raise _unprocessable(("body", refused.field), refused.message) from None
     answer = LibraryMetricResponse(**library.as_answer(row, 0))
     _record(
         db,
@@ -287,6 +289,8 @@ def update_library_metric(
         changed = library.update_library_metric(db, row, data)
     except library.LibraryMetricNameTaken:
         raise _name_taken() from None
+    except library.LibraryMetricRefused as refused:
+        raise _unprocessable(("body", refused.field), refused.message) from None
     answer = _answer(db, row)
     if changed:
         old, new = audit_changes(before, audit_snapshot(EntityType.LIBRARY_METRIC, row))

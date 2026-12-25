@@ -185,6 +185,17 @@ import numpy as np
 #: ``is_at_risk``, ``recommendation``) and ``at_risk`` of an experiment whose
 #: end date has passed stop moving at it.  The live results stream's
 #: ``days_running`` counts the same days.  Every other answer is 1.25.0's.
+#: 1.27.0 (#2599): a metric's delay and lookback windows, and retention
+#: metrics: a metric with a delay counts a user's events from that many hours
+#: after the assignment, one with a lookback only those in that many hours
+#: before the experiment's counting stopped, and a retention metric is a share
+#: of the users whose window has closed.  The results answer per metric: a
+#: metric they cannot analyse (a kind this version does not know, a lost
+#: definition, a window with no end to place it at) answers its own entry with
+#: ``unavailable_reason`` and no variants, where the whole answer was refused.
+#: Each metric result gains its delay and its lookback, in hours (null for
+#: none); a metric with neither, on an experiment holding only such metrics,
+#: is answered as 1.26.0 answered it, every number included.
 #:
 #: The rule: an engine-changing PR bumps ``ENGINE_VERSION`` to the next minor
 #: and appends it to ``RELEASED_ENGINE_VERSIONS`` ("frozen on main", in
@@ -196,7 +207,7 @@ import numpy as np
 #: path stamping ``engine_version`` returns, caches or persists: results and
 #: its snapshots, Bayesian, CUPED, sequential, and the bandit's state, history
 #: and status.  A revert of an engine-changing PR bumps again.
-ENGINE_VERSION: str = "1.26.0"
+ENGINE_VERSION: str = "1.27.0"
 
 #: Mask that keeps the derived seed inside the signed 64-bit range.
 _SEED_MASK = (1 << 63) - 1

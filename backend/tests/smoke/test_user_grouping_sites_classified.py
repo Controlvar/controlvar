@@ -71,6 +71,9 @@ INVENTORY: Dict[str, str] = {
     _A + "event_counts": RESOLVED_AT_WRITE,
     _A + "value_totals": RESOLVED_AT_WRITE,
     _A + "_assignment_count": PER_ROW,
+    # A retention metric's users: the assignment rows whose window has closed
+    # (#2599), counted as _assignment_count counts them.
+    _A + "_closed_window_count": PER_ROW,
     _A + "_experiment_totals": PER_ROW,
     _A + "_daily_entries": PER_ROW,
     _A + "_bayesian_observations": PER_ROW,
@@ -134,7 +137,8 @@ BY_HAND = {
 
 #: Per class, at this base, in both profiles (modules/backend/app has none).
 COUNTS = {
-    PER_ROW: 20,
+    # 21 with a retention metric's closed-window count (#2599).
+    PER_ROW: 21,
     RESOLVED_AT_WRITE: 10,
     RESOLVED_IN_CODE: 9,
     NOT_ROUTED: 3,

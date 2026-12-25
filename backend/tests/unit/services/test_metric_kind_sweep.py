@@ -1,17 +1,21 @@
 """Every site that decides how a metric is analysed, run with each kind
 (#2599): the sweep's site half.
 
-No stored metric is a ratio, a funnel or a retention metric yet (nothing can
-store one before the columns that hold a kind are read), so each site is run
-here on in-memory objects, with what the site would do next replaced by a
-stand-in that says which branch it reached. Each kind comes in two shapes:
+Each site is run here on in-memory objects, with what the site would do next
+replaced by a stand-in that says which branch it reached. Each kind comes in
+two shapes:
 
 * ``name``: ``metric_type`` is the kind's own name (``"ratio"``);
-* ``label``: ``metric_type`` is the existing label the metric will be stored
-  under (``count`` for a ratio, ``conversion`` for a funnel and a retention
-  metric), and the classification reads the kind
-  (``metric_kinds.stored_type_name`` returns it). A site that decides from
-  the label instead of from ``analysis_kind`` takes the label's branch here.
+* ``label``: as a row stores it (#2599, ``metric_definition``): the existing
+  label (``count`` for a ratio, ``conversion`` for a funnel and a retention
+  metric) and the kind in ``kind``. A site that decides from the label
+  instead of from ``analysis_kind`` takes the label's branch here.
+
+Two more are not kinds but what P1 lets a row hold: ``delayed``, a
+conversion metric with a delay (``kind`` null, its event in its definition
+behind the placeholder), which every site reaches as a proportion; and
+``lost``, a placeholder whose definition an older release dropped, which
+every site refuses (``metric_definition_lost``).
 
 For each site:
 
@@ -20,7 +24,10 @@ For each site:
 * a ratio, a funnel, a retention metric and a type in no kind raise
   ``MetricKindRefused`` (or get the site's own refusal, where it has one),
   before any of their events is read: never the proportion branch, never the
-  mean branch, never the accessor (``analysis_event_name``) for them.
+  mean branch, never the accessor (``analysis_event_name``) for them. The
+  results compute a retention metric (as a share of users), and the decision
+  criteria read one as a share; both answer every other refused metric in
+  its own entry or with their own reason.
 
 The other half, every route on the kinds a database can hold, is
 ``backend/tests/integration/api/test_metric_kind_route_sweep.py``. The change
@@ -56,6 +63,12 @@ from backend.app.services import interaction_analysis as ia
 from backend.app.services import interaction_detection_service as interactions
 from backend.app.services import metric_kinds as mk
 from backend.app.services import results_streaming_service as streaming
+from backend.app.services.metric_definition import (
+    definition_lost,
+    placeholder,
+    public_event,
+    public_type,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -67,6 +80,8 @@ TYPE_OF = {
     "funnel": "funnel",
     "retention": "retention",
     "unknown": "mystery",
+    "delayed": "conversion",
+    "lost": "conversion",
 }
 #: The existing label each kind is stored under in the ``label`` shape.
 LABEL_OF = {
@@ -76,7 +91,12 @@ LABEL_OF = {
     "funnel": "conversion",
     "retention": "conversion",
     "unknown": "conversion",
+    "delayed": "conversion",
+    "lost": "conversion",
 }
+#: The kind a row stores in the ``label`` shape (null: its label's).
+KIND_OF = {"ratio": "ratio", "funnel": "funnel", "retention": "retention"}
+KIND_OF["unknown"] = "mystery"
 SHAPES = ("name", "label")
 
 
@@ -98,20 +118,32 @@ def _reach(branch: str) -> Callable[..., Any]:
 
 def _metric(kind: str, shape: str = "name", **fields: Any) -> SimpleNamespace:
     """A metric of ``kind`` in ``shape``. ``built_as`` is the test's own record
-    of the kind; ``classified_as`` is what the classification reads."""
+    of the kind. A retention metric has its delay and window; a delayed one
+    and a lost one store the placeholder, the delayed one with its event in
+    its definition."""
+    metric_id = uuid.uuid4()
     values: Dict[str, Any] = {
-        "id": uuid.uuid4(),
+        "id": metric_id,
         "name": f"{kind} metric",
         "built_as": kind,
-        "classified_as": TYPE_OF[kind],
         "metric_type": TYPE_OF[kind] if shape == "name" else LABEL_OF[kind],
+        "kind": KIND_OF.get(kind) if shape == "label" else None,
+        "definition": None,
         "event_name": f"{kind}_event",
         "conversion_window_hours": None,
+        "delay_hours": None,
+        "lookback_hours": None,
         "is_primary": True,
         "lower_is_better": False,
         "minimum_sample_size": 100,
         "expected_effect": None,
     }
+    if kind == "retention":
+        values.update(delay_hours=24, conversion_window_hours=24)
+    if kind in ("delayed", "lost"):
+        values["event_name"] = placeholder(metric_id)
+    if kind == "delayed":
+        values.update(delay_hours=24, definition={"event_name": "delayed_event"})
     values.update(fields)
     return SimpleNamespace(**values)
 
@@ -141,7 +173,10 @@ def _experiment(*metrics: Any, **fields: Any) -> SimpleNamespace:
         "decision_criteria": None,
     }
     values.update(fields)
-    return SimpleNamespace(**values)
+    experiment = SimpleNamespace(**values)
+    for metric in metrics:
+        metric.experiment = experiment
+    return experiment
 
 
 def _db_returning(experiment: Any) -> MagicMock:
@@ -189,40 +224,28 @@ def events_read(monkeypatch) -> List[str]:
     return read
 
 
-@pytest.fixture
-def classified(monkeypatch) -> None:
-    """The classification reads ``classified_as`` (the kind), whatever label
-    ``metric_type`` holds: the ``label`` shape."""
-    original = mk.stored_type_name
-
-    def stored(metric: Any) -> Any:
-        if isinstance(metric, SimpleNamespace) and hasattr(metric, "classified_as"):
-            return metric.classified_as
-        return original(metric)
-
-    monkeypatch.setattr(mk, "stored_type_name", stored)
-
-
 # ---------------------------------------------------------------------------
 # One harness per site: run it with a metric, return the branch it reached.
 # ---------------------------------------------------------------------------
 
 
 def results_service(metric, monkeypatch) -> str:
-    """AnalysisService.get_experiment_results: mean, else proportion."""
+    """AnalysisService.get_experiment_results' per-metric dispatch
+    (``_results_plan``, then ``_metric_result``): a mean's branch, a
+    proportion's (a retention metric's too, with its own counts), or the
+    metric's own entry with its ``unavailable_reason``, which is answered
+    here as the refusal it carries (the results never raise it)."""
     experiment = _experiment(metric)
     service = analysis.AnalysisService(MagicMock())
-    monkeypatch.setattr(service, "_load_experiment", lambda _id: experiment)
-    monkeypatch.setattr(
-        service,
-        "calculate_metric_results",
-        lambda *a, **k: {"variant_results": []},
-    )
-    monkeypatch.setattr(service, "calculate_experiment_summary", lambda e: {})
     monkeypatch.setattr(analysis, "binomial_metric_result", _reach("proportion"))
     monkeypatch.setattr(service, "_per_user_mean_result", _reach("mean"))
-    service.get_experiment_results(experiment.id, include_bayesian=False)
-    return "nothing"
+    at = datetime.now(timezone.utc)
+    plan = service._results_plan(metric, at)
+    entry = service._metric_result(
+        experiment, metric, {"variant_results": []}, plan, 0.05, "none", at
+    )
+    assert entry["variants"] == [] and "analysis" not in entry, entry
+    raise mk.MetricKindRefused(None, entry["unavailable_reason"])
 
 
 def decision_lead(metric, monkeypatch) -> str:
@@ -231,7 +254,7 @@ def decision_lead(metric, monkeypatch) -> str:
     also ends in the fixed reason."""
     seen: List[bool] = []
     refusals: List[mk.MetricKindRefused] = []
-    original = analysis.analysed_as_mean
+    original = analysis.analysed_as_share
 
     def parse(raw, *, proportion_lead):
         seen.append(proportion_lead)
@@ -247,7 +270,7 @@ def decision_lead(metric, monkeypatch) -> str:
     service = analysis.AnalysisService(MagicMock())
     monkeypatch.setattr(service, "lead_metric", lambda e: metric)
     monkeypatch.setattr(analysis, "parse_criteria", parse)
-    monkeypatch.setattr(analysis, "analysed_as_mean", classify)
+    monkeypatch.setattr(analysis, "analysed_as_share", classify)
     answer = service._decided(
         _experiment(metric),
         {"lead": "x"},
@@ -278,8 +301,11 @@ def criteria_lead(metric, monkeypatch) -> str:
         raise Reached("proportion" if proportion_lead else "mean")
 
     monkeypatch.setattr(experiments_route, "parse_criteria", parse)
-    experiments_route._criteria_problem({"min_runtime_days": 7}, "fixed", [metric])
-    return "nothing"
+    problem = experiments_route._criteria_problem(
+        {"min_runtime_days": 7}, "fixed", [metric]
+    )
+    assert problem == experiments_route.DECISION_CRITERIA_LEAD_NOT_DECIDED, problem
+    return "reason"
 
 
 def daily_results(metric, monkeypatch) -> str:
@@ -308,7 +334,9 @@ def choice_of_test(metric, monkeypatch) -> str:
     is classified before the size is looked at. It takes a type name, so it
     is given the name the classification reads in either shape."""
     service = analysis.AnalysisService(MagicMock())
-    name = mk.stored_type_name(metric)
+    name = public_type(metric)
+    if definition_lost(metric):
+        raise mk.MetricKindRefused.lost()
     chosen = service.select_statistical_test(name, 10, 10)
     large = service.select_statistical_test(name, 100, 100)
     assert chosen == "fisher_exact"
@@ -549,9 +577,11 @@ def mean_reader(metric, monkeypatch) -> str:
             SimpleNamespace(), _experiment(metric), metric, counts
         )
     except TypeError:
-        if metric.built_as == "proportion":
+        if metric.built_as in ("proportion", "delayed"):
             return "proportion"
-        raise mk.MetricKindRefused(None)
+        if metric.built_as == "lost":
+            raise mk.MetricKindRefused.lost() from None
+        raise mk.MetricKindRefused(None) from None
     return "nothing"
 
 
@@ -568,8 +598,10 @@ def interaction_pair(metric, monkeypatch) -> str:
 
 
 def export_group(metric, monkeypatch) -> str:
-    """results_batch.load_group: an experiment with a metric the results do
-    not analyse is set aside before anything of it is read."""
+    """results_batch.load_group: an experiment with a metric that is not a
+    plain mean or proportion is computed alone, by ``AnalysisService``, which
+    answers that metric in its own entry; nothing of it is weighed or read
+    with the group. A delayed metric is a window, computed alone too."""
     experiment = _experiment(metric)
     db = MagicMock()
     db.query.return_value.options.return_value.filter.return_value.all.return_value = [
@@ -577,10 +609,10 @@ def export_group(metric, monkeypatch) -> str:
     ]
     monkeypatch.setattr(results_batch, "experiment_totals", lambda *a: ({}, {}))
     reads = results_batch.load_group(db, [experiment.id])
-    if reads.refused == [str(experiment.id)]:
-        assert reads.experiments == {}
-        raise mk.MetricKindRefused(None)
     assert list(reads.experiments) == [str(experiment.id)]
+    if results_batch.computed_alone(experiment):
+        assert reads.weight(experiment.id) == 0
+        return "alone"
     return metric.built_as
 
 
@@ -591,14 +623,14 @@ def bandit_lead(metric, monkeypatch) -> str:
         analysis.AnalysisService, "lead_metric", staticmethod(lambda e: metric)
     )
     events = bandit.BanditScheduler._primary_metric_events(_experiment(metric))
-    assert events == event_matching.MetricEvents(metric.event_name, None)
+    assert events == event_matching.metric_events(metric)
     return metric.built_as
 
 
 def visual_goal(metric, monkeypatch) -> str:
     """schemas.visual.visual_write_problem: a goal matches a metric with one
     event; a ratio's or a funnel's, or a type in no kind, matches none."""
-    config = {"goals": [{"event_name": metric.event_name}]}
+    config = {"goals": [{"event_name": public_event(metric) or "lost_event"}]}
     problem = visual_schema.visual_write_problem("a_b", config, [], [metric])
     if problem is None:
         return "matched"
@@ -610,9 +642,19 @@ def visual_goal(metric, monkeypatch) -> str:
 #: the proportion branch, a mean the mean branch, every other kind is
 #: refused): "refused" is MetricKindRefused, "reason" the site's own refusal.
 SITES: Dict[str, Any] = {
-    "results": (results_service, {}),
-    "decision lead": (decision_lead, {}),
-    "criteria lead": (criteria_lead, {}),
+    # The results compute a retention metric as a share of users; every
+    # other refused metric answers its own entry (per metric, #2599).
+    "results": (results_service, {"retention": "proportion"}),
+    # The decision criteria read a retention lead as a share of users.
+    "decision lead": (decision_lead, {"retention": "proportion"}),
+    # A create or a draft's PUT refuses the criteria with its own reason.
+    "criteria lead": (
+        criteria_lead,
+        {
+            "retention": "proportion",
+            **dict.fromkeys(("ratio", "funnel", "unknown", "lost"), "reason"),
+        },
+    ),
     "daily": (daily_results, {}),
     "bayesian": (bayesian, {}),
     "choice of test": (choice_of_test, {}),
@@ -627,11 +669,18 @@ SITES: Dict[str, Any] = {
     "sequential": (sequential, {}),
     "cuped": (cuped, {}),
     "cuped slot": (cuped_slot, {}),
-    "cuped covariate": (cuped_covariate, {}),
+    "cuped covariate": (cuped_covariate, {"delayed": "delayed"}),
     "covariate values": (covariate_values, {}),
     "mean reader": (mean_reader, {}),
-    "export group": (export_group, {}),
-    "bandit lead": (bandit_lead, {}),
+    # Anything but a plain mean or proportion is computed alone (#2599): a
+    # kind or a lost definition, answered per metric, and a delay, a window.
+    "export group": (
+        export_group,
+        dict.fromkeys(
+            ("ratio", "funnel", "retention", "unknown", "lost", "delayed"), "alone"
+        ),
+    ),
+    "bandit lead": (bandit_lead, {"delayed": "delayed"}),
     # The overall estimate is a proportion's: a mean, a ratio, a funnel and
     # a retention metric get its reason; a type in no kind is refused.
     "balanced overall": (
@@ -642,27 +691,34 @@ SITES: Dict[str, Any] = {
     # in no kind included, is not_a_proportion_metric.
     "interaction pair": (
         interaction_pair,
-        dict.fromkeys(("mean", "ratio", "funnel", "retention", "unknown"), "reason"),
+        dict.fromkeys(
+            ("mean", "ratio", "funnel", "retention", "unknown", "lost"), "reason"
+        ),
     ),
-    # A goal names one event: a proportion, a mean and a retention metric have
-    # one; a ratio, a funnel and a type in no kind match no goal. Never an
-    # error.
+    # A goal names one event: a proportion, a mean, a retention metric and a
+    # delayed one have one (its public event); a ratio, a funnel, a type in no
+    # kind and a lost definition match no goal. Never an error.
     "visual goal": (
         visual_goal,
         {
             "proportion": "matched",
             "mean": "matched",
             "retention": "matched",
+            "delayed": "matched",
             "ratio": "no goal",
             "funnel": "no goal",
             "unknown": "no goal",
+            "lost": "no goal",
         },
     ),
 }
 
 
 def _expected(site: str, kind: str) -> str:
-    default = kind if kind in ("proportion", "mean") else "refused"
+    if kind == "delayed":
+        default = "proportion"
+    else:
+        default = kind if kind in ("proportion", "mean") else "refused"
     return SITES[site][1].get(kind, default)
 
 
@@ -672,7 +728,10 @@ def _run(site: str, metric: Any, monkeypatch) -> str:
     except Reached as reached:
         return reached.branch
     except mk.MetricKindRefused as refused:
-        assert refused.unavailable_reason == mk.KIND_NOT_ANALYSED
+        expected = (
+            mk.DEFINITION_LOST if metric.built_as == "lost" else mk.KIND_NOT_ANALYSED
+        )
+        assert refused.unavailable_reason == expected, refused.unavailable_reason
         return "refused"
 
 
@@ -680,7 +739,7 @@ def _run(site: str, metric: Any, monkeypatch) -> str:
 @pytest.mark.parametrize("kind", list(TYPE_OF))
 @pytest.mark.parametrize("site", list(SITES))
 def test_each_site_handles_its_kinds_and_refuses_the_rest(
-    site, kind, shape, monkeypatch, events_read, classified
+    site, kind, shape, monkeypatch, events_read
 ):
     metric = _metric(kind, shape)
     answer = _run(site, metric, monkeypatch)
@@ -692,6 +751,11 @@ def test_each_site_handles_its_kinds_and_refuses_the_rest(
 
 def test_the_label_shape_hides_the_kind_from_the_label():
     """The ``label`` shape is a real test: by its label alone a ratio reads
-    as a mean and a funnel or a retention metric as a proportion."""
+    as a mean and a funnel or a retention metric as a proportion; with its
+    stored kind it reads as its kind."""
     for kind, label in LABEL_OF.items():
-        assert mk.analysis_kind(_metric(kind, "label")) == mk.kind_of_type(label)
+        metric = _metric(kind, "label")
+        if kind in KIND_OF or kind == "lost":
+            assert mk.known_kind(metric) != mk.kind_of_type(label), kind
+        metric.kind, metric.definition = None, {"event_name": "x"}
+        assert mk.analysis_kind(metric) == mk.kind_of_type(label), kind

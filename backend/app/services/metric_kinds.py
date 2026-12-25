@@ -9,11 +9,25 @@ answers one of five kinds, each a disjoint set of type names
 * ``mean``: ``MEAN_METRIC_TYPES`` (``revenue``, ``count``, ``duration``,
   ``custom``), the mean per assigned user;
 * ``ratio``, ``funnel`` and ``retention``: named here so that every site has
-  to say what it does with them; no stored metric is one of them yet.
+  to say what it does with them. A metric of one of them stores an existing
+  ``metric_type`` label and its ``kind`` (``metric_definition``), and its
+  kind is what it is analysed as: a retention metric is stored as a
+  conversion with ``kind`` ``retention`` (#2599).
 
 A metric with no type, and no metric at all, is the legacy conversion events
 (``event_matching``): a proportion. Anything else is refused by default:
-``analysis_kind`` raises ``MetricKindRefused``, never answers a proportion.
+``analysis_kind`` raises ``MetricKindRefused``, never answers a proportion. So
+is a metric whose definition an earlier release lost
+(``metric_definition.definition_lost``), with its own reason.
+
+The results (``AnalysisService.get_experiment_results``, behind ``/results``,
+the export and the report) answer per metric: ``results_kind`` admits a
+proportion, a mean and a retention metric, and a metric it refuses answers in
+its own entry with the refusal's reason while every other metric is answered.
+Every other view answers for the lead metric or compares a mean or a
+proportion, and refuses with a 422. The decision criteria are read with
+``analysed_as_share``: a retention lead is a share of users, as a conversion
+lead is.
 
 Every site that compares a mean or a proportion asks ``analysed_as_mean``,
 which answers True or False for those two kinds and raises
@@ -48,6 +62,13 @@ from typing import Any, Dict, Optional, Tuple
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
+from backend.app.services.metric_definition import (
+    DEFINITION_LOST,
+    DEFINITION_LOST_SENTENCE,
+    definition_lost,
+    public_event,
+    stored_kind,
+)
 from backend.app.services.sufficient_stats_analysis import MEAN_METRIC_TYPES
 
 #: The kinds, in the order the results document them.
@@ -73,8 +94,27 @@ KIND_TYPES: Dict[str, Tuple[str, ...]] = {
 #: raises for them).
 MULTI_EVENT_KINDS: Tuple[str, ...] = (RATIO, FUNNEL)
 
+#: The kinds a row may store in ``kind`` (the others are its label's).
+STORED_KINDS: Tuple[str, ...] = (RATIO, FUNNEL, RETENTION)
+
+#: The kinds the results compute (``results_kind``).
+RESULTS_KINDS: Tuple[str, ...] = (PROPORTION, MEAN, RETENTION)
+
+#: The kinds whose decision criteria are a share of users
+#: (``analysed_as_share``): an absolute target is at most 1.
+SHARE_KINDS: Tuple[str, ...] = (PROPORTION, RETENTION)
+
 #: The ``unavailable_reason`` of a metric a view does not analyse.
 KIND_NOT_ANALYSED = "metric_kind_not_analysed"
+#: The ``unavailable_reason`` of a metric with a lookback, or a retention
+#: metric, while its experiment is paused, or archived without an end date:
+#: when counting stopped is not recorded, so its window cannot be placed.
+WINDOW_NOT_COMPUTED = "metric_window_not_computed"
+WINDOW_NOT_COMPUTED_SENTENCE = (
+    "This metric's lookback or retention window is not computed while the "
+    "experiment is paused, or archived without an end date: when counting "
+    "stopped is not recorded."
+)
 
 
 def _kind_of_name() -> Dict[str, str]:
@@ -91,24 +131,45 @@ _KIND_OF_NAME: Dict[str, str] = _kind_of_name()
 
 
 class MetricKindRefused(Exception):
-    """A metric whose kind a view does not analyse: the view answers
-    ``unavailable_reason`` ``KIND_NOT_ANALYSED`` with ``sentence``, never a
-    500 and never a proportion.
+    """A metric a view does not analyse: the view answers its
+    ``unavailable_reason`` with ``sentence``, never a 500 and never a
+    proportion. The results answer it in that metric's own entry; every
+    other view answers 422.
 
     ``kind`` is the metric's kind, or ``None`` for a type this version does
-    not know (whose name is not repeated: it is stored text).
+    not know (whose name is not repeated: it is stored text). The reason is
+    ``KIND_NOT_ANALYSED`` unless another is given: ``DEFINITION_LOST``
+    (``lost``) or ``WINDOW_NOT_COMPUTED`` (``window_not_computed``).
     """
 
-    def __init__(self, kind: Optional[str]) -> None:
+    def __init__(
+        self,
+        kind: Optional[str],
+        reason: str = KIND_NOT_ANALYSED,
+        sentence: Optional[str] = None,
+    ) -> None:
         self.kind = kind
-        self.unavailable_reason = KIND_NOT_ANALYSED
-        if kind is None:
+        self.unavailable_reason = reason
+        if sentence is not None:
+            self.sentence = sentence
+        elif kind is None:
             self.sentence = (
                 "This metric's type is not one this version of the server analyses."
             )
         else:
             self.sentence = f"This view does not analyse a {kind} metric."
         super().__init__(self.sentence)
+
+    @classmethod
+    def lost(cls) -> "MetricKindRefused":
+        """The refusal of a metric whose definition was lost."""
+        return cls(None, DEFINITION_LOST, DEFINITION_LOST_SENTENCE)
+
+    @classmethod
+    def window_not_computed(cls, kind: Optional[str]) -> "MetricKindRefused":
+        """The refusal of a lookback or a retention window with no end to
+        place it at (``event_matching.metric_events``)."""
+        return cls(kind, WINDOW_NOT_COMPUTED, WINDOW_NOT_COMPUTED_SENTENCE)
 
 
 async def metric_kind_refused_handler(
@@ -176,19 +237,78 @@ def kind_of_type(name: Optional[str]) -> str:
     return kind
 
 
+def _stored_kind_of(metric: Any) -> Tuple[bool, Optional[str]]:
+    """``(has a kind, the kind)``: a row's stored ``kind`` decides over its
+    label; a stored kind this version does not know is ``(True, None)``."""
+    kind = stored_kind(metric) if metric is not None else None
+    if kind is None:
+        return False, None
+    return True, (kind if kind in STORED_KINDS else None)
+
+
 def analysis_kind(metric: Any) -> str:
-    """How ``metric`` is analysed: one of ``KINDS``.
+    """How ``metric`` is analysed: one of ``KINDS``. Its stored ``kind`` when
+    it has one, else its type's.
 
     Raises:
-        MetricKindRefused: its type is in no kind (refuse by default).
+        MetricKindRefused: its definition was lost (``DEFINITION_LOST``), or
+            its kind or type is in no kind (refuse by default).
     """
+    if metric is not None and definition_lost(metric):
+        raise MetricKindRefused.lost()
+    has_kind, kind = _stored_kind_of(metric)
+    if has_kind:
+        if kind is None:
+            raise MetricKindRefused(None)
+        return kind
     return kind_of_type(stored_type_name(metric))
 
 
 def known_kind(metric: Any) -> Optional[str]:
-    """``analysis_kind``, or ``None`` for a type in no kind: for a check that
-    admits some kinds and refuses everything else, which ``None`` never is."""
+    """``analysis_kind``, or ``None`` for a type in no kind or a lost
+    definition: for a check that admits some kinds and refuses everything
+    else, which ``None`` never is."""
+    if metric is not None and definition_lost(metric):
+        return None
+    has_kind, kind = _stored_kind_of(metric)
+    if has_kind:
+        return kind
     return _kind_of(stored_type_name(metric))
+
+
+def results_kind(metric: Any) -> str:
+    """How the results compute ``metric``: ``PROPORTION``, ``MEAN`` or
+    ``RETENTION`` (a share of users, counted inside a window that starts
+    after a delay, among the users whose window has closed).
+
+    Raises:
+        MetricKindRefused: any other kind, a type in no kind, or a lost
+            definition; the results answer it in the metric's own entry.
+    """
+    kind = analysis_kind(metric)
+    if kind not in RESULTS_KINDS:
+        raise MetricKindRefused(kind)
+    return kind
+
+
+def analysed_as_share(metric: Any) -> bool:
+    """Whether decision criteria read with ``metric`` as the lead are a share
+    of users (True: a proportion or a retention metric, whose absolute target
+    is at most 1) or a mean (False; also False for no metric, which has no
+    such bound to read).
+
+    Raises:
+        MetricKindRefused: any other kind, which the criteria are not read
+            with.
+    """
+    if metric is None:
+        return False
+    kind = analysis_kind(metric)
+    if kind in SHARE_KINDS:
+        return True
+    if kind == MEAN:
+        return False
+    raise MetricKindRefused(kind)
 
 
 def analysed_as_mean(metric: Any) -> bool:
@@ -208,20 +328,21 @@ def analysed_as_mean(metric: Any) -> bool:
 
 
 def analysis_event_name(metric: Any) -> Optional[str]:
-    """The event name an analysis of ``metric`` reads: the stored
-    ``event_name`` of a single-event kind (``None`` for no metric, or for one
-    without a name: the legacy events).
+    """The event name an analysis of ``metric`` reads: the event of a
+    single-event kind (``None`` for no metric, or for one without a name: the
+    legacy events). For a metric that stores a placeholder, the event of its
+    definition (``metric_definition.public_event``), never the placeholder.
 
     Raises:
         MultiEventMetricRead: a ratio or a funnel.
-        MetricKindRefused: a type in no kind.
+        MetricKindRefused: a type in no kind, or a lost definition.
     """
     if metric is None:
         return None
     kind = analysis_kind(metric)
     if kind in MULTI_EVENT_KINDS:
         raise MultiEventMetricRead(kind)
-    return _field(metric, "event_name")
+    return public_event(metric)
 
 
 def single_event_name(metric: Any) -> Optional[str]:

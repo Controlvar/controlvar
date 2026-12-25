@@ -17,9 +17,9 @@ The results decide from it (``backend/app/services/decision.py``):
   conversion metric, and criteria on a bandit, in either order (criteria sent
   to a bandit, a bandit sent to an experiment with criteria);
 * a lead metric of a kind the criteria cannot be read with (#2599: neither a
-  proportion nor a mean) is refused with the same 422 on a create and on a
-  draft's ``PUT``, ``unavailable_reason`` ``metric_kind_not_analysed``, and
-  nothing is stored;
+  share of users, a proportion or retention, nor a mean) is refused with the
+  same 422 at ``decision_criteria`` on a create and on a draft's ``PUT``
+  (``DECISION_CRITERIA_LEAD_NOT_DECIDED``), and nothing is stored;
 * fixed once the experiment leaves draft, on presence, for every role;
 * ``null`` on a draft's ``PUT`` removes them (SQL NULL);
 * a ``PUT`` that sends them clears the cached results, so the next read is
@@ -40,6 +40,7 @@ from sqlalchemy.orm import sessionmaker
 
 from backend.app.api.v1.endpoints.experiments import (
     DECISION_CRITERIA_FOR_THE_LEAD,
+    DECISION_CRITERIA_LEAD_NOT_DECIDED,
     DECISION_CRITERIA_ON_BANDIT,
 )
 from backend.app.models.experiment import Experiment, ExperimentStatus
@@ -600,7 +601,8 @@ def test_new_metrics_whose_lead_the_stored_criteria_cannot_judge_are_refused(
 # ---------------------------------------------------------------------------
 # A lead metric of a kind the criteria cannot be read with (#2599)
 # ---------------------------------------------------------------------------
-NOT_ANALYSED = ("ratio", "funnel", "retention", "mystery")
+#: A retention lead is read as a share of users (#2599), so it is not here.
+NOT_ANALYSED = ("ratio", "funnel", "mystery")
 
 
 def _leads_read_as(monkeypatch, name: str, *event_names: str) -> None:
@@ -623,9 +625,11 @@ def _leads_read_as(monkeypatch, name: str, *event_names: str) -> None:
 def test_a_lead_of_a_kind_not_analysed_is_refused_alike_on_a_create_and_a_put(
     client, developer, test_db, monkeypatch, name
 ):
-    """The criteria are read with the lead as a proportion or a mean; a lead
-    of any other kind cannot be read, so a create and a draft's PUT answer
-    the same 422 and store nothing. The PUT judged it inside the update's
+    """The criteria are read with the lead as a share of users or a mean; a
+    lead of any other kind cannot be read, so a create and a draft's PUT
+    answer the same 422, the criteria's own refusal at
+    ``decision_criteria`` (never the results' sentence about what a view
+    analyses), and store nothing. The PUT judged it inside the update's
     catch-all, which answered 500."""
     draft = create_experiment(client, developer)
     before = _row(test_db, draft["id"])
@@ -640,10 +644,14 @@ def test_a_lead_of_a_kind_not_analysed_is_refused_alike_on_a_create_and_a_put(
     put = _put(client, developer, draft["id"], {"decision_criteria": CRITERIA})
     created = client.post(f"{EXPERIMENTS}/", json=body, headers=auth(developer))
 
-    refused = metric_kinds.MetricKindRefused(None if name == "mystery" else name)
     expected = {
-        "detail": refused.sentence,
-        "unavailable_reason": metric_kinds.KIND_NOT_ANALYSED,
+        "detail": [
+            {
+                "loc": ["body", "decision_criteria"],
+                "msg": DECISION_CRITERIA_LEAD_NOT_DECIDED,
+                "type": "value_error",
+            }
+        ]
     }
     for response in (put, created):
         assert response.status_code == 422, response.text

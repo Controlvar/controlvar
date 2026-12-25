@@ -38,6 +38,7 @@ from backend.app.models.experiment import Experiment, Metric, Variant
 from backend.app.models.experiment import MetricType as ModelMetricType
 from backend.app.models.user import User, UserRole
 from backend.app.schemas.experiment import MetricType as SchemaMetricType
+from backend.app.services.metric_definition import PUBLIC_TYPES, public_event
 
 pytestmark = [pytest.mark.integration, pytest.mark.requires_db]
 
@@ -118,12 +119,16 @@ def _auth(user):
 
 
 def _metric(name: str, event_name: str, metric_type: str, primary: bool) -> dict:
-    return {
+    metric = {
         "name": name,
         "event_name": event_name,
         "metric_type": metric_type,
         "is_primary": primary,
     }
+    if metric_type == "retention":
+        # A retention metric needs its delay and its window (#2599).
+        metric.update(delay_hours=24, conversion_window_hours=24)
+    return metric
 
 
 def _body(name: str, metrics: list) -> dict:
@@ -158,7 +163,9 @@ def draft(client, developer):
 
 
 def _stored_metrics(fresh, experiment_id) -> dict:
-    """``{name: (event_name, metric_type)}`` of the experiment's metric rows."""
+    """``{name: (event_name, metric_type)}`` of the experiment's metric rows,
+    the event as answered: a retention metric stores a placeholder and its
+    event in its definition (#2599, ``metric_definition.public_event``)."""
 
     def work(session):
         rows = (
@@ -166,7 +173,7 @@ def _stored_metrics(fresh, experiment_id) -> dict:
             .filter(Metric.experiment_id == uuid.UUID(experiment_id))
             .all()
         )
-        return {row.name: (row.event_name, row.metric_type) for row in rows}
+        return {row.name: (public_event(row), row.metric_type) for row in rows}
 
     return fresh(work)
 
@@ -212,7 +219,14 @@ def test_every_accepted_type_has_a_stored_value():
     assert set(METRIC_TYPE_STORED_AS) == set(ACCEPTED)
     for value, stored in METRIC_TYPE_STORED_AS.items():
         assert isinstance(stored, ModelMetricType)
-        assert stored.value == value
+        label, kind = PUBLIC_TYPES[value]
+        assert stored is label
+        # The model value of the same spelling, or (#2599) an existing label
+        # with a kind: retention is stored as a conversion with its kind.
+        if kind is None:
+            assert stored.value == value
+        else:
+            assert (stored.value, kind) == ("conversion", value)
 
 
 @pytest.mark.regression
@@ -228,7 +242,7 @@ def test_create_stores_the_metric_type_sent(client, developer, fresh, metric_typ
         "Primary": metric_type
     }
     assert _stored_metrics(fresh, experiment_id) == {
-        "Primary": ("primary_event", ModelMetricType(metric_type))
+        "Primary": ("primary_event", PUBLIC_TYPES[metric_type][0])
     }
 
 
@@ -264,7 +278,7 @@ def test_update_stores_the_metric_type_sent(
     }
     assert _read_back_types(client, developer, draft) == {"Primary": metric_type}
     assert _stored_metrics(fresh, draft) == {
-        "Primary": ("primary_event", ModelMetricType(metric_type))
+        "Primary": ("primary_event", PUBLIC_TYPES[metric_type][0])
     }
 
 

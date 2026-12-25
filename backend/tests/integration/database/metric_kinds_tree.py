@@ -13,11 +13,29 @@ assignment and tracking paths' deferrals name one: each loses its
 query that spreads it takes the options it took before the column existed
 (``test_metric_kind_columns_have_no_reader.py``).
 
+Then what reads and writes the four metric columns (#2599's P1, ``READERS``
+in ``test_metric_kind_columns_have_no_reader.py``): the request and response
+fields (a metric's, a library metric's and a metric result's
+``delay_hours`` and ``lookback_hours``), the library metric's copied fields,
+the audit lists' entries, the request schema's ``retention`` type and the
+sentence of the type's description that names it, and the refusal of an
+event name with the reserved prefix (the release before took one, which is
+how its draft save writes back the placeholder it read). Without them no request
+can set a column and no answer carries one. Two files keep naming them:
+``LEFT``, ``services/metric_definition.py``, which reads and writes them only
+with a default (``getattr(row, name, None)``, and assigning attributes on a
+new row), and ``services/library_metric_service.py``, which reads a library
+metric's windows through it; on the copy, whose models have no such columns,
+every read is None (no kind, no definition, no window) and every write sets
+a plain attribute that no statement stores, so the copy computes, stores and
+answers what the release before did.
+
 Each pattern is a whole statement and is found exactly once; if one is not
 found, the test that uses this says so rather than testing the wrong tree.
-Then the copy's ``backend/app`` is read with the no-reader test's own patterns:
-no file may name any of the columns. No git: a copy made by
-``scripts/core_build.sh`` has no ``.git``.
+A pattern with a replacement in ``REPLACEMENTS`` is replaced, any other is
+removed. Then the copy's ``backend/app`` is read with the no-reader test's
+own patterns: no file but ``LEFT`` may name any of the columns. No git: a
+copy made by ``scripts/core_build.sh`` has no ``.git``.
 """
 
 from __future__ import annotations
@@ -90,10 +108,103 @@ ADDED = {
             r"            \),\n"
         ),
     ),
+    # #2599's P1: the request and response fields, the copied fields, the
+    # audit lists, the retention type.
+    ("schemas", "experiment.py"): (
+        re.compile(
+            r'(?m)^    # #2599: stored as a conversion with kind "retention" '
+            r"\(metric_definition\)\n"
+            r'    RETENTION = "retention"\n'
+        ),
+        re.compile(
+            r'(?m)^    "user with none counts as 0\.  retention \(beta\): the share '
+            r'of users who "\n(?:    "[^\n]*"\n){3}'
+        ),
+        re.compile(
+            r"(?ms)^    # #2599, strict as the window is\..*?"
+            r"^    lookback_hours: Optional\[StrictInt\] = Field\(\n[^\n]*\n    \)\n"
+        ),
+        re.compile(
+            r"(?m)^    delay_hours: Optional\[int\] = Field\(None, "
+            r"description=DELAY_DESCRIPTION\)\n"
+            r"    lookback_hours: Optional\[int\] = Field\(None, "
+            r"description=LOOKBACK_DESCRIPTION\)\n"
+        ),
+        # The refusal of an event name with the reserved prefix: the release
+        # before took one, and its dashboard sends back the placeholder it
+        # was answered.
+        re.compile(
+            r'(?ms)^    @field_validator\("event_name"\)\n    @classmethod\n'
+            r"    def refuse_reserved_prefix\(cls, value: str\) -> str:\n.*?"
+            r"^        return refuse_reserved_event_name\(value\)\n\n"
+        ),
+    ),
+    ("schemas", "library_metric.py"): (
+        re.compile(r'(?m)^    "delay_hours",\n    "lookback_hours",\n\)\n'),
+        re.compile(
+            r"(?ms)^    # #2599: as MetricBase's; their rules are the service's\.\n"
+            r"    delay_hours: Optional\[StrictInt\] = Field\(\n.*?"
+            r"^    lookback_hours: Optional\[StrictInt\] = Field\(\n[^\n]*\n    \)\n"
+        ),
+        re.compile(
+            r"(?m)^    delay_hours: Optional\[StrictInt\] = Field\(\n[^\n]*\n    \)\n"
+            r"    lookback_hours: Optional\[StrictInt\] = Field\(\n[^\n]*\n    \)\n"
+            r"(?=    archived: Optional\[bool\])"
+        ),
+        re.compile(
+            r"(?m)^    delay_hours: Optional\[int\] = Field\(None, "
+            r"description=DELAY_DESCRIPTION\)\n"
+            r"    lookback_hours: Optional\[int\] = Field\(None, "
+            r"description=LOOKBACK_DESCRIPTION\)\n"
+        ),
+        re.compile(
+            r'(?m)^            "lower_is_better, conversion_window_hours, delay_hours, "\n'
+            r'            "lookback_hours\), in that order; empty when it is the same\."\n'
+        ),
+        re.compile(
+            r"(?m)^    A field left out is kept; ``null`` clears ``description``,\n"
+            r"    ``conversion_window_hours``, ``delay_hours`` and ``lookback_hours`` "
+            r"and is\n    refused for the others\.\"\"\"\n"
+        ),
+        re.compile(
+            r'(?ms)^    @field_validator\("event_name"\)\n    @classmethod\n'
+            r"    def refuse_reserved_prefix\(cls, value: str\) -> str:\n.*?"
+            r"^        return refuse_reserved_event_name\(value\)\n\n"
+        ),
+        re.compile(
+            r'(?ms)^    @field_validator\("event_name"\)\n    @classmethod\n'
+            r"    def refuse_reserved_prefix\(cls, value: Optional\[str\]\) -> "
+            r"Optional\[str\]:\n.*?"
+            r"^        return refuse_reserved_event_name\(value\)\n\n"
+        ),
+    ),
+    ("schemas", "results.py"): (
+        re.compile(
+            r"(?ms)^    delay_hours: Optional\[int\] = Field\(\n.*?"
+            r"^    lookback_hours: Optional\[int\] = Field\(\n.*?^    \)\n"
+            r"(?=    variants: List\[VariantResult\])"
+        ),
+    ),
+    ("services", "audit_service.py"): (
+        re.compile(
+            r"(?m)^        # #2599: a whole number of hours each, as the conversion "
+            r"window is\.\n"
+            r'        "delay_hours",\n        "lookback_hours",\n'
+        ),
+        re.compile(
+            r"(?m)^                # #2599: the kind, the stored definition and the "
+            r"windows; the\n"
+            r"                # event and the type above are compared as answered "
+            r"\(_read\)\.\n"
+            r'                "kind",\n                "definition",\n'
+            r'                "delay_hours",\n                "lookback_hours",\n'
+        ),
+    ),
 }
 #: What each removal in ``library_metric.py`` leaves in its place, in the
 #: order above: the docstring's line as it was, the sentence as it was, and
-#: the import as it was. The rest leave nothing.
+#: the import as it was. The rest leave nothing. And #2599's P1: the type's
+#: description, the copied fields and the change's docstring as they were.
 REPLACEMENTS = {
     ("models", "library_metric.py"): (
         "  metric is archived, never deleted.\n",
@@ -105,7 +216,28 @@ REPLACEMENTS = {
         "",
         "",
     ),
+    ("schemas", "experiment.py"): (
+        "",
+        '    "user with none counts as 0."\n',
+        "",
+        "",
+        "",
+    ),
+    ("schemas", "library_metric.py"): (
+        ")\n",
+        "",
+        "",
+        "",
+        '            "lower_is_better, conversion_window_hours), in that order; '
+        'empty "\n            "when it is the same."\n',
+        "    A field left out is kept; ``null`` clears ``description`` and\n"
+        '    ``conversion_window_hours`` and is refused for the others."""\n',
+        "",
+        "",
+    ),
 }
+#: The files of the copy that may still name a column (see the docstring).
+LEFT = {"services/metric_definition.py", "services/library_metric_service.py"}
 #: The deferral of the activation event, one line of each hot path's tuple.
 DEFERRED = re.compile(
     r"(?m)^    defer\(Experiment\.activation_event_name, raiseload=True\),\n"
@@ -150,4 +282,4 @@ def without_the_metric_kinds(tree: Path) -> None:
         assert found == 1, f"{found} deferrals in {module.name}: update the pattern"
         module.write_text(source, encoding="utf-8")
     left = _naming(app)
-    assert left == set(), f"the copy still names a column in {sorted(left)}"
+    assert left <= LEFT, f"the copy still names a column in {sorted(left - LEFT)}"

@@ -2923,10 +2923,16 @@ text = "It does not refuse, and nothing restores them: an upgrade afterwards add
 by = ["test:backend/tests/integration/database/test_metric_kinds_migration.py::test_the_downgrade_drops_every_column_and_check_and_nothing_else"]
 
 [[unit]]
-text = "Nothing in the release that adds them writes them, so the downgrade loses only what was stored in them some other way."
+text = "The release that adds them writes none of them."
 by = [
-    "test:backend/tests/unit/services/test_metric_kind_columns_have_no_reader.py::test_nothing_but_the_models_and_the_revision_names_the_columns",
-    "test:backend/tests/unit/services/test_metric_kind_columns_have_no_reader.py::test_no_request_or_response_schema_has_any_of_the_fields",
+    "test:backend/tests/integration/database/test_metric_kinds_migration.py::test_an_earlier_database_gains_the_columns_and_checks_and_no_data",
+]
+
+[[unit]]
+text = "From 0.54.0 they hold each metric's delay, lookback and retention, and the event of a metric with one of those, whose own event_name is then a reserved placeholder: the downgrade loses them, and such a metric counts no event in the previous release."
+by = [
+    "test:backend/tests/integration/database/test_metric_kinds_migration.py::test_the_downgrade_drops_every_column_and_check_and_nothing_else",
+    "test:backend/tests/integration/database/test_metric_kinds_previous_release.py::test_the_previous_release_shows_these_metrics_as_zero_and_loses_what_it_saves",
 ]
 
 [[unit]]

@@ -46,12 +46,12 @@ WINDOW = "conversion_window_hours"
 #: The window's boundary set, sent to a library metric and to a metric.
 WINDOWS = [0, 1, 8760, 8761, -1, 1.5, True, "24", None]
 BOOKKEEPING = {"id", "created_at", "updated_at", "archived_at"}
-#: Definition columns of both tables that no request can set yet, so nothing
-#: copies them yet: #2599's kind, definition, delay and lookback.
-#: ``test_a_column_not_copied_yet_is_no_field_a_request_sends`` fails the day
-#: ``MetricBase`` or ``LibraryMetricCreate`` takes one; that change copies it
-#: (``COPIED_FIELDS``) and takes it out of here.
-NOT_COPIED_YET = {"kind", "definition", "delay_hours", "lookback_hours"}
+#: Definition columns of both tables that no request sends as stored, so they
+#: are not copied by name (#2599): the kind is the public type's and the
+#: definition holds the event behind a placeholder; ``metric_type`` and
+#: ``event_name``, which are copied, carry them as answered. The delay and the
+#: lookback are copied.
+NOT_COPIED_YET = {"kind", "definition"}
 
 
 def _body(**fields) -> Dict[str, Any]:
@@ -113,9 +113,14 @@ def test_a_library_text_fits_the_metric_s_column(field):
 
 
 def test_the_library_s_types_are_a_metric_s():
-    """The check's values, the request's and the stored enum's are one set."""
-    values = {m.value for m in MetricType}
-    assert values == {m.value for m in RowMetricType}
+    """The check's values and the stored enum's are one set; the request's
+    are those and retention (#2599), which is stored under one of them
+    (``metric_definition.PUBLIC_TYPES``), so the check gains no value."""
+    from backend.app.services.metric_definition import PUBLIC_TYPES
+
+    values = {m.value for m in RowMetricType}
+    assert {m.value for m in MetricType} == values | {"retention"}
+    assert PUBLIC_TYPES["retention"][0].value in values
     assert all(f"'{value}'" in TYPE_CHECK_SQL for value in values)
     assert TYPE_CHECK_SQL.count("'") == 2 * len(values)
 

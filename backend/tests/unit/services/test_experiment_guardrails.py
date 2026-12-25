@@ -211,7 +211,7 @@ def _alert(check: g.GuardrailCheck, **changes) -> str:
         "experiment_name": "Checkout copy",
         "metric_name": "Revenue per user",
         "event_name": "purchase",
-        "metric_type": "conversion",
+        "kind": "proportion",
         "state": check.state,
         "reason": check.reason,
         "reading": eg.reading_of(check, NOW),
@@ -262,8 +262,67 @@ GOLDEN = {
 @pytest.mark.parametrize("name", sorted(GOLDEN))
 def test_each_alert_word_for_word(name):
     check = CHECKS[name]()
-    metric_type = "revenue" if name == "no_variance" else "conversion"
-    assert _alert(check, metric_type=metric_type) == GOLDEN[name]
+    kind = "mean" if name == "no_variance" else "proportion"
+    assert _alert(check, kind=kind) == GOLDEN[name]
+
+
+@pytest.mark.regression
+def test_the_alert_reads_the_metric_s_kind_never_its_stored_label(monkeypatch):
+    """A metric stored under an existing label with a kind of its own (#2599:
+    a ratio is stored as ``count``) is described by its kind, through the
+    check's own record (``_record``): the mean's largest-share sentence for a
+    count metric, never for a ratio stored as ``count``."""
+    import uuid
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from backend.app.services.metric_definition import placeholder
+
+    monkeypatch.setattr(eg, "_claim", lambda *a, **k: True)
+    monkeypatch.setattr(eg, "_alerts", lambda *a: True)
+    monkeypatch.setattr(eg.AuditService, "record_in_savepoint", lambda *a, **k: None)
+    check = CHECKS["no_variance"]()
+
+    def alert_for(metric) -> str:
+        guardrail = SimpleNamespace(
+            id=uuid.uuid4(),
+            state=None,
+            reason=None,
+            max_harm_percent=2.0,
+            min_users=1000,
+            action="alert",
+        )
+        experiment = SimpleNamespace(id=uuid.uuid4(), name="Checkout copy")
+        outcome = eg._record(
+            MagicMock(),
+            experiment,
+            metric,
+            guardrail,
+            NOW,
+            state=check.state,
+            reason=check.reason,
+            reading=eg.reading_of(check, NOW),
+            acts=False,
+        )
+        return outcome.alert["message"]
+
+    count = SimpleNamespace(
+        name="Revenue per user",
+        metric_type="count",
+        kind=None,
+        definition=None,
+        event_name="purchase",
+    )
+    ratio_id = uuid.uuid4()
+    ratio = SimpleNamespace(
+        name="Revenue per user",
+        metric_type="count",
+        kind="ratio",
+        definition={"numerator": {"event_name": "order"}},
+        event_name=placeholder(ratio_id),
+    )
+    assert "largest single user's share" in alert_for(count)
+    assert "largest single user's share" not in alert_for(ratio)
 
 
 def test_a_pause_and_a_failed_check_end_as_they_should():
@@ -275,7 +334,7 @@ def test_a_pause_and_a_failed_check_end_as_they_should():
         experiment_name="Checkout copy",
         metric_name="Revenue per user",
         event_name="purchase",
-        metric_type="conversion",
+        kind="proportion",
         state=g.NOT_MEASURED,
         reason=g.CHECK_FAILED,
         reading=None,

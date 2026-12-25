@@ -74,7 +74,7 @@ import json
 import logging
 import math
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 import numpy as np
@@ -99,6 +99,7 @@ from backend.app.services.event_matching import (
     _event_instant,
     metric_event_filter,
     metric_events,
+    window_rule,
     windowed,
     windowed_users,
 )
@@ -551,8 +552,10 @@ def prepare_mean_arms(
     counts: Sequence[Mapping[str, Any]],
     *,
     members: Optional[Mapping[str, Set[str]]] = None,
+    at: Optional[datetime] = None,
 ) -> PreparedMeanArms:
-    """Read each arm's per-user values of a mean metric.
+    """Read each arm's per-user values of a mean metric. ``at`` is the
+    instant a lookback is placed against (``metric_events``; now when None).
 
     Args:
         reader: the service whose ``event_counts`` and ``value_totals`` read
@@ -590,7 +593,7 @@ def prepare_mean_arms(
             "the batched export's rows carry no user ids, so they cannot be "
             "read for a segment's members"
         )
-    events = metric_events(metric)
+    events = metric_events(metric, at)
     arms: List[PerUserTotals] = []
     for row in rows:
         if members is None:
@@ -1146,7 +1149,7 @@ def _daily_values(
     ]
     starts = _assignment_starts(db, experiment_id, senders)
     del senders
-    window = timedelta(hours=events.window_hours) if windowed(events) else None
+    rule = window_rule(events) if windowed(events) else None
     counts_events = metric_type_name(metric) in EVENT_COUNT_METRIC_TYPES
     by_day: List[Dict[str, List[float]]] = [{} for _ in range(count)]
     rows = (
@@ -1167,10 +1170,7 @@ def _daily_values(
             happened: Optional[datetime] = _event_instant(created_at)
         except (TypeError, ValueError):
             happened = None
-        if window is not None and (
-            happened is None
-            or not assigned_at.replace(microsecond=0) <= happened < assigned_at + window
-        ):
+        if rule is not None and (happened is None or not rule(assigned_at, happened)):
             continue
         if counts_events:
             amount = 1.0

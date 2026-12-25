@@ -22,6 +22,11 @@ export interface LibraryMetric {
   lower_is_better: boolean;
   /** Whole hours, 1 to 8,760, or null for none. */
   conversion_window_hours: number | null;
+  /** Beta (#2599): the delay and the lookback, whole hours, or null; absent from an older server. */
+  delay_hours?: number | null;
+  lookback_hours?: number | null;
+  /** Beta (#2599): `metric_definition_lost`, or null. */
+  unavailable_reason?: string | null;
   archived: boolean;
   archived_at: string | null;
   /** How many experiments, in any status, have a metric copied from it. */

@@ -371,8 +371,10 @@ class VariantResult(BaseModel):
     open_window_users: Optional[int] = Field(
         None,
         description=(
-            "Beta.  When the metric has a conversion window: how many of this "
-            "variant's assigned users had less than the full window, counted "
+            "Beta.  When the metric has a conversion window or a delay: how "
+            "many of this variant's assigned users had less than the full "
+            "window (its delay included; a retention metric leaves them out of "
+            "its sample_size), counted "
             "when the experiment's counting stopped (its end_date once it is "
             "completed, or archived with an end_date no later than "
             "computed_at) or at computed_at while it is a draft or active.  "
@@ -417,7 +419,8 @@ class MetricResult(BaseModel):
         ...,
         description=(
             "Metric category: one of 'conversion', 'revenue', 'count', "
-            "'duration', or 'custom'."
+            "'duration', 'custom' or 'retention' (beta: compared as a share "
+            "of users, analysis 'proportion')."
         ),
     )
     is_primary: bool = Field(
@@ -445,7 +448,30 @@ class MetricResult(BaseModel):
             "t statistic (statistical_test_used permutation_t_test; engines "
             "before 1.13.0 used Welch's t-test).  'proportion' "
             "for a conversion metric: the share of users who converted, "
-            "compared with Fisher's exact test."
+            "compared with Fisher's exact test; and for a retention metric "
+            "(beta): the share of users retained, among those whose window "
+            "has closed.  A metric that is not analysed (unavailable_reason) "
+            "has no variants, and this is its default, 'proportion'."
+        ),
+    )
+    unavailable_reason: Optional[
+        Literal[
+            "metric_kind_not_analysed",
+            "metric_definition_lost",
+            "metric_window_not_computed",
+        ]
+    ] = Field(
+        None,
+        description=(
+            "Beta.  Why this metric is not analysed here, or null: "
+            "metric_kind_not_analysed (a kind this version of the server "
+            "does not analyse, such as one stored by a newer version), "
+            "metric_definition_lost (an older version saved or cloned it "
+            "without its definition: edit it again), or "
+            "metric_window_not_computed (a lookback or retention window while "
+            "the experiment is paused, or archived without an end_date).  Such "
+            "a metric has no variants and is never a winner; the other "
+            "metrics are answered as usual."
         ),
     )
     winsorization: Optional[WinsorizationResult] = Field(
@@ -458,6 +484,21 @@ class MetricResult(BaseModel):
             "events within this many hours of each user's assignment are "
             "counted, for conversions and values alike.  None when the metric "
             "has no window, and every event the metric matches is counted."
+        ),
+    )
+    delay_hours: Optional[int] = Field(
+        None,
+        description=(
+            "Beta.  The metric's delay, in hours: its window starts this long "
+            "after each user's assignment.  None when it has none."
+        ),
+    )
+    lookback_hours: Optional[int] = Field(
+        None,
+        description=(
+            "Beta.  The metric's lookback, in hours: only the events in this "
+            "many hours before the experiment's counting stopped are counted.  "
+            "None when it has none."
         ),
     )
     variants: List[VariantResult] = Field(

@@ -91,6 +91,9 @@ export interface ExperimentMetric {
    * record only: changing the library metric never changes this metric.
    */
   library_metric_id?: string | null;
+  /** Beta (#2599): the metric's delay and lookback in hours, or null. */
+  delay_hours?: number | null;
+  lookback_hours?: number | null;
   experiment_id?: string;
   created_at?: string;
   updated_at?: string;
@@ -275,6 +278,9 @@ export interface DesignMetric {
   conversion_window_hours: number | null;
   guardrail: GuardrailSettings | null;
   library_metric_id: string | null;
+  /** Beta (#2599): sent back as read; the design edit has no box for them yet. */
+  delay_hours: number | null;
+  lookback_hours: number | null;
 }
 
 /**
