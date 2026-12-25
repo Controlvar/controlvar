@@ -24,6 +24,8 @@ import {
   OptimizationType,
   CreateExperimentRequest,
   VisualConfig,
+  isKnownMetricType,
+  UNKNOWN_METRIC_SAVE_REFUSAL,
 } from '@/types/experiments';
 import { CorrectionMethod } from '@/types/results';
 import {
@@ -631,7 +633,17 @@ export function checkVariants(variants: VariantFormData[]): string | null {
   return null;
 }
 
+/**
+ * The first metric whose type this dashboard does not know (a newer server's),
+ * or -1. A form holding one is read-only for that row and cannot be saved: a
+ * save replaces the metrics, so it would drop what this dashboard cannot see.
+ */
+export function unknownMetricIndex(metrics: MetricFormData[]): number {
+  return metrics.findIndex((m) => !isKnownMetricType(m.metric_type));
+}
+
 export function checkMetrics(metrics: MetricFormData[]): string | null {
+  if (unknownMetricIndex(metrics) >= 0) return UNKNOWN_METRIC_SAVE_REFUSAL;
   if (metrics.length === 0) return 'Add at least one metric.';
   if (metrics.some((m) => !m.name.trim() || !m.event_name.trim())) {
     return 'Every metric needs a name and an event name.';
@@ -1155,6 +1167,7 @@ export type DesignField =
 export type MetricField =
   | 'name'
   | 'event_name'
+  | 'metric_type'
   | 'is_primary'
   | 'conversion_window_hours'
   | 'guardrail_on'
@@ -1183,6 +1196,8 @@ function variantProblemField(variants: VariantFormData[]): DesignField {
 
 /** The field `checkMetrics`' first problem is about, found in the order it checks. */
 function metricProblemField(metrics: MetricFormData[]): DesignField {
+  const unknown = unknownMetricIndex(metrics);
+  if (unknown >= 0) return { list: 'metrics', index: unknown, field: 'metric_type' };
   if (metrics.length === 0) return { list: 'metrics', index: -1, field: 'add' };
   const blank = metrics.findIndex((m) => !m.name.trim() || !m.event_name.trim());
   if (blank >= 0) {

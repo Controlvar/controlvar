@@ -447,6 +447,11 @@ describe('windowNotice, by status', () => {
     );
   });
 
+  it('an analysis this dashboard does not know gets no line, never the rate sentence', () => {
+    const ratio = { ...purchase(), analysis: 'ratio' } as unknown as MetricResult;
+    expect(windowNotice(results(), ratio)).toBeNull();
+  });
+
   it('archived with no end, or with an end after the results were computed: the paused sentence', () => {
     expect(windowNotice(results({ status: 'archived', end_date: null }), purchase([null, null]))).toBe(STOPPED_LINE);
     expect(

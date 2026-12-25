@@ -1,6 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { LibraryMetricField } from '@/services/metricLibrary';
-import { MetricType, METRIC_TYPE_LABELS } from '@/types/experiments';
+import {
+  isKnownMetricType,
+  MetricType,
+  METRIC_TYPE_LABELS,
+  UNKNOWN_LIBRARY_SAVE_REFUSAL,
+  unknownMetricLine,
+} from '@/types/experiments';
 import { WINDOW_LABEL, parseWindowHours } from '@/utils/conversionWindow';
 import {
   FieldProblems,
@@ -84,8 +90,12 @@ export function LibraryMetricForm({
     onChange?.();
   };
 
+  // A type from a newer server: shown as sent, nothing editable, nothing saved.
+  const unknownType = !isKnownMetricType(draft.metric_type);
+
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
+    if (unknownType) return;
     const found = draftProblems(draft);
     setProblems(found);
     const first = firstProblem(found);
@@ -126,6 +136,7 @@ export function LibraryMetricForm({
           {LIBRARY_COPY.checkField}
         </p>
       )}
+      <fieldset disabled={unknownType} className="min-w-0 space-y-3 border-0 p-0 m-0">
       <div>
         <label htmlFor={id('name')} className="block text-sm font-medium text-slate-700">
           Name
@@ -186,9 +197,18 @@ export function LibraryMetricForm({
         {fieldError('event_name')}
       </div>
       <div>
-        <label htmlFor={id('type')} className="block text-sm font-medium text-slate-700">
-          Type
-        </label>
+        {unknownType ? (
+          <span className="block text-sm font-medium text-slate-700">Type</span>
+        ) : (
+          <label htmlFor={id('type')} className="block text-sm font-medium text-slate-700">
+            Type
+          </label>
+        )}
+        {unknownType ? (
+          <p className="mt-1 text-sm text-slate-800" data-testid="library-metric-type-unknown">
+            {unknownMetricLine(draft.metric_type)}
+          </p>
+        ) : (
         <select
           ref={(el) => {
             refs.current.metric_type = el;
@@ -207,10 +227,13 @@ export function LibraryMetricForm({
             </option>
           ))}
         </select>
+        )}
         {fieldError('metric_type')}
-        <p id={id('type-hint')} className="mt-1 text-xs text-slate-600" data-testid="library-metric-type-hint">
-          {METRIC_TYPE_HINTS[draft.metric_type]}
-        </p>
+        {!unknownType && (
+          <p id={id('type-hint')} className="mt-1 text-xs text-slate-600" data-testid="library-metric-type-hint">
+            {METRIC_TYPE_HINTS[draft.metric_type]}
+          </p>
+        )}
       </div>
       <div>
         <label className="inline-flex items-center gap-1.5 text-sm text-slate-700">
@@ -258,6 +281,7 @@ export function LibraryMetricForm({
           </p>
         )}
       </div>
+      </fieldset>
       {error && (
         <div
           ref={errorRef}
@@ -269,10 +293,16 @@ export function LibraryMetricForm({
           {error}
         </div>
       )}
+      {unknownType && (
+        <p id={id('unknown-why')} className="text-sm text-slate-800" data-testid="library-metric-unknown-why">
+          {UNKNOWN_LIBRARY_SAVE_REFUSAL}
+        </p>
+      )}
       <div className="flex gap-2">
         <button
           type="submit"
-          disabled={busy}
+          disabled={busy || unknownType}
+          aria-describedby={unknownType ? id('unknown-why') : undefined}
           className="px-3 py-1.5 rounded-md text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
           data-testid="library-metric-submit"
         >

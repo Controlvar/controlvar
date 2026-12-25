@@ -1,3 +1,4 @@
+import { NEWER_READ_ONLY } from '@/types/experiments';
 import { CorrectionMethod, MetricResult, StatisticalTestUsed, VariantResult } from '@/types/results';
 import {
   correctionName,
@@ -63,6 +64,21 @@ export function analysedAsMean(metric: MetricResult): boolean {
  */
 export function analysedAsRate(metric: MetricResult): boolean {
   return !analysedAsMean(metric);
+}
+
+/**
+ * Whether this dashboard knows how the server analysed the metric: no
+ * `analysis` (an older server), `proportion` or `mean`. Any other value is a
+ * newer server's, and `analysedAsMean` would send it to the rate wording.
+ */
+export function isKnownAnalysis(metric: MetricResult): boolean {
+  const analysis: unknown = metric.analysis;
+  return analysis === undefined || analysis === null || analysis === 'proportion' || analysis === 'mean';
+}
+
+/** The one line shown where the number would be, for an analysis this dashboard does not know. */
+export function unknownAnalysisLine(metric: MetricResult): string {
+  return `${String(metric.analysis)} analysis ${NEWER_READ_ONLY}`;
 }
 
 /** What the value in a metric's rate column is. */

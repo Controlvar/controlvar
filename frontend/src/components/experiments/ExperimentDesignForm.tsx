@@ -1,7 +1,7 @@
 import React, { useEffect, useReducer, useRef, useState } from 'react';
 import { ApiError } from '@/services/api';
 import { ExperimentsService } from '@/services/experiments';
-import { Experiment } from '@/types/experiments';
+import { Experiment, UNKNOWN_METRIC_SAVE_REFUSAL } from '@/types/experiments';
 import { MetricsEditor, metricFieldTestId } from './new/MetricsEditor';
 import { VariantsEditor } from './new/VariantsEditor';
 import { BalanceUnavailable, BalanceWithinFields, splitProblemShown } from './new/BalanceWithinFields';
@@ -14,6 +14,7 @@ import {
   experimentFormReducer,
   ExperimentFormAction,
   formStateFromExperiment,
+  unknownMetricIndex,
 } from './new/formState';
 
 export const DESIGN_HEADING = 'Edit variants and metrics';
@@ -227,11 +228,18 @@ export function ExperimentDesignForm({ experiment, onSaved, onCancel, describeEr
         </div>
       )}
 
+      {unknownMetricIndex(state.metrics) >= 0 && (
+        <p id="design-unknown-metric" className="text-sm text-slate-800" data-testid="design-unknown-metric">
+          {UNKNOWN_METRIC_SAVE_REFUSAL}
+        </p>
+      )}
+
       <div className="flex gap-2">
         <button
           ref={saveRef}
           type="submit"
           disabled={saving}
+          aria-describedby={unknownMetricIndex(state.metrics) >= 0 ? 'design-unknown-metric' : undefined}
           className="px-3 py-1.5 rounded-md text-sm font-medium bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
           data-testid="design-save"
         >

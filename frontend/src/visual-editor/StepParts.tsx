@@ -52,31 +52,45 @@ export function SaveRow({
   step,
   changed,
   blocked = false,
+  blockedWhy,
 }: {
   state: Open;
   controller: PanelController;
   step: DesignStep;
   changed: boolean;
   blocked?: boolean;
+  /** Visible words saying why Save is off while `blocked`. */
+  blockedWhy?: string;
 }) {
   const status = useRef<HTMLParagraphElement>(null);
+  const statusId = `visual-editor-${step}-status`;
   const saving = state.designSaving === step;
   useEffect(() => {
     if (saving) status.current?.focus();
   }, [saving]);
   const disabled = state.readOnly !== null || state.designSaving !== null || state.saving || state.conflict !== null;
-  const words = saving ? SAVING_TEXT : state.designFailed === step ? SAVE_FAILED_TEXT : !changed ? SAVED_TEXT : "";
+  const words = saving
+    ? SAVING_TEXT
+    : blocked && blockedWhy
+      ? blockedWhy
+      : state.designFailed === step
+        ? SAVE_FAILED_TEXT
+        : !changed
+          ? SAVED_TEXT
+          : "";
   return (
     <div className="mt-3">
       <button
         type="submit"
         className={PRIMARY}
         disabled={disabled || !changed || blocked}
+        aria-describedby={blocked && blockedWhy ? statusId : undefined}
         onClick={(event) => controller.save(event.nativeEvent, step)}
       >
         {SAVE}
       </button>
       <p
+        id={statusId}
         ref={status}
         tabIndex={-1}
         aria-live="polite"
