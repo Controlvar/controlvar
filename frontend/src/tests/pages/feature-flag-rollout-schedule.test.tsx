@@ -1541,17 +1541,26 @@ describe("#442: a schedule's own dates, maximum and minimum stage duration", () 
 // A stage row was one line that could not wrap: at 320 px its name squeezed to
 // nothing under its percentage, status and Start stage button, and the row
 // pushed the page to 341 px. jsdom lays nothing out (the browser walk measures
-// the page at 320 px); this pins the row's two items and that they may wrap.
+// the page at 320 px); this pins the row's layout: one line of three cells whose
+// name shrinks and wraps inside itself, so the row cannot push the page wider.
+// #2614: the line is the same for every row, whatever a row carries, so the
+// percentages line up; the control sits below the line, never in it.
 describe('a stage row wraps instead of overflowing a phone', () => {
-  it('puts its percentage, status and control below its name when they do not fit', async () => {
+  const STATES: Array<[string, 'draft' | 'active', Partial<RolloutStage>, 'rollout-stage-start' | 'rollout-stage-complete' | null]> = [
+    ['a draft', 'draft', {}, null],
+    ['a stage in progress', 'active', { status: 'in_progress' }, 'rollout-stage-complete'],
+    ['a stage that can start', 'active', { status: 'pending' }, 'rollout-stage-start'],
+  ];
+
+  it.each(STATES)('%s: every row has the same line, and the control is outside it', async (_, status, first, control) => {
     signIn('ADMIN');
     install({
       schedules: [
         schedule({
-          status: 'active',
+          status,
           stages: [
-            stage('s-1', 1, { name: 'Canary', target_percentage: 10 }),
-            stage('s-2', 2, { name: 'Everyone', target_percentage: 100 }),
+            stage('s-1', 1, { name: 'Canary', target_percentage: 10, ...first }),
+            stage('s-2', 2, { name: 'Everyone', target_percentage: 100, status: 'pending' }),
           ],
         }),
       ],
@@ -1559,14 +1568,41 @@ describe('a stage row wraps instead of overflowing a phone', () => {
     await renderPage();
     const rows = screen.getAllByTestId('rollout-stage');
     expect(rows).toHaveLength(2);
-    // Row 1 carries the Start stage button, the widest row.
-    expect(within(rows[0]).getByTestId('rollout-stage-start')).toBeInTheDocument();
-    for (const row of rows) {
-      expect(row).toHaveClass('flex', 'flex-wrap');
-      expect(row.children).toHaveLength(2);
-      // The left text takes the room the badges leave and wraps inside its own
-      // cell; only when it cannot shrink below its basis do the badges go below.
-      expect(row.children[0]).toHaveClass('min-w-0', 'flex-1', 'basis-48');
+    if (control) expect(within(rows[0]).getByTestId(control)).toBeInTheDocument();
+    const lines = rows.map((row) => within(row).getByTestId('rollout-stage-line'));
+    for (const line of lines) {
+      // Three cells of a grid: the name takes the room that is left and wraps inside itself
+      // (`minmax(0,1fr)`, so it adds nothing to the page's minimum width: a flex line counted
+      // its longest word and made the flag page 342 px wide at 320); the target and the status
+      // have fixed widths.
+      expect(line).toHaveClass('grid', 'items-start');
+      expect(line.className).toContain('grid-cols-[minmax(0,1fr)_3rem_6rem]');
+      expect(line).not.toHaveClass('flex');
+      expect(line.children).toHaveLength(3);
+      expect(line.children[0]).toHaveClass('min-w-0');
+      expect(line.children[0]).not.toHaveClass('basis-48');
+      expect(line.children[1]).toHaveClass('text-right', 'tabular-nums');
+      // The control is never in the line: its button does not move the target.
+      expect(within(line).queryByRole('button')).toBeNull();
+    }
+    // The same classes on every line, so the percentages line up.
+    expect(lines.map((line) => line.className)).toEqual([lines[0].className, lines[0].className]);
+    expect(rows.map((row) => within(row).getByTestId('rollout-stage-target').className)).toEqual(
+      [lines[0].children[1].className, lines[0].children[1].className],
+    );
+    expect(rows.map((row) => row.children.length)).toEqual(control ? [2, 1] : [1, 1]);
+  });
+
+  it('the "Stage N starts" select spans both columns of the form, so its longest option is not cut (#2614)', async () => {
+    signIn('ADMIN');
+    install({ schedules: [] });
+    await renderPage();
+    fireEvent.click(screen.getByTestId('rollout-schedule-create'));
+    const selects = screen.getAllByTestId('rollout-stage-trigger-input');
+    expect(selects.length).toBeGreaterThan(0);
+    for (const select of selects) {
+      expect(select.parentElement).toHaveClass('sm:col-span-2');
+      expect(within(select).getByRole('option', { name: 'When you advance it (manual)' })).toBeInTheDocument();
     }
   });
 });

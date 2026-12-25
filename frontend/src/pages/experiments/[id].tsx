@@ -37,7 +37,7 @@ import {
   experimentStatusLabel,
   experimentTypeLabel,
 } from '@/types/experiments';
-import { canChangeExperiment } from '@/utils/experimentPermissions';
+import { canChangeExperiment, canCreateExperiment } from '@/utils/experimentPermissions';
 import { UNARCHIVE_REFUSED, offersUnarchive, unarchiveErrorMessage } from '@/utils/experimentUnarchive';
 import { useEffectivePermissions } from '@/contexts/EffectivePermissionsContext';
 import { useDemoMode } from '@/contexts/AuthConfigContext';
@@ -204,6 +204,8 @@ export const ELIGIBILITY_COPY = {
   groupRefused: 'In a group. Seeing its name needs permission to create experiments, which the ADMIN and DEVELOPER roles have.',
   groupError: 'In a group. Its name could not be loaded; reload the page to try again.',
   holdoutNone: 'None active',
+  /** What the holdout row shows a role that may not read the holdout (#2615); the sentence below explains it. */
+  holdoutRefusedValue: 'Not shown to your role',
   holdoutRefused: 'Seeing this needs permission to create experiments, which the ADMIN and DEVELOPER roles have.',
   holdoutError: 'Could not be loaded; reload the page to try again.',
 } as const;
@@ -275,7 +277,19 @@ function EligibilityRows({
           <dd data-testid="experiment-holdout-loading">{ELIGIBILITY_COPY.loading}</dd>
         )}
         {holdout.kind === 'refused' && (
-          <dd data-testid="experiment-holdout-refused">{ELIGIBILITY_COPY.holdoutRefused}</dd>
+          // A short value, never the permission sentence (#2615). The experiment's own answer carries
+          // no holdout (only its exclusion group's id), so the name cannot be shown without a request
+          // this role may not make. The explanation is plain text in the flow under the value: it wraps
+          // inside the row (a tooltip ran off a phone's edge) and there is nothing to press.
+          <dd data-testid="experiment-holdout-refused" className="min-w-0">
+            <span data-testid="experiment-holdout-refused-value">{ELIGIBILITY_COPY.holdoutRefusedValue}</span>
+            <span
+              className="block text-xs text-slate-600"
+              data-testid="experiment-holdout-refused-explanation"
+            >
+              {ELIGIBILITY_COPY.holdoutRefused}
+            </span>
+          </dd>
         )}
         {holdout.kind === 'error' && (
           <dd data-testid="experiment-holdout-error">{ELIGIBILITY_COPY.holdoutError}</dd>
@@ -508,6 +522,9 @@ export default function ExperimentDetailPage() {
     (action) => action !== 'unarchive' || offersUnarchive(experiment),
   );
   const mayChange = canChangeExperiment(user, effective);
+  // The Clone button's own rule (ExperimentManageSection), so the note under the header
+  // names Clone only where Clone is offered.
+  const mayClone = canCreateExperiment(user, effective);
   // Not refused yet: the effective map may still add EXPERIMENT UPDATE (#891).
   // Until it answers the page shows neither the buttons nor the note.
   const mayChangePending = !mayChange && permissionsLoading;
@@ -676,9 +693,18 @@ export default function ExperimentDetailPage() {
                 )}
                 <EligibilityRows groupId={experiment.mutual_exclusion_group_id} user={user} />
               </dl>
-              <p className="mt-2 text-xs text-slate-600" data-testid="experiment-api-settings-note">
-                Once the experiment starts, nobody can change its analysis settings. Clone it to use others.
-              </p>
+              {/* "Clone it to use others." only when the Clone button is offered (#2615): the same
+                  `canCreateExperiment` that decides the button. The with-Clone branch is first, and its
+                  text is the one the showcase unit test and the video storyboard read. */}
+              {mayClone ? (
+                <p className="mt-2 text-xs text-slate-600" data-testid="experiment-api-settings-note">
+                  Once the experiment starts, nobody can change its analysis settings. Clone it to use others.
+                </p>
+              ) : (
+                <p className="mt-2 text-xs text-slate-600" data-testid="experiment-api-settings-note">
+                  Once the experiment starts, nobody can change its analysis settings.
+                </p>
+              )}
             </div>
 
             {/* Actions */}
@@ -926,7 +952,7 @@ export default function ExperimentDetailPage() {
                                 tabIndex={0}
                                 role="group"
                                 aria-label={`Configuration of ${variant.name}`}
-                                className="max-h-40 max-w-xs overflow-auto whitespace-pre-wrap break-all rounded bg-slate-50 p-2 font-mono text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                                className="max-h-40 min-w-[14rem] max-w-xs overflow-auto whitespace-pre-wrap break-normal rounded bg-slate-50 p-2 font-mono text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600"
                                 data-testid={`variant-configuration-view-${index}`}
                               >
                                 {configuration}

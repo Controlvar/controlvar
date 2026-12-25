@@ -7,7 +7,7 @@
  * (`campaignTagKept`, held equal to the page script's and the server's own
  * cases by the panel's tests) and the split's total.
  */
-import type { Experiment, ExperimentMetric, MetricType, VisualPage } from "@/types/experiments";
+import { isKnownMetricType, type Experiment, type ExperimentMetric, type MetricType, type VisualPage } from "@/types/experiments";
 import { CAMPAIGN_ATTRIBUTES, isSegmentOperator, type OperatorType, type TargetingRules } from "@/types/targeting";
 import { jsonToRules, type OperatorOptions } from "@/utils/targeting";
 import { isEditableTargeting, isNoRules, isPlainObject, targetingPayload } from "@/utils/targetingWords";
@@ -263,6 +263,15 @@ export function metricsFrom(design: Design): MetricsForm {
 export function metricsBody(form: MetricsForm): { metrics: unknown[]; goals: Goal[] } {
   const state = { ...createInitialFormState(), metrics: form.rows, designPlannedEffect: form.plannedEffect };
   return { metrics: buildDesignPayload(state).metrics, goals: form.goals };
+}
+
+/**
+ * Whether the form holds a metric whose type this dashboard does not know (a
+ * newer server's). Its Save is refused: a save replaces the metrics, so it
+ * would drop what this dashboard cannot show.
+ */
+export function metricsHaveUnknownType(form: MetricsForm): boolean {
+  return form.rows.some((row) => !isKnownMetricType(row.metric_type));
 }
 
 export function metricsChanged(form: MetricsForm, design: Design): boolean {

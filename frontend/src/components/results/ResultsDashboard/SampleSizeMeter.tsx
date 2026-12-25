@@ -8,6 +8,7 @@ import {
   SampleSizeResult,
   SampleSizeUnavailableReason,
 } from '@/types/results';
+import { NEWER_READ_ONLY } from '@/types/experiments';
 import { formatAmount, meanLabelForType } from '@/components/results/shared/resultFormat';
 
 /**
@@ -38,7 +39,7 @@ interface SampleSizeMeterProps {
    * count, duration or custom metric is taken to be a mean, which is how this
    * server analyses them.
    */
-  resultsAnalysis?: MetricAnalysis;
+  resultsAnalysis?: MetricAnalysis | 'unknown';
 }
 
 /**
@@ -53,9 +54,12 @@ function metricTypeNote(
   metricName: string | null,
   metricType: string,
   eventName: string | undefined,
-  resultsAnalysis: MetricAnalysis | undefined,
+  resultsAnalysis: MetricAnalysis | 'unknown' | undefined,
 ): React.ReactNode {
   const name = metricName ?? 'This metric';
+  if (resultsAnalysis === 'unknown') {
+    return `${name}: the results use an analysis ${NEWER_READ_ONLY}, so this plan cannot say how they compare.`;
+  }
   if (resultsAnalysis !== 'proportion') {
     const label = meanLabelForType(metricType);
     return (

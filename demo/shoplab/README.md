@@ -24,6 +24,14 @@ made-up products with gradient artwork.
 | **Landing page** `/promo`, its redesign `/promo-b` | `shoplab_landing_page` (not seeded) — the offer first vs. the newsletter signup first | **Split URL test**, split on ShopLab's server by `src/proxy.ts`; the signup box counts `newsletter_signup` |
 | Header (every page) | `shoplab_free_shipping_banner` flag | **Kill switch**: turn the banner off in the dashboard, reload the storefront |
 
+The seed gives two experiments
+[decision criteria](../../docs/guides/user-guide.md#decision-criteria), so their results are
+decided from them: the hero banner a 7-day minimum and a target of +10%, the buy button a 7-day
+minimum and no target. With the seed's history each is still testing, held by the users:
+`video_hero` has 1,973 of the 2,000 the hero banner's primary metric needs per variant, and
+`green_buy_now` 959 of the buy button's 4,000. The bandit cannot have criteria, and the checkout
+flow has none, so its results answer as before.
+
 The landing page test is not seeded: create `shoplab_landing_page` as a split URL test whose
 control page is `/promo` and whose redesign is `/promo-b`, both on ShopLab's own origin
 (`http://localhost:3200/promo` and `http://localhost:3200/promo-b`), with `newsletter_signup`

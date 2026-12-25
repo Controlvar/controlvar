@@ -422,6 +422,35 @@ export const METRIC_TYPE_LABELS: Record<MetricType, string> = {
   custom: 'Custom',
 };
 
+/**
+ * Whether this dashboard knows a metric type: a key of `METRIC_TYPE_LABELS`,
+ * the one list the type's selects and labels are built from. A newer server
+ * may send another (`ratio`), and the dashboard must not read it as a
+ * conversion.
+ */
+export function isKnownMetricType(type: string): type is MetricType {
+  return Object.prototype.hasOwnProperty.call(METRIC_TYPE_LABELS, type);
+}
+
+/** What a stored metric, or a result, says when this dashboard does not know its type or analysis. */
+export const NEWER_THAN_DASHBOARD = '(newer than this dashboard: change it through the API)';
+
+/** The read-only line for a type this dashboard does not know: the type as the API sent it, then why it cannot be edited. */
+export function unknownMetricLine(type: string): string {
+  return `${type} ${NEWER_THAN_DASHBOARD}`;
+}
+
+/** The same for a result, which nobody edits: there is nothing to change. */
+export const NEWER_READ_ONLY = '(newer than this dashboard)';
+
+/** The refusal of a save that would replace a metric this dashboard cannot show. */
+export const UNKNOWN_METRIC_SAVE_REFUSAL =
+  'This experiment has a metric of a type this dashboard does not know. Saving here would drop it, so Save is off: change it through the API.';
+
+/** The same for a library metric, which has its own form. */
+export const UNKNOWN_LIBRARY_SAVE_REFUSAL =
+  'This metric has a type this dashboard does not know, so it cannot be changed here: change it through the API.';
+
 export const EXPERIMENT_STATUS_COLORS: Record<ExperimentStatus, string> = {
   draft: 'bg-slate-100 text-slate-700',
   active: 'bg-green-100 text-green-800',

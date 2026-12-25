@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { LibraryMetric } from '@/services/metricLibrary';
-import { MetricType, METRIC_TYPE_LABELS } from '@/types/experiments';
+import { isKnownMetricType, MetricType, METRIC_TYPE_LABELS, unknownMetricLine } from '@/types/experiments';
 import { changedHere } from '@/utils/metricLibrary';
 import { parseWindowHours, WINDOW_HELP_BLANK, WINDOW_LABEL, windowHelp } from '@/utils/conversionWindow';
 import {
@@ -51,6 +51,7 @@ export function metricFieldTestId(field: MetricField, index: number): string {
   const ids: Record<MetricField, string> = {
     name: 'metric-name',
     event_name: 'metric-event',
+    metric_type: 'metric-type',
     is_primary: 'metric-primary',
     conversion_window_hours: 'metric-window',
     guardrail_on: 'metric-guardrail',
@@ -148,7 +149,31 @@ export function MetricsEditor({ metrics, dispatch, invalid = null, invalidDescri
       </div>
 
       <div className="space-y-3">
-        {metrics.map((metric, index) => (
+        {metrics.map((metric, index) =>
+          !isKnownMetricType(metric.metric_type) ? (
+            // A type from a newer server: shown as the API sent it and not editable
+            // (no select, no field), so it cannot be read as a conversion or saved over.
+            <div
+              key={index}
+              className="p-3 rounded-lg border border-slate-200 bg-slate-50 space-y-1"
+              data-testid={`metric-row-${index}`}
+            >
+              <p className="text-sm font-medium text-slate-800" data-testid={`metric-name-${index}`}>
+                {metric.name}
+              </p>
+              <p className="font-mono text-xs text-slate-700" data-testid={`metric-event-${index}`}>
+                {metric.event_name}
+              </p>
+              <p
+                tabIndex={-1}
+                className="text-sm text-slate-800"
+                data-testid={`metric-type-${index}`}
+                aria-describedby={refused(index, 'metric_type') ? invalidDescribedBy : undefined}
+              >
+                {unknownMetricLine(metric.metric_type)}
+              </p>
+            </div>
+          ) : (
           <div
             key={index}
             className="flex gap-3 items-start p-3 rounded-lg border border-slate-200 bg-slate-50"
@@ -323,7 +348,8 @@ export function MetricsEditor({ metrics, dispatch, invalid = null, invalidDescri
               </button>
             )}
           </div>
-        ))}
+          ),
+        )}
       </div>
     </>
   );

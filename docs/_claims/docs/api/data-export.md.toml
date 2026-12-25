@@ -57,6 +57,17 @@ by = [
 ]
 
 [[unit]]
+text = "For an experiment with decision criteria, the recommendation in the export and in the report is the verdict from them, as in /results (Decision criteria)."
+by = ["test:backend/tests/integration/api/test_export_api.py::TestResultsWithCriteriaReadTogether::test_the_export_follows_the_criteria"]
+
+[[unit]]
+text = "The export has no column for the checks behind it; summary.decision in /results lists them."
+by = [
+    "docex:docs/api/data-export.md#experiment_id,experiment_name,status,experiment_type,start_date,end_date,duration_days,total_assignments,total_events,winner_variant,recommendation",
+    "test:backend/tests/unit/services/test_decision.py::test_the_block_is_what_the_schema_answers",
+]
+
+[[unit]]
 text = "When the primary metric is a revenue, count, duration or custom metric, conversion_rate is empty: /results reports that metric's mean as a value per assigned user, not a rate."
 by = [
     "test:backend/tests/integration/api/test_revenue_per_user_results.py::test_the_export_leaves_the_rate_empty_for_a_revenue_primary",

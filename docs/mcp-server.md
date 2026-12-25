@@ -119,7 +119,9 @@ Ask your assistant a question that needs your instance, for example:
 
 The first makes the assistant call `evaluate_feature_flag`. The second makes it
 call `list_experiments` and then `get_experiment_results`, and a careful answer
-checks `srm` and `sample_size_adequate`. A command such as `claude mcp list`
+checks `srm`, `sample_size_adequate` and, for an experiment with
+[decision criteria](guides/user-guide.md#decision-criteria), `summary.decision`.
+A command such as `claude mcp list`
 only shows that the process started, so a question is the check.
 
 ## The tools
@@ -144,6 +146,11 @@ ready to remove and `false` the others, and each flag carries `stale` and
 `stale_reasons`; see [Stale Flags](feature-flags/stale-flags.md). On 2026-12-24
 the published server is still 0.1.0: the `stale` filter, and the stale fields in
 `list_feature_flags`, are in the source tree only and come with its next release.
+
+`get_experiment_results` returns the results as the API serves them, `summary.decision`
+included, and its description asks the assistant to check that decision for an experiment with
+decision criteria. On 2026-12-25 the published server is still 0.1.0, whose description does
+not mention it; the wording comes with its next release.
 
 ## What leaves your instance
 
@@ -339,6 +346,11 @@ curl -s -X POST localhost:8000/api/v1/ai/interpret/checkout-v2 \
   "generated_by": "template"
 }
 ```
+
+Since it reads no experiment, it does not read the experiment's decision criteria either, and
+its `recommendation` can differ from the verdict in the experiment's results
+([Decision criteria](guides/user-guide.md#decision-criteria)). For that verdict, read
+`summary.recommendation` and `summary.decision` from `GET /api/v1/results/{experiment_id}`.
 
 On the Quick Start stack the interpretation comes from a template
 (`"generated_by": "template"`), and `recommendation` is `ship` when `p_value`

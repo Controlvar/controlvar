@@ -2678,3 +2678,13 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "GET /api/v1/mcp/manifest | #2598 (MCP) | The get_experiment_results entry's description asks for summary.decision too: for an experiment with decision criteria, recommendation is the verdict from them and recommendation_reason the sentence of the check that decided it, and each of the decision's reasons is one check, with its status, what is missing and a sentence; without criteria decision is null. It equals what the MCP server's source answers to tools/list. No other entry, and no parameters, change. The response schema and the OpenAPI document do not change. See The MCP Server and the AI Endpoints."
+by = [
+    "test:backend/tests/unit/api/test_ai_design_endpoints.py::TestMCPManifestEndpoint::test_the_manifest_lists_the_tools_the_mcp_server_offers",
+    "test:sdk/mcp/__tests__/surface.test.ts::get_experiment_results asks for srm, sample_size_adequate and summary.decision",
+    "test:sdk/mcp/__tests__/surface.test.ts::tools/list",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]

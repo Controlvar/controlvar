@@ -12,7 +12,7 @@
  * "may read", and a superuser passes every check.
  */
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import axe from 'axe-core';
 import ExperimentDetailPage from '@/pages/experiments/[id]';
 import { ApiError, apiFetch } from '@/services/api';
@@ -334,6 +334,55 @@ describe('a role that may not read them (ANALYST, VIEWER)', () => {
   });
 });
 
+// #2615: a role that cannot read the holdout is told so in a few words, and the
+// permission sentence is the explanation of that value, never the value itself.
+describe('the Global holdout field, per role (#2615)', () => {
+  it.each([
+    ['ADMIN', false],
+    ['DEVELOPER', false],
+  ] as [string, boolean][])('%s sees the holdout by name, with no "not shown" value', async (role) => {
+    signIn(role);
+    serve();
+    await open();
+    expect(await screen.findByTestId('experiment-holdout')).toHaveTextContent(HOLDOUT_SENTENCE);
+    expect(screen.queryByTestId('experiment-holdout-refused')).toBeNull();
+    expect(screen.queryByText('Not shown to your role')).toBeNull();
+  });
+
+  it.each(REFUSED_ROLES)(
+    '%s sees "Not shown to your role", with the permission sentence as plain text under it',
+    async (role) => {
+      signIn(role);
+      serve();
+      await open();
+      const row = screen.getByTestId('experiment-holdout-refused');
+      const value = screen.getByTestId('experiment-holdout-refused-value');
+      // The value is the short words; the sentence is not the value.
+      expect(value).toHaveTextContent(/^Not shown to your role$/);
+      expect(value.textContent).not.toContain('permission');
+      // Nothing to press: the value is not a control, and the explanation is plain text that is
+      // always shown, in the flow under the value.
+      expect(value.tagName).toBe('SPAN');
+      expect(within(row).queryByRole('button')).toBeNull();
+      const explanation = screen.getByTestId('experiment-holdout-refused-explanation');
+      expect(explanation).toHaveTextContent(HOLDOUT_REFUSED);
+      expect(explanation).toBeVisible();
+      expect(row).toContainElement(explanation);
+      expect(explanation).not.toHaveAttribute('role', 'tooltip');
+      // #2615: a tooltip positioned absolutely ran off a phone's right edge (320 px became 394 px).
+      // The explanation is in normal flow, never absolute or fixed, and never hidden until focus.
+      const cls = explanation.className.split(/\s+/);
+      expect(cls).not.toContain('absolute');
+      expect(cls).not.toContain('fixed');
+      expect(cls).not.toContain('hidden');
+      expect(explanation.className).not.toContain('group-');
+      expect(row.className).not.toContain('relative');
+      // Nothing about the holdout was asked for.
+      expect(eligibilityCalls()).toEqual([]);
+    },
+  );
+});
+
 describe('when the reads are made, and when they are not', () => {
   it('a user not yet resolved sends nothing, then a VIEWER is refused without a request', async () => {
     mockUseAuth.mockReturnValue({ user: null, status: 'loading' });
@@ -564,7 +613,35 @@ describe('accessibility (axe-core in jsdom; colour contrast is not computable he
 });
 
 describe('the note under the header', () => {
-  it.each(['ADMIN', 'VIEWER'])('says, to %s, that the analysis settings are fixed once it starts, with no link', async (role) => {
+  const FIXED = 'Once the experiment starts, nobody can change its analysis settings.';
+  const noteText = () =>
+    screen.getByTestId('experiment-api-settings-note').textContent?.replace(/\s+/g, ' ').trim();
+
+  // #2615: "Clone it to use others." is an instruction, so it is shown only to a role the Clone
+  // button is shown to (the same rule: EXPERIMENT CREATE), and never beside no button.
+  it.each([
+    ['ADMIN', true],
+    ['DEVELOPER', true],
+    ['ANALYST', false],
+    ['VIEWER', false],
+  ] as [string, boolean][])('%s: the Clone sentence is there exactly when the Clone button is (%s)', async (role, offered) => {
+    signIn(role);
+    serve();
+    await open();
+    // Wait for the manage section, which is where Clone lives.
+    if (offered) expect(await screen.findByTestId('experiment-clone')).toBeInTheDocument();
+    else expect(screen.queryByTestId('experiment-clone')).toBeNull();
+    expect(noteText()).toBe(offered ? `${FIXED} Clone it to use others.` : FIXED);
+  });
+
+  it.each(['ADMIN', 'ANALYST'])('%s: the note is one paragraph with the same test id, so the page has one note', async (role) => {
+    signIn(role);
+    serve();
+    await open();
+    expect(screen.getAllByTestId('experiment-api-settings-note')).toHaveLength(1);
+  });
+
+  it.each(['ADMIN'])('says, to %s, that the analysis settings are fixed once it starts, with no link', async (role) => {
     signIn(role);
     serve();
     await open();

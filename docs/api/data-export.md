@@ -25,6 +25,11 @@ parameters. Asked with another `correction_method` or `confidence_level`, `/resu
 report a different `is_significant`, winner and recommendation than the export; the
 counts, rates and unadjusted p-values are the same.
 
+For an experiment with decision criteria, the recommendation in the export and in the report is
+the verdict from them, as in `/results`
+([Decision criteria](../guides/user-guide.md#decision-criteria)). The export has no column for
+the checks behind it; `summary.decision` in `/results` lists them.
+
 When the primary metric is a revenue, count, duration or custom metric, `conversion_rate` is
 empty: `/results` reports that metric's `mean` as a value per assigned user, not a rate. `conversions` is
 still the number of users who sent the metric's event, and `p_value` is the p-value of

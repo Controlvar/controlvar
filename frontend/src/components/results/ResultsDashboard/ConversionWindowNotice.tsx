@@ -1,6 +1,6 @@
 import React from 'react';
 import { ExperimentResultsResponse, MetricResult } from '@/types/results';
-import { analysedAsMean } from '@/components/results/shared/resultFormat';
+import { analysedAsMean, isKnownAnalysis } from '@/components/results/shared/resultFormat';
 import { parseApiTimestamp } from '@/utils/apiTimestamp';
 import { windowText } from '@/utils/conversionWindow';
 
@@ -100,6 +100,8 @@ export function windowNotice(results: Timing, metric: MetricResult): string | nu
   }
 
   if (open === 0) return null;
+  // An analysis this dashboard does not know: it cannot say who counts as what.
+  if (!isKnownAnalysis(metric)) return null;
   const computed = computedAtText(results.computed_at);
   if (computed === null) return null;
   const counted = analysedAsMean(metric) ? 'count as 0 until they send the event' : 'count as not converted until they convert';

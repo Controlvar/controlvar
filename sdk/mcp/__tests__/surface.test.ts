@@ -90,6 +90,15 @@ describe("Q1: tools/list and instructions are exactly tools.json", () => {
       get_experiment_results: readOnly,
     });
   });
+
+  test("get_experiment_results asks for srm, sample_size_adequate and summary.decision", () => {
+    // #2598: with decision criteria the verdict and its checks are in the
+    // summary's decision; a model told only of srm would call a winner early.
+    const results = TOOLS_JSON.tools.find((tool: any) => tool.name === "get_experiment_results");
+    for (const name of ["`srm`", "`sample_size_adequate`", "`summary.decision`", "`recommendation_reason`", "`reasons`"]) {
+      expect(results.description).toContain(name);
+    }
+  });
 });
 
 describe("Q5 (PKG half): no other tool can be called", () => {
