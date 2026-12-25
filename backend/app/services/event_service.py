@@ -11,7 +11,12 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from backend.app.models.assignment import Assignment
-from backend.app.models.event import Event, EventType, normalize_event_timestamp
+from backend.app.models.event import (
+    RESERVED_EVENT_NAME_PREFIX,
+    Event,
+    EventType,
+    normalize_event_timestamp,
+)
 from backend.app.models.event_dedup_key import EventDedupKey
 from backend.app.models.experiment import Experiment, Variant
 from backend.app.models.feature_flag import FeatureFlag
@@ -40,6 +45,17 @@ def _to_uuid(value: Union[str, UUID, None]) -> Optional[UUID]:
     if isinstance(value, UUID):
         return value
     return UUID(str(value))
+
+
+def reserved_event_name_message(field: str) -> str:
+    """The refusal of an event whose *field* starts with the reserved prefix.
+
+    Fixed text: it names the field and never includes the value sent.
+    """
+    return (
+        f"{field} must not start with '{RESERVED_EVENT_NAME_PREFIX}'; "
+        "event names that start with it are reserved"
+    )
 
 
 def _to_iso_timestamp(value: Union[str, datetime, None]) -> str:
@@ -102,8 +118,24 @@ class EventService:
         ``allow_untagged`` is True only for ``/tracking/track`` and
         ``/tracking/batch`` (#217): an event with neither id is stored as
         history and counts in no experiment's results.
+
+        Also raises ``ValueError`` when the ``event_type`` or the
+        ``event_name`` that would be stored starts with
+        ``RESERVED_EVENT_NAME_PREFIX``, compared exactly (case-sensitive, not
+        trimmed), with :func:`reserved_event_name_message` naming
+        ``event_type`` when it starts with the prefix, else ``event_name``.
+        Nothing else under ``backend/app``, ``modules/backend/app`` or
+        ``backend/lambda`` constructs an ``Event``
+        (``backend/tests/unit/services/test_one_event_builder.py``), so every
+        route that stores an event meets this refusal.
         """
         data = cls._as_dict(event_data)
+
+        event_type = data.get("event_type") or EventType.CUSTOM.value
+        event_name = data.get("event_name")
+        for field, value in (("event_type", event_type), ("event_name", event_name)):
+            if isinstance(value, str) and value.startswith(RESERVED_EVENT_NAME_PREFIX):
+                raise ValueError(reserved_event_name_message(field))
 
         user_id = data.get("user_id")
         if not user_id:
@@ -120,8 +152,8 @@ class EventService:
         timestamp = next((data[k] for k in _TIMESTAMP_KEYS if data.get(k)), None)
 
         return Event(
-            event_type=data.get("event_type") or EventType.CUSTOM.value,
-            event_name=data.get("event_name"),
+            event_type=event_type,
+            event_name=event_name,
             user_id=str(user_id),
             experiment_id=experiment_id,
             feature_flag_id=feature_flag_id,

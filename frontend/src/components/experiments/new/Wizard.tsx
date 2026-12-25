@@ -495,7 +495,16 @@ export function Wizard({
                       data-testid="wizard-type-visual"
                     />
                     <span>
-                      <span className="block text-sm font-semibold text-slate-900">{VISUAL_STEP_COPY.label}</span>
+                      {/* The Beta badge is the one beside the CUPED results heading. */}
+                      <span className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                        {VISUAL_STEP_COPY.label}
+                        <span
+                          data-testid="wizard-type-visual-beta"
+                          className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900"
+                        >
+                          {VISUAL_STEP_COPY.beta}
+                        </span>
+                      </span>
                       <span className="block text-sm text-slate-600">{VISUAL_STEP_COPY.description}</span>
                     </span>
                   </label>

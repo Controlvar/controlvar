@@ -242,6 +242,51 @@ def test_a_name_that_is_not_one_plain_segment_is_not_forwarded(
     assert_not_forwarded(answer, upstream)
 
 
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_a_user_id_holding_a_slash_is_checked_per_flag_in_the_query_or_the_body(
+    relay, upstream, call, method
+):
+    """The two routes that take a user id in the path refuse an id holding a
+    slash (it is not one plain segment), so a relay user asks for each flag:
+    evaluate takes the id in the query (GET) or the body (POST), where the
+    relay reads it as the server does, and passes the request on as sent."""
+    from controlvar_relay.answers import _body_inputs, _query_inputs
+
+    for template in (
+        "/api/v1/feature-flags/user/{user_id}",
+        "/api/v1/tracking/assignments/{user_id}",
+    ):
+        assert match("GET", filled(template, "team%2Fr1123")) is None, template
+
+    path = b"/api/v1/feature-flags/evaluate/my-flag"
+    row = match(method, path)
+    assert row is not None
+    assert (row.method, row.template) == (
+        method,
+        "/api/v1/feature-flags/evaluate/{flag_key}",
+    )
+    if method == "GET":
+        assert _query_inputs(b"user_id=team%2Fr1123", with_user=True) == (
+            "team/r1123",
+            None,
+        )
+        target = path + b"?user_id=team%2Fr1123"
+        answer = call(relay(), method, target)
+        assert answer.status == 200, (answer.status, answer.body)
+        assert upstream.only.url.raw_path == target
+        return
+    body = b'{"user_id":"team/r1123"}'
+    headers = [("Content-Type", "application/json")]
+    assert _body_inputs([(b"content-type", b"application/json")], body) == (
+        "team/r1123",
+        None,
+    )
+    answer = call(relay(), method, path, headers=headers, body=body)
+    assert answer.status == 200, (answer.status, answer.body)
+    assert upstream.only.url.raw_path == path
+    assert upstream.only.content == body
+
+
 @pytest.mark.parametrize(
     "method, target",
     [

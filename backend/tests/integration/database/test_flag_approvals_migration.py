@@ -100,7 +100,7 @@ REVISION = "t2013_flag_approvals"
 PREVIOUS_CORE_HEAD = "t1934_metric_window"
 RELEASED_0_48_0_CORE_HEAD = "t449_identity_aliases"
 #: The core head of this tree.
-CORE_HEAD = "t2213_metric_library"
+CORE_HEAD = "t2599_metric_kinds"
 MODULES_HEAD = tree_profiles.MODULES_HEAD
 
 PREVIOUS_ROWS = {CORE: {PREVIOUS_CORE_HEAD}, FULL: {PREVIOUS_CORE_HEAD, MODULES_HEAD}}

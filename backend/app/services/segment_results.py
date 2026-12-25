@@ -8,10 +8,13 @@ answer is the released engine run on P's rows, and nothing else: every value
 in ``metrics``, ``summary`` and ``srm``, and ``sample_size_adequate``, equals
 what ``GET /api/v1/results/{experiment_id}?use_cache=false`` answers on a
 database where every assignment and event row of a user outside P has been
-deleted. The one exception is the recommendation: the whole experiment's
+deleted. The exceptions are the recommendation's. The whole experiment's
 sample ratio check overrides it as well as P's own (the #880 rule, applied
 twice), so a broken randomisation is never read through a segment that
-happens to look balanced.
+happens to look balanced. And for an experiment with decision criteria
+(#2598) a segment is not decided from them: ``summary.decision`` is null and
+the recommendation and its reason are the rule without criteria, where
+``/results`` answers the verdict. A decision is made on the whole experiment.
 
 Nothing here changes the unfiltered path. The engine functions are called as
 ``AnalysisService.get_experiment_results`` calls them; the reads that cannot

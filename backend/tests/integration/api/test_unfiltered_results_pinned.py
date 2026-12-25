@@ -26,6 +26,15 @@ value, a count metric's event with no value, an exposure carrying a metric's
 event name, a conversion tagged with a variant the user is not assigned to,
 and an event from a user with no assignment.
 
+The same experiment with decision criteria (#2598) answers one document,
+its decision included, computed, from the cache and through the alias
+(``test_an_experiment_with_criteria_answers_one_decision_on_every_route``).
+
+Each sequential analysis names the control and the treatment it compared
+(#2583 (sequential arms)); every chain test below takes those four labels out
+first, and ``test_the_arm_fields_are_all_that_moved`` holds that nothing else
+moved with them.
+
 This pin is permanent. It may be edited only in a pull request that bumps
 ``ENGINE_VERSION`` (add the new version's digests beside the old) or that adds a
 ``docs/api/stability.md`` "Stable operations changed" row for ``/results``.
@@ -319,7 +328,82 @@ PINNED: Dict[str, Dict[str, str]] = {
             "8ff83434c5861080d53df8860e6218ada372b3cfd0983d603197c04e3b89da32"
         ),
     },
+    # 1.25.0 (#2598): an experiment with decision criteria is decided from
+    # them, and every summary carries ``decision``. This fixture has no
+    # criteria, so its summary's ``decision`` is null and engine_version
+    # moves (1.25.0); the sequential snapshot carries neither and keeps its
+    # digest: test_the_decision_is_all_that_moved_from_1_24_0.
+    "1.25.0": {
+        "computed": "db4fb25c9700d2a37c4cd9802d333d50feb8067a0a0386a2bd3d0c3b44d52ea1",
+        "cache_hit": "db4fb25c9700d2a37c4cd9802d333d50feb8067a0a0386a2bd3d0c3b44d52ea1",
+        "alias": "db4fb25c9700d2a37c4cd9802d333d50feb8067a0a0386a2bd3d0c3b44d52ea1",
+        "breakdown_tier": "92dc90580d6e8e78c252da5dfe447ca37518d4ed3e63058ba25d708c4413fcd4",
+        "snapshot_frequentist": (
+            "db4fb25c9700d2a37c4cd9802d333d50feb8067a0a0386a2bd3d0c3b44d52ea1"
+        ),
+        "snapshot_bayesian": (
+            "139cc22f8f7b07303ae728602503da81006ed61f19c8fde15ada369c3423f521"
+        ),
+        "snapshot_sequential": (
+            "8ff83434c5861080d53df8860e6218ada372b3cfd0983d603197c04e3b89da32"
+        ),
+    },
+    # 1.26.0 (#2627): the sequential analysis and the live stream count an
+    # experiment's days to its end date once it has passed. This fixture is
+    # active with no end date, so only engine_version moves (1.26.0):
+    # test_only_the_engine_version_moved_from_1_25_0.
+    # Edited in place, before any release served 1.26.0 (#2583 (sequential
+    # arms)): each sequential analysis names the control and the treatment it
+    # compared, so every document but the Bayesian snapshot moved, by those
+    # four labels only: test_the_arm_fields_are_all_that_moved. The digests
+    # before that edit are BEFORE_THE_ARM_FIELDS.
+    "1.26.0": {
+        "computed": "ed8e1e49dec421553e2017480798cb6aa6136395e660e0b615a1e30f82e5c245",
+        "cache_hit": "ed8e1e49dec421553e2017480798cb6aa6136395e660e0b615a1e30f82e5c245",
+        "alias": "ed8e1e49dec421553e2017480798cb6aa6136395e660e0b615a1e30f82e5c245",
+        "breakdown_tier": "9958cc62f3bd2fbc45192fb5285a556f28afcb3992ee5963013c86102faae727",
+        "snapshot_frequentist": (
+            "ed8e1e49dec421553e2017480798cb6aa6136395e660e0b615a1e30f82e5c245"
+        ),
+        "snapshot_bayesian": (
+            "8b52019561445bcbb02569ded3565969606b428bb5b4f334a4e2196cb9b938c6"
+        ),
+        "snapshot_sequential": (
+            "551514c0d625b97aa73a777463df279187da786b6ca0c623441f62adeeae64a1"
+        ),
+    },
 }
+
+#: 1.26.0's digests before the sequential analysis named its arms (#2583
+#: (sequential arms)), as #2627 pinned them: the same documents without the
+#: four ``ARM_KEYS``.
+BEFORE_THE_ARM_FIELDS: Dict[str, str] = {
+    "computed": "3a6214c8bbc9ba7dcafe93b099625e5bbd4e4c537a35e3367d38c853f81ac6f9",
+    "cache_hit": "3a6214c8bbc9ba7dcafe93b099625e5bbd4e4c537a35e3367d38c853f81ac6f9",
+    "alias": "3a6214c8bbc9ba7dcafe93b099625e5bbd4e4c537a35e3367d38c853f81ac6f9",
+    "breakdown_tier": "7db6465fa0ef77aa7410c83767d52e60620ead1931aeb8ea121b5442f31645d0",
+    "snapshot_frequentist": (
+        "3a6214c8bbc9ba7dcafe93b099625e5bbd4e4c537a35e3367d38c853f81ac6f9"
+    ),
+    "snapshot_bayesian": (
+        "8b52019561445bcbb02569ded3565969606b428bb5b4f334a4e2196cb9b938c6"
+    ),
+    "snapshot_sequential": (
+        "8ff83434c5861080d53df8860e6218ada372b3cfd0983d603197c04e3b89da32"
+    ),
+}
+
+#: The keys each sequential analysis gained (#2583 (sequential arms)): the
+#: control and the treatment it compared, by id and name.
+ARM_KEYS = (
+    "control_variant_id",
+    "control_variant_name",
+    "treatment_variant_id",
+    "treatment_variant_name",
+)
+
+#: The key 1.25.0 added (#2598) to a results summary: null without criteria.
+DECISION_KEY = "decision"
 
 #: The four sequential numbers 1.23.0 moved (#2513) on this fixture's counts,
 #: 2 of 6 converting in the control and 5 of 6 in the treatment, at the
@@ -666,6 +750,77 @@ def _golden() -> Dict[str, Any]:
     return json.loads(GOLDEN.read_text(encoding="utf-8"))
 
 
+def without_the_arm_fields(document: Any) -> Tuple[Any, int]:
+    """*document* without exactly the four ``ARM_KEYS`` of each sequential
+    analysis, after checking they name the fixture's control and treatment;
+    and how many sequential analyses that touched.  A sequential analysis is
+    the ``sequential_testing`` block of a results document, or the sequential
+    snapshot itself (the one document with ``evidence_trajectory`` at its
+    top).  Each test below that compares with an earlier pin takes them out
+    first: no engine version moved with them."""
+    touched = 0
+
+    def strip(block: Dict[str, Any]) -> Dict[str, Any]:
+        nonlocal touched
+        block = dict(block)
+        named = tuple(block.pop(key) for key in ARM_KEYS)
+        assert named == (str(CONTROL_ID), "control", str(TREATMENT_ID), "treatment")
+        touched += 1
+        return block
+
+    def walk(value: Any) -> Any:
+        if isinstance(value, list):
+            return [walk(v) for v in value]
+        if not isinstance(value, dict):
+            return value
+        return {
+            key: (
+                strip(item)
+                if key == "sequential_testing" and isinstance(item, dict)
+                else walk(item)
+            )
+            for key, item in value.items()
+        }
+
+    if isinstance(document, dict) and "evidence_trajectory" in document:
+        return strip(document), touched
+    return walk(document), touched
+
+
+def without_the_decision(document: Any) -> Tuple[Any, int]:
+    """*document* with exactly the key 1.25.0 added to each results summary,
+    ``decision``, removed after checking it is null (the fixture has no
+    decision criteria); and how many summaries that touched. A summary is
+    the ``summary`` block of a results document. Each test below that
+    compares with an earlier engine's pin takes it out first."""
+    touched = 0
+
+    def walk(value: Any) -> Any:
+        nonlocal touched
+        if isinstance(value, list):
+            return [walk(v) for v in value]
+        if not isinstance(value, dict):
+            return value
+        out = {}
+        for key, item in value.items():
+            if key == "summary" and isinstance(item, dict) and DECISION_KEY in item:
+                item = dict(item)
+                assert item.pop(DECISION_KEY) is None, item
+                touched += 1
+            out[key] = walk(item)
+        return out
+
+    return walk(document), touched
+
+
+def _golden_without_the_decision() -> Dict[str, Any]:
+    """This engine's golden documents without ``summary.decision``."""
+    return {
+        name: without_the_decision(document)[0]
+        for name, document in _golden()["documents"].items()
+    }
+
+
 # --- tests ------------------------------------------------------------------------------
 
 
@@ -972,15 +1127,95 @@ def _lambda_and_p(variance: Fraction) -> Tuple[float, float]:
     return canonical(float(lam)), canonical(float(p_value))
 
 
+def test_the_arm_fields_are_all_that_moved():
+    """Byte for byte (#2583 (sequential arms)): every pinned document of this
+    engine, without exactly the four ``ARM_KEYS`` (the fixture's control and
+    treatment, by id and name), has the digest it had before each sequential
+    analysis named its arms. They are labels: no number, decision or engine
+    version moved, so the pin of 1.26.0, which no release had served, was
+    edited in place."""
+    assert ENGINE_VERSION == "1.26.0"
+    counts = {}
+    for name, document in _golden()["documents"].items():
+        stripped, counts[name] = without_the_arm_fields(document)
+        assert digest(stripped) == BEFORE_THE_ARM_FIELDS[name], name
+    # One sequential analysis in every document but the Bayesian snapshot.
+    assert counts == {
+        "computed": 1,
+        "cache_hit": 1,
+        "alias": 1,
+        "breakdown_tier": 1,
+        "snapshot_frequentist": 1,
+        "snapshot_bayesian": 0,
+        "snapshot_sequential": 1,
+    }
+
+
+def test_only_the_engine_version_moved_from_1_25_0():
+    """Byte for byte (#2627): every pinned document of this engine, without
+    the four ``ARM_KEYS`` and with its engine version set back, has 1.25.0's
+    digest. 1.26.0 counts an experiment's sequential and live days to its end
+    date once that has passed; this fixture is active with no end date, so
+    its days are to now, as before."""
+    assert ENGINE_VERSION == "1.26.0"
+    golden = _golden()["documents"]
+    counts = {}
+    for name, document in golden.items():
+        document, _ = without_the_arm_fields(document)
+        stripped, counts[name] = with_the_engine_version_set_back(document, "1.25.0")
+        assert digest(stripped) == PINNED["1.25.0"][name], name
+    # The Bayesian block's engine version in every document but the
+    # sequential snapshot.
+    assert counts == {
+        "computed": 1,
+        "cache_hit": 1,
+        "alias": 1,
+        "breakdown_tier": 1,
+        "snapshot_frequentist": 1,
+        "snapshot_bayesian": 1,
+        "snapshot_sequential": 0,
+    }
+
+
+def test_the_decision_is_all_that_moved_from_1_24_0():
+    """Byte for byte (#2598): every pinned document of this engine, without
+    exactly the summary's ``decision`` (null: the fixture has no decision
+    criteria) and with its engine version set back, has 1.24.0's digest. An
+    experiment without criteria keeps its answer: the recommendation, its
+    reason and every number are 1.24.0's."""
+    assert ENGINE_VERSION == "1.26.0"
+    golden = _golden()["documents"]
+    counts = {}
+    for name, document in golden.items():
+        document, _ = without_the_arm_fields(document)
+        without, summaries = without_the_decision(document)
+        stripped, versions = with_the_engine_version_set_back(without, "1.24.0")
+        counts[name] = (summaries, versions)
+        assert digest(stripped) == PINNED["1.24.0"][name], name
+    # One summary in each results document and the frequentist snapshot, and
+    # the Bayesian block's engine version in every document but the
+    # sequential snapshot.
+    assert counts == {
+        "computed": (1, 1),
+        "cache_hit": (1, 1),
+        "alias": (1, 1),
+        "breakdown_tier": (1, 1),
+        "snapshot_frequentist": (1, 1),
+        "snapshot_bayesian": (0, 1),
+        "snapshot_sequential": (0, 0),
+    }
+
+
 def test_only_the_engine_version_moved_from_1_23_0():
     """Byte for byte (#2514): every pinned document of this engine, with its
     engine version set back, has 1.23.0's digest.  1.24.0 analyses a stored
     ``tau_squared`` above its limit at the limit; this fixture stores none, so
     its sequential analysis is at 0.001, as before."""
-    assert ENGINE_VERSION == "1.24.0"
-    golden = _golden()["documents"]
+    assert ENGINE_VERSION == "1.26.0"
+    golden = _golden_without_the_decision()
     counts = {}
     for name, document in golden.items():
+        document, _ = without_the_arm_fields(document)
         stripped, counts[name] = with_the_engine_version_set_back(document, "1.23.0")
         assert digest(stripped) == PINNED["1.23.0"][name], name
     # The Bayesian block's engine version in every document but the
@@ -1005,8 +1240,8 @@ def test_only_the_sequential_numbers_moved_from_1_22_0():
     numbers are those of Agresti-Caffo's alone, 1.23.0's those of the pooled
     one.  The interval ([-1, 1]), ``can_stop`` (false), ``evidence_strength``
     (inconclusive) and the action (continue) did not move."""
-    assert ENGINE_VERSION == "1.24.0"
-    golden = _golden()["documents"]
+    assert ENGINE_VERSION == "1.26.0"
+    golden = _golden_without_the_decision()
     purchase = golden["computed"]["metrics"][0]
     assert purchase["metric_name"] == "Purchase"
     control, treatment = purchase["variants"]
@@ -1020,6 +1255,7 @@ def test_only_the_sequential_numbers_moved_from_1_22_0():
     assert _lambda_and_p(Fraction(13, 180)) == SEQUENTIAL_NUMBERS_1_23_0
     counts = {}
     for name, document in golden.items():
+        document, _ = without_the_arm_fields(document)
         set_back, numbers = with_the_sequential_numbers_set_back(document)
         stripped, versions = with_the_engine_version_set_back(set_back, "1.22.0")
         counts[name] = (numbers, versions)
@@ -1042,10 +1278,11 @@ def test_only_the_engine_version_moved_from_1_21_0():
     """Byte for byte: every pinned document of this engine, with its engine
     version set back, has 1.21.0's digest. 1.22.0 changes the recommendation
     of a completed or archived experiment, and this one is active."""
-    assert ENGINE_VERSION == "1.24.0"
-    golden = _golden()["documents"]
+    assert ENGINE_VERSION == "1.26.0"
+    golden = _golden_without_the_decision()
     counts = {}
     for name, document in golden.items():
+        document, _ = without_the_arm_fields(document)
         document, _ = with_the_sequential_numbers_set_back(document)
         stripped, counts[name] = with_the_engine_version_set_back(document, "1.21.0")
         assert digest(stripped) == PINNED["1.21.0"][name], name
@@ -1066,10 +1303,11 @@ def test_only_the_engine_version_moved_from_1_20_0():
     """Byte for byte (#2214): every pinned document of this engine, with its
     engine version set back, has 1.20.0's digest. 1.21.0 changes CUPED's
     comparison of a mean metric, which ``/results`` does not carry."""
-    assert ENGINE_VERSION == "1.24.0"
-    golden = _golden()["documents"]
+    assert ENGINE_VERSION == "1.26.0"
+    golden = _golden_without_the_decision()
     counts = {}
     for name, document in golden.items():
+        document, _ = without_the_arm_fields(document)
         document, _ = with_the_sequential_numbers_set_back(document)
         stripped, counts[name] = with_the_engine_version_set_back(document, "1.20.0")
         assert digest(stripped) == PINNED["1.20.0"][name], name
@@ -1093,10 +1331,11 @@ def test_the_winsorization_fields_are_all_that_moved_from_1_19_0():
     values when the experiment stores winsorization, which this one does
     not, so no number moved: each metric, the Bayesian and sequential blocks
     and the breakdown only gained the field."""
-    assert ENGINE_VERSION == "1.24.0"
-    golden = _golden()["documents"]
+    assert ENGINE_VERSION == "1.26.0"
+    golden = _golden_without_the_decision()
     counts = {}
     for name, document in golden.items():
+        document, _ = without_the_arm_fields(document)
         document, _ = with_the_sequential_numbers_set_back(document)
         stripped, counts[name] = as_1_19_0(document)
         assert digest(stripped) == PINNED["1.19.0"][name], name
@@ -1119,10 +1358,11 @@ def test_the_breakdown_names_are_all_that_moved_from_1_18_0():
     version set back, has 1.18.0's digest. 1.19.0 changes a mean metric's
     live stream and breakdown; this breakdown is of the primary metric, a
     conversion, so none of its numbers moved."""
-    assert ENGINE_VERSION == "1.24.0"
-    golden = _golden()["documents"]
+    assert ENGINE_VERSION == "1.26.0"
+    golden = _golden_without_the_decision()
     counts = {}
     for name, document in golden.items():
+        document, _ = without_the_arm_fields(document)
         document, _ = with_the_sequential_numbers_set_back(document)
         document, _ = without_the_winsorization_fields(document)
         stripped, counts[name] = as_1_18_0(document)
@@ -1145,10 +1385,11 @@ def test_only_the_engine_version_moved_from_1_17_0():
     the breakdown's ``BREAKDOWN_KEYS`` and with its engine version set back,
     has 1.17.0's digest. 1.18.0 changes a mean metric's sample-size plan and
     daily series, which no document here holds."""
-    assert ENGINE_VERSION == "1.24.0"
-    golden = _golden()["documents"]
+    assert ENGINE_VERSION == "1.26.0"
+    golden = _golden_without_the_decision()
     counts = {}
     for name, document in golden.items():
+        document, _ = without_the_arm_fields(document)
         document, _ = with_the_sequential_numbers_set_back(document)
         document, _ = without_the_winsorization_fields(document)
         without, _ = without_the_breakdown_keys(document)
@@ -1172,10 +1413,11 @@ def test_the_bayesian_keys_are_all_that_moved_from_1_15_0():
     exactly the Bayesian keys and the posteriors' family, and with its engine
     version set back, has 1.15.0's digest. The fixture's primary is a
     conversion, so no number of its Bayesian analysis moved."""
-    assert ENGINE_VERSION == "1.24.0"
-    golden = _golden()["documents"]
+    assert ENGINE_VERSION == "1.26.0"
+    golden = _golden_without_the_decision()
     counts = {}
     for name, document in golden.items():
+        document, _ = without_the_arm_fields(document)
         document, _ = with_the_sequential_numbers_set_back(document)
         document, _ = without_the_winsorization_fields(document)
         without, _ = without_the_breakdown_keys(document)
@@ -1200,10 +1442,11 @@ def test_the_sequential_keys_are_all_that_moved_from_1_14_0():
     the Bayesian keys 1.16.0 added and exactly the two sequential keys, and
     with its engine version set back, has 1.14.0's digest. The fixture's
     primary is a conversion, so no number of its sequential analysis moved."""
-    assert ENGINE_VERSION == "1.24.0"
-    golden = _golden()["documents"]
+    assert ENGINE_VERSION == "1.26.0"
+    golden = _golden_without_the_decision()
     counts = {}
     for name, document in golden.items():
+        document, _ = without_the_arm_fields(document)
         document, _ = with_the_sequential_numbers_set_back(document)
         document, _ = without_the_winsorization_fields(document)
         without, _ = without_the_breakdown_keys(document)
@@ -1231,10 +1474,11 @@ def test_the_window_keys_are_all_that_moved_from_1_13_0():
     exactly the two window keys, and with its engine version set back, has
     1.13.0's digest, so the pins above are main's answers with nothing else
     moved."""
-    assert ENGINE_VERSION == "1.24.0"
-    golden = _golden()["documents"]
+    assert ENGINE_VERSION == "1.26.0"
+    golden = _golden_without_the_decision()
     counts = {}
     for name, document in golden.items():
+        document, _ = without_the_arm_fields(document)
         document, _ = with_the_sequential_numbers_set_back(document)
         document, _ = without_the_winsorization_fields(document)
         without, _ = without_the_breakdown_keys(document)
@@ -1286,10 +1530,11 @@ def test_one_primary_moves_only_the_engine_version():
     several, is analysed on. This one has exactly one primary, so every
     pinned document of this engine, with its engine version set back to
     1.16.0, has 1.16.0's digest: nothing else moved."""
-    assert ENGINE_VERSION == "1.24.0"
-    golden = _golden()["documents"]
+    assert ENGINE_VERSION == "1.26.0"
+    golden = _golden_without_the_decision()
     counts = {}
     for name, document in golden.items():
+        document, _ = without_the_arm_fields(document)
         document, _ = with_the_sequential_numbers_set_back(document)
         document, _ = without_the_winsorization_fields(document)
         without, _ = without_the_breakdown_keys(document)
@@ -1330,3 +1575,54 @@ def test_the_documents_carry_what_the_pin_is_meant_to_cover(
     assert computed["summary"]["total_events"] == 12 + len(EVENTS)
     assert found["breakdown_tier"]["breakdown"]["dimension"] == "tier"
     assert computed == found["cache_hit"] == found["alias"]
+
+
+#: Decision criteria for the fixed experiment: no target, a 7-day minimum.
+CRITERIA = {"target_effect": None, "min_runtime_days": 7}
+
+
+@pytest.mark.regression
+def test_an_experiment_with_criteria_answers_one_decision_on_every_route(
+    pinned_experiment, admin_client, db_session, monkeypatch
+):
+    """#2598: the same fixed experiment with decision criteria. The computed
+    answer, the cached one and the alias's are one document, decision
+    included, and the frequentist snapshot records it too. Read 15 days
+    after its start, its runtime is met and its 6 users a variant are below
+    the minimum sample size of 100, so the decision is to continue, decided by
+    the users. Sequential testing is on: the first treatment's effect is read
+    from the embedded block's confidence sequence."""
+    db_session.query(Experiment).filter(Experiment.id == EXPERIMENT_ID).update(
+        {Experiment.decision_criteria: CRITERIA}, synchronize_session=False
+    )
+    db_session.commit()
+
+    found = answers(admin_client, db_session, monkeypatch)
+
+    computed = found["computed"]
+    assert computed == found["cache_hit"] == found["alias"]
+    assert computed == found["snapshot_frequentist"]
+    summary = computed["summary"]
+    decision = summary["decision"]
+    assert decision["criteria"] == CRITERIA
+    assert decision["verdict"] == summary["recommendation"] == "CONTINUE_TESTING"
+    deciding = decision["reasons"][decision["deciding_reason"]]
+    assert deciding["code"] == "sample_size"
+    assert summary["recommendation_reason"] == deciding["sentence"]
+    assert [r["code"] for r in decision["reasons"]] == [
+        "sample_ratio",
+        "runtime",
+        "sample_size",
+        "effect",
+    ]
+    (effect,) = [r for r in decision["reasons"] if r["code"] == "effect"]
+    sequence = computed["sequential_testing"]["confidence_sequence"]
+    assert effect["interval"] == [sequence["lower"], sequence["upper"]]
+    assert effect["interval_source"] == "always_valid"
+    assert effect["variant_id"] == str(TREATMENT_ID)
+    # The winner fields are the engine's, as without criteria.
+    golden = _golden()["documents"]["computed"]["summary"]
+    assert (summary["has_winner"], summary["winning_variant_id"]) == (
+        golden["has_winner"],
+        golden["winning_variant_id"],
+    )

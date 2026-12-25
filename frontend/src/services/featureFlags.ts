@@ -354,8 +354,17 @@ export interface FlagPrerequisites {
   required_by: string[];
 }
 
-/** The page size `listAll` reads the flag list in. */
+/** The page size `listAllPages` (and so `listAll`) reads the flag list in. */
 export const FLAG_LIST_PAGE = 100;
+
+/** The most pages `listAllPages` reads, so a server that never answers a short page still ends the read. */
+const FLAG_LIST_MAX_PAGES = 10000;
+
+/** What the flag list is narrowed to: Production's status, and stale or not (#1808). */
+export interface FlagListFilter {
+  status?: FeatureFlagStatus;
+  stale?: boolean;
+}
 
 const BASE = '/api/v1/feature-flags';
 const ENVIRONMENTS_BASE = '/api/v1/environments';
@@ -382,18 +391,31 @@ export const FeatureFlagsService = {
   },
 
   /**
-   * Every flag, archived ones included: the list read in pages of
-   * {@link FLAG_LIST_PAGE}, stopping at the first short page.
+   * Every flag that matches `filter`, as one list response; with no filter,
+   * every flag, archived ones included. The list is read in pages of
+   * {@link FLAG_LIST_PAGE}, one after another, stopping at the first page
+   * shorter than that. `total`, `stale_days` and `evaluations_seen` are the
+   * last page's.
+   *
+   * A page that fails fails the read: the promise rejects with that page's
+   * error, and the flags of the pages before it are dropped, never returned
+   * as if they were the whole list.
    */
-  async listAll(): Promise<FeatureFlagListItem[]> {
-    const all: FeatureFlagListItem[] = [];
-    for (let page = 0; page < 10000; page += 1) {
-      const res = await FeatureFlagsService.list({ skip: page * FLAG_LIST_PAGE, limit: FLAG_LIST_PAGE });
-      const items = res.items ?? [];
-      all.push(...items);
-      if (items.length < FLAG_LIST_PAGE) break;
+  async listAllPages(filter: FlagListFilter = {}): Promise<FeatureFlagListResponse> {
+    const items: FeatureFlagListItem[] = [];
+    for (let page = 0; ; page += 1) {
+      const res = await FeatureFlagsService.list({ ...filter, skip: page * FLAG_LIST_PAGE, limit: FLAG_LIST_PAGE });
+      const got = res.items ?? [];
+      items.push(...got);
+      if (got.length < FLAG_LIST_PAGE || page + 1 >= FLAG_LIST_MAX_PAGES) {
+        return { ...res, items, skip: 0, limit: items.length };
+      }
     }
-    return all;
+  },
+
+  /** Every flag, archived ones included: {@link listAllPages} with no filter. */
+  async listAll(): Promise<FeatureFlagListItem[]> {
+    return (await FeatureFlagsService.listAllPages()).items;
   },
 
   async get(id: string): Promise<FeatureFlag> {

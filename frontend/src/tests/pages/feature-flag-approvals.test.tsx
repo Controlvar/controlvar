@@ -323,7 +323,13 @@ describe('Production requires approval', () => {
     expect(screen.getByTestId('production-marker')).toHaveTextContent('Live');
     expect(screen.getByTestId('approval-required-marker')).toHaveTextContent('Approval required');
     expect(screen.getByTestId('production-banner')).toHaveTextContent(PRODUCTION_APPROVAL_BANNER);
-    expect(screen.getByTestId('approval-emergency-off')).toHaveTextContent(EMERGENCY_OFF_NOTE);
+    // Pinned as words, not constant against constant: an ADMIN who is not a
+    // superuser is told who turns the flag off at once, and where.
+    expect(screen.getByTestId('approval-emergency-off').textContent).toBe(
+      'To turn this flag off at once, ask a superuser to roll it back to 0% on this page. A rollback needs no approval.',
+    );
+    expect(screen.getByTestId('approval-emergency-off').textContent).toBe(EMERGENCY_OFF_NOTE);
+    expect(screen.queryByTestId('flag-rollback-button')).not.toBeInTheDocument();
     expect(screen.getByTestId('save-flag')).toHaveTextContent('Request change in Production');
     expect(screen.getByTestId('flag-request-toggle')).toHaveTextContent('Request turning off');
     expect(screen.queryByRole('switch')).not.toBeInTheDocument();

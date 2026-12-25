@@ -171,6 +171,20 @@ import numpy as np
 #: applied the stored value up to 1: above the limit every number of the
 #: analysis is the limit's, and ``can_stop`` can move either way.  At or
 #: below it, and every other answer, are 1.23.0's.
+#: 1.25.0 (#2598): an experiment with decision criteria is decided from them
+#: (``services/decision.py``): the results' ``summary.recommendation`` and
+#: ``recommendation_reason`` are the verdict, and ``summary.decision`` says how
+#: it was reached.  Without criteria ``summary.decision`` is null and every
+#: other answer is 1.24.0's; no number moves.  The internal confidence
+#: sequence carries the observed difference it is centred on (``point``).
+#: 1.26.0 (#2627): the sequential analysis (``/sequential`` and the results'
+#: ``sequential_testing``) counts an experiment's days as
+#: ``summary.duration_days`` does (``days_run``), to its end date once that
+#: has passed, where it counted to now whatever the end date: the
+#: ``long_running_risk`` (``actual_duration_days``, ``risk_ratio``,
+#: ``is_at_risk``, ``recommendation``) and ``at_risk`` of an experiment whose
+#: end date has passed stop moving at it.  The live results stream's
+#: ``days_running`` counts the same days.  Every other answer is 1.25.0's.
 #:
 #: The rule: an engine-changing PR bumps ``ENGINE_VERSION`` to the next minor
 #: and appends it to ``RELEASED_ENGINE_VERSIONS`` ("frozen on main", in
@@ -182,7 +196,7 @@ import numpy as np
 #: path stamping ``engine_version`` returns, caches or persists: results and
 #: its snapshots, Bayesian, CUPED, sequential, and the bandit's state, history
 #: and status.  A revert of an engine-changing PR bumps again.
-ENGINE_VERSION: str = "1.24.0"
+ENGINE_VERSION: str = "1.26.0"
 
 #: Mask that keeps the derived seed inside the signed 64-bit range.
 _SEED_MASK = (1 << 63) - 1

@@ -1,0 +1,8 @@
+{
+  "lines": [
+    "F-1: NOT_REPRODUCED: 0 of 2 red",
+    "gate: 1 findings: 0 REPRODUCED, 1 NOT_REPRODUCED, 0 FLAKY, 0 BROKEN_REPRO, 0 NO_CANDIDATE"
+  ],
+  "lint": true,
+  "hook": null
+}

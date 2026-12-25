@@ -2129,7 +2129,10 @@ by = ["exempt:label"]
 
 [[unit]]
 text = "Experiments list shows all experiments with their name, status, type, number of variants and creation date."
-by = ["test:frontend/src/tests/pages/experiments-index.test.tsx"]
+by = [
+    "test:frontend/src/tests/pages/experiments-index.test.tsx",
+    "test:frontend/src/tests/pages/experiments-index-every-experiment.test.tsx::shows all 150 experiments of two pages, in the order the API gives",
+]
 
 [[unit]]
 text = "Filter by status: All / Draft / Active / Paused / Completed / Archived."
@@ -2190,6 +2193,20 @@ text = "When sequential testing is on for an experiment, its results page has a 
 by = [
     "test:frontend/src/tests/components/ResultsDashboard.test.tsx::is asked for from the dedicated route when the experiment says it is on and the results carry no block",
     "test:frontend/src/tests/components/ResultsDashboard.test.tsx::is not asked for from the dedicated route when the experiment says sequential testing is off",
+]
+
+[[unit]]
+text = "The tab names the variant it tests and the control."
+by = [
+    "test:frontend/src/tests/components/ResultsDashboard.test.tsx::names the treatment the server compared, not the arm the Overview leads with",
+    "test:frontend/src/tests/components/SequentialMonitor.test.tsx::names both arms above the banner, outside its live region",
+]
+
+[[unit]]
+text = "With three or more variants it tests only the earliest variant other than the control; the Overview compares each variant with the control."
+by = [
+    "test:backend/tests/integration/api/test_sequential_treatment_arm.py::test_the_response_names_the_arms_it_compares",
+    "test:frontend/src/tests/components/ResultsDashboard.test.tsx::names the treatment the server compared, not the arm the Overview leads with",
 ]
 
 [[unit]]

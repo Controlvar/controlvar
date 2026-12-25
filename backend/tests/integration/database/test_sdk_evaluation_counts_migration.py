@@ -37,6 +37,8 @@ pytestmark = [pytest.mark.integration]
 REVISION = "8fd44fb483a2"
 PREVIOUS_CORE_HEAD = "b8c9d0e1f2a3"
 #: The core head of this tree: ``upgrade heads`` runs on past this revision to
+#: ``t2599_metric_kinds`` (metric kinds),
+#: ``t2598_decision_criteria`` (decision criteria),
 #: ``t2213_metric_library`` (the metric library),
 #: ``t2217_alert_hooks`` (alert hooks),
 #: ``t2218_guardrails`` (guardrails),
@@ -58,7 +60,7 @@ PREVIOUS_CORE_HEAD = "b8c9d0e1f2a3"
 #: stage started) and ``c448_balance_within`` (balance the split within
 #: groups); a database built by ``create_all`` already carries what they
 #: build, so they add nothing here.
-CORE_HEAD = "t2213_metric_library"
+CORE_HEAD = "t2599_metric_kinds"
 #: Tables that a later core revision's downgrade drops: a downgrade from the
 #: head to this test's target unapplies those revisions too.  ``d29a479daafe``
 #: (#445) drops ``holdout_population``; ``37dcb2969766`` (#440) drops

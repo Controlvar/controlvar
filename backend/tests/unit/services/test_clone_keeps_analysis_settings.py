@@ -65,6 +65,12 @@ def _settings() -> dict:
         "confidence_level": 0.90,
         # #448 (the API refuses it beside a bandit; this test only copies).
         "balance_within": {"attribute": "tier", "values": ["gold", "silver"]},
+        # #2598 (the API refuses them beside a bandit too; this test only
+        # copies).
+        "decision_criteria": {
+            "target_effect": {"kind": "relative", "value": 0.05},
+            "min_runtime_days": 14,
+        },
     }
 
 
@@ -130,10 +136,12 @@ def test_changing_the_clones_settings_leaves_the_source_alone():
         getattr(clone, name)["method"] = "changed"
     clone.bayesian_config["rope"].append(0.5)
     clone.bayesian_config["alpha"] = 9.0
+    clone.decision_criteria["target_effect"]["value"] = 0.5
 
     assert source.sequential_testing_config == _settings()["sequential_testing_config"]
     assert source.variance_reduction_config == _settings()["variance_reduction_config"]
     assert source.bayesian_config == _settings()["bayesian_config"]
+    assert source.decision_criteria == _settings()["decision_criteria"]
 
 
 def test_a_clone_of_an_experiment_with_no_analysis_settings_has_none():
@@ -153,6 +161,7 @@ def test_a_clone_of_an_experiment_with_no_analysis_settings_has_none():
         "sequential_testing_config",
         "variance_reduction_config",
         "bayesian_config",
+        "decision_criteria",
     ):
         assert getattr(clone, name) is None, name
 
@@ -239,6 +248,19 @@ NOT_COPIED = {
     "mutual_exclusion_group_id": "group membership is chosen per experiment",
     "workspace_id": "set by the workspaces module, not by core create",
     "balance_seed": "the clone's own, made when it is inserted (#448)",
+    "decision_record": "the source's recorded decision, not a setting (#2598)",
+}
+
+# Copied by nothing yet, because nothing can set them yet; each is to be copied
+# once a request can set it. #2599's activation event: a clone counts the same
+# users as its source. ``test_a_column_no_request_sets_yet_is_no_create_or_update_field``
+# fails the day ``ExperimentCreate`` or ``ExperimentUpdate`` takes one; that
+# change copies it, and moves it to ``CLONED_ANALYSIS_FIELDS``, where an
+# analysis setting is deep-copied.
+# ``test_the_activation_event_is_only_ever_copied`` holds that it can go
+# nowhere else: never ``NOT_COPIED``, and never ``COPIED_ELSEWHERE``.
+NOT_SET_YET = {
+    "activation_event_name": "no request sets it yet; a clone is to copy it (#2599)",
 }
 
 
@@ -246,15 +268,86 @@ def test_every_experiment_column_is_classified_for_clone():
     """A new ``Experiment`` column fails here until it is classified.
 
     An analysis setting belongs in ``CLONED_ANALYSIS_FIELDS``, so a clone
-    keeps it; anything else goes in ``NOT_COPIED`` with the reason.
+    keeps it; anything else goes in ``NOT_COPIED`` with the reason, or, while
+    no request can set it, in ``NOT_SET_YET``.
     """
     columns = {column.name for column in Experiment.__table__.columns}
-    classified = set(CLONED_ANALYSIS_FIELDS) | COPIED_ELSEWHERE | set(NOT_COPIED)
+    classified = (
+        set(CLONED_ANALYSIS_FIELDS)
+        | COPIED_ELSEWHERE
+        | set(NOT_COPIED)
+        | set(NOT_SET_YET)
+    )
 
     assert columns - classified == set(), "classify these columns for clone"
     assert classified - columns == set(), "these are not Experiment columns"
     overlap = set(CLONED_ANALYSIS_FIELDS) & (COPIED_ELSEWHERE | set(NOT_COPIED))
     assert overlap == set()
+    assert (
+        set(NOT_SET_YET)
+        & (set(CLONED_ANALYSIS_FIELDS) | COPIED_ELSEWHERE | set(NOT_COPIED))
+        == set()
+    )
+
+
+@pytest.mark.regression
+def test_a_column_no_request_sets_yet_is_no_create_or_update_field():
+    """A column stays in ``NOT_SET_YET`` only while no request can set it. Once
+    ``ExperimentCreate`` or ``ExperimentUpdate`` has the field, a clone must
+    copy it: take it out of ``NOT_SET_YET`` and classify it as copied."""
+    from backend.app.schemas.experiment import ExperimentCreate, ExperimentUpdate
+
+    columns = {column.name for column in Experiment.__table__.columns}
+    assert set(NOT_SET_YET) <= columns, sorted(set(NOT_SET_YET) - columns)
+    sent = sorted(
+        set(NOT_SET_YET)
+        & (set(ExperimentCreate.model_fields) | set(ExperimentUpdate.model_fields))
+    )
+    assert sent == [], f"a request sets it now, so a clone must copy it: {sent}"
+
+
+@pytest.mark.regression
+def test_the_decision_criteria_are_copied_with_the_optimization_type():
+    """#2598: a clone is judged as its source is. The criteria are in the
+    service's own ``CLONED_ANALYSIS_FIELDS``, deep-copied with the
+    ``optimization_type`` beside them (``test_a_clone_keeps_every_analysis_
+    setting`` gives both a value to copy), and are never classified as not
+    copied, nor as copied outside that list."""
+    assert "decision_criteria" in CLONED_ANALYSIS_FIELDS
+    assert "optimization_type" in CLONED_ANALYSIS_FIELDS
+    assert "decision_criteria" not in NOT_COPIED
+    assert "decision_criteria" not in COPIED_ELSEWHERE
+
+
+@pytest.mark.regression
+def test_the_activation_event_is_only_ever_copied():
+    """#2599: a clone counts the same users as its source, so its activation
+    event is copied. It is in ``NOT_SET_YET`` while no request can set it,
+    and then in ``CLONED_ANALYSIS_FIELDS``; never not copied, nor copied
+    outside that list."""
+    assert "activation_event_name" not in NOT_COPIED
+    assert "activation_event_name" not in COPIED_ELSEWHERE
+    homes = [
+        name
+        for name, home in (
+            ("NOT_SET_YET", NOT_SET_YET),
+            ("CLONED_ANALYSIS_FIELDS", CLONED_ANALYSIS_FIELDS),
+        )
+        if "activation_event_name" in home
+    ]
+    assert len(homes) == 1, homes
+
+
+@pytest.mark.regression
+def test_a_clone_never_carries_the_recorded_decision():
+    """#2598: the decision recorded on the source is the source's, so a clone
+    is built without it, whatever the source holds."""
+    source = _source()
+    source.decision_record = {"choice": "keep_control"}
+    clone = _clone(source)
+
+    assert "decision_record" in NOT_COPIED
+    assert clone.decision_record is None
 
 
 @pytest.mark.regression

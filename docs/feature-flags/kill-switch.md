@@ -19,8 +19,8 @@ it off in every environment. The times below hold in every environment.
 Where production [requires approval](environments.md#approvals-beta), `"is_active": false` on the
 `PUT`, `POST …/deactivate` and the other on and off routes answer 403 to everyone, superusers
 included, and turn nothing off. The dashboard's switch then files a request instead. The way to
-turn the flag off at once is a superuser's safety rollback to 0%, or a superuser turning approval
-off.
+turn the flag off at once is a superuser's safety rollback to 0% (**Roll back to 0%** on the flag's
+page in Production), or a superuser turning approval off.
 
 ## How long each client takes
 

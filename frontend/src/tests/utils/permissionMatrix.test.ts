@@ -23,7 +23,7 @@ import fs from 'fs';
 import path from 'path';
 import { canCreateRulesetKey } from '@/components/admin/api-keys/CreateApiKeyModal';
 import { readsAllAuditLogs } from '@/components/admin/audit/access';
-import { canChangeFlagSafetyConfig } from '@/components/admin/safety/access';
+import { canChangeFlagSafetyConfig, canRollBackFlag } from '@/components/admin/safety/access';
 import { canTestSchedulerWebhook, readsAllNotificationSettings } from '@/components/admin/notifications/access';
 import { canEditUsers } from '@/components/admin/users/access';
 import type { Role, UserMe } from '@/services/api';
@@ -45,6 +45,7 @@ interface PermissionTable {
   notification_settings_route: { role: Role[]; superuser: Role[] };
   scheduler_webhook_test_route: { role: Role[]; superuser: Role[] };
   flag_safety_config_route: { role: Role[]; superuser: Role[] };
+  flag_rollback_route: { role: Role[]; superuser: Role[] };
   admin_user_edit_route: { role: Role[]; superuser: Role[] };
   grantable: Array<[string, string]>;
 }
@@ -400,6 +401,26 @@ describe("a flag's safety configuration on its page", () => {
   it('reads both lists from the table: a table that lost them would pass an empty loop', () => {
     expect(TABLE.flag_safety_config_route).toEqual({ role: [], superuser: TABLE.roles });
     expect(canChangeFlagSafetyConfig(null)).toBe(false);
+  });
+});
+
+describe("Roll back to 0% on a flag's page", () => {
+  testsKeys('flag_rollback_route');
+
+  // POST /safety/feature-flags/{id}/rollback depends on get_current_superuser;
+  // the table holds what it answered for each role, with and without the flag.
+  it.each(TABLE.roles)('canRollBackFlag answers as the route does for %s, with and without the flag', (role) => {
+    expect(canRollBackFlag({ role, is_superuser: false } as UserMe)).toBe(TABLE.flag_rollback_route.role.includes(role));
+    expect(canRollBackFlag({ role, is_superuser: true } as UserMe)).toBe(
+      TABLE.flag_rollback_route.superuser.includes(role),
+    );
+  });
+
+  it('reads both lists from the table: a table that lost them would pass an empty loop', () => {
+    // The flag and no role: an ADMIN or DEVELOPER who is not a superuser is refused.
+    expect(TABLE.flag_rollback_route).toEqual({ role: [], superuser: TABLE.roles });
+    expect(canRollBackFlag(null)).toBe(false);
+    expect(canRollBackFlag(undefined)).toBe(false);
   });
 });
 

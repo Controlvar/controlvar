@@ -27,6 +27,7 @@ thresholds, rollback percentage) and its rollback are gated on the separate `is_
 account flag, not on a role: an Admin without it is refused these the same as any other role.
 Reading is open: every signed-in role can read the global safety settings and a flag's safety
 config and check; changing them, and the rollback, need the superuser flag.
+Alert hooks (beta) need the superuser flag to read as well as to change.
 The dashboard's Users, API Keys, Safety settings and Roles pages also require a superuser.
 Through the API, the Admin role alone may list and delete other users' API keys
 (`GET /api/v1/api-keys?all=true`, `DELETE /api/v1/api-keys/{id}`) and manage custom Roles;

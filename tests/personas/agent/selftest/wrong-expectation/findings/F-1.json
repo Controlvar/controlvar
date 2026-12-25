@@ -1,0 +1,12 @@
+{
+  "id": "F-1",
+  "kind": "bug",
+  "title": "selftest: a candidate that expects what no source states",
+  "oracle_id": "selftest.wrong",
+  "oracle_kind": "api_state",
+  "candidate": "1.candidate.ts",
+  "expected": "ADMIN",
+  "source": {"path": "accounts.md", "anchor": "developer"},
+  "base_sha": "0000000000000000000000000000000000000000",
+  "failed_on_sha": "0000000000000000000000000000000000000000"
+}

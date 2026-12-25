@@ -1,8 +1,8 @@
 """``t2213_metric_library``, read without a database (#2213).
 
 * Its id fits ``alembic_version.version_num`` (32 characters), its
-  ``down_revision`` is the literal :data:`PARENT`, and the heads are exactly
-  this revision and, in a full tree, the modules head.
+  ``down_revision`` is the literal :data:`PARENT`, and its only child is
+  ``t2598_decision_criteria`` (#2598).
 * The migration creates the model's table (``LibraryMetric``), word for word:
   its columns, its two checks, its primary key and its two indexes, the name
   index on ``lower(btrim(name))`` WHERE ``archived_at IS NULL``; and adds the
@@ -37,7 +37,6 @@ from sqlalchemy.dialects import postgresql
 
 from backend.app.models.experiment import Metric, MetricType
 from backend.app.models.library_metric import LibraryMetric
-from backend.tests.integration.database import tree_profiles
 from backend.tests.unit.db.test_upgrade_lock_budget import _script, release
 from backend.tests.unit.docs.test_documented_downgrade_targets import drops_a_column
 
@@ -86,11 +85,18 @@ def test_it_extends_its_parent_and_fits_the_version_table():
     assert len(revision.revision) <= 32
 
 
-def test_the_heads_are_this_revision_and_in_a_full_tree_the_modules_head():
-    expected = {REVISION}
-    if (REPO_ROOT / "modules").is_dir():
-        expected.add(tree_profiles.MODULES_HEAD)
-    assert set(_script().get_heads()) == expected
+def test_this_revision_is_extended_by_t2598_decision_criteria_and_nothing_else():
+    """``t2598_decision_criteria`` (#2598) is its only child, and the heads
+    test is the core head's now (``test_decision_criteria_revision.py``)."""
+    script = _script()
+    children = [
+        r.revision
+        for r in script.walk_revisions()
+        if r.down_revision == REVISION
+        or (isinstance(r.down_revision, tuple) and REVISION in r.down_revision)
+    ]
+    assert children == ["t2598_decision_criteria"]
+    assert REVISION not in script.get_heads()
 
 
 class _Recorder:
@@ -197,11 +203,26 @@ def _created(monkeypatch) -> sa.Table:
     return sa.Table(name, sa.MetaData(), *elements, schema=SCHEMA)
 
 
+#: What ``t2599_metric_kinds`` (#2599) adds to the table afterwards: four
+#: columns and three checks, which the model declares and this revision does
+#: not create (``test_metric_kinds_revision.py`` holds those to the model).
+LATER_COLUMNS = ("kind", "definition", "delay_hours", "lookback_hours")
+LATER_CHECKS = {
+    "check_library_metric_delay",
+    "check_library_metric_lookback",
+    "check_library_metric_lookback_without_conversion_window",
+}
+
+
 def test_the_migration_creates_the_models_table(monkeypatch):
     made = _created(monkeypatch)
     model = LibraryMetric.__table__
-    assert list(made.columns.keys()) == list(model.columns.keys())
-    for column in model.columns:
+    columns = [c for c in model.columns if c.name not in LATER_COLUMNS]
+    assert [c.name for c in model.columns if c.name in LATER_COLUMNS] == list(
+        LATER_COLUMNS
+    )
+    assert list(made.columns.keys()) == [c.name for c in columns]
+    for column in columns:
         theirs = made.columns[column.name]
         assert _type(theirs) == _type(column), column.name
         assert theirs.nullable == column.nullable, column.name
@@ -211,12 +232,15 @@ def test_the_migration_creates_the_models_table(monkeypatch):
     assert [c.name for c in model.primary_key] == ["id"]
     # The model's check text, word for word, so a bootstrapped schema and an
     # upgraded one hold the same definition.
-    assert _checks(made) == _checks(model)
-    assert set(_checks(model)) == {TYPE_CHECK, WINDOW_CHECK}
+    model_checks = {
+        name: text for name, text in _checks(model).items() if name not in LATER_CHECKS
+    }
+    assert _checks(made) == model_checks
+    assert set(_checks(model)) == {TYPE_CHECK, WINDOW_CHECK} | LATER_CHECKS
     # References nothing, and no other named constraint.
     assert not made.foreign_key_constraints and not model.foreign_key_constraints
     named = {c.name for c in model.constraints if c.name}
-    assert named == {TYPE_CHECK, WINDOW_CHECK}
+    assert named == {TYPE_CHECK, WINDOW_CHECK} | LATER_CHECKS
 
 
 def test_the_type_check_takes_metric_types_values_and_the_window_check_is_a_metrics():

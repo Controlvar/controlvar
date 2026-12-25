@@ -1,0 +1,75 @@
+{
+  "errors": [],
+  "stats": {
+    "duration": 238.28,
+    "expected": 0,
+    "flaky": 0,
+    "skipped": 1,
+    "startTime": "2026-12-19T08:19:56.402Z",
+    "unexpected": 0
+  },
+  "suites": [
+    {
+      "column": 0,
+      "file": "1.candidate.ts",
+      "line": 0,
+      "specs": [
+        {
+          "column": 1,
+          "file": "1.candidate.ts",
+          "id": "3e946792df57096ee367-e99f7ce6264f5bb0cb11",
+          "line": 3,
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "annotations": [
+                {
+                  "description": "skipped on purpose",
+                  "location": {
+                    "column": 8,
+                    "file": "/work/session/shapes/skip/1.candidate.ts",
+                    "line": 4
+                  },
+                  "type": "skip"
+                }
+              ],
+              "expectedStatus": "skipped",
+              "projectId": "candidates",
+              "projectName": "candidates",
+              "results": [
+                {
+                  "annotations": [
+                    {
+                      "description": "skipped on purpose",
+                      "location": {
+                        "column": 8,
+                        "file": "/work/session/shapes/skip/1.candidate.ts",
+                        "line": 4
+                      },
+                      "type": "skip"
+                    }
+                  ],
+                  "attachments": [],
+                  "duration": 0,
+                  "errors": [],
+                  "parallelIndex": 0,
+                  "retry": 0,
+                  "startTime": "2026-12-19T08:19:56.621Z",
+                  "status": "skipped",
+                  "stderr": [],
+                  "stdout": [],
+                  "workerIndex": 0
+                }
+              ],
+              "status": "skipped",
+              "timeout": 5000
+            }
+          ],
+          "title": "shape: a skipped test"
+        }
+      ],
+      "title": "1.candidate.ts"
+    }
+  ]
+}

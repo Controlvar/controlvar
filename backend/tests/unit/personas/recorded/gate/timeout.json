@@ -1,0 +1,69 @@
+{
+  "errors": [],
+  "stats": {
+    "duration": 535.9780000000001,
+    "expected": 0,
+    "flaky": 0,
+    "skipped": 0,
+    "startTime": "2026-12-19T08:19:54.982Z",
+    "unexpected": 1
+  },
+  "suites": [
+    {
+      "column": 0,
+      "file": "1.candidate.ts",
+      "line": 0,
+      "specs": [
+        {
+          "column": 1,
+          "file": "1.candidate.ts",
+          "id": "3e946792df57096ee367-3736797e4fce6c7e11fa",
+          "line": 3,
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "candidates",
+              "projectName": "candidates",
+              "results": [
+                {
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "contentType": "text/markdown",
+                      "name": "error-context",
+                      "path": "/work/session/test-results/1.candidate.ts-shape-the-test-times-out-candidates/error-context.md"
+                    }
+                  ],
+                  "duration": 303,
+                  "error": {
+                    "message": "\u001b[31mTest timeout of 300ms exceeded.\u001b[39m",
+                    "stack": "\u001b[31mTest timeout of 300ms exceeded.\u001b[39m"
+                  },
+                  "errors": [
+                    {
+                      "message": "\u001b[31mTest timeout of 300ms exceeded.\u001b[39m"
+                    }
+                  ],
+                  "parallelIndex": 0,
+                  "retry": 0,
+                  "startTime": "2026-12-19T08:19:55.195Z",
+                  "status": "timedOut",
+                  "stderr": [],
+                  "stdout": [],
+                  "workerIndex": 0
+                }
+              ],
+              "status": "unexpected",
+              "timeout": 300
+            }
+          ],
+          "title": "shape: the test times out"
+        }
+      ],
+      "title": "1.candidate.ts"
+    }
+  ]
+}

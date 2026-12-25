@@ -94,6 +94,12 @@ export interface ExperimentScheduleUpdate {
   end_date?: string | null;
 }
 
+/** The page size `listAllPages` reads the experiment list in. */
+export const EXPERIMENT_LIST_PAGE = 100;
+
+/** The most pages `listAllPages` reads, so a server that never answers a short page still ends the read. */
+const EXPERIMENT_LIST_MAX_PAGES = 10000;
+
 const BASE = '/api/v1/experiments';
 
 export const ExperimentsService = {
@@ -108,6 +114,29 @@ export const ExperimentsService = {
         sort_order: params?.sort_order,
       },
     });
+  },
+
+  /**
+   * Every experiment that matches `params`, as one list response, in the
+   * API's order (newest first unless `sort_by`/`sort_order` say otherwise).
+   * The list is read in pages of {@link EXPERIMENT_LIST_PAGE}, one after
+   * another, stopping at the first page shorter than that. `total` is the
+   * last page's.
+   *
+   * A page that fails fails the read: the promise rejects with that page's
+   * error, and the experiments of the pages before it are dropped, never
+   * returned as if they were the whole list.
+   */
+  async listAllPages(params: Omit<ExperimentListParams, 'skip' | 'limit'> = {}): Promise<ExperimentListResponse> {
+    const items: Experiment[] = [];
+    for (let page = 0; ; page += 1) {
+      const res = await ExperimentsService.list({ ...params, skip: page * EXPERIMENT_LIST_PAGE, limit: EXPERIMENT_LIST_PAGE });
+      const got = res.items ?? [];
+      items.push(...got);
+      if (got.length < EXPERIMENT_LIST_PAGE || page + 1 >= EXPERIMENT_LIST_MAX_PAGES) {
+        return { ...res, items, skip: 0, limit: items.length };
+      }
+    }
   },
 
   async get(id: string): Promise<Experiment> {

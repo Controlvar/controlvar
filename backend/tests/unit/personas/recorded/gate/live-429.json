@@ -1,0 +1,85 @@
+{
+  "errors": [],
+  "stats": {
+    "duration": 2598.806,
+    "expected": 0,
+    "flaky": 0,
+    "skipped": 0,
+    "startTime": "2026-12-19T09:43:27.508Z",
+    "unexpected": 1
+  },
+  "suites": [
+    {
+      "column": 0,
+      "file": "1.candidate.ts",
+      "line": 0,
+      "specs": [
+        {
+          "column": 1,
+          "file": "1.candidate.ts",
+          "id": "3e946792df57096ee367-165b3a5d2e855a39b418",
+          "line": 12,
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "candidates",
+              "projectName": "candidates",
+              "results": [
+                {
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "contentType": "text/markdown",
+                      "name": "error-context",
+                      "path": "/work/selftest/base/stack-429/F-1/results/1.candidate.ts-selftest-wr-86118-rds-until-the-limit-answers-candidates/error-context.md"
+                    }
+                  ],
+                  "duration": 2138,
+                  "error": {
+                    "location": {
+                      "column": 11,
+                      "file": "/work/repo/frontend/tests/e2e/oracles/oracle.ts",
+                      "line": 215
+                    },
+                    "message": "StackError: 429 from POST /api/v1/auth/login",
+                    "snippet": "\u001b[90m   at \u001b[39m../../../../../repo/frontend/tests/e2e/oracles/oracle.ts:215\n\n \u001b[90m 213 |\u001b[39m   \u001b[36mconst\u001b[39m status \u001b[33m=\u001b[39m response\u001b[33m.\u001b[39mstatus()\u001b[33m;\u001b[39m\n \u001b[90m 214 |\u001b[39m   \u001b[36mif\u001b[39m (status \u001b[33m===\u001b[39m \u001b[35m429\u001b[39m \u001b[33m||\u001b[39m status \u001b[33m>=\u001b[39m \u001b[35m500\u001b[39m) {\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 215 |\u001b[39m     \u001b[36mthrow\u001b[39m \u001b[36mnew\u001b[39m \u001b[33mStackError\u001b[39m(\u001b[32m`${status} from ${method} ${request.path}`\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m           \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 216 |\u001b[39m   }\n \u001b[90m 217 |\u001b[39m   \u001b[36mif\u001b[39m (request\u001b[33m.\u001b[39mpick \u001b[33m===\u001b[39m \u001b[32m\"$status\"\u001b[39m) \u001b[36mreturn\u001b[39m { status\u001b[33m,\u001b[39m value\u001b[33m:\u001b[39m status }\u001b[33m;\u001b[39m\n \u001b[90m 218 |\u001b[39m   \u001b[36mif\u001b[39m (status \u001b[33m<\u001b[39m \u001b[35m200\u001b[39m \u001b[33m||\u001b[39m status \u001b[33m>\u001b[39m \u001b[35m299\u001b[39m) \u001b[36mreturn\u001b[39m { status\u001b[33m,\u001b[39m value\u001b[33m:\u001b[39m \u001b[32m`HTTP ${status}`\u001b[39m }\u001b[33m;\u001b[39m",
+                    "stack": "StackError: 429 from POST /api/v1/auth/login\n    at observe (/work/repo/frontend/tests/e2e/oracles/oracle.ts:215:11)\n    at settle (/work/repo/frontend/tests/e2e/oracles/oracle.ts:233:19)\n    at checkApiRefused (/work/repo/frontend/tests/e2e/oracles/oracle.ts:260:16)\n    at /work/selftest/base/stack-429/F-1/stage/1.candidate.ts:23:3"
+                  },
+                  "errorLocation": {
+                    "column": 11,
+                    "file": "/work/repo/frontend/tests/e2e/oracles/oracle.ts",
+                    "line": 215
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "column": 11,
+                        "file": "/work/repo/frontend/tests/e2e/oracles/oracle.ts",
+                        "line": 215
+                      },
+                      "message": "StackError: 429 from POST /api/v1/auth/login\n\n   at ../../../../../repo/frontend/tests/e2e/oracles/oracle.ts:215\n\n  213 |   const status = response.status();\n  214 |   if (status === 429 || status >= 500) {\n> 215 |     throw new StackError(`${status} from ${method} ${request.path}`);\n      |           ^\n  216 |   }\n  217 |   if (request.pick === \"$status\") return { status, value: status };\n  218 |   if (status < 200 || status > 299) return { status, value: `HTTP ${status}` };\n    at observe (/work/repo/frontend/tests/e2e/oracles/oracle.ts:215:11)\n    at settle (/work/repo/frontend/tests/e2e/oracles/oracle.ts:233:19)\n    at checkApiRefused (/work/repo/frontend/tests/e2e/oracles/oracle.ts:260:16)\n    at /work/selftest/base/stack-429/F-1/stage/1.candidate.ts:23:3"
+                    }
+                  ],
+                  "parallelIndex": 0,
+                  "retry": 0,
+                  "startTime": "2026-12-19T09:43:27.845Z",
+                  "status": "failed",
+                  "stderr": [],
+                  "stdout": [],
+                  "workerIndex": 0
+                }
+              ],
+              "status": "unexpected",
+              "timeout": 120000
+            }
+          ],
+          "title": "selftest: wrong passwords until the limit answers"
+        }
+      ],
+      "title": "1.candidate.ts"
+    }
+  ]
+}

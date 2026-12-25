@@ -236,10 +236,17 @@ ROW_COLUMNS_NOT_COMPARED = {
 }
 #: Columns of one of the two tables that no request can set yet, each with its
 #: reason: the change that lets a save set one compares it in
-#: ``AUDIT_NAME_ONLY_ROWS``, and the test then refuses it here. None today:
-#: the library metric a metric was copied from (#2213) is compared since a
-#: save sets it.
-NOT_COMPARED_YET: dict = {}
+#: ``AUDIT_NAME_ONLY_ROWS``, and the test then refuses it here. The library
+#: metric a metric was copied from (#2213) is compared since a save sets it.
+#: #2599's four metric columns are stored and set by nothing yet.
+NOT_COMPARED_YET: dict = {
+    Metric: {
+        "kind": "nothing sets a metric's kind yet (#2599)",
+        "definition": "nothing sets a metric's definition yet (#2599)",
+        "delay_hours": "nothing sets a metric's delay yet (#2599)",
+        "lookback_hours": "nothing sets a metric's lookback yet (#2599)",
+    },
+}
 
 
 def test_name_only_rows_read_relationships_of_the_entity():

@@ -2,9 +2,13 @@
 Unit tests for EP-021 Sequential Testing schemas.
 """
 
+import json
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
+from backend.app.schemas.results import ExperimentResultsResponse
 from backend.app.schemas.sequential import (
     AlphaSpendingBoundaryResponse,
     ConfidenceSequenceResponse,
@@ -176,3 +180,45 @@ class TestSequentialTestingResponse:
         assert resp.long_running_risk is None
         assert resp.evidence_trajectory == []
         assert resp.alpha_spending == []
+
+
+#: The four fields that name the arms the analysis compared (#2583
+#: (sequential arms)).
+ARM_FIELDS = (
+    "control_variant_id",
+    "control_variant_name",
+    "treatment_variant_id",
+    "treatment_variant_name",
+)
+
+#: A real ``/results`` answer: the unfiltered results pin's computed document.
+GOLDEN = (
+    Path(__file__).resolve().parents[2]
+    / "integration"
+    / "api"
+    / "golden"
+    / "unfiltered_results.json"
+)
+
+
+def test_a_results_answer_cached_before_the_arms_were_named_reads_them_as_null():
+    """The results cache reads a stored answer back with
+    ``ExperimentResultsResponse.model_validate_json``. An answer stored by a
+    server that did not name the arms still validates: it is served with the
+    four fields null, and the rest of its sequential block as stored."""
+    computed = json.loads(GOLDEN.read_text(encoding="utf-8"))["documents"]["computed"]
+    stored = computed["sequential_testing"]
+    for field in ARM_FIELDS:
+        stored.pop(field)
+
+    served = ExperimentResultsResponse.model_validate_json(json.dumps(computed))
+
+    block = served.sequential_testing
+    assert {field: getattr(block, field) for field in ARM_FIELDS} == dict.fromkeys(
+        ARM_FIELDS
+    )
+    again = json.loads(block.model_dump_json())
+    assert {field: again.pop(field) for field in ARM_FIELDS} == dict.fromkeys(
+        ARM_FIELDS
+    )
+    assert again == stored

@@ -49,7 +49,7 @@ DETAILS_HEADER = (
 )
 MKDOCS = REPO_ROOT / "mkdocs.yml"
 #: The page's line in the navigation's SDKs section.
-NAV_ENTRY = "  - Visual Experiments Browser Script: sdk/visual.md"
+NAV_ENTRY = "  - Visual Experiments Browser Script (beta): sdk/visual.md"
 FRONTEND_SRC = REPO_ROOT / "frontend" / "src"
 #: The dashboard files that name the script: the site tag's module and its test.
 SITE_TAG_FILES = [

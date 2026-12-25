@@ -1816,9 +1816,17 @@ def test_each_multiway_smoke_reads_the_users_and_both_flags(runner):
             assert needle in source, (sdk, needle)
 
 
+#: The user id holding "/" as the runner sends it in the path: one segment.
+SLASH_SEGMENT = "team%2Fcontract-slash-user"
+
+
 #: What the server answers in check_multiway's tests: (path, query) -> body.
-def _served(runner, value_for, rule=("targeting_rule", "pro-copy"), bulk=True):
+#: ``slash`` is the status of both per-user routes for the id holding "/".
+def _served(
+    runner, value_for, rule=("targeting_rule", "pro-copy"), bulk=True, slash=200
+):
     users = runner.multiway_users()
+    assert runner.SLASH_USER == "team/contract-slash-user"
 
     def get(api_url, key, path, query):
         assert key == "contract-key"
@@ -1827,13 +1835,21 @@ def _served(runner, value_for, rule=("targeting_rule", "pro-copy"), bulk=True):
         if path == "/api/v1/feature-flags/evaluate/sdk_contract_rule_value":
             assert json.loads(query["context"]) == {"plan": "pro"}
             return 200, {"enabled": True, "reason": rule[0], "value": rule[1]}
+        if path.startswith("/api/v1/tracking/assignments/"):
+            assert path == "/api/v1/tracking/assignments/" + SLASH_SEGMENT
+            assert query == {}
+            return (200, []) if slash == 200 else (slash, None)
         user = path.rsplit("/", 1)[1]
         pro = "context" in query
+        if user == SLASH_SEGMENT:
+            assert not pro
+            if slash != 200:
+                return slash, None
         answer = {
             "sdk_contract_multiway": True if bulk else "red",
             "sdk_contract_rule_value": pro,
         }
-        assert user == runner.RULE_USER if pro else user in users
+        assert user == runner.RULE_USER if pro else user in (*users, SLASH_SEGMENT)
         return 200, answer
 
     return get
@@ -1920,6 +1936,31 @@ def test_a_bulk_answer_that_is_not_a_boolean_fails_the_row(
     assert (
         "/feature-flags/user/mw-user-0 answered 'sdk_contract_multiway': 'red' "
         "(expected true, a boolean)" in detail
+    )
+
+
+@pytest.mark.regression
+def test_a_server_that_answers_404_for_a_user_id_holding_a_slash_fails_the_row(
+    multiway_runner, monkeypatch
+):
+    """The per-user routes took the id as one path segment, and the server
+    decodes %2F before routing, so such an id was answered 404."""
+    runner = multiway_runner
+    monkeypatch.setattr(
+        runner,
+        "_api_key_get",
+        _served(runner, lambda user, users: users[user], slash=404),
+    )
+    status, detail = runner.check_multiway(
+        "http://x", "contract-key", runner.multiway_users()
+    )
+    assert status == "FAIL"
+    assert detail == (
+        "/feature-flags/user/team/contract-slash-user answered 'sdk_contract_multiway':"
+        " 'HTTP 404' (expected true, a boolean); /feature-flags/user/team/"
+        "contract-slash-user answered 'sdk_contract_rule_value': 'HTTP 404' (expected"
+        " false, a boolean); /tracking/assignments/team/contract-slash-user answered"
+        " HTTP 404 (expected 200 and a list)"
     )
 
 

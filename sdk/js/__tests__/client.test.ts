@@ -739,6 +739,13 @@ describe('getAllFlags', () => {
     expect(call(fetchMock).url).toBe('https://api.example.com/api/v1/feature-flags/user/user-123');
   });
 
+  it('sends a user id holding a slash as one encoded segment', async () => {
+    const fetchMock = mockFetch({ new_search: true });
+    const client = new ExperimentationClient(baseConfig);
+    await client.getAllFlags('team/r1123');
+    expect(call(fetchMock).url).toBe('https://api.example.com/api/v1/feature-flags/user/team%2Fr1123');
+  });
+
   it('throws on a non-2xx response and does not populate the evaluation cache', async () => {
     mockFetch({ detail: 'bad key' }, 401);
     const client = new ExperimentationClient(baseConfig);
@@ -1020,6 +1027,13 @@ describe('cache accessors', () => {
 
     await client.fetchAssignments('user-123', { activeOnly: false });
     expect(call(fetchMock, 1).url).toBe('https://api.example.com/api/v1/tracking/assignments/user-123?active_only=false');
+  });
+
+  it('fetchAssignments sends a user id holding a slash as one encoded segment', async () => {
+    const fetchMock = mockFetch([]);
+    const client = new ExperimentationClient(baseConfig);
+    await expect(client.fetchAssignments('team/r1123')).resolves.toEqual([]);
+    expect(call(fetchMock).url).toBe('https://api.example.com/api/v1/tracking/assignments/team%2Fr1123?active_only=true');
   });
 });
 

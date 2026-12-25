@@ -36,7 +36,7 @@ RESOLVES = {
     ("POST", "/api/v1/tracking/track"),
     ("POST", "/api/v1/tracking/batch"),
     ("POST", "/api/v1/tracking/events"),
-    ("GET", "/api/v1/tracking/assignments/{user_id}"),
+    ("GET", "/api/v1/tracking/assignments/{user_id:path}"),
     ("POST", "/api/v1/tracking/visual"),
 }
 MODULE_RESOLVES = {("POST", "/api/v1/tracking/split-url/assign")}
@@ -54,7 +54,7 @@ MODULE_NOT_USER_SCOPED = {("GET", "/api/v1/tracking/split-url/routes")}
 FLAGS_NOT_ALIASED = {
     ("GET", "/api/v1/feature-flags/evaluate/{flag_key}"),
     ("POST", "/api/v1/feature-flags/evaluate/{flag_key}"),
-    ("GET", "/api/v1/feature-flags/user/{user_id}"),
+    ("GET", "/api/v1/feature-flags/user/{user_id:path}"),
 }
 
 LINKS = {("POST", "/api/v1/tracking/alias")}

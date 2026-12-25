@@ -9,6 +9,7 @@ AB testing and feature experimentation.
 import copy
 import json
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Annotated, Any, Dict, List, Optional
 from uuid import UUID
 
@@ -67,6 +68,10 @@ from backend.app.models.experiment import (
     ExperimentType,
 )
 from backend.app.models.user import User, UserRole
+from backend.app.schemas.decision_criteria import (
+    DecisionCriteriaDefaults,
+    default_criteria,
+)
 from backend.app.schemas.experiment import (
     GUARDRAIL_ON_BANDIT_REFUSED,
     ExperimentCreate,
@@ -105,6 +110,7 @@ from backend.app.services.audit_service import (
     audit_snapshot,
     record_experiment_change,
 )
+from backend.app.services.decision import CriteriaUnreadable, parse_criteria
 from backend.app.services.experiment_guardrails import guardrails_of
 from backend.app.services.experiment_service import (
     END_DATE_PASSED,
@@ -124,6 +130,10 @@ from backend.app.services.power_calculator_service import (
     sample_size_two_proportions,
 )
 from backend.app.services.segment_breakdown import NUL_IN_DIMENSION
+from backend.app.services.sufficient_stats_analysis import (
+    MEAN_METRIC_TYPES,
+    metric_type_name,
+)
 from backend.app.services.visual import (
     DATED_DRAFT_REFUSED,
     DESIGN_ETAG_MISSING,
@@ -168,15 +178,16 @@ COVERAGE_EDITABLE_STATUSES = frozenset(
 #: a group's blocks (#448: decided before the first one is assigned), how
 #: the results are analysed: CUPED, sequential testing and Bayesian analysis,
 #: each switch with its config (#848), a visual experiment's pages and goals
-#: (#1545), and how traffic is allocated (#2532): a switch between a fixed
+#: (#1545), how traffic is allocated (#2532): a switch between a fixed
 #: split and a bandit changes who sees what, and a bandit's results carry no
-#: sample-ratio check. ``balance_within`` precedes #848's five, and
-#: ``visual_config`` then ``optimization_type`` come after them, each appended
-#: last when it was fixed, so a request this check refused before keeps the
-#: field its detail names. ``start_date`` and ``end_date`` are not fields of
-#: ``ExperimentUpdate``, so the schema drops them and they never match here; a
-#: body naming them changes nothing. Every request field is classified against
-#: this list by
+#: sample-ratio check; and the decision criteria the results are decided
+#: from (#2598). ``balance_within`` precedes #848's five, and
+#: ``visual_config``, ``optimization_type`` then the decision criteria come
+#: after them, each appended last when it was fixed, so a request this check
+#: refused before keeps the field its detail names. ``start_date`` and
+#: ``end_date`` are not fields of ``ExperimentUpdate``, so the schema drops
+#: them and they never match here; a body naming them changes nothing. Every
+#: request field is classified against this list by
 #: ``backend/tests/unit/api/test_experiment_update_fields_classified.py``.
 FIXED_AFTER_DRAFT = (
     "variants",
@@ -193,6 +204,7 @@ FIXED_AFTER_DRAFT = (
     "bayesian_config",
     "visual_config",
     "optimization_type",
+    "decision_criteria",
 )
 
 #: An experiment's status changes only through the lifecycle endpoints, which
@@ -609,6 +621,112 @@ def _refuse_guardrail_on_bandit_update(
         raise _guardrail_on_bandit(["optimization_type"])
 
 
+#: The 422 for decision criteria on a bandit experiment (#2598): the results
+#: of a bandit are not decided from criteria.
+DECISION_CRITERIA_ON_BANDIT = (
+    "A bandit experiment cannot have decision criteria. Send "
+    "decision_criteria: null with the bandit, or keep optimization_type fixed."
+)
+#: The 422 for criteria the verdict could not read with the lead metric the
+#: experiment would have: an absolute target above 1 for a conversion lead
+#: metric, the one bound the schema cannot check on its own.
+DECISION_CRITERIA_FOR_THE_LEAD = (
+    "decision_criteria cannot be read with this experiment's lead metric: an "
+    "absolute target_effect.value is a share of users when the lead metric is "
+    "a conversion metric, at most 1 (0.02 is 2 percentage points)."
+)
+
+
+def _criteria_problem(
+    criteria: Dict[str, Any], optimization_type: Any, metrics: Any
+) -> Optional[str]:
+    """Why *criteria*, as they would be stored, cannot be set on an experiment
+    with *optimization_type* and *metrics* (#2598), or None: a bandit
+    (``DECISION_CRITERIA_ON_BANDIT``), or criteria the verdict's own reader,
+    ``decision.parse_criteria``, refuses with the lead metric *metrics* give
+    (``DECISION_CRITERIA_FOR_THE_LEAD``). The schema has already held them to
+    every other bound, so what is stored is what the results can read."""
+    if _is_bandit(optimization_type):
+        return DECISION_CRITERIA_ON_BANDIT
+    lead = AnalysisService.lead_metric(
+        SimpleNamespace(metric_definitions=list(metrics or []))
+    )
+    try:
+        parse_criteria(
+            criteria,
+            proportion_lead=(
+                lead is not None and metric_type_name(lead) not in MEAN_METRIC_TYPES
+            ),
+        )
+    except CriteriaUnreadable:
+        return DECISION_CRITERIA_FOR_THE_LEAD
+    return None
+
+
+def _criteria_refusal(loc: List[Any], message: str) -> HTTPException:
+    """The 422 for decision criteria that cannot be set (#2598), at *loc*."""
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail=[{"loc": ["body", *loc], "msg": message, "type": "value_error"}],
+    )
+
+
+def _refuse_criteria_create(experiment_in: ExperimentCreate) -> None:
+    """Refuse a new experiment whose decision criteria cannot be decided from
+    (#2598): 422 at ``decision_criteria``, beside a bandit, or with an
+    absolute target above 1 when the lead metric is a conversion metric."""
+    if experiment_in.decision_criteria is None:
+        return
+    problem = _criteria_problem(
+        experiment_in.decision_criteria.model_dump(mode="json"),
+        experiment_in.optimization_type,
+        experiment_in.metrics,
+    )
+    if problem is not None:
+        raise _criteria_refusal(["decision_criteria"], problem)
+
+
+def _refuse_criteria_update(
+    experiment: Experiment, experiment_in: ExperimentUpdate, fields_sent: set
+) -> None:
+    """Refuse an update whose result has decision criteria it cannot be
+    decided from (#2598), in either order: criteria sent to a bandit, a bandit
+    sent to an experiment with criteria, or metrics whose lead the stored
+    criteria cannot be read with. The result is what the request sent, and
+    what is stored for what it left out: ``decision_criteria: null`` sent with
+    a bandit is a bandit without criteria, and is taken. Only a request that
+    sends ``decision_criteria``, ``optimization_type`` or ``metrics`` is
+    judged. All three are in ``FIXED_AFTER_DRAFT``, whose 400 comes first
+    outside draft, so this answers on a draft only. The 422 is at
+    ``decision_criteria`` when it was sent, else at ``optimization_type`` for
+    a bandit sent, else at ``decision_criteria``."""
+    if not fields_sent & {"decision_criteria", "optimization_type", "metrics"}:
+        return
+    if "decision_criteria" in fields_sent:
+        sent = experiment_in.decision_criteria
+        criteria = None if sent is None else sent.model_dump(mode="json")
+    else:
+        criteria = experiment.decision_criteria
+    if criteria is None:
+        return
+    if "optimization_type" in fields_sent:
+        optimization_type = experiment_in.optimization_type
+    else:
+        optimization_type = experiment.optimization_type
+    metrics = experiment_in.metrics if "metrics" in fields_sent else None
+    if metrics is None:
+        metrics = experiment.metric_definitions
+    problem = _criteria_problem(criteria, optimization_type, metrics)
+    if problem is None:
+        return
+    bandit_sent = (
+        problem == DECISION_CRITERIA_ON_BANDIT and "optimization_type" in fields_sent
+    )
+    if bandit_sent and "decision_criteria" not in fields_sent:
+        raise _criteria_refusal(["optimization_type"], problem)
+    raise _criteria_refusal(["decision_criteria"], problem)
+
+
 def _end_transaction_on_refusal(db: Session) -> None:
     """Roll *db* back as a 4xx is raised, so a row read for update is freed at
     once (#1545). Defence in depth: with production's async ``get_db``,
@@ -995,13 +1113,18 @@ async def create_experiment(
     sent as `"draft"`; any other value is refused with 422. Start it with
     `POST /api/v1/experiments/{id}/start`.
 
+    `decision_criteria` (beta, #2598) is stored only when sent: left out or
+    null, the experiment has none. A key it leaves out is stored with its
+    default (`GET /api/v1/experiments/decision-defaults`).
+
     Returns:
         ExperimentResponse: The created experiment
 
     Raises:
         HTTPException 422: If the experiment data is invalid, `status` is
             anything other than `draft`, or a bandit experiment has a metric
-            guardrail
+            guardrail or decision criteria; or the decision criteria have an
+            absolute target above 1 and the lead metric is a conversion metric
         HTTPException: If creation fails
     """
     # Role decides, not the username: this used to gate on the substring
@@ -1022,6 +1145,10 @@ async def create_experiment(
 
     # A bandit has no metric guardrail (#2218).
     _refuse_guardrail_on_bandit_create(experiment_in)
+
+    # Nor decision criteria, and the criteria can be read with the lead
+    # metric (#2598).
+    _refuse_criteria_create(experiment_in)
 
     # Every segment the rules name exists and is active (#440).
     refuse_unusable_segments(db, experiment_in.targeting_rules)
@@ -1121,6 +1248,40 @@ async def create_experiment(
         raise unexpected_failure(
             e, "Experiment create", CREATE_FAILED, db=db, logger=logger
         )
+
+
+# Declared before GET /{experiment_id}: declared after it, that route takes
+# "decision-defaults" for an experiment id and answers 422.
+@router.get(
+    "/decision-defaults",
+    response_model=DecisionCriteriaDefaults,
+    summary="Get the default decision criteria (beta)",
+    response_description="The decision criteria stored for an empty object",
+    openapi_extra={"x-stability": "beta"},
+)
+async def get_decision_defaults(
+    current_user: User = Depends(deps.get_current_active_user),
+) -> DecisionCriteriaDefaults:
+    """
+    The default decision criteria (beta, #2598).
+
+    What a create or a draft's update stores for a key of `decision_criteria`
+    that it leaves out: no target effect, and a minimum runtime of 7 days.
+    They are this release's constants: an experiment keeps the criteria
+    stored with it, whatever a later release answers here.
+
+    Raises:
+        HTTPException 403: If the caller's role does not hold READ on
+            experiments
+    """
+    if not current_user.is_superuser and not check_permission(
+        current_user, ResourceType.EXPERIMENT, Action.READ
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=get_permission_error_message(ResourceType.EXPERIMENT, Action.READ),
+        )
+    return DecisionCriteriaDefaults(**default_criteria())
 
 
 @router.get(
@@ -1297,6 +1458,11 @@ async def update_experiment(
       including superusers. Outside DRAFT a request that includes it is
       refused, even when the value equals the stored one; clone the
       experiment to change it.
+    - `decision_criteria` (beta): if experiment is in DRAFT status, for every
+      role including superusers; null removes them. Outside DRAFT a request
+      that includes it is refused, even when the value equals the stored one
+      or is null. A request that sends it clears the experiment's cached
+      results.
     - Targeting (`targeting_rules`): while the experiment is DRAFT or PAUSED,
       for every role including superusers. On a PAUSED experiment it must be
       the only field in the request. On an ACTIVE, COMPLETED or ARCHIVED
@@ -1338,8 +1504,8 @@ async def update_experiment(
             a PAUSED experiment; `coverage_percentage` on a COMPLETED or
             ARCHIVED experiment, with other fields on an ACTIVE or PAUSED
             one, or lower than the stored value there; variants, metrics,
-            `balance_within`, an analysis setting or `optimization_type`
-            outside DRAFT
+            `balance_within`, an analysis setting, `optimization_type` or the
+            decision criteria outside DRAFT
         HTTPException 404: If the experiment doesn't exist
         HTTPException 422: If `targeting_rules` is not a valid rule set,
             `status` differs from the experiment's current status, the
@@ -1363,6 +1529,12 @@ async def update_experiment(
             Also (#2218), on a draft: a request sending `metrics` or
             `optimization_type` whose result is a bandit experiment with a
             metric guardrail.
+            Also (#2598), on a draft: a request sending the decision
+            criteria, `optimization_type` or `metrics` whose result is a
+            bandit with decision criteria, or criteria with an absolute
+            target above 1 and a conversion lead metric; at the criteria, or
+            at `["body", "optimization_type"]` for a bandit sent without
+            them.
 
     A variant sent without `visual_changes` keeps the page changes stored
     for the variant of the same name; `visual_changes: null` removes them.
@@ -1561,6 +1733,12 @@ async def _apply_experiment_update(
         # answers on a draft only.
         _refuse_guardrail_on_bandit_update(db, experiment, experiment_in, fields_sent)
 
+        # Nor decision criteria, and the criteria can be read with the lead
+        # metric, on the result too (#2598). Outside draft it judges nothing:
+        # a request sending any of the three fields it reads was refused
+        # above (FIXED_AFTER_DRAFT).
+        _refuse_criteria_update(experiment, experiment_in, fields_sent)
+
         # Every segment a draft is set to balance within exists and is
         # active (#448).
         if "balance_within" in fields_sent:
@@ -1643,7 +1821,9 @@ async def _apply_experiment_update(
         )
 
         await _invalidate_experiment_cache(cache_control, experiment_id)
-        if "metrics" in fields_sent:
+        # A cached answer was computed with the old metrics, or decided from
+        # the old criteria (#2598): none of the keys names either.
+        if fields_sent & {"metrics", "decision_criteria"}:
             await _invalidate_computed_results(cache_control, experiment_id)
 
         # Handle the response with compatibility
@@ -2634,6 +2814,8 @@ async def clone_experiment(
     - Have the same variants, metrics, and configuration as the original
     - Have its CUPED covariate (`variance_reduction_config.covariate_metric_id`)
       on its own copy of the metric the original's names
+    - Have the original's decision criteria (beta) and `optimization_type`
+      as stored; the request takes no body, so neither can be changed here
     - Have the current user as the owner
 
     This is useful for creating variations of existing experiments or repeating

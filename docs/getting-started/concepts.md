@@ -74,7 +74,7 @@ A variant is one of the possible experiences in an experiment. A running experim
 - **Control variant**: the baseline experience (usually what users see today)
 - **Treatment variant(s)**: the new experience(s) you are testing
 
-Each variant is assigned a **traffic weight** — the fraction of eligible users who will be shown that variant. The weights must add up to exactly 100%; anything else is refused with `422` ("Traffic allocations must sum to 100% (currently 90%)"). To keep users out of an experiment, use targeting rules or the global holdout.
+Each variant is assigned a **traffic weight** — the fraction of the experiment's enrolled users who will be shown that variant. The weights must add up to exactly 100%; anything else is refused with `422` ("Traffic allocations must sum to 100% (currently 90%)"). To keep users out of an experiment, use targeting rules, the global holdout, or its traffic coverage (beta).
 
 ### Variants vs Feature Flags
 
@@ -138,7 +138,7 @@ These two concepts are related but distinct:
 
 ### Variant Weights (Experiments)
 
-An experiment has no separate traffic allocation: every eligible user is assigned, and the variant weights decide how users are split. Users are left out of an experiment only by its targeting rules, a mutual exclusion group or the global holdout.
+An experiment's traffic coverage (beta) decides what share of eligible users is assigned, and the variant weights decide how they are split. Targeting rules, a mutual exclusion group and the global holdout also leave users out.
 
 ### Rollout Percentage (Feature Flags)
 

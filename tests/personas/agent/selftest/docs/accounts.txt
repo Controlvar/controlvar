@@ -1,0 +1,23 @@
+# The demo accounts, as the selftest's findings cite them
+
+The docs page of the planted findings only: run_selftest.py writes it out as
+accounts.md in a docs root of its own, which the gate's expected-value check
+reads in place of docs/. It is kept as .txt so that it is no page of this
+repository's documentation.
+
+## The developer {#developer}
+
+The developer signs in as dev@demo.com with the role DEVELOPER, and is named
+Dev Demo.
+
+## The roles {#roles}
+
+ADMIN, DEVELOPER, ANALYST and VIEWER.
+
+## A renamed developer {#renamed}
+
+Once renamed, the developer is named Raced Demo.
+
+## Signing in {#signing-in}
+
+A wrong password is answered 401.

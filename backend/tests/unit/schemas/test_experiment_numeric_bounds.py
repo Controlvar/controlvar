@@ -202,10 +202,13 @@ def test_the_jsonb_pin_sees_every_config():
         "balance_within",
         # #1545: a visual experiment's settings hold no number but `version`.
         "visual_config",
+        # #2598: the target effect's value is the one float.
+        "decision_criteria",
     }
     paths = {(field, path) for field, _, path, _, _ in FLOAT_CASES}
     assert ("bayesian_config", ("rope",)) in paths
     assert ("split_url_config", ("variants", 0, "traffic_allocation")) in paths
+    assert ("decision_criteria", ("target_effect", "value")) in paths
 
 
 def _valid(model: type[BaseModel]) -> dict:
@@ -216,6 +219,8 @@ def _valid(model: type[BaseModel]) -> dict:
                 {"name": "b", "url": "https://b.example.com", "traffic_allocation": 50},
             ]
         }
+    if model.__name__ == "DecisionCriteria":
+        return {"target_effect": {"kind": "relative", "value": 0.05}}
     return {}
 
 

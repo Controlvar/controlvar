@@ -14,7 +14,12 @@ are the ones an experiment's metric (``metrics``) has for the same things:
   ``check_library_metric_conversion_window``: NULL, or a whole number of hours
   from 1 to ``MAX_CONVERSION_WINDOW_HOURS``, as a metric's own check;
 * ``archived_at`` (``timestamptz``): when it was archived, or NULL. A library
-  metric is archived, never deleted.
+  metric is archived, never deleted;
+* #2599's ``kind`` (``varchar(20)``), ``definition`` (``jsonb``),
+  ``delay_hours`` and ``lookback_hours`` (``integer``), all nullable, with
+  ``check_library_metric_delay``, ``check_library_metric_lookback`` and
+  ``check_library_metric_lookback_without_conversion_window``: a metric's own
+  three checks. Nothing reads or writes them yet.
 
 ``uq_library_metrics_active_name`` is a unique index on ``lower(btrim(name))``
 over the rows whose ``archived_at`` is NULL: no two library metrics that are not
@@ -30,7 +35,8 @@ as sent. No result or analysis reads either: the routes read the column only
 to say which metrics name a library metric.
 
 Revision ``t2213_metric_library`` creates the table and adds the column with
-these names; the revision spells the same names and conditions as its own
+these names, and ``t2599_metric_kinds`` adds #2599's four columns and three
+checks; each revision spells the same names and conditions as its own
 literals, because a migration imports nothing from the application.
 """
 
@@ -46,10 +52,18 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.declarative import declared_attr
 
 from backend.app.core.database_config import get_schema_name
-from backend.app.models.experiment import MAX_CONVERSION_WINDOW_HOURS, MetricType
+from backend.app.models.experiment import (
+    DELAY_CHECK_SQL,
+    LOOKBACK_CHECK_SQL,
+    LOOKBACK_WITHOUT_WINDOW_CHECK_SQL,
+    MAX_CONVERSION_WINDOW_HOURS,
+    METRIC_KIND_LENGTH,
+    MetricType,
+)
 
 from .base import Base, BaseModel
 
@@ -62,6 +76,12 @@ WINDOW_CHECK = "check_library_metric_conversion_window"
 WINDOW_CHECK_SQL = (
     "conversion_window_hours IS NULL OR conversion_window_hours "
     f"BETWEEN 1 AND {MAX_CONVERSION_WINDOW_HOURS}"
+)
+#: #2599's three checks, a metric's own conditions under this table's names.
+DELAY_CHECK = "check_library_metric_delay"
+LOOKBACK_CHECK = "check_library_metric_lookback"
+LOOKBACK_WITHOUT_WINDOW_CHECK = (
+    "check_library_metric_lookback_without_conversion_window"
 )
 ACTIVE_NAME_INDEX = "uq_library_metrics_active_name"
 ACTIVE_NAME_WHERE = "archived_at IS NULL"
@@ -79,12 +99,26 @@ class LibraryMetric(Base, BaseModel):
     lower_is_better = Column(Boolean, nullable=False)
     conversion_window_hours = Column(Integer, nullable=True)
     archived_at = Column(DateTime(timezone=True), nullable=True)
+    # #2599, storage only: the same four columns as an experiment's metric
+    # (``Metric.kind``, ``definition``, ``delay_hours`` and
+    # ``lookback_hours``), with the same three checks. NULL on every row, with
+    # no default: nothing reads or writes any of them yet.
+    # ``t2599_metric_kinds`` adds them.
+    kind = Column(String(METRIC_KIND_LENGTH), nullable=True)
+    definition = Column(JSONB, nullable=True)
+    delay_hours = Column(Integer, nullable=True)
+    lookback_hours = Column(Integer, nullable=True)
 
     @declared_attr
     def __table_args__(cls):
         return (
             CheckConstraint(TYPE_CHECK_SQL, name=TYPE_CHECK),
             CheckConstraint(WINDOW_CHECK_SQL, name=WINDOW_CHECK),
+            CheckConstraint(DELAY_CHECK_SQL, name=DELAY_CHECK),
+            CheckConstraint(LOOKBACK_CHECK_SQL, name=LOOKBACK_CHECK),
+            CheckConstraint(
+                LOOKBACK_WITHOUT_WINDOW_CHECK_SQL, name=LOOKBACK_WITHOUT_WINDOW_CHECK
+            ),
             Index(
                 ACTIVE_NAME_INDEX,
                 func.lower(func.btrim(cls.name)),

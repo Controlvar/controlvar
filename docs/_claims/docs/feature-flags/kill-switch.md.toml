@@ -484,5 +484,8 @@ text = "The dashboard's switch then files a request instead."
 by = ["test:frontend/src/tests/pages/feature-flag-approvals.test.tsx::never flips the switch before an approver approves"]
 
 [[unit]]
-text = "The way to turn the flag off at once is a superuser's safety rollback to 0%, or a superuser turning approval off."
-by = ["test:backend/tests/integration/api/test_flag_approval_procedures.py::test_a_superusers_rollback_to_zero_turns_a_flag_off_where_the_routes_refuse"]
+text = "The way to turn the flag off at once is a superuser's safety rollback to 0% (Roll back to 0% on the flag's page in Production), or a superuser turning approval off."
+by = [
+    "test:backend/tests/integration/api/test_flag_approval_procedures.py::test_a_superusers_rollback_to_zero_turns_a_flag_off_where_the_routes_refuse",
+    "test:frontend/src/tests/pages/feature-flag-rollback.test.tsx::sends exactly one POST with percentage=0, then reads the flag again, which reads Off",
+]

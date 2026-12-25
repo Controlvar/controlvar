@@ -178,8 +178,8 @@ evaluation reaches the window, the evaluation is abandoned: the flag answers off
 for that user, with reason `error`, the experiment does not enrol them, and a
 segment that holds the window cannot be decided for them. A user decided by an
 earlier rule never reaches it, and a window in `default_rule` is never read. So
-a window with ISO datetimes in `start` and `end` is refused, in either shape
-(accepting them is #1156). In the native shape, a window that cannot be read is
+a window with ISO datetimes in `start` and `end` is refused, in either shape;
+they are not accepted (#1156). In the native shape, a window that cannot be read is
 also refused when the rules of a flag or an experiment are saved (`422`, with the
 reason `unreadable time window; give days (0 to 6), start_time and end_time
 (HH:MM), or start_date and end_date (YYYY-MM-DD); a timezone must be a name such

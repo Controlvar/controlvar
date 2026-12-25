@@ -1,4 +1,4 @@
-# Visual experiments
+# Visual experiments (beta)
 
 A visual experiment changes text, images and styles on a page of your site. You make the changes in the visual editor, on the page itself, with no code.
 

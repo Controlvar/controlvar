@@ -116,6 +116,11 @@ step: [Guided examples](https://docs.controlvar.com/guides/guided-examples/).
 - **Sample Size Calculations**: Automatic power analysis
 - **Results**: events are stored in PostgreSQL and the API computes results from them
 - **Advanced Feature Flags**: Targeting, gradual rollouts, and automated safety monitoring
+- **Flag delivery and release workflow**: multi-way flags, prerequisites, environments with
+  approvals (beta), and a flag relay (beta) that answers flag checks beside your applications
+- **Guardrails and a metric library (beta)**: a metric's guardrail alerts or pauses the experiment,
+  a rollout schedule's alerts or rolls the flag back; library metrics are defined once and picked
+  per experiment
 - **Enhanced Rules Engine**: 20+ operators including semantic versioning, geo-distance, time windows
 - **RBAC**: 4-tier role system (Admin, Developer, Analyst, Viewer)
 - **Audit Trail**: creating, changing and deleting flags and experiments, and flag toggles, are
@@ -135,8 +140,8 @@ step: [Guided examples](https://docs.controlvar.com/guides/guided-examples/).
 
 - A flag's split, 3 to 10 values by weight, records no exposure and measures nothing. To
   compare values on a metric, run a multivariate experiment.
-- Variant weights must add up to exactly 100%; there is no separate experiment-level traffic
-  allocation.
+- Variant weights must add up to exactly 100%. An experiment's traffic coverage (beta), the share of
+  eligible users it enrols, is set through the API only.
 - Experiments and event tracking run in production only: a staging or development API key, which
   evaluates feature flags, is refused there. To run an experiment before production, run a separate
   deployment, with its own API keys.
@@ -235,7 +240,7 @@ the core through the registration hooks in `backend/app/core/`:
 |---|---|
 | `workspaces` | Group users into teams, with workspace roles and email invites. Grouping only: workspace roles play no part in access to experiments and flags |
 | `rbac` | Roles beyond the built-in four, and permissions granted directly to a user, optionally until a date. Both add to what the user's built-in role allows |
-| `sso` | SAML 2.0 and OIDC identity providers with just-in-time provisioning and role mapping |
+| `sso` | SAML 2.0 and OIDC identity providers, Microsoft Entra ID among them (beta), with just-in-time provisioning and role mapping |
 | `hipaa` | PHI encryption, PHI access records stamped with a six-year retention (nothing deletes them), BAA records |
 | `compliance` | SOC 2 / ISO 27001 reports, signed audit exports |
 | `warehouse` | Warehouse analysis (beta): run an experiment's analysis on tables in your own warehouse, under `/api/v1/warehouse/analysis` (connections, sources, runs). Snowflake, BigQuery and Amazon Redshift are available; `GET /api/v1/warehouse/analysis/connectors` lists which connectors are. See [docs/api/warehouse-analytics.md](https://docs.controlvar.com/api/warehouse-analytics/) |

@@ -81,7 +81,7 @@ def test_it_extends_t1932_experiment_coverage_and_fits_the_version_table():
 
 def test_this_revision_is_extended_by_t2217_alert_hooks_and_nothing_else():
     """``t2217_alert_hooks`` (#2217) is its only child, and the heads test
-    is the core head's now (``test_metric_library_revision.py``)."""
+    is the core head's now (``test_decision_criteria_revision.py``)."""
     script = _script()
     children = [
         r.revision
@@ -592,9 +592,14 @@ NAMES = re.compile(
 #: guardrails, written with the schedule (rollout_service), answered with it
 #: (the rollout schedule routes and schemas.rollout_schedule), checked and
 #: acted on (rollout_guardrails) and read by the metric-based gate
-#: (rollout_scheduler). Two more spell "guardrail" as a value, not the
-#: table: the rollback trigger type (models.safety) and the safety_rollback
-#: webhook's ``source`` (notification_service).
+#: (rollout_scheduler); an experiment metric's guardrails held for the
+#: decision of a group of experiments with decision criteria (#2598,
+#: results_batch, which reads them through experiment_guardrails, as the
+#: analysis service does for one).
+#: Four more spell "guardrail" as a value, not the table: the rollback
+#: trigger type (models.safety), the safety_rollback webhook's ``source``
+#: (notification_service), and the decision's reason code (services.decision
+#: and its response schema, schemas.results).
 ALLOWED = {
     "backend/app/models/guardrail.py",
     "backend/app/models/__init__.py",
@@ -610,6 +615,9 @@ ALLOWED = {
     "backend/app/api/v1/endpoints/rollout_schedules.py",
     "backend/app/models/safety.py",
     "backend/app/services/notification_service.py",
+    "backend/app/services/results_batch.py",
+    "backend/app/services/decision.py",
+    "backend/app/schemas/results.py",
 }
 
 

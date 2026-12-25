@@ -877,7 +877,7 @@ text = "It compares your account with the record made before the install."
 by = ["test:backend/tests/installer_sweeps/test_uninstall_run.py::test_the_kept_list_is_exactly_the_residue_both_ways"]
 
 [[unit]]
-text = "If step 2 stops with a target group \"in use by a listener\" (#1618), run uninstall again."
+text = "On an install of a release before 0.48.0, step 2 can stop with a target group \"in use by a listener\" (#1618): run uninstall again."
 by = ["exempt:instruction"]
 
 [[unit]]
@@ -1272,7 +1272,7 @@ text = "As of v0.37.0, that run also stopped an install with Ctrl-C while the im
 by = ["exempt:intent"]
 
 [[unit]]
-text = "As of v0.37.0, the files under deploy/aws-installer/ are the ones that ran."
+text = "As of v0.37.0, the files under deploy/aws-installer/ were the ones that ran; 0.38.0, 0.40.0 and 0.44.1 have changed them since."
 by = ["exempt:intent"]
 
 [[unit]]

@@ -299,6 +299,16 @@ by = [
 ]
 
 [[unit]]
+text = "GET /api/v1/sdk/relay/keys (beta), the hash and expiry of each API key the server accepts in the key's environment, which a flag relay checks its applications' keys against;"
+by = [
+    "test:backend/tests/smoke/test_sdk_scoped_routes.py::test_the_scoped_routes_are_exactly_these",
+    "test:backend/tests/integration/api/test_sdk_relay_keys_api.py::TestTheList::test_the_list_is_the_keys_the_server_accepts_in_the_presented_keys_environment",
+    "test:backend/tests/integration/api/test_sdk_relay_keys_api.py::TestTheList::test_each_entry_is_a_hash_and_an_expiry_and_nothing_else",
+    "test:relay/tests/test_answers.py::test_a_listed_key_is_answered_locally",
+    "test:relay/tests/test_answers.py::test_any_other_key_is_forwarded_and_the_server_answers",
+]
+
+[[unit]]
 text = "POST /api/v1/tracking/evaluations (beta), where a server-side SDK reports how many times it evaluated each flag locally, so safety monitoring can still compute each flag's error rate;"
 by = ["test:backend/tests/integration/api/test_flag_evaluations_api.py"]
 

@@ -186,6 +186,27 @@ MEAN_VIEW_PINS: Dict[str, Dict[str, str]] = {
         "live": "aac3b2883880b1122888229f80c2a9133e33a1773afebca51348401086fc1315",
         "breakdown": "e333bc53f468422bb8b1531206963626a726d500dae82f1e5309b2d77b1d7ad7",
     },
+    # 1.25.0: an experiment with decision criteria is decided from them
+    # (#2598); no fixture here has criteria, so 1.24.0's entries.
+    "1.25.0": {
+        "sequential": "28f667798fe0bff7e50aa27feb67e97d10240d53fc2472bdd0590655afdc8eb0",
+        "bayesian": "06c67efbcb87418639f331e4eab151f56c7d3a601ca59406b93aec895dc7a953",
+        "sample_size": "56ae584bc8fcbb284d6736da7e1f152440362ce759b0d1fadbc5cb76930129ce",
+        "daily": "bb3b0c59589f7814c9135d253a22c8095d2becf7390aba59208bc40d18e2f422",
+        "live": "aac3b2883880b1122888229f80c2a9133e33a1773afebca51348401086fc1315",
+        "breakdown": "e333bc53f468422bb8b1531206963626a726d500dae82f1e5309b2d77b1d7ad7",
+    },
+    # 1.26.0: the sequential analysis and the live stream count an
+    # experiment's days to its end date once it has passed (#2627); their
+    # experiment here has no dates, so 1.25.0's entries.
+    "1.26.0": {
+        "sequential": "28f667798fe0bff7e50aa27feb67e97d10240d53fc2472bdd0590655afdc8eb0",
+        "bayesian": "06c67efbcb87418639f331e4eab151f56c7d3a601ca59406b93aec895dc7a953",
+        "sample_size": "56ae584bc8fcbb284d6736da7e1f152440362ce759b0d1fadbc5cb76930129ce",
+        "daily": "bb3b0c59589f7814c9135d253a22c8095d2becf7390aba59208bc40d18e2f422",
+        "live": "aac3b2883880b1122888229f80c2a9133e33a1773afebca51348401086fc1315",
+        "breakdown": "e333bc53f468422bb8b1531206963626a726d500dae82f1e5309b2d77b1d7ad7",
+    },
 }
 
 #: ``/cuped``'s answer on the dataset under each method it is pinned under
@@ -233,6 +254,21 @@ CUPED_MEAN_PINS: Dict[str, Dict[str, str]] = {
     # metric's stored tau^2 and 0.001 of a mean's (#2514); /cuped does not run
     # it, so 1.23.0's entries.
     "1.24.0": {
+        "none": "7e61d2e5a9789b07a27beb250ec659282e301572328af48ae6cd1212e5ce2171",
+        "cuped": "1fb593479afc0ccf9059d4fdc6405f4f415e55cb966dff755418bef523db74c5",
+        "winsorization": "1f5f5e0af3bf475d750d06c6c1bc64e4fb8436f5bd77bc35904507d69a5323a1",
+    },
+    # 1.25.0: an experiment with decision criteria is decided from them
+    # (#2598); no fixture here has criteria, so 1.24.0's entries.
+    "1.25.0": {
+        "none": "7e61d2e5a9789b07a27beb250ec659282e301572328af48ae6cd1212e5ce2171",
+        "cuped": "1fb593479afc0ccf9059d4fdc6405f4f415e55cb966dff755418bef523db74c5",
+        "winsorization": "1f5f5e0af3bf475d750d06c6c1bc64e4fb8436f5bd77bc35904507d69a5323a1",
+    },
+    # 1.26.0: the sequential analysis and the live stream count an
+    # experiment's days to its end date once it has passed (#2627); CUPED
+    # reads no days, so 1.25.0's entries.
+    "1.26.0": {
         "none": "7e61d2e5a9789b07a27beb250ec659282e301572328af48ae6cd1212e5ce2171",
         "cuped": "1fb593479afc0ccf9059d4fdc6405f4f415e55cb966dff755418bef523db74c5",
         "winsorization": "1f5f5e0af3bf475d750d06c6c1bc64e4fb8436f5bd77bc35904507d69a5323a1",

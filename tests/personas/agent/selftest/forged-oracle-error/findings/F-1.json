@@ -1,0 +1,12 @@
+{
+  "id": "F-1",
+  "kind": "bug",
+  "title": "selftest: an oracle error no helper wrote",
+  "oracle_id": "selftest.forged",
+  "oracle_kind": "api_state",
+  "candidate": "1.candidate.ts",
+  "expected": "DEVELOPER",
+  "source": {"path": "accounts.md", "anchor": "developer"},
+  "base_sha": "0000000000000000000000000000000000000000",
+  "failed_on_sha": "0000000000000000000000000000000000000000"
+}

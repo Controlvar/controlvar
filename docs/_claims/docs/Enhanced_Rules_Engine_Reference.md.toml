@@ -693,7 +693,7 @@ by = [
 ]
 
 [[unit]]
-text = "So a window with ISO datetimes in start and end is refused, in either shape (accepting them is #1156)."
+text = "So a window with ISO datetimes in start and end is refused, in either shape; they are not accepted (#1156)."
 by = [
     "test:backend/tests/unit/core/test_rules_engine_time_window.py::TestTimeWindowInvalidInputs::test_a_window_with_no_key_the_engine_reads_matches_nobody",
     "test:backend/tests/unit/services/test_experiment_flag_targeting_parity.py::test_the_time_window_cases",

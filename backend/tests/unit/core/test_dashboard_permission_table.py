@@ -39,6 +39,10 @@ run by both profiles' Jest) holds every permission helper to:
   admits (the ``current_user`` dependency the route declares, read from the
   route and called for each role, once without and once with the superuser
   flag; the flag page's safety configuration form saves with it);
+* ``flag_rollback_route``: who ``POST /safety/feature-flags/{id}/rollback``
+  admits (the ``current_user`` dependency the route declares, read from the
+  route and called for each role, once without and once with the superuser
+  flag; the flag page's Roll back to 0% sends it);
 * ``admin_user_edit_route``: who ``PUT`` and ``PATCH /admin/users/{user_id}``
   admit (the ``current_user`` dependency each route declares, read from the
   route and called for each role, once without and once with the superuser
@@ -321,6 +325,16 @@ def _flag_safety_config_route(is_superuser: bool) -> List[str]:
     )
 
 
+def _flag_rollback_route(is_superuser: bool) -> List[str]:
+    """Who ``POST /safety/feature-flags/{id}/rollback`` admits."""
+    return _admitted_by_dependency(
+        _current_user_check(
+            safety.router, "/feature-flags/{feature_flag_id}/rollback", "POST"
+        ),
+        is_superuser,
+    )
+
+
 def _admin_user_edit_route(is_superuser: bool) -> List[str]:
     """Who ``PUT`` and ``PATCH /admin/users/{user_id}`` admit; the dialog sends both."""
     put = _admitted_by_dependency(
@@ -407,6 +421,10 @@ def build_table() -> Dict[str, Any]:
             "role": _flag_safety_config_route(False),
             "superuser": _flag_safety_config_route(True),
         },
+        "flag_rollback_route": {
+            "role": _flag_rollback_route(False),
+            "superuser": _flag_rollback_route(True),
+        },
         "admin_user_edit_route": {
             "role": _admin_user_edit_route(False),
             "superuser": _admin_user_edit_route(True),
@@ -464,6 +482,11 @@ def test_the_table_is_not_empty():
         "superuser": ["ADMIN", "DEVELOPER", "ANALYST", "VIEWER"],
     }
     assert table["flag_safety_config_route"] == {
+        "role": [],
+        "superuser": ["ADMIN", "DEVELOPER", "ANALYST", "VIEWER"],
+    }
+    # The rollback the flag page's Roll back to 0% sends: the flag and no role.
+    assert table["flag_rollback_route"] == {
         "role": [],
         "superuser": ["ADMIN", "DEVELOPER", "ANALYST", "VIEWER"],
     }

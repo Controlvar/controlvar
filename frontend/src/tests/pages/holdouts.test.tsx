@@ -245,7 +245,7 @@ describe('who sees what', () => {
     render(<HoldoutsPage />);
     // The capability table's witness, written out: test_dashboard_and_api.py reads it here.
     await screen.findByTestId('holdouts-page');
-    expect(calls()).toEqual([[ALL, null]]);
+    expect(calls()).toEqual([[ALL, { query: { skip: 0, limit: 100 } }]]);
     expect(screen.getByTestId('holdout-active')).toHaveTextContent(
       /^Q4 holdout: keeps 5% of new users out of every experiment$/,
     );
@@ -308,6 +308,55 @@ describe('who sees what', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(mockedApiFetch).not.toHaveBeenCalled();
     expect(screen.queryByTestId('holdouts-page')).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Every holdout, not the first page: `/holdout/all` answers 100 when no
+// `limit` is sent, so the list reads its pages until a short one.
+// ---------------------------------------------------------------------------
+
+describe('every holdout, not only the first 100', () => {
+  /** 150 holdouts; the active one is the 121st, on the second page. */
+  const MANY = Array.from({ length: 150 }, (_, i) =>
+    holdout(`h-${i}`, `Holdout ${String(i).padStart(3, '0')}`, i === 120 ? { is_active: true, activated_at: '2026-10-01T09:00:00' } : {}),
+  );
+
+  /** `/holdout/all` as the API pages it; `refuse` fails the pages it names. */
+  const paged =
+    (refuse: (query: Record<string, unknown>) => boolean = () => false): Reply =>
+    (_path, options) => {
+      const q = (options.query ?? {}) as Record<string, unknown>;
+      if (refuse(q)) throw apiError(500, 'PLANTED-page');
+      const skip = typeof q.skip === 'number' ? q.skip : 0;
+      const limit = typeof q.limit === 'number' ? q.limit : 100;
+      return { items: MANY.slice(skip, skip + limit), total: MANY.length };
+    };
+
+  it('an ADMIN sees all 150 holdouts of two pages, and the active one on the second', async () => {
+    serve({ all: paged() });
+    await openAdmin();
+    expect(screen.getAllByTestId('holdout-row')).toHaveLength(150);
+    expect(screen.getAllByTestId('holdout-row').map((tr) => tr.querySelector('td')?.textContent)).toEqual(
+      MANY.map((h) => h.name),
+    );
+    expect(screen.getByTestId('holdout-active')).toHaveTextContent(
+      /^Holdout 120: keeps 5% of new users out of every experiment$/,
+    );
+    expect(reads(ALL).map(([, o]) => (o as ApiFetchOptions).query)).toEqual([
+      { skip: 0, limit: 100 },
+      { skip: 100, limit: 100 },
+    ]);
+  });
+
+  it('a page that fails shows the error and no holdouts, never the first page as if it were the list', async () => {
+    serve({ all: paged((q) => q.skip === 100) });
+    render(<HoldoutsPage />);
+    expect(await screen.findByTestId('holdouts-error')).toHaveTextContent(HOLDOUT_COPY.loadFailed);
+    expect(screen.queryByTestId('holdouts-page')).toBeNull();
+    expect(screen.queryAllByTestId('holdout-row')).toHaveLength(0);
+    expect(screen.queryByTestId('holdout-active')).toBeNull();
+    expect(reads(ALL)).toHaveLength(2);
   });
 });
 

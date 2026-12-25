@@ -65,10 +65,12 @@ by = [
 ]
 
 [[unit]]
-text = "That image is published from the release that turns its publishing on; until then, Docker Compose and the chart need it built locally from a clone."
+text = "That image is published with each release from 0.51.0 on, signed, at the release's version."
 by = [
     "test:backend/tests/unit/infrastructure/test_relay_image.py::test_relay_publish_runs_only_when_published_and_the_tree_has_the_relay",
     "test:backend/tests/unit/infrastructure/test_relay_image.py::test_relay_publish_is_one_literal_set_only_in_the_workflow_env",
+    "test:backend/tests/unit/infrastructure/test_release_publishes.py::test_the_relay_image_is_tagged_with_the_version_and_amd64_only",
+    "test:backend/tests/unit/infrastructure/test_release_publishes.py::test_each_image_is_signed_and_carries_its_sbom_as_an_attestation",
 ]
 
 [[unit]]
@@ -1007,6 +1009,13 @@ text = "404 The flag relay does not answer or forward this path. Send it to the 
 by = [
     "test:relay/tests/test_paths.py::test_a_path_not_in_the_table_is_answered_404",
     "test:relay/tests/test_paths.py::test_a_listed_path_with_another_method_is_answered_404",
+]
+
+[[unit]]
+text = "404 The flag relay does not answer or forward this path. Send it to the Controlvar server. for a user id that holds / | The relay passes on no path segment that holds a slash, encoded or not, so it refuses GET /api/v1/feature-flags/user/{user_id} and GET /api/v1/tracking/assignments/{user_id} for that id. Ask the server for that user, or ask the relay for each flag with GET /api/v1/feature-flags/evaluate/{flag_key}?user_id=, which takes the id in the query."
+by = [
+    "test:relay/tests/test_paths.py::test_a_name_that_is_not_one_plain_segment_is_not_forwarded",
+    "test:relay/tests/test_paths.py::test_a_user_id_holding_a_slash_is_checked_per_flag_in_the_query_or_the_body",
 ]
 
 [[unit]]

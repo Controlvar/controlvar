@@ -11,9 +11,14 @@ operations naming all three operations, and bumps ``ENGINE_VERSION``.
   from the page and compared with the value that file holds (``EXACT``, the
   Agresti-Caffo measurements ``SHIPPED_UP_AT_50_50`` and
   ``SHIPPED_DOWN_AT_9_TO_1``, the bands, the cells).
-* #2514's row names the running engine.  Its numbers come from
-  ``test_sequential_large_tau.py`` (``EXACT``, ``STORED_APPLIED``,
-  ``CONVERSION_MOVED``, the limits and the band).
+* #2514's row names engine 1.24.0, the version it shipped in, keyed to that
+  literal in the same way (the engine moved on to 1.25.0, #2598).  Its
+  numbers come from ``test_sequential_large_tau.py`` (``EXACT``,
+  ``STORED_APPLIED``, ``CONVERSION_MOVED``, the limits and the band).
+* #2627's row names engine 1.26.0, keyed the same way, and every field of
+  the sequential block that moves when an experiment's days stop at its end
+  date, the live stream's ``days_running`` too, and says the results serve no
+  answer cached before the upgrade.
 
 So a row left at another engine version, a number edited on the page alone,
 or a re-pinned count the row does not follow fails here.
@@ -27,7 +32,6 @@ from typing import List
 
 import pytest
 
-from backend.app.core.stats_engine import ENGINE_VERSION
 from backend.tests.unit.stats_validation import test_sequential_large_tau as large
 from backend.tests.unit.stats_validation import test_sequential_many_looks as many
 
@@ -38,6 +42,10 @@ STABILITY_PAGE = REPO_ROOT / "docs" / "api" / "stability.md"
 
 #: The engine #2513's row shipped in.
 ENGINE_OF_2513 = "1.23.0"
+#: The engine #2514's row shipped in.
+ENGINE_OF_2514 = "1.24.0"
+#: The engine #2627's row shipped in.
+ENGINE_OF_2627 = "1.26.0"
 
 #: The three operations whose sequential analysis #2513 and #2514 changed.
 OPERATIONS = (
@@ -166,13 +174,13 @@ def test_the_row_states_the_default_tau_squared_it_was_measured_at():
 
 
 # ---------------------------------------------------------------------------
-# #2514 (the running engine)
+# #2514 (engine 1.24.0)
 # ---------------------------------------------------------------------------
 
 
-def test_one_row_names_the_running_engine_and_the_three_operations():
+def test_one_row_names_the_engine_2514_shipped_in_and_the_three_operations():
     _names_the_three_operations(
-        _row(ENGINE_VERSION), f"#2514 (engine {ENGINE_VERSION})"
+        _row(ENGINE_OF_2514), f"#2514 (engine {ENGINE_OF_2514})"
     )
 
 
@@ -181,7 +189,7 @@ def test_the_row_states_the_two_limits():
         r"applies at most (0\.\d+) of a conversion metric's stored "
         r"`sequential_testing_config\.tau_squared`, and at most (0\.\d+), the "
         r"default, of a revenue, count, duration or custom metric's",
-        _row(ENGINE_VERSION),
+        _row(ENGINE_OF_2514),
     )[0]
     assert (float(conversion), float(mean)) == (
         large.CONVERSION_TAU_SQUARED_LIMIT,
@@ -202,7 +210,7 @@ def test_the_aa_counts_at_a_large_tau_squared_are_the_regression_files():
         rf"higher and {_NUMBER} for it being lower \(measured once\), where the "
         rf"99\.9% band for chance is {_NUMBER} in each direction; at the limit, "
         rf"{_NUMBER} and {_NUMBER}\.",
-        _row(ENGINE_VERSION),
+        _row(ENGINE_OF_2514),
     )
     name = "aa_9to1_10pct_2k_users"
     cell = large.CELLS[name]
@@ -224,7 +232,7 @@ def test_the_moved_answers_are_the_regression_files():
         rf'`"continue"` now show a stop and {_NUMBER} the reverse, the evidence '
         rf"label changed in {_NUMBER}, and `always_valid_p_value` fell in "
         rf"{_NUMBER} and rose in {_NUMBER}\.",
-        _row(ENGINE_VERSION),
+        _row(ENGINE_OF_2514),
     )
     assert tuple(found) == large.CONVERSION_MOVED
 
@@ -235,7 +243,7 @@ def test_the_power_counts_at_a_large_tau_squared_are_the_regression_files():
     once)" and "50% against 80% at 60 users read after every user, stored at
     1, stops for the effect in 392 where the stored value stopped 996
     (measured once)" """
-    row = _row(ENGINE_VERSION)
+    row = _row(ENGINE_OF_2514)
     users, now, paths, stored = _find(
         rf"50% against 60% at {_NUMBER} users with `tau_squared` stored at 0\.1 "
         rf"stops for the effect in {_NUMBER} of {_NUMBER} where the stored value "
@@ -259,3 +267,31 @@ def test_the_power_counts_at_a_large_tau_squared_are_the_regression_files():
     assert large.STORED[name] == 1.0
     assert now == large.EXACT[name][0] >= large.POWER_FLOOR[name]
     assert stored == large.STORED_APPLIED[name][0]
+
+
+# ---------------------------------------------------------------------------
+# #2627 (engine 1.26.0)
+# ---------------------------------------------------------------------------
+
+#: What moves when an ended experiment's days stop at its end date: the five
+#: fields of the sequential block, and the live stream's days.
+FIELDS_OF_2627 = (
+    "`at_risk`",
+    "`long_running_risk.actual_duration_days`",
+    "`risk_ratio`",
+    "`long_running_risk.is_at_risk`",
+    "`long_running_risk.recommendation`",
+    "`days_running`",
+)
+
+
+def test_one_row_names_the_engine_2627_shipped_in_and_the_three_operations():
+    _names_the_three_operations(
+        _row(ENGINE_OF_2627), f"#2627 (engine {ENGINE_OF_2627})"
+    )
+
+
+def test_the_2627_row_names_every_field_that_moved_and_the_cache():
+    row = _row(ENGINE_OF_2627)
+    assert [field for field in FIELDS_OF_2627 if field not in row] == []
+    assert "`/results` serves no answer cached before the upgrade." in row

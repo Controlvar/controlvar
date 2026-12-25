@@ -48,8 +48,11 @@ export default function ExperimentsPage() {
   // A read-only demo puts the demo note where "+ New Experiment" would be.
   const demo = useDemoMode();
 
+  // Every page of the list is read, not only the API's newest 100. A page that
+  // fails fails the load: the error is shown, never the experiments read
+  // before it.
   const { data, loading: isLoading, error } = useApi<ExperimentListResponse>(
-    () => ExperimentsService.list(statusFilter !== 'all' ? { status: statusFilter } : undefined),
+    () => ExperimentsService.listAllPages(statusFilter !== 'all' ? { status: statusFilter } : undefined),
     [statusFilter],
   );
 

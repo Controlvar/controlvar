@@ -32,7 +32,10 @@ REMOVED = ("/api/v1/edge/bootstrap", "/api/v1/openfeature/flags")
 REMOVED_PREFIXES = ("/api/v1/edge", "/api/v1/openfeature")
 
 # A route that is still mounted and authenticates with the same dependency.
-STILL_MOUNTED = "/api/v1/feature-flags/user/{user_id}"
+STILL_MOUNTED = "/api/v1/feature-flags/user/{user_id:path}"
+# The same route as the API document names it: the template without the
+# converter (FastAPI's path_format).
+STILL_DOCUMENTED = "/api/v1/feature-flags/user/{user_id}"
 
 
 def _route_paths(application) -> set:
@@ -65,7 +68,7 @@ def test_no_route_is_mounted_under_the_removed_prefixes():
 
 def test_the_schema_has_no_operation_under_the_removed_prefixes():
     paths = app.openapi()["paths"]
-    assert STILL_MOUNTED in paths
+    assert STILL_DOCUMENTED in paths
     assert sorted(p for p in paths if _under_removed_prefix(p)) == []
 
 

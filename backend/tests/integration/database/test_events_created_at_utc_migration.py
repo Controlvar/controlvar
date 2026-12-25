@@ -93,9 +93,10 @@ PARENT = "a89544fb1075"
 #: ``t2011_flag_environments`` (#2011), ``t2012_flag_split`` (#2012),
 #: ``t1934_metric_window`` (#1934), ``t2013_flag_approvals`` (#2013),
 #: ``t2014_flag_prerequisites`` (#2014), ``t1932_experiment_coverage``
-#: (#1932), ``t2218_guardrails`` (#2218) and ``t2217_alert_hooks`` (#2217):
-#: ``t2213_metric_library`` (#2213).
-CORE_HEAD = "t2213_metric_library"
+#: (#1932), ``t2218_guardrails`` (#2218), ``t2217_alert_hooks`` (#2217),
+#: ``t2213_metric_library`` (#2213) and ``t2598_decision_criteria`` (#2598):
+#: ``t2599_metric_kinds`` (#2599).
+CORE_HEAD = "t2599_metric_kinds"
 #: The core head of the previous release (0.16.2), with ``d12cbd384bbe`` and
 #: ``a89544fb1075`` pending in front of this revision.
 RELEASED = "271f03a31742"

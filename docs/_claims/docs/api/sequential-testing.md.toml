@@ -468,6 +468,17 @@ text = "Returns the full sequential analysis for an experiment, on its primary m
 by = ["test:backend/tests/integration/api/test_sequential_treatment_arm.py::test_sequential_analysis_compares_the_control_against_the_treatment_created_first"]
 
 [[unit]]
+text = "The response names the two: control_variant_id and control_variant_name, treatment_variant_id and treatment_variant_name."
+by = [
+    "test:backend/tests/integration/api/test_sequential_treatment_arm.py::test_the_response_names_the_arms_it_compares",
+    "test:backend/tests/integration/api/test_sequential_treatment_arm.py::test_an_arm_the_experiment_lacks_is_named_null",
+]
+
+[[unit]]
+text = "Each pair is null when the experiment has no such variant."
+by = ["test:backend/tests/integration/api/test_sequential_treatment_arm.py::test_an_arm_the_experiment_lacks_is_named_null"]
+
+[[unit]]
 text = "It takes one optional query parameter, alpha: the significance level for this request, above 0 and at most 0.2, which overrides the stored sequential_testing_config.alpha (default 0.05); a value outside the range answers 422."
 by = ["docex:docs/api/sequential-testing.md#\"method\": \"msprt\""]
 
@@ -616,11 +627,13 @@ text = "With a higher-is-better metric the first is a win and the second is a ha
 by = ["test:frontend/src/tests/components/ResultsDashboard.test.tsx::shows a worse variant as harm when higher is better"]
 
 [[unit]]
-text = "The dashboard's banner follows this table for a conversion metric: it reads \"Ready to stop\" in green only for a change in the better direction, \"Stop — the variant is significantly worse\" in red for the other, and a neutral message when the interval includes 0."
+text = "The dashboard's banner follows this table for a conversion metric: it reads \"Ready to stop\" in green only for a change in the better direction, \"Stop\" in red for the other, each naming the treatment and the control the response names (\"the variant\" when it does not name both), and a neutral message when the interval includes 0."
 by = [
     "test:frontend/src/tests/components/EarlyStoppingBanner.test.tsx::a higher-is-better metric with a better variant (10% -> 13%) shows ready to stop",
     "test:frontend/src/tests/components/EarlyStoppingBanner.test.tsx::a higher-is-better metric with a worse variant (10% -> 7%) shows harm, not ship",
     "test:frontend/src/tests/components/EarlyStoppingBanner.test.tsx::a confidence sequence that straddles zero shows a neutral message",
+    "test:frontend/src/tests/components/SequentialMonitor.test.tsx::names the arms in the banner when it stops for a better or a worse treatment",
+    "test:frontend/src/tests/components/SequentialMonitor.test.tsx::keeps the old wording when the names are %s",
 ]
 
 [[unit]]
@@ -649,8 +662,11 @@ text = "In the results response"
 by = ["exempt:label"]
 
 [[unit]]
-text = "GET /api/v1/results/{experiment_id} and GET /api/v1/experiments/{experiment_id}/results carry the same analysis as sequential_testing, computed by the same code as /sequential without alpha: the primary metric, the control against the treatment created first, at the stored sequential_testing_config.alpha."
-by = ["docex:docs/api/sequential-testing.md#\"embedded_method\": \"msprt\""]
+text = "GET /api/v1/results/{experiment_id} and GET /api/v1/experiments/{experiment_id}/results carry the same analysis as sequential_testing, computed by the same code as /sequential without alpha: the primary metric, the control against the treatment created first, named by the same four fields, at the stored sequential_testing_config.alpha."
+by = [
+    "docex:docs/api/sequential-testing.md#\"embedded_method\": \"msprt\"",
+    "test:backend/tests/integration/api/test_sequential_treatment_arm.py::test_the_response_names_the_arms_it_compares",
+]
 
 [[unit]]
 text = "The alpha parameter exists only on /sequential, and the results routes' confidence_level and correction_method do not change this block."

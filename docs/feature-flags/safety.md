@@ -352,7 +352,8 @@ The dashboard shows the same check. The flag's page has a **Safety check** secti
 fall in the last 15 minutes), with each metric's value beside its threshold, and a line saying how
 many error reports in the window were sent with keys that do not count. **Admin → Safety** (for
 superusers) lists the first 100 flags under **Flag Safety Status** as *healthy*, *warning* or
-*critical*, with its error rate and how many reports were not counted.
+*critical*, with its error rate and how many reports were not counted. It offers **Roll back** for
+a flag that is on and in warning or critical.
 
 ---
 
@@ -428,6 +429,7 @@ target; use a target of `0` for such a flag.
 | Only `warning_threshold`s are breached | Reported in the check; no rollback |
 | `enable_automatic_rollbacks` is off | Check reports unhealthy; no rollback |
 | A rollout schedule's guardrail set to `roll_back` is breached, with `enable_automatic_rollbacks` on | Rollback to the configuration's `rollback_percentage`, trigger type `guardrail` (see [Guardrails](rollouts.md#guardrails-beta)) |
+| A `triggered` alert reaches an active [alert hook](#alert-hooks-beta) (beta) that covers the flag, with `enable_automatic_rollbacks` on | Rollback to the hook's own `rollback_percentage`, trigger type `alert_hook`; with it off, the flag's active rollout schedules are paused and nothing is rolled back |
 
 ---
 
@@ -438,8 +440,9 @@ Every rollback (automatic or manual) is stored in the `safety_rollback_records` 
 `target_percentage`, `success`, `executed_by_user_id`, `created_at`). `safety_config_id` is the flag's
 own safety configuration, or null for a flag that has none and is checked against the global defaults: a
 rollback does not give such a flag a configuration, so it stays on the defaults. The rollback response includes the
-record's id as `rollback_record_id`. No endpoint lists the records, and the dashboard lists only the
-manual rollbacks made in the current browser session, so query the table for automatic ones. A
+record's id as `rollback_record_id`. No endpoint lists the records, and **Admin → Safety** lists
+only the rollbacks made on that page since it was opened, so query the table, or read the flag's
+`safety_rollback` audit entries, for the others. A
 rollout guardrail's rollback is recorded with trigger type `guardrail`, and its `trigger_reason`
 names the guardrail and the schedule; its `safety_rollback` audit entry is written by
 `system:rollout-scheduler`.
@@ -447,6 +450,10 @@ names the guardrail and the schedule; its `safety_rollback` audit entry is writt
 ---
 
 ## Manual Rollback
+
+In the dashboard a superuser rolls a flag back to 0% with **Roll back to 0%** on the flag's page in
+Production, offered while Production requires approval and the flag is on, or with **Roll back** in
+**Admin → Safety**, offered while the flag is on and in warning or critical.
 
 Requires a superuser. Roll a flag down to a percentage from 0 to 100 (default `0`; any
 other value answers 422), with a reason. The
@@ -492,6 +499,49 @@ curl -s localhost:8000/api/v1/feature-flags/$FLAG_ID \
 <!-- expect: "rollout_percentage": 0 -->
 
 It prints `"status": "inactive"` and `"rollout_percentage": 0`.
+
+---
+
+## Alert Hooks (beta)
+
+An alert hook lets an outside monitor, such as your error tracker's alerting, roll flags back. A
+superuser creates one through the API, `POST /api/v1/safety/alert-hooks`, with a unique `name`,
+the flags it covers and the `rollback_percentage` an alert rolls them back to: `0`, the default,
+turns them off. A hook covers flags by key (`flag_keys`), by tag (`tags`: each flag whose tags
+hold one of them exactly, decided when an alert arrives), or both, and must cover at least one
+flag. It acts in production only.
+
+The answer carries the hook's `url_path` and its token, shown this once; only the token's digest
+is kept. Your monitor sends each alert to `url_path`, with the token in the
+`X-Controlvar-Alert-Token` header and a body like this one:
+
+```json
+{"status": "triggered", "alert_id": "checkout-errors-4711", "title": "Checkout error rate above 2%"}
+```
+
+- `triggered` rolls each flag the hook covers back to the hook's `rollback_percentage` and pauses
+  the flag's active rollout schedules; the rollback's trigger type is `alert_hook`. While
+  `enable_automatic_rollbacks` is off it rolls nothing back and only pauses the schedules.
+- `resolved` changes nothing: turning a flag back on is a person's step.
+- A copy of an alert the hook has acted on, with the same `alert_id`, changes nothing (a hook
+  remembers its last 20 alert ids), and so does an alert to an inactive hook
+  (`is_active: false`), which still records it.
+- When a flag cannot be changed the answer is `503`: send the alert again to finish the rest.
+
+What is refused:
+
+- A missing or wrong token, another hook's token, and an unknown hook all answer `401` with the
+  same body. No sign-in or API key is read.
+- An alert with any field but `status`, `alert_id` and `title` answers `422`: the flags and the
+  percentage are the hook's, never the alert's.
+- A create or change that names a key no flag has, or would leave the hook covering no flag,
+  answers `422`, and so does an `environment` other than `production` on a create, or any
+  `environment` on a change. A name another hook has answers `409`.
+- Every alert hook route but the alert itself needs the superuser flag, to read as well as to
+  change; any other signed-in user gets `403`.
+
+The routes are under [Safety Monitoring](../api/endpoints.md#safety-monitoring) in the API
+reference.
 
 ---
 

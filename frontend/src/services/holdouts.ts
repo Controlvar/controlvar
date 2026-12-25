@@ -13,10 +13,35 @@ import { HoldoutChanges, HoldoutCheck, HoldoutCreate, HoldoutDetail, HoldoutList
  */
 const BASE = '/api/v1/holdout';
 
+/** The page size `listAll` reads `/holdout/all` in. */
+export const HOLDOUT_LIST_PAGE = 100;
+
+/** The most pages `listAll` reads, so a server that never answers a short page still ends the read. */
+const HOLDOUT_LIST_MAX_PAGES = 10000;
+
 export const HoldoutsService = {
-  /** `GET /api/v1/holdout/all`: every holdout, active and ended (ADMIN). */
+  /**
+   * `GET /api/v1/holdout/all`: every holdout, active and ended (ADMIN). The
+   * route answers one page (100 when no `limit` is sent), so the list is read
+   * in pages of {@link HOLDOUT_LIST_PAGE}, one after another, stopping at the
+   * first page shorter than that. `total` is the last page's.
+   *
+   * A page that fails fails the read: the promise rejects with that page's
+   * error, and the holdouts of the pages before it are dropped, never
+   * returned as if they were the whole list.
+   */
   async listAll(): Promise<HoldoutList> {
-    return apiFetch<HoldoutList>(`${BASE}/all`);
+    const items: HoldoutList['items'] = [];
+    for (let page = 0; ; page += 1) {
+      const res = await apiFetch<HoldoutList>(`${BASE}/all`, {
+        query: { skip: page * HOLDOUT_LIST_PAGE, limit: HOLDOUT_LIST_PAGE },
+      });
+      const got = Array.isArray(res?.items) ? res.items : [];
+      items.push(...got);
+      if (got.length < HOLDOUT_LIST_PAGE || page + 1 >= HOLDOUT_LIST_MAX_PAGES) {
+        return { ...res, items };
+      }
+    }
   },
 
   /**

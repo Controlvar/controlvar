@@ -30,6 +30,8 @@ import enum
 import hashlib
 import json
 import math
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import Any, Dict
 from unittest.mock import MagicMock
 
@@ -45,12 +47,22 @@ from backend.app.services.balanced_groups_estimate import (
 )
 from backend.app.services.bayesian_service import BayesianService
 from backend.app.services.cuped_service import CupedService
+from backend.app.services.decision import (
+    Criteria,
+    DecisionInputs,
+    SequentialInterval,
+    Target,
+    decide,
+)
 from backend.app.services.dimensional_analysis_service import (
     DimensionalAnalysisService,
 )
 from backend.app.services.mean_arms import prepared_for_tests
 from backend.app.services.sequential_testing_service import SequentialTestingService
-from backend.app.services.sufficient_stats_analysis import BinomialVariant
+from backend.app.services.sufficient_stats_analysis import (
+    BinomialVariant,
+    binomial_metric_result,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -149,6 +161,16 @@ ENGINE_FINGERPRINTS: Dict[str, str] = {
     # (``analysis_stored_tau_1``, ``mean_analysis_stored_tau_1``), which this
     # moves; without them the dataset still gives 1.23.0's 4b2e2353.
     "1.24.0": "08e8bc2a1249b5e148ac1e266ab440909df2afa39c7bcd7ac400c35fcaee178e",
+    # 1.25.0 (#2598): an experiment with decision criteria is decided from
+    # them.  The dataset gains ``decide``'s answers on fixed inputs
+    # (``decision``), and each confidence sequence here carries the observed
+    # difference it is centred on (``point``); no number of the earlier
+    # outputs moves.
+    "1.25.0": "8d9740209f2a2579bae1f1638cbdaafb24f96914862d4ad5015e38a33d2a9b1e",
+    # 1.26.0 (#2627): the sequential analysis and the live stream count an
+    # experiment's days to its end date once it has passed; the routes count
+    # them, and this dataset hands the analysis its days: 1.25.0's.
+    "1.26.0": "8d9740209f2a2579bae1f1638cbdaafb24f96914862d4ad5015e38a33d2a9b1e",
 }
 
 # Two ids where the control sorts AFTER the treatment, so an engine that
@@ -380,7 +402,87 @@ def _engine_outputs() -> Dict[str, Any]:
         correction_method="benjamini_hochberg",
     )
 
+    # The verdict of an experiment with decision criteria (1.25.0, #2598):
+    # 1,000 of 10,000 against 1,300 of 10,000, a 7-day minimum, started
+    # 2026-11-01, against a target below the interval (ship), above it
+    # (keep), and inside it (not yet); read early (not yet: the runtime);
+    # completed on day 3 (inconclusive); and sequential, on the counts of a
+    # 2,027/1,973 split, against a relative target of 0.25 (ship).
+    outputs["decision"] = _decision_outputs(seq)
+
     return outputs
+
+
+def _decision_outputs(seq: SequentialTestingService) -> Dict[str, Any]:
+    """``decide``'s answers on fixed inputs, each time as text."""
+    start = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    read_at = datetime(2026, 11, 9, tzinfo=timezone.utc)
+    metric = SimpleNamespace(
+        id="dddddddd-0000-4000-8000-000000000002",
+        name="Purchase",
+        is_primary=True,
+        lower_is_better=False,
+        metric_type="conversion",
+    )
+
+    def lead_of(control: tuple, treatment: tuple) -> Dict[str, Any]:
+        return binomial_metric_result(
+            [
+                (BinomialVariant(_CONTROL, "control", True), *control),
+                (BinomialVariant(_TREATMENT, "treatment", False), *treatment),
+            ],
+            0.05,
+            "benjamini_hochberg",
+            metric=metric,
+        )
+
+    lead = lead_of((10000, 1000), (10000, 1300))
+
+    def run(criteria: Criteria, **fields: Any) -> Dict[str, Any]:
+        values: Dict[str, Any] = {
+            "criteria": criteria,
+            "status": "active",
+            "start_date": start,
+            "end_date": None,
+            "now": read_at,
+            "total_users": 20000,
+            "metrics": [lead],
+            "sample_size_adequate": True,
+            "minimum_sample_size": 100,
+            "srm": {"p_value": 0.5, "warning": False},
+        }
+        values.update(fields)
+        decision = decide(DecisionInputs(**values))
+        return json.loads(
+            json.dumps(
+                decision.block(criteria, read_at) | {"sentence": decision.sentence},
+                default=lambda value: value.isoformat(),
+            )
+        )
+
+    def absolute(value: float) -> Criteria:
+        return Criteria(Target("absolute", value), 7)
+
+    sequence = seq.run_sequential_analysis(237, 2027, 303, 1973, {})
+    interval = sequence.confidence_sequence
+    return {
+        "ship": run(absolute(0.005)),
+        "keep": run(absolute(0.06)),
+        "not_yet": run(absolute(0.035)),
+        "early": run(absolute(0.005), now=start + timedelta(days=4, hours=12)),
+        "ended": run(
+            absolute(0.005), status="completed", end_date=start + timedelta(days=3)
+        ),
+        "sequential": run(
+            Criteria(Target("relative", 0.25), 7),
+            total_users=4000,
+            metrics=[lead_of((2027, 237), (1973, 303))],
+            sequential=True,
+            interval=SequentialInterval(
+                _TREATMENT, interval.lower, interval.upper, interval.point
+            ),
+        ),
+    }
 
 
 def engine_fingerprint() -> str:

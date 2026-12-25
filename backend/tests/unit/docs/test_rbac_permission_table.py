@@ -202,6 +202,7 @@ NO_WORDS = {
     )
 } | {
     (E + "api_keys.py", "_may_act_on_others_keys"),
+    (E + "experiments.py", "get_decision_defaults"),
     (E + "experiments.py", "get_experiment"),
     (E + "experiments.py", "list_experiments"),
     (E + "feature_flags.py", "get_feature_flag"),

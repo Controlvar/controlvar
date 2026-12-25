@@ -61,6 +61,13 @@ by = [
 ]
 
 [[unit]]
+text = "…/controlvar-relay:X.Y.Z | linux/amd64"
+by = [
+    "test:backend/tests/unit/infrastructure/test_release_publishes.py::test_the_relay_image_is_tagged_with_the_version_and_amd64_only",
+    "test:backend/tests/unit/infrastructure/test_release_publishes.py::test_the_relay_image_is_the_api_image_name_with_relay",
+]
+
+[[unit]]
 text = "A final release also moves :core and :full to point at it, and only once everything else in the release, including the chart below, has succeeded."
 by = ["test:backend/tests/unit/infrastructure/test_release_chart_job.py::test_floating_tags_wait_for_the_chart"]
 
@@ -69,8 +76,18 @@ text = "A pre-release, a tag with a - in it such as v1.2.0-rc.1, publishes its v
 by = ["test:backend/tests/unit/infrastructure/test_release_publishes.py::test_a_pre_release_never_moves_the_floating_tags"]
 
 [[unit]]
-text = "Every image is built for linux/amd64 only; #181 tracks an arm64 build."
-by = ["test:backend/tests/unit/infrastructure/test_release_publishes.py::test_each_image_is_both_profiles_tagged_with_the_version_and_amd64_only"]
+text = "The flag relay's image (beta), published from 0.51.0 on, has its version tag only."
+by = [
+    "test:backend/tests/unit/infrastructure/test_release_publishes.py::test_the_relay_image_is_tagged_with_the_version_and_amd64_only",
+    "test:backend/tests/unit/infrastructure/test_relay_image.py::test_relay_publish_runs_only_when_published_and_the_tree_has_the_relay",
+]
+
+[[unit]]
+text = "Every image is built for linux/amd64 only."
+by = [
+    "test:backend/tests/unit/infrastructure/test_release_publishes.py::test_each_image_is_both_profiles_tagged_with_the_version_and_amd64_only",
+    "test:backend/tests/unit/infrastructure/test_release_publishes.py::test_the_relay_image_is_tagged_with_the_version_and_amd64_only",
+]
 
 [[unit]]
 text = "Each image is scanned for stored credentials with trivy's secret scanner before it is pushed, and a finding stops that image and the release."
@@ -156,8 +173,11 @@ by = [
 ]
 
 [[unit]]
-text = "The same SBOMs are attached to the GitHub release."
-by = ["test:backend/tests/unit/infrastructure/test_release_publishes.py::test_the_github_release_carries_the_same_sbom_files"]
+text = "The same SBOMs are attached to the GitHub release, except the flag relay's."
+by = [
+    "test:backend/tests/unit/infrastructure/test_release_publishes.py::test_the_github_release_carries_the_same_sbom_files",
+    "test:backend/tests/unit/infrastructure/test_relay_image.py::test_relay_publish_uploads_nothing_the_release_would_attach",
+]
 
 [[unit]]
 text = "The SBOMs describe linux/amd64"

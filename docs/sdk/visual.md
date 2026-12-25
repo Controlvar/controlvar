@@ -1,4 +1,4 @@
-# Visual experiments: the browser script
+# Visual experiments: the browser script (beta)
 
 A visual experiment's page in Controlvar gives you the tag below for each of its sites: **Create a key for your website** fills in your Controlvar's addresses and a new website key.
 

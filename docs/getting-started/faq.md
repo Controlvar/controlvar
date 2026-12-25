@@ -8,7 +8,7 @@
 
 Controlvar is a self-hosted experimentation platform for running A/B tests, feature flags, and controlled rollouts. It provides a complete solution for data-driven product development: design experiments, assign users to variants, track conversion events, run statistical analysis, and make shipping decisions — all in one platform.
 
-The platform includes a REST API backend (FastAPI), a React management dashboard, client SDKs (JavaScript, Python, Java, React), and AWS CDK infrastructure code.
+The platform includes a REST API backend (FastAPI), a React management dashboard, 16 client SDKs, and AWS CDK infrastructure code.
 
 ---
 
@@ -59,7 +59,7 @@ The platform supports a range of statistical approaches:
 | Method | Description |
 |--------|-------------|
 | Frequentist (Fisher's exact test) | Each treatment against the control: a two-sided Fisher's exact test on the users who converted and the users who did not. A revenue, count, duration or custom metric is compared on its mean per assigned user with a permutation test of Welch's t instead; warehouse analysis (beta) compares a mean metric with Welch's t-test |
-| Sequential testing (mSPRT) | Continuous monitoring with valid p-values at any sample size |
+| Sequential testing (mSPRT, beta) | Continuous monitoring with valid p-values at any sample size |
 | Always-valid confidence intervals | Confidence sequences that are valid at every look |
 | Alpha spending (O'Brien-Fleming, Pocock) | Not computed yet: the response's `alpha_spending` is empty; use the mSPRT, which is valid under continuous monitoring |
 | CUPED | Variance reduction from each user's own events before assignment (the results page's CUPED tab when the experiment uses it, and the API) |
@@ -219,7 +219,7 @@ See [RBAC API Reference](../api/rbac.md) for the full role and permission manage
 
 ### How do API keys work?
 
-API keys are used for SDK authentication and server-to-server calls. Unlike JWT tokens, which sign a user in, API keys do not expire unless they are created with an expiry (`expires_at`). Any active key authenticates every SDK route (flag evaluation, tracking) as the user who created it; its `scopes` do not narrow that, but its environment does: a `staging` or `development` key is answered that environment's flags and refused on the experiment and event-tracking routes (see [Flag environments](../feature-flags/environments.md#keys-and-environments)). The one exception to the scopes is the server-side SDK routes (`GET /api/v1/sdk/ruleset`, `POST /api/v1/tracking/evaluations`, `POST /api/v1/tracking/assign/batch`), which require the `sdk:ruleset` scope. A key that carries the `mcp:read` scope can also list feature flags and experiments and read an experiment and its results, as the user who created it.
+API keys are used for SDK authentication and server-to-server calls. Unlike JWT tokens, which sign a user in, API keys do not expire unless they are created with an expiry (`expires_at`). Any active key authenticates every SDK route (flag evaluation, tracking) as the user who created it; its `scopes` do not narrow that, but its environment does: a `staging` or `development` key is answered that environment's flags and refused on the experiment and event-tracking routes (see [Flag environments](../feature-flags/environments.md#keys-and-environments)). The one exception to the scopes is the server-side SDK routes (`GET /api/v1/sdk/ruleset`, `GET /api/v1/sdk/relay/keys`, `POST /api/v1/tracking/evaluations`, `POST /api/v1/tracking/assign/batch`, `POST /api/v1/tracking/alias`), which require the `sdk:ruleset` scope. A key that carries the `mcp:read` scope can also list feature flags and experiments and read an experiment and its results, as the user who created it.
 
 Create an API key via `POST /api/v1/api-keys` with a name. The full key value is shown only once at creation time — store it securely. To use it, pass the key in the `X-API-Key: <key>` header on all SDK requests.
 

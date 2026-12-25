@@ -56,7 +56,11 @@ profile, and run the documented commands. Then:
     read of ``experiments`` that arrive meanwhile each wait until the run
     commits (each wait is printed); a reader of ``experiments`` held ends the
     run at ``t1932_experiment_coverage``'s bound with nothing applied, and a
-    read of ``experiments`` that waited with it is answered.
+    read of ``experiments`` that waited with it is answered;
+12. the scratch schema's teardown has a bound (#2635): a session left open
+    on the schema fails it within seconds, named, instead of holding it
+    until the job's limit, and every session these tests open ends in their
+    ``finally``.
 """
 
 from __future__ import annotations
@@ -73,7 +77,7 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from backend.tests.integration.database import lock_capture, tree_profiles
 from backend.tests.integration.database.lock_capture import until_the_pid_waits
@@ -99,7 +103,6 @@ from backend.tests.integration.database.test_flag_environments_migration import 
     _indexes,
     _insert_key,
     _rows,
-    _scratch,
     _stamp,
     _tables,
     _token,
@@ -131,7 +134,7 @@ RELEASED_0_49_0_CORE_HEAD = "t1934_metric_window"
 #: 0.50.0's run.
 RELEASED_0_50_0_CORE_HEAD = "t1932_experiment_coverage"
 #: The core head of this tree.
-CORE_HEAD = "t2213_metric_library"
+CORE_HEAD = "t2599_metric_kinds"
 MODULES_HEAD = tree_profiles.MODULES_HEAD
 
 PREVIOUS_ROWS = {CORE: {PREVIOUS_CORE_HEAD}, FULL: {PREVIOUS_CORE_HEAD, MODULES_HEAD}}
@@ -201,14 +204,80 @@ FROM_0_49_0 = "from-0.49.0"
 STARTS = [FROM_T2013, FROM_0_49_0]
 
 
+#: The scratch schemas' teardown (#2635): its DROP waits at most
+#: ``DROP_LOCK_TIMEOUT`` for any one lock and runs at most
+#: ``DROP_STATEMENT_TIMEOUT`` in all, so a session a test left open on the
+#: schema fails the teardown, named, instead of holding it until the job's
+#: limit. The lock bound is above the longest wait a test here leaves behind
+#: on purpose: a killed run's statement, which the leg's own
+#: ``statement_timeout`` ends (10 s, ``LEG_STATEMENT_TIMEOUT``).
+DROP_LOCK_TIMEOUT = "15s"
+DROP_STATEMENT_TIMEOUT = "120s"
+#: The pin's watchdog: past this it ends the session the pin left open, so a
+#: teardown with no bound (or a bound past it) ends there and fails the pin
+#: instead of hanging it.
+WATCHDOG_SECONDS = 45
+
+#: The sessions holding anything in a schema (a relation in it, or the schema
+#: itself), as the teardown names them when it gives up.
+_IN_THE_WAY = """
+SELECT DISTINCT a.pid, a.state, a.application_name, left(a.query, 200)
+FROM pg_locks l
+JOIN pg_stat_activity a ON a.pid = l.pid
+LEFT JOIN pg_class c ON l.locktype = 'relation' AND c.oid = l.relation
+WHERE l.granted AND l.pid <> pg_backend_pid()
+  AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+  AND (c.relnamespace = to_regnamespace(:schema)
+       OR (l.locktype = 'object' AND l.classid = 'pg_namespace'::regclass
+           AND l.objid = to_regnamespace(:schema)))
+ORDER BY a.pid
+"""
+
+
+def _drop_scratch(engine, schema: str) -> None:
+    """``DROP SCHEMA ... CASCADE`` within the bounds above. At a bound it
+    fails naming the sessions in the way: pid, state, application name and
+    last statement."""
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(f"SET LOCAL lock_timeout = '{DROP_LOCK_TIMEOUT}'"))
+            conn.execute(
+                text(f"SET LOCAL statement_timeout = '{DROP_STATEMENT_TIMEOUT}'")
+            )
+            conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
+    except OperationalError as exc:
+        # 55P03: a lock wait reached the bound; 57014: the statement did.
+        if getattr(exc.orig, "pgcode", None) not in {"55P03", "57014"}:
+            raise
+        with engine.connect() as conn:
+            in_the_way = [
+                tuple(row)
+                for row in conn.execute(text(_IN_THE_WAY), {"schema": schema})
+            ]
+            conn.rollback()
+        raise AssertionError(
+            f"the teardown could not drop {schema} within its bound (lock_timeout "
+            f"{DROP_LOCK_TIMEOUT}, statement_timeout {DROP_STATEMENT_TIMEOUT}); "
+            f"sessions holding it: {in_the_way}"
+        ) from exc
+
+
+def _bounded_scratch(test_db, prefix: str):
+    schema = f"{prefix}_{uuid.uuid4().hex[:8]}"
+    try:
+        yield schema
+    finally:
+        _drop_scratch(test_db, schema)
+
+
 @pytest.fixture
 def scratch_schema(test_db):
-    yield from _scratch(test_db, "prereq")
+    yield from _bounded_scratch(test_db, "prereq")
 
 
 @pytest.fixture
 def reference_schema(test_db):
-    yield from _scratch(test_db, "prereqref")
+    yield from _bounded_scratch(test_db, "prereqref")
 
 
 # ---------------------------------------------------------------------------
@@ -1394,6 +1463,7 @@ class _Arrival:
     seconds: printed for the record, never asserted."""
 
     def __init__(self, engine, statement: str):
+        self.engine = engine
         self.conn = engine.connect()
         self.transaction = self.conn.begin()
         self.conn.execute(text("SET LOCAL statement_timeout = '60s'"))
@@ -1418,9 +1488,24 @@ class _Arrival:
 
     def finish(self) -> dict:
         self.thread.join(timeout=PROCESS_SECONDS)
-        self.transaction.rollback()
-        self.conn.close()
+        self.end()
         return self.outcome
+
+    def end(self) -> None:
+        """Roll back and close, whatever state the request is in. The tests'
+        ``finally`` calls it too: an arrival left "idle in transaction" by a
+        test that failed half-way holds what the schema's DROP needs, and the
+        teardown waited for it until the job's limit (#2635). A request still
+        waiting is cancelled first, so the rollback does not wait behind it.
+        Calling it again does nothing."""
+        if self.thread.is_alive():
+            with self.engine.connect() as conn:
+                conn.execute(text("SELECT pg_cancel_backend(:pid)"), {"pid": self.pid})
+                conn.rollback()
+            self.thread.join(timeout=PROCESS_SECONDS)
+        if self.transaction.is_active:
+            self.transaction.rollback()
+        self.conn.close()
 
 
 #: The staged leg, in the order the run takes its locks: the table, the mode
@@ -1501,6 +1586,11 @@ def test_requests_that_arrive_during_one_run_from_0_49_0_wait_until_it_commits(
             stderr = process.communicate(timeout=PROCESS_SECONDS)[1]
         outcomes = {table: arrival.finish() for table, arrival in arrivals.items()}
     finally:
+        # Every session this test opened ends here, whatever failed: when the
+        # run ended at a bound, the arrivals were left "idle in transaction"
+        # and the teardown's DROP waited for them (#2635).
+        for arrival in arrivals.values():
+            arrival.end()
         for holder, transaction in holders.values():
             if transaction.is_active:
                 transaction.rollback()
@@ -1546,9 +1636,12 @@ def test_a_reader_of_experiments_held_ends_the_run_at_t1932s_bound_and_applies_n
                 _waiting_on(s, COVERAGE_TABLE, "AccessExclusiveLock"),
             )
             arrival = _Arrival(test_db, reading)
-            waited_for = arrival.start_and_queue(test_db)
-            stderr = process.communicate(timeout=PROCESS_SECONDS)[1]
-            outcome = arrival.finish()
+            try:
+                waited_for = arrival.start_and_queue(test_db)
+                stderr = process.communicate(timeout=PROCESS_SECONDS)[1]
+                outcome = arrival.finish()
+            finally:
+                arrival.end()
     spans = _spans(json.loads(out.read_text(encoding="utf-8")))
     print(f"(f) spans, reader held: {[(n, round(t, 4)) for n, t in spans]}")
     print(f"(f) a read of experiments waited {outcome.get('waited', 0):.3f} s")
@@ -1560,3 +1653,47 @@ def test_a_reader_of_experiments_held_ends_the_run_at_t1932s_bound_and_applies_n
     assert outcome.get("answered") is True, outcome
     assert _rows(test_db, s) == RELEASED_0_49_0_ROWS[CORE]
     assert not any(_walk_objects(test_db, s).values())
+
+
+# ---------------------------------------------------------------------------
+# 12. The scratch schema's teardown
+# ---------------------------------------------------------------------------
+def _end_backend(engine, pid: int) -> None:
+    with engine.connect() as conn:
+        conn.execute(text("SELECT pg_terminate_backend(:pid)"), {"pid": pid})
+        conn.commit()
+
+
+@pytest.mark.regression
+def test_the_scratch_teardown_ends_at_its_bound_when_a_session_stays_open(test_db):
+    """(#2635) A session left "idle in transaction" on a scratch schema, as
+    the release walk's arrivals were once its run ended at a bound: the
+    teardown's DROP fails at ``DROP_LOCK_TIMEOUT`` (SQLSTATE 55P03), naming
+    that session, instead of waiting for it until the job's limit. A watchdog
+    ends the session after ``WATCHDOG_SECONDS``, so a teardown with no bound
+    ends there and fails this test rather than hanging it."""
+    schema = f"prereqpin_{uuid.uuid4().hex[:8]}"
+    with test_db.begin() as conn:
+        conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+        conn.execute(text(f'CREATE TABLE "{schema}".left_open (id integer)'))
+    session = test_db.connect()
+    session.begin()
+    session.execute(text(f'SELECT count(*) FROM "{schema}".left_open'))
+    pid = session.execute(text("SELECT pg_backend_pid()")).scalar()
+    watchdog = threading.Timer(WATCHDOG_SECONDS, _end_backend, (test_db, pid))
+    watchdog.start()
+    try:
+        started = time.monotonic()
+        with pytest.raises(
+            AssertionError, match=rf"\({pid}, 'idle in transaction'"
+        ) as failed:
+            _drop_scratch(test_db, schema)
+        print(f"the teardown failed after {time.monotonic() - started:.1f} s:")
+        print(failed.value)
+        assert getattr(failed.value.__cause__.orig, "pgcode", None) == "55P03"
+    finally:
+        watchdog.cancel()
+        watchdog.join()
+        session.invalidate()
+        session.close()
+        _drop_scratch(test_db, schema)

@@ -210,6 +210,25 @@ class Experiment(Base, BaseModel):
         server_default=text("100"),
     )
 
+    # #2598: how the experiment is to be judged (``decision_criteria``: a
+    # target effect and a minimum runtime) and the decision last recorded on
+    # it (``decision_record``). Both with no default. A create or a draft's
+    # update that sends ``decision_criteria`` writes it, and a clone copies
+    # it; ``none_as_null``: Python ``None`` (left out, or null sent) is stored
+    # as SQL NULL, never as JSON ``null``. The results read it
+    # (``services/decision.py`` decides from it). Nothing writes or reads
+    # ``decision_record`` yet. ``t2598_decision_criteria`` adds them.
+    decision_criteria = Column(JSONB(none_as_null=True), nullable=True)
+    decision_record = Column(JSONB, nullable=True)
+
+    # #2599: the event that is to start counting a user in the results (an
+    # activation event), or NULL for none. NULL on every row, with no
+    # default: nothing reads or writes it yet. The assignment and tracking
+    # paths leave it out of every experiment row they load
+    # (``assignment_service.WITHOUT_DECISION_COLUMNS``).
+    # ``t2599_metric_kinds`` adds it.
+    activation_event_name = Column(String(100), nullable=True)
+
     # EP-057: Multi-Tenant Workspace isolation (nullable for backwards-compatibility).
     # The seam: a bare indexed UUID, not a ForeignKey. `workspaces` is the
     # workspaces module's table, and a ForeignKey here is the only thing in
@@ -446,6 +465,25 @@ class Variant(Base, BaseModel):
 #: ``t1934_metric_window`` writes the same number into the check.
 MAX_CONVERSION_WINDOW_HOURS = 8760
 
+#: The longest a metric's kind can be, in characters (#2599): the length of a
+#: library metric's ``metric_type``.
+METRIC_KIND_LENGTH = 20
+#: #2599's three checks on a metric's windows, which ``LibraryMetric`` has too
+#: under its own names: a delay and a lookback are each NULL or a whole number
+#: of hours from 1 to the conversion window's bound, and a lookback is never
+#: stored with a conversion window. ``t2599_metric_kinds`` writes the same
+#: conditions as its own literals.
+DELAY_CHECK_SQL = (
+    f"delay_hours IS NULL OR delay_hours BETWEEN 1 AND {MAX_CONVERSION_WINDOW_HOURS}"
+)
+LOOKBACK_CHECK_SQL = (
+    "lookback_hours IS NULL OR lookback_hours "
+    f"BETWEEN 1 AND {MAX_CONVERSION_WINDOW_HOURS}"
+)
+LOOKBACK_WITHOUT_WINDOW_CHECK_SQL = (
+    "lookback_hours IS NULL OR conversion_window_hours IS NULL"
+)
+
 
 class Metric(Base, BaseModel):
     """Metric model for experiment measurements."""
@@ -479,6 +517,17 @@ class Metric(Base, BaseModel):
     # clone write it (MetricBase); no result or analysis reads it.
     # ``t2213_metric_library`` adds it.
     library_metric_id = Column(UUID(as_uuid=True), nullable=True)
+    # #2599, storage only: a metric's kind (``kind``; NULL means its
+    # ``metric_type``, as today), the events a kind of more than one event is
+    # to read (``definition``), and two windows in hours, each NULL for none:
+    # a delay after the assignment (``delay_hours``) and a lookback before the
+    # analysis ends (``lookback_hours``). NULL on every row, with no default:
+    # nothing reads or writes any of them yet. ``t2599_metric_kinds`` adds
+    # them, with the three checks below.
+    kind = Column(String(METRIC_KIND_LENGTH), nullable=True)
+    definition = Column(JSONB, nullable=True)
+    delay_hours = Column(Integer, nullable=True)
+    lookback_hours = Column(Integer, nullable=True)
 
     # Relationships
     experiment = relationship("Experiment", back_populates="metric_definitions")
@@ -496,6 +545,14 @@ class Metric(Base, BaseModel):
                 "conversion_window_hours IS NULL OR conversion_window_hours "
                 f"BETWEEN 1 AND {MAX_CONVERSION_WINDOW_HOURS}",
                 name="check_metric_conversion_window",
+            ),
+            # #2599: the delay and the lookback, each NULL or a whole number
+            # of hours from 1 to 8760, and never a lookback with a window
+            CheckConstraint(DELAY_CHECK_SQL, name="check_metric_delay"),
+            CheckConstraint(LOOKBACK_CHECK_SQL, name="check_metric_lookback"),
+            CheckConstraint(
+                LOOKBACK_WITHOUT_WINDOW_CHECK_SQL,
+                name="check_metric_lookback_without_conversion_window",
             ),
             # Ensure unique metric names within an experiment
             Index(

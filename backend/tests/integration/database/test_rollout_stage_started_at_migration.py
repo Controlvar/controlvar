@@ -60,7 +60,13 @@ pytestmark = [pytest.mark.integration]
 #: which reached main before it.
 REVISION = "7b6b4b4fe246"
 PREVIOUS_CORE_HEAD = "85dd4796bb8b"
-#: The core head of this tree: ``t2213_metric_library`` (#2213), whose downgrade
+#: The core head of this tree: ``t2599_metric_kinds`` (#2599), whose
+#: downgrade drops ``experiments.activation_event_name`` and four columns of
+#: each of ``metrics`` and ``library_metrics``, after
+#: ``t2598_decision_criteria`` (#2598), whose downgrade drops
+#: ``experiments.decision_criteria`` and
+#: ``experiments.decision_record``, after ``t2213_metric_library`` (#2213),
+#: whose downgrade
 #: drops ``metrics.library_metric_id`` and ``library_metrics``, after
 #: ``t2217_alert_hooks`` (#2217), whose downgrade
 #: drops ``alert_hooks``, after ``t2218_guardrails`` (#2218), whose downgrade
@@ -81,7 +87,7 @@ PREVIOUS_CORE_HEAD = "85dd4796bb8b"
 #: ``variants``, after ``c448_balance_within`` (#448), the revision after this
 #: one, whose downgrade drops the table ``balance_group_counters`` and four
 #: columns of ``experiments`` and ``assignments``.
-CORE_HEAD = "t2213_metric_library"
+CORE_HEAD = "t2599_metric_kinds"
 #: The core revisions after this one today, newer than release N-1 too: the
 #: walk from the revision graph below must find each of them.
 LATER_REVISIONS = ("c448_balance_within", "4955571d232c", "t1812_user_totp")

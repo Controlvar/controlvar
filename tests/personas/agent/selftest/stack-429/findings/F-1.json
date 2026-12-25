@@ -1,0 +1,12 @@
+{
+  "id": "F-1",
+  "kind": "bug",
+  "title": "selftest: a candidate that signs in past the limit",
+  "oracle_id": "selftest.login",
+  "oracle_kind": "api_refused",
+  "candidate": "1.candidate.ts",
+  "expected": "401",
+  "source": {"path": "accounts.md", "anchor": "signing-in"},
+  "base_sha": "0000000000000000000000000000000000000000",
+  "failed_on_sha": "0000000000000000000000000000000000000000"
+}

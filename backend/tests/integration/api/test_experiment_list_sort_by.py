@@ -423,9 +423,13 @@ def _golden_rows(db_session) -> None:
 ADDED_AFTER = '"split_url_config":null,'
 ADDED_FIELD = '"balance_within":null,"visual_config":null,"design_etag":null,'
 #: #1932's ``coverage_percentage``, 100 for these rows (the column's default),
-#: which ``ExperimentResponse`` declares last, after ``confidence_level``.
+#: which ``ExperimentResponse`` declares after ``confidence_level``, then
+#: #2598's ``decision_criteria``, null for these rows (they have none), which
+#: it declares last.
 LAST_FIELD = '"confidence_level":0.95}'
-ADDED_LAST = '"confidence_level":0.95,"coverage_percentage":100}'
+ADDED_LAST = (
+    '"confidence_level":0.95,"coverage_percentage":100,"decision_criteria":null}'
+)
 
 
 def _main_answer_with_the_added_field(main_answer: str) -> str:

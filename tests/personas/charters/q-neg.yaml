@@ -1,0 +1,17 @@
+# A pilot charter: what one candidate-test session is asked to explore, as one
+# persona. It reads as "Explore <target> with <resources> to discover
+# <information>" (catalogue.Charter.statement). It names no address: the stack
+# a session runs against belongs to the job that starts the session.
+id: Q-NEG
+persona: U-DEV
+pilot: true
+security: false
+target: >-
+  empty, invalid, duplicate and double-submitted input, going back and
+  refreshing in the middle of a wizard, and an expired session
+resources: >-
+  the dashboard signed in as U-DEV, the API read back through the oracle
+  helpers, and the docs copy
+information: >-
+  a save the page reports as done that the API refused (or the reverse), and an
+  error that offers no next step

@@ -1,0 +1,11 @@
+{"signin":"developer","at":1797673408065}
+{"id":"selftest.signed-in","kind":"api_state","pass":true,"expected":"DEVELOPER","actual":"DEVELOPER","helper":"checkApiState","auth":true}
+{"id":"selftest.login","kind":"api_refused","pass":true,"expected":"401","actual":"401","helper":"checkApiRefused","auth":true}
+{"id":"selftest.login","kind":"api_refused","pass":true,"expected":"401","actual":"401","helper":"checkApiRefused","auth":true}
+{"id":"selftest.login","kind":"api_refused","pass":true,"expected":"401","actual":"401","helper":"checkApiRefused","auth":true}
+{"id":"selftest.login","kind":"api_refused","pass":true,"expected":"401","actual":"401","helper":"checkApiRefused","auth":true}
+{"id":"selftest.login","kind":"api_refused","pass":true,"expected":"401","actual":"401","helper":"checkApiRefused","auth":true}
+{"id":"selftest.login","kind":"api_refused","pass":true,"expected":"401","actual":"401","helper":"checkApiRefused","auth":true}
+{"id":"selftest.login","kind":"api_refused","pass":true,"expected":"401","actual":"401","helper":"checkApiRefused","auth":true}
+{"id":"selftest.login","kind":"api_refused","pass":true,"expected":"401","actual":"401","helper":"checkApiRefused","auth":true}
+{"id":"selftest.login","kind":"api_refused","pass":true,"expected":"401","actual":"401","helper":"checkApiRefused","auth":true}

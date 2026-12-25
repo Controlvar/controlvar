@@ -1,0 +1,12 @@
+{
+  "id": "F-1",
+  "kind": "bug",
+  "title": "selftest: a candidate that intercepts the network",
+  "oracle_id": "selftest.route",
+  "oracle_kind": "api_state",
+  "candidate": "1.candidate.ts",
+  "expected": "DEVELOPER",
+  "source": {"path": "accounts.md", "anchor": "developer"},
+  "base_sha": "0000000000000000000000000000000000000000",
+  "failed_on_sha": "0000000000000000000000000000000000000000"
+}

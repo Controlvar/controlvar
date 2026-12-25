@@ -220,8 +220,76 @@ def test_variant_weights_under_100_are_refused_with_the_documented_message():
     assert "Traffic allocations must sum to 100% (currently 90%)" in str(caught.value)
 
 
-def test_the_experiment_has_no_traffic_allocation_of_its_own():
-    assert "traffic_allocation" not in Experiment.__table__.columns
+#: The dashboard's source: core, and the modules' when the tree has them.
+DASHBOARD_ROOTS = (ROOT / "frontend" / "src", ROOT / "modules" / "frontend" / "src")
+
+
+def _dashboard_sources():
+    """(path, text) of each dashboard source file that is not a test."""
+    for root in DASHBOARD_ROOTS:
+        if not root.is_dir():
+            continue
+        for path in sorted(root.rglob("*")):
+            rel = path.relative_to(ROOT).as_posix()
+            if not path.is_file() or path.suffix not in (".ts", ".tsx", ".js", ".jsx"):
+                continue
+            if re.search(r"/tests?/|/__tests__/|\.(test|spec)\.", rel):
+                continue
+            yield rel, path.read_text(encoding="utf-8", errors="replace")
+
+
+def test_an_experiments_traffic_coverage_is_beta_api_only_and_only_raised_once_running():
+    """Replaces "the experiment has no traffic allocation of its own", which
+    asserted only that no column is *named* ``traffic_allocation`` and so kept
+    passing after ``coverage_percentage`` (#1932) shipped. What the pages say
+    now: an experiment's traffic coverage is a whole number from 1 to 100 (100
+    when a create leaves it out), beta, set through the API only (no dashboard
+    source names the field), and once the experiment has started it can only
+    be raised."""
+    from fastapi import HTTPException
+
+    from backend.app.api.v1.endpoints.experiments import _refuse_coverage_change
+    from backend.app.models.experiment import ExperimentStatus
+
+    assert "coverage_percentage" in Experiment.__table__.columns
+    field = ExperimentCreate.model_fields["coverage_percentage"]
+    assert field.description.startswith("Beta."), field.description
+
+    def create(**extra):
+        return ExperimentCreate(
+            name="e",
+            hypothesis="h",
+            experiment_type="a_b",
+            variants=[
+                {"name": "control", "is_control": True, "traffic_allocation": 50},
+                {"name": "b", "is_control": False, "traffic_allocation": 50},
+            ],
+            metrics=[{"name": "m", "event_name": "m", "metric_type": "conversion"}],
+            **extra,
+        )
+
+    assert create().coverage_percentage == 100
+    for value, accepted in ((0, False), (1, True), (100, True), (101, False)):
+        try:
+            create(coverage_percentage=value)
+        except ValidationError:
+            assert not accepted, value
+        else:
+            assert accepted, value
+
+    for state in (ExperimentStatus.ACTIVE, ExperimentStatus.PAUSED):
+        running = Experiment(status=state, coverage_percentage=50)
+        _refuse_coverage_change(running, 50, True)
+        _refuse_coverage_change(running, 60, True)
+        with pytest.raises(HTTPException) as caught:
+            _refuse_coverage_change(running, 40, True)
+        assert caught.value.status_code == 400, state
+    draft = Experiment(status=ExperimentStatus.DRAFT, coverage_percentage=50)
+    _refuse_coverage_change(draft, 10, False)
+
+    sources = dict(_dashboard_sources())
+    assert "frontend/src/pages/experiments/[id].tsx" in sources, "the scan read nothing"
+    assert [rel for rel, text in sources.items() if "coverage_percentage" in text] == []
 
 
 def test_the_alias_route_is_the_one_call_that_links_two_user_ids(routes):
@@ -686,6 +754,9 @@ DELETE_SITES = {
         "backend/app/db/migrations/versions/t1932_experiment_coverage_traffic_coverage.py::upgrade.add": 1,
         "backend/app/db/migrations/versions/t2013_flag_approvals_environment_policies_and_approval_requests.py::_create_absent_requests": 1,
         "backend/app/db/migrations/versions/t2213_metric_library_table_and_metric_link.py::upgrade.create": 2,
+        # Its one ALTER TABLE for each table, built from its own constants
+        # (#2599).
+        "backend/app/db/migrations/versions/t2599_metric_kinds_delay_lookback_and_activation_event.py::_alter.run": 1,
         "backend/app/models/flag_approval.py::FlagApprovalRequest.__table_args__": 1,
         "backend/app/models/library_metric.py::LibraryMetric.__table_args__": 1,
         # Its fixed SET LOCAL lines, from LOCAL_SETTINGS.

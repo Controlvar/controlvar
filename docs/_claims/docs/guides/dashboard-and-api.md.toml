@@ -335,7 +335,11 @@ text = "Integrations (full profile) | API only | Third-party integrations"
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
-text = "Custom roles and direct permission grants (full profile) | API only | RBAC API reference"
+text = "Define custom roles (full profile) | Dashboard | RBAC API reference"
+by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
+text = "Assign custom roles and grant permissions (full profile) | API only | RBAC API reference"
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
@@ -355,11 +359,35 @@ text = "Configure single sign-on | API only | SSO guide"
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
-text = "Edit a page with the visual editor | Dashboard | Visual experiments"
+text = "Edit a page with the visual editor (beta) | Dashboard | Visual experiments"
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]
 text = "Read audit statistics and the live stream of audit entries | API only | Audit logging"
+by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
+text = "Give a flag a split of values, or a targeting rule a value of its own | Dashboard | Multi-way flags"
+by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
+text = "Promote a flag's settings from one environment to another (beta) | Dashboard | Flag environments"
+by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
+text = "Require approval in an environment, and approve or reject held flag changes (beta) | Dashboard | Flag environments"
+by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
+text = "Export flags and segments, and import them (beta) | API only | Moving flags in and out"
+by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
+text = "Create and manage alert hooks (beta) | API only | Safety monitoring"
+by = ["mechanism:dashboard-and-api"]
+
+[[unit]]
+text = "Set an experiment's traffic coverage (beta) | API only | API endpoints"
 by = ["mechanism:dashboard-and-api"]
 
 [[unit]]

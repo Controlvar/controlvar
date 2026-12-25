@@ -23,13 +23,18 @@ instead of passing the test by luck.
 Real rows and the real ``AnalysisService``: three variants, one primary
 conversion metric, distinct user counts per arm so the arm compared shows in
 ``confidence_sequence.sample_size``.
+
+The response names the two arms it compared (#2583 (arms)):
+``test_the_response_names_the_arms_it_compares`` holds the names to the arms
+whose assignments were counted, on a conversion metric and on a revenue one
+(the mean path), under both layouts.
 """
 
 import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import func, text
 
 from backend.app.models.analysis_snapshot import AnalysisSnapshot
 from backend.app.models.assignment import Assignment
@@ -76,7 +81,7 @@ def make_three_arm_experiment(db_session, make_experiment):
     so that the bare query returns ``PHYSICAL_ORDER``; rows removed after."""
     created = []
 
-    def _make(layout):
+    def _make(layout, metric_type=MetricType.CONVERSION):
         suffix = uuid.uuid4().hex[:8]
         experiment = make_experiment(
             name=f"Three-arm sequential {suffix}",
@@ -143,7 +148,7 @@ def make_three_arm_experiment(db_session, make_experiment):
                 experiment_id=experiment.id,
                 name="Purchase",
                 event_name="purchase",
-                metric_type=MetricType.CONVERSION,
+                metric_type=metric_type,
                 is_primary=True,
             )
         )
@@ -225,3 +230,149 @@ def test_sequential_analysis_compares_the_control_against_the_treatment_created_
     assert first["confidence_sequence"]["sample_size"] == 400
     assert second == first
     assert embedded == first
+
+
+#: The four fields that name the arms the analysis compared.
+ARM_FIELDS = (
+    "control_variant_id",
+    "control_variant_name",
+    "treatment_variant_id",
+    "treatment_variant_name",
+)
+
+
+def _arms(block):
+    return {field: block[field] for field in ARM_FIELDS}
+
+
+@pytest.mark.integration
+@pytest.mark.requires_db
+@pytest.mark.regression
+@pytest.mark.parametrize(
+    "metric_type, analysis",
+    [(MetricType.CONVERSION, "proportion"), (MetricType.REVENUE, "mean")],
+    ids=["conversion", "revenue"],
+)
+@pytest.mark.parametrize("layout", LAYOUTS)
+def test_the_response_names_the_arms_it_compares(
+    admin_client, db_session, make_three_arm_experiment, layout, metric_type, analysis
+):
+    """The response names the control and the treatment created first, and
+    they are the arms whose assignments were counted: 200 each, the 400 of
+    ``confidence_sequence.sample_size``, never ``treatment-b`` (100). The same
+    names on ``/sequential``, the block ``/results`` embeds and the alias's,
+    for a proportion and for a mean."""
+    experiment = make_three_arm_experiment(layout, metric_type=metric_type)
+    variant_ids = {v.name: str(v.id) for v in experiment.variants}
+
+    sequential = _get(admin_client, f"/api/v1/results/{experiment.id}/sequential")
+    embedded = _get(
+        admin_client, f"/api/v1/results/{experiment.id}", use_cache="false"
+    )["sequential_testing"]
+    alias = _get(admin_client, f"/api/v1/experiments/{experiment.id}/results")[
+        "sequential_testing"
+    ]
+
+    assert sequential["analysis"] == analysis
+    assert _arms(sequential) == {
+        "control_variant_id": variant_ids["control"],
+        "control_variant_name": "control",
+        "treatment_variant_id": variant_ids["treatment"],
+        "treatment_variant_name": "treatment",
+    }
+
+    def assigned(variant_id):
+        return (
+            db_session.query(func.count(Assignment.id))
+            .filter(
+                Assignment.experiment_id == experiment.id,
+                Assignment.variant_id == uuid.UUID(variant_id),
+            )
+            .scalar()
+        )
+
+    counted = assigned(sequential["control_variant_id"]) + assigned(
+        sequential["treatment_variant_id"]
+    )
+    assert counted == sequential["confidence_sequence"]["sample_size"] == 400
+    assert _arms(embedded) == _arms(alias) == _arms(sequential)
+
+
+#: (case, the variants created in this order as (name, is_control), the names
+#: the response gives as (control, treatment)).
+ARM_CASES = [
+    (
+        "two variants",
+        (("control", True), ("treatment", False)),
+        ("control", "treatment"),
+    ),
+    ("no treatment", (("control", True),), ("control", None)),
+    (
+        "no control",
+        (("treatment", False), ("treatment-b", False)),
+        (None, "treatment"),
+    ),
+]
+
+
+@pytest.mark.integration
+@pytest.mark.requires_db
+@pytest.mark.parametrize(
+    "variants, named", [case[1:] for case in ARM_CASES], ids=[c[0] for c in ARM_CASES]
+)
+def test_an_arm_the_experiment_lacks_is_named_null(
+    admin_client, db_session, make_experiment, variants, named
+):
+    """Every response carries the four fields, a two-variant one included. An
+    experiment with no control, or no variant other than the control, answers
+    200 with that arm's two fields null."""
+    suffix = uuid.uuid4().hex[:8]
+    experiment = make_experiment(
+        name=f"Arms {suffix}",
+        key=f"arms-{suffix}",
+        status=ExperimentStatus.ACTIVE,
+        start_date=datetime(2026, 9, 1, tzinfo=timezone.utc),
+        sequential_testing_enabled=True,
+        sequential_testing_config={"method": "msprt"},
+    )
+    base = datetime(2026, 9, 1, 0, 0, 0)
+    for minutes, (name, is_control) in enumerate(variants):
+        db_session.add(
+            Variant(
+                experiment_id=experiment.id,
+                name=name,
+                is_control=is_control,
+                traffic_allocation=100 // len(variants),
+                created_at=base + timedelta(minutes=minutes),
+                updated_at=base + timedelta(minutes=minutes),
+            )
+        )
+    db_session.add(
+        Metric(
+            experiment_id=experiment.id,
+            name="Purchase",
+            event_name="purchase",
+            metric_type=MetricType.CONVERSION,
+            is_primary=True,
+        )
+    )
+    db_session.commit()
+    db_session.expire_all()
+    variant_ids = {v.name: str(v.id) for v in experiment.variants}
+    control, treatment = named
+
+    try:
+        sequential = _get(admin_client, f"/api/v1/results/{experiment.id}/sequential")
+    finally:
+        db_session.rollback()
+        db_session.query(AnalysisSnapshot).filter(
+            AnalysisSnapshot.experiment_id == experiment.id
+        ).delete(synchronize_session=False)
+        db_session.commit()
+
+    assert _arms(sequential) == {
+        "control_variant_id": variant_ids.get(control),
+        "control_variant_name": control,
+        "treatment_variant_id": variant_ids.get(treatment),
+        "treatment_variant_name": treatment,
+    }

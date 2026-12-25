@@ -451,6 +451,12 @@
         "summary": "Calculate required sample size"
       }
     },
+    "/api/v1/experiments/decision-defaults": {
+      "get": {
+        "operationId": "get_decision_defaults_api_v1_experiments_decision_defaults_get",
+        "summary": "Get the default decision criteria (beta)"
+      }
+    },
     "/api/v1/experiments/schedules/process": {
       "post": {
         "operationId": "trigger_schedule_processing_api_v1_experiments_schedules_process_post",

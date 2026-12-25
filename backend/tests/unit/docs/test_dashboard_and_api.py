@@ -117,6 +117,18 @@ WITNESSES: Dict[str, str] = {
     "Set the flags a feature flag requires (its prerequisites)": (
         "flag-prerequisites-section"
     ),
+    # #2012: a row of the flag page's split editor (FlagSplit.tsx).
+    "Give a flag a split of values, or a targeting rule a value of its own": (
+        "split-row"
+    ),
+    # #2011: the flag page's Promote control (PromoteFlag.tsx).
+    "Promote a flag's settings from one environment to another (beta)": (
+        "promote-button"
+    ),
+    # #2013: Approve on a held change in the approval requests list
+    # (ApprovalRequestsTable.tsx); Admin, Environments turns approval on.
+    "Require approval in an environment, and approve or reject held flag "
+    "changes (beta)": "approval-approve",
     "Invite users, change their role and whether they are active": "user-management-page",
     "Change your own password (local sign-in)": "change-password-page",  # #503
     "Read the audit log, and download it as CSV or JSON": "audit-log-page",  # #915
@@ -254,13 +266,29 @@ WITNESSES: Dict[str, str] = {
     "Preview a split-URL experiment (full profile)": ("split-url-preview"),
     "HIPAA administration (full profile)": ("hipaa-admin-page"),
     "Integrations (full profile)": ("integrations-page"),
-    "Custom roles and direct permission grants (full profile)": ("custom-roles-page"),
+    # The Roles page (modules/frontend/src/pages/admin/roles.tsx) creates,
+    # edits and deletes custom roles; its Create Role button is the witness.
+    # The row used to be one "API only" row whose witness, "custom-roles-page",
+    # no file carried, so it passed while the page shipped.
+    "Define custom roles (full profile)": ("create-role-button"),
+    # Assigning a role to a user and granting a permission stay with the RBAC
+    # API (the Roles page says so). A data-testid cannot show that no screen
+    # does it, so test_no_dashboard_source_calls_the_assign_or_grant_routes
+    # also holds this row: no dashboard source names those routes.
+    "Assign custom roles and grant permissions (full profile)": (
+        "assign-custom-role-form"
+    ),
     "Delete a workspace (full profile)": ("workspace-delete"),
     "Erase one app user's data": ("app-user-erase"),
     "Delete a rollout schedule": ("rollout-schedule-delete"),
     "Configure single sign-on": ("sso-config-page"),
-    "Edit a page with the visual editor": ("visual-editor-page"),
+    "Edit a page with the visual editor (beta)": ("visual-editor-page"),
     "Read audit statistics and the live stream of audit entries": ("audit-stats-page"),
+    # #2216, #2217, #1932: API only today. The id is the one the screen would
+    # carry; a screen that ships flips its row to Dashboard.
+    "Export flags and segments, and import them (beta)": ("flag-import-form"),
+    "Create and manage alert hooks (beta)": ("alert-hooks-page"),
+    "Set an experiment's traffic coverage (beta)": ("traffic-coverage-input"),
 }
 
 #: Where the screen of each " (full profile)" row lives; every such row is in
@@ -273,7 +301,8 @@ SCREEN_IN_MODULES: FrozenSet[str] = frozenset(
         "Preview a split-URL experiment (full profile)",
         "HIPAA administration (full profile)",
         "Integrations (full profile)",
-        "Custom roles and direct permission grants (full profile)",
+        "Define custom roles (full profile)",
+        "Assign custom roles and grant permissions (full profile)",
         "Delete a workspace (full profile)",
     }
 )
@@ -736,6 +765,44 @@ def test_the_table_and_the_dashboard_agree(rows, tree):
 def test_each_witness_names_one_capability():
     stems = list(WITNESSES.values())
     assert len(stems) == len(set(stems)), "two rows share a witness"
+
+
+#: The row that says assigning a custom role and granting a permission are API
+#: only, and the rbac module's routes that do them, under /api/v1/rbac: assign
+#: and revoke a role, and grant or revoke a direct permission.
+ASSIGN_ROW = "Assign custom roles and grant permissions (full profile)"
+ASSIGN_OR_GRANT_ROUTE = re.compile(
+    r"/rbac/roles/(?:assign|revoke)\b|/rbac/users/[^\s'\"`]{1,80}/grant\b"
+)
+
+
+def assign_or_grant_callers(sources: Dict[str, str]) -> List[str]:
+    return sorted(
+        rel for rel, text in sources.items() if ASSIGN_OR_GRANT_ROUTE.search(text)
+    )
+
+
+def test_no_dashboard_source_calls_the_assign_or_grant_routes(rows, tree):
+    """The API only row's second check: a screen that assigned roles or made
+    grants would call one of these routes, whatever data-testid it carried."""
+    assert {c: w for c, w, _ in rows}[ASSIGN_ROW] == API_ONLY
+    sources, _ = both_roots(tree)
+    callers = assign_or_grant_callers(sources)
+    assert callers == [], (
+        f"{ASSIGN_ROW!r} says {API_ONLY}, but {', '.join(callers)} calls a route "
+        f"that assigns a role or makes a grant: change the row to {DASHBOARD}"
+    )
+
+
+def test_the_assign_or_grant_check_fires_on_a_planted_caller():
+    planted = {
+        CORE_ROOT + "a.ts": "apiFetch('/api/v1/rbac/roles/assign', { method: 'POST' })",
+        MODULES_ROOT + "b.ts": "apiFetch(`/api/v1/rbac/users/${userId}/grant`)",
+        CORE_ROOT + "c.ts": "apiFetch('/api/v1/rbac/roles')",
+        CORE_ROOT + "d.ts": "apiFetch('/api/v1/rbac/users/1/permissions')",
+    }
+    found = assign_or_grant_callers(planted)
+    assert found == [CORE_ROOT + "a.ts", MODULES_ROOT + "b.ts"], found
 
 
 _HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*#*\s*$", re.MULTILINE)

@@ -28,6 +28,8 @@ is at most ``CAP_SECONDS``. No database and no ``.git``: it runs the same in
 from __future__ import annotations
 
 import ast
+import importlib.util
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Set, Tuple
@@ -100,7 +102,20 @@ class Release:
 #: ``'500ms'`` for ``metrics``, 0.75 s in all; and, where the modules branch
 #: exists, ``modules_0007_sso_client_secret``, whose one block of ``'500ms'``
 #: bounds the lock it takes on ``sso_configs``, 0.5 s. 0.51.0's sum is 2.5 s
-#: (2.0 s in a core tree). A tuple of records, not a dict keyed by release:
+#: (2.0 s in a core tree). 0.52.0 adds no revision, so it has no entry: its
+#: heads are 0.51.0's, and 0.51.0's walk ends there. 0.53.0's starts at those
+#: heads (``t2213_metric_library`` and, where the modules branch exists,
+#: ``modules_0007_sso_client_secret``) and runs ``t2598_decision_criteria``,
+#: which has one block of ``'500ms'``, for ``experiments``, 0.5 s; then
+#: ``t2599_metric_kinds``, which has three blocks: ``'500ms'`` for
+#: ``experiments``, ``'500ms'`` for ``metrics`` and ``'250ms'`` for
+#: ``library_metrics``, 1.25 s in all. 0.53.0's sum is 1.75 s. In that run
+#: ``t2598_decision_criteria`` already holds the lock on ``experiments``, so
+#: ``t2599_metric_kinds``' first block waits for nothing, and a read of
+#: ``experiments`` can wait 0.5 s + 0.5 s + 0.25 s = 1.25 s
+#: (``READ_OF_EXPERIMENTS_WAIT``); from a database already at
+#: ``t2598_decision_criteria`` the same 1.25 s. A tuple of records, not a dict
+#: keyed by release:
 #: ``test_engine_versions_frozen.py`` reads a dict keyed ``N.N.N`` as a table of
 #: stats-engine pins, and these are product releases.
 RELEASES: Tuple[Release, ...] = (
@@ -149,7 +164,30 @@ RELEASES: Tuple[Release, ...] = (
             "modules_0007_sso_client_secret": 0.5,
         },
     ),
+    # 0.52.0 runs no revision: 0.53.0 starts at 0.51.0's heads, which 0.52.0
+    # leaves as they are. t2598: 500 ms on experiments, for both of its
+    # columns under one lock. It is the first revision of 0.53.0's run, and
+    # the run is one transaction: t2598 takes ACCESS EXCLUSIVE on experiments
+    # and holds it until the run commits, so a later 0.53.0 revision in the
+    # same upgrade runs inside that hold, and every read of experiments (each
+    # assignment's first) queues through that revision's waits too. A later
+    # 0.53.0 revision is to say so where it declares its bound. t2599: 500 ms
+    # on experiments (its activation column; inside t2598's hold it waits for
+    # nothing), then 500 ms on metrics and 250 ms on library_metrics (their
+    # columns and checks, one ALTER each), all three inside t2598's hold.
+    Release(
+        name="0.53.0",
+        start_heads=("t2213_metric_library", "modules_0007_sso_client_secret"),
+        declared={"t2598_decision_criteria": 0.5, "t2599_metric_kinds": 1.25},
+    ),
 )
+
+#: The most a read of ``experiments`` (each assignment's first) can wait
+#: through 0.53.0's upgrade, in seconds, as the migrations page and both
+#: revisions' docstrings give it: ``t2598_decision_criteria``'s bound on
+#: ``experiments``, then ``t2599_metric_kinds``' bounds on ``metrics`` and on
+#: ``library_metrics``, which it waits for while ``experiments`` is held.
+READ_OF_EXPERIMENTS_WAIT = 1.25
 
 
 def release(name: str) -> Release:
@@ -370,7 +408,7 @@ def test_0_51_0_runs_t2218_t2217_then_t2213_and_in_a_full_tree_modules_0007_firs
         "modules_0006_saml_requests",
     )
     assert end_heads("0.50.0") == entry.start_heads
-    assert end_heads("0.51.0") is None
+    assert end_heads("0.51.0") == release("0.53.0").start_heads
     full = (REPO_ROOT / "modules").is_dir()
     # The walk is sorted by id, and is the declared revisions this profile
     # has; the run applies them in another order.
@@ -390,8 +428,11 @@ def test_0_51_0_runs_t2218_t2217_then_t2213_and_in_a_full_tree_modules_0007_firs
     )
     known = _known(_script())
     start = tuple(head for head in entry.start_heads if head in known)
+    # To 0.51.0's heads, not ``heads``: a later release's revisions are not
+    # part of this run.
+    end = tuple(head for head in end_heads("0.51.0") if head in known)
     # The order alembic applies them in, written out: not the walk's.
-    order = [step.revision.revision for step in _script()._upgrade_revs("heads", start)]
+    order = [step.revision.revision for step in _script()._upgrade_revs(end, start)]
     applied = [
         "t2218_guardrails",
         "t2217_alert_hooks",
@@ -417,6 +458,96 @@ def test_0_51_0_runs_t2218_t2217_then_t2213_and_in_a_full_tree_modules_0007_firs
             "modules_0006_saml_requests",
             "modules_0007_sso_client_secret",
         ], replay
+
+
+def test_0_53_0_starts_at_0_51_0s_heads_runs_t2598_then_t2599_and_declares_one_and_three_quarter_seconds():
+    """0.52.0 runs no revision and has no entry, so 0.51.0's walk ends where
+    0.53.0's starts: 0.51.0's heads (``t2213_metric_library`` and, where the
+    modules branch exists, ``modules_0007_sso_client_secret``), which 0.52.0
+    leaves as they are. In both profiles 0.53.0's upgrade runs
+    ``t2598_decision_criteria``, which declares 0.5 s for its one block of
+    500 ms, on ``experiments``, and then ``t2599_metric_kinds``, which declares
+    1.25 s for its three blocks: 500 ms on ``experiments``, 500 ms on
+    ``metrics`` and 250 ms on ``library_metrics``. That is 1.75 s, and 2.25 s
+    of the cap are left. The order is written out exactly, as alembic applies
+    it from the start heads to ``heads``: ``t2598_decision_criteria`` first,
+    so ``t2599_metric_kinds`` runs inside its hold on ``experiments``. Each
+    later 0.53.0 revision rewrites this list to the exact run."""
+    names = [entry.name for entry in RELEASES]
+    assert names[-2:] == ["0.51.0", "0.53.0"], names
+    entry = release("0.53.0")
+    assert entry.start_heads == (
+        "t2213_metric_library",
+        "modules_0007_sso_client_secret",
+    )
+    assert end_heads("0.51.0") == entry.start_heads
+    assert end_heads("0.53.0") is None
+    assert walk(_script(), entry, end_heads("0.53.0")) == [
+        "t2598_decision_criteria",
+        "t2599_metric_kinds",
+    ]
+    known = _known(_script())
+    start = tuple(head for head in entry.start_heads if head in known)
+    order = [step.revision.revision for step in _script()._upgrade_revs("heads", start)]
+    assert order == ["t2598_decision_criteria", "t2599_metric_kinds"], order
+    assert entry.declared == {
+        "t2598_decision_criteria": 0.5,
+        "t2599_metric_kinds": 1.25,
+    }
+    assert sum(entry.declared.values()) == 1.75
+    assert CAP_SECONDS - sum(entry.declared.values()) == 2.25
+
+
+def _bound(revision: str, constant: str) -> float:
+    """*revision*'s module constant *constant*, a ``lock_timeout`` such as
+    ``'500ms'``, in seconds."""
+    spec = importlib.util.spec_from_file_location(
+        f"_bound_{revision}", _script().get_revision(revision).path
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    value = getattr(module, constant)
+    found = re.fullmatch(r"([1-9][0-9]*)ms", value)
+    assert found, f"{revision}.{constant} = {value!r}: not a whole number of ms"
+    return int(found.group(1)) / 1000
+
+
+def test_0_53_0_a_read_of_experiments_waits_at_most_one_and_a_quarter_seconds():
+    """The number the migrations page and both revisions give, from the
+    revisions' own constants: ``t2598_decision_criteria`` holds
+    ``experiments`` from its block on, and ``t2599_metric_kinds`` then waits
+    for ``metrics`` and for ``library_metrics`` inside that hold, so a read of
+    ``experiments`` can wait for all three. ``t2599_metric_kinds``' own block
+    on ``experiments`` waits for nothing in that run. Its declared 1.25 s is
+    its three blocks' sum. A longer bound on any of the three moves the number
+    the page gives, and comes back here first."""
+    t2598 = _bound("t2598_decision_criteria", "_LOCK_TIMEOUT")
+    metrics = _bound("t2599_metric_kinds", "_METRICS_LOCK_TIMEOUT")
+    library_metrics = _bound("t2599_metric_kinds", "_LIBRARY_METRICS_LOCK_TIMEOUT")
+    assert t2598 + metrics + library_metrics == READ_OF_EXPERIMENTS_WAIT == 1.25, (
+        t2598,
+        metrics,
+        library_metrics,
+    )
+    experiments = _bound("t2599_metric_kinds", "_EXPERIMENTS_LOCK_TIMEOUT")
+    assert release("0.53.0").declared["t2599_metric_kinds"] == (
+        experiments + metrics + library_metrics
+    )
+
+
+def test_no_0_53_0_revision_commits_part_of_the_run():
+    """0.53.0's run is one transaction, which is what puts every later wait
+    inside ``t2598_decision_criteria``'s hold and makes a refusal roll back
+    the whole run: no revision of it opens an ``autocommit_block`` or writes a
+    ``COMMIT``, either of which would end that transaction part-way."""
+    script = _script()
+    known = _known(script)
+    revisions = [name for name in release("0.53.0").declared if name in known]
+    assert "t2598_decision_criteria" in revisions, revisions
+    for name in revisions:
+        source = Path(script.get_revision(name).path).read_text(encoding="utf-8")
+        assert "autocommit_block" not in source, name
+        assert "COMMIT" not in source, name
 
 
 def test_a_declared_bound_is_a_positive_number_or_zero():

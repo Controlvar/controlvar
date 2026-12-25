@@ -377,6 +377,11 @@ class TestGetAllFlags:
         client.get_all_flags("user 1", {})
         assert transport.last.url == f"{API_URL}/api/v1/feature-flags/user/user%201"
 
+    def test_a_user_id_holding_a_slash_is_one_encoded_segment(self, client, transport):
+        transport.route("GET", "/api/v1/feature-flags/user/team%2Fr1123", json={"a": True})
+        assert client.get_all_flags("team/r1123") == {"a": True}
+        assert transport.last.url == f"{API_URL}/api/v1/feature-flags/user/team%2Fr1123"
+
     def test_not_cached_and_raises_on_error(self, client, transport):
         transport.route("GET", "/api/v1/feature-flags/user/u", json={"a": True})
         client.get_all_flags("u")
@@ -1302,6 +1307,11 @@ class TestAssignmentsAndCache:
         assert transport.last.query == {"active_only": "true"}
         client.get_assignments("user 1", active_only=False)
         assert transport.last.query == {"active_only": "false"}
+
+    def test_get_assignments_sends_a_user_id_holding_a_slash_as_one_encoded_segment(self, client, transport):
+        transport.route("GET", "/api/v1/tracking/assignments/team%2Fr1123", json=[])
+        assert client.get_assignments("team/r1123") == []
+        assert transport.last.url == f"{API_URL}/api/v1/tracking/assignments/team%2Fr1123?active_only=true"
 
     def test_clear_cache_forces_refetch(self, client, transport):
         assign_route(transport)

@@ -132,6 +132,13 @@ REVENUE_RESULTS_FINGERPRINTS: Dict[str, str] = {
     # metric's stored tau^2 and 0.001 of a mean's (#2514); no fixture here
     # runs it, so 1.23.0's entries.
     "1.24.0": "3e62a8db9f08b6de51a3da68ef189cdcc3f8660659be503770a3fc7081cb6673",
+    # 1.25.0: an experiment with decision criteria is decided from them
+    # (#2598); no fixture here has criteria, so 1.24.0's entries.
+    "1.25.0": "3e62a8db9f08b6de51a3da68ef189cdcc3f8660659be503770a3fc7081cb6673",
+    # 1.26.0: the sequential analysis and the live stream count an
+    # experiment's days to its end date once it has passed (#2627); no entry
+    # here moves, so 1.25.0's entries.
+    "1.26.0": "3e62a8db9f08b6de51a3da68ef189cdcc3f8660659be503770a3fc7081cb6673",
 }
 
 

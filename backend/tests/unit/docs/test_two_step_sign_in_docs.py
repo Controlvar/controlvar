@@ -102,6 +102,9 @@ NAMED = {
     "tests/fuzz/exclusions.toml": "routes the fuzzer leaves out",
     "tests/personas/check_run.py": "counts the sign-ins in the API's log of a "
     "persona run; it signs in nowhere",
+    "tests/personas/agent/selftest/stack-429/candidates/1.candidate.ts": "a planted "
+    "candidate of the candidate gate's selftest: wrong passwords until the API's "
+    "limit answers 429; it reads no token",
 }
 
 

@@ -73,7 +73,11 @@ def test_the_results_response_keeps_exactly_its_fields():
 
 
 def test_the_summary_keeps_exactly_its_fields():
+    """``decision`` came with engine 1.25.0 (#2598): null without decision
+    criteria, and ``test_unfiltered_results_pinned.py`` holds that it is the
+    one key that moved."""
     assert sorted(ExperimentSummary.model_fields) == [
+        "decision",
         "duration_days",
         "has_winner",
         "recommendation",

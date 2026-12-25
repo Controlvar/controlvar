@@ -2491,7 +2491,7 @@
             "type": "string"
           },
           "engine_version": {
-            "default": "1.24.0",
+            "default": "1.26.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -2617,7 +2617,7 @@
             "type": "array"
           },
           "engine_version": {
-            "default": "1.24.0",
+            "default": "1.26.0",
             "description": "Statistics engine version that computed the current weights",
             "title": "Engine Version",
             "type": "string"
@@ -3058,7 +3058,7 @@
             "title": "Decision Reason"
           },
           "engine_version": {
-            "default": "1.24.0",
+            "default": "1.26.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -5337,7 +5337,7 @@
             "title": "Covariate Lookback Days"
           },
           "engine_version": {
-            "default": "1.24.0",
+            "default": "1.26.0",
             "description": "Statistics engine version that produced these results.",
             "title": "Engine Version",
             "type": "string"
@@ -5638,6 +5638,371 @@
           "hipaa_enabled"
         ],
         "title": "DataResidencyResponse",
+        "type": "object"
+      },
+      "DecisionBlock": {
+        "description": "How an experiment with decision criteria was decided.\n\nThe verdict is the summary's ``recommendation`` and the deciding reason's\nsentence its ``recommendation_reason``. Null for an experiment without\ncriteria, whose recommendation is the engine's own.",
+        "properties": {
+          "criteria": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionCriteriaRead"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The criteria decided against; null when the stored criteria cannot be read (the verdict is then INCONCLUSIVE)."
+          },
+          "deciding_reason": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The index in reasons of the check that decided the verdict; null when the decision could not be made.",
+            "title": "Deciding Reason"
+          },
+          "evaluated_at": {
+            "description": "When the decision was made (UTC): the results' computed_at.",
+            "format": "date-time",
+            "title": "Evaluated At",
+            "type": "string"
+          },
+          "reasons": {
+            "description": "Every check, in this order: sample_ratio, each guardrail, runtime, sample_size, each treatment's effect.",
+            "items": {
+              "$ref": "#/components/schemas/DecisionReason"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "variant_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The variant to ship, for SHIP_VARIANT; else null.",
+            "title": "Variant Id"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/RecommendationAction",
+            "description": "Equals the summary's recommendation."
+          }
+        },
+        "required": [
+          "verdict",
+          "evaluated_at"
+        ],
+        "title": "DecisionBlock",
+        "type": "object"
+      },
+      "DecisionCriteria": {
+        "additionalProperties": false,
+        "description": "``decision_criteria`` on a create or a draft's update.",
+        "example": {
+          "min_runtime_days": 7,
+          "target_effect": {
+            "kind": "relative",
+            "value": 0.05
+          }
+        },
+        "properties": {
+          "min_runtime_days": {
+            "default": 7,
+            "description": "The fewest whole calendar days the experiment runs before it can be decided, pauses included: 0 to 365. Default 7.",
+            "maximum": 365,
+            "minimum": 0,
+            "title": "Min Runtime Days",
+            "type": "integer"
+          },
+          "target_effect": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TargetEffect"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The smallest improvement worth shipping, or null for none: then any significant improvement can ship once the other checks are met. Default null."
+          }
+        },
+        "title": "DecisionCriteria",
+        "type": "object"
+      },
+      "DecisionCriteriaDefaults": {
+        "description": "What ``GET /api/v1/experiments/decision-defaults`` answers: the\ncriteria a create or an update stores for ``decision_criteria: {}``.",
+        "properties": {
+          "min_runtime_days": {
+            "description": "The default minimum runtime in days.",
+            "title": "Min Runtime Days",
+            "type": "integer"
+          },
+          "target_effect": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TargetEffect"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The default target effect: null, none."
+          }
+        },
+        "required": [
+          "min_runtime_days"
+        ],
+        "title": "DecisionCriteriaDefaults",
+        "type": "object"
+      },
+      "DecisionCriteriaRead": {
+        "description": "The criteria the decision was made against, as stored with the\nexperiment (``decision_criteria``).",
+        "properties": {
+          "min_runtime_days": {
+            "description": "The minimum runtime in calendar days, pauses included.",
+            "maximum": 365,
+            "minimum": 0,
+            "title": "Min Runtime Days",
+            "type": "integer"
+          },
+          "target_effect": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionTargetEffect"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The target effect, or null: then a treatment reaches it by being significantly better than the control."
+          }
+        },
+        "required": [
+          "min_runtime_days"
+        ],
+        "title": "DecisionCriteriaRead",
+        "type": "object"
+      },
+      "DecisionReason": {
+        "description": "One check behind the decision.\n\n``observed``, ``required`` and ``interval`` are in ``unit``. For\n``effect`` they are the difference, treatment minus control (with a\nrelative target, as a fraction of the control's mean), so for a metric\nwhere lower is better ``required`` is below 0.",
+        "properties": {
+          "checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "guardrail: when the guardrail was last checked (UTC).",
+            "title": "Checked At"
+          },
+          "code": {
+            "description": "sample_ratio: the assignment split; guardrail: one guardrail of the experiment's metrics; runtime: the minimum runtime; sample_size: every variant at the lead metric's minimum sample size; effect: one treatment against the target.",
+            "enum": [
+              "sample_ratio",
+              "guardrail",
+              "runtime",
+              "sample_size",
+              "effect"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "interval": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An effect's interval of the difference, treatment minus control; with sequential testing, the results' sequential_testing.confidence_sequence.",
+            "title": "Interval"
+          },
+          "interval_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fixed_horizon",
+                  "always_valid"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "fixed_horizon: the metric result's interval; always_valid: the sequential analysis's confidence sequence.",
+            "title": "Interval Source"
+          },
+          "metric_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The metric the check reads, where it reads one.",
+            "title": "Metric Id"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What is missing, in words; null when the check is met.",
+            "title": "Missing"
+          },
+          "observed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What was measured.",
+            "title": "Observed"
+          },
+          "ready_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "runtime: when a running experiment reaches its minimum runtime (UTC).",
+            "title": "Ready At"
+          },
+          "required": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the check needs, in the same unit.",
+            "title": "Required"
+          },
+          "sentence": {
+            "description": "The check in one sentence.",
+            "title": "Sentence",
+            "type": "string"
+          },
+          "status": {
+            "description": "not_assessed: the check could not be made (an effect that sequential testing does not compare, or no interval to read).",
+            "enum": [
+              "met",
+              "not_met",
+              "not_assessed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "relative",
+                  "absolute",
+                  "days",
+                  "users",
+                  "p_value",
+                  "percent"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The unit of observed, required and interval.",
+            "title": "Unit"
+          },
+          "variant_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The treatment of an effect, or the variant with the fewest users for sample_size.",
+            "title": "Variant Id"
+          }
+        },
+        "required": [
+          "code",
+          "status",
+          "sentence"
+        ],
+        "title": "DecisionReason",
+        "type": "object"
+      },
+      "DecisionTargetEffect": {
+        "description": "The smallest effect worth shipping, in the lead metric's improvement\ndirection.",
+        "properties": {
+          "kind": {
+            "description": "relative: a fraction of the control's mean (0.05 is +5%); absolute: the lead metric's own unit (a share for a conversion metric, 0.005 is half a percentage point).",
+            "enum": [
+              "relative",
+              "absolute"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "value": {
+            "description": "The size, above 0.",
+            "exclusiveMinimum": 0,
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "value"
+        ],
+        "title": "DecisionTargetEffect",
         "type": "object"
       },
       "DelegatePermissionRequest": {
@@ -7504,6 +7869,17 @@
             "title": "Coverage Percentage",
             "type": "integer"
           },
+          "decision_criteria": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionCriteria"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta. How the results judge this experiment: a target effect and a minimum runtime. A key left out takes its default (no target, 7 days), and both are stored. A bandit experiment cannot have them. Left out or null: the experiment has none, and its results answer as they do without them."
+          },
           "description": {
             "anyOf": [
               {
@@ -7798,6 +8174,19 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "decision_criteria": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta. How the results judge this experiment, as stored: `{\"target_effect\": null | {\"kind\", \"value\"}, \"min_runtime_days\"}`, or null when it has none.",
+            "title": "Decision Criteria"
           },
           "description": {
             "anyOf": [
@@ -8187,6 +8576,19 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "decision_criteria": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta. How the results judge this experiment, as stored: `{\"target_effect\": null | {\"kind\", \"value\"}, \"min_runtime_days\"}`, or null when it has none.",
+            "title": "Decision Criteria"
           },
           "description": {
             "anyOf": [
@@ -8770,6 +9172,17 @@
             "minimum": 1,
             "title": "Coverage Percentage",
             "type": "integer"
+          },
+          "decision_criteria": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionCriteria"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Beta. How the results judge this experiment: a target effect and a minimum runtime. A key left out takes its default (no target, 7 days), and both are stored. A bandit experiment cannot have them. Left out, they are not changed; null removes them. Changeable only while the experiment is a draft."
           },
           "description": {
             "anyOf": [
@@ -20928,7 +21341,7 @@
           },
           "summary": {
             "$ref": "#/components/schemas/backend__app__schemas__results__ExperimentSummary",
-            "description": "The summary for the segment's users. Its recommendation is INCONCLUSIVE whenever their sample ratio check or the whole experiment's warns. Exploratory: do not automate a decision from it."
+            "description": "The summary for the segment's users. Its recommendation is INCONCLUSIVE whenever their sample ratio check or the whole experiment's warns. Exploratory: do not automate a decision from it. Its decision is null: a segment is not decided from the experiment's decision criteria."
           }
         },
         "required": [
@@ -21231,6 +21644,31 @@
             ],
             "description": "Always-valid confidence interval on the difference, treatment minus control: in proportions, or in the metric's value per user when analysis is 'mean'. Null for a mean when either arm has fewer than 2 users or no user's value differs from its arm's mean."
           },
+          "control_variant_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The control the analysis compared: the experiment's first control variant. Null when the experiment has no control. Older servers do not send this field.",
+            "title": "Control Variant Id"
+          },
+          "control_variant_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of the control the analysis compared. Null when the experiment has no control. Older servers do not send this field.",
+            "title": "Control Variant Name"
+          },
           "evidence_trajectory": {
             "description": "Evidence ratio over time for charting.",
             "items": {
@@ -21282,6 +21720,31 @@
             "description": "Recommended action: 'stop_for_effect', 'stop_for_futility', or 'continue'. The mSPRT decides; an experiment that runs long is reported in at_risk, not as 'stop_for_futility'.",
             "title": "Recommended Action",
             "type": "string"
+          },
+          "treatment_variant_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The treatment the analysis compared: the variant other than the control created first. An experiment with three or more variants compares only this one. Null when the experiment has no variant other than the control. Older servers do not send this field.",
+            "title": "Treatment Variant Id"
+          },
+          "treatment_variant_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of the treatment the analysis compared. Null when the experiment has no variant other than the control. Older servers do not send this field.",
+            "title": "Treatment Variant Name"
           },
           "winsorization": {
             "anyOf": [
@@ -22231,6 +22694,34 @@
           "evaluation_id"
         ],
         "title": "SubmitEvaluationRequest",
+        "type": "object"
+      },
+      "TargetEffect": {
+        "additionalProperties": false,
+        "description": "A target effect: its kind and its size.",
+        "properties": {
+          "kind": {
+            "description": "`relative`: a fraction of the control's mean (0.05 is +5%). `absolute`: in the lead metric's unit, a share of users for a conversion metric (0.02 is 2 percentage points).",
+            "enum": [
+              "relative",
+              "absolute"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "value": {
+            "description": "The smallest improvement worth shipping, in the lead metric's improvement direction (a metric with lower_is_better improves downward): a number above 0, at most 10 when relative, and when absolute at most 1 for a conversion lead metric, else at most 1e9.",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000000,
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "value"
+        ],
+        "title": "TargetEffect",
         "type": "object"
       },
       "TestNotificationRequest": {
@@ -25187,6 +25678,17 @@
       "backend__app__schemas__results__ExperimentSummary": {
         "description": "High-level summary of an experiment's overall performance.\n\nProvides aggregate counts and the engine's recommendation, allowing\nconsumers to present a quick decision overview without inspecting\nindividual metric results.",
         "properties": {
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionBlock"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an experiment with decision criteria, how the recommendation was decided from them. Null without criteria, and for a segment's results."
+          },
           "duration_days": {
             "anyOf": [
               {
@@ -30305,7 +30807,7 @@
         ]
       },
       "post": {
-        "description": "Create new experiment.\n\nThis endpoint allows users to create a new experiment with variants and metrics.\nThe created experiment is owned by the current user.\n\nA new experiment is always created as `draft`. `status` may be left out or\nsent as `\"draft\"`; any other value is refused with 422. Start it with\n`POST /api/v1/experiments/{id}/start`.\n\nReturns:\n    ExperimentResponse: The created experiment\n\nRaises:\n    HTTPException 422: If the experiment data is invalid, `status` is\n        anything other than `draft`, or a bandit experiment has a metric\n        guardrail\n    HTTPException: If creation fails",
+        "description": "Create new experiment.\n\nThis endpoint allows users to create a new experiment with variants and metrics.\nThe created experiment is owned by the current user.\n\nA new experiment is always created as `draft`. `status` may be left out or\nsent as `\"draft\"`; any other value is refused with 422. Start it with\n`POST /api/v1/experiments/{id}/start`.\n\n`decision_criteria` (beta, #2598) is stored only when sent: left out or\nnull, the experiment has none. A key it leaves out is stored with its\ndefault (`GET /api/v1/experiments/decision-defaults`).\n\nReturns:\n    ExperimentResponse: The created experiment\n\nRaises:\n    HTTPException 422: If the experiment data is invalid, `status` is\n        anything other than `draft`, or a bandit experiment has a metric\n        guardrail or decision criteria; or the decision criteria have an\n        absolute target above 1 and the lead metric is a conversion metric\n    HTTPException: If creation fails",
         "operationId": "create_experiment_api_v1_experiments__post",
         "parameters": [
           {
@@ -30602,6 +31104,68 @@
           "Experiments",
           "Experiments"
         ]
+      }
+    },
+    "/api/v1/experiments/decision-defaults": {
+      "get": {
+        "description": "The default decision criteria (beta, #2598).\n\nWhat a create or a draft's update stores for a key of `decision_criteria`\nthat it leaves out: no target effect, and a minimum runtime of 7 days.\nThey are this release's constants: an experiment keeps the criteria\nstored with it, whatever a later release answers here.\n\nRaises:\n    HTTPException 403: If the caller's role does not hold READ on\n        experiments",
+        "operationId": "get_decision_defaults_api_v1_experiments_decision_defaults_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionCriteriaDefaults"
+                }
+              }
+            },
+            "description": "The decision criteria stored for an empty object"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Not authenticated"
+                }
+              }
+            },
+            "description": "Authentication failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "You don't have permission to view experiments"
+                }
+              }
+            },
+            "description": "Permission denied"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "detail": "Could not list the experiments (request ID: 3f2b9c1e-5d4a-4e8b-9a61-7c0d2e1f4b8a)."
+                }
+              },
+              "text/plain": {
+                "example": "Internal Server Error"
+              }
+            },
+            "description": "Internal server error. A failure the route catches answers a detail naming what failed (the example is one route's); anything else answers the plain text."
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get the default decision criteria (beta)",
+        "tags": [
+          "Experiments",
+          "Experiments"
+        ],
+        "x-stability": "beta"
       }
     },
     "/api/v1/experiments/schedules/process": {
@@ -30941,7 +31505,7 @@
         ]
       },
       "put": {
-        "description": "Update experiment.\n\nThis endpoint allows users to update an existing experiment.\nThe caller's role must hold UPDATE on experiments; who created the\nexperiment is not considered.\n\nFields that can be updated:\n- Basic properties: name, description, hypothesis\n- Variants: if experiment is in DRAFT status\n- Metrics: if experiment is in DRAFT status\n- `balance_within`: if experiment is in DRAFT status, for every role\n  including superusers\n- Analysis settings (`correction_method`, `confidence_level`,\n  `variance_reduction_config`, `sequential_testing_enabled`,\n  `sequential_testing_config`, `bayesian_enabled`, `bayesian_config`):\n  if experiment is in DRAFT status, for every role including superusers.\n  Outside DRAFT a request that includes one is refused, even when the\n  value equals the stored one or is null. To change one on a running\n  experiment, clone it (`POST /api/v1/experiments/{id}/clone`, a draft\n  copy) and set it on the copy.\n- `optimization_type`: if experiment is in DRAFT status, for every role\n  including superusers. Outside DRAFT a request that includes it is\n  refused, even when the value equals the stored one; clone the\n  experiment to change it.\n- Targeting (`targeting_rules`): while the experiment is DRAFT or PAUSED,\n  for every role including superusers. On a PAUSED experiment it must be\n  the only field in the request. On an ACTIVE, COMPLETED or ARCHIVED\n  experiment a request that includes `targeting_rules` is refused, even\n  when the value equals the stored one; pause the experiment first.\n  People already assigned keep their variant; the new rules apply to\n  people not yet in the experiment once it is resumed.\n- Traffic coverage (`coverage_percentage`, beta), for every role that may\n  update, a superuser no more than the others: on a DRAFT, any value\n  with other fields; on an ACTIVE or PAUSED experiment it must be the\n  only field in the request and may only be raised (an equal value is\n  accepted); on a COMPLETED or ARCHIVED experiment it is refused. People\n  already in the experiment keep their variant. The rule is checked again\n  on the experiment as stored when the change is written, so a start,\n  completion or raise that lands first is not overwritten.\n\n`status` is not changed by an update, for any role including superusers.\nA `status` equal to the current one is accepted and changes nothing, so an\nexperiment fetched with GET can be sent back. Any other value is refused\nwith 422; status changes through `POST /api/v1/experiments/{id}/start`,\n`/pause`, `/complete` or `/archive`. `status` still counts as a field\nsent, so on a PAUSED experiment `targeting_rules` must be sent without it.\n\n`schedule` is not applied here: a request that contains it, with any\nvalue including null, is refused with 422. Schedule an experiment with\n`PUT /api/v1/experiments/{experiment_id}/schedule`.\n\nReturns:\n    ExperimentResponse: The updated experiment\n\nRaises:\n    HTTPException 403: If the caller's role does not hold UPDATE on\n        experiments. This is checked before the experiment's state.\n    HTTPException 400: If the experiment's state does not allow the change\n        (the detail names the state): any change to a non-DRAFT experiment\n        by a non-superuser, other than targeting alone on a PAUSED one or\n        `coverage_percentage` alone on an ACTIVE or PAUSED one;\n        targeting outside DRAFT or PAUSED; targeting with other fields on\n        a PAUSED experiment; `coverage_percentage` on a COMPLETED or\n        ARCHIVED experiment, with other fields on an ACTIVE or PAUSED\n        one, or lower than the stored value there; variants, metrics,\n        `balance_within`, an analysis setting or `optimization_type`\n        outside DRAFT\n    HTTPException 404: If the experiment doesn't exist\n    HTTPException 422: If `targeting_rules` is not a valid rule set,\n        `status` differs from the experiment's current status, the\n        request contains `schedule`, `metrics` is an empty list or repeats\n        a metric name, or a request sending `variants`,\n        `split_url_config` or `experiment_type` would leave a split URL\n        experiment whose `split_url_config` does not match its variants.\n        An empty or repeating `metrics` is refused before the\n        experiment's existence or its state is checked.\n        Also (#2415): a request sending `metrics` that leaves out or\n        renames the metric `variance_reduction_config.covariate_metric_id`\n        names (the config sent, else the stored one) while its method is\n        `cuped` or `cuped_plus`, at `[\"body\", \"metrics\"]` with the type\n        `covariate_metric_removed`; nothing is written.\n        Also (#1545): `visual_config: null` on a visual draft, and\n        `visual_config` on a draft with a scheduled start, at\n        `[\"body\", \"visual_config\"]`; and, at the field the rule is about,\n        a result in which page changes sit on the control or on an\n        experiment without `visual_config`, a goal's event_name is no\n        metric's, or a split URL experiment has `visual_config`.\n        Also (#2218), on a draft: a request sending `metrics` or\n        `optimization_type` whose result is a bandit experiment with a\n        metric guardrail.\n\nA variant sent without `visual_changes` keeps the page changes stored\nfor the variant of the same name; `visual_changes: null` removes them.\n\nA request sending `metrics` keeps the CUPED covariate\n(`variance_reduction_config.covariate_metric_id`) on the new metric with\nexactly the same name. Under `none` or `winsorization`, one that leaves\nout or renames that metric stores `covariate_metric_id` as null.",
+        "description": "Update experiment.\n\nThis endpoint allows users to update an existing experiment.\nThe caller's role must hold UPDATE on experiments; who created the\nexperiment is not considered.\n\nFields that can be updated:\n- Basic properties: name, description, hypothesis\n- Variants: if experiment is in DRAFT status\n- Metrics: if experiment is in DRAFT status\n- `balance_within`: if experiment is in DRAFT status, for every role\n  including superusers\n- Analysis settings (`correction_method`, `confidence_level`,\n  `variance_reduction_config`, `sequential_testing_enabled`,\n  `sequential_testing_config`, `bayesian_enabled`, `bayesian_config`):\n  if experiment is in DRAFT status, for every role including superusers.\n  Outside DRAFT a request that includes one is refused, even when the\n  value equals the stored one or is null. To change one on a running\n  experiment, clone it (`POST /api/v1/experiments/{id}/clone`, a draft\n  copy) and set it on the copy.\n- `optimization_type`: if experiment is in DRAFT status, for every role\n  including superusers. Outside DRAFT a request that includes it is\n  refused, even when the value equals the stored one; clone the\n  experiment to change it.\n- `decision_criteria` (beta): if experiment is in DRAFT status, for every\n  role including superusers; null removes them. Outside DRAFT a request\n  that includes it is refused, even when the value equals the stored one\n  or is null. A request that sends it clears the experiment's cached\n  results.\n- Targeting (`targeting_rules`): while the experiment is DRAFT or PAUSED,\n  for every role including superusers. On a PAUSED experiment it must be\n  the only field in the request. On an ACTIVE, COMPLETED or ARCHIVED\n  experiment a request that includes `targeting_rules` is refused, even\n  when the value equals the stored one; pause the experiment first.\n  People already assigned keep their variant; the new rules apply to\n  people not yet in the experiment once it is resumed.\n- Traffic coverage (`coverage_percentage`, beta), for every role that may\n  update, a superuser no more than the others: on a DRAFT, any value\n  with other fields; on an ACTIVE or PAUSED experiment it must be the\n  only field in the request and may only be raised (an equal value is\n  accepted); on a COMPLETED or ARCHIVED experiment it is refused. People\n  already in the experiment keep their variant. The rule is checked again\n  on the experiment as stored when the change is written, so a start,\n  completion or raise that lands first is not overwritten.\n\n`status` is not changed by an update, for any role including superusers.\nA `status` equal to the current one is accepted and changes nothing, so an\nexperiment fetched with GET can be sent back. Any other value is refused\nwith 422; status changes through `POST /api/v1/experiments/{id}/start`,\n`/pause`, `/complete` or `/archive`. `status` still counts as a field\nsent, so on a PAUSED experiment `targeting_rules` must be sent without it.\n\n`schedule` is not applied here: a request that contains it, with any\nvalue including null, is refused with 422. Schedule an experiment with\n`PUT /api/v1/experiments/{experiment_id}/schedule`.\n\nReturns:\n    ExperimentResponse: The updated experiment\n\nRaises:\n    HTTPException 403: If the caller's role does not hold UPDATE on\n        experiments. This is checked before the experiment's state.\n    HTTPException 400: If the experiment's state does not allow the change\n        (the detail names the state): any change to a non-DRAFT experiment\n        by a non-superuser, other than targeting alone on a PAUSED one or\n        `coverage_percentage` alone on an ACTIVE or PAUSED one;\n        targeting outside DRAFT or PAUSED; targeting with other fields on\n        a PAUSED experiment; `coverage_percentage` on a COMPLETED or\n        ARCHIVED experiment, with other fields on an ACTIVE or PAUSED\n        one, or lower than the stored value there; variants, metrics,\n        `balance_within`, an analysis setting, `optimization_type` or the\n        decision criteria outside DRAFT\n    HTTPException 404: If the experiment doesn't exist\n    HTTPException 422: If `targeting_rules` is not a valid rule set,\n        `status` differs from the experiment's current status, the\n        request contains `schedule`, `metrics` is an empty list or repeats\n        a metric name, or a request sending `variants`,\n        `split_url_config` or `experiment_type` would leave a split URL\n        experiment whose `split_url_config` does not match its variants.\n        An empty or repeating `metrics` is refused before the\n        experiment's existence or its state is checked.\n        Also (#2415): a request sending `metrics` that leaves out or\n        renames the metric `variance_reduction_config.covariate_metric_id`\n        names (the config sent, else the stored one) while its method is\n        `cuped` or `cuped_plus`, at `[\"body\", \"metrics\"]` with the type\n        `covariate_metric_removed`; nothing is written.\n        Also (#1545): `visual_config: null` on a visual draft, and\n        `visual_config` on a draft with a scheduled start, at\n        `[\"body\", \"visual_config\"]`; and, at the field the rule is about,\n        a result in which page changes sit on the control or on an\n        experiment without `visual_config`, a goal's event_name is no\n        metric's, or a split URL experiment has `visual_config`.\n        Also (#2218), on a draft: a request sending `metrics` or\n        `optimization_type` whose result is a bandit experiment with a\n        metric guardrail.\n        Also (#2598), on a draft: a request sending the decision\n        criteria, `optimization_type` or `metrics` whose result is a\n        bandit with decision criteria, or criteria with an absolute\n        target above 1 and a conversion lead metric; at the criteria, or\n        at `[\"body\", \"optimization_type\"]` for a bandit sent without\n        them.\n\nA variant sent without `visual_changes` keeps the page changes stored\nfor the variant of the same name; `visual_changes: null` removes them.\n\nA request sending `metrics` keeps the CUPED covariate\n(`variance_reduction_config.covariate_metric_id`) on the new metric with\nexactly the same name. Under `none` or `winsorization`, one that leaves\nout or renames that metric stores `covariate_metric_id` as null.",
         "operationId": "update_experiment_api_v1_experiments__experiment_id__put",
         "parameters": [
           {
@@ -31145,7 +31709,7 @@
     },
     "/api/v1/experiments/{experiment_id}/clone": {
       "post": {
-        "description": "Clone an experiment.\n\nThis endpoint creates a new experiment that is a copy of an existing experiment.\nThe cloned experiment will:\n- Have a name prefixed with \"Copy of\", shortened to fit the 100-character\n  name limit when the source's name is long\n- Be in DRAFT status\n- Have the same variants, metrics, and configuration as the original\n- Have its CUPED covariate (`variance_reduction_config.covariate_metric_id`)\n  on its own copy of the metric the original's names\n- Have the current user as the owner\n\nThis is useful for creating variations of existing experiments or repeating\nsuccessful experiments with minor modifications.\n\nReturns:\n    ExperimentResponse: The newly created cloned experiment\n\nRaises:\n    HTTPException 403: If the caller's role does not hold READ and CREATE on experiments\n    HTTPException 404: If the source experiment doesn't exist\n    HTTPException 422: If the source's stored visual settings or page\n        changes (#1545), which the clone copies, are not valid",
+        "description": "Clone an experiment.\n\nThis endpoint creates a new experiment that is a copy of an existing experiment.\nThe cloned experiment will:\n- Have a name prefixed with \"Copy of\", shortened to fit the 100-character\n  name limit when the source's name is long\n- Be in DRAFT status\n- Have the same variants, metrics, and configuration as the original\n- Have its CUPED covariate (`variance_reduction_config.covariate_metric_id`)\n  on its own copy of the metric the original's names\n- Have the original's decision criteria (beta) and `optimization_type`\n  as stored; the request takes no body, so neither can be changed here\n- Have the current user as the owner\n\nThis is useful for creating variations of existing experiments or repeating\nsuccessful experiments with minor modifications.\n\nReturns:\n    ExperimentResponse: The newly created cloned experiment\n\nRaises:\n    HTTPException 403: If the caller's role does not hold READ and CREATE on experiments\n    HTTPException 404: If the source experiment doesn't exist\n    HTTPException 422: If the source's stored visual settings or page\n        changes (#1545), which the clone copies, are not valid",
         "operationId": "clone_experiment_api_v1_experiments__experiment_id__clone_post",
         "parameters": [
           {
@@ -33552,6 +34116,7 @@
             "schema": {
               "description": "ID of the user to get flags for",
               "maxLength": 255,
+              "minLength": 1,
               "title": "User Id",
               "type": "string"
             }
@@ -42741,7 +43306,7 @@
     },
     "/api/v1/tracking/assignments/{user_id}": {
       "get": {
-        "description": "Get all experiment assignments for a user.\n\nThis endpoint retrieves all experiment variants assigned to a specific user.\nBy default, it only returns assignments for active experiments.\n\n**Authentication**: Requires a valid API key in the X-API-Key header.\n\nReturns:\n    List[Dict[str, Any]]: List of assignment details for the user\n\nRaises:\n    HTTPException 401: If the API key is invalid\n    HTTPException 404: If user has no assignments",
+        "description": "Get all experiment assignments for a user.\n\nThis endpoint retrieves all experiment variants assigned to a specific user.\nBy default, it only returns assignments for active experiments.\n\n**Authentication**: Requires a valid API key in the X-API-Key header.\n\nReturns:\n    List[Dict[str, Any]]: List of assignment details for the user. An id\n    with no assignments answers [].\n\nRaises:\n    HTTPException 401: If the API key is invalid",
         "operationId": "get_user_assignments_api_v1_tracking_assignments__user_id__get",
         "parameters": [
           {
@@ -42751,6 +43316,7 @@
             "required": true,
             "schema": {
               "description": "ID of the user",
+              "minLength": 1,
               "title": "User Id",
               "type": "string"
             }

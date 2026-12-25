@@ -74,6 +74,7 @@ from backend.app.schemas.tracking import (
 )
 from backend.app.services.assignment_service import (
     LAZY_VARIANTS_WITHOUT_VISUAL_CHANGES,
+    WITHOUT_DECISION_COLUMNS,
     WITHOUT_VISUAL_CONFIG,
     AssignmentService,
 )
@@ -296,8 +297,8 @@ def _store_once(
 
 def _reread_without_visual_settings(db: Session, experiment: Experiment) -> None:
     """Read back an *experiment* a commit expired, as touching it would, but
-    without ``visual_config``, and so that its variants then load without
-    their ``visual_changes`` (#1545).
+    without ``visual_config`` or the decision columns (#2598), and so that its
+    variants then load without their ``visual_changes`` (#1545).
 
     A commit expires every column, and touching the expired object reloads
     each one, whatever the query that loaded it deferred. ``Session.get``
@@ -310,7 +311,11 @@ def _reread_without_visual_settings(db: Session, experiment: Experiment) -> None
     db.get(
         Experiment,
         state.identity,
-        options=[WITHOUT_VISUAL_CONFIG, LAZY_VARIANTS_WITHOUT_VISUAL_CHANGES],
+        options=[
+            WITHOUT_VISUAL_CONFIG,
+            *WITHOUT_DECISION_COLUMNS,
+            LAZY_VARIANTS_WITHOUT_VISUAL_CHANGES,
+        ],
         populate_existing=True,
     )
 
@@ -469,10 +474,15 @@ def assign_one(request: AssignmentRequest, db: Session) -> VariantAssignmentResp
     check_context(request.context)
 
     # Get experiment by key, whatever its status (the key is unique), without
-    # the visual columns (#1545), which no assignment reads.
+    # the visual columns (#1545) or the decision columns (#2598), which no
+    # assignment reads.
     experiment = (
         db.query(Experiment)
-        .options(WITHOUT_VISUAL_CONFIG, LAZY_VARIANTS_WITHOUT_VISUAL_CHANGES)
+        .options(
+            WITHOUT_VISUAL_CONFIG,
+            *WITHOUT_DECISION_COLUMNS,
+            LAZY_VARIANTS_WITHOUT_VISUAL_CHANGES,
+        )
         .filter(Experiment.key == request.experiment_key)
         .first()
     )
@@ -663,7 +673,11 @@ def _assign_users_in_batch(
 
         experiment = (
             db.query(Experiment)
-            .options(WITHOUT_VISUAL_CONFIG, LAZY_VARIANTS_WITHOUT_VISUAL_CHANGES)
+            .options(
+                WITHOUT_VISUAL_CONFIG,
+                *WITHOUT_DECISION_COLUMNS,
+                LAZY_VARIANTS_WITHOUT_VISUAL_CHANGES,
+            )
             .filter(
                 Experiment.key == request.experiment_key,
                 Experiment.status == ExperimentStatus.ACTIVE,
@@ -966,7 +980,7 @@ def track_one(request: EventRequest, db: Session) -> EventResponse:
     if request.experiment_key:
         experiment = (
             db.query(Experiment)
-            .options(WITHOUT_VISUAL_CONFIG)
+            .options(WITHOUT_VISUAL_CONFIG, *WITHOUT_DECISION_COLUMNS)
             .filter(Experiment.key == request.experiment_key)
             .first()
         )
@@ -1282,7 +1296,7 @@ def track_batch_one(request: EventBatchRequest, db: Session) -> EventBatchRespon
             if event_request.experiment_key:
                 experiment = (
                     db.query(Experiment)
-                    .options(WITHOUT_VISUAL_CONFIG)
+                    .options(WITHOUT_VISUAL_CONFIG, *WITHOUT_DECISION_COLUMNS)
                     .filter(Experiment.key == event_request.experiment_key)
                     .first()
                 )
@@ -1401,7 +1415,10 @@ def track_batch_one(request: EventBatchRequest, db: Session) -> EventBatchRespon
 
 
 @router.get(
-    "/assignments/{user_id}",
+    # ``:path``: the id is everything after ``/assignments/``, slashes included
+    # (``%2F`` is decoded before routing); ``min_length=1`` refuses the empty
+    # id the converter would otherwise take.
+    "/assignments/{user_id:path}",
     response_model=List[Dict[str, Any]],
     summary="Get user's experiment assignments",
     response_description="Returns all active experiment assignments for a user",
@@ -1409,7 +1426,9 @@ def track_batch_one(request: EventBatchRequest, db: Session) -> EventBatchRespon
 async def get_user_assignments(
     http_request: Request,
     user_id: Annotated[
-        str, Path(description="ID of the user"), storable_text_param("user_id")
+        str,
+        Path(min_length=1, description="ID of the user"),
+        storable_text_param("user_id"),
     ],
     db: Session = Depends(deps.get_db),
     api_key_info: Dict[str, Any] = Depends(deps.get_api_key),
@@ -1426,11 +1445,11 @@ async def get_user_assignments(
     **Authentication**: Requires a valid API key in the X-API-Key header.
 
     Returns:
-        List[Dict[str, Any]]: List of assignment details for the user
+        List[Dict[str, Any]]: List of assignment details for the user. An id
+        with no assignments answers [].
 
     Raises:
         HTTPException 401: If the API key is invalid
-        HTTPException 404: If user has no assignments
     """
     # Assignments are production's only (#2011).
     refuse_non_production(presented_environment(http_request))

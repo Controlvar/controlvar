@@ -1,0 +1,8 @@
+{
+  "lines": [
+    "F-1: BROKEN_REPRO: error without a helper FAIL entry",
+    "gate: 1 findings: 0 REPRODUCED, 0 NOT_REPRODUCED, 0 FLAKY, 1 BROKEN_REPRO, 0 NO_CANDIDATE"
+  ],
+  "lint": false,
+  "hook": null
+}

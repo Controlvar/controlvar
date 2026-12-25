@@ -311,8 +311,10 @@ export function SafetyDashboard() {
             Rollbacks this session
           </h2>
           <RollbackHistoryTable rollbacks={rollbacks} />
+          {/* The list is this page's state: it starts empty each time the page is opened. */}
           <p data-testid="rollback-history-automatic-note" className="mt-2 text-xs text-slate-500">
-            Automatic rollbacks are not listed here. Find them in the Audit Log under Safety
+            Only rollbacks made on this page since it was opened are listed here: not automatic
+            ones, and not those made on a flag&apos;s page. Find them in the Audit Log under Safety
             rollback.
           </p>
         </section>

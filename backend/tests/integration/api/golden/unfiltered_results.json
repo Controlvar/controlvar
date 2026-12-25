@@ -5,7 +5,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.24.0",
+    "engine_version": "1.26.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -363,6 +363,8 @@
      "upper": 1.0,
      "width": 2.0
     },
+    "control_variant_id": "19330000-0000-4000-8000-000000000011",
+    "control_variant_name": "control",
     "evidence_trajectory": [
      {
       "always_valid_p_value": 0.9833780677,
@@ -388,6 +390,8 @@
      "lambda_ratio": 1.016902891
     },
     "recommended_action": "continue",
+    "treatment_variant_id": "19330000-0000-4000-8000-000000000012",
+    "treatment_variant_name": "treatment",
     "winsorization": null
    },
    "srm": {
@@ -406,6 +410,7 @@
    "start_date": "2026-11-01T00:00:00",
    "status": "active",
    "summary": {
+    "decision": null,
     "duration_days": 15,
     "has_winner": false,
     "recommendation": "CONTINUE_TESTING",
@@ -421,7 +426,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.24.0",
+    "engine_version": "1.26.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -858,6 +863,8 @@
      "upper": 1.0,
      "width": 2.0
     },
+    "control_variant_id": "19330000-0000-4000-8000-000000000011",
+    "control_variant_name": "control",
     "evidence_trajectory": [
      {
       "always_valid_p_value": 0.9833780677,
@@ -883,6 +890,8 @@
      "lambda_ratio": 1.016902891
     },
     "recommended_action": "continue",
+    "treatment_variant_id": "19330000-0000-4000-8000-000000000012",
+    "treatment_variant_name": "treatment",
     "winsorization": null
    },
    "srm": {
@@ -901,6 +910,7 @@
    "start_date": "2026-11-01T00:00:00",
    "status": "active",
    "summary": {
+    "decision": null,
     "duration_days": 15,
     "has_winner": false,
     "recommendation": "CONTINUE_TESTING",
@@ -916,7 +926,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.24.0",
+    "engine_version": "1.26.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -1274,6 +1284,8 @@
      "upper": 1.0,
      "width": 2.0
     },
+    "control_variant_id": "19330000-0000-4000-8000-000000000011",
+    "control_variant_name": "control",
     "evidence_trajectory": [
      {
       "always_valid_p_value": 0.9833780677,
@@ -1299,6 +1311,8 @@
      "lambda_ratio": 1.016902891
     },
     "recommended_action": "continue",
+    "treatment_variant_id": "19330000-0000-4000-8000-000000000012",
+    "treatment_variant_name": "treatment",
     "winsorization": null
    },
    "srm": {
@@ -1317,6 +1331,7 @@
    "start_date": "2026-11-01T00:00:00",
    "status": "active",
    "summary": {
+    "decision": null,
     "duration_days": 15,
     "has_winner": false,
     "recommendation": "CONTINUE_TESTING",
@@ -1332,7 +1347,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.24.0",
+    "engine_version": "1.26.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -1690,6 +1705,8 @@
      "upper": 1.0,
      "width": 2.0
     },
+    "control_variant_id": "19330000-0000-4000-8000-000000000011",
+    "control_variant_name": "control",
     "evidence_trajectory": [
      {
       "always_valid_p_value": 0.9833780677,
@@ -1715,6 +1732,8 @@
      "lambda_ratio": 1.016902891
     },
     "recommended_action": "continue",
+    "treatment_variant_id": "19330000-0000-4000-8000-000000000012",
+    "treatment_variant_name": "treatment",
     "winsorization": null
    },
    "srm": {
@@ -1733,6 +1752,7 @@
    "start_date": "2026-11-01T00:00:00",
    "status": "active",
    "summary": {
+    "decision": null,
     "duration_days": 15,
     "has_winner": false,
     "recommendation": "CONTINUE_TESTING",
@@ -1747,7 +1767,7 @@
    "analysis": "proportion",
    "decision": "CONTINUE",
    "decision_reason": null,
-   "engine_version": "1.24.0",
+   "engine_version": "1.26.0",
    "is_enabled": true,
    "metric_id": "19330000-0000-4000-8000-000000000021",
    "n_samples": 100000,
@@ -1789,7 +1809,7 @@
     "analysis": "proportion",
     "decision": "CONTINUE",
     "decision_reason": null,
-    "engine_version": "1.24.0",
+    "engine_version": "1.26.0",
     "is_enabled": true,
     "metric_id": "19330000-0000-4000-8000-000000000021",
     "n_samples": 100000,
@@ -2147,6 +2167,8 @@
      "upper": 1.0,
      "width": 2.0
     },
+    "control_variant_id": "19330000-0000-4000-8000-000000000011",
+    "control_variant_name": "control",
     "evidence_trajectory": [
      {
       "always_valid_p_value": 0.9833780677,
@@ -2172,6 +2194,8 @@
      "lambda_ratio": 1.016902891
     },
     "recommended_action": "continue",
+    "treatment_variant_id": "19330000-0000-4000-8000-000000000012",
+    "treatment_variant_name": "treatment",
     "winsorization": null
    },
    "srm": {
@@ -2190,6 +2214,7 @@
    "start_date": "2026-11-01T00:00:00",
    "status": "active",
    "summary": {
+    "decision": null,
     "duration_days": 15,
     "has_winner": false,
     "recommendation": "CONTINUE_TESTING",
@@ -2212,6 +2237,8 @@
     "upper": 1.0,
     "width": 2.0
    },
+   "control_variant_id": "19330000-0000-4000-8000-000000000011",
+   "control_variant_name": "control",
    "evidence_trajectory": [
     {
      "always_valid_p_value": 0.9833780677,
@@ -2237,8 +2264,10 @@
     "lambda_ratio": 1.016902891
    },
    "recommended_action": "continue",
+   "treatment_variant_id": "19330000-0000-4000-8000-000000000012",
+   "treatment_variant_name": "treatment",
    "winsorization": null
   }
  },
- "engine_version": "1.24.0"
+ "engine_version": "1.26.0"
 }

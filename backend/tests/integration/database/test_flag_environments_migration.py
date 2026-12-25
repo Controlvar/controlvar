@@ -129,7 +129,13 @@ pytestmark = [pytest.mark.integration]
 #: This revision, and the core revision it extends (0.48.0's core head).
 REVISION = "t2011_flag_environments"
 PREVIOUS_CORE_HEAD = "t449_identity_aliases"
-#: The core head of this tree: ``t2213_metric_library`` (#2213), whose downgrade
+#: The core head of this tree: ``t2599_metric_kinds`` (#2599), whose
+#: downgrade drops ``experiments.activation_event_name`` and four columns of
+#: each of ``metrics`` and ``library_metrics``, after
+#: ``t2598_decision_criteria`` (#2598), whose downgrade drops
+#: ``experiments.decision_criteria`` and
+#: ``experiments.decision_record``, after ``t2213_metric_library`` (#2213),
+#: whose downgrade
 #: drops ``metrics.library_metric_id`` and ``library_metrics``, after
 #: ``t2217_alert_hooks`` (#2217), whose downgrade
 #: drops ``alert_hooks``, after ``t2218_guardrails`` (#2218), whose downgrade
@@ -143,7 +149,7 @@ PREVIOUS_CORE_HEAD = "t449_identity_aliases"
 #: drops ``metrics.conversion_window_hours``, after ``t2012_flag_split``
 #: (#2012), the revision after this one, whose downgrade drops
 #: ``feature_flags.split`` and ``flag_environment_settings.split``.
-CORE_HEAD = "t2213_metric_library"
+CORE_HEAD = "t2599_metric_kinds"
 MODULES_HEAD = tree_profiles.MODULES_HEAD
 #: The core revisions after this one, which the previous release does not have
 #: either, and the side table's columns they add: this file compares what this

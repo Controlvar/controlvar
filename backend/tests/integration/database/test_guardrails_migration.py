@@ -111,7 +111,7 @@ REVISION = "t2218_guardrails"
 #: this line.
 PARENT = "t1932_experiment_coverage"
 #: The core head of this tree.
-CORE_HEAD = "t2213_metric_library"
+CORE_HEAD = "t2599_metric_kinds"
 MODULES_HEAD = tree_profiles.MODULES_HEAD
 #: 0.51.0's entry in the lock map: its start heads, the previous release's,
 #: and the revisions one run of it applies.

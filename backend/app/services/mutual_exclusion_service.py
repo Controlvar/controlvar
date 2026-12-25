@@ -12,7 +12,7 @@ from typing import List, Optional, Sequence
 from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from backend.app.models.assignment import Assignment
 from backend.app.models.experiment import Experiment, ExperimentStatus
@@ -31,6 +31,18 @@ _UNIQUE_VIOLATION = "23505"
 #: the same in every schema. It compares names exactly: "Checkout" and
 #: "checkout" are two names.
 NAME_UNIQUE_CONSTRAINT = "mutual_exclusion_groups_name_key"
+
+#: An experiment's decision criteria and its recorded decision (#2598), and
+#: its activation event (#2599), left out of the experiment rows an assignment
+#: loads here to place a new user in a group, as
+#: ``assignment_service.WITHOUT_DECISION_COLUMNS`` leaves them out of the rest
+#: of the assignment and tracking paths (the same options, written out again:
+#: that module imports this one).
+_WITHOUT_DECISION_COLUMNS = (
+    defer(Experiment.decision_criteria, raiseload=True),
+    defer(Experiment.decision_record, raiseload=True),
+    defer(Experiment.activation_event_name, raiseload=True),
+)
 
 
 def group_name_taken_detail(name: str) -> str:
@@ -250,9 +262,11 @@ class MutualExclusionService:
         )
 
     def get_active_group_experiments(self, group_id: UUID) -> List[Experiment]:
-        """Get active experiments in a mutual exclusion group."""
+        """Get active experiments in a mutual exclusion group, without their
+        decision columns (#2598): an assignment reads their ids only."""
         return (
             self.db.query(Experiment)
+            .options(*_WITHOUT_DECISION_COLUMNS)
             .filter(
                 Experiment.mutual_exclusion_group_id == group_id,
                 Experiment.status == ExperimentStatus.ACTIVE,
@@ -322,9 +336,13 @@ class MutualExclusionService:
     def get_user_experiment_group(
         self, experiment_id: UUID
     ) -> Optional[MutualExclusionGroup]:
-        """Get the mutual exclusion group for an experiment, if any."""
+        """Get the mutual exclusion group for an experiment, if any. The
+        experiment is read without its decision columns (#2598)."""
         experiment = (
-            self.db.query(Experiment).filter(Experiment.id == experiment_id).first()
+            self.db.query(Experiment)
+            .options(*_WITHOUT_DECISION_COLUMNS)
+            .filter(Experiment.id == experiment_id)
+            .first()
         )
         if not experiment or not experiment.mutual_exclusion_group_id:
             return None

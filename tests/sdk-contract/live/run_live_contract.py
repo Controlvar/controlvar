@@ -48,7 +48,8 @@ Then, also once, the seed's two multi-way flags (#2012, ``multiway (server)``):
 the evaluate route answers the three users of ``CONTRACT_MULTIWAY_USERS`` three
 distinct values, each the one the seed picked the user for, and a user with
 ``{"plan": "pro"}`` the rule's own value; ``/feature-flags/user/{id}`` answers
-both flags with booleans. The seed's ``multiway_users()`` picks the three users
+both flags with booleans, also for a user id holding "/" sent percent-encoded,
+which ``/tracking/assignments/{id}`` answers too. The seed's ``multiway_users()`` picks the three users
 with the server's own split function, one per value of the split.
 
 After the SDKs, each SDK with a local-evaluation mode (``LOCAL_MANIFEST``) runs
@@ -304,6 +305,9 @@ RULE_VALUE = "pro-copy"
 MULTIWAY_USERS_ENV = "CONTRACT_MULTIWAY_USERS"
 #: The user the server row asks the rule value flag about, with plan=pro.
 RULE_USER = "contract-rule-user"
+#: A user id holding "/", sent percent-encoded as the SDKs send it; the
+#: server decodes %2F before routing, so this is the real server's check.
+SLASH_USER = "team/contract-slash-user"
 
 
 @functools.cache
@@ -778,7 +782,9 @@ def check_multiway(api_url: str, key: str, users: dict[str, str]) -> tuple[str, 
     so as many distinct values as users, and a user with ``plan`` equals
     ``pro`` the rule's own value. ``/feature-flags/user/{id}`` stays boolean:
     the split flag ``true`` for each user, the rule flag ``true`` with plan=pro
-    and ``false`` without.
+    and ``false`` without. A user id holding "/" (:data:`SLASH_USER`) is
+    answered there the same way, and ``/tracking/assignments/{id}`` answers it
+    200 with a list.
     """
     evaluate = f"/api/v1/feature-flags/evaluate/{urllib.parse.quote(MULTIWAY_FLAG_KEY, safe='')}"
     problems: list[str] = []
@@ -806,6 +812,7 @@ def check_multiway(api_url: str, key: str, users: dict[str, str]) -> tuple[str, 
         )
     bulk = [(user, None, {MULTIWAY_FLAG_KEY: True, RULE_VALUE_FLAG_KEY: False}) for user in users]
     bulk.append((RULE_USER, {"plan": "pro"}, {RULE_VALUE_FLAG_KEY: True}))
+    bulk.append((SLASH_USER, None, {MULTIWAY_FLAG_KEY: True, RULE_VALUE_FLAG_KEY: False}))
     for user, context, wanted in bulk:
         path = f"/api/v1/feature-flags/user/{urllib.parse.quote(user, safe='')}"
         status, flags = _api_key_get(api_url, key, path, _context(context))
@@ -817,13 +824,18 @@ def check_multiway(api_url: str, key: str, users: dict[str, str]) -> tuple[str, 
                     f"/feature-flags/user/{user} answered {flag!r}: {got!r}"
                     f" (expected {json.dumps(expected)}, a boolean)"
                 )
+    path = f"/api/v1/tracking/assignments/{urllib.parse.quote(SLASH_USER, safe='')}"
+    status, rows = _api_key_get(api_url, key, path, {})
+    if status != 200 or not isinstance(rows, list):
+        problems.append(f"/tracking/assignments/{SLASH_USER} answered HTTP {status} (expected 200 and a list)")
     if problems:
         return "FAIL", "; ".join(problems)
     shown = ", ".join(f"{user} {value!r}" for user, value in served.items())
     return (
         "PASS",
         f"{len(users)} users, {distinct} distinct values ({shown}); the rule's own value {RULE_VALUE!r} for"
-        " plan=pro; /feature-flags/user answers booleans",
+        f" plan=pro; /feature-flags/user answers booleans, also for {SLASH_USER!r}, and"
+        " /tracking/assignments answers it",
     )
 
 

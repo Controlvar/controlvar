@@ -44,9 +44,10 @@ On `/tracking/track`, `/tracking/batch` and `/tracking/events` an event's `metad
 ([Event limits](api/endpoints.md#track-event)): over either limit, `/track` and `/events` answer
 422 and `/batch` reports the entry in `errors`.
 
-An assign call for a user who is not eligible (global holdout, mutual exclusion group or targeting
-rules) still answers 200 with the control variant, `assigned: false` and `reason` set to `holdout`,
-`mutual_exclusion` or `targeting`; nothing is recorded for that user. An experiment that is not
+An assign call for a user who is not eligible (global holdout, mutual exclusion group, targeting
+rules or traffic coverage) still answers 200 with the control variant, `assigned: false` and
+`reason` set to `holdout`, `mutual_exclusion`, `targeting` or `coverage`; nothing is recorded for
+that user. An experiment that is not
 ACTIVE answers every user the same way, with `reason` set to its status (`draft`, `paused`,
 `completed` or `archived`). Otherwise `assigned` is `true`,
 `reason` is `assigned`, and every call, sticky ones included, records that the user saw the experiment.
@@ -460,8 +461,8 @@ Highlights:
 
 The SDK uses API key authentication, separate from user JWT tokens. API keys are intended for server-side and client-side SDK use.
 
-**Obtaining an API key**: any signed-in user can create one for themselves with `POST /api/v1/api-keys`;
-superusers can also use **Admin → API Keys** in the dashboard.
+**Obtaining an API key**: any signed-in user can create one for themselves on **Your API keys** in
+the dashboard or with `POST /api/v1/api-keys`; superusers also have **Admin → API Keys**.
 
 The API key is passed as `X-API-Key: your-api-key` in all SDK requests.
 
