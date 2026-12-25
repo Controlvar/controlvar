@@ -233,6 +233,53 @@ describe('FlagSafetyConfig', () => {
     expect(screen.queryByTestId('safety-config-rollback-error')).not.toBeInTheDocument();
   });
 
+  describe('the Comparison select (#2614)', () => {
+    it('shows labels, offers the same stored values, and keeps room for the longest label', async () => {
+      install(config());
+      render(<FlagSafetyConfig flagId="flag-1" canEdit />);
+      const select = (await screen.findByTestId('safety-config-error_rate-comparison')) as HTMLSelectElement;
+      expect(Array.from(select.options).map((o) => [o.value, o.text])).toEqual([
+        ['greater_than', 'greater than'],
+        ['less_than', 'less than'],
+        ['equal_to', 'equal to'],
+      ]);
+      expect(select.selectedOptions[0].text).toBe('greater than');
+      // The third column (Comparison) is never narrower than 10rem: at 1440 px it was 121 px and
+      // cut "greater_than" to "greater_tha".
+      expect(screen.getByTestId('safety-config-grid-error_rate').className).toContain('minmax(10rem,1fr)');
+    });
+
+    it.each([
+      ['less_than', 'less than'],
+      ['equal_to', 'equal to'],
+    ])('choosing the option for %s ("%s") saves the stored value, as before', async (stored, label) => {
+      install(config());
+      render(<FlagSafetyConfig flagId="flag-1" canEdit />);
+      const select = (await screen.findByTestId('safety-config-error_rate-comparison')) as HTMLSelectElement;
+      fireEvent.change(select, { target: { value: stored } });
+      expect(select.selectedOptions[0].text).toBe(label);
+      fireEvent.click(screen.getByTestId('safety-config-save'));
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      expect(postBody().metrics).toEqual({
+        error_rate: { warning_threshold: 0.02, critical_threshold: 0.05, comparison_type: stored },
+      });
+    });
+
+    it('a stored value the page has no label for is shown as stored, and kept on save', async () => {
+      const odd = { warning_threshold: 0.02, critical_threshold: 0.05, comparison_type: 'not_equal' };
+      install(config({ metrics: { error_rate: odd } }));
+      render(<FlagSafetyConfig flagId="flag-1" canEdit />);
+      const select = (await screen.findByTestId('safety-config-error_rate-comparison')) as HTMLSelectElement;
+      expect(select.selectedOptions[0]).toHaveProperty('text', 'not_equal');
+      change('safety-config-error_rate-critical', '0.09');
+      fireEvent.click(screen.getByTestId('safety-config-save'));
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      expect((postBody().metrics as Record<string, { comparison_type: string }>).error_rate.comparison_type).toBe(
+        'not_equal',
+      );
+    });
+  });
+
   it('shows a failed load with a way to try again', async () => {
     mockedApiFetch.mockRejectedValueOnce(new ApiError({ status: 500, detail: 'down' }));
     render(<FlagSafetyConfig flagId="flag-1" canEdit />);

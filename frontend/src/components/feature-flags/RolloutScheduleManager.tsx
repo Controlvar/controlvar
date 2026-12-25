@@ -581,6 +581,13 @@ interface StageFieldsProps {
   offerMetric?: boolean;
 }
 
+/**
+ * The "Stage N starts" field spans both columns of the stage form, so the select
+ * is as wide as its longest option ("When you advance it (manual)"), not half a
+ * column that cut it to "When you advance i" (#2614).
+ */
+export const TRIGGER_FIELD = 'sm:col-span-2';
+
 function StageFields({ idPrefix, position, draft, invalid, disabled, onChange, zone, offerMetric = false }: StageFieldsProps) {
   const nameId = `${idPrefix}-name`;
   const targetId = `${idPrefix}-target`;
@@ -639,7 +646,7 @@ function StageFields({ idPrefix, position, draft, invalid, disabled, onChange, z
           </p>
         )}
       </div>
-      <div>
+      <div className={TRIGGER_FIELD}>
         <label htmlFor={triggerId} className="block text-sm font-medium text-slate-700">
           Stage {position} starts
         </label>
@@ -798,6 +805,18 @@ export interface RolloutScheduleManagerProps {
 
 const BUTTON =
   'px-3 py-1.5 rounded-md text-sm font-medium border transition-colors disabled:opacity-50 disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:cursor-not-allowed';
+/**
+ * A stored stage's row (#2614): the same line at every width and in every
+ * state. The name takes what is left and wraps inside itself; the target and
+ * the status have fixed widths, so the percentages line up from one row to the
+ * next whether or not a row carries a button. A grid, not a flex line: the name
+ * column is `minmax(0,1fr)`, so it adds nothing to the page's minimum width (a
+ * flex line counted its longest word and pushed the flag page to 342 px at 320).
+ */
+export const STAGE_LINE = 'grid grid-cols-[minmax(0,1fr)_3rem_6rem] items-start gap-x-3';
+export const STAGE_TARGET = 'text-right tabular-nums text-slate-700';
+export const STAGE_STATUS_CELL = 'min-w-0';
+
 const SECONDARY = `${BUTTON} bg-white text-slate-700 border-slate-300 hover:bg-slate-50`;
 const PRIMARY = `${BUTTON} bg-blue-600 text-white border-blue-600 hover:bg-blue-700`;
 const DANGER = `${BUTTON} bg-white text-red-700 border-red-300 hover:bg-red-50`;
@@ -1277,34 +1296,39 @@ export function RolloutScheduleManager({
             {stored.map((stage, index) => {
               const advanceHere = advance && advance.stage.id === stage.id ? advance : null;
               return (
-                <li
-                  key={stage.id}
-                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm"
-                  data-testid="rollout-stage"
-                >
-                  <div className="min-w-0 flex-1 basis-48">
-                    <span className="text-slate-800">{stage.name}</span>
-                    <span className="text-xs text-slate-500 ml-2">
-                      {TRIGGER_LABELS[stage.trigger_type] ?? stage.trigger_type}
-                      {stage.start_date ? ` · ${formatDateTime(stage.start_date)}` : ''}
+                <li key={stage.id} className="text-sm" data-testid="rollout-stage">
+                  {/* One line layout for every row: the name takes what is left, the target and the
+                      status have fixed widths, so the percentages line up whatever a row carries. The
+                      advance button sits on its own line below, never in the line (#2614). */}
+                  <div className={STAGE_LINE} data-testid="rollout-stage-line">
+                    <div className="min-w-0">
+                      <span className="text-slate-800">{stage.name}</span>
+                      <span className="text-xs text-slate-500 ml-2">
+                        {TRIGGER_LABELS[stage.trigger_type] ?? stage.trigger_type}
+                        {stage.start_date ? ` · ${formatDateTime(stage.start_date)}` : ''}
+                      </span>
+                      {stage.trigger_type === 'metric_based' &&
+                        (stage.status === 'pending' || stage.status === 'in_progress') && (
+                          <p className="text-xs text-slate-700" data-testid="rollout-stage-waits">
+                            {waitsForLine(storedGuardrails, status === 'active')}
+                          </p>
+                        )}
+                    </div>
+                    <span className={STAGE_TARGET} data-testid="rollout-stage-target">
+                      {stage.target_percentage}%
                     </span>
-                    {stage.trigger_type === 'metric_based' &&
-                      (stage.status === 'pending' || stage.status === 'in_progress') && (
-                        <p className="text-xs text-slate-700" data-testid="rollout-stage-waits">
-                          {waitsForLine(storedGuardrails, status === 'active')}
-                        </p>
-                      )}
+                    <span className={STAGE_STATUS_CELL} data-testid="rollout-stage-status">
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                          STAGE_STATUS_COLORS[stage.status] ?? 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {humanize(stage.status)}
+                      </span>
+                    </span>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="tabular-nums text-slate-700">{stage.target_percentage}%</span>
-                    <span
-                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${
-                        STAGE_STATUS_COLORS[stage.status] ?? 'bg-slate-100 text-slate-600'
-                      }`}
-                    >
-                      {humanize(stage.status)}
-                    </span>
-                    {advanceHere && (
+                  {advanceHere && (
+                    <div className="mt-1 flex justify-end">
                       <button
                         ref={advanceButton}
                         type="button"
@@ -1320,8 +1344,8 @@ export function RolloutScheduleManager({
                       >
                         {advanceHere.kind === 'start' ? 'Start stage' : 'Complete stage'}
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </li>
               );
             })}
