@@ -41,6 +41,7 @@ import { FORBIDDEN_MESSAGE, editErrorMessage } from '@/components/admin/users/Ed
 import { OVERRIDE_ERROR_COPY, overrideErrorCopy } from '@/components/experiments/BanditWeightsOverride';
 import { createKeyErrorMessage } from '@/components/admin/api-keys/keyEnvironment';
 import { UNARCHIVE_ERROR_COPY, unarchiveErrorMessage } from '@/utils/experimentUnarchive';
+import { DECISION_ERROR_COPY, decisionErrorCopy } from '@/components/results/ResultsDashboard/RecordDecisionPanel';
 
 const mockFetch = jest.fn();
 global.fetch = mockFetch;
@@ -108,6 +109,8 @@ const MAPS: Array<[string, (err: unknown) => string]> = [
   ['createKeyErrorMessage', (e) => createKeyErrorMessage(e, 'fallback')],
   // #2278: Unarchive on an archived experiment's page.
   ['unarchiveErrorMessage', unarchiveErrorMessage],
+  // #2598: "Record a decision" on the results page.
+  ['decisionErrorCopy', decisionErrorCopy],
 ];
 
 beforeEach(() => {
@@ -163,6 +166,7 @@ describe('a role refusal (control): the same maps keep their own copy', () => {
     expect(editErrorMessage(err)).toBe(FORBIDDEN_MESSAGE);
     expect(overrideErrorCopy(err)).toBe(OVERRIDE_ERROR_COPY[403]);
     expect(unarchiveErrorMessage(err)).toBe(UNARCHIVE_ERROR_COPY[403]);
+    expect(decisionErrorCopy(err)).toBe(DECISION_ERROR_COPY[403]);
   });
 
   it('is not a demo refusal on another status, even with the code', async () => {

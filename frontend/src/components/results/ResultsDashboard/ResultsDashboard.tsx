@@ -45,6 +45,7 @@ import { ExperimentSummary } from './ExperimentSummary';
 import { SrmNotice } from './SrmNotice';
 import { ConversionWindowNotices } from './ConversionWindowNotice';
 import { ResultsRefresh } from './ResultsRefresh';
+import { RecordDecisionPanel } from './RecordDecisionPanel';
 import { BayesianPanel } from '@/components/results/Bayesian/BayesianPanel';
 import { SampleSizeMeter } from './SampleSizeMeter';
 import { ConversionChart } from '@/components/results/Visualizations/ConversionChart';
@@ -925,6 +926,7 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
           />
           <SrmNotice srm={results.srm} metrics={results.metrics} />
           <ConversionWindowNotices results={results} />
+          <RecordDecisionPanel experimentId={experimentId} results={results} />
         </>
       )}
 
