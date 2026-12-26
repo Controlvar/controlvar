@@ -573,11 +573,11 @@ jobs:
   # The same sequence as `make core-build` / `make full-build`; the step that
   # failed is named in the last line of the log.
   #
-  # The core profile runs in four jobs, `core-build (shard N)`, each
-  # `scripts/core_build.sh --profile core --shard N/4`: the unit and
-  # integration sessions are cut into four slices (a test is in slice N when
-  # sha256(its node id) % 4 == N-1, backend/tests/shard.py), shard 1 also runs
-  # every other step, and shards 2-4 run copy, strip and import before their
+  # The core profile runs in five jobs, `core-build (shard N)`, each
+  # `scripts/core_build.sh --profile core --shard N/5`: the unit and
+  # integration sessions are cut into five slices (a test is in slice N when
+  # sha256(its node id) % 5 == N-1, backend/tests/shard.py), shard 1 also runs
+  # every other step, and shards 2-5 run copy, strip and import before their
   # slices, so every shard checks that its tree cannot import `modules`. The
   # required check `core-build` is the summary job after them. `full-build`
   # is one job, reporting under its id. The environment and the Postgres
@@ -594,12 +594,13 @@ jobs:
   # on 2026-11-25: of its script, the unit session 38-42%, integration
   # 54-59%, smoke 2-3%, the other ten steps under 1.2 minutes together.
   # Runners differ up to 1.6x in speed for the same commit, and the time
-  # grows about 2-3 minutes a day. A shard is about a quarter of the two
-  # sessions plus its setup, and shard 1 also 3-5 minutes of other steps: the
-  # intent is 30-55 minutes a shard, to be replaced here by the shards'
-  # measured times. The limit is 75; a shard that takes over 60 minutes means
-  # a fifth shard in the matrix, not a higher limit. full-build takes a few
-  # minutes and keeps 180.
+  # grows about 2-3 minutes a day. A shard is about a fifth of the two
+  # sessions plus its setup, and shard 1 also 3-5 minutes of other steps. With
+  # four shards, four passing runs on 2026-12-26 each had a shard over 60
+  # minutes (61.4, 61.0, 66.0 and 67.9; the slowest run's shards took 54.4,
+  # 43.0, 67.9 and 48.4), so the matrix went to five (#2126). The limit is
+  # 75; a shard that takes over 60 minutes means another shard in the
+  # matrix, not a higher limit. full-build takes a few minutes and keeps 180.
   core-build-shard:
     name: core-build (shard ${{ matrix.shard }})
     needs: changes
@@ -614,7 +615,7 @@ jobs:
         # The one hand-typed list. The total is `strategy.job-total`, never
         # typed: a repeated or missing number leaves a shard number with no
         # report, and the summary refuses that.
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     services:
       postgres:
         image: postgres:16
