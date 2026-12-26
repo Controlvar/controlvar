@@ -59,6 +59,10 @@ _ACTIONS = {
     "archive": (FlagVerb.ARCHIVE, ActionType.FEATURE_FLAG_UPDATE),
 }
 
+#: The error of an id that is not a UUID, told apart from "Feature flag not
+#: found", the error of a UUID that matches no flag.
+NOT_A_FLAG_ID = "Not a valid feature flag id"
+
 router = APIRouter(route_class=OffLoopRoute)
 
 
@@ -116,8 +120,22 @@ async def bulk_toggle_flags(
     protected = protected_environments(db)
 
     for flag_id_str in request.flag_ids:
+        # No flag id reaches a query as text: one refused statement ends the
+        # transaction for every flag.
         try:
-            flag = db.query(FeatureFlag).filter(FeatureFlag.id == flag_id_str).first()
+            flag_id = UUID(flag_id_str)
+        except ValueError:
+            results.append(
+                BulkToggleResult(
+                    flag_id=flag_id_str,
+                    flag_key="unknown",
+                    success=False,
+                    error=NOT_A_FLAG_ID,
+                )
+            )
+            continue
+        try:
+            flag = db.query(FeatureFlag).filter(FeatureFlag.id == flag_id).first()
             if not flag:
                 results.append(
                     BulkToggleResult(
@@ -218,7 +236,7 @@ async def bulk_toggle_flags(
             # ID; the per-flag result carries a fixed sentence with that ID.
             logger.error(
                 "Bulk toggle of flag %s failed (%s)",
-                flag_id_str,
+                flag_id,
                 type(e).__name__,
             )
             results.append(

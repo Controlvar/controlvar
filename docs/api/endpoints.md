@@ -2658,6 +2658,9 @@ ADMIN and ANALYST, and in the full profile anyone whose custom role or direct gr
 entries on the list, user, stream and history routes. See
 [Permissions](audit-logging.md#permissions).
 
+In a bulk toggle, an id that is not a UUID is a failed result with `flag_key` "unknown" and the
+error "Not a valid feature flag id", and every other id in the list gets its own result.
+
 ---
 
 ### Safety Monitoring

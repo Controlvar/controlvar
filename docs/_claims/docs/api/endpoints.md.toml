@@ -6224,3 +6224,11 @@ by = ["test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_
 [[unit]]
 text = "500 when the decision cannot be saved with its audit entry, and then nothing is changed."
 by = ["test:backend/tests/integration/api/test_flag_approval_requests.py::test_an_approval_whose_entry_is_refused_applies_nothing"]
+
+[[unit]]
+text = "In a bulk toggle, an id that is not a UUID is a failed result with flag_key \"unknown\" and the error \"Not a valid feature flag id\", and every other id in the list gets its own result."
+by = [
+    "test:backend/tests/integration/api/test_bulk_toggle_api.py::TestBulkToggleIdsThatAreNotUuids::test_a_mixed_list_reports_each_id_and_saves_the_rest",
+    "test:backend/tests/integration/api/test_bulk_toggle_api.py::TestBulkToggleIdsThatAreNotUuids::test_a_flag_after_an_id_that_is_not_a_uuid_is_changed",
+    "test:backend/tests/integration/api/test_bulk_toggle_api.py::TestBulkToggleIdsThatAreNotUuids::test_an_id_that_names_no_flag_fails_alone",
+]

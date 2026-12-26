@@ -2701,3 +2701,12 @@ by = [
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
     "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
 ]
+
+[[unit]]
+text = "POST /api/v1/feature-flags/bulk-toggle | #2504 | For a caller the route admits, a list holding an id that is not a UUID could answer 500 with nothing saved, or report the flags after that id as failed although nothing was wrong with them. Now that id is a failed result with flag_key \"unknown\" and the error \"Not a valid feature flag id\", and every other id gets its own result. The OpenAPI document does not change."
+by = [
+    "test:backend/tests/integration/api/test_bulk_toggle_api.py::TestBulkToggleIdsThatAreNotUuids::test_a_mixed_list_reports_each_id_and_saves_the_rest",
+    "test:backend/tests/integration/api/test_bulk_toggle_api.py::TestBulkToggleIdsThatAreNotUuids::test_a_flag_after_an_id_that_is_not_a_uuid_is_changed",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_core_api_matches_stable_snapshot",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+]
