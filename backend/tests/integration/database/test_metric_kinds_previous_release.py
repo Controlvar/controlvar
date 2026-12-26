@@ -1,8 +1,13 @@
 """The release before #2599's metrics meets their rows (#2599).
 
 For metrics set up in 0.54.0, an older release shows them as zero, never an
-error, and decides nothing from them. This file holds the release before to
-that, in two rehearsals.
+error, and its ``recommendation`` never says to ship or keep from them. If
+Bayesian analysis is on, that release's Bayesian ``decision`` can still read
+``STOP_WINNER`` from those zeros when the arms differ in size (with the
+default prior, when an arm has under 3% of the users), as it can for any
+experiment before its first conversion. This file holds the release before
+to the first sentence, in two rehearsals with a 50/50 split; the second
+sentence's safe side is ``test_bayesian_zero_counts.py``'s.
 
 This tree writes, through its own API in a copy (``tree_profiles``), an
 experiment with a conversion metric with a delay (primary), a retention
@@ -31,10 +36,12 @@ without its delay.
 The second rehearsal sets up, through this tree's API, experiments whose lead
 metric has a delay, with decision criteria (a relative target, or none) and
 Bayesian analysis, on a fixed horizon and with sequential testing, left active
-or completed. The release before reads each lead with variants and zero in
-every arm, and never answers ``SHIP_VARIANT`` or ``KEEP_CONTROL`` (in the
-recommendation or the decision) or a Bayesian ``STOP_*``. An absolute target
-and a ROPE, which zero against zero meets, are refused by this tree; were
+or completed, each with a 50/50 split and the default Bayesian prior. The
+release before reads each lead with variants and zero in every arm, and
+never answers ``SHIP_VARIANT`` or ``KEEP_CONTROL`` (in the recommendation or
+the decision) or, at that split and prior, a Bayesian ``STOP_*``. An
+absolute target and a ROPE, which zero against zero meets, are refused by
+this tree; were
 either taken, the release before would read ``KEEP_CONTROL`` or
 ``STOP_EQUIVALENT`` for it, and this fails.
 """

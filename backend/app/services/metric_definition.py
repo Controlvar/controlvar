@@ -21,11 +21,15 @@ followed by ``metric:`` and the row's own id, and its real event in
 name with that prefix, so an earlier release, which counts the stored
 ``event_name``, finds no event of such a metric, never a count without its
 delay. For metrics set up in 0.54.0, an older release shows them as zero,
-never an error, and decides nothing from them: a lead metric that holds a new
-setting (``holds_a_new_setting``) cannot carry an absolute target or a ROPE,
-and a bandit's lead cannot have a delay or a lookback
-(``BANDIT_LEAD_WITH_WINDOWS``; the experiment routes refuse the other two),
-the settings zero against zero could meet.
+never an error, and its ``recommendation`` never says to ship or keep from
+them. That is why a lead metric that holds a new setting
+(``holds_a_new_setting``) cannot carry an absolute target or a ROPE, and a
+bandit's lead cannot have a delay or a lookback (``BANDIT_LEAD_WITH_WINDOWS``;
+the experiment routes refuse the other two), the settings zero against zero
+could meet. If Bayesian analysis is on, that release's Bayesian ``decision``
+can still read ``STOP_WINNER`` from those zeros when the arms differ in size
+(with the default prior, when an arm has under 3% of the users), as it can
+for any experiment before its first conversion.
 
 **Answers.** ``public_type`` and ``public_event`` are what a response, the
 audit log and the design etag read: the public type, and the real event (the

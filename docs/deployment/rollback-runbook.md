@@ -700,7 +700,11 @@ empty. The release that adds them writes none of them. From 0.54.0 they hold
 each metric's delay, lookback and retention, and the event of a metric with
 one of those, whose own `event_name` is then a reserved placeholder: the
 downgrade loses them. For metrics set up in 0.54.0, an older release shows
-them as zero, never an error, and decides nothing from them. Once the
+them as zero, never an error, and its `recommendation` never says to ship or
+keep from them. If Bayesian analysis is on, that release's Bayesian
+`decision` can still read `STOP_WINNER` from those zeros when the arms
+differ in size (with the default prior, when an arm has under 3% of the
+users), as it can for any experiment before its first conversion. Once the
 downgrade has
 committed, plan for every request that reads an experiment, a metric or a
 library metric to answer `500` until the API is rolled back: the release

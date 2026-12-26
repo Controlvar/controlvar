@@ -579,8 +579,9 @@ class AnalysisService:
                 "decision": failed.block(None, computed_at),
             }
         # A lead the results could not analyse (#2599: its entry carries
-        # unavailable_reason) decides nothing, as without criteria: never a
-        # ship, a keep, or a "continue" read from a runtime or a sample size.
+        # unavailable_reason) makes the verdict INCONCLUSIVE, as without
+        # criteria: never a ship, a keep, or a "continue" read from a runtime
+        # or a sample size.
         unavailable = (
             self._primary_result(metrics).get("unavailable_reason") if metrics else None
         )

@@ -608,7 +608,8 @@ def test_every_route_answers_a_lost_definition_with_its_reason(
     metric.event_name = md.placeholder(uuid.uuid4())
     db_session.commit()
     _every_route_refuses(admin_client, exp, pair, segment_id, "metric_definition_lost")
-    # The primary metric decides nothing: never a ship or a keep.
+    # The recommendation from the primary metric is INCONCLUSIVE: never a
+    # ship or a keep.
     summary = admin_client.get(
         f"/api/v1/results/{exp.id}", params={"use_cache": "false"}
     ).json()["summary"]
@@ -635,7 +636,8 @@ def test_every_route_answers_a_window_not_computed_with_its_reason(
     no end to be placed at. The results, their MCP route and the export answer
     it in its own entry and rows, the interaction pair's row says so, every
     other route refuses it with ``metric_window_not_computed``; never a 500.
-    The primary metric decides nothing, with decision criteria or without."""
+    The recommendation from the primary metric is INCONCLUSIVE, with decision
+    criteria or without."""
     exp, pair, segment_id = conversion_world
     metric = exp.metric_definitions[0]
     metric.lookback_hours, metric.conversion_window_hours = 24, None

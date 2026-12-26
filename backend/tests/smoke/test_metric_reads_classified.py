@@ -101,7 +101,7 @@ Key = Tuple[str, str, str]  # ("<path>::<function>", field or name, form)
 #: ``metric_kinds.py``: the dispatch and the accessor themselves.
 DISPATCH = "the dispatch itself"
 #: The stored type reported as text (a result's or an alert's ``metric_type``,
-#: an error message), on a metric already classified; it decides nothing.
+#: an error message), on a metric already classified; it chooses no analysis.
 LABEL = "label"
 #: Count against value inside the mean kind (``EVENT_COUNT_METRIC_TYPES``),
 #: reached only after ``analysis_kind`` said mean.

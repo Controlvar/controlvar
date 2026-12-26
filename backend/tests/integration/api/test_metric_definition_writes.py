@@ -559,7 +559,7 @@ def test_a_draft_put_answers_422_for_a_lead_the_criteria_cannot_read(
     assert _rows(db_session, created["id"])["Lead"].event_name == "purchase"
 
 
-# --- an earlier release decides nothing from a lead it reads as zero --------------------
+# --- an earlier release never says ship or keep from a lead it reads as zero ------------
 
 ABSOLUTE = {"target_effect": {"kind": "absolute", "value": 0.02}, "min_runtime_days": 7}
 RELATIVE = {"target_effect": {"kind": "relative", "value": 0.05}, "min_runtime_days": 7}
