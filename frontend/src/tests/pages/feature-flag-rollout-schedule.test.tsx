@@ -1613,7 +1613,7 @@ describe('a stage row wraps instead of overflowing a phone', () => {
 // template below `sm`: one implicit `auto` column, which grows to the largest minimum it
 // holds, and the flag page's shared grid column grew with it. jsdom lays nothing out (the
 // reflow-320 journey measures the page); this pins the structure: every grid in the form
-// has a column template of its own below `sm` (`grid-cols-1`, `minmax(0, 1fr)`).
+// has `grid-cols-1` below `sm` (`repeat(1, minmax(0, 1fr))`).
 describe('the schedule form fits a 320 px screen (#2708)', () => {
   it.each(['create', 'edit'] as const)('%s: every grid in the form has one column below sm that cannot grow', async (mode) => {
     signIn('ADMIN');
@@ -1630,8 +1630,9 @@ describe('the schedule form fits a 320 px screen (#2708)', () => {
     const grids = Array.from(form.querySelectorAll('.grid'));
     expect(grids.length).toBeGreaterThanOrEqual(2);
     for (const grid of grids) {
-      // A column template that applies at every width: an unprefixed `grid-cols-*`.
-      expect([grid.className, Array.from(grid.classList).some((c) => c.startsWith('grid-cols-'))]).toEqual([grid.className, true]);
+      // One column that cannot grow, below `sm`: `grid-cols-1` exactly. Any unprefixed
+      // `grid-cols-*` would not do: `grid-cols-none` brings the implicit `auto` column back.
+      expect([grid.className, grid.classList.contains('grid-cols-1')]).toEqual([grid.className, true]);
     }
     const dateInputs = Array.from(form.querySelectorAll('input[type="datetime-local"]'));
     // The schedule's start and end, and the time-based stage's start.
