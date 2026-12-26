@@ -226,6 +226,15 @@ def test_changing_and_archiving_a_library_metric_moves_no_byte_of_an_experiment(
         {"name": f"{TAG} Revenue per order {uuid.uuid4().hex[:6]}"},
         {"description": "changed"},
         {"event_name": "purchase"},
+        # Only a ratio has a definition, so the change to a count drops it.
+        {
+            "metric_type": "ratio",
+            "event_name": "purchase",
+            "definition": {
+                "numerator": {"event_name": "purchase", "value": "sum"},
+                "denominator": {"event_name": "purchase", "value": "count"},
+            },
+        },
         {"metric_type": "count"},
         {"lower_is_better": True},
         {"lookback_hours": 48},
@@ -268,8 +277,10 @@ def test_changing_and_archiving_a_library_metric_moves_no_byte_of_an_experiment(
         str(pinned.EXPERIMENT_ID),
         draft["id"],
     }
-    # Every copied field was changed; the lookback was changed back.
-    changed = [field for field in COPIED_FIELDS if field != "lookback_hours"]
+    # Every copied field was changed; the lookback and the definition were
+    # changed back.
+    back = ("lookback_hours", "definition")
+    changed = [field for field in COPIED_FIELDS if field not in back]
     assert all(use["differing_fields"] == changed for use in uses["items"]), uses
 
 
