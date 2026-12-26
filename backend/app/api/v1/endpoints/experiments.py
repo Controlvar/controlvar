@@ -761,21 +761,17 @@ DECISION_CRITERIA_LEAD_NOT_DECIDED = (
     "results do not decide from a metric of its kind, or from one whose "
     "definition was lost."
 )
-#: The refusals that keep an earlier release from deciding anything from a
+#: The refusal that keeps an earlier release from deciding anything from a
 #: lead it reads as zero in every arm (#2599): a lead metric that holds a
 #: new setting (``metric_definition.holds_a_new_setting``) cannot carry an
-#: absolute target or a Bayesian ROPE, which zero against zero meets. The
-#: window fields are named from ``metric_definition.WINDOW_FIELDS``. Each
-#: sentence names what to send instead and promises no version.
-_DELAY, _LOOKBACK = WINDOW_FIELDS
+#: absolute target, which zero against zero meets (the ROPE's is
+#: ``ROPE_ON_NEW_SETTING``). The window fields are named from
+#: ``metric_definition.WINDOW_FIELDS``. It names what to send instead and
+#: promises no version.
 ABSOLUTE_TARGET_ON_NEW_SETTING = (
     "decision_criteria cannot have an absolute target_effect when the lead "
-    f"metric has {_DELAY} or {_LOOKBACK} or is a retention metric: send a "
-    "relative target_effect, or none."
-)
-ROPE_ON_NEW_SETTING = (
-    f"bayesian_config cannot have a rope when the lead metric has {_DELAY} or "
-    f"{_LOOKBACK} or is a retention metric: send rope: null."
+    f"metric has {WINDOW_FIELDS[0]} or {WINDOW_FIELDS[1]} or is a retention "
+    "metric: send a relative target_effect, or none."
 )
 
 
@@ -882,6 +878,27 @@ def _refuse_criteria_update(
     raise _criteria_refusal(["decision_criteria"], problem)
 
 
+#: The refusal of a Bayesian ROPE on a lead metric that holds a new setting
+#: (#2599): an earlier release reads that lead as zero in every arm, which a
+#: ROPE reads as equivalent (a stop). It names what to send instead and
+#: promises no version.
+ROPE_ON_NEW_SETTING = (
+    f"bayesian_config cannot have a rope when the lead metric has "
+    f"{WINDOW_FIELDS[0]} or {WINDOW_FIELDS[1]} or is a retention metric: send "
+    "rope: null."
+)
+
+
+def _rope_refusal(message: str) -> HTTPException:
+    """The 422 at ``bayesian_config`` for a ROPE that cannot be set."""
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail=[
+            {"loc": ["body", "bayesian_config"], "msg": message, "type": "value_error"}
+        ],
+    )
+
+
 def _rope_of(config: Any) -> Any:
     """The ``rope`` of a Bayesian config, sent (a model) or stored (a dict)."""
     if config is None:
@@ -911,7 +928,7 @@ def _refuse_rope_create(experiment_in: ExperimentCreate) -> None:
     carry (``_rope_problem``): 422 at ``bayesian_config``."""
     problem = _rope_problem(experiment_in.bayesian_config, experiment_in.metrics)
     if problem is not None:
-        raise _criteria_refusal(["bayesian_config"], problem)
+        raise _rope_refusal(problem)
 
 
 def _refuse_rope_update(
@@ -933,7 +950,7 @@ def _refuse_rope_update(
         config, _metrics_as_stored(experiment, experiment_in, fields_sent)
     )
     if problem is not None:
-        raise _criteria_refusal(["bayesian_config"], problem)
+        raise _rope_refusal(problem)
 
 
 def _end_transaction_on_refusal(db: Session) -> None:
@@ -1358,9 +1375,11 @@ async def create_experiment(
     _refuse_bandit_lead_create(experiment_in)
 
     # Nor decision criteria, and the criteria can be read with the lead
-    # metric (#2598); nor an absolute target or a ROPE on a lead that holds a
-    # new setting (#2599).
+    # metric (#2598).
     _refuse_criteria_create(experiment_in)
+
+    # Nor a ROPE on a lead that holds a new setting (#2599); an absolute
+    # target on one is the criteria's refusal above.
     _refuse_rope_create(experiment_in)
 
     # Every segment the rules name exists and is active (#440).
@@ -1950,9 +1969,11 @@ async def _apply_experiment_update(
         # Nor decision criteria, and the criteria can be read with the lead
         # metric, on the result too (#2598). Outside draft it judges nothing:
         # a request sending any of the three fields it reads was refused
-        # above (FIXED_AFTER_DRAFT). Nor an absolute target or a ROPE on a
-        # lead that holds a new setting, the lead judged as stored (#2599).
+        # above (FIXED_AFTER_DRAFT).
         _refuse_criteria_update(experiment, experiment_in, fields_sent)
+
+        # Nor a ROPE on a lead that holds a new setting, the lead judged as
+        # stored (#2599); an absolute target on one is the criteria's above.
         _refuse_rope_update(experiment, experiment_in, fields_sent)
 
         # Every segment a draft is set to balance within exists and is
