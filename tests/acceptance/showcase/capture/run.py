@@ -2190,12 +2190,6 @@ def clear_decision_criteria(
             " criteria are fixed once it starts"
         )
     criteria = draft.get("decision_criteria")
-    if not isinstance(criteria, dict) or not criteria:
-        raise StackError(
-            f"{where}: it has no decision criteria to clear"
-            f" ({str(criteria)[:200]}): the departure the scene states would be"
-            " false"
-        )
     try:
         _status, cleared = send(
             api_url, token, "PUT", path, {"decision_criteria": None}, 200
