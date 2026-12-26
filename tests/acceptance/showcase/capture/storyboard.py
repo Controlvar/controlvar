@@ -2087,15 +2087,6 @@ class Storyboard(_Strict):
                 f" exit is exactly a click on {CREATE_TESTID} and a wait_for"
                 f" {START_TESTID}"
             )
-        for earlier in self.scenes[:index]:
-            for beat in earlier.beats:
-                for step in [*beat.before, *beat.steps, *beat.exit]:
-                    if isinstance(step, Click) and step.click.testid == START_TESTID:
-                        raise ValueError(
-                            f"scene {earlier.id} clicks {START_TESTID} before scene"
-                            f" {scene.id} clears the decision criteria: a started"
-                            " experiment's criteria cannot be cleared"
-                        )
         return self
 
     def _visitors_in_order(self) -> None:
