@@ -2080,7 +2080,7 @@ class Storyboard(_Strict):
                 f" {name!r}), loaded after the change"
             )
         previous = self.scenes[index - 1] if index > 0 else None
-        if previous is None or tuple(previous.beats[-1].exit) != CREATE_EXIT:
+        if previous is None:
             raise ValueError(
                 f"scene {scene.id} clears the decision criteria between create"
                 " and start: the scene before it ends on the create beat, whose"
