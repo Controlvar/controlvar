@@ -31,6 +31,12 @@ interface BayesianPanelProps {
    * the expected losses are then amounts of it.
    */
   meanLabel?: string;
+  /**
+   * The experiment's status as the results carry it (`status`). On a
+   * completed or archived experiment `CONTINUE` is not shown as "Continue":
+   * the experiment takes no more users.
+   */
+  experimentStatus?: string;
 }
 
 /** Fixed copy for each decision the API can return; nothing else is shown. */
@@ -41,6 +47,20 @@ export const BAYESIAN_DECISION_LABELS: Record<BayesianDecision, string> = {
   STOP_FUTILE: 'Stop: a meaningful difference is unlikely',
 };
 
+/**
+ * `CONTINUE` on a completed or archived experiment (#2696). The decision is
+ * the API's, unchanged: no stopping rule was met. It cannot mean "keep
+ * collecting data" once the experiment has ended, so the label says that, in
+ * the words the summary uses for an ended experiment.
+ */
+export const BAYESIAN_CONTINUE_ENDED = 'No stopping rule met, and this experiment has ended';
+
+/** Completed or archived: the statuses the results treat as ended. */
+function hasEnded(status: string | null | undefined): boolean {
+  const s = (status ?? '').toLowerCase();
+  return s === 'completed' || s === 'archived';
+}
+
 export const BAYESIAN_UNAVAILABLE =
   'Bayesian analysis is on for this experiment, but it could not be computed for these results.';
 export const BAYESIAN_NO_DATA = 'The Bayesian analysis has no data yet.';
@@ -49,7 +69,11 @@ export const BAYESIAN_CONTROL_MEAN_ZERO =
   "No stopping decision can be reached while the control's mean is 0: the loss threshold " +
   'and the equivalence range are fractions of it.';
 
-function decisionLabel(decision: BayesianDecision | null | undefined): string {
+function decisionLabel(
+  decision: BayesianDecision | null | undefined,
+  status: string | null | undefined,
+): string {
+  if (decision === 'CONTINUE' && hasEnded(status)) return BAYESIAN_CONTINUE_ENDED;
   if (decision && Object.prototype.hasOwnProperty.call(BAYESIAN_DECISION_LABELS, decision)) {
     return BAYESIAN_DECISION_LABELS[decision];
   }
@@ -94,7 +118,9 @@ function formatInterval(
 /**
  * The Bayesian analysis of the primary metric, at the end of the Overview tab.
  *
- * - `bayesian.is_enabled`: the decision and a row per variant.
+ * - `bayesian.is_enabled`: the decision and a row per variant. On a
+ *   completed or archived experiment, `CONTINUE` reads
+ *   `BAYESIAN_CONTINUE_ENDED`; the other decisions keep their labels.
  * - enabled with no variant rows: says there is no data yet.
  * - no block (or not enabled) while the experiment has Bayesian on: a muted
  *   line saying it could not be computed.
@@ -110,6 +136,7 @@ export function BayesianPanel({
   srmWarning,
   note,
   meanLabel,
+  experimentStatus,
 }: BayesianPanelProps) {
   if (!bayesian?.is_enabled) {
     if (bayesianEnabled === true) {
@@ -135,7 +162,7 @@ export function BayesianPanel({
           className="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-800"
           data-testid="bayesian-decision"
         >
-          Decision: {decisionLabel(bayesian.decision)}
+          Decision: {decisionLabel(bayesian.decision, experimentStatus)}
         </span>
       </div>
       {asMean && (

@@ -250,9 +250,32 @@ describe('the sample-ratio check follows the server, not a threshold of its own'
     await renderLoaded();
     expect(screen.queryByTestId('srm-notice')).not.toBeInTheDocument();
     expect(screen.getByTestId('srm-check-passed')).toHaveTextContent(
-      'Sample ratio check passed: the traffic split matches the allocation (p = 0.01).'
+      'Sample ratio check: no mismatch at the p < 0.001 threshold (p = 0.01).'
     );
     expect(screen.queryByTestId('leading-srm-qualifier')).not.toBeInTheDocument();
+  });
+
+  it('the line without a warning says no mismatch at the threshold, never that the split matches (#2710)', async () => {
+    // 973 and 848 users on 50/50 after 138 of one variant's 986 were erased:
+    // p = 0.0034, above the server's 0.001, so no warning. The split is off.
+    install(
+      results({
+        srm: {
+          chi2: 8.58,
+          p_value: 0.0034,
+          warning: false,
+          expected: { 'v-ctrl': 910.5, 'v-treat': 910.5 },
+          observed: { 'v-ctrl': 973, 'v-treat': 848 },
+        },
+      })
+    );
+    await renderLoaded();
+    const line = screen.getByTestId('srm-check-passed');
+    expect(line).toHaveTextContent(
+      'Sample ratio check: no mismatch at the p < 0.001 threshold (p = 0.0034).'
+    );
+    expect(line).not.toHaveTextContent(/\bmatch(es)?\b|passed/i);
+    expect(screen.queryByTestId('srm-notice')).not.toBeInTheDocument();
   });
 
   it('warning true shows the notice with names, counts and p, above the tabs', async () => {

@@ -187,7 +187,7 @@ administrator's and press Sign in, and it opens the results.
 
 You will see `Ship Variant ✓` with its reason,
 `redesign shows 78.6% improvement on Newsletter signup (p=0.0000).`, then
-`Sample ratio check passed: the traffic split matches the allocation (p = 0.67).`, and on the
+`Sample ratio check: no mismatch at the p < 0.001 threshold (p = 0.67).`, and on the
 Overview tab:
 
 | Variant | Visitors | Signed up | Change from the control, 95% interval |
@@ -202,7 +202,7 @@ Overview tab:
 In **Show results for**, above the summary card, choose Newsletter subscribers.
 
 You will see `Exploratory: Newsletter subscribers only`, then
-`Sample ratio check for all users passed: the traffic split matches the allocation (p = 0.67).`,
+`Sample ratio check for all users: no mismatch at the p < 0.001 threshold (p = 0.67).`,
 and inside the list
 `Inside Newsletter subscribers, the traffic split does not match the allocation.`, with
 `control: 147 users (expected 207)` and `redesign: 266 users (expected 207)`. The card shows

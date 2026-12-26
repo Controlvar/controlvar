@@ -223,7 +223,7 @@ steps:
           - paragraph: Total Users
           - paragraph: /4,?286/
           - paragraph: "redesign shows 78.6% improvement on Newsletter signup (p=0.0000)."
-          - paragraph: "Sample ratio check passed: the traffic split matches the allocation (p = 0.67)."
+          - paragraph: "Sample ratio check: no mismatch at the p < 0.001 threshold (p = 0.67)."
           - tabpanel:
             - region "Metric comparison":
               - table:
@@ -257,7 +257,7 @@ steps:
           - option "Newsletter subscribers" [selected]
         - 'region "Exploratory: Newsletter subscribers only"':
           - 'heading "Exploratory: Newsletter subscribers only" [level=2]'
-        - paragraph: "Sample ratio check for all users passed: the traffic split matches the allocation (p = 0.67)."
+        - paragraph: "Sample ratio check for all users: no mismatch at the p < 0.001 threshold (p = 0.67)."
         - region "Inside Newsletter subscribers, the traffic split does not match the allocation.":
           - heading /Inside Newsletter subscribers, the traffic split does not match the allocation\./ [level=3]
           - list:

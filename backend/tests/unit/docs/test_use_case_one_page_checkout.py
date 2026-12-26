@@ -603,7 +603,9 @@ def test_the_sample_ratio_and_the_breakdown_threshold(expected, records):
     )
     text = _flat()
     shown = f"{float(f'{srm:.2g}')}"
-    assert f"The split matches the allocation (p = {shown})" in text
+    assert (
+        f"The check finds no mismatch at the p < 0.001 threshold (p = {shown})" in text
+    )
     assert f"(p = {shown})." in _step("overview")["expect"]["aria"]
     segments = len(_counts(records))
     assert segments == 3

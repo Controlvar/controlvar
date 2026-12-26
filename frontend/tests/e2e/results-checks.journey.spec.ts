@@ -60,6 +60,7 @@ interface MetricBody {
   variants: VariantBody[];
 }
 interface ResultsBody {
+  status?: string;
   srm?: SrmBlock | null;
   bayesian_results?: BayesianBlock | null;
   confidence_level: number;
@@ -83,6 +84,15 @@ const DECISION_LABELS: Record<string, string> = {
   STOP_EQUIVALENT: "Stop: the variants are equivalent",
   STOP_FUTILE: "Stop: a meaningful difference is unlikely",
 };
+/** CONTINUE on a completed or archived experiment (#2696), as BayesianPanel says it. */
+const CONTINUE_ENDED = "No stopping rule met, and this experiment has ended";
+
+/** The panel's label for the API's decision, on an experiment with this status. */
+function decisionLabel(decision: string | null | undefined, status: string | undefined): string {
+  if (!decision) return "No decision";
+  const ended = ["completed", "archived"].includes((status ?? "").toLowerCase());
+  return decision === "CONTINUE" && ended ? CONTINUE_ENDED : DECISION_LABELS[decision];
+}
 
 // The table's formatting rules (resultFormat.ts), written out, so the page is
 // compared with the API's numbers rather than with its own code.
@@ -267,7 +277,7 @@ test.describe("Journey: results checks", () => {
         } else {
           await expect(panel.getByTestId("bayesian-no-data")).toBeVisible();
         }
-        const label = bayesian.decision ? DECISION_LABELS[bayesian.decision] : "No decision";
+        const label = decisionLabel(bayesian.decision, body.status);
         await expect(panel.getByTestId("bayesian-decision")).toHaveText(`Decision: ${label}`);
         await expect(adminPage.getByTestId("bayesian-unavailable")).toHaveCount(0);
       } else if (experiment.bayesian_enabled === true) {
@@ -395,7 +405,7 @@ test.describe("Journey: results checks", () => {
       await expect(adminPage.getByTestId("segment-srm-check-missing")).toBeVisible();
     } else if (!body.srm.warning) {
       await expect(adminPage.getByTestId("segment-srm-check-passed")).toContainText(
-        `passed for its ${n} users`,
+        `, for its ${n} users: no mismatch at the p < 0.001 threshold`,
       );
       await expect(adminPage.getByTestId("segment-srm-check-passed")).toContainText(`(${expectedP(body.srm.p_value)})`);
     } else {

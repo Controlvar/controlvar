@@ -573,12 +573,12 @@ def test_the_sample_ratio_checks_are_the_key_s(expected):
         " read."
     ) in text
     passed = (
-        "Sample ratio check passed: the traffic split matches the allocation"
+        "Sample ratio check: no mismatch at the p < 0.001 threshold"
         f" ({_srm_p(split['p_value'])})."
     )
     for_all = (
-        "Sample ratio check for all users passed: the traffic split matches the"
-        f" allocation ({_srm_p(split['p_value'])})."
+        "Sample ratio check for all users: no mismatch at the p < 0.001 threshold"
+        f" ({_srm_p(split['p_value'])})."
     )
     assert passed in text and for_all in text
     assert listed["warning"] is True and listed["p_value"] < 0.001

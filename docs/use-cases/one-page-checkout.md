@@ -202,7 +202,8 @@ replaces all of this.
 
 Read them in this order:
 
-- **The sample ratio.** The split matches the allocation (p = 0.54), so the comparison can be read.
+- **The sample ratio.** The check finds no mismatch at the p < 0.001 threshold (p = 0.54), so the
+  comparison can be read.
 - **Purchase, without CUPED.** `one_page` is +7.6 points (+13.3%) above `standard`, but the 95%
   interval runs from −0.86 to +15.84 points: it crosses 0, and p = 0.087.
 - **Purchase, with CUPED.** Taking each shopper's purchases in the 7 days before into account moves

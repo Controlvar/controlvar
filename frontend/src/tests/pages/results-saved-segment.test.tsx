@@ -477,8 +477,9 @@ it('F6: the inside check comes from the segment answer, the all-users line from 
   await choose();
   await waitFor(() => screen.getByTestId('segment-banner'));
   expect(screen.getByTestId('srm-check-passed')).toHaveTextContent(
-    'Sample ratio check for all users passed: the traffic split matches the allocation (p = 0.75).',
+    'Sample ratio check for all users: no mismatch at the p < 0.001 threshold (p = 0.75).',
   );
+  expect(screen.getByTestId('srm-check-passed')).not.toHaveTextContent(/\bmatch(es)?\b|passed/i);
   const inside = screen.getByTestId('segment-srm-notice');
   expect(inside).toHaveTextContent(`Inside ${NAME}, the traffic split does not match the allocation.`);
   expect(inside).toHaveTextContent('Control: 3 users (expected 2)');
@@ -492,8 +493,9 @@ it("F6: the whole experiment's warning alone qualifies the impact lines", async 
   await choose();
   await waitFor(() => screen.getByTestId('segment-banner'));
   expect(screen.getByTestId('segment-srm-check-passed')).toHaveTextContent(
-    `Sample ratio check inside ${NAME} passed for its 4 users: their split matches the allocation (p = 1).`,
+    `Sample ratio check inside ${NAME}, for its 4 users: no mismatch at the p < 0.001 threshold (p = 1).`,
   );
+  expect(screen.getByTestId('segment-srm-check-passed')).not.toHaveTextContent(/\bmatch(es)?\b|passed/i);
   expect(screen.getByTestId('summary-impact-srm')).toHaveTextContent(SRM_QUALIFIER);
 });
 

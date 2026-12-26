@@ -1202,11 +1202,15 @@ text = "A mismatch usually means assignment or tracking is broken, so do not use
 by = ["exempt:advice"]
 
 [[unit]]
-text = "When the split matches, one line below the summary card says so, with the check's p-value."
+text = "When the check finds no mismatch, one line below the summary card says so, with the threshold and the check's p-value."
 by = [
     "journey:experiment-results#results-page",
     "journey:experiment-results#floor-results-page",
 ]
+
+[[unit]]
+text = "That is not proof that the split matches: a split that is off, for example after some of one variant's users were deleted, can still give a p-value above the threshold, the more easily the fewer users there are."
+by = ["exempt:theory"]
 
 [[unit]]
 text = "Nothing is shown for a bandit, which moves traffic on purpose, for an experiment with no users yet, or when the check could not be run; that is not a pass."
@@ -1269,6 +1273,13 @@ text = "For an experiment with Bayesian analysis on, the end of the Overview tab
 by = [
     "test:frontend/src/tests/pages/results-reading.test.tsx::is the last section, with the decision and a row per variant",
     "test:frontend/src/tests/pages/results-reading.test.tsx::names the decision %s \"%s\"",
+]
+
+[[unit]]
+text = "On a completed or archived experiment, which takes no more users, Continue reads No stopping rule met, and this experiment has ended."
+by = [
+    "test:frontend/src/tests/pages/results-reading.test.tsx::on an ended experiment (%s), CONTINUE says no stopping rule was met and the experiment has ended",
+    "test:frontend/src/tests/pages/results-reading.test.tsx::on an experiment that can still take users (%s), CONTINUE still reads Continue",
 ]
 
 [[unit]]
