@@ -588,6 +588,17 @@ interface StageFieldsProps {
  */
 export const TRIGGER_FIELD = 'sm:col-span-2';
 
+/**
+ * The grid of the schedule settings and of each stage's fields (#2708): one
+ * column below `sm` that cannot grow (`grid-cols-1`, `minmax(0, 1fr)`), two
+ * from `sm`. Without `grid-cols-1` the one column was an implicit `auto` track,
+ * which takes the minimum width of what it holds; a `datetime-local` input keeps
+ * its own (224 px in Chrome, where a select or a text input shrinks), so at
+ * 320 px the column, the form and the flag page's shared grid column widened
+ * and the page was 324 px wide, 350 px with a time-based stage.
+ */
+export const FORM_GRID = 'grid grid-cols-1 gap-3 sm:grid-cols-2';
+
 function StageFields({ idPrefix, position, draft, invalid, disabled, onChange, zone, offerMetric = false }: StageFieldsProps) {
   const nameId = `${idPrefix}-name`;
   const targetId = `${idPrefix}-target`;
@@ -598,7 +609,7 @@ function StageFields({ idPrefix, position, draft, invalid, disabled, onChange, z
     .filter(Boolean)
     .join(' ');
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
+    <div className={FORM_GRID} data-testid="rollout-stage-grid">
       <div>
         <label htmlFor={nameId} className="block text-sm font-medium text-slate-700">
           Stage {position} name
@@ -1599,7 +1610,7 @@ export function RolloutScheduleManager({
 
           <fieldset className="space-y-3" data-testid="rollout-schedule-settings">
             <legend className="text-sm font-medium text-slate-800">Schedule settings</legend>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className={FORM_GRID} data-testid="rollout-schedule-settings-grid">
               {SETTINGS_FIELDS.map((f) => {
                 const id = `${uid}-settings-${f.key}`;
                 const problem = problems.find((p) => p.inputId === id);

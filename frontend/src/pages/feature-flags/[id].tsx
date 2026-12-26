@@ -154,6 +154,18 @@ export const SCHEDULES_LOAD_ERROR = 'Could not load the rollout schedule. Reload
 export const SLIDER_SCHEDULE_NOTE =
   'A rollout schedule is active: the next stage that starts sets this percentage again.';
 
+/**
+ * Under the switch while the flag is off (#2709): "Not serving" is the server's
+ * answer, which changes at once; clients keep a cached one. The second sentence
+ * is the kill-switch guide's own (docs/feature-flags/kill-switch.md), and the
+ * 5 minutes are the JavaScript and Python SDKs' default cache lifetimes
+ * (`cacheTtlMs` 300000, `cache_ttl_seconds` 300); the guide gives every client's.
+ */
+export const FLAG_OFF_CACHE_NOTE =
+  'The server answers off at once. Each client, though, keeps serving an answer it already has until that answer expires: 5 minutes by default in the JavaScript and Python SDKs.';
+export const FLAG_OFF_DOCS_LINK = 'Read about turning a flag off';
+export const FLAG_OFF_DOCS_URL = docsUrl('feature-flags/kill-switch');
+
 function formatDateTime(value: string | null | undefined): string {
   if (!value) return '—';
   const d = parseApiTimestamp(value);
@@ -1174,6 +1186,15 @@ function FlagInEnvironment({
             </div>
           </div>
           {archived && <ArchivedFlagNote />}
+          {!on && !archived && (
+            <p className="mt-4 text-sm text-slate-700" data-testid="flag-off-cache-note">
+              {FLAG_OFF_CACHE_NOTE}{' '}
+              <a href={FLAG_OFF_DOCS_URL} target="_blank" rel="noopener noreferrer" className="text-blue-600 underline">
+                {FLAG_OFF_DOCS_LINK}
+              </a>
+              .
+            </p>
+          )}
           {/* Development is promoted to Staging and Staging to Production, by a user who may
               change the target (the same permission as a change there), never an archived
               flag. The dialog reads both environments itself. */}

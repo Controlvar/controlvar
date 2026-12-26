@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { useRouter } from 'next/router';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { PageTitle } from '@/components/PageTitle';
@@ -37,6 +37,8 @@ export function AuditLogPage() {
   const { user } = useAuth();
   const { effective, loading } = useEffectivePermissions();
   const router = useRouter();
+  // Ties each "Remove this filter" button to the line it removes.
+  const scopeId = `audit-scope-${useId().replace(/[^A-Za-z0-9_-]/g, '')}`;
   const [filters, setFilters] = useState<AuditLogFilters>({});
   const [scopeIgnored, setScopeIgnored] = useState(false);
   // The list is not asked for until the address has been read, so a History
@@ -100,14 +102,37 @@ export function AuditLogPage() {
           data-testid="audit-scope-item"
           className="flex flex-wrap items-center gap-3 text-sm text-slate-800 bg-blue-50 border border-blue-200 rounded px-3 py-2"
         >
-          <span>
+          <span id={`${scopeId}-item`}>
             Showing changes to {filters.entity_type ? entityLabel(filters.entity_type).toLowerCase() : 'item'}{' '}
             <span className="font-mono">{filters.entity_id}</span>
           </span>
           <button
             type="button"
             data-testid="audit-scope-remove"
+            aria-describedby={`${scopeId}-item`}
             onClick={() => change({ ...filters, entity_id: undefined })}
+            className="text-blue-700 underline-offset-2 hover:underline focus:outline-none focus:ring-2 focus:ring-blue-500 rounded"
+          >
+            Remove this filter
+          </button>
+        </p>
+      )}
+      {/* A person's History link (`user_id`, #2701): the same line, for the entries that
+          person made. Only where the filter applies: someone who sees only their own
+          entries is not filtered by person. */}
+      {applied.user_id && (
+        <p
+          data-testid="audit-scope-person"
+          className="flex flex-wrap items-center gap-3 text-sm text-slate-800 bg-blue-50 border border-blue-200 rounded px-3 py-2"
+        >
+          <span id={`${scopeId}-person`}>
+            Showing changes made by person <span className="font-mono">{applied.user_id}</span>
+          </span>
+          <button
+            type="button"
+            data-testid="audit-scope-person-remove"
+            aria-describedby={`${scopeId}-person`}
+            onClick={() => change({ ...filters, user_id: undefined })}
             className="text-blue-700 underline-offset-2 hover:underline focus:outline-none focus:ring-2 focus:ring-blue-500 rounded"
           >
             Remove this filter

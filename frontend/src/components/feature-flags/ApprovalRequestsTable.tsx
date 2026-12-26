@@ -28,6 +28,16 @@ const SECONDARY = `${BUTTON} bg-white text-slate-800 border-slate-400 hover:bg-s
 const DANGER = `${BUTTON} bg-white text-red-700 border-red-300 hover:bg-red-50`;
 
 /**
+ * How a cell's text wraps (#2695): at spaces, and inside a word only when the
+ * word cannot fit at all. `[overflow-wrap:anywhere]` let the table's layout
+ * count every letter as a place to break, so opening Approve's question in the
+ * Actions column squeezed the flag key and the requester until they broke
+ * mid-word ("beta_feature" / "s"). `break-words` keeps each word's width as the
+ * column's minimum; a table wider than the page scrolls inside its own box.
+ */
+export const CELL_TEXT = 'break-words';
+
+/**
  * Why the caller has no Approve: they asked for it, or they are not an
  * approver there. The API's own sentence for each case, word for word, chosen
  * from what the API answered (`requested_by`) and the environment's stored
@@ -126,7 +136,7 @@ export function ApprovalRequestsTable({
             return (
               <tr key={request.id} data-testid="approval-request-row" data-request-id={request.id}>
                 <td className="px-4 py-3 align-top">
-                  <Link href={flagUrl} className="font-mono text-xs text-blue-700 underline [overflow-wrap:anywhere]" data-testid="approval-request-flag">
+                  <Link href={flagUrl} className={`font-mono text-xs text-blue-700 underline ${CELL_TEXT}`} data-testid="approval-request-flag">
                     {request.flag_key}
                   </Link>
                 </td>
@@ -134,14 +144,14 @@ export function ApprovalRequestsTable({
                 <td className="px-4 py-3 align-top text-slate-800">
                   <ChangeSummary request={request} />
                 </td>
-                <td className="px-4 py-3 align-top text-slate-800 [overflow-wrap:anywhere]" data-testid="approval-request-requester">
+                <td className={`px-4 py-3 align-top text-slate-800 ${CELL_TEXT}`} data-testid="approval-request-requester">
                   {requesterText(request)}
                 </td>
                 <td className="px-4 py-3 align-top text-slate-800 whitespace-nowrap">{formatUtc(request.requested_at)}</td>
                 <td className="px-4 py-3 align-top text-slate-800" data-testid="approval-request-status">
                   {approvalStatusLabel(request.status)}
                   {(request.status === 'failed' || request.status === 'rejected') && request.decision_comment && (
-                    <p className="mt-1 text-xs text-slate-700 [overflow-wrap:anywhere]" data-testid="approval-request-comment">
+                    <p className={`mt-1 text-xs text-slate-700 ${CELL_TEXT}`} data-testid="approval-request-comment">
                       {request.decision_comment}
                     </p>
                   )}
