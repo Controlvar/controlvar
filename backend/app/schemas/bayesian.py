@@ -240,8 +240,11 @@ class BayesianResultsResponse(BaseModel):
             "variant's ratio of totals, with a Normal posterior of its "
             "delta-method standard error; loss_threshold and rope are "
             "fractions of the control's ratio, and while a variant has fewer "
-            "than 2 users or a denominator total of 0, variant_results is "
-            "empty and decision is null. Older servers compared every metric "
+            "than 2 users, a denominator total of 0 or no spread (every "
+            "user's numerator the ratio times their denominator, as when "
+            "nobody in it has sent the numerator's event yet), "
+            "variant_results is empty and decision is null. Older servers "
+            "compared every metric "
             "as a proportion and do not send this field."
         ),
     )

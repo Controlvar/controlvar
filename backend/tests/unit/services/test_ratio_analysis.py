@@ -13,13 +13,16 @@ The reference, the coverage and the error batteries are in
 * the sequential analysis measures nothing without a ratio in each arm, and
   its sequence excludes 0 exactly when it can stop;
 * the Bayesian analysis is Normal(R, se**2) per arm, with the thresholds a
-  fraction of the control's ratio;
+  fraction of the control's ratio; an arm with no spread (a standard error
+  of 0) measures nothing, and a release before reads a ratio as a count of
+  zero, from which its Bayesian analysis measures nothing at any split;
 * the decision reads a ratio lead in its own unit (``ratio``), never as a
   share.
 """
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -29,7 +32,11 @@ import pytest
 
 from backend.app.schemas.bayesian import BayesianConfig, BayesianDecision
 from backend.app.services import decision as dec
-from backend.app.services.bayesian_service import CONTROL_MEAN_ZERO, BayesianService
+from backend.app.services.bayesian_service import (
+    CONTROL_MEAN_ZERO,
+    BayesianService,
+    _analyze_mean_sums,
+)
 from backend.app.services.ratio_analysis import (
     PreparedRatioArms,
     RatioArmSums,
@@ -200,6 +207,87 @@ def test_the_bayesian_analysis_is_normal_with_thresholds_of_the_control_s_ratio(
     none = estimates[0]._replace(ratio=None, se=None)
     empty = BayesianService().analyze_ratios([none, estimates[1]], [True, False])
     assert (empty["posteriors"], empty["decision"]) == ([], None)
+
+
+def _no_refund_yet() -> PreparedRatioArms:
+    """Refunds per order, 400 users an arm, 100 of them with orders (189 in
+    each arm): 33 refunds in the control, none yet in the treatment, so
+    every treatment user's refunds are 0 times their orders, a ratio of 0
+    with no spread."""
+    orders = [2.0] * 89 + [1.0] * 11
+    refunds = [1.0] * 33 + [0.0] * 67
+    return ratio_arms_for_tests(
+        [
+            (CONTROL, 400, 33, refunds, orders),
+            (TREATMENT, 400, 0, [0.0] * 100, orders),
+        ]
+    )
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("rope", [None, [-0.05, 0.05]])
+@pytest.mark.parametrize("lower_is_better", [False, True])
+def test_an_arm_with_no_spread_measures_nothing(rope, lower_is_better):
+    """An arm whose standard error is 0 (here no user in it has sent the
+    numerator's event yet) would have a point mass for its posterior: credible
+    bounds of NaN, which the stable ``/bayesian`` answered as null where its
+    schema requires numbers, and a decision taken from it (control 33/189
+    against treatment 0/189 read STOP_WINNER). As for a mean with no spread,
+    nothing is measured: no posterior, no decision, and the route's answer
+    carries no variant and no null bound."""
+    from backend.app.services.analysis_service import AnalysisService
+
+    prepared = _no_refund_yet()
+    estimates = arm_estimates(prepared)
+    assert estimates[0].ratio == 33 / 189 and estimates[0].se > 0
+    assert (estimates[1].ratio, estimates[1].se) == (0.0, 0.0)
+    config = BayesianConfig(rope=rope)
+    analysis = BayesianService(config).analyze_ratios(
+        estimates, [True, False], seed=1, lower_is_better=lower_is_better
+    )
+    assert (analysis["posteriors"], analysis["credible_intervals"]) == ([], [])
+    assert (analysis["decision"], analysis["seed"]) == (None, None)
+
+    service = AnalysisService(db=None)
+    service._ratio_arms = lambda experiment, metric, at: prepared
+    experiment = SimpleNamespace(
+        id=uuid.uuid4(),
+        variants=[
+            SimpleNamespace(name="control", is_control=True),
+            SimpleNamespace(name="treatment", is_control=False),
+        ],
+        bayesian_config=config.model_dump(),
+    )
+    metric = SimpleNamespace(
+        id=uuid.uuid4(), name="Refunds per order", lower_is_better=lower_is_better
+    )
+    # As sent: a NaN bound is serialised as null.
+    answer = json.loads(
+        service._compute_bayesian_ratio_results(experiment, metric).model_dump_json()
+    )
+    bounds = [
+        answer_variant["posterior"][end]
+        for answer_variant in answer["variant_results"]
+        for end in ("credible_interval_lower", "credible_interval_upper")
+    ]
+    assert all(isinstance(bound, float) for bound in bounds), answer
+    assert (answer["decision"], answer["variant_results"]) == (None, []), answer
+
+
+@pytest.mark.regression
+@pytest.mark.parametrize("users", [(50, 50), (3, 97), (1, 99), (10, 990), (990, 10)])
+@pytest.mark.parametrize("rope", [None, [-0.5, 0.5]])
+def test_a_ratio_read_as_a_count_of_zero_has_no_posterior_at_any_split(users, rope):
+    """How a release before #2599 reads a ratio: by its stored label, as a
+    count of the placeholder no event can carry, so 0 for every user. Its
+    mean path (``_analyze_mean_sums``, this one's: nothing in it changed
+    since) measures nothing with no spread, at any split and with a ROPE:
+    no posterior and no decision, where a conversion's zeros can read
+    STOP_WINNER at an uneven split."""
+    analysis = _analyze_mean_sums(
+        [(n, 0.0, 0.0) for n in users], 0, BayesianConfig(rope=rope), seed=1
+    )
+    assert (analysis["posteriors"], analysis["decision"]) == ([], None), users
 
 
 def test_a_ratio_lead_is_decided_in_its_own_unit():

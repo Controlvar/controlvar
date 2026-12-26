@@ -737,10 +737,17 @@ def _analyze_ratio_estimates(
     and ``rope`` multiplied by ``abs(R_c)``, ``CONTINUE`` with
     ``CONTROL_MEAN_ZERO`` when ``R_c`` is 0. With fewer than 2 arms, or an arm
     with no standard error (fewer than 2 users, or a denominator total of
-    0), nothing is measured: the lists are empty and ``decision``, ``seed``
-    and ``n_samples`` None.
+    0) or a standard error of 0 (no spread: every user's numerator is the
+    ratio times their denominator, as in an arm where nobody has sent the
+    numerator's event yet), nothing is measured: the lists are empty and
+    ``decision``, ``seed`` and ``n_samples`` None. A standard error of 0
+    would make that arm's posterior a point mass, with no credible interval
+    and a decision taken from it; the mean path measures nothing for an
+    analysis with no spread the same way.
     """
-    if len(estimates) < 2 or any(e.ratio is None or e.se is None for e in estimates):
+    if len(estimates) < 2 or any(
+        e.ratio is None or e.se is None or not e.se > 0.0 for e in estimates
+    ):
         return {
             "posteriors": [],
             "credible_intervals": [],

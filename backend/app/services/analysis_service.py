@@ -2068,8 +2068,8 @@ class AnalysisService:
         loss threshold and the ROPE are fractions of the control's ratio. The
         seed is ``_compute_bayesian_results``' rule. With no control variant,
         or while a variant has no standard error (fewer than 2 users, or a
-        denominator total of 0), ``variant_results`` is empty and
-        ``decision`` None."""
+        denominator total of 0) or a standard error of 0 (no spread),
+        ``variant_results`` is empty and ``decision`` None."""
         response = {"is_enabled": True, "metric_id": metric.id, "analysis": "ratio"}
         if not any(v.is_control for v in experiment.variants):
             return BayesianResultsResponse(**response)
