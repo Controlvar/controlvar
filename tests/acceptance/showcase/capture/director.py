@@ -1996,7 +1996,7 @@ class Director:
             if self.resolve is None:
                 raise CaptureFailed("gate 12", f"{self.where}: no experiment lookup")
             self.page.goto(
-                f"{self.dashboard}/experiments/{self.resolve(scene.experiment_of)}"
+                f"{self.dashboard}/results/{self.resolve(scene.experiment_of)}"
             )
             self.settle()
         elif scene.flag_of is not None:
