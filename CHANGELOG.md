@@ -10,6 +10,64 @@ longer applies and release-please can generate this file directly. Until it
 does, entries below 0.2.2 are hand-written and the links in them are the
 reason why.
 
+## [0.53.0](https://github.com/Controlvar/controlvar/compare/v0.52.0...v0.53.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* **tracking:** event names that start with reserved:: are refused ([#2628](https://github.com/Controlvar/controlvar/issues/2628))
+
+### Features
+
+* **dashboard:** label the visual editor beta ([#2646](https://github.com/Controlvar/controlvar/issues/2646)) ([ca35cb8](https://github.com/Controlvar/controlvar/commit/ca35cb87bd91adff589e5901245213cacba75fcc))
+* **dashboard:** record a ship or keep-control decision from the results page (beta) ([#2660](https://github.com/Controlvar/controlvar/issues/2660)) ([7f052da](https://github.com/Controlvar/controlvar/commit/7f052da6648abc1e26e07857797c7ecfc5b587ba))
+* **dashboard:** show a metric type this dashboard does not know as read-only and refuse to save it ([#2611](https://github.com/Controlvar/controlvar/issues/2611)) ([4b36b36](https://github.com/Controlvar/controlvar/commit/4b36b36b4897ab96bc38bff875781f4834bdcdc7))
+* **dashboard:** show the decision and each check on the results page, and set the criteria in the wizard ([#2656](https://github.com/Controlvar/controlvar/issues/2656)) ([1600b2b](https://github.com/Controlvar/controlvar/commit/1600b2b14d009e434cf940ec02b36d75d0d344a5))
+* **experiments:** add the decision criteria and decision record columns (schema only) ([10e3cc3](https://github.com/Controlvar/controlvar/commit/10e3cc3c001e8bc3b8979c62133f720210598569))
+* **experiments:** record a ship or keep-control decision with a note (beta) ([#2658](https://github.com/Controlvar/controlvar/issues/2658)) ([116d97e](https://github.com/Controlvar/controlvar/commit/116d97e99cb4dff3e174e965efa533d52db6e672))
+* **experiments:** set decision criteria on create and on a draft, and copy them on clone ([#2650](https://github.com/Controlvar/controlvar/issues/2650)) ([03737d6](https://github.com/Controlvar/controlvar/commit/03737d66f4498929fe962d2a1716dedddb7c01f5))
+* **metrics:** add the columns for metric kinds, delay and lookback windows, and an experiment's activation event (schema only) ([91964d5](https://github.com/Controlvar/controlvar/commit/91964d599a0331aedb2d2dc035d17266c37f85cc))
+* **results:** an experiment with decision criteria is decided from them, with every check ([#2648](https://github.com/Controlvar/controlvar/issues/2648)) ([77e4e79](https://github.com/Controlvar/controlvar/commit/77e4e79eb5f619ff8973d1e858292f1ba8417a2a))
+* **sso:** sign in with Microsoft Entra ID, one tenant per configuration (beta) ([#2619](https://github.com/Controlvar/controlvar/issues/2619)) ([e8ff05c](https://github.com/Controlvar/controlvar/commit/e8ff05c2355e44ac55bce0570940295c6b9adc14))
+* **tracking:** event names that start with reserved:: are refused ([#2628](https://github.com/Controlvar/controlvar/issues/2628)) ([122db4e](https://github.com/Controlvar/controlvar/commit/122db4e644df64e0e59e481ba5feb4db2cca5ffc))
+
+
+### Bug Fixes
+
+* **api-keys:** an expires_at sent with Z or an offset is stored as that moment, whatever the database session's time zone ([#2625](https://github.com/Controlvar/controlvar/issues/2625)) ([3ff574e](https://github.com/Controlvar/controlvar/commit/3ff574e1c465bdd7321cbcfae31d3c01aa9f6a16))
+* **api:** a user id containing a slash is answered on the user-flags and assignments routes ([#2647](https://github.com/Controlvar/controlvar/issues/2647)) ([a4bede1](https://github.com/Controlvar/controlvar/commit/a4bede174ef06c668c6fe40c8b77d29fc8a0e249))
+* **api:** an API key expiry or rollout schedule date whose UTC instant is outside years 1-9999 answers 422 ([#2607](https://github.com/Controlvar/controlvar/issues/2607)) ([60e271a](https://github.com/Controlvar/controlvar/commit/60e271a6628b2d27b06241f0173fd7242acd6bba))
+* **audit:** record decision criteria when an experiment is created and when a draft changes them ([#2661](https://github.com/Controlvar/controlvar/issues/2661)) ([967bfa9](https://github.com/Controlvar/controlvar/commit/967bfa9c904c8e9587b98e4f5053c58940c7a729))
+* **dashboard:** a superuser can roll a flag back to 0% from its page while Production needs approval ([#2643](https://github.com/Controlvar/controlvar/issues/2643)) ([3ed9c5e](https://github.com/Controlvar/controlvar/commit/3ed9c5ed32d592a28590e4beb2dfd7060651a6e7))
+* **dashboard:** keep keyboard focus and contrast, and reflow at 320 px ([#2606](https://github.com/Controlvar/controlvar/issues/2606)) ([352c7f9](https://github.com/Controlvar/controlvar/commit/352c7f9cca774472799c6b8b4e6308261e9f1bc7))
+* **dashboard:** line up rollout stage rows, show select options in full, and keep variant configuration words intact ([#2654](https://github.com/Controlvar/controlvar/issues/2654)) ([4a309dc](https://github.com/Controlvar/controlvar/commit/4a309dcf7b5db5b4f472063fa26bdbd98eea5b7c))
+* **dashboard:** say a rollback pauses a schedule only when there is one, and show read-only roles a plain holdout field ([#2655](https://github.com/Controlvar/controlvar/issues/2655)) ([8fbd445](https://github.com/Controlvar/controlvar/commit/8fbd4456a9643360102ae6c2fa42cf50febe2d1a))
+* **dashboard:** the Experiments list shows every experiment, not only the newest 100 ([#2640](https://github.com/Controlvar/controlvar/issues/2640)) ([d5bf019](https://github.com/Controlvar/controlvar/commit/d5bf019db78c18df56cda3d60d5e2bb701a17f0a))
+* **dashboard:** the Feature Flags list shows every flag, not only the first 100 ([#2631](https://github.com/Controlvar/controlvar/issues/2631)) ([1ef1d3f](https://github.com/Controlvar/controlvar/commit/1ef1d3f4753c22c357f5e27bcfd8e411c4b5f19d))
+* **demo:** the StreamPulse demo fits a 390 px phone screen ([#2653](https://github.com/Controlvar/controlvar/issues/2653)) ([645bcee](https://github.com/Controlvar/controlvar/commit/645bcee0fff1ae130dcdfdeba71d063249e37559))
+* **experiments:** archiving a running experiment records its end date ([#2605](https://github.com/Controlvar/controlvar/issues/2605)) ([d795886](https://github.com/Controlvar/controlvar/commit/d7958865ad8acd38e56fea7039da7313b953fa6c))
+* **flags:** bulk-toggle reports an id that is not a UUID as a failed result ([#2673](https://github.com/Controlvar/controlvar/issues/2673)) ([6d18df9](https://github.com/Controlvar/controlvar/commit/6d18df98579f94064da05528d02cf0b5c23113f4))
+* **results:** an experiment's duration counts the days it has run, not the days to its scheduled end ([#2620](https://github.com/Controlvar/controlvar/issues/2620)) ([730356c](https://github.com/Controlvar/controlvar/commit/730356cae966888ff46857ba33c5562644bbd360))
+* **results:** the daily series of a running experiment ends today, not on its scheduled end date ([#2621](https://github.com/Controlvar/controlvar/issues/2621)) ([81f813d](https://github.com/Controlvar/controlvar/commit/81f813d03b488322338c4ca695323b2271e19b98))
+* **results:** the live and sequential days of an ended experiment stop at its end date ([#2651](https://github.com/Controlvar/controlvar/issues/2651)) ([001fc66](https://github.com/Controlvar/controlvar/commit/001fc66310a9a3f76578a410b8e1b5ce06260e3c))
+* **results:** the sequential analysis names the variant it tests and the control ([#2652](https://github.com/Controlvar/controlvar/issues/2652)) ([84907f4](https://github.com/Controlvar/controlvar/commit/84907f432f66b023cbbd35823eb302dbee06403a))
+* **sso:** an OIDC ID token whose expiry is not a finite number is refused ([#2618](https://github.com/Controlvar/controlvar/issues/2618)) ([1479d51](https://github.com/Controlvar/controlvar/commit/1479d51868f002c1576c34b1a190cf9541c17c86))
+* **sso:** OIDC sign-in refuses a malformed answer from the token endpoint with 400 instead of a server error ([#2617](https://github.com/Controlvar/controlvar/issues/2617)) ([fef4ae1](https://github.com/Controlvar/controlvar/commit/fef4ae1197a7ccf3d2a15ec9381077e70a077c60))
+* **warehouse:** Databricks reads a refused statement's SQL state from the field it is sent in (not available yet) ([#2718](https://github.com/Controlvar/controlvar/issues/2718)) ([f2ca186](https://github.com/Controlvar/controlvar/commit/f2ca186eca9d2bd634e0309ac2a031e6e1509b30))
+* **warehouse:** Databricks statements wait on the server and are cancelled there (not available yet) ([#2603](https://github.com/Controlvar/controlvar/issues/2603)) ([cb5b1c6](https://github.com/Controlvar/controlvar/commit/cb5b1c670dda05b05c807f6088accd05aad1b93d))
+
+
+### Documentation
+
+* **audit:** list alert_hook among the entity_type filter's values ([#2668](https://github.com/Controlvar/controlvar/issues/2668)) ([c298215](https://github.com/Controlvar/controlvar/commit/c2982150aa818e279bccf6b2ae587c4f3394490b))
+* bring the roadmap up to date with 0.48.0 to 0.52.0 ([#2645](https://github.com/Controlvar/controlvar/issues/2645)) ([d5f63cc](https://github.com/Controlvar/controlvar/commit/d5f63cc8d2e3f9df3cd087dc5feeb0ce30b8fe7b))
+* correct the status statements that lag 0.51.0 and 0.52.0 ([#2638](https://github.com/Controlvar/controlvar/issues/2638)) ([6ba36b2](https://github.com/Controlvar/controlvar/commit/6ba36b234c46f867c98b64f30ac165e2dd8509fd))
+* **experiments:** describe recording a decision ([#2662](https://github.com/Controlvar/controlvar/issues/2662)) ([19e877b](https://github.com/Controlvar/controlvar/commit/19e877bd3bd623af30f0bbc0c768bac1f8889c04))
+* **experiments:** explain decision criteria, and seed them on two demo experiments ([#2657](https://github.com/Controlvar/controlvar/issues/2657)) ([7518211](https://github.com/Controlvar/controlvar/commit/751821101e307e2f752b669947af495afb116d74))
+* **experiments:** pin the worked example's numbers to the page, and correct the MCP winner sentence ([#2659](https://github.com/Controlvar/controlvar/issues/2659)) ([726d4e6](https://github.com/Controlvar/controlvar/commit/726d4e63bd6876b1b601cb118c9914b7c38c8efe))
+* list what shipped in 0.48.0 to 0.52.0, and document alert hooks ([#2639](https://github.com/Controlvar/controlvar/issues/2639)) ([906201f](https://github.com/Controlvar/controlvar/commit/906201f1ff75eb0b358e7d261acdde700bfc82d0))
+* warehouse analysis (beta) runs on Snowflake, BigQuery and Amazon Redshift today ([#2716](https://github.com/Controlvar/controlvar/issues/2716)) ([d91b0f7](https://github.com/Controlvar/controlvar/commit/d91b0f7cac2b126233c3653ba7d2a120b0e88c9a))
+
 ## [0.52.0](https://github.com/Controlvar/controlvar/compare/v0.51.0...v0.52.0) (2026-12-19)
 
 
