@@ -271,9 +271,15 @@ PATHS = {
         "sequential_testing_config": {"method": "msprt"},
     },
 }
+#: Users of each experiment of the second rehearsal: enough that each arm,
+#: however the assignment splits them, holds about 20, where zero against
+#: zero's interval is far inside the absolute target and the ROPE below. (At
+#: 6 an arm an uneven split widens it past them, and a refusal taken out
+#: could pass unseen.)
+CRITERIA_USERS = 40
 #: What this tree refuses, as (fields, the 422's field, its sentence): an
-#: absolute target (above zero against zero's interval at 6 users an arm) and
-#: a ROPE wide enough to hold zero against zero at 6 users an arm.
+#: absolute target above zero against zero's interval, and a ROPE that holds
+#: it.
 REFUSED = {
     "absolute target": (
         {
@@ -388,7 +394,7 @@ def test_the_previous_release_decides_nothing_from_a_lead_it_reads_as_zero(
         url = f"/api/v1/experiments/{body['id']}"
         key = _criteria_body(suffix, name, {})["key"]
         started.append(["POST", f"{url}/start", headers, None])
-        for n in range(USERS):
+        for n in range(CRITERIA_USERS):
             user_id = f"cri-{suffix}-{name}-{n}"
             tracked.append(
                 [
