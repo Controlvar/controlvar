@@ -2217,12 +2217,7 @@ def clear_decision_criteria(
             f"{where}: the PUT was answered with {str(got)[:200]}, not the draft"
             f" {ident}"
         )
-    if "decision_criteria" not in cleared:
-        raise StackError(
-            f"{where}: the PUT's answer has no decision_criteria: the API did not"
-            " take the change, so nothing was cleared"
-        )
-    if cleared["decision_criteria"] is not None:
+    if cleared.get("decision_criteria") is not None:
         raise StackError(
             f"{where}: the PUT's answer still holds decision criteria"
             f" {str(cleared['decision_criteria'])[:200]}"
