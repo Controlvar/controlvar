@@ -551,7 +551,10 @@ def experiment_end(
     numbers.update(
         recommendation=summary.get("recommendation"), winner=winner, reason=reason
     )
-    if summary.get("recommendation") != "SHIP_VARIANT" or winner != end.winner:
+    if (
+        summary.get("recommendation") not in ("SHIP_VARIANT", "CONTINUE_TESTING")
+        or winner != end.winner
+    ):
         return (
             False,
             numbers,
