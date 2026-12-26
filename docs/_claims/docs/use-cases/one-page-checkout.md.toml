@@ -495,7 +495,7 @@ text = "The sample ratio."
 by = ["exempt:label"]
 
 [[unit]]
-text = "The split matches the allocation (p = 0.54), so the comparison can be read."
+text = "The check finds no mismatch at the p < 0.001 threshold (p = 0.54), so the comparison can be read."
 by = [
     "journey:one-page-checkout#results",
     "journey:one-page-checkout#overview",

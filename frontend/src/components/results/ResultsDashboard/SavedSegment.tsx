@@ -5,7 +5,7 @@ import { docsUrl } from '@/services/docs';
 import { MetricResult, SegmentResultsResponse, SrmResult } from '@/types/results';
 import { SegmentListState } from '@/hooks/useSegmentList';
 import { unavailableLabel } from '@/components/targeting/SegmentPicker';
-import { SrmWording, WordedSrmNotice } from './SrmNotice';
+import { SRM_NO_MISMATCH, SrmWording, WordedSrmNotice } from './SrmNotice';
 
 // The results page's "Show results for" control (#1933): one experiment's
 // results for the members of one saved ID-list segment, from
@@ -222,7 +222,7 @@ export function SegmentBanner({ name, users, archived }: { name: string; users: 
 /** The all-users check's words under a saved segment. */
 export const ALL_USERS_SRM: SrmWording = {
   passed: (p) => (
-    <>Sample ratio check for all users passed: the traffic split matches the allocation ({p}).</>
+    <>Sample ratio check for all users: {SRM_NO_MISMATCH} ({p}).</>
   ),
   heading: 'For all users, the traffic split does not match the allocation.',
   body:
@@ -236,8 +236,7 @@ export function insideSrm(name: string, users: number): SrmWording {
   return {
     passed: (p) => (
       <>
-        Sample ratio check inside {name} passed for its {users} users: their split matches the
-        allocation ({p}).
+        Sample ratio check inside {name}, for its {users} users: {SRM_NO_MISMATCH} ({p}).
       </>
     ),
     heading: `Inside ${name}, the traffic split does not match the allocation.`,

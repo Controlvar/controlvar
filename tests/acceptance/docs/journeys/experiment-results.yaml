@@ -600,7 +600,7 @@ steps:
           - paragraph: "400 of 57,763 per variant"
           - paragraph: "To detect a 5% lift (the default: no effect was saved with this experiment) on the control's 10%."
           - paragraph: "Analysis: 95% confidence · one comparison with the control on each metric, so no correction is needed"
-          - paragraph: "Sample ratio check passed: the traffic split matches the allocation (p = 1)."
+          - paragraph: "Sample ratio check: no mismatch at the p < 0.001 threshold (p = 1)."
           - tabpanel:
             - region "Metric comparison":
               - table:
@@ -938,7 +938,7 @@ steps:
           - paragraph: "60 of 57,763 per variant"
           - paragraph: "To detect a 5% lift (the default: no effect was saved with this experiment) on the control's 10%."
           - paragraph: /Not every variant has reached the minimum sample size yet/
-          - paragraph: "Sample ratio check passed: the traffic split matches the allocation (p = 1)."
+          - paragraph: "Sample ratio check: no mismatch at the p < 0.001 threshold (p = 1)."
           - tabpanel:
             - region "Metric comparison":
               - table:
