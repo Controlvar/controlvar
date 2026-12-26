@@ -56,6 +56,7 @@ const ROWS: Row[] = [
       'Multi-armed bandits',
       'Per-segment breakdowns with a Bonferroni correction across segments',
       { quote: 'exclusion-and-holdout' },
+      { quote: 'warehouse-analysis' },
     ],
     // A <Quote> is a sentence from content/home-quotes.json, held to the docs
     // page it quotes (tests/content/home-quotes.test.tsx).

@@ -67,6 +67,21 @@
       "sources": [{ "page": "capabilities", "phrases": ["Mutual exclusion groups and a global holdout"] }]
     },
     {
+      "id": "warehouse-analysis",
+      "parts": [
+        { "link": "Warehouse analysis", "page": "api/warehouse-analytics" },
+        " (full profile, beta): an experiment's analysis run on tables in your own Snowflake, BigQuery or Amazon Redshift warehouse"
+      ],
+      "sources": [
+        {
+          "page": "capabilities",
+          "phrases": [
+            "(full profile, beta): an experiment's analysis run on tables in your own Snowflake, BigQuery or Amazon Redshift warehouse"
+          ]
+        }
+      ]
+    },
+    {
       "id": "audit-log-download",
       "parts": ["It downloads as CSV or JSON (the download is beta)"],
       "sources": [{ "page": "capabilities", "phrases": ["downloads as CSV or JSON"] }]

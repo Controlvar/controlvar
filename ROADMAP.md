@@ -47,8 +47,9 @@ the guardrails it expects.**
   ([#657](https://github.com/Controlvar/controlvar/issues/657)), and a Terraform provider.
 - One owner tier: the admin role and superuser access tied together
   ([#758](https://github.com/Controlvar/controlvar/issues/758)); and SCIM provisioning.
-- Warehouse analysis on Athena ([#908](https://github.com/Controlvar/controlvar/issues/908)) and
-  ClickHouse, and intervals and the impact for mean metrics in a warehouse analysis.
+- Warehouse analysis (beta, full profile) works today on Snowflake, BigQuery and Amazon Redshift. It
+  gains Athena ([#908](https://github.com/Controlvar/controlvar/issues/908)) and ClickHouse, and
+  intervals and the impact for mean metrics.
 - Workspaces that keep teams' experiments and flags apart, not only group people.
 - Holdout results for mean metrics ([#835](https://github.com/Controlvar/controlvar/issues/835)).
 - Quantile metrics, and metrics defined from dbt models.
