@@ -2174,7 +2174,12 @@ def clear_decision_criteria(
     """
     from showcase.capture import offcamera
 
-    send = send or offcamera.send
+    send = send or (
+        lambda api, tok, method, path, body, status: (
+            status,
+            _api(api + path, tok, body),
+        )
+    )
     ident = experiment_id(api_url, token, name)
     path = f"/api/v1/experiments/{ident}"
     where = f"clear_decision_criteria {name!r}"
