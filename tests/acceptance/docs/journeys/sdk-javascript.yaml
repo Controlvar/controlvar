@@ -144,7 +144,7 @@ steps:
         replace:
           http://localhost:8000: "{{api-url}}"
           checkout_button_color: "{{experiment}}"
-          dark_mode: "{{flag}}"
+          new_dashboard_ui: "{{flag}}"
           user-123: "{{user}}"
         answers:
           variant: [variant, assignment.variantName]
@@ -184,7 +184,7 @@ steps:
         replace:
           http://localhost:8000: "{{api-url}}"
           checkout_button_color: "{{experiment}}"
-          dark_mode: "{{flag}}"
+          new_dashboard_ui: "{{flag}}"
           user-123: "{{user}}"
         answers:
           variant: [variant, assignment.variantName]

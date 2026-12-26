@@ -2600,6 +2600,10 @@ by = [
 ]
 
 [[unit]]
+text = "An event for a user who is not yet assigned is stored with no variant too, and counts in no variant's results even after the user is assigned: assign the user first (How events count)."
+by = ["test:backend/tests/integration/api/test_how_events_count.py::test_an_event_received_before_the_assignment_counts_in_no_variant"]
+
+[[unit]]
 text = "event_type is free text (SDKs send the event name); event_name defaults to event_type."
 by = ["docex:docs/api/endpoints.md#\"event_name\": \"purchase\""]
 

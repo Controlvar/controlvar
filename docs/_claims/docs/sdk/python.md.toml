@@ -78,7 +78,17 @@ text = "Quick start"
 by = ["exempt:label"]
 
 [[unit]]
-text = "render_new_checkout() and use_new_search() below stand for your own code: define them, or replace the two calls, before you run the block."
+text = "checkout_button_color and new_dashboard_ui below are an experiment and a flag that the demo seed creates, and the Quick Start's stack applies that seed; on another stack, put your own keys in their place."
+by = [
+    "test:backend/tests/unit/services/test_breakdown_reads.py::test_the_examples_experiment_counts_checkout_completed",
+    "test:backend/tests/unit/scripts/test_demo_seed_safety_thresholds.py::test_new_dashboard_ui_is_critical_above_a_5_percent_error_rate",
+    "test:backend/tests/unit/infrastructure/test_front_door_facts.py::test_the_stack_runs_development_settings_and_the_demo_seed",
+    "journey:sdk-python#quick-start-user-on",
+    "journey:sdk-python#quick-start-user-off",
+]
+
+[[unit]]
+text = "render_new_checkout() and use_new_dashboard() below stand for your own code: define them, or replace the two calls, before you run the block."
 by = [
     "journey:sdk-python#quick-start-user-on",
     "journey:sdk-python#quick-start-user-off",
@@ -428,6 +438,10 @@ by = [
     "test:sdk/python/tests/test_client.py::TestTrackWithKey::test_experiment_key_posts_to_track",
     "test:sdk/python/tests/test_client.py::TestTrackWithKey::test_both_keys_are_sent",
 ]
+
+[[unit]]
+text = "An event the server receives before the user is assigned counts in none of the experiment's variants, even after the assignment: get the variant first (How events count)."
+by = ["test:backend/tests/integration/api/test_how_events_count.py::test_an_event_received_before_the_assignment_counts_in_no_variant"]
 
 [[unit]]
 text = "Without a key → one POST /api/v1/tracking/batch (chunks of 100) containing one entry per experiment (experiment_key) and one per flag (feature_flag_key) this client answered for the user in the last 24 hours, whether or not the answer is still cached."

@@ -1636,6 +1636,9 @@ A 422 names positions and fields, never the ids that were sent.
   While the experiment is running (ACTIVE), the event is tagged with the variant the user is
   assigned to. An event for a draft, paused, completed or archived experiment is stored with the
   experiment and no variant, so it counts in no variant's results.
+  An event for a user who is not yet assigned is stored with no variant too, and counts in no
+  variant's results even after the user is assigned: assign the user first
+  ([How events count](../guides/how-events-count.md)).
   `event_type` is free text (SDKs send the event name); `event_name` defaults to `event_type`. Metrics count
   events by `event_name`: a metric with `event_name: "purchase"` counts every `purchase` event.
   Which metrics read `value`: a revenue, duration or custom metric adds it up per user; a count
