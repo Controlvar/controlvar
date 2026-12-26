@@ -208,6 +208,13 @@ function Diagnostics({ results }: { results: Results }) {
   );
 }
 
+/** "90% interval": the level the run used (its request); 95 when the request has none. */
+function intervalLabel(run: WarehouseRun): string {
+  const level = run.request?.confidence_level;
+  const percent = typeof level === 'number' ? Number((level * 100).toFixed(1)) : 95;
+  return `${percent}% interval`;
+}
+
 function intervalText(v: VariantResult): string {
   const ci = v.confidence_interval;
   if (!ci || ci.length !== 2) return '—';
@@ -299,7 +306,7 @@ function MetricTable({ metric, experimentKey, run }: { metric: RunMetric; experi
             {isMean ? (
               <>
                 <th scope="col" className="px-3 py-2 text-right font-medium text-slate-700">Mean</th>
-                <th scope="col" className="px-3 py-2 text-right font-medium text-slate-700">95% interval</th>
+                <th scope="col" className="px-3 py-2 text-right font-medium text-slate-700">{intervalLabel(run)}</th>
               </>
             ) : (
               <>
