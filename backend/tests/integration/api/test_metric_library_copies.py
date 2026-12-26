@@ -228,10 +228,21 @@ def test_changing_and_archiving_a_library_metric_moves_no_byte_of_an_experiment(
         {"event_name": "purchase"},
         {"metric_type": "count"},
         {"lower_is_better": True},
-        {"conversion_window_hours": 24},
+        {"lookback_hours": 48},
+        # A lookback never goes with a conversion window, so it is taken off.
+        {"lookback_hours": None, "conversion_window_hours": 24},
+        {"delay_hours": 2},
         {"archived": True},
     ):
         _ok(client.patch(f"{LIBRARY}/{linked}", json=change))
+        # Each copied field is listed as differing once it is changed.
+        now = {field for field in COPIED_FIELDS if change.get(field) is not None}
+        uses = _ok(client.get(f"{LIBRARY}/uses", params={"library_metric_id": linked}))
+        assert len(uses["items"]) == 2, uses
+        assert all(now <= set(use["differing_fields"]) for use in uses["items"]), (
+            change,
+            uses,
+        )
     assert _ok(client.get(f"{LIBRARY}/{linked}"))["archived"] is True
 
     after = _answers(client, db_session, redis_server, cached_first=True)
@@ -257,9 +268,9 @@ def test_changing_and_archiving_a_library_metric_moves_no_byte_of_an_experiment(
         str(pinned.EXPERIMENT_ID),
         draft["id"],
     }
-    assert all(
-        use["differing_fields"] == list(COPIED_FIELDS) for use in uses["items"]
-    ), uses
+    # Every copied field was changed; the lookback was changed back.
+    changed = [field for field in COPIED_FIELDS if field != "lookback_hours"]
+    assert all(use["differing_fields"] == changed for use in uses["items"]), uses
 
 
 # --- picked equals typed ---------------------------------------------------------------

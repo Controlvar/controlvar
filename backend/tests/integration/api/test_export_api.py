@@ -318,6 +318,8 @@ class TestExportEqualsResults:
                 assert row["relative_improvement_pct"] == pytest.approx(
                     want["relative_improvement_pct"], abs=1e-12
                 )
+            # A reason only when the primary metric cannot be analysed (#2599).
+            assert row["unavailable_reason"] is None
         # The primary metric's counts, not the secondary one's.
         by_name = {r["variant_name"]: r for r in rows}
         assert by_name["control"]["conversions"] == 40

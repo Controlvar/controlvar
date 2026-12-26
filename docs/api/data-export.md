@@ -172,9 +172,11 @@ Same as `/export/experiments` (`format`, `scope`, `start_date`, `end_date`).
 | `p_value`                   | float   | Unadjusted p-value against control; empty for the control |
 | `is_significant`            | boolean | Whether the result is significant after the experiment's correction, at its confidence level |
 | `relative_improvement_pct`  | float   | Relative improvement over control (%); empty for the control |
+| `unavailable_reason`        | string  | Why the result columns are empty although the experiment has results: its primary metric cannot be analysed (`metric_kind_not_analysed`, `metric_definition_lost` or `metric_window_not_computed`, as in `/results`); empty otherwise |
 
 Every result column (`assignments` to `relative_improvement_pct`) is empty for all of an
-experiment's variants when its results cannot be computed (it has no control variant).
+experiment's variants when its results cannot be computed (it has no control variant), and
+when its primary metric cannot be analysed (`unavailable_reason` then says why).
 
 #### Example curl
 
@@ -793,7 +795,8 @@ path with `format=csv` and saves the response unchanged.
       "conversion_rate": 0.10,
       "p_value": null,
       "is_significant": false,
-      "relative_improvement_pct": null
+      "relative_improvement_pct": null,
+      "unavailable_reason": null
     }
   ]
 }
@@ -813,7 +816,7 @@ curl -s -H "Authorization: Bearer $TOKEN" \
 sed -n 1p report.csv
 cut -d, -f4,5 report.csv | sed 1d
 ```
-<!-- expect: experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct -->
+<!-- expect: experiment_id,experiment_name,variant_id,variant_name,is_control,assignments,conversions,conversion_rate,p_value,is_significant,relative_improvement_pct,unavailable_reason -->
 <!-- expect: blue_button,True -->
 <!-- expect: green_button,False -->
 

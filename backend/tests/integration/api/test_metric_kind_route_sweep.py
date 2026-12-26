@@ -507,6 +507,17 @@ def _read_as(monkeypatch, metric_id, name):
     monkeypatch.setattr(mk, "stored_type_name", stored)
 
 
+#: The export's variant columns that come from the results.
+RESULT_COLUMNS = (
+    "assignments",
+    "conversions",
+    "conversion_rate",
+    "p_value",
+    "is_significant",
+    "relative_improvement_pct",
+)
+
+
 def _every_route_refuses(
     client,
     exp,
@@ -549,7 +560,9 @@ def _every_route_refuses(
             if route in computes:
                 assert rows and all(r["conversions"] is not None for r in rows)
             else:
-                assert rows and all(r["conversions"] is None for r in rows), rows
+                assert rows and all(
+                    r[column] is None for r in rows for column in RESULT_COLUMNS
+                ), rows
                 if route == "export variants":
                     assert {r["unavailable_reason"] for r in rows} == {reason}
         else:
