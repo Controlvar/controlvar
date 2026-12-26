@@ -2413,7 +2413,6 @@ OFF_CAMERA_KINDS: Dict[type, str] = {
     Story: "off-camera setup",
     Crashes: "simulated traffic",
     WaitForRollback: "time skip",
-    ClearDecisionCriteria: "off-camera setup",
 }
 
 
