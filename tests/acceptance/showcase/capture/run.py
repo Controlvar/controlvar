@@ -1783,15 +1783,6 @@ def before_scene(
             if server is not None:
                 keep_private(server, redactor, stack.children, read_keys)
             continue
-        if isinstance(item, storyboard.ClearDecisionCriteria):
-            if clear is None:
-                raise StackError(
-                    f"scene {scene.id}: clear_decision_criteria is given nothing"
-                    " to run it (before_scene's clear)"
-                )
-            director.where = f"scene {scene.id}, off camera"
-            clear(item.clear_decision_criteria)
-            continue
         if incident is None:
             raise StackError(
                 f"scene {scene.id}: {type(item).__name__} runs only in a video"
