@@ -2073,12 +2073,6 @@ class Storyboard(_Strict):
                 " the experiment the video makes (end_state.experiment:"
                 f" {made.name if made is not None else None!r})"
             )
-        if scene.experiment_of != name:
-            raise ValueError(
-                f"scene {scene.id} clears the decision criteria of {name!r} off"
-                " camera, so it opens that experiment's page (experiment_of:"
-                f" {name!r}), loaded after the change"
-            )
         previous = self.scenes[index - 1] if index > 0 else None
         if previous is None or tuple(previous.beats[-1].exit) != CREATE_EXIT:
             raise ValueError(
