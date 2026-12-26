@@ -308,7 +308,7 @@ export function dataRows(build: Build): Row[] {
       source: `content/home-quotes.json ${id}, after the name docs/capabilities.md links`,
     })),
     // The product rows' bullets that are quotes.
-    ...['rollback-on-a-breach', 'local-evaluation', 'sequential-testing', 'exclusion-and-holdout', 'audit-log-download'].map((id) => ({
+    ...['rollback-on-a-breach', 'local-evaluation', 'sequential-testing', 'exclusion-and-holdout', 'warehouse-analysis', 'audit-log-download'].map((id) => ({
       tag: 'li',
       text: quoteWords(id),
       source: `content/home-quotes.json ${id}`,

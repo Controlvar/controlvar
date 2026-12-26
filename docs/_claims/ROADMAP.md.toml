@@ -115,7 +115,16 @@ text = "One owner tier: the admin role and superuser access tied together (#758)
 by = ["exempt:policy"]
 
 [[unit]]
-text = "Warehouse analysis on Athena (#908) and ClickHouse, and intervals and the impact for mean metrics in a warehouse analysis."
+text = "Warehouse analysis (beta, full profile) works today on Snowflake, BigQuery and Amazon Redshift."
+by = [
+    "test:modules/backend/tests/unit/warehouse/test_connectors.py::test_enabled_connectors_exact",
+    "test:backend/tests/smoke/test_openapi_snapshot.py::test_full_api_matches_full_snapshot",
+    "test:modules/backend/tests/smoke/test_warehouse_routes_contract.py::test_every_warehouse_route_is_beta",
+    "test:modules/backend/tests/integration/warehouse/test_runs_api.py::test_proportion_run_end_to_end",
+]
+
+[[unit]]
+text = "It gains Athena (#908) and ClickHouse, and intervals and the impact for mean metrics."
 by = ["exempt:policy"]
 
 [[unit]]

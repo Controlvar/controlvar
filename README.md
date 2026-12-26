@@ -115,6 +115,9 @@ step: [Guided examples](https://docs.controlvar.com/guides/guided-examples/).
 - **Multiple-comparison correction**: Benjamini-Hochberg by default, or Bonferroni, across each experiment's variants; stored with the experiment alongside its confidence level
 - **Sample Size Calculations**: Automatic power analysis
 - **Results**: events are stored in PostgreSQL and the API computes results from them
+- **Warehouse analysis (beta)**: the full profile runs an experiment's analysis on tables in your own
+  Snowflake, BigQuery or Amazon Redshift warehouse; see
+  [docs/api/warehouse-analytics.md](https://docs.controlvar.com/api/warehouse-analytics/)
 - **Advanced Feature Flags**: Targeting, gradual rollouts, and automated safety monitoring
 - **Flag delivery and release workflow**: multi-way flags, prerequisites, environments with
   approvals (beta), and a flag relay (beta) that answers flag checks beside your applications

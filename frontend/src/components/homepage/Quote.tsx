@@ -23,6 +23,7 @@ import { CodeLine } from '@/components/homepage/CodeLine';
  */
 const LINKS: Readonly<Record<string, string>> = {
   'self-hosting/aws-install': docsUrl('self-hosting/aws-install'),
+  'api/warehouse-analytics': docsUrl('api/warehouse-analytics'),
 };
 
 type Part = string | { link: string; page: string };
