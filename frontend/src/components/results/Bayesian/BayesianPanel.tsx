@@ -3,7 +3,9 @@ import { BayesianDecision, BayesianResultsResponse } from '@/types/results';
 import {
   formatAmount,
   isFiniteNumber,
+  isKnownAnalysis,
   NOT_ENOUGH_DATA,
+  unknownAnalysisLine,
 } from '@/components/results/shared/resultFormat';
 import { SRM_QUALIFIER } from '@/components/results/ResultsDashboard/SrmNotice';
 
@@ -128,7 +130,8 @@ function formatInterval(
  *
  * A conversion's posterior means and intervals are rates, shown as
  * percentages. A mean metric's (`analysis: "mean"`) are amounts per user, and
- * a line under the heading names what is compared.
+ * a line under the heading names what is compared. Any other analysis (a
+ * ratio's) is shown read-only: the heading and one line, no numbers.
  */
 export function BayesianPanel({
   bayesian,
@@ -147,6 +150,21 @@ export function BayesianPanel({
       );
     }
     return null;
+  }
+
+  // An analysis this dashboard does not know (a ratio, #2599): one read-only
+  // line, never its numbers as rates or amounts.
+  if (!isKnownAnalysis(bayesian)) {
+    return (
+      <section aria-labelledby="bayesian-heading" data-testid="bayesian-panel" className="space-y-3">
+        <h3 id="bayesian-heading" className="text-base font-semibold text-slate-800">
+          Bayesian analysis (primary metric)
+        </h3>
+        <p className="text-sm text-slate-600" data-testid="bayesian-unknown-analysis">
+          {unknownAnalysisLine(bayesian)}
+        </p>
+      </section>
+    );
   }
 
   const rows = bayesian.variant_results ?? [];
