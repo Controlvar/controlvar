@@ -25,7 +25,8 @@ A retention metric, a lost definition and a conversion metric whose lookback
 has no end (the experiment paused, or archived without an end date:
 ``metric_window_not_computed``, which the interaction pair answers in its row
 and the decision, with criteria or without, answers ``INCONCLUSIVE``) are
-stored for real.
+stored for real. The route list is the app's: every route under the results,
+export and interaction prefixes is swept or named in ``NOT_SWEPT``.
 
 The site half is ``backend/tests/unit/services/test_metric_kind_sweep.py``;
 the visual goal check, the balanced groups' overall estimate and the bandit's
@@ -35,8 +36,10 @@ lead are pure or need a setting of their own, and are run there only.
 from __future__ import annotations
 
 import asyncio
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
@@ -280,6 +283,95 @@ def _routes(exp, pair, segment_id):
         "export report": (f"/api/v1/export/reports/experiments/{exp.id}", {}),
         "interaction pair": (f"/api/v1/interactions/{exp.id}/{pair.id}", {}),
     }
+
+
+#: The method and path of each swept route, by its name in ``_routes``.
+SWEPT = {
+    "results": ("GET", "/api/v1/results/{experiment_id}"),
+    "breakdown": ("GET", "/api/v1/results/{experiment_id}"),
+    "daily": ("GET", "/api/v1/results/{experiment_id}/daily"),
+    "sample size": ("GET", "/api/v1/results/{experiment_id}/sample-size"),
+    "sequential": ("GET", "/api/v1/results/{experiment_id}/sequential"),
+    "cuped": ("GET", "/api/v1/results/{experiment_id}/cuped"),
+    "bayesian": ("GET", "/api/v1/results/{experiment_id}/bayesian"),
+    "segment": ("GET", "/api/v1/results/{experiment_id}/segments/{segment_id}"),
+    "experiment results (MCP)": ("GET", "/api/v1/experiments/{experiment_id}/results"),
+    "experiment daily": ("GET", "/api/v1/experiments/{experiment_id}/daily-results"),
+    "experiment segmented": (
+        "GET",
+        "/api/v1/experiments/{experiment_id}/segmented-results/{segment_by}",
+    ),
+    "export variants": ("GET", "/api/v1/export/variants"),
+    "export report": ("GET", "/api/v1/export/reports/experiments/{experiment_id}"),
+    "interaction pair": ("GET", "/api/v1/interactions/{exp_a_id}/{exp_b_id}"),
+}
+#: Every other route under the results, export and interaction prefixes and
+#: the experiment routes the MCP server and the dashboard read results from,
+#: with why the sweep does not run it. A new route there fails
+#: ``test_every_route_under_the_results_prefixes_is_swept_or_named`` until it
+#: is swept or named here (#2599 fix round 1).
+NOT_SWEPT = {
+    ("POST", "/api/v1/experiments/{experiment_id}/decision"): (
+        "records a decision from the results route's answer, which is swept"
+    ),
+    ("GET", "/api/v1/export/experiments"): (
+        "the export's batched results (results_many), as export variants"
+    ),
+    ("GET", "/api/v1/export/reports/overview"): (
+        "the export's batched results (results_many), as export variants"
+    ),
+    ("GET", "/api/v1/export/feature-flags"): "feature flags: takes no metric",
+    ("GET", "/api/v1/export/flags"): "feature flags: takes no metric",
+    ("GET", "/api/v1/interactions/scan"): "the overlap of users: takes no metric",
+    ("GET", "/api/v1/results/{experiment_id}/balanced-groups"): (
+        "its overall estimate is run in the unit sweep (test_metric_kind_sweep.py)"
+    ),
+    ("POST", "/api/v1/results/{experiment_id}/fdr-correction"): (
+        "corrects the p-values its request sends: takes no metric"
+    ),
+    ("POST", "/api/v1/results/{experiment_id}/invalidate-cache"): (
+        "clears the results cache: takes no metric"
+    ),
+}
+#: The paths the two lists above must cover between them.
+SWEPT_PREFIXES = re.compile(
+    r"^/api/v1/(results/|export/|interactions/|experiments/\{[a-z_]+\}/"
+    r"(results|daily-results|segmented-results/\{[a-z_]+\}|decision)$)"
+)
+
+
+@pytest.mark.regression
+def test_every_route_under_the_results_prefixes_is_swept_or_named():
+    """The sweep's route list is the app's: each swept name's request is
+    its route's path, and every route the app serves under the results,
+    export and interaction prefixes (and the experiment routes that read
+    results) is swept or named in ``NOT_SWEPT`` with its reason."""
+    from backend.app.main import app
+
+    exp = SimpleNamespace(id="E", created_at=datetime.now(timezone.utc))
+    routes = _routes(exp, SimpleNamespace(id="P"), "S")
+    assert set(routes) == set(SWEPT), sorted(set(routes) ^ set(SWEPT))
+    ids = {
+        "experiment_id": "E",
+        "segment_id": "S",
+        "segment_by": "platform",
+        "exp_a_id": "E",
+        "exp_b_id": "P",
+    }
+    for name, (path, _params) in routes.items():
+        assert path == SWEPT[name][1].format(**ids), name
+    served = {
+        (method.upper(), path)
+        for path, operations in app.openapi()["paths"].items()
+        if SWEPT_PREFIXES.search(path)
+        for method in operations
+        if method in ("get", "post", "put", "patch", "delete")
+    }
+    named = set(SWEPT.values()) | set(NOT_SWEPT)
+    assert served == named, (
+        f"served but neither swept nor named: {sorted(served - named)}; "
+        f"named but not served: {sorted(named - served)}"
+    )
 
 
 def _own_rows(body, exp):
