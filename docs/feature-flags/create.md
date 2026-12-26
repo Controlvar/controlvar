@@ -353,7 +353,9 @@ Operators: `equals`, `not_equals`, `contains`, `not_contains`, `starts_with`, `e
 `in_segment`, `not_in_segment`.
 Values typed in the dashboard are strings; they are compared leniently against typed
 context values (`"true"` matches `true`, `"17"` matches `17`, `"beta, staff"` is a list
-for `in`/`not_in`, `"17.4"` is padded to `17.4.0` for `semver_*`).
+for `in`/`not_in`, `"17.4"` is padded to `17.4.0` for `semver_*`). Only the rule's value is
+padded: a context value must be a full version (`17.4.0`, not `17.4`), or the `semver_*` condition
+does not match.
 
 `regex` patterns use [RE2 syntax](https://github.com/google/re2/wiki/Syntax): `\w`, `\d`,
 `\s` are ASCII-only, `$` matches only at the very end of the value, lookaround and

@@ -94,6 +94,16 @@ text = "Quick start"
 by = ["exempt:label"]
 
 [[unit]]
+text = "checkout_button_color and new_dashboard_ui below are an experiment and a flag that the demo seed creates, and the Quick Start's stack applies that seed; on another stack, put your own keys in their place."
+by = [
+    "test:backend/tests/unit/services/test_breakdown_reads.py::test_the_examples_experiment_counts_checkout_completed",
+    "test:backend/tests/unit/scripts/test_demo_seed_safety_thresholds.py::test_new_dashboard_ui_is_critical_above_a_5_percent_error_rate",
+    "test:backend/tests/unit/infrastructure/test_front_door_facts.py::test_the_stack_runs_development_settings_and_the_demo_seed",
+    "journey:sdk-javascript#quick-start-user-on",
+    "journey:sdk-javascript#quick-start-user-off",
+]
+
+[[unit]]
 text = "The block is TypeScript and uses top-level await, so it runs as an ES module."
 by = [
     "journey:sdk-javascript#quick-start-user-on",
@@ -219,6 +229,14 @@ by = [
     "test:sdk/js/__tests__/client.test.ts::requires apiUrl",
     "test:sdk/js/__tests__/local.test.ts::rejects a bad evaluation mode or refresh interval",
     "test:sdk/js/__tests__/local.test.ts::local mode refuses to start in a browser",
+]
+
+[[unit]]
+text = "In a browser, the API refuses the SDK's calls unless your app's origin is allowed: add it to the server's CORS_ORIGINS (Environment setup)."
+by = [
+    "test:backend/tests/unit/core/test_cors_origin_normalisation.py::test_a_backend_cors_origins_entry_with_a_slash_gets_allow_origin",
+    "test:backend/tests/smoke/test_wiring.py::TestCORSWiring::test_unknown_origin_does_not_get_acao",
+    "test:backend/tests/unit/core/test_cors_allow_list_by_environment.py::test_a_configured_origin_is_the_whole_list",
 ]
 
 [[unit]]
@@ -537,6 +555,10 @@ by = [
     "test:sdk/js/__tests__/client.test.ts::POSTs one event to /api/v1/tracking/track with the exact body",
     "test:sdk/js/__tests__/client.test.ts::does not fan out to cached assignments when a key is given",
 ]
+
+[[unit]]
+text = "An event the server receives before the user is assigned counts in none of the experiment's variants, even after the assignment: get the variant first (How events count)."
+by = ["test:backend/tests/integration/api/test_how_events_count.py::test_an_event_received_before_the_assignment_counts_in_no_variant"]
 
 [[unit]]
 text = "Without a key: one POST /api/v1/tracking/batch (chunked at 100) containing one entry per experiment (experiment_key) and one per flag (feature_flag_key) this client answered for the user in the last 24 hours, whether or not the answer is still cached."

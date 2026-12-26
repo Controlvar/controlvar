@@ -54,6 +54,10 @@ CommonJS build (`dist/index.js`) with type declarations; `import`/`require` both
 
 If you set `EXPERIMENTLY_API_KEY` or `EXPERIMENTLY_API_URL` from an earlier version of these pages, set `CONTROLVAR_API_KEY` and `CONTROLVAR_API_URL` instead.
 
+`checkout_button_color` and `new_dashboard_ui` below are an experiment and a flag that the `demo`
+seed creates, and the [Quick Start](../getting-started/quick-start.md)'s stack applies that seed;
+on another stack, put your own keys in their place.
+
 ```typescript
 import { ExperimentationClient } from '@controlvar/js-sdk';
 
@@ -73,8 +77,8 @@ assignment.configuration;   // the variant's configuration object, or null
 const variant = await client.getVariant('checkout_button_color', user);
 
 // Feature flag (GET /api/v1/feature-flags/evaluate/{key}?user_id=...&context=<url-encoded attributes>)
-const { key, enabled, config, reason } = await client.evaluateFlag('dark_mode', user);
-const isEnabled = await client.isFeatureEnabled('dark_mode', user);   // false on failure
+const { key, enabled, config, reason } = await client.evaluateFlag('new_dashboard_ui', user);
+const isEnabled = await client.isFeatureEnabled('new_dashboard_ui', user);   // false on failure
 
 // Track a conversion for one experiment (POST /api/v1/tracking/track)
 await client.track('user-123', 'purchase', { value: 49.99, experimentKey: 'checkout_button_color' });
@@ -124,6 +128,9 @@ const client = new ExperimentationClient({
 The constructor throws a plain `Error` (`apiKey is required` / `apiUrl is required`) when either
 required field is missing, when `evaluation` is not `'server'` or `'local'`, and when
 `evaluation: 'local'` is used in a browser.
+
+In a browser, the API refuses the SDK's calls unless your app's origin is allowed: add it to the
+server's `CORS_ORIGINS` ([Environment setup](../getting-started/environment-setup.md#security-settings)).
 
 ### `UserContext`
 
@@ -211,6 +218,9 @@ ISO-8601), `eventId?` (sent as `event_id`, see [Event ids](#event-ids)). `TrackE
 ### Tracking and the fan-out rule
 
 - With `experimentKey` and/or `featureFlagKey`: exactly one `POST /api/v1/tracking/track`.
+- An event the server receives before the user is assigned counts in none of the experiment's
+  variants, even after the assignment: get the variant first
+  ([How events count](../guides/how-events-count.md)).
 - Without a key: one `POST /api/v1/tracking/batch` (chunked at 100) containing one entry per
   experiment (`experiment_key`) and one per flag (`feature_flag_key`) this client answered for the
   user in the last 24 hours, whether or not the answer is still cached. This is what makes a single

@@ -884,6 +884,13 @@ by = [
 ]
 
 [[unit]]
+text = "Only the rule's value is padded: a context value must be a full version (17.4.0, not 17.4), or the semver_ condition does not match."
+by = [
+    "test:backend/tests/unit/core/test_targeting_adapter.py::TestOperatorMapping::test_semver_short_versions_are_padded",
+    "test:backend/tests/unit/core/test_rules_engine_semver.py::TestSemanticVersionInvalidFormat::test_invalid_format_two_parts",
+]
+
+[[unit]]
 text = "regex patterns use RE2 syntax: \\w, \\d, \\s are ASCII-only, $ matches only at the very end of the value, lookaround and backreferences are refused, and values longer than 256 characters are not evaluated."
 by = [
     "test:backend/tests/unit/core/test_pattern_match.py::test_semantics",
