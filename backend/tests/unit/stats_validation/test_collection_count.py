@@ -44,7 +44,7 @@ EXPECTED = {
     "test_multiple_comparison_reference.py": 21,
     "test_permutation_test.py": 46,
     "test_ratio_delta_reference.py": 3,
-    "test_ratio_false_winners.py": 7,
+    "test_ratio_false_winners.py": 8,
     "test_ratio_known_answer.py": 2,
     "test_sequential_confidence_sequence.py": 22,
     "test_sequential_large_tau.py": 17,

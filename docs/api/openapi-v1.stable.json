@@ -20021,7 +20021,7 @@
             "type": "boolean"
           },
           "mean": {
-            "description": "When the metric's analysis is 'proportion': the share of the variant's users who converted, in [0, 1].  When it is 'mean' (a revenue, count, duration or custom metric): the mean per assigned user of each user's value, 0 for a user with none: for a count metric the number of the metric's events they sent, otherwise the total of those events' value.  When it is 'ratio' (beta): numerator_total / denominator_total, the ratio of the totals (not a mean of each user's own ratio); 0 when denominator_total is 0.",
+            "description": "When the metric's analysis is 'proportion': the share of the variant's users who converted, in [0, 1].  When it is 'mean' (a revenue, count, duration or custom metric): the mean per assigned user of each user's value, 0 for a user with none: for a count metric the number of the metric's events they sent, otherwise the total of those events' value.  When it is 'ratio' (beta): numerator_total / denominator_total, the ratio of the totals (not a mean of each user's own ratio); when denominator_total is 0 no ratio is computed and this 0 is not one, so read denominator_total first.",
             "title": "Mean",
             "type": "number"
           },

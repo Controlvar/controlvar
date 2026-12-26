@@ -20,7 +20,9 @@ contains the true difference.
   +50%: held as measured, 1,857, below the band. The misses fall mostly
   above the upper end (129 against 14 below), the side the decision's keep
   rule reads ("the upper end below the target"), so a variant truly at its
-  target reads KEEP about 6.5% of the time instead of 2.5%. A mean's Welch
+  target reads KEEP about 7% of the time instead of 2.5%: this seed's 129 of
+  2,000 is a favourable draw, and at seeds 2599 and 1 to 8 the misses above
+  are 127 to 162 (140 on average, 7.0%; covered 1,818 to 1,859). A mean's Welch
   interval behaves alike at uneven splits
   (``test_golden_interval_coverage.py``). This is a known limit of the
   delta-method interval, not a defect, and these are the counts for the

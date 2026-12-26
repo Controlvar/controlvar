@@ -202,8 +202,9 @@ class VariantResult(BaseModel):
             "a count metric the number of the metric's events they sent, "
             "otherwise the total of those events' value.  When it is 'ratio' "
             "(beta): numerator_total / denominator_total, the ratio of the "
-            "totals (not a mean of each user's own ratio); 0 when "
-            "denominator_total is 0."
+            "totals (not a mean of each user's own ratio); when "
+            "denominator_total is 0 no ratio is computed and this 0 is not "
+            "one, so read denominator_total first."
         ),
     )
     std_dev: Optional[float] = Field(

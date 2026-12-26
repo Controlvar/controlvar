@@ -21,6 +21,13 @@ With the analytic delta-method p-value in place of the permutation p-value
 SHIP_VARIANT 193 at 600/5,400, KEEP_CONTROL 198 at 5,400/600, SHIP_VARIANT
 121 at 2,000/18,000.
 
+**Same ratio, different spreads.** An A/A cell cannot see whether the
+statistic is studentized: with the raw difference of the ratios in its place
+every band above holds. So one cell gives the treatment's buyers more orders
+(the same ratio, a wider spread) at 600/5,400: there the raw difference names
+a variant in both directions far beyond the band, and the studentized one
+does not (``test_the_statistic_is_studentized_under_equal_ratios``).
+
 **Sequential.** 2,000 A/A paths per cell, each read 20 times at equal shares
 of its users, by the ratio's own always-valid test
 (``sequential_testing_service._ratio_msprt``, ``tau_squared`` 0.001, alpha
@@ -33,8 +40,12 @@ variance in place of the pooled one: 248 up at 600/5,400, 285 down at
 
 **Power.** An A/A battery also passes a test that never stops, so the
 sequential test must ship a real lift: 1,000 paths at 20,000 users per arm,
-the treatment's order values +20%, read 20 times; at least 800 stop up.
-Measured: 822.
+the treatment's order values +20%, read 20 times; at least 740 stop up.
+Measured: 822. At seeds 2599, 1, 2 and 3 this harness ships 822, 772, 806
+and 831 (about 808 on average, a standard deviation of about 12.5 for 1,000
+paths), so the floor is about 5 standard deviations below the power and a
+change of numpy's stream fails only the exact count; a test that never
+stops ships 0.
 
 Run ``r`` of a battery with seed ``s`` gives its metric and variants the ids
 ``uuid5(UUID(int=s), f"{r}/{role}")``, as the mean battery does: the
@@ -94,6 +105,16 @@ SEQUENTIAL = {
     "2,000/18,000": (0, 12),
 }
 POWER_MEASURED = 822
+#: The power's floor: about 5 standard deviations below the 808 the harness
+#: gives on average over seeds 2599, 1, 2 and 3 (the module's docstring).
+POWER_FLOOR = 740
+#: The same-ratio cell (the module's docstring): its users, its seed (fixed
+#: before the run), the treatment buyers' probability of stopping after each
+#: order (the control's is 0.7), and (SHIP_VARIANT, KEEP_CONTROL) as measured.
+SAME_RATIO_USERS = (600, 5_400)
+SAME_RATIO_SEED = 2_599_104
+SAME_RATIO_STOP = 0.4
+SAME_RATIO_MEASURED = (80, 36)
 
 EXPERIMENT = SimpleNamespace(
     metric_definitions=[
@@ -102,11 +123,12 @@ EXPERIMENT = SimpleNamespace(
 )
 
 
-def _draw(rng: np.random.Generator, users: int, scale: float = 1.0):
+def _draw(rng: np.random.Generator, users: int, scale: float = 1.0, stop: float = 0.7):
     """The listed users' ``(x, y)`` of one arm: each buyer's revenue and
-    orders."""
+    orders (a buyer stops ordering after each order with probability
+    ``stop``)."""
     buyers = int(rng.binomial(users, 0.05))
-    orders = rng.geometric(0.7, size=buyers)
+    orders = rng.geometric(stop, size=buyers)
     values = rng.lognormal(3.0, 1.0, size=int(orders.sum())) * scale
     owner = np.repeat(np.arange(buyers), orders)
     revenue = np.bincount(owner, weights=values, minlength=buyers)
@@ -123,6 +145,23 @@ def fixed(cell: str) -> Tuple[int, int, frozenset]:
     """(SHIP_VARIANT, KEEP_CONTROL, the tests behind the p-values) over
     SIMS A/A experiments of ``cell``."""
     (control_users, treatment_users), seed, _ = CELLS[cell]
+    return _decided(control_users, treatment_users, seed)
+
+
+@lru_cache(maxsize=None)
+def same_ratio() -> Tuple[int, int, frozenset]:
+    """``fixed``'s counts for the same-ratio cell: the treatment's buyers
+    stop ordering with probability ``SAME_RATIO_STOP``."""
+    (control_users, treatment_users), seed = SAME_RATIO_USERS, SAME_RATIO_SEED
+    return _decided(control_users, treatment_users, seed, SAME_RATIO_STOP)
+
+
+def _decided(
+    control_users: int, treatment_users: int, seed: int, treatment_stop: float = 0.7
+) -> Tuple[int, int, frozenset]:
+    """(SHIP_VARIANT, KEEP_CONTROL, the tests behind the p-values) over SIMS
+    experiments of these arms, each computed and decided as ``/results``
+    does."""
     rng = np.random.default_rng(seed)
     adequate = AnalysisService._sample_size_adequate(
         EXPERIMENT,
@@ -141,7 +180,7 @@ def fixed(cell: str) -> Tuple[int, int, frozenset]:
     for run in range(SIMS):
         metric_id, control_id, treatment_id = _ids(seed, run)
         xc, yc = _draw(rng, control_users)
-        xt, yt = _draw(rng, treatment_users)
+        xt, yt = _draw(rng, treatment_users, stop=treatment_stop)
         rows = [
             (
                 BinomialVariant(control_id, "control", True),
@@ -239,6 +278,38 @@ def test_a_fixed_horizon_names_a_false_winner_no_more_often_than_alpha(cell):
     )
 
 
+def test_the_statistic_is_studentized_under_equal_ratios():
+    """Equal ratios with different spreads, the ratio's counterpart of the mean
+    battery's ``test_the_statistic_is_studentized_under_equal_means``: the
+    treatment's buyers order again after each order with probability 0.6
+    (the control's 0.3), each order worth the same lognormal(3, 1), so revenue
+    per order is exp(3.5) in both arms, at 600/5,400 (seed 2,599,104, fixed
+    before the run; 2,000 runs). The A/A cells above cannot see the
+    studentization: with the raw difference of the ratios as the statistic
+    every band there holds. Here it names a variant in both directions far
+    beyond the band (measured: SHIP_VARIANT 127, KEEP_CONTROL 117).
+
+    The guarantee is for identical distributions, and the test is not
+    symmetric when spreads differ: SHIP_VARIANT runs above the one-sided band
+    here (58 to 80 at seeds 2,599,104, 1, 2 and 3; KEEP_CONTROL 35 to 44). So
+    this holds KEEP_CONTROL to the one-sided band, both together to the
+    two-sided one, and the measured counts. Measured: SHIP_VARIANT 80,
+    KEEP_CONTROL 36."""
+    ship, keep, tests = same_ratio()
+    assert tests == {"permutation_ratio_test"}, sorted(tests)
+    assert keep <= MAX_ONE_SIDED, (
+        f"KEEP_CONTROL in {keep} of {SIMS} equal-ratio experiments at "
+        f"600/5,400; the band's top is {MAX_ONE_SIDED}"
+    )
+    assert ship + keep <= MAX_EITHER, (
+        f"SHIP_VARIANT and KEEP_CONTROL in {ship + keep} of {SIMS} equal-ratio "
+        f"experiments at 600/5,400; the top is {MAX_EITHER}"
+    )
+    assert (ship, keep) == SAME_RATIO_MEASURED, (
+        f"measured {(ship, keep)}, pinned {SAME_RATIO_MEASURED}; the bands hold"
+    )
+
+
 @pytest.mark.parametrize("cell", list(CELLS))
 def test_the_sequential_test_stops_an_aa_path_no_more_often_than_alpha(cell):
     up, down = sequential(cell)
@@ -257,5 +328,5 @@ def test_the_sequential_test_ships_a_real_lift():
         control = _path(rng, users)
         treatment = _path(rng, users, 1.2)
         shipped += first_stop(control, treatment, (users, users)) == "up"
-    assert shipped >= 800, shipped
+    assert shipped >= POWER_FLOOR, shipped
     assert shipped == POWER_MEASURED, shipped
