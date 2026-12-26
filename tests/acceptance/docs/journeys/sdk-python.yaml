@@ -10,8 +10,8 @@
 # address and the key are given as CONTROLVAR_API_URL and
 # CONTROLVAR_API_KEY (and their former names), the variables the block reads (docs_runner/sdk.py).
 # The block calls two functions it leaves to the reader, render_new_checkout()
-# and use_new_search(); each is defined as a stub that records the call, so
-# use_new_search() is called exactly when is_feature_enabled() says the flag
+# and use_new_dashboard(); each is defined as a stub that records the call, so
+# use_new_dashboard() is called exactly when is_feature_enabled() says the flag
 # is on.
 #
 # The oracle does not use the SDK (docs_runner/traffic.py). The variant must be
@@ -145,13 +145,13 @@ steps:
         rollout: 50
         user: sdk-py-reader-1
         replace:
-          checkout_flow: "{{experiment}}"
-          new_search: "{{flag}}"
+          checkout_button_color: "{{experiment}}"
+          new_dashboard_ui: "{{flag}}"
           user-123: "{{user}}"
-        stubs: [render_new_checkout, use_new_search]
+        stubs: [render_new_checkout, use_new_dashboard]
         answers:
           variant: [variant, assignment.variant_name]
-          enabled: [flag.enabled, called.use_new_search]
+          enabled: [flag.enabled, called.use_new_dashboard]
           reason: [flag.reason]
     fail: the published package does not install as the page says, or its quick start fails, or answers other than the documented hashes for a user the flag is on for
   - id: one-conversion
@@ -185,13 +185,13 @@ steps:
         rollout: 50
         user: sdk-py-reader-2
         replace:
-          checkout_flow: "{{experiment}}"
-          new_search: "{{flag}}"
+          checkout_button_color: "{{experiment}}"
+          new_dashboard_ui: "{{flag}}"
           user-123: "{{user}}"
-        stubs: [render_new_checkout, use_new_search]
+        stubs: [render_new_checkout, use_new_dashboard]
         answers:
           variant: [variant, assignment.variant_name]
-          enabled: [flag.enabled, called.use_new_search]
+          enabled: [flag.enabled, called.use_new_dashboard]
           reason: [flag.reason]
     fail: the published package does not install as the page says, or its quick start fails, or answers other than the documented hashes for a user the flag is off for
   - id: two-conversions

@@ -39,7 +39,11 @@ pip install -e sdk/python
 
 If you set `EXPERIMENTLY_API_KEY` or `EXPERIMENTLY_API_URL` from an earlier version of these pages, set `CONTROLVAR_API_KEY` and `CONTROLVAR_API_URL` instead.
 
-`render_new_checkout()` and `use_new_search()` below stand for your own code: define them, or
+`checkout_button_color` and `new_dashboard_ui` below are an experiment and a flag that the `demo`
+seed creates, and the [Quick Start](../getting-started/quick-start.md)'s stack applies that seed;
+on another stack, put your own keys in their place.
+
+`render_new_checkout()` and `use_new_dashboard()` below stand for your own code: define them, or
 replace the two calls, before you run the block. As written, a branch that reaches one of them
 raises `NameError`.
 
@@ -53,21 +57,21 @@ client = ExperimentationClient(
 )
 
 # Experiments — sticky assignment made by the server (POST /api/v1/tracking/assign)
-variant = client.get_variant("checkout_flow", user_id="user-123", user_attributes={"plan": "pro"})
+variant = client.get_variant("checkout_button_color", user_id="user-123", user_attributes={"plan": "pro"})
 if variant == "treatment":
     render_new_checkout()   # your own code
 
-assignment = client.get_assignment("checkout_flow", "user-123")   # raises on failure
+assignment = client.get_assignment("checkout_button_color", "user-123")   # raises on failure
 assignment.variant_name, assignment.is_control, assignment.configuration
 
 # Feature flags (GET /api/v1/feature-flags/evaluate/{key}?user_id=…&context=<url-encoded attributes>)
-if client.is_feature_enabled("new_search", "user-123", user_attributes={"plan": "pro"}):
-    use_new_search()        # your own code
-flag = client.get_feature_flag("new_search", "user-123")          # FlagEvaluation(key, enabled, config, reason, source, value, value_type)
-flags = client.get_all_flags("user-123", {"plan": "pro"})          # {"new_search": True, ...}
+if client.is_feature_enabled("new_dashboard_ui", "user-123", user_attributes={"plan": "pro"}):
+    use_new_dashboard()     # your own code
+flag = client.get_feature_flag("new_dashboard_ui", "user-123")    # FlagEvaluation(key, enabled, config, reason, source, value, value_type)
+flags = client.get_all_flags("user-123", {"plan": "pro"})          # {"new_dashboard_ui": True, ...}
 
 # Tracking (never raises)
-client.track("user-123", "purchase", event_value=49.99, experiment_key="checkout_flow")
+client.track("user-123", "purchase", event_value=49.99, experiment_key="checkout_button_color")
 client.track("user-123", "page_view", properties={"page": "/"})   # no key: fanned out, see below
 ```
 
@@ -175,6 +179,9 @@ its attribute from the top level of `user_attributes` only: `{"tier": "gold"}`, 
 ### Tracking fan-out rule
 
 - **With** `experiment_key` and/or `feature_flag_key` → one `POST /api/v1/tracking/track`.
+- An event the server receives before the user is assigned counts in none of the experiment's
+  variants, even after the assignment: get the variant first
+  ([How events count](../guides/how-events-count.md)).
 - **Without** a key → one `POST /api/v1/tracking/batch` (chunks of 100) containing one entry per
   experiment (`experiment_key`) and one per flag (`feature_flag_key`) this client answered for the
   user in the last 24 hours, whether or not the answer is still cached.
