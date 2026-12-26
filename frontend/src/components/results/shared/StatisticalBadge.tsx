@@ -50,6 +50,10 @@ export function StatisticalBadge({
   }
 
   const significant = isSignificant ?? pValue < alpha;
+  // Below 0.001 the badge says "< 0.001", as the rest of the dashboard does
+  // (`pValueText`, the SRM notice): three decimals would print "0.000", as if
+  // the p-value were exactly 0 (#2699).
+  const pText = pValue < 0.001 ? `${pLabel} < 0.001` : `${pLabel}=${pValue.toFixed(3)}`;
 
   return (
     <span
@@ -58,9 +62,7 @@ export function StatisticalBadge({
         significant ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-700'
       }`}
     >
-      {significant
-        ? `Significant (${pLabel}=${pValue.toFixed(3)})`
-        : `Not Significant (${pLabel}=${pValue.toFixed(3)})`}
+      {significant ? `Significant (${pText})` : `Not Significant (${pText})`}
     </span>
   );
 }

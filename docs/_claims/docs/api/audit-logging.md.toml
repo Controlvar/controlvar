@@ -464,10 +464,11 @@ by = [
 ]
 
 [[unit]]
-text = "The page then shows a \"Showing changes to\" line with a button that removes the filter."
+text = "The page then shows a \"Showing changes to\" line, or a \"Showing changes made by\" line for a person, with a button that removes the filter."
 by = [
     "test:frontend/src/tests/pages/audit-history.test.tsx::removing the line lists everything again and clears the address",
     "test:frontend/src/tests/pages/audit-history.test.tsx::Clear filters removes the item too",
+    "test:frontend/src/tests/pages/audit-history.test.tsx::removing the person line lists everyone again, and clears the address and the Person box",
 ]
 
 [[unit]]

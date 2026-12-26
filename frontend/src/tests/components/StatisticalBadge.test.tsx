@@ -37,6 +37,25 @@ describe('StatisticalBadge', () => {
     expect(screen.getByText(/not significant/i)).toBeInTheDocument();
   });
 
+  // #2699: three decimals printed any p below 0.0005 as "p=0.000", as if it were
+  // exactly 0. Below 0.001 the badge says "< 0.001", as the rest of the dashboard does.
+  it.each([
+    [0.0003, 'p', 'Significant (p < 0.001)'],
+    [0, 'p', 'Significant (p < 0.001)'],
+    [0.0007, 'p', 'Significant (p < 0.001)'],
+    [0.0002, 'corrected p', 'Significant (corrected p < 0.001)'],
+    [0.001, 'p', 'Significant (p=0.001)'],
+  ])('a p of %s with the label "%s" reads "%s", never "0.000"', (pValue, pLabel, text) => {
+    render(<StatisticalBadge pValue={pValue} confidenceLevel={0.95} pLabel={pLabel} />);
+    expect(screen.getByRole('status')).toHaveTextContent(new RegExp(`^${text.replace(/[()]/g, '\\$&')}$`));
+    expect(screen.getByRole('status')).not.toHaveTextContent('0.000');
+  });
+
+  it('a p below 0.001 that the engine did not call significant says so, with "< 0.001"', () => {
+    render(<StatisticalBadge pValue={0.0004} confidenceLevel={0.95} isSignificant={false} pLabel="corrected p" />);
+    expect(screen.getByRole('status')).toHaveTextContent(/^Not Significant \(corrected p < 0\.001\)$/);
+  });
+
   it('respects different confidence levels (90%)', () => {
     // alpha = 0.10, so p=0.08 IS significant at 90% confidence
     render(<StatisticalBadge pValue={0.08} confidenceLevel={0.90} />);

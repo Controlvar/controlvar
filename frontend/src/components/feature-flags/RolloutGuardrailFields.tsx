@@ -125,7 +125,9 @@ export function RolloutGuardrailFields({ idPrefix, drafts, onChange, problemFor,
                 {fromLibraryLine(draft.fromLibrary)}
               </p>
             )}
-            <div className="grid gap-3 sm:grid-cols-2">
+            {/* One column below `sm` that cannot grow, as the schedule form's own grids
+                (FORM_GRID in RolloutScheduleManager, #2708). */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor={id('name')} className="block text-sm font-medium text-slate-700">
                   Name

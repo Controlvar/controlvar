@@ -233,6 +233,23 @@ it('approves only after asking, then says what it did and reads the list again',
   expect(screen.getByTestId('approval-requests-empty')).toBeInTheDocument();
 });
 
+// #2695: Approve's question opens in the Actions cell and widens that column. With
+// `[overflow-wrap:anywhere]` the table counted every letter as a place to break, so
+// the flag key and the requester were squeezed until they broke mid-word
+// ("beta_feature" / "s"). jsdom lays nothing out; this pins the wrapping: at spaces
+// (`break-words`), so a column never gets narrower than its longest word.
+it('opening Approve keeps the flag key and the requester whole: their cells wrap at spaces only', async () => {
+  install({ items: [request({ flag_key: 'beta_features', requested_by_email: 'release.manager@example.com' })] });
+  await renderQueue();
+  fireEvent.click(screen.getByTestId('approval-approve'));
+  expect(screen.getByTestId('approval-approve-confirm')).toBeInTheDocument();
+  const [row] = rows();
+  expect(within(row).getByTestId('approval-request-flag')).toHaveClass('break-words');
+  expect(within(row).getByTestId('approval-request-requester')).toHaveClass('break-words');
+  const table = screen.getByTestId('approval-requests-table');
+  expect(Array.from(table.querySelectorAll('*')).filter((el) => /overflow-wrap:anywhere|break-all/.test(el.getAttribute('class') ?? ''))).toEqual([]);
+});
+
 it('rejects only with a reason, and sends it', async () => {
   const item = request();
   install({ items: [item] });
