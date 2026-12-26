@@ -19,6 +19,15 @@ export const SRM_BODY =
  */
 export const SRM_QUALIFIER =
   'The traffic split does not match the allocation, so treat this with caution.';
+/**
+ * What the line says when the server gives no warning (#2710): the check
+ * found no mismatch at its threshold. Not "passed" or "matches": a split
+ * that is off can still give a p-value above the threshold, the more easily
+ * the fewer users. The threshold is the server's
+ * (srm_service.SRM_P_VALUE_THRESHOLD), as the user guide gives it; nothing
+ * here applies it.
+ */
+export const SRM_NO_MISMATCH = 'no mismatch at the p < 0.001 threshold';
 
 /**
  * A p-value as the notice shows it: "p < 0.001" below the server's threshold,
@@ -59,6 +68,8 @@ function variantName(id: string, metrics: MetricResult[]): string {
  * - `srm` null (a bandit, no assignments yet, or a check that failed on the
  *   server): nothing. Absence is not a pass, so nothing says "passed".
  * - `warning` false: one quiet line, so a reader can see the split is checked.
+ *   It says no mismatch was found at the threshold, never that the split
+ *   matches.
  * - `warning` true: a region with the observed and expected counts.
  *
  * Visible text in a region, not an alert: it qualifies the numbers.
@@ -69,7 +80,7 @@ export function SrmNotice({ srm, metrics }: SrmNoticeProps) {
   if (!srm.warning) {
     return (
       <p className="text-sm text-slate-600" data-testid="srm-check-passed">
-        Sample ratio check passed: the traffic split matches the allocation (
+        Sample ratio check: {SRM_NO_MISMATCH} (
         <span data-testid="srm-p">{formatSrmP(srm.p_value)}</span>).
       </p>
     );
@@ -114,7 +125,7 @@ export function SrmNotice({ srm, metrics }: SrmNoticeProps) {
 
 /** What a sample ratio notice says about whose split it checked (#1933). */
 export interface SrmWording {
-  /** The line when the check passed; `p` is the formatted p-value. */
+  /** The line when the check gives no warning; `p` is the formatted p-value. */
   passed: (p: React.ReactNode) => React.ReactNode;
   heading: string;
   body: string;

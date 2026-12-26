@@ -1125,6 +1125,7 @@ export function ResultsDashboard({ experimentId, initialTab }: ResultsDashboardP
                   : undefined
               }
               meanLabel={bayesianMeanLabel(results.bayesian_results, results.metrics)}
+              experimentStatus={results.status}
             />
           </div>
         )}

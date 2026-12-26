@@ -11,7 +11,8 @@
  *    Bayesian panel: the decision, with its fixed label for each value, and
  *    per variant the chance it is best, the expected loss, the posterior mean
  *    and the credible interval; with no block, one line says it could not be
- *    computed;
+ *    computed; on a completed or archived experiment, CONTINUE says no
+ *    stopping rule was met and the experiment has ended (#2696);
  *  - the improvement of a significant variant is green when it is better and
  *    red when it is worse, and gray when it is not significant;
  *  - the Live tab opens the results stream of this experiment.
@@ -262,6 +263,58 @@ describe('the Bayesian analysis on the Overview tab', () => {
     await renderLoaded();
     expect(screen.getByTestId('bayesian-decision')).toHaveTextContent(`Decision: ${label}`);
   });
+
+  // #2696: an ended experiment takes no more users, so CONTINUE is not "Continue".
+  const ENDED_SUMMARY = {
+    total_users: 4000,
+    total_events: 400,
+    duration_days: 14,
+    has_winner: false,
+    winning_variant_id: null,
+    recommendation: 'INCONCLUSIVE',
+    recommendation_reason:
+      'No statistically significant difference on Checkout (4000 users assigned), and this experiment has ended. Clone it to test again.',
+  };
+
+  it.each(['COMPLETED', 'ARCHIVED', 'completed'])(
+    'on an ended experiment (%s), CONTINUE says no stopping rule was met and the experiment has ended',
+    async (status) => {
+      install(results({ status, summary: ENDED_SUMMARY, bayesian_results: BAYESIAN }), {
+        bayesian_enabled: true,
+      });
+      await renderLoaded();
+      const badge = screen.getByTestId('bayesian-decision');
+      expect(badge).toHaveTextContent(
+        'Decision: No stopping rule met, and this experiment has ended'
+      );
+      expect(badge).not.toHaveTextContent(/continue/i);
+    }
+  );
+
+  it.each(['ACTIVE', 'PAUSED', 'DRAFT'])(
+    'on an experiment that can still take users (%s), CONTINUE still reads Continue',
+    async (status) => {
+      install(results({ status, bayesian_results: BAYESIAN }), { bayesian_enabled: true });
+      await renderLoaded();
+      expect(screen.getByTestId('bayesian-decision')).toHaveTextContent('Decision: Continue');
+    }
+  );
+
+  it.each(Object.entries(DECISION_LABELS).filter(([decision]) => decision !== 'CONTINUE'))(
+    'on an ended experiment the stop decision %s keeps its label "%s"',
+    async (decision, label) => {
+      install(
+        results({
+          status: 'COMPLETED',
+          summary: ENDED_SUMMARY,
+          bayesian_results: { ...BAYESIAN, decision },
+        }),
+        { bayesian_enabled: true }
+      );
+      await renderLoaded();
+      expect(screen.getByTestId('bayesian-decision')).toHaveTextContent(`Decision: ${label}`);
+    }
+  );
 
   it('says it could not be computed when it is on and the results carry none', async () => {
     install(results({ bayesian_results: null }), { bayesian_enabled: true });

@@ -397,10 +397,12 @@ carry a warning. So does the stopping banner on the **Sequential** tab, whatever
 A mismatch usually means assignment or tracking is broken, so do not use the
 numbers for a decision until you find out why.
 
-When the split matches, one line below the summary card says so, with the check's p-value.
-Nothing is shown for a bandit, which moves traffic on purpose, for an experiment with no users
-yet, or when the check could not be run; that is not a pass. The API returns the check as `srm`
-in `GET /api/v1/results/{experiment_id}`.
+When the check finds no mismatch, one line below the summary card says so, with the threshold and
+the check's p-value. That is not proof that the split matches: a split that is off, for example
+after some of one variant's users were deleted, can still give a p-value above the threshold, the
+more easily the fewer users there are. Nothing is shown for a bandit, which moves traffic on
+purpose, for an experiment with no users yet, or when the check could not be run; that is not a
+pass. The API returns the check as `srm` in `GET /api/v1/results/{experiment_id}`.
 
 #### Conversion window
 
@@ -419,10 +421,11 @@ in the table are tagged *within 7 days*.
 For an experiment with Bayesian analysis on, the end of the **Overview** tab shows a Bayesian
 analysis of the primary metric: its decision (*Continue*, *Stop: a winner is clear*, *Stop: the
 variants are equivalent* or *Stop: a meaningful difference is unlikely*) and, for each variant,
-the chance it is the best, the expected loss, the posterior mean and the credible interval. It is
-a second analysis and does not change the recommendation. When Bayesian analysis is on but the
-results carry none, a line says it could not be computed. The method is described in
-[Bayesian analysis](../api/bayesian.md).
+the chance it is the best, the expected loss, the posterior mean and the credible interval. On a
+completed or archived experiment, which takes no more users, *Continue* reads *No stopping rule
+met, and this experiment has ended*. It is a second analysis and does not change the
+recommendation. When Bayesian analysis is on but the results carry none, a line says it could not
+be computed. The method is described in [Bayesian analysis](../api/bayesian.md).
 
 #### Recommendation Meanings
 

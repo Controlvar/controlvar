@@ -205,7 +205,7 @@ steps:
           - paragraph: Total Users
           - paragraph: "516"
           - paragraph: "No statistically significant difference on Purchase yet (516 users assigned)."
-          - paragraph: "Sample ratio check passed: the traffic split matches the allocation (p = 0.54)."
+          - paragraph: "Sample ratio check: no mismatch at the p < 0.001 threshold (p = 0.54)."
           - tabpanel:
             - region "Metric comparison":
               - table:
