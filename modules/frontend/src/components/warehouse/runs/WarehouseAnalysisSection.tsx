@@ -46,6 +46,8 @@ export interface WarehouseExperiment {
   id: string;
   key: string | null;
   start_date?: string | null;
+  confidence_level?: number | null;
+  correction_method?: string | null;
 }
 
 export interface WarehouseAnalysisSectionProps {
@@ -254,6 +256,8 @@ export default function WarehouseAnalysisSection({ experiment }: WarehouseAnalys
           <div className="rounded-md border border-slate-200 p-4">
             <StartRunForm
               experimentId={experimentId}
+              confidenceLevel={experiment.confidence_level}
+              correctionMethod={experiment.correction_method}
               hasStartDate={!!experiment.start_date}
               onStarted={(id) => void onStarted(id)}
             />

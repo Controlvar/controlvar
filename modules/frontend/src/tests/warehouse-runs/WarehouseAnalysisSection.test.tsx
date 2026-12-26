@@ -900,3 +900,60 @@ describe('View SQL on the shared Dialog (#369)', () => {
     expect(result.passes.map((p) => p.id)).toContain('aria-dialog-name');
   });
 });
+
+describe('regression #2728: a run is judged the way its experiment is', () => {
+  async function startWith(experiment: typeof EXPERIMENT & Record<string, unknown>) {
+    let posted: Record<string, unknown> = {};
+    install(
+      formRoutes([
+        {
+          method: 'POST',
+          path: RUNS_PATH,
+          handler: (_p, o) => {
+            posted = o.json as Record<string, unknown>;
+            return { run_id: 'run-9', status: 'queued' };
+          },
+        },
+        { path: runPath('run-9'), handler: () => run({ id: 'run-9', status: 'queued' }) },
+      ]),
+    );
+    render(
+      <ModulesProvider initial={{ profile: 'full', modules: ['warehouse'], version: 'test' }}>
+        <WarehouseAnalysisSection experiment={experiment} />
+      </ModulesProvider>,
+    );
+    await openForm();
+    tick(/Purchased/);
+    fireEvent.click(screen.getByTestId('warehouse-start'));
+    await waitFor(() => expect(posted.connection_id).toBe('conn-1'));
+    return posted;
+  }
+
+  it('sends the experiment’s confidence level and correction', async () => {
+    const posted = await startWith({ ...EXPERIMENT, confidence_level: 0.9, correction_method: 'bonferroni' });
+    expect(posted.confidence_level).toBe(0.9);
+    expect(posted.correction_method).toBe('bonferroni');
+  });
+
+  it('leaves both out when the experiment carries neither, so the API default applies', async () => {
+    const posted = await startWith({ ...EXPERIMENT });
+    expect(posted).not.toHaveProperty('confidence_level');
+    expect(posted).not.toHaveProperty('correction_method');
+  });
+
+  it('heads the interval column with the level the run used', async () => {
+    install([
+      {
+        path: RUNS_PATH,
+        handler: () => ({
+          runs: [run({ request: { confidence_level: 0.9 }, results: results({ metrics: [meanMetric()] }) })],
+        }),
+      },
+    ]);
+    renderSection();
+    const table = await screen.findByTestId('warehouse-metric');
+    const headers = within(table).getAllByRole('columnheader').map((h) => h.textContent);
+    expect(headers).toContain('90% interval');
+    expect(headers).not.toContain('95% interval');
+  });
+});
