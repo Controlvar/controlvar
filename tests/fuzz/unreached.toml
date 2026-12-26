@@ -548,6 +548,22 @@
 # with one operation it did not reach that was not listed, and nothing else
 # moved. The lists are 141 for superuser, 226 for viewer and 9 for sdk.
 
+# Then #2650 added decision criteria to the experiment create and update
+# bodies, with GET /api/v1/experiments/decision-defaults (200 to every account,
+# so it needs no entry), and #2658 added POST
+# /api/v1/experiments/{experiment_id}/decision. The decision route is listed for
+# both bearer passes: the VIEWER role may not use it (403), and the superuser
+# pass names no experiment that can take a decision (400 for a draft or an
+# archived one). Neither change touched a file the Fuzz Gate watches, so the
+# scheduled runs were the first to see them, and their public output carries
+# counts only: one operation unreached and not listed in the superuser pass
+# after #2650, two after #2658, and one in the viewer pass after #2658. The
+# first of the superuser pass's two is listed as POST
+# /api/v1/experiments/{experiment_id}/complete from reasoning: it needs an
+# active or paused experiment, and new request fields change the ids that later
+# operations reuse, as #1607 found. The pull request's own fuzz run checks all
+# three. The lists are 143 for superuser, 227 for viewer and 9 for sdk.
+
 # --- superuser: the seeded demo administrator's bearer token ----------------
 
 [[unreached]]
@@ -622,8 +638,18 @@ reason = "No request names an active experiment: every id sent that passes valid
 
 [[unreached]]
 pass = "superuser"
+operation = "POST /api/v1/experiments/{experiment_id}/complete"
+reason = "No request names an active or paused experiment: every stored id sent answers 400, an id that names no stored row 404, and the other requests fail validation (422)."
+
+[[unreached]]
+pass = "superuser"
 operation = "POST /api/v1/experiments/{experiment_id}/unarchive"
 reason = "No request names an archived experiment with a start date and a past end date: every stored id sent answers 400, an id that names no stored row 404, and the other requests fail validation (422)."
+
+[[unreached]]
+pass = "superuser"
+operation = "POST /api/v1/experiments/{experiment_id}/decision"
+reason = "No request with a valid body names an experiment that can take a decision: a draft or archived one answers 400, an id that names no stored row 404, and the other requests fail validation (422)."
 
 [[unreached]]
 pass = "superuser"
@@ -1360,6 +1386,11 @@ reason = "The VIEWER role may not use it, so the role check answers 403; request
 [[unreached]]
 pass = "viewer"
 operation = "POST /api/v1/experiments/{experiment_id}/unarchive"
+reason = "The VIEWER role may not use it, so the role check answers 403; requests that name no stored row answer 404, and those that fail validation 422."
+
+[[unreached]]
+pass = "viewer"
+operation = "POST /api/v1/experiments/{experiment_id}/decision"
 reason = "The VIEWER role may not use it, so the role check answers 403; requests that name no stored row answer 404, and those that fail validation 422."
 
 [[unreached]]
