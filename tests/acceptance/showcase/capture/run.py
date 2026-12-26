@@ -1456,15 +1456,7 @@ def record(
                         read_keys=read_keys,
                         log=log,
                         incident=incident,
-                        clear=lambda name: clear_decision_criteria(
-                            stack.api_url,
-                            token,
-                            name,
-                            log=log,
-                            keep=lambda answer: redaction.register_credentials(
-                                answer, redactor
-                            ),
-                        ),
+                        clear=lambda name: None,
                     )
                     log(f"scene {scene.id}")
                     shown = with_traffic_minutes(scene, users.report)
