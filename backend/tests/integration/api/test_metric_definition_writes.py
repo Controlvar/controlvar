@@ -627,8 +627,9 @@ def test_a_draft_put_refuses_them_in_either_order_judging_the_lead_as_stored(
     Metrics with a delay on the lead sent to a draft with an absolute target
     or a ROPE, an absolute target or a ROPE sent to a draft whose lead has a
     delay, the same lead sent without ``delay_hours`` (the old dashboard's
-    body, which keeps the stored delay) with an absolute target, and a change
-    of primary to a metric with a delay: each 422, nothing written."""
+    body, which keeps the stored delay) with an absolute target, with
+    Bayesian analysis and a ROPE, or with a bandit, and a change of primary
+    to a metric with a delay: each 422, nothing written."""
     from backend.app.api.v1.endpoints import experiments as route
 
     plain = _create(
@@ -684,6 +685,39 @@ def test_a_draft_put_refuses_them_in_either_order_judging_the_lead_as_stored(
     stored = db_session.get(Experiment, uuid.UUID(delayed["id"]))
     assert stored.decision_criteria is None
     _unchanged(db_session, delayed, "Lead", delay_hours=24)
+    # The ROPE and the bandit are judged as stored too: the old dashboard's
+    # body keeps the stored delay, so neither can come in beside it.
+    _refused(
+        admin_client.put(
+            url,
+            json={"metrics": [_metric("Lead", is_primary=True)], **ROPE},
+        ),
+        ["body", "bayesian_config"],
+        route.ROPE_ON_NEW_SETTING,
+    )
+    _refused(
+        admin_client.put(
+            url,
+            json={
+                "metrics": [_metric("Lead", is_primary=True)],
+                "optimization_type": "thompson_sampling",
+            },
+        ),
+        ["body", "metrics", 0, "delay_hours"],
+        route.BANDIT_LEAD_WITH_WINDOWS,
+    )
+    db_session.expire_all()
+    stored = db_session.get(Experiment, uuid.UUID(delayed["id"]))
+    assert (stored.bayesian_config or {}).get("rope") is None, stored.bayesian_config
+    assert stored.bayesian_enabled is False
+    assert (
+        str(
+            getattr(stored.optimization_type, "value", stored.optimization_type)
+            or "fixed"
+        )
+        == "fixed"
+    )
+    _unchanged(db_session, delayed, "Lead", delay_hours=24)
     # Null clears the delay: then the absolute target is taken.
     taken = admin_client.put(
         url,
@@ -724,9 +758,12 @@ def test_a_bandits_lead_cannot_have_a_delay_or_a_lookback(
     """An earlier release counts a lead with a delay or a lookback as no
     conversion, and a bandit allocates traffic by it (#2599). A bandit with
     such a lead answers 422 at the lead's window on a create and on a PUT
-    that sends the metrics (a window left out is carried over), and at
-    ``optimization_type`` when a bandit is sent to a draft whose lead has
-    one; nothing is written. A secondary metric's window is taken."""
+    that sends the metrics with the window, and at ``optimization_type``
+    when a bandit is sent alone to a draft whose lead has one; nothing is
+    written. A PUT that sends the metrics without the stored window keeps
+    it and is refused too: that case is
+    ``test_a_draft_put_refuses_them_in_either_order_judging_the_lead_as_stored``.
+    A secondary metric's window is taken."""
     from backend.app.api.v1.endpoints import experiments as route
 
     bandit = {"optimization_type": "thompson_sampling"}
