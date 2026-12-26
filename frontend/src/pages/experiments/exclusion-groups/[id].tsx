@@ -32,9 +32,6 @@ type GroupState =
 /** The statuses the picker offers: an experiment that has not finished. */
 const CANDIDATE_STATUSES: ExperimentStatus[] = ['draft', 'active', 'paused'];
 
-/** The API's largest page of experiments (`GET /api/v1/experiments/`, `limit` ≤ 500). */
-const CANDIDATE_PAGE = 500;
-
 const BUTTON =
   'px-3 py-1.5 rounded-md text-sm font-medium border transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
 const SECONDARY = `${BUTTON} bg-white text-slate-700 border-slate-300 hover:bg-slate-50`;
@@ -49,11 +46,14 @@ function draftOf(group: ExclusionGroupDetail): GroupDraft {
   };
 }
 
-/** The draft, active and paused experiments in no group, each status page read once. */
+/**
+ * The draft, active and paused experiments in no group: every page of each
+ * status (`listAllPages`, as the Experiments list reads), not only the first
+ * 500, which left the rest out without a word (#2706). A page that fails fails
+ * the whole read.
+ */
 async function loadCandidates(): Promise<Experiment[]> {
-  const pages = await Promise.all(
-    CANDIDATE_STATUSES.map((status) => ExperimentsService.list({ status, limit: CANDIDATE_PAGE })),
-  );
+  const pages = await Promise.all(CANDIDATE_STATUSES.map((status) => ExperimentsService.listAllPages({ status })));
   return pages
     .flatMap((page) => (Array.isArray(page?.items) ? page.items : []))
     .filter((experiment) => CANDIDATE_STATUSES.includes(experiment.status) && !experiment.mutual_exclusion_group_id);

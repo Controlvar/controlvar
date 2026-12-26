@@ -1607,6 +1607,44 @@ describe('a stage row wraps instead of overflowing a phone', () => {
   });
 });
 
+// #2708: at 320 px the flag page was 324 px wide with the schedule form open, and 350 px
+// with a time-based stage. A `datetime-local` input keeps its own minimum width (224 px in
+// Chrome; a select or a text input shrinks), and the settings and stage grids had no column
+// template below `sm`: one implicit `auto` column, which grows to the largest minimum it
+// holds, and the flag page's shared grid column grew with it. jsdom lays nothing out (the
+// reflow-320 journey measures the page); this pins the structure: every grid in the form
+// has `grid-cols-1` below `sm` (`repeat(1, minmax(0, 1fr))`).
+describe('the schedule form fits a 320 px screen (#2708)', () => {
+  it.each(['create', 'edit'] as const)('%s: every grid in the form has one column below sm that cannot grow', async (mode) => {
+    signIn('ADMIN');
+    install({ schedules: mode === 'create' ? [] : [schedule()] });
+    await renderPage();
+    fireEvent.click(screen.getByTestId(mode === 'create' ? 'rollout-schedule-create' : 'rollout-schedule-edit'));
+    const form = await screen.findByTestId('rollout-schedule-form');
+    // Every kind of grid the form can hold: a guardrail's, and a time-based stage with its start input.
+    const addGuardrail = within(form).queryByTestId('rollout-guardrail-add');
+    if (addGuardrail) fireEvent.click(addGuardrail);
+    fireEvent.change(within(form).getAllByTestId('rollout-stage-trigger-input')[0], { target: { value: 'time_based' } });
+    expect(within(form).getAllByTestId('rollout-stage-start-input').length).toBeGreaterThan(0);
+
+    const grids = Array.from(form.querySelectorAll('.grid'));
+    expect(grids.length).toBeGreaterThanOrEqual(2);
+    for (const grid of grids) {
+      // One column that cannot grow, below `sm`: `grid-cols-1` exactly. Any unprefixed
+      // `grid-cols-*` would not do: `grid-cols-none` brings the implicit `auto` column back.
+      expect([grid.className, grid.classList.contains('grid-cols-1')]).toEqual([grid.className, true]);
+    }
+    const dateInputs = Array.from(form.querySelectorAll('input[type="datetime-local"]'));
+    // The schedule's start and end, and the time-based stage's start.
+    expect(dateInputs.length).toBeGreaterThanOrEqual(3);
+    for (const input of dateInputs) {
+      expect(input.closest('.grid')).toHaveClass('grid-cols-1', 'sm:grid-cols-2');
+    }
+    expect(screen.getByTestId('rollout-schedule-settings-grid')).toHaveClass('grid-cols-1');
+    for (const grid of within(form).getAllByTestId('rollout-stage-grid')) expect(grid).toHaveClass('grid-cols-1');
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Accessibility (QA #28): axe in jsdom, colour contrast off (not computable here)
 // ---------------------------------------------------------------------------

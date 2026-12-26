@@ -220,6 +220,60 @@ describe('the Person filter', () => {
     await waitFor(() => expect(listArgs().some((a) => a.user_id === PERSON_ID)).toBe(true));
   });
 
+  // #2701: a person's History link (Users page) gave no line at all, so a person with no
+  // entries yet read "No audit logs found." with nothing to say the page was filtered.
+  it.each(PEOPLE)('%s: a person in the address shows a removable "Showing changes made by" line where the filter applies', async (_n, role, su, reads) => {
+    signIn(role, su);
+    open({ user_id: PERSON_ID });
+    await renderPage();
+    if (reads) {
+      expect(screen.getByTestId('audit-scope-person')).toHaveTextContent(
+        new RegExp(`^Showing changes made by person ${PERSON_ID}Remove this filter$`),
+      );
+    } else {
+      expect(screen.queryByTestId('audit-scope-person')).toBeNull();
+    }
+    expect(screen.queryByTestId('audit-scope-item')).toBeNull();
+  });
+
+  it('removing the person line lists everyone again, and clears the address and the Person box', async () => {
+    signIn('ADMIN', false);
+    open({ user_id: PERSON_ID });
+    await renderPage();
+    const remove = screen.getByTestId('audit-scope-person-remove');
+    expect(remove).toHaveAccessibleName('Remove this filter');
+    expect(remove).toHaveAccessibleDescription(`Showing changes made by person ${PERSON_ID}`);
+    fireEvent.click(remove);
+    await waitFor(() => expect(listArgs()[listArgs().length - 1]).not.toHaveProperty('user_id'));
+    expect(screen.queryByTestId('audit-scope-person')).toBeNull();
+    expect(screen.getByTestId('filter-person')).toHaveValue('');
+    expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+    const [target] = mockRouter.replace.mock.calls[0];
+    expect(target.query).not.toHaveProperty('user_id');
+  });
+
+  it('a person with no entries yet: the empty list still says it is filtered to that person', async () => {
+    signIn('ADMIN', false);
+    listAuditLogs.mockResolvedValue({ items: [], total: 0, page: 1, limit: 50 });
+    open({ user_id: PERSON_ID });
+    render(<AuditLogPage />);
+    await screen.findByTestId('audit-log-empty-state');
+    expect(screen.getByTestId('audit-scope-person')).toHaveTextContent(`Showing changes made by person ${PERSON_ID}`);
+  });
+
+  it('an item and a person: one line each, and each button removes only its own filter', async () => {
+    signIn('ADMIN', false);
+    open({ entity_type: 'feature_flag', entity_id: FLAG_ID, user_id: PERSON_ID });
+    await renderPage();
+    expect(screen.getByTestId('audit-scope-item')).toHaveTextContent(`Showing changes to feature flag ${FLAG_ID}`);
+    expect(screen.getByTestId('audit-scope-remove')).toHaveAccessibleDescription(`Showing changes to feature flag ${FLAG_ID}`);
+    fireEvent.click(screen.getByTestId('audit-scope-person-remove'));
+    await waitFor(() => expect(screen.queryByTestId('audit-scope-person')).toBeNull());
+    expect(listArgs()[listArgs().length - 1]).toMatchObject({ entity_type: 'feature_flag', entity_id: FLAG_ID });
+    expect(listArgs()[listArgs().length - 1]).not.toHaveProperty('user_id');
+    expect(screen.getByTestId('audit-scope-item')).toBeInTheDocument();
+  });
+
   it('something that is not an id is explained at the box and sends nothing', async () => {
     signIn('ADMIN', false);
     await renderPage();

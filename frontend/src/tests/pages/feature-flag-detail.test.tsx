@@ -265,6 +265,41 @@ describe('FeatureFlagDetailPage', () => {
     expect(call?.[1]?.method).toBe('POST');
   });
 
+  // #2709: "Off" and "Not serving" are the server's answer, which changes at once. A
+  // client keeps serving the answer it has cached (5 minutes by default in the
+  // JavaScript and Python SDKs), and the page said nothing about it.
+  it('a flag turned off says that clients keep a cached answer until it expires, and links Turning a Flag Off', async () => {
+    install([
+      ...happyRoutes({ flag: flag({ status: 'active' }) }),
+      {
+        method: 'POST',
+        path: '/api/v1/feature-flags/flag-1/disable',
+        handler: () => ({ id: 'flag-1', key: 'checkout_v2', name: 'Checkout v2', status: 'inactive', updated_at: '2026-09-11T00:00:00Z', audit_log_id: 'audit-2' }),
+      },
+    ]);
+    render(<FeatureFlagDetailPage />);
+    await screen.findByTestId('flag-detail');
+    expect(screen.queryByTestId('flag-off-cache-note')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('flag-toggle'));
+    await waitFor(() => expect(screen.getByTestId('flag-status')).toHaveTextContent('Off'));
+    expect(screen.getByText('Not serving')).toBeInTheDocument();
+    const note = screen.getByTestId('flag-off-cache-note');
+    expect(note).toHaveTextContent(
+      /^The server answers off at once\. Each client, though, keeps serving an answer it already has until that answer expires: 5 minutes by default in the JavaScript and Python SDKs\. Read about turning a flag off\.$/,
+    );
+    const link = within(note).getByRole('link', { name: 'Read about turning a flag off' });
+    expect(link.getAttribute('href')).toMatch(/\/docs\/feature-flags\/kill-switch(\.md|\/)$/);
+  });
+
+  it('an archived flag keeps its own note, with no cache note', async () => {
+    install(happyRoutes({ flag: flag({ status: 'archived' }) }));
+    render(<FeatureFlagDetailPage />);
+    await screen.findByTestId('flag-detail');
+    expect(screen.getByTestId('flag-archived-note')).toBeInTheDocument();
+    expect(screen.queryByTestId('flag-off-cache-note')).toBeNull();
+  });
+
   it('keeps focus on the switch while the request runs, and ignores a second press', async () => {
     let answer: (v: unknown) => void = () => undefined;
     const pending = new Promise((resolve) => {

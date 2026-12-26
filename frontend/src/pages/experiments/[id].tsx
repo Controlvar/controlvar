@@ -894,12 +894,16 @@ export default function ExperimentDetailPage() {
 
         {!(designOpen && status === 'draft') && (
           <div className="grid gap-6 lg:grid-cols-5" data-testid="experiment-design-cards">
-            {/* Variants */}
+            {/* Variants. `relative` makes the section the containing block of the
+                absolutely positioned `sr-only` "None" of a variant with no
+                configuration, so its own `overflow-x-auto` clips it; without it the
+                span was placed against an outer box and made the page 344 px wide at
+                320 (#2707). */}
             <section
               role="region"
               aria-label="Variants"
               tabIndex={0}
-              className="lg:col-span-3 bg-white rounded-lg border border-slate-200 overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
+              className="relative lg:col-span-3 bg-white rounded-lg border border-slate-200 overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
             >
               <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
                 <h2 className="text-base font-semibold text-slate-800">Variants</h2>

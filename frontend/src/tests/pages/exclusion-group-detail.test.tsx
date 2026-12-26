@@ -198,6 +198,8 @@ const writes = () =>
 const reads = () =>
   mockedApiFetch.mock.calls.filter(([, options]) => method(options) === 'GET').map(([path, options]) => [path, options ?? null]);
 
+// Each status read from its first page in pages of 100 (`listAllPages`, #2706); a
+// status with fewer than 100 experiments is one page.
 const LOADED_READS = [
   [GROUP_PATH, null],
   [LIST_PATH, null],
@@ -206,8 +208,8 @@ const LOADED_READS = [
     {
       query: {
         status_filter: status,
-        skip: undefined,
-        limit: 500,
+        skip: 0,
+        limit: 100,
         search: undefined,
         sort_by: undefined,
         sort_order: undefined,
@@ -277,6 +279,30 @@ describe('a role the API admits (ADMIN, DEVELOPER, a superuser)', () => {
       ['exp-13', 'Paused free (Paused)'],
     ]);
     expect(screen.getByLabelText('Add an experiment')).toBe(screen.getByTestId('exclusion-group-add-select'));
+  });
+
+  // #2706: the picker read one page of up to 500 per status, so the 501st draft was
+  // never offered, and the page said nothing about it. It reads every page now.
+  it('offers an experiment beyond the first 500 of its status: every page is read', async () => {
+    const drafts = Array.from({ length: 501 }, (_, i) => experiment(`exp-d${i + 1}`, `Draft ${i + 1}`, 'draft', null));
+    serve({
+      experiments: (_, options) => {
+        const query = options.query as Record<string, unknown>;
+        const all = String(query.status_filter) === 'draft' ? drafts : [];
+        const skip = Number(query.skip ?? 0);
+        const items = all.slice(skip, skip + Number(query.limit));
+        return { items, total: all.length, skip, limit: Number(query.limit) };
+      },
+    });
+    await open();
+    await candidatesLoaded();
+    const values = optionTexts().map(([value]) => value);
+    expect(values).toContain('exp-d501');
+    expect(values.filter((v) => v !== '')).toHaveLength(501);
+    const draftSkips = reads()
+      .filter(([path, options]) => path === EXPERIMENTS_PATH && (options as ApiFetchOptions).query?.status_filter === 'draft')
+      .map(([, options]) => (options as ApiFetchOptions).query?.skip);
+    expect(draftSkips).toEqual([0, 100, 200, 300, 400, 500]);
   });
 
   it('a completed experiment the API returned anyway is not offered', async () => {

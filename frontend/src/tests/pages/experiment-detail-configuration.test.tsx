@@ -142,6 +142,33 @@ describe('the variants table', () => {
     expect(view).not.toHaveClass('break-all');
     expect(view).not.toHaveClass('break-words');
   });
+
+  // #2707: the "None" of a variant with no configuration is `sr-only`, which is
+  // absolutely positioned. The section scrolls on its own (`overflow-x-auto`), but
+  // an absolutely positioned box is clipped only by a scroll box that is, or is
+  // inside, its containing block; with no positioned box in between, the span was
+  // placed against an outer one and made the page 344 px wide at 320. jsdom lays
+  // nothing out (the reflow-320 journey measures the page); this pins that every
+  // `sr-only` in the Variants section has a positioned box at or inside the section.
+  it('keeps every visually hidden "None" inside the Variants section\'s own scrolling', async () => {
+    await show({
+      variants: [
+        { id: 'v-1', name: 'Image', is_control: true, traffic_allocation: 50, configuration: null },
+        { id: 'v-2', name: 'Video', is_control: false, traffic_allocation: 50 },
+      ],
+    });
+    const region = screen.getByRole('region', { name: 'Variants' });
+    expect(region).toHaveClass('overflow-x-auto', 'relative');
+    const hidden = Array.from(region.querySelectorAll('.sr-only'));
+    expect(hidden.map((el) => el.textContent)).toEqual(['None', 'None']);
+    const POSITIONED = ['relative', 'absolute', 'fixed', 'sticky'];
+    for (const el of hidden) {
+      const chain: Element[] = [];
+      for (let box = el.parentElement; box && box !== region.parentElement; box = box.parentElement) chain.push(box);
+      expect(chain).toContain(region);
+      expect(chain.some((box) => POSITIONED.some((c) => box.classList.contains(c)))).toBe(true);
+    }
+  });
 });
 
 describe('the header rows', () => {
