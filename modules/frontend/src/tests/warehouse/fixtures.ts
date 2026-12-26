@@ -27,6 +27,7 @@ export function connectors(enabled: Partial<Record<WarehouseType, boolean>> = {}
     { warehouse_type: 'snowflake', name: 'Snowflake', enabled: !!enabled.snowflake },
     { warehouse_type: 'athena', name: 'Amazon Athena', enabled: !!enabled.athena },
     { warehouse_type: 'redshift', name: 'Amazon Redshift', enabled: !!enabled.redshift },
+    { warehouse_type: 'databricks', name: 'Databricks', enabled: !!enabled.databricks },
   ];
 }
 
@@ -147,6 +148,35 @@ export const SERVICE_ACCOUNT_JSON = JSON.stringify({
   client_email: 'controlvar@acme-billing.iam.gserviceaccount.com',
   token_uri: 'https://oauth2.googleapis.com/token',
 });
+
+/**
+ * The Databricks test values: the backend fake's workspace, warehouse and client
+ * (modules/backend/tests/unit/warehouse/databricks_fake.py), and a client secret
+ * that must never appear in the page, the console or browser storage once sent.
+ */
+export const DATABRICKS_HOST = 'dbc-0a1b2c3d-4e5f.cloud.databricks.com';
+export const DATABRICKS_OTHER_HOST = 'dbc-99887766-5544.cloud.databricks.com';
+export const DATABRICKS_WAREHOUSE_ID = '0a1b2c3d4e5f6a7b';
+export const DATABRICKS_CLIENT_ID = '6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f';
+export const CLIENT_SECRET_SENTINEL = 'SENTINEL-CLIENT-SECRET-5e8a1d';
+
+export function databricksConnection(overrides: Partial<Connection> = {}): Connection {
+  return connection({
+    id: 'c-dbx',
+    name: 'Lakehouse',
+    warehouse_type: 'databricks',
+    parameters: {
+      workspace_host: DATABRICKS_HOST,
+      warehouse_id: DATABRICKS_WAREHOUSE_ID,
+      client_id: DATABRICKS_CLIENT_ID,
+    },
+    query_timeout_seconds: 20,
+    max_bytes_per_query: null,
+    worst_case_bytes_per_day: null,
+    worst_case_seconds_per_day: 4400,
+    ...overrides,
+  });
+}
 
 /** An `ApiError`-shaped refusal, as `apiFetch` throws it. */
 export function apiError(status: number, code: string, message: string, field?: string) {
